@@ -232,8 +232,9 @@ node tools/seed-runtime-history.mjs tempestas   # the everyday dev database
   freeze-margin report flags that night as heat off while cold. The night 4 days ago is as cold,
   with every heat source on, so it shows the heat on and still close to freezing instead.
 - **Plausible, and the same every run.** Other roles run by a daily pattern in the zone's timezone:
-  fans and lights by day, a CO2 generator or an unruled heater mostly at night, longest on the cold
-  nights the readings seeder shows. Six days ago every line short-cycles from 10:00 to 14:00, heaters
+  fans and lights by day, an unruled heater mostly at night, longest on the cold nights the
+  readings seeder shows, and a CO2 generator through the night like a heater and for about 40% of
+  each day, enriching. Six days ago every line short-cycles from 10:00 to 14:00, heaters
   included. Twelve days ago the first node by slug drops out from 01:30 to 05:00: a `node-offline`
   row, unknown, as the server writes it, then a known row when it returns. The pattern is seeded
   from each line and day, not random.
@@ -264,6 +265,10 @@ node tools/seed-reading-history.mjs tempestas
   runtime history switches the heaters by these same temperatures. The nights 4 and 17 days ago drop
   to about 0.6 °C, for the freeze-margin report to flag; every other night stays above about 2 °C.
   Humidity and CO2 are written only if the probe has ever reported them, and are null otherwise.
+  CO2 rises overnight and is drawn down to about 430 ppm by mid-afternoon, except in a zone with a
+  `co2-burner` rule: there each afternoon peaks somewhere from 500 ppm short of the rule's
+  `co2OnPpm` to 200 ppm over it, so the CO2 enrichment report has days that met the target and
+  days that fell short.
 - **The outage night is a gap.** The first node by slug sends no readings from 01:30 to 05:00 twelve
   days ago, the same outage the runtime history writes, so the node health report lists it.
 - **Never touches a real reading.** Each seeded row has `boot_id` `seeded-history`. A rerun deletes
