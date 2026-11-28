@@ -39,7 +39,7 @@ interface RenderedPage {
   pressAndRender(buttonText: string): void;
 }
 
-function recordingInto(
+function recordNodeIdsInto(
   nodeIds: string[],
 ): (nodeId: string) => Observable<Node> {
   return (nodeId) => {
@@ -65,8 +65,8 @@ function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
             nodesRequests += 1;
             return of(fetchedNodes);
           },
-          admitNode: recordingInto(admittedNodeIds),
-          disableNode: recordingInto(disabledNodeIds),
+          admitNode: recordNodeIdsInto(admittedNodeIds),
+          disableNode: recordNodeIdsInto(disabledNodeIds),
         },
       },
       { provide: RealtimeService, useValue: realtime },

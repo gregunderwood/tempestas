@@ -103,7 +103,7 @@ class PeriodStartRequests {
   }
 
   findDueBaselines(liveReadings: readonly Reading[]): DueBaseline[] {
-    this.retryCount();
+    this.trackRetries();
     const periods = this.periods();
     const baselines = this.baselines();
     const now = Date.now();
@@ -118,6 +118,10 @@ class PeriodStartRequests {
     due.forEach(({ liveReading, period }) =>
       this.loadBaseline(liveReading, period),
     );
+  }
+
+  private trackRetries(): void {
+    this.retryCount();
   }
 
   private loadPeriod(nodeId: string): void {
