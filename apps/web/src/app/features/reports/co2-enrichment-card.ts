@@ -58,8 +58,11 @@ const RECENT_DAY_COUNT = 7;
         <p class="enrichment-legend">
           Days are the zone's daylight window, {{ zone().timezone }}. A reading
           counts until the next one, for at most {{ longestHeldMinutes }} min,
-          judged in {{ bucketMinutes }}-minute stretches. Exhaust while on is
-          the fan's hours while the generator ran, venting the CO₂ it made.
+          judged in {{ bucketMinutes }}-minute stretches.
+          @if (zone().hasExhaustFan) {
+            Exhaust while on is the fan's hours while the generator ran, venting
+            the CO₂ it made.
+          }
         </p>
       </mat-card-content>
     </mat-card>

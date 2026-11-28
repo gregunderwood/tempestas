@@ -674,6 +674,7 @@ describe('ReportsPage', () => {
         'Generator on',
         'No readings',
       ]);
+      expect(page.textContent).not.toContain('Exhaust while on');
     });
 
     it('lists no reports still to come', () => {
