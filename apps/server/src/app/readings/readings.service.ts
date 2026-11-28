@@ -71,20 +71,27 @@ export interface TemperatureBucketRow {
   sampleCount: number;
 }
 
-export interface HeldTemperatureBucketRow {
+export interface HeldBucketRow {
   nodeId: string;
   sensorId: string;
   at: Date;
-  averageC: number;
+  average: number;
   /** How long this probe's readings held in the bucket, counting a hold carried over from the bucket before. */
   heldMs: number;
 }
 
-interface RawHeldTemperatureBucket {
+export interface HeldTemperatureBucketRow extends Omit<
+  HeldBucketRow,
+  'average'
+> {
+  averageC: number;
+}
+
+interface RawHeldBucket {
   nodeId: string;
   sensorId: string;
   at: Date;
-  averageC: string;
+  average: string;
   heldMs: string;
 }
 
@@ -95,13 +102,24 @@ export interface HeldTemperatureBucketsQuery {
   nodeSlugs: readonly string[];
 }
 
-// Each reading holds until its probe's next, for at most the longest hold, and a hold past its bucket's end goes on in the next.
-const HELD_TEMPERATURE_BUCKETS_SQL = `
+export interface HeldBucketsQuery extends HeldTemperatureBucketsQuery {
+  metric: MetricKey;
+}
+
+// Interpolated into the SQL, so only these fixed column names ever reach it.
+const READING_COLUMN_BY_METRIC: Record<MetricKey, string> = {
+  temperature: 'temperature',
+  humidity: 'humidity',
+  co2: 'co2',
+};
+
+// Each reading holds until its probe's next with the metric, for at most the longest hold, and a hold past its bucket's end goes on in the next.
+const buildHeldBucketsSql = (column: string): string => `
   WITH holds AS (
     SELECT node.slug AS node_slug,
            reading.sensor_id,
            reading.created_at,
-           reading.temperature,
+           reading.${column} AS metric_value,
            date_bin(make_interval(mins => $1), reading.created_at, TIMESTAMPTZ 'epoch') AS bucket_at,
            date_bin(make_interval(mins => $1), reading.created_at, TIMESTAMPTZ 'epoch')
              + make_interval(mins => $1) AS bucket_end_at,
@@ -119,14 +137,15 @@ const HELD_TEMPERATURE_BUCKETS_SQL = `
      WHERE reading.created_at >= $2
        AND reading.created_at <= $3
        AND node.slug = ANY($4::text[])
+       AND reading.${column} IS NOT NULL
   ),
   held_pieces AS (
-    SELECT node_slug, sensor_id, bucket_at, temperature,
+    SELECT node_slug, sensor_id, bucket_at, metric_value,
            TRUE AS is_bucket_reading,
            LEAST(held_until, bucket_end_at) - created_at AS held
       FROM holds
     UNION ALL
-    SELECT node_slug, sensor_id, bucket_end_at, temperature,
+    SELECT node_slug, sensor_id, bucket_end_at, metric_value,
            FALSE,
            held_until - bucket_end_at
       FROM holds
@@ -136,9 +155,9 @@ const HELD_TEMPERATURE_BUCKETS_SQL = `
          sensor_id AS "sensorId",
          bucket_at AS "at",
          COALESCE(
-           AVG(temperature) FILTER (WHERE is_bucket_reading),
-           AVG(temperature)
-         ) AS "averageC",
+           AVG(metric_value) FILTER (WHERE is_bucket_reading),
+           AVG(metric_value)
+         ) AS "average",
          SUM(EXTRACT(EPOCH FROM held)) * 1000 AS "heldMs"
     FROM held_pieces
    GROUP BY node_slug, sensor_id, bucket_at
@@ -292,13 +311,21 @@ export class ReadingsService {
     return rows.reverse().map(toTemperatureBucketRow);
   }
 
-  // Newest first under the limit, like bucketTemperatures, and handed back oldest first.
   async bucketHeldTemperatures(
     query: HeldTemperatureBucketsQuery,
   ): Promise<HeldTemperatureBucketRow[]> {
+    const rows = await this.bucketHeldReadings({
+      ...query,
+      metric: 'temperature',
+    });
+    return rows.map(({ average, ...row }) => ({ ...row, averageC: average }));
+  }
+
+  // Newest first under the limit, like bucketTemperatures, and handed back oldest first.
+  async bucketHeldReadings(query: HeldBucketsQuery): Promise<HeldBucketRow[]> {
     if (query.nodeSlugs.length === 0) return [];
-    const rows: RawHeldTemperatureBucket[] = await this.readings.query(
-      HELD_TEMPERATURE_BUCKETS_SQL,
+    const rows: RawHeldBucket[] = await this.readings.query(
+      buildHeldBucketsSql(READING_COLUMN_BY_METRIC[query.metric]),
       [
         query.bucketMinutes,
         query.window.from,
@@ -308,7 +335,7 @@ export class ReadingsService {
         countBucketRowsAllowed(query.window, query.bucketMinutes),
       ],
     );
-    return rows.reverse().map(toHeldTemperatureBucketRow);
+    return rows.reverse().map(toHeldBucketRow);
   }
 
   findColdestReading(
@@ -490,14 +517,12 @@ function toTemperatureBucketRow(
 }
 
 // Postgres returns AVG and SUM as strings.
-function toHeldTemperatureBucketRow(
-  raw: RawHeldTemperatureBucket,
-): HeldTemperatureBucketRow {
+function toHeldBucketRow(raw: RawHeldBucket): HeldBucketRow {
   return {
     nodeId: raw.nodeId,
     sensorId: raw.sensorId,
     at: new Date(raw.at),
-    averageC: roundTo(Number(raw.averageC), AVERAGE_DECIMALS),
+    average: roundTo(Number(raw.average), AVERAGE_DECIMALS),
     heldMs: Math.round(Number(raw.heldMs)),
   };
 }

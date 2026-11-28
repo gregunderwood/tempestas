@@ -42,7 +42,7 @@ const PERIOD_WORDING: Record<PeriodKind, PeriodWording> = {
     plural: 'Nights',
   },
 };
-const PERIOD_DATE_FORMAT: Intl.DateTimeFormatOptions = {
+export const PERIOD_DATE_FORMAT: Intl.DateTimeFormatOptions = {
   weekday: 'short',
   day: 'numeric',
   month: 'short',
@@ -181,7 +181,7 @@ function sumHours(
   return periods.reduce((total, period) => total + readHours(period), 0);
 }
 
-function formatPercent(fraction: number): string {
+export function formatPercent(fraction: number): string {
   if (!Number.isFinite(fraction)) return EMPTY_CELL;
   return `${Math.round(fraction * PERCENT)}%`;
 }

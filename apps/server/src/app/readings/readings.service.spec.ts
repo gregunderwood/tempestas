@@ -342,6 +342,13 @@ describe('ReadingsService.bucketHeldTemperatures', () => {
     expect(queries[0].sql).toContain('LEAD(reading.created_at)');
   });
 
+  it('holds only readings that carry the metric asked for', async () => {
+    const { service, queries } = makeServiceAnsweringRawQuery([]);
+    await service.bucketHeldReadings({ ...QUERY, metric: 'co2' });
+    expect(queries[0].sql).toContain('reading.co2 AS metric_value');
+    expect(queries[0].sql).toContain('reading.co2 IS NOT NULL');
+  });
+
   it('asks nothing for no nodes', async () => {
     const { service, queries } = makeServiceAnsweringRawQuery([]);
     expect(
@@ -356,14 +363,14 @@ describe('ReadingsService.bucketHeldTemperatures', () => {
         nodeId: 'patji',
         sensorId: 'pipes',
         at: new Date('2026-11-23T03:05:00Z'),
-        averageC: '3.14159',
+        average: '3.14159',
         heldMs: '230000.000000',
       },
       {
         nodeId: 'patji',
         sensorId: 'pipes',
         at: new Date('2026-11-23T03:00:00Z'),
-        averageC: '4',
+        average: '4',
         heldMs: '300000.000000',
       },
     ]);
