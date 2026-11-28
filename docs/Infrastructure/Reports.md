@@ -209,8 +209,10 @@ stale hold; a role the zone does not own had no policy applied and is never reco
   and closes, `ended_at` set, the first evaluation it is not. A night-long outage is one row, not
   8,640. A policy edited mid-outage closes the period and opens another, so each row has one policy.
   A partial unique index allows one open period per zone and role.
-- **History only.** It runs after dispatch, so a slow write cannot delay a relay, and it catches
-  and logs every failure, so a database fault cannot change, delay or fail a decision. A spec runs
+- **History only.** It runs after dispatch, so a slow write cannot delay this zone's relays, and it
+  catches and logs every failure, so a database fault cannot change or fail a decision. Zones are
+  evaluated in turn, so a slow write on a transition can delay the next zone's dispatch in that
+  tick; writes happen only on transitions, so that is rare and short. A spec runs
   the same evaluations with recording on, off and failing and expects identical decisions and
   identical relay calls. After a failure it re-reads the open periods from the table, so a change
   written half way is not written twice.
@@ -223,6 +225,9 @@ stale hold; a role the zone does not own had no policy applied and is never reco
   [Multi-Controller](../Multi-Controller.md)), and a box that boots as a follower closes any period
   it left open while it led, at its boot, because it holds nothing now; a follower's report
   therefore lists only what it held while it led.
+- **An invalid `rules_config` leaves a period open.** A zone whose config stops parsing during an
+  outage is not evaluated, so its open period stays "Still stale" until the config is fixed, even
+  though the stale policy no longer applies; the failing-zone banner says so meanwhile.
 - **A deleted zone takes its periods with it** (`ON DELETE CASCADE`), as the report lists zones that
   exist.
 - **The dev seeder** writes the outage night as a stale-sensor period for each role the outage

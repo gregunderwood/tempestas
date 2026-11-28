@@ -1,14 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * Record each stretch the rules ran a role on its `onStale` policy, so the node
- * health report can list a night the heater ran blind on its last state.
- *
- * A row is written when a role goes stale and closed when fresh readings come
- * back, never once per evaluation, so a long outage stays one row. The partial
- * unique index holds the invariant the writer relies on: one open period per
- * zone and role.
- */
+// The partial unique index is the invariant the writer relies on: one open period per zone and role.
 export class AddStaleSensorPeriods1795905221325 implements MigrationInterface {
   name = 'AddStaleSensorPeriods1795905221325';
 

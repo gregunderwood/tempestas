@@ -295,7 +295,7 @@ export class RulesService implements OnApplicationBootstrap {
     }
   }
 
-  // After dispatch, so a slow history write can never delay a relay; and the leader's alone, as only it held anything.
+  // After dispatch, so a slow history write cannot delay this zone's relays; and the leader's alone, as only it held anything.
   private async recordStaleSensorPeriods(
     zone: ZoneEntity,
     decisions: readonly RuleDecision[],
