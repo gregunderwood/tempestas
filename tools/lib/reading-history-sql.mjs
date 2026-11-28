@@ -92,3 +92,31 @@ function buildInsert(rows) {
     ';'
   );
 }
+
+export function buildFindZoneRulesSql() {
+  return `select coalesce(json_agg(json_build_object('zoneId', zone.id, 'rulesConfig', zone.rules_config)), '[]')
+     from zones zone`;
+}
+
+// Replaces only the periods inside the seeded stretch, where no real evaluation can have written one.
+export function buildReplaceStalePeriodsSql({ zoneId, from, until, periods }) {
+  const statements = [
+    'begin;',
+    `delete from stale_sensor_periods where zone_id = ${quote(zoneId)}` +
+      ` and started_at >= ${quoteInstant(from)} and started_at < ${quoteInstant(until)};`,
+  ];
+  if (periods.length > 0) {
+    const values = periods.map(
+      (period) =>
+        `(${quote(period.zoneId)}, ${quote(period.role)}, ${quote(period.policy)}, ` +
+        `${quoteInstant(period.startedAt)}, ${quoteInstant(period.endedAt)})`,
+    );
+    statements.push(
+      'insert into stale_sensor_periods (zone_id, role, policy, started_at, ended_at) values\n' +
+        values.join(',\n') +
+        ';',
+    );
+  }
+  statements.push('commit;');
+  return statements.join('\n');
+}

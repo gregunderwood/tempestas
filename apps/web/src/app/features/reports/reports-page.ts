@@ -16,6 +16,8 @@ import { openBrowserStorage } from '../../shared/arrange/card-order';
 import { EquipmentRuntimeCard } from './equipment-runtime-card';
 import { FreezeMarginCard } from './freeze-margin-card';
 import { NodeHealthCard } from './node-health-card';
+import { StaleSensorPeriodsCard } from './stale-sensor-periods-card';
+import { describeStaleSensorHolds } from './stale-sensor-refresh';
 import {
   labelPropaneUnit,
   PROPANE_UNITS,
@@ -43,6 +45,7 @@ const UPCOMING_REPORTS: readonly string[] = ['CO2 enrichment'];
     FreezeMarginCard,
     NodeHealthCard,
     ReportLoadStatus,
+    StaleSensorPeriodsCard,
     TimeInRangeCard,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -131,9 +134,9 @@ const UPCOMING_REPORTS: readonly string[] = ['CO2 enrichment'];
     <section aria-labelledby="node-health-heading" class="temp-node-health">
       <h2 id="node-health-heading">Node health</h2>
       <p class="temp-muted">
-        Per node: gaps in its readings, reboots, and agent updates run from the
-        Nodes page. Times the rules held a device because its sensors were stale
-        are not recorded yet, so they cannot be listed here.
+        Per zone, the times its sensors were stale and the rules fell back on
+        the role's stale-sensor setting. Per node: gaps in its readings,
+        reboots, and agent updates run from the Nodes page.
       </p>
       <temp-report-load-status
         [state]="nodeHealthState()"
@@ -144,6 +147,12 @@ const UPCOMING_REPORTS: readonly string[] = ['CO2 enrichment'];
           <p class="temp-muted">No admitted nodes yet.</p>
         }
         <div class="temp-card-grid temp-node-health-cards">
+          @for (zone of report.zones; track zone.zoneId) {
+            <temp-stale-sensor-periods-card
+              [zone]="zone"
+              [days]="report.days"
+            />
+          }
           @for (node of report.nodes; track node.nodeId) {
             <temp-node-health-card
               [node]="node"
@@ -264,6 +273,7 @@ export class ReportsPage {
       TIME_IN_RANGE_REFRESH_MILLISECONDS,
     );
     this.refreshNodeHealthWhenANodeChanges();
+    this.refreshNodeHealthWhenSensorsGoStaleOrRecover();
   }
 
   protected choosePropaneUnit(unit: PropaneUnit): void {
@@ -291,6 +301,21 @@ export class ReportsPage {
     const nodePushesAtStart = this.realtime.nodePushes();
     effect(() => {
       if (this.realtime.nodePushes() === nodePushesAtStart) return;
+      untracked(() => this.nodeHealthSource.refresh());
+    });
+  }
+
+  // The leader writes a period before it publishes the cycle that shows it, so the refetch finds the row.
+  private refreshNodeHealthWhenSensorsGoStaleOrRecover(): void {
+    let lastStaleSensorHolds = describeStaleSensorHolds(
+      this.realtime.latestRulesCycle(),
+    );
+    effect(() => {
+      const staleSensorHolds = describeStaleSensorHolds(
+        this.realtime.latestRulesCycle(),
+      );
+      if (staleSensorHolds === lastStaleSensorHolds) return;
+      lastStaleSensorHolds = staleSensorHolds;
       untracked(() => this.nodeHealthSource.refresh());
     });
   }

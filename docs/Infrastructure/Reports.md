@@ -30,6 +30,9 @@ third and node health the fourth; the next reports follow the same shape.
 - [../../apps/server/src/app/reports/node-health.ts](../../apps/server/src/app/reports/node-health.ts) — breaks and updates to each node's gaps, reboots and version changes, pure
 - [../../apps/server/src/app/reports/node-health.service.ts](../../apps/server/src/app/reports/node-health.service.ts) — loads the admitted nodes, their breaks and their healthy updates
 - [../../apps/web/src/app/features/reports/node-health-card.ts](../../apps/web/src/app/features/reports/node-health-card.ts) — the card, one per admitted node
+- [../../apps/server/src/app/rules/stale-sensor-periods.ts](../../apps/server/src/app/rules/stale-sensor-periods.ts) — which roles ran on their stale policy, and which periods to open and close, pure
+- [../../apps/server/src/app/rules/stale-sensor-period-log.service.ts](../../apps/server/src/app/rules/stale-sensor-period-log.service.ts) — writes `stale_sensor_periods` on each transition, for the leader
+- [../../apps/web/src/app/features/reports/stale-sensor-periods-card.ts](../../apps/web/src/app/features/reports/stale-sensor-periods-card.ts) — the card, one per zone
 
 ## The API
 
@@ -37,7 +40,7 @@ third and node health the fourth; the next reports follow the same shape.
 GET /api/reports/equipment-runtime?days=     per device per day; days defaults to 30, caps at 90
 GET /api/reports/freeze-margin?nights=       per heated zone per night; nights defaults to 30, caps at 90
 GET /api/reports/time-in-range?days=         per zone per day and night; days defaults to 30, caps at 90
-GET /api/reports/node-health?days=           per admitted node; days defaults to 30, caps at 90
+GET /api/reports/node-health?days=           per admitted node, and per zone its stale-sensor periods; days defaults to 30, caps at 90
 ```
 
 ## Equipment runtime
@@ -187,16 +190,46 @@ times looks like one that ran all week. Per admitted node, over the last 30 days
 - **Agent version changes** are the `node_updates` rows that finished `healthy`. Only updates run
   from the Nodes page are recorded; an agent installed by hand or by a deploy script changes
   `agent_version` on the node with no history, so it is not listed.
-- **Stale-sensor holds are not recorded.** When a role's sensors go stale the rules hold its last
-  state and only log it, so this report cannot list those periods. Recording them is
-  [#182](https://github.com/gregunderwood/tempestas/issues/182).
+- **Stale-sensor periods**, per zone, are the stretches a role ran on its `onStale` policy (`hold`,
+  `on` or `off`) because none of its sensors was fresh, with the policy applied. Any period that
+  overlaps the window is listed, an open one as still stale. See below.
 - A gap that straddles the start of the window is not counted, and a node with no sensors has no
   readings to read gaps or reboots from; its card lists updates only.
 
 The other reports should mark periods with gaps rather than average over them; this report is where
 the gaps themselves are listed.
 
+### Recording stale-sensor periods
+
+`RulesService` hands each zone's decisions to `StaleSensorPeriodLog` after it has dispatched them. A
+decision with reason `sensor-stale` (policy `hold`) or `stale-failsafe` (policy `on` or `off`) is a
+stale hold; a role the zone does not own had no policy applied and is never recorded.
+
+- **Transitions only.** A row opens in `stale_sensor_periods` the first evaluation a role is stale
+  and closes, `ended_at` set, the first evaluation it is not. A night-long outage is one row, not
+  8,640. A policy edited mid-outage closes the period and opens another, so each row has one policy.
+  A partial unique index allows one open period per zone and role.
+- **History only.** It runs after dispatch, so a slow write cannot delay a relay, and it catches
+  and logs every failure, so a database fault cannot change, delay or fail a decision. A spec runs
+  the same evaluations with recording on, off and failing and expects identical decisions and
+  identical relay calls. After a failure it re-reads the open periods from the table, so a change
+  written half way is not written twice.
+- **Across a restart.** The open periods are read from the table at the first evaluation. One still
+  stale on the same policy carries on as the same row; one whose sensors are fresh again closes at
+  that first evaluation. The server ingests the readings too, so nothing could have been learned
+  while it was down, and the period includes the downtime.
+- **The leader alone writes.** Only the leader evaluates, so only it held anything. A follower asked
+  to evaluate by hand records nothing. Each box keeps its own database (see
+  [Multi-Controller](../Multi-Controller.md)), and a box that boots as a follower closes any period
+  it left open while it led, at its boot, because it holds nothing now; a follower's report
+  therefore lists only what it held while it led.
+- **A deleted zone takes its periods with it** (`ON DELETE CASCADE`), as the report lists zones that
+  exist.
+- **The dev seeder** writes the outage night as a stale-sensor period for each role the outage
+  node's zone owns, when no other node reads that zone; see [Testing](../Testing.md).
+
 ## When to update this file
 
 - A report is added, or a default or cap changes
 - The runtime, freeze margin, time in range or node health rules above change
+- What counts as a stale-sensor period, or who writes one, changes

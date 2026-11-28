@@ -106,6 +106,15 @@ greenhouse will make again tomorrow; a transition happened once.
 Read it back with `GET /api/devices/transitions?from=&to=&nodeId=&limit=`, which
 is what `apps/sim/fit/fit_burner.py` consumes.
 
+### `stale_sensor_periods`
+
+Each stretch the rules ran a role on its `onStale` policy because its sensors were stale: `zone_id`,
+`role`, the `policy` applied, `started_at`, and `ended_at`, null while still stale. Written on the
+transition into and out of stale, never per evaluation, and by the leader only. A partial unique
+index on `(zone_id, role) WHERE ended_at IS NULL` keeps one open period per role; `ON DELETE
+CASCADE` from `zones`. Like `pin_transitions`, not covered by the readings retention job. The rules
+for writing it are in [Reports](Reports.md#recording-stale-sensor-periods).
+
 ### `sensor_readings`
 
 - `INDEX (created_at)` and `INDEX (node_id, created_at)`. The old schema had **no index on

@@ -44,6 +44,12 @@ export type RuleReason =
   /** Stale, and the role's `onStale` says to drive it rather than hold. */
   | 'stale-failsafe';
 
+/** The reasons a decision applied the role's `onStale` policy rather than its rule. */
+export const STALE_SENSOR_REASONS: readonly RuleReason[] = [
+  'sensor-stale',
+  'stale-failsafe',
+];
+
 export interface RuleDecision {
   role: DeviceRole;
   desired: DesiredState;

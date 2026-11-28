@@ -16,6 +16,11 @@ import type { NodesService } from '../nodes/nodes.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { ZoneEntity } from '../zones/models';
 import { RulesService } from './rules.service';
+import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
+import {
+  fakeStaleSensorPeriodTable,
+  type FakeStaleSensorPeriodTable,
+} from './stale-sensor-period-table.fixtures';
 
 // 20:04Z is 12:04 PST, inside the 06:30-18:30 day window.
 const NOW = new Date('2026-01-10T20:04:00Z');
@@ -96,6 +101,8 @@ interface Setup {
   turnOff?: ReturnType<typeof vi.fn>;
   now?: Date;
   isLeader?: boolean;
+  staleSensorPeriodTable?: FakeStaleSensorPeriodTable;
+  staleSensorPeriodLog?: StaleSensorPeriodLog;
 }
 
 function makeService(setup: Setup = {}) {
@@ -147,6 +154,8 @@ function makeService(setup: Setup = {}) {
   const hardware = { isLeader: setup.isLeader ?? true } as {
     isLeader: boolean;
   };
+  const staleSensorPeriodTable =
+    setup.staleSensorPeriodTable ?? fakeStaleSensorPeriodTable();
 
   const service = new RulesService(
     zones,
@@ -157,9 +166,12 @@ function makeService(setup: Setup = {}) {
     new FixedClock(setup.now ?? NOW),
     // These cases are about what a leader decides; the follower has its own test.
     hardware as HardwareService,
+    setup.staleSensorPeriodLog ??
+      new StaleSensorPeriodLog(staleSensorPeriodTable.repository),
   );
   return {
     service,
+    staleSensorPeriodTable,
     nodes,
     turnOn,
     turnOff,
@@ -757,5 +769,156 @@ describe('publishing each rules cycle', () => {
         lastEvaluationAt: null,
       }),
     );
+  });
+});
+
+describe('recording stale-sensor periods', () => {
+  const STALE_SAMPLE = {
+    slug: 'elantris',
+    temperature: 2,
+    co2: 800,
+    observedAt: new Date('2026-01-10T19:00:00Z'),
+  };
+  const FRESH_SAMPLE = { ...STALE_SAMPLE, observedAt: OBSERVED };
+  const BURNER_ON_WHEN_STALE = zone({
+    rulesConfig: rulesConfig({
+      rules: {
+        ...rulesConfig().rules,
+        [DeviceRole.Co2Generator]: {
+          ...rulesConfig().rules[DeviceRole.Co2Generator]!,
+          onStale: 'on',
+        },
+      },
+    }),
+  });
+  const SCENARIOS: { name: string; setup: Setup }[] = [
+    { name: 'stale on hold', setup: { samples: [STALE_SAMPLE] } },
+    {
+      name: 'stale on a failsafe',
+      setup: { samples: [STALE_SAMPLE], zones: [BURNER_ON_WHEN_STALE] },
+    },
+    { name: 'fresh', setup: { samples: [FRESH_SAMPLE] } },
+  ];
+
+  function recordingOff(): StaleSensorPeriodLog {
+    return {
+      recordEvaluation: async () => undefined,
+      closeOpenPeriods: async () => undefined,
+    } as unknown as StaleSensorPeriodLog;
+  }
+
+  function failingTable(): FakeStaleSensorPeriodTable {
+    const table = fakeStaleSensorPeriodTable();
+    table.failWrites();
+    return table;
+  }
+
+  async function runTwoEvaluations(setup: Setup) {
+    const { service, turnOn, turnOff } = makeService({
+      devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
+      ...setup,
+    });
+    const evaluations = [
+      await service.evaluateAll(),
+      await service.evaluateAll(),
+    ];
+    return {
+      evaluations,
+      turnOn: turnOn.mock.calls,
+      turnOff: turnOff.mock.calls,
+    };
+  }
+
+  // History only: the rules must decide and drive exactly as they would with nothing recorded.
+  it.each(SCENARIOS)(
+    'decides and dispatches the same with recording on, off or failing: $name',
+    async ({ setup }) => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const withRecordingOff = await runTwoEvaluations({
+        ...setup,
+        staleSensorPeriodLog: recordingOff(),
+      });
+      const withRecordingOn = await runTwoEvaluations(setup);
+      const withRecordingFailing = await runTwoEvaluations({
+        ...setup,
+        staleSensorPeriodTable: failingTable(),
+      });
+      expect(withRecordingOn).toEqual(withRecordingOff);
+      expect(withRecordingFailing).toEqual(withRecordingOff);
+      vi.restoreAllMocks();
+    },
+  );
+
+  it('records the policy a leader applied, once per stale stretch', async () => {
+    const { service, staleSensorPeriodTable } = makeService({
+      samples: [STALE_SAMPLE],
+      zones: [BURNER_ON_WHEN_STALE],
+      devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
+    });
+    await service.evaluateAll();
+    await service.evaluateAll();
+    expect(staleSensorPeriodTable.rows).toEqual([
+      expect.objectContaining({
+        zoneId: 'zone-1',
+        role: DeviceRole.Co2Generator,
+        policy: 'on',
+        startedAt: NOW,
+        endedAt: null,
+      }),
+    ]);
+  });
+
+  it('records nothing for the roles the zone does not own', async () => {
+    const { service, staleSensorPeriodTable } = makeService({
+      samples: [STALE_SAMPLE],
+    });
+    await service.evaluateAll();
+    expect(staleSensorPeriodTable.rows.map((row) => row.role)).toEqual([
+      DeviceRole.Co2Generator,
+    ]);
+  });
+
+  it('records nothing when a follower is asked to evaluate', async () => {
+    const { service, staleSensorPeriodTable } = makeService({
+      samples: [STALE_SAMPLE],
+      isLeader: false,
+    });
+    await service.evaluateAll();
+    expect(staleSensorPeriodTable.rows).toEqual([]);
+  });
+
+  it('closes the periods a box left open when it boots as a follower', async () => {
+    const staleSensorPeriodTable = fakeStaleSensorPeriodTable([
+      {
+        id: 'left-open',
+        zoneId: 'zone-1',
+        role: DeviceRole.Co2Generator,
+        policy: 'hold',
+        startedAt: OBSERVED,
+        endedAt: null,
+      },
+    ]);
+    const { service } = makeService({
+      isLeader: false,
+      staleSensorPeriodTable,
+    });
+    await service.onApplicationBootstrap();
+    expect(staleSensorPeriodTable.rows[0].endedAt).toEqual(NOW);
+  });
+
+  it('leaves a leader to carry on or close them at its first evaluation', async () => {
+    const staleSensorPeriodTable = fakeStaleSensorPeriodTable([
+      {
+        id: 'left-open',
+        zoneId: 'zone-1',
+        role: DeviceRole.Co2Generator,
+        policy: 'hold',
+        startedAt: OBSERVED,
+        endedAt: null,
+      },
+    ]);
+    const { service } = makeService({ staleSensorPeriodTable });
+    await service.onApplicationBootstrap();
+    expect(staleSensorPeriodTable.rows[0].endedAt).toBeNull();
   });
 });

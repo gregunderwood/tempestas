@@ -265,7 +265,11 @@ node tools/seed-reading-history.mjs tempestas
   to about 0.6 °C, for the freeze-margin report to flag; every other night stays above about 2 °C.
   Humidity and CO2 are written only if the probe has ever reported them, and are null otherwise.
 - **The outage night is a gap.** The first node by slug sends no readings from 01:30 to 05:00 twelve
-  days ago, the same outage the runtime history writes, so the node health report lists it.
+  days ago, the same outage the runtime history writes, so the node health report lists it. When no
+  other node reads that node's zone, the night is also written to `stale_sensor_periods` for each
+  role the zone owns, from the sensors' maximum age after 01:30 to 05:00, with the rule's
+  `onStale` policy. A rerun replaces only periods that start inside the seeded stretch, where no
+  real evaluation can have written one.
 - **Never touches a real reading.** Each seeded row has `boot_id` `seeded-history`. A rerun deletes
   only those rows, for the probes it reseeds, so it never doubles them. Each probe's seed stops just
   before its first real reading at or after the window start, so nothing at or after that reading
