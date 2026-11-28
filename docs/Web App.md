@@ -381,7 +381,7 @@ reads 30 days of readings, which is a heavy query on the Pi. Node health is fetc
 node push, since a node going quiet, coming back or rebooting is what changes it, and whenever the
 set of zones and roles running on a stale policy in the `rules:cycle` changes, which is when a
 stale-sensor period opens or closes. The leader writes the period before it publishes that cycle,
-so the refetch finds it. The server side, and the rules for unknown spans, midnight and offline nodes, are
+so the refetch finds it; if that write fails, the next node push brings the period in. The server side, and the rules for unknown spans, midnight and offline nodes, are
 in [Reports](Infrastructure/Reports.md).
 
 It replaced a Readings screen that listed the latest hundred rows, newest first. `/readings` still

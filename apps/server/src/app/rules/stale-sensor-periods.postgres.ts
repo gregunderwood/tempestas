@@ -123,7 +123,7 @@ describe('stale-sensor periods against Postgres', () => {
     ).rejects.toThrow(/ux_stale_sensor_periods_one_open/);
   });
 
-  it('finds the periods overlapping a window, the open one included, newest first', async () => {
+  it('finds the periods overlapping a window, the open one included', async () => {
     const window = { from: TEN_PM, to: ELEVEN_PM };
     await periods.insert([
       {
@@ -160,10 +160,13 @@ describe('stale-sensor periods against Postgres', () => {
 
     expect(
       found.map((period) => [period.role, period.policy, period.startedAt]),
-    ).toEqual([
-      [DeviceRole.HeatTape, 'hold', TEN_PM],
-      [DeviceRole.Heater, 'on', NINE_PM],
-    ]);
+    ).toEqual(
+      expect.arrayContaining([
+        [DeviceRole.HeatTape, 'hold', TEN_PM],
+        [DeviceRole.Heater, 'on', NINE_PM],
+      ]),
+    );
+    expect(found).toHaveLength(2);
   });
 
   it('goes with its zone when the zone is deleted', async () => {

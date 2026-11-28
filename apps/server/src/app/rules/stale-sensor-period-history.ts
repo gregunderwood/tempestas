@@ -7,7 +7,7 @@ import {
 import type { ReadingWindow } from '../readings/reading-window';
 import type { StaleSensorPeriodEntity } from './models';
 
-/** Every period that overlaps the window, still-open ones included, newest first. */
+/** Every period that overlaps the window, still-open ones included. */
 export function findStaleSensorPeriodsOverlapping(
   periods: Repository<StaleSensorPeriodEntity>,
   window: ReadingWindow,
@@ -21,6 +21,5 @@ export function findStaleSensorPeriodsOverlapping(
         endedAt: MoreThanOrEqual(window.from),
       },
     ],
-    order: { startedAt: 'DESC' },
   });
 }

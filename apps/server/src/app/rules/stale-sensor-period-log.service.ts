@@ -18,7 +18,7 @@ export interface RecordedZone {
   slug: string;
 }
 
-// History only: nothing here can change, delay or fail a decision. See docs/Infrastructure/Reports.md
+// History only: nothing here can change or fail a decision. See docs/Infrastructure/Reports.md
 @Injectable()
 export class StaleSensorPeriodLog {
   private readonly logger = new Logger(StaleSensorPeriodLog.name);
