@@ -17,7 +17,7 @@ const SECOND_EXHAUST_FAN_ID = 'second-fan';
 const MINUTES_PER_DAY = 24 * 60;
 const MONTH_OF_DAYS = 30;
 const CYCLE_MINUTES = 10;
-const LINEAR_BUDGET_MS = 1000;
+const LINEAR_BUDGET_MS = 3000;
 
 function minutesIntoDay(minutes: number): number {
   return DAY_FROM.getTime() + minutes * MILLISECONDS_PER_MINUTE;

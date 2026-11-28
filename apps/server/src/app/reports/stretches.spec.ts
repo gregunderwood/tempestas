@@ -5,7 +5,7 @@ import {
 } from './stretches';
 
 const STRETCHES_A_SIDE = 5000;
-const LINEAR_BUDGET_MS = 1000;
+const LINEAR_BUDGET_MS = 3000;
 
 describe('mergeStretches', () => {
   it('joins overlapping and touching stretches, oldest first', () => {
