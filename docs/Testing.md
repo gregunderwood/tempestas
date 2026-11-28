@@ -138,7 +138,9 @@ PR's head commit or if tracked files have changes. It then:
   `_after` in `tempestas-db`, migrated with that side's own migrations, the zones copied from the
   dev database `tempestas`, the server with `HARDWARE_DRIVER=fake`, both simulated nodes admitted
   and a device created on each relay pin with its zone's roles, so the rules switch them and the
-  pages show equipment, and `nx serve web` proxied to it.
+  pages show equipment, and `nx serve web` proxied to it. A pin left over takes a role that no pin
+  on the zone's own node could carry, so a zone whose node is sensor-only, like the greenhouse
+  here, still gets its CO2 generator on the other node's spare relay.
 - **seeds 30 days of history with `--history`**, using each side's own seeders (this checkout's
   when the base has none), once the devices are created and the first real readings have arrived:
   `tools/seed-runtime-history.mjs`, then `tools/seed-reading-history.mjs`. See below.
