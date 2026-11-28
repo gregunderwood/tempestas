@@ -13,6 +13,11 @@ const FULL_BUCKET_MS = 5 * MILLISECONDS_PER_MINUTE;
 const GENERATOR_ID = 'burner';
 const SECOND_GENERATOR_ID = 'second-burner';
 const EXHAUST_FAN_ID = 'fan';
+const SECOND_EXHAUST_FAN_ID = 'second-fan';
+const MINUTES_PER_DAY = 24 * 60;
+const MONTH_OF_DAYS = 30;
+const CYCLE_MINUTES = 10;
+const LINEAR_BUDGET_MS = 1000;
 
 function minutesIntoDay(minutes: number): number {
   return DAY_FROM.getTime() + minutes * MILLISECONDS_PER_MINUTE;
@@ -46,6 +51,34 @@ function span(
     toMs: minutesIntoDay(toMinutes),
     ending: 'transition',
   };
+}
+
+function cycleEveryTenMinutes(
+  deviceId: string,
+  fromMinutes: number,
+  toMinutes: number,
+): Span[] {
+  const spans: Span[] = [];
+  for (
+    let cycleStart = fromMinutes;
+    cycleStart < toMinutes;
+    cycleStart += CYCLE_MINUTES
+  ) {
+    const halfway = cycleStart + CYCLE_MINUTES / 2;
+    spans.push(span(deviceId, 'on', cycleStart, halfway));
+    spans.push(span(deviceId, 'off', halfway, cycleStart + CYCLE_MINUTES));
+  }
+  return spans;
+}
+
+function monthOfDays(): ZoneCo2EnrichmentInput['days'] {
+  return Array.from({ length: MONTH_OF_DAYS }, (_, daysBack) => ({
+    from: new Date(minutesIntoDay(-daysBack * MINUTES_PER_DAY)),
+    to: new Date(
+      DAY_TO.getTime() - daysBack * MINUTES_PER_DAY * MILLISECONDS_PER_MINUTE,
+    ),
+    inProgress: false,
+  }));
 }
 
 function summarise(overrides: Partial<ZoneCo2EnrichmentInput> = {}) {
@@ -203,5 +236,34 @@ describe('summariseZoneCo2Enrichment', () => {
       ],
     }).days;
     expect(day.generator).toEqual({ hoursOn: 0, hoursUnknown: 2 });
+  });
+
+  it('stays linear in the spans over a month of two generators and two fans cycling', () => {
+    const monthStartMinutes = -(MONTH_OF_DAYS - 1) * MINUTES_PER_DAY;
+    const dayEndMinutes = 720;
+    const cycling = (deviceId: string) =>
+      cycleEveryTenMinutes(deviceId, monthStartMinutes, dayEndMinutes);
+    const startedMs = performance.now();
+    const zone = summarise({
+      days: monthOfDays(),
+      generatorSpansByDevice: [
+        cycling(GENERATOR_ID),
+        cycling(SECOND_GENERATOR_ID),
+      ],
+      exhaustFanSpansByDevice: [
+        cycling(EXHAUST_FAN_ID),
+        cycling(SECOND_EXHAUST_FAN_ID),
+      ],
+    });
+    const elapsedMs = performance.now() - startedMs;
+    expect(zone.days).toHaveLength(MONTH_OF_DAYS);
+    for (const day of zone.days) {
+      expect(day.generator).toEqual({ hoursOn: 6, hoursUnknown: 0 });
+      expect(day.exhaustWhileGeneratorOn).toEqual({
+        hoursOn: 6,
+        hoursUnknown: 0,
+      });
+    }
+    expect(elapsedMs).toBeLessThan(LINEAR_BUDGET_MS);
   });
 });

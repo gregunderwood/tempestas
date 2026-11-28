@@ -21,19 +21,28 @@ export function mergeStretches(stretches: readonly Stretch[]): Stretch[] {
   return merged;
 }
 
-/** The time in both, from merged stretches on each side. */
+/** The time in both, oldest first, in one sweep over the two sides. */
 export function intersectStretches(
   first: readonly Stretch[],
   second: readonly Stretch[],
 ): Stretch[] {
-  return mergeStretches(
-    first.flatMap((firstStretch) =>
-      second.map((secondStretch) => ({
-        fromMs: Math.max(firstStretch.fromMs, secondStretch.fromMs),
-        toMs: Math.min(firstStretch.toMs, secondStretch.toMs),
-      })),
-    ),
-  );
+  const firstMerged = mergeStretches(first);
+  const secondMerged = mergeStretches(second);
+  const overlaps: Stretch[] = [];
+  let firstIndex = 0;
+  let secondIndex = 0;
+  while (firstIndex < firstMerged.length && secondIndex < secondMerged.length) {
+    const firstStretch = firstMerged[firstIndex];
+    const secondStretch = secondMerged[secondIndex];
+    const overlap = {
+      fromMs: Math.max(firstStretch.fromMs, secondStretch.fromMs),
+      toMs: Math.min(firstStretch.toMs, secondStretch.toMs),
+    };
+    if (overlap.toMs > overlap.fromMs) overlaps.push(overlap);
+    if (firstStretch.toMs < secondStretch.toMs) firstIndex += 1;
+    else secondIndex += 1;
+  }
+  return overlaps;
 }
 
 export function measureStretches(stretches: readonly Stretch[]): number {

@@ -56,12 +56,23 @@ interface RelayStretches {
   hours: RelayHours;
 }
 
+interface RoleStretches {
+  on: Stretch[];
+  allOff: Stretch[];
+}
+
+interface ZoneRoles {
+  generator: RoleStretches;
+  exhaustFan: RoleStretches | null;
+}
+
 const HOUR_DECIMALS = 2;
 
 export function summariseZoneCo2Enrichment(
   input: ZoneCo2EnrichmentInput,
 ): ZoneCo2Enrichment {
   const zoneBuckets = groupProbesByBucket(input.co2Buckets);
+  const roles = findZoneRoles(input);
   return {
     zoneId: input.zone.id,
     zoneSlug: input.zone.slug,
@@ -71,21 +82,30 @@ export function summariseZoneCo2Enrichment(
     targetPpm: input.targetPpm,
     sensorSource: input.sensorSource,
     hasExhaustFan: input.exhaustFanSpansByDevice !== null,
-    days: input.days.map((day) => summariseDay(day, zoneBuckets, input)),
+    days: input.days.map((day) => summariseDay(day, zoneBuckets, roles, input)),
+  };
+}
+
+function findZoneRoles(input: ZoneCo2EnrichmentInput): ZoneRoles {
+  return {
+    generator: findRoleStretches(input.generatorSpansByDevice),
+    exhaustFan:
+      input.exhaustFanSpansByDevice === null
+        ? null
+        : findRoleStretches(input.exhaustFanSpansByDevice),
   };
 }
 
 function summariseDay(
   day: PeriodWindow,
   zoneBuckets: readonly ZoneBucket[],
+  roles: ZoneRoles,
   input: ZoneCo2EnrichmentInput,
 ): Co2EnrichmentDay {
   const readings = zoneBuckets
     .filter((bucket) => isWithinDay(bucket.atMs, day))
     .flatMap((bucket) => readBySource(bucket, input.sensorSource));
-  const generator = measureRelayWithin(input.generatorSpansByDevice, [
-    toStretch(day),
-  ]);
+  const generator = measureRelayWithin(roles.generator, [toStretch(day)]);
   return {
     from: day.from.toISOString(),
     to: day.to.toISOString(),
@@ -95,12 +115,9 @@ function summariseDay(
     hoursBelowTarget: countHoursBelow(readings, input.targetPpm),
     generator: generator.hours,
     exhaustWhileGeneratorOn:
-      input.exhaustFanSpansByDevice === null
+      roles.exhaustFan === null
         ? null
-        : measureRelayWithin(
-            input.exhaustFanSpansByDevice,
-            generator.onStretches,
-          ).hours,
+        : measureRelayWithin(roles.exhaustFan, generator.onStretches).hours,
   };
 }
 
@@ -159,19 +176,11 @@ function countHoursBelow(
 
 // Unknown is whatever is neither known on nor known off, so a gap in history is never counted as off.
 function measureRelayWithin(
-  spansByDevice: readonly (readonly Span[])[],
+  role: RoleStretches,
   within: readonly Stretch[],
 ): RelayStretches {
-  const onStretches = intersectStretches(
-    mergeStretches(
-      spansByDevice.flatMap((spans) => stretchesInState(spans, 'on')),
-    ),
-    within,
-  );
-  const offStretches = intersectStretches(
-    findStretchesAllOff(spansByDevice),
-    within,
-  );
+  const onStretches = intersectStretches(role.on, within);
+  const offStretches = intersectStretches(role.allOff, within);
   const onMs = measureStretches(onStretches);
   const offOnlyMs =
     measureStretches(offStretches) -
@@ -180,6 +189,17 @@ function measureRelayWithin(
   return {
     onStretches,
     hours: { hoursOn: toHours(onMs), hoursUnknown: toHours(unknownMs) },
+  };
+}
+
+function findRoleStretches(
+  spansByDevice: readonly (readonly Span[])[],
+): RoleStretches {
+  return {
+    on: mergeStretches(
+      spansByDevice.flatMap((spans) => stretchesInState(spans, 'on')),
+    ),
+    allOff: findStretchesAllOff(spansByDevice),
   };
 }
 
