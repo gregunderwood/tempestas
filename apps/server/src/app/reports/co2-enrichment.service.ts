@@ -187,11 +187,14 @@ function summariseZone(
     co2Buckets: history.co2Buckets.filter((bucket) =>
       zone.nodeIds.includes(bucket.nodeId),
     ),
-    generatorSpans: findDeviceSpans(history.spans, enrichedZone.generatorIds),
-    exhaustFanSpans:
+    generatorSpansByDevice: groupSpansByDevice(
+      history.spans,
+      enrichedZone.generatorIds,
+    ),
+    exhaustFanSpansByDevice:
       exhaustFanIds === null
         ? null
-        : findDeviceSpans(history.spans, exhaustFanIds),
+        : groupSpansByDevice(history.spans, exhaustFanIds),
   });
 }
 
@@ -214,11 +217,11 @@ function listDeviceIdsWithRole(
     .map((device) => device.id);
 }
 
-function findDeviceSpans(
+function groupSpansByDevice(
   spans: readonly Span[],
   deviceIds: readonly string[],
-): Span[] {
-  return spans.filter(
-    (span) => span.deviceId !== null && deviceIds.includes(span.deviceId),
+): Span[][] {
+  return deviceIds.map((deviceId) =>
+    spans.filter((span) => span.deviceId === deviceId),
   );
 }

@@ -224,7 +224,8 @@ Nights are left out: at night the burner is frost protection and never consults 
 - **The average is weighted by hold**, so a stretch with fewer readings counts for less, not more.
 - **Generator hours** come from the same `relay-spans.ts` as equipment runtime: hours known on
   within the day, and hours unknown, being whatever is neither known on nor known off. Two
-  generators running at once count once.
+  generators running at once count once, and the role is off only while every one of its devices
+  is known off, so one device's gap reads as unknown.
 - **Exhaust while on** is the exhaust fan's hours within the generator's hours on: fan known on, and
   fan unknown, apart. That is the CO2 the burner made going straight out. A zone with no
   `exhaust_fan` device shows no column. While the legacy app still runs the fan, tempestas has no

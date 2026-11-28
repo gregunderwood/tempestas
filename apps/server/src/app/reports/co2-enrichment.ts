@@ -31,10 +31,10 @@ export interface ZoneCo2EnrichmentInput {
   days: readonly PeriodWindow[];
   /** This zone's probes' CO2 only, every day in one window. */
   co2Buckets: readonly HeldBucketRow[];
-  /** Every span of the zone's CO2 generators. */
-  generatorSpans: readonly Span[];
-  /** Every span of the zone's exhaust fans; null when it has none. */
-  exhaustFanSpans: readonly Span[] | null;
+  /** Every span of the zone's CO2 generators, one list per device. */
+  generatorSpansByDevice: readonly (readonly Span[])[];
+  /** Every span of the zone's exhaust fans, one list per device; null when it has none. */
+  exhaustFanSpansByDevice: readonly (readonly Span[])[] | null;
 }
 
 interface HeldProbeValue extends ProbeValue {
@@ -70,7 +70,7 @@ export function summariseZoneCo2Enrichment(
     nodeIds: input.zone.nodeIds,
     targetPpm: input.targetPpm,
     sensorSource: input.sensorSource,
-    hasExhaustFan: input.exhaustFanSpans !== null,
+    hasExhaustFan: input.exhaustFanSpansByDevice !== null,
     days: input.days.map((day) => summariseDay(day, zoneBuckets, input)),
   };
 }
@@ -83,7 +83,9 @@ function summariseDay(
   const readings = zoneBuckets
     .filter((bucket) => isWithinDay(bucket.atMs, day))
     .flatMap((bucket) => readBySource(bucket, input.sensorSource));
-  const generator = measureRelayWithin(input.generatorSpans, [toStretch(day)]);
+  const generator = measureRelayWithin(input.generatorSpansByDevice, [
+    toStretch(day),
+  ]);
   return {
     from: day.from.toISOString(),
     to: day.to.toISOString(),
@@ -93,10 +95,12 @@ function summariseDay(
     hoursBelowTarget: countHoursBelow(readings, input.targetPpm),
     generator: generator.hours,
     exhaustWhileGeneratorOn:
-      input.exhaustFanSpans === null
+      input.exhaustFanSpansByDevice === null
         ? null
-        : measureRelayWithin(input.exhaustFanSpans, generator.onStretches)
-            .hours,
+        : measureRelayWithin(
+            input.exhaustFanSpansByDevice,
+            generator.onStretches,
+          ).hours,
   };
 }
 
@@ -155,12 +159,17 @@ function countHoursBelow(
 
 // Unknown is whatever is neither known on nor known off, so a gap in history is never counted as off.
 function measureRelayWithin(
-  spans: readonly Span[],
+  spansByDevice: readonly (readonly Span[])[],
   within: readonly Stretch[],
 ): RelayStretches {
-  const onStretches = intersectStretches(stretchesInState(spans, 'on'), within);
+  const onStretches = intersectStretches(
+    mergeStretches(
+      spansByDevice.flatMap((spans) => stretchesInState(spans, 'on')),
+    ),
+    within,
+  );
   const offStretches = intersectStretches(
-    stretchesInState(spans, 'off'),
+    findStretchesAllOff(spansByDevice),
     within,
   );
   const onMs = measureStretches(onStretches);
@@ -172,6 +181,16 @@ function measureRelayWithin(
     onStretches,
     hours: { hoursOn: toHours(onMs), hoursUnknown: toHours(unknownMs) },
   };
+}
+
+// A role is off only while every one of its devices is known off; one device's gap leaves it unknown.
+function findStretchesAllOff(
+  spansByDevice: readonly (readonly Span[])[],
+): Stretch[] {
+  if (spansByDevice.length === 0) return [];
+  return spansByDevice
+    .map((spans) => stretchesInState(spans, 'off'))
+    .reduce((allOff, deviceOff) => intersectStretches(allOff, deviceOff));
 }
 
 function stretchesInState(

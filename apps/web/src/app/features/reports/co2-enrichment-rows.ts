@@ -82,15 +82,25 @@ function describeCo2(zone: ZoneCo2Enrichment): string[] {
 }
 
 function describeGenerator(zone: ZoneCo2Enrichment): string {
-  const generatorHours = formatHours(
-    sumOverDays(zone.days, (day) => day.generator.hoursOn),
+  const generatorHours = formatRelayHours(
+    sumRelayHours(zone.days, (day) => day.generator),
   );
   const generator = `Generator on ${generatorHours}`;
   if (!zone.hasExhaustFan) return `${generator}; no exhaust fan in this zone.`;
-  const exhaustHours = formatHours(
-    sumOverDays(zone.days, (day) => day.exhaustWhileGeneratorOn?.hoursOn ?? 0),
+  const exhaustHours = formatRelayHours(
+    sumRelayHours(zone.days, (day) => day.exhaustWhileGeneratorOn),
   );
   return `${generator}, with the exhaust fan running for ${exhaustHours} of it.`;
+}
+
+function sumRelayHours(
+  days: readonly Co2EnrichmentDay[],
+  readHours: (day: Co2EnrichmentDay) => RelayHours | null,
+): RelayHours {
+  return {
+    hoursOn: sumOverDays(days, (day) => readHours(day)?.hoursOn ?? 0),
+    hoursUnknown: sumOverDays(days, (day) => readHours(day)?.hoursUnknown ?? 0),
+  };
 }
 
 function labelDay(day: Co2EnrichmentDay, formatDate: InstantFormatter): string {

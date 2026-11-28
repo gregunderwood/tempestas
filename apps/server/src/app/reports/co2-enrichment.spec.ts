@@ -11,6 +11,7 @@ const DAY_FROM = new Date('2026-11-24T14:30:00Z');
 const DAY_TO = new Date('2026-11-25T02:30:00Z');
 const FULL_BUCKET_MS = 5 * MILLISECONDS_PER_MINUTE;
 const GENERATOR_ID = 'burner';
+const SECOND_GENERATOR_ID = 'second-burner';
 const EXHAUST_FAN_ID = 'fan';
 
 function minutesIntoDay(minutes: number): number {
@@ -60,8 +61,8 @@ function summarise(overrides: Partial<ZoneCo2EnrichmentInput> = {}) {
     sensorSource: 'mean',
     days: [{ from: DAY_FROM, to: DAY_TO, inProgress: false }],
     co2Buckets: [],
-    generatorSpans: [],
-    exhaustFanSpans: null,
+    generatorSpansByDevice: [],
+    exhaustFanSpansByDevice: null,
     ...overrides,
   });
 }
@@ -132,10 +133,12 @@ describe('summariseZoneCo2Enrichment', () => {
 
   it("counts the generator's hours on within the day, and the rest not known off as unknown", () => {
     const [day] = summarise({
-      generatorSpans: [
-        span(GENERATOR_ID, 'on', -60, 60),
-        span(GENERATOR_ID, 'off', 60, 600),
-        span(GENERATOR_ID, 'unknown', 600, 660),
+      generatorSpansByDevice: [
+        [
+          span(GENERATOR_ID, 'on', -60, 60),
+          span(GENERATOR_ID, 'off', 60, 600),
+          span(GENERATOR_ID, 'unknown', 600, 660),
+        ],
       ],
     }).days;
     expect(day.generator).toEqual({ hoursOn: 1, hoursUnknown: 2 });
@@ -143,15 +146,16 @@ describe('summariseZoneCo2Enrichment', () => {
 
   it('counts the exhaust fan only while the generator was on', () => {
     const zone = summarise({
-      generatorSpans: [
-        span(GENERATOR_ID, 'on', 0, 120),
-        span(GENERATOR_ID, 'off', 120, 720),
+      generatorSpansByDevice: [
+        [span(GENERATOR_ID, 'on', 0, 120), span(GENERATOR_ID, 'off', 120, 720)],
       ],
-      exhaustFanSpans: [
-        span(EXHAUST_FAN_ID, 'off', 0, 30),
-        span(EXHAUST_FAN_ID, 'on', 30, 60),
-        span(EXHAUST_FAN_ID, 'off', 60, 90),
-        span(EXHAUST_FAN_ID, 'on', 200, 300),
+      exhaustFanSpansByDevice: [
+        [
+          span(EXHAUST_FAN_ID, 'off', 0, 30),
+          span(EXHAUST_FAN_ID, 'on', 30, 60),
+          span(EXHAUST_FAN_ID, 'off', 60, 90),
+          span(EXHAUST_FAN_ID, 'on', 200, 300),
+        ],
       ],
     });
     expect(zone.hasExhaustFan).toBe(true);
@@ -163,20 +167,41 @@ describe('summariseZoneCo2Enrichment', () => {
 
   it('has no exhaust hours for a zone without an exhaust fan', () => {
     const [day] = summarise({
-      generatorSpans: [span(GENERATOR_ID, 'on', 0, 60)],
+      generatorSpansByDevice: [[span(GENERATOR_ID, 'on', 0, 60)]],
     }).days;
     expect(day.exhaustWhileGeneratorOn).toBeNull();
   });
 
   it('counts two generators running together once', () => {
     const [day] = summarise({
-      generatorSpans: [
-        span(GENERATOR_ID, 'on', 0, 60),
-        span('second-burner', 'on', 30, 90),
-        span(GENERATOR_ID, 'off', 60, 720),
-        span('second-burner', 'off', 90, 720),
+      generatorSpansByDevice: [
+        [span(GENERATOR_ID, 'on', 0, 60), span(GENERATOR_ID, 'off', 60, 720)],
+        [
+          span(SECOND_GENERATOR_ID, 'on', 30, 90),
+          span(SECOND_GENERATOR_ID, 'off', 90, 720),
+        ],
       ],
     }).days;
     expect(day.generator).toEqual({ hoursOn: 1.5, hoursUnknown: 0 });
+  });
+
+  it('leaves a stretch unknown when one generator is off and another has no history', () => {
+    const [day] = summarise({
+      generatorSpansByDevice: [[span(GENERATOR_ID, 'off', 0, 720)], []],
+    }).days;
+    expect(day.generator).toEqual({ hoursOn: 0, hoursUnknown: 12 });
+  });
+
+  it('leaves a stretch unknown when one generator is off and another is unknown', () => {
+    const [day] = summarise({
+      generatorSpansByDevice: [
+        [span(GENERATOR_ID, 'off', 0, 720)],
+        [
+          span(SECOND_GENERATOR_ID, 'off', 0, 600),
+          span(SECOND_GENERATOR_ID, 'unknown', 600, 720),
+        ],
+      ],
+    }).days;
+    expect(day.generator).toEqual({ hoursOn: 0, hoursUnknown: 2 });
   });
 });

@@ -145,6 +145,24 @@ describe('summariseEnrichment', () => {
     ]);
   });
 
+  it('gives the unknown hours of the generator and the exhaust fan apart from their hours on', () => {
+    const zone = greenhouse({
+      days: [
+        enrichmentDay({
+          generator: { hoursOn: 4, hoursUnknown: 1 },
+          exhaustWhileGeneratorOn: { hoursOn: 0, hoursUnknown: 4 },
+        }),
+        enrichmentDay({
+          generator: { hoursOn: 2, hoursUnknown: 0 },
+          exhaustWhileGeneratorOn: { hoursOn: 0, hoursUnknown: 2 },
+        }),
+      ],
+    });
+    expect(summariseEnrichment(zone)[1]).toBe(
+      'Generator on 6.0 h (1.0 h unknown), with the exhaust fan running for 0.0 h (6.0 h unknown) of it.',
+    );
+  });
+
   it('says so when no day had CO₂ readings', () => {
     const zone = greenhouse({
       days: [enrichmentDay({ averageCo2Ppm: null, hoursWithReadings: 0 })],
