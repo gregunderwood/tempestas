@@ -39,6 +39,7 @@ import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveReadings } from '../../core/live-readings';
 import { Gauge } from '../../shared/gauge/gauge';
 import { metricsFor, nodeMetrics } from '../../shared/metrics';
+import { RelayStatePipe } from '../../shared/relay-state';
 import { LONGEST_TIMEOUT_MILLISECONDS } from '../../shared/time';
 import { isHeldOffByInterlock } from '../devices/device-hold';
 import { NodeUpdateCard, type UpdateConfirmation } from './node-update-card';
@@ -106,7 +107,14 @@ function describeNodeHeading(slug: string, node: Node | null) {
 
 @Component({
   selector: 'temp-node-detail',
-  imports: [MatCardModule, DatePipe, RouterLink, Gauge, NodeUpdateCard],
+  imports: [
+    MatCardModule,
+    DatePipe,
+    RouterLink,
+    Gauge,
+    NodeUpdateCard,
+    RelayStatePipe,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="crumb"><a routerLink="/nodes">← All nodes</a></nav>
@@ -157,7 +165,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
                 <div class="relay__head">
                   <span class="relay__name">{{ device.name }}</span>
                   <span class="relay__state">{{
-                    device.isOn ? 'ON' : 'off'
+                    device.isOn | relayState
                   }}</span>
                 </div>
                 <div class="relay__facts">

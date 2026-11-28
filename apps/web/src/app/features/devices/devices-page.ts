@@ -7,6 +7,7 @@ import { ApiService } from '../../core/api.service';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveDevices } from '../../core/live-devices';
 import type { Device } from '@tempestas/domain';
+import { RelayStatePipe } from '../../shared/relay-state';
 import { isHeldOffByInterlock } from './device-hold';
 import {
   DEVICE_FORM_DIALOG_SIZE,
@@ -17,7 +18,12 @@ import {
 // No force-on here: it bypasses the burner's anti-short-cycle interlock.
 @Component({
   selector: 'temp-devices-page',
-  imports: [MatCardModule, MatButtonModule, MatSlideToggleModule],
+  imports: [
+    MatCardModule,
+    MatButtonModule,
+    MatSlideToggleModule,
+    RelayStatePipe,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="temp-toolbar">
@@ -46,7 +52,7 @@ import {
           </mat-card-header>
           <mat-card-content>
             <p>
-              <strong>{{ device.isOn ? 'ON' : 'off' }}</strong>
+              <strong>{{ device.isOn | relayState }}</strong>
             </p>
             @if (isHeldOffByInterlock(device)) {
               <p class="temp-muted">

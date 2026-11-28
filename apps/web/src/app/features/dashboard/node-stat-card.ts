@@ -2,12 +2,13 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { RouterLink } from '@angular/router';
+import { RelayStatePipe } from '../../shared/relay-state';
 import type { NodeStatCard } from './node-stats';
 import { UNKNOWN_VALUE } from './system-summary';
 
 @Component({
   selector: 'temp-node-stat-card',
-  imports: [MatCardModule, RouterLink, DatePipe],
+  imports: [MatCardModule, RouterLink, DatePipe, RelayStatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <mat-card appearance="outlined" [class.card--quiet]="card().isQuiet">
@@ -59,13 +60,9 @@ import { UNKNOWN_VALUE } from './system-summary';
               <li class="relay" [class.relay--on]="relay.isOn">
                 <span>{{ relay.name }}</span>
                 <span class="relay__state">
-                  @if (relay.isOn) {
-                    ON
-                    @if (relay.onAt) {
-                      since {{ relay.onAt | date: relay.onAtFormat }}
-                    }
-                  } @else {
-                    off
+                  {{ relay.isOn | relayState }}
+                  @if (relay.isOn && relay.onAt) {
+                    since {{ relay.onAt | date: relay.onAtFormat }}
                   }
                 </span>
               </li>
