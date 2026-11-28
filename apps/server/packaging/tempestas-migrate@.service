@@ -1,0 +1,21 @@
+# systemctl start tempestas-migrate@show.service: exits 3 when pending, 4 when a pending one is irreversible.
+# A unit, so the database password comes from server.env and never from a command line.
+
+[Unit]
+Description=tempestas migrations (%i)
+After=postgresql.service
+Requires=postgresql.service
+ConditionPathExists=/etc/tempestas/server.env
+
+[Service]
+Type=oneshot
+User=tempestas
+Group=tempestas
+StateDirectory=tempestas
+WorkingDirectory=/var/lib/tempestas
+ExecStart=/usr/lib/tempestas/node/bin/node /usr/lib/tempestas/server/main.js migrate:%i
+EnvironmentFile=/etc/tempestas/server.env
+Environment=NODE_ENV=production
+Environment=APPLIED_MIGRATIONS_FILE=/var/lib/tempestas/applied-migrations.json
+StandardOutput=journal
+StandardError=journal

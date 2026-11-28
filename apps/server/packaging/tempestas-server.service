@@ -1,0 +1,40 @@
+[Unit]
+Description=tempestas controller (API, rules engine, web app)
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md
+After=network-online.target postgresql.service mosquitto.service
+Wants=network-online.target
+Requires=postgresql.service
+ConditionPathExists=/etc/tempestas/server.env
+# In [Unit]: under [Service] systemd logs `Unknown key` and falls back to the 10s default.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=tempestas
+Group=tempestas
+StateDirectory=tempestas
+WorkingDirectory=/var/lib/tempestas
+ExecStart=/usr/lib/tempestas/node/bin/node /usr/lib/tempestas/server/main.js
+EnvironmentFile=/etc/tempestas/server.env
+Environment=NODE_ENV=production
+
+Restart=on-failure
+RestartSec=5
+
+# The agent enforces the dead-man, so the OOM killer takes this first: agent -900 < mosquitto -700 < postgres -500 < server -300.
+OOMScoreAdjust=-300
+
+StandardOutput=journal
+StandardError=journal
+
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

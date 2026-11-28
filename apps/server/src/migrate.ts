@@ -24,6 +24,8 @@ export const APPLIED_MIGRATIONS_FILE = join(
   '..',
   'applied-migrations.json',
 );
+// A package's code is read-only, so its migrate unit keeps the record in /var/lib/tempestas.
+const APPLIED_MIGRATIONS_FILE_SETTING = 'APPLIED_MIGRATIONS_FILE';
 
 export interface MigrationCommandOptions {
   readSetting?: ReadSetting;
@@ -58,7 +60,8 @@ export async function runMigrationCommand(
   command: string,
   {
     readSetting = readProcessEnvironment,
-    appliedMigrationsFile = APPLIED_MIGRATIONS_FILE,
+    appliedMigrationsFile = readSetting(APPLIED_MIGRATIONS_FILE_SETTING) ??
+      APPLIED_MIGRATIONS_FILE,
   }: MigrationCommandOptions = {},
 ): Promise<number> {
   const migrationCommand = MIGRATION_COMMANDS.get(command);

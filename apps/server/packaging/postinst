@@ -1,0 +1,87 @@
+#!/bin/sh
+set -e
+
+SERVICE_USER=tempestas
+CONFIG_DIRECTORY=/etc/tempestas
+SERVER_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/server.env
+STATE_DIRECTORY=/var/lib/tempestas
+APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
+SERVER_UNIT=tempestas-server.service
+EXIT_MIGRATIONS_PENDING=3
+EXIT_IRREVERSIBLE_MIGRATIONS_PENDING=4
+
+create_service_user() {
+  if ! getent passwd "$SERVICE_USER" >/dev/null; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$SERVICE_USER"
+  fi
+}
+
+create_directories() {
+  if [ ! -d "$CONFIG_DIRECTORY" ]; then
+    install -d -m 0750 -o root -g "$SERVICE_USER" "$CONFIG_DIRECTORY"
+  fi
+  install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY"
+}
+
+is_systemd_running() {
+  [ -d /run/systemd/system ]
+}
+
+is_configured() {
+  [ -f "$SERVER_ENVIRONMENT_FILE" ]
+}
+
+# Kept per version, so revert-applied after an upgrade undoes only that upgrade's migrations.
+set_aside_previous_versions_record() {
+  previous_version="$1"
+  if [ -n "$previous_version" ] && [ -f "$APPLIED_MIGRATIONS_FILE" ]; then
+    mv "$APPLIED_MIGRATIONS_FILE" "$STATE_DIRECTORY/applied-migrations-$previous_version.json"
+  fi
+}
+
+read_show_status() {
+  if systemctl start tempestas-migrate@show.service; then
+    echo 0
+    return
+  fi
+  systemctl show --property=ExecMainStatus --value tempestas-migrate@show.service
+  systemctl reset-failed tempestas-migrate@show.service
+}
+
+# As a deploy does, but with no flag to allow an irreversible one: the old version keeps running until a human decides.
+migrate_if_pending() {
+  show_status="$(read_show_status)"
+  case "$show_status" in
+    0) ;;
+    "$EXIT_MIGRATIONS_PENDING") systemctl start tempestas-migrate@run.service ;;
+    "$EXIT_IRREVERSIBLE_MIGRATIONS_PENDING")
+      echo "A pending migration cannot be reverted; see: journalctl -u tempestas-migrate@show.service -n 20" >&2
+      echo "Once you mean it: sudo systemctl start tempestas-migrate@run.service && sudo dpkg --configure -a" >&2
+      exit 1
+      ;;
+    *)
+      echo "Could not check the migrations (status $show_status); see: journalctl -u tempestas-migrate@show.service -n 20" >&2
+      exit 1
+      ;;
+  esac
+}
+
+restart_server() {
+  systemctl enable "$SERVER_UNIT" >/dev/null
+  systemctl restart "$SERVER_UNIT"
+}
+
+if [ "$1" = configure ]; then
+  create_service_user
+  create_directories
+  if is_systemd_running; then
+    systemctl daemon-reload
+    if is_configured; then
+      set_aside_previous_versions_record "$2"
+      migrate_if_pending
+      restart_server
+    else
+      echo "Run 'sudo tempestas setup' to configure the server, create its database and start it." >&2
+    fi
+  fi
+fi

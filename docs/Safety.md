@@ -351,10 +351,12 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    | -------------------- | -------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------ |
    | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry          | The only legitimate publisher of a command                                     |
    | `greenhouse-server`  | **nothing**                                  | the whole tree                  | The follower's server; promoting it takes a credential change, not just config |
+   | `taldain-server`     | **nothing**                                  | the whole tree                  | The same, for taldain's packaged follower                                      |
    | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status | A node that could command itself makes the controller's ownership meaningless  |
    | `greenhouse`         | the same, for its own subtree                | the same                        | Provisioned as a node; one node cannot speak for another                       |
    | `patji`              | the same, for its own subtree                | the same                        | The pumphouse node, whose relays fail on                                       |
    | `braize`             | the same, for its own subtree                | the same                        | The crawlspace Pico; its password is in plain text on the board                |
+   | `taldain`            | its own samples, status and alarms           | its heartbeat, update, status   | Sensor-only, so it has no gpio topics either way                               |
    | `tempestas-observer` | **nothing**                                  | the whole tree                  | The node credential cannot read its own samples, so a logger cannot borrow it  |
 
    Authentication says who a client is; only the ACL says whose relays it may command. Both halves

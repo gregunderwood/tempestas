@@ -3,9 +3,9 @@
 ## What it is
 
 tempestas is installed with apt. Every box installs the same `.deb`s and gets new versions the same
-way. So far there is one package, **`tempestas-agent`**, the Linux node agent. Still to come: the
-server package, an apt repository on the LAN that every box installs from, and Linux nodes updating
-through apt from the Nodes page.
+way. There are two packages: **`tempestas-agent`**, the Linux node agent, and **`tempestas-server`**,
+the server and the web app with the Node runtime they need. Still to come: an apt repository on the
+LAN that every box installs from, and Linux nodes updating through apt from the Nodes page.
 
 Until that last one, a packaged node cannot be updated from the Nodes page. It refuses a bundle with
 `failed`: "this agent was installed from a package, so it updates through apt, not a bundle".
@@ -16,13 +16,18 @@ elantris and patji still run the hand-deployed agent from
 
 - [../../tools/build-agent-deb.sh](../../tools/build-agent-deb.sh) — builds `tempestas-agent_<version>_all.deb` from the checkout
 - [../../tools/check-agent-deb.sh](../../tools/check-agent-deb.sh) — installs it in clean bookworm and trixie containers, then removes it
+- [../../tools/build-server-deb.sh](../../tools/build-server-deb.sh) — builds `tempestas-server_<version>_<arm64|amd64>.deb`
+- [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — installs the amd64 build in trixie, sets it up as a follower, migrates and checks its health
 - [../../tools/lib/debian-version.sh](../../tools/lib/debian-version.sh) — an agent or product version as a Debian version
-- [../../apps/agent-linux/packaging/](../../apps/agent-linux/packaging/) — the packaged unit and the install scripts
-- [../../.github/workflows/gate.yml](../../.github/workflows/gate.yml) — builds and checks the package on every PR
+- [../../apps/agent-linux/packaging/](../../apps/agent-linux/packaging/) — the agent's packaged unit and install scripts
+- [../../apps/server/packaging/](../../apps/server/packaging/) — the server's units, install scripts and the `tempestas` command
+- [../../.github/workflows/gate.yml](../../.github/workflows/gate.yml) — builds and checks both packages on every PR
 
 ## How it works
 
-### Building it
+### The agent
+
+#### Building it
 
 ```bash
 tools/build-agent-deb.sh                 # dist/packages/tempestas-agent_<version>_all.deb
@@ -32,7 +37,7 @@ npx nx run agent-linux:package           # build, then install it on bookworm an
 It needs `uv` and `dpkg-deb`, which the laptop and the GitHub runners both have, so no packaging
 tool is downloaded.
 
-### What it installs
+#### What it installs
 
 ```
 /usr/lib/tempestas/agent/tempestas_agent/          the agent, stamped with its version
@@ -62,7 +67,7 @@ unit.
   release. A `-` becomes `~`, so a pre-release sorts below its release: `1.2.3~dev+96a677e` <
   `1.2.3`. A version dpkg would refuse fails the build.
 
-### Installing it on a box
+#### Installing it on a box
 
 ```bash
 scp dist/packages/tempestas-agent_*_all.deb <host>:
@@ -81,11 +86,85 @@ sudo systemctl restart tempestas-agent
 The broker account and its ACL are made on the leader, as
 [Provisioning](Provisioning.md) describes.
 
+### The server
+
+#### Building it
+
+```bash
+tools/build-server-deb.sh                # dist/packages/tempestas-server_<version>_arm64.deb
+tools/build-server-deb.sh amd64          # the same for x86, which the bench check runs
+npx nx run server:package                # build both, and set the amd64 one up in Docker
+```
+
+It builds the server and the web app with Nx, installs the server's production modules with npm,
+and downloads Node from nodejs.org once, into `~/.cache/tempestas/node`. The archive is checked
+against a checksum pinned in the build script, and a mismatch fails the build.
+
+#### What it installs
+
+```
+/usr/lib/tempestas/node/bin/node                  Node 22, so the box needs no nvm and Debian's Node 20 is never used
+/usr/lib/tempestas/server/                        the server bundle and its production node_modules
+/usr/lib/tempestas/web/                           the web app, which the server serves from ../web
+/usr/lib/tempestas/product-version, release-id    what /api/health reports
+/usr/lib/tempestas/backup-database.sh             run as postgres by tempestas-backup.service
+/usr/bin/tempestas                                `tempestas setup`
+/usr/lib/systemd/system/tempestas-server.service, tempestas-migrate@.service, tempestas-backup.service
+```
+
+It depends on `postgresql (>= 17)`, so apt installs Postgres with it. The units run as the
+`tempestas` user, in `/var/lib/tempestas`, which holds the agent bundles the leader serves and the
+record of applied migrations. Backups go to `/var/backups/tempestas`, as they do on elantris.
+
+- **One build of the modules serves every architecture.** npm leaves out optional and peer
+  dependencies. Those would bring ts-node and a compiled swc, through typeorm, and the server runs
+  neither. The build then fails if any `.node` or `.so` file is left, so a dependency that starts
+  shipping compiled code is caught before it reaches a Pi. Only Node differs between arm64 and
+  amd64.
+- **Node is inside the package.** trixie's apt has Node 20, the server needs 22, and the copy of the
+  timezone rules inside Node has already caused a DST bug once. The bundled Node moves only when
+  `NODE_VERSION` and its two checksums in the build script do.
+
+#### Setting it up
+
+```bash
+scp dist/packages/tempestas-server_*_arm64.deb <host>:
+ssh <host> sudo apt install ./tempestas-server_*_arm64.deb
+ssh -t <host> sudo tempestas setup
+```
+
+`tempestas setup` asks for the role (`leader` or `follower`), the broker URL, and this server's
+broker login. It creates the `tempestas` database and role, with a generated password, and writes
+`/etc/tempestas/server.env` as `0600 root`. It then backs up, migrates, starts the server and waits
+for `/api/health` to report `"db":true`. It is safe to rerun: every earlier answer is the default,
+and Enter at the password keeps the one already set.
+
+A follower's broker login reads and never writes: make it on the leader, with a read-only block in
+[../../apps/broker/mosquitto/tempestas.acl](../../apps/broker/mosquitto/tempestas.acl) like
+`taldain-server`'s.
+
+#### Upgrading it
+
+`apt install` of a newer package runs `tempestas-migrate@show`, as a deploy does. If migrations
+are pending it backs up and runs them, then restarts the server. A pending migration that cannot be
+reverted stops the upgrade instead: the old server keeps running until someone starts
+`tempestas-migrate@run.service` deliberately and finishes with `sudo dpkg --configure -a`.
+
+Each upgrade records the migrations it applied in `/var/lib/tempestas/applied-migrations.json`, and
+moves the previous version's record aside first. So `tempestas-migrate@revert-applied` undoes only
+the latest upgrade's migrations, which is what installing the older package again needs.
+
 ## Pitfalls
 
 - **A hand-installed unit in `/etc/systemd/system` overrides the package's.** elantris and patji
-  have one. Moving them onto the package must remove it, or they keep running the hand-deployed
-  agent.
+  have one for the agent, and elantris has the server's, migrate and backup units too. Moving them
+  onto the packages must remove those, or they keep running the hand-deployed code.
+- **typeorm loads its driver by name, so Nx cannot see it.** The server passes `pg` to typeorm
+  itself, which is what puts it in the generated `package.json`. Without that, the package's modules
+  have no Postgres driver at all.
+- **The server bench check runs no systemd either.** `tempestas setup` writes the config and
+  creates the database there, then says it did not start anything. The check migrates and boots
+  the server by hand, as the `tempestas` user.
 - **The bench check runs no systemd.** The containers prove the install, the user, the imports and
   the removal. They do not start the unit; a real box does.
 - **`gpio` and `i2c` are in the unit's `SupplementaryGroups`.** A box without those groups cannot

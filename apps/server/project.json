@@ -18,6 +18,12 @@
         }
       }
     },
+    "package": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tools/check-server-deb.sh \"$(tools/build-server-deb.sh amd64)\" && tools/build-server-deb.sh arm64"
+      }
+    },
     "prune-lockfile": {
       "dependsOn": ["build"],
       "cache": true,

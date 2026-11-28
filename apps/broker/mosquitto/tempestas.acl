@@ -50,6 +50,9 @@ topic read tempestas/v1/server/status
 user greenhouse-server
 topic read tempestas/v1/#
 
+user taldain-server
+topic read tempestas/v1/#
+
 # A sensor-only node copies this block and drops the four gpio lines, keeping update.
 user patji
 topic write tempestas/v1/node/patji/hello
