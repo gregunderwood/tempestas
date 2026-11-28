@@ -111,25 +111,25 @@ export class DevicesPage {
   private readonly api = inject(ApiService);
   private readonly dialog = inject(MatDialog);
   private readonly liveDevices = injectLiveDevices();
-  readonly devices = this.liveDevices.devices;
+  protected readonly devices = this.liveDevices.devices;
   protected readonly sourceState = this.liveDevices.sourceState;
   protected readonly isHeldOffByInterlock = isHeldOffByInterlock;
 
-  turnOn(device: Device): void {
+  protected turnOn(device: Device): void {
     refreshAfterSuccess(this.api.turnOn(device.id), () => this.refresh());
   }
 
-  turnOff(device: Device): void {
+  protected turnOff(device: Device): void {
     refreshAfterSuccess(this.api.turnOff(device.id), () => this.refresh());
   }
 
-  setRulesEnabled(device: Device, rulesEnabled: boolean): void {
+  protected setRulesEnabled(device: Device, rulesEnabled: boolean): void {
     this.api
       .setRulesEnabled(device.id, rulesEnabled)
       .subscribe({ next: () => this.refresh(), error: () => this.refresh() });
   }
 
-  openForm(device: Device | null): void {
+  protected openForm(device: Device | null): void {
     const data: DeviceFormDialogData = { device, devices: this.devices() };
     this.dialog
       .open<DeviceFormDialog, DeviceFormDialogData, Device>(DeviceFormDialog, {
