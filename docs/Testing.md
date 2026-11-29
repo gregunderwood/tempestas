@@ -272,7 +272,11 @@ node tools/seed-reading-history.mjs tempestas
   `co2OnPpm` to 200 ppm over it, so the CO2 enrichment report has days that met the target and
   days that fell short.
 - **The outage night is a gap.** The first node by slug sends no readings from 01:30 to 05:00 twelve
-  days ago, the same outage the runtime history writes, so the node health report lists it.
+  days ago, the same outage the runtime history writes, so the node health report lists it. When no
+  other node reads that node's zone, the night is also written to `stale_sensor_periods` for each
+  role the zone owns, from the sensors' maximum age after 01:30 to 05:00, with the rule's
+  `onStale` policy. A rerun replaces only periods that start inside the seeded stretch, where no
+  real evaluation can have written one.
 - **Never touches a real reading.** Each seeded row has `boot_id` `seeded-history`. A rerun deletes
   only those rows, for the probes it reseeds, so it never doubles them. Each probe's seed stops just
   before its first real reading at or after the window start, so nothing at or after that reading

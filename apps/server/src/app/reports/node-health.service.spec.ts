@@ -1,6 +1,13 @@
 import type { ConfigService } from '@nestjs/config';
-import type { FindManyOptions, Repository } from 'typeorm';
 import {
+  IsNull,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  type FindManyOptions,
+  type Repository,
+} from 'typeorm';
+import {
+  DeviceRole,
   NodeStatus,
   NodeUpdateOutcome,
   type Node,
@@ -10,6 +17,7 @@ import { FixedClock } from '../common/clock';
 import type { NodeUpdateEntity } from '../nodes/models';
 import type { NodesService } from '../nodes/nodes.service';
 import type { SensorReadingEntity } from '../readings/models';
+import type { StaleSensorPeriodEntity } from '../rules/models';
 import {
   SEEDED_HISTORY_BOOT_ID,
   type NodeReadingSpan,
@@ -38,6 +46,7 @@ const SENSING: NodeCapabilities = {
 const ZONES: Partial<ZoneEntity>[] = [
   {
     id: PUMPHOUSE_ID,
+    displayName: 'Pumphouse',
     rulesConfig: {
       enabledRoles: [],
       sensorPolicy: { default: { source: 'min', maxAgeMs: 120_000 } },
@@ -68,18 +77,24 @@ interface FakeTables {
   breaks?: ReadingBreak[];
   readingSpans?: NodeReadingSpan[];
   updates?: Partial<NodeUpdateEntity>[];
+  staleSensorPeriods?: Partial<StaleSensorPeriodEntity>[];
 }
 
 interface RecordedCalls {
   readingQueries: { sql: string; parameters: unknown[] }[];
   updateQueries: FindManyOptions<NodeUpdateEntity>[];
+  staleSensorPeriodQueries: FindManyOptions<StaleSensorPeriodEntity>[];
 }
 
 function makeService(tables: FakeTables = {}): {
   service: NodeHealthService;
   calls: RecordedCalls;
 } {
-  const calls: RecordedCalls = { readingQueries: [], updateQueries: [] };
+  const calls: RecordedCalls = {
+    readingQueries: [],
+    updateQueries: [],
+    staleSensorPeriodQueries: [],
+  };
   const zones = {
     find: async () => ZONES,
   } as unknown as Repository<ZoneEntity>;
@@ -97,6 +112,12 @@ function makeService(tables: FakeTables = {}): {
       return tables.updates ?? [];
     },
   } as unknown as Repository<NodeUpdateEntity>;
+  const staleSensorPeriods = {
+    find: async (options: FindManyOptions<StaleSensorPeriodEntity>) => {
+      calls.staleSensorPeriodQueries.push(options);
+      return tables.staleSensorPeriods ?? [];
+    },
+  } as unknown as Repository<StaleSensorPeriodEntity>;
   const nodes = { findAll: async () => NODES } as unknown as NodesService;
   const config = {
     get: () => CONFIGURED_TIMEZONE,
@@ -105,6 +126,7 @@ function makeService(tables: FakeTables = {}): {
     zones,
     readings,
     updates,
+    staleSensorPeriods,
     nodes,
     new FixedClock(NOW),
     config,
@@ -198,6 +220,56 @@ describe('NodeHealthService.buildNodeHealth', () => {
         toVersion: '1.1.0',
         isRollBack: false,
         at: '2026-11-20T12:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('lists each zone with the stale-sensor periods overlapping the period, in its timezone', async () => {
+    const { service, calls } = makeService({
+      staleSensorPeriods: [
+        {
+          zoneId: PUMPHOUSE_ID,
+          role: DeviceRole.Heater,
+          policy: 'on',
+          startedAt: new Date('2026-11-20T08:00:00Z'),
+          endedAt: new Date('2026-11-20T09:30:00Z'),
+        },
+        {
+          zoneId: PUMPHOUSE_ID,
+          role: DeviceRole.HeatTape,
+          policy: 'hold',
+          startedAt: new Date('2026-11-24T18:00:00Z'),
+          endedAt: null,
+        },
+      ],
+    });
+    const report = await service.buildNodeHealth({ days: 7 });
+    expect(calls.staleSensorPeriodQueries[0].where).toEqual([
+      { startedAt: LessThanOrEqual(NOW), endedAt: IsNull() },
+      {
+        startedAt: LessThanOrEqual(NOW),
+        endedAt: MoreThanOrEqual(new Date('2026-11-17T19:00:00Z')),
+      },
+    ]);
+    expect(report.zones).toEqual([
+      {
+        zoneId: PUMPHOUSE_ID,
+        zoneName: 'Pumphouse',
+        timezone: 'America/Edmonton',
+        periods: [
+          {
+            role: DeviceRole.HeatTape,
+            policy: 'hold',
+            startedAt: '2026-11-24T18:00:00.000Z',
+            endedAt: null,
+          },
+          {
+            role: DeviceRole.Heater,
+            policy: 'on',
+            startedAt: '2026-11-20T08:00:00.000Z',
+            endedAt: '2026-11-20T09:30:00.000Z',
+          },
+        ],
       },
     ]);
   });

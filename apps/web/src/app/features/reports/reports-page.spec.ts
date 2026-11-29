@@ -9,6 +9,7 @@ import {
   type FreezeMarginReport,
   type NodeHealthReport,
   type Reading,
+  type RulesCycle,
   type TimeInRangeReport,
   type ZoneCo2Enrichment,
   type ZoneFreezeMargin,
@@ -205,6 +206,50 @@ function nodeHealthReport(): NodeHealthReport {
         ],
         reboots: [{ at: '2026-09-01T11:00:00.000Z' }],
         versionChanges: [],
+      },
+    ],
+    zones: [
+      {
+        zoneId: 'pumphouse',
+        zoneName: 'Pumphouse',
+        timezone: 'America/Edmonton',
+        periods: [
+          {
+            role: DeviceRole.Heater,
+            policy: 'on',
+            startedAt: '2026-09-01T07:35:00.000Z',
+            endedAt: '2026-09-01T11:00:00.000Z',
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function heaterCycle(reason: 'sensor-stale' | 'dead-band'): RulesCycle {
+  return {
+    at: '2026-09-09T19:00:00.000Z',
+    failingZones: [],
+    evaluations: [
+      {
+        zoneId: 'pumphouse',
+        zoneSlug: 'pumphouse',
+        evaluatedAt: '2026-09-09T19:00:00.000Z',
+        minutesSinceMidnightLocal: 780,
+        localTime: '13:00',
+        timezone: 'America/Edmonton',
+        enabledRoles: [DeviceRole.Heater],
+        climateByRole: {},
+        staleRoles: reason === 'sensor-stale' ? [DeviceRole.Heater] : [],
+        decisions: [
+          {
+            role: DeviceRole.Heater,
+            desired: 'noop',
+            reason,
+            sourceNodeIds: ['patji'],
+            dispatched: [],
+          },
+        ],
       },
     ],
   };
@@ -608,11 +653,46 @@ describe('ReportsPage', () => {
       ).toBe('');
     });
 
-    it('says stale-sensor holds are not recorded', () => {
-      const { page } = renderReportsPage([NEVER]);
-      expect(page.textContent).toContain(
-        'Times the rules held a device because its sensors were stale are not recorded yet',
+    it("shows each zone's stale-sensor periods with their start, end and policy", () => {
+      const { page } = renderReportsPage([NEVER], {
+        nodeHealth: [of(nodeHealthReport())],
+      });
+      const card = page.querySelector('temp-stale-sensor-periods-card');
+      expect(card?.textContent).toContain('Pumphouse');
+      expect(card?.textContent).toContain(
+        '1 stale-sensor period in the last 30 days.',
       );
+      const rows = Array.from(card?.querySelectorAll('tbody tr') ?? [], (row) =>
+        Array.from(row.children, (cell) => cell.textContent?.trim()).join(
+          ' | ',
+        ),
+      );
+      expect(rows).toEqual([
+        'Tue 1 Sept, 01:35 | Tue 1 Sept, 05:00 | Heater turned on',
+      ]);
+    });
+
+    it('fetches again when a zone goes stale or recovers, not on every rules cycle', () => {
+      const rendered = renderReportsPage([NEVER], {
+        nodeHealth: [
+          of(nodeHealthReport()),
+          of(nodeHealthReport()),
+          of(nodeHealthReport()),
+        ],
+      });
+      rendered.render();
+      rendered.realtime.latestRulesCycle.set(heaterCycle('dead-band'));
+      rendered.render();
+      expect(rendered.nodeHealthRequestCount()).toBe(1);
+      rendered.realtime.latestRulesCycle.set(heaterCycle('sensor-stale'));
+      rendered.render();
+      expect(rendered.nodeHealthRequestCount()).toBe(2);
+      rendered.realtime.latestRulesCycle.set(heaterCycle('sensor-stale'));
+      rendered.render();
+      expect(rendered.nodeHealthRequestCount()).toBe(2);
+      rendered.realtime.latestRulesCycle.set(heaterCycle('dead-band'));
+      rendered.render();
+      expect(rendered.nodeHealthRequestCount()).toBe(3);
     });
 
     it('says so when there are no admitted nodes', () => {

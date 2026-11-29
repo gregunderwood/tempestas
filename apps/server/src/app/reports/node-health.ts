@@ -1,9 +1,13 @@
 import type {
   AgentVersionChange,
+  DeviceRole,
   NodeHealth,
   NodeId,
   NodeReboot,
   ReadingGap,
+  StalePolicy,
+  StaleSensorPeriod,
+  ZoneStaleSensorPeriods,
 } from '@tempestas/domain';
 import { MILLISECONDS_PER_MINUTE } from '../common/time-units';
 import type { NodeReadingSpan, ReadingBreak } from '../readings/reading-breaks';
@@ -13,6 +17,20 @@ export interface HealthNode {
   nodeName: string;
   timezone: string;
   hasSensors: boolean;
+}
+
+export interface HealthZone {
+  zoneId: string;
+  zoneName: string;
+  timezone: string;
+}
+
+export interface RecordedStaleSensorPeriod {
+  zoneId: string;
+  role: DeviceRole;
+  policy: StalePolicy;
+  startedAt: Date;
+  endedAt: Date | null;
 }
 
 export interface NodeVersionChange extends AgentVersionChange {
@@ -30,6 +48,34 @@ export interface NodeHealthHistory {
 
 export function summariseNodeHealth(history: NodeHealthHistory): NodeHealth[] {
   return history.nodes.map((node) => summariseNode(node, history));
+}
+
+/** Every zone, each with its periods newest first. */
+export function summariseStaleSensorPeriods(
+  zones: readonly HealthZone[],
+  periods: readonly RecordedStaleSensorPeriod[],
+): ZoneStaleSensorPeriods[] {
+  return zones.map((zone) => ({
+    ...zone,
+    periods: periods
+      .filter((period) => period.zoneId === zone.zoneId)
+      .sort(
+        (first, second) =>
+          second.startedAt.getTime() - first.startedAt.getTime(),
+      )
+      .map(toStaleSensorPeriod),
+  }));
+}
+
+function toStaleSensorPeriod(
+  period: RecordedStaleSensorPeriod,
+): StaleSensorPeriod {
+  return {
+    role: period.role,
+    policy: period.policy,
+    startedAt: period.startedAt.toISOString(),
+    endedAt: period.endedAt?.toISOString() ?? null,
+  };
 }
 
 function summariseNode(
