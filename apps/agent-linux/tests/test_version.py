@@ -45,12 +45,12 @@ def test_a_deployed_agent_reports_the_stamped_version(stamped_as):
 def test_hello_carries_the_stamped_version(stamped_as):
     stamped_as("1.0.4-dev+861cde6.dirty")
     agent, _ = make_agent()
-    assert agent.hello_payload()["agentVersion"] == "1.0.4-dev+861cde6.dirty"
+    assert agent.build_hello_payload()["agentVersion"] == "1.0.4-dev+861cde6.dirty"
 
 
 def test_hello_names_the_app_and_the_contract_minor():
     agent, _ = make_agent()
-    hello = agent.hello_payload()
+    hello = agent.build_hello_payload()
     assert hello["agentName"] == "agent-linux"
     assert hello["capabilities"]["contractMinor"] == 2
 

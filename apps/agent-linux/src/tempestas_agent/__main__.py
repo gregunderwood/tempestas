@@ -59,7 +59,7 @@ def main() -> int:
         log.error("refusing to start: %s", error)
         return EXIT_ALREADY_RUNNING
 
-    sensor, gpio = build_backends(config, simulated=arguments.simulated)
+    sensor, gpio = build_backends(config, is_simulated=arguments.simulated)
     agent = Agent(
         config, client=None, sensor=sensor, gpio=gpio, layout=ReleaseLayout.from_environment()
     )
@@ -121,7 +121,7 @@ def build_client(agent: Agent) -> mqtt.Client:
     qos, retain = contract.QOS["status"]
     client.will_set(
         contract.build_status_topic(config.node_id),
-        json.dumps(agent.status_payload("offline")),
+        json.dumps(agent.build_status_payload("offline")),
         qos=qos,
         retain=retain,
     )
@@ -176,7 +176,9 @@ def wire(agent: Agent, client: mqtt.Client) -> None:
 
 def announce(agent: Agent) -> None:
     node_id = agent.config.node_id
-    agent.publish("status", contract.build_status_topic(node_id), agent.status_payload("online"))
+    agent.publish(
+        "status", contract.build_status_topic(node_id), agent.build_status_payload("online")
+    )
     agent.say_hello()
     # Retained, so a restarting controller would otherwise read the level from before our restart.
     agent.publish_gpio_state(agent.config.gpio.lines)
@@ -296,7 +298,7 @@ def publish_samples(agent: Agent) -> None:
         agent.publish(
             "sample",
             contract.build_sample_topic(node_id, sensor_id),
-            agent.sample_payload(sensor_id, reading),
+            agent.build_sample_payload(sensor_id, reading),
         )
 
 
@@ -317,7 +319,7 @@ def shut_down(agent: Agent, lock: SingleInstance) -> None:
     agent.publish(
         "status",
         contract.build_status_topic(agent.config.node_id),
-        agent.status_payload("offline"),
+        agent.build_status_payload("offline"),
     )
     time.sleep(OFFLINE_FLUSH_S)
     agent.client.loop_stop()

@@ -219,15 +219,15 @@ def test_close_drives_the_failsafe_and_never_releases_the_lines():
 
 
 def test_no_lines_means_no_gpio_even_when_a_chip_is_configured():
-    assert isinstance(build((), "pinctrl-bcm2711", simulated=False), NoGpio)
+    assert isinstance(build((), "pinctrl-bcm2711", is_simulated=False), NoGpio)
 
 
 def test_simulated_wins_when_lines_are_configured():
-    assert isinstance(build(LINES, "pinctrl-bcm2711", simulated=True), SimulatedGpio)
+    assert isinstance(build(LINES, "pinctrl-bcm2711", is_simulated=True), SimulatedGpio)
 
 
 def test_real_hardware_now_gets_the_lgpio_backend():
-    assert isinstance(build(LINES, "pinctrl-bcm2711", simulated=False), LgpioBackend)
+    assert isinstance(build(LINES, "pinctrl-bcm2711", is_simulated=False), LgpioBackend)
 
 
 def test_nogpio_raises_rather_than_quietly_doing_nothing():
