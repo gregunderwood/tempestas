@@ -3,7 +3,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import {
   NodeStatus,
-  sensorKey,
+  buildSensorKey,
   type HealthReport,
   type RulesEvaluation,
 } from '@tempestas/domain';
@@ -155,7 +155,7 @@ export class HealthService {
 
     return rows
       .map((row) => ({
-        key: sensorKey({ nodeId: row.slug, sensorId: row.sensorId }),
+        key: buildSensorKey({ nodeId: row.slug, sensorId: row.sensorId }),
         ageSeconds: ageSeconds(new Date(row.latest), now),
       }))
       .filter((sensor) => sensor.ageSeconds > READINGS_STALE_AFTER_SECONDS)

@@ -5,7 +5,7 @@ export type ReadingId = string;
 type PerMetric<Value> = Record<MetricKey, Value>;
 
 /** A node can carry several sensors, so a reading keyed by node alone hides all but one. */
-export function sensorKey(reading: {
+export function buildSensorKey(reading: {
   nodeId: NodeId;
   sensorId: string;
 }): string {

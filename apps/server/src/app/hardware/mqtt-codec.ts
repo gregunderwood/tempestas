@@ -2,7 +2,7 @@ import {
   MQTT_CONTRACT_MAJOR,
   MQTT_ROOT,
   MQTT_SCHEMAS,
-  schemaMajor,
+  readSchemaMajor,
   isUpdateStatusPayload,
   type AlarmPayload,
   type GpioLevel,
@@ -169,7 +169,7 @@ export function checkSchema(
   raw: Record<string, unknown>,
   expected: string,
 ): DecodeFailure | null {
-  const major = schemaMajor(raw['schema']);
+  const major = readSchemaMajor(raw['schema']);
   if (major === null) {
     return {
       ok: false,

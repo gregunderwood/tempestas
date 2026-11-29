@@ -2,7 +2,7 @@ import { Injectable, OnDestroy, signal } from '@angular/core';
 import { io, type Socket } from 'socket.io-client';
 import {
   REALTIME_EVENTS,
-  sensorKey,
+  buildSensorKey,
   type Device,
   type Node,
   type Reading,
@@ -88,7 +88,7 @@ export class RealtimeService implements OnDestroy {
   private recordReading(reading: Reading): void {
     this.readings.update((readings) => ({
       ...readings,
-      [sensorKey(reading)]: reading,
+      [buildSensorKey(reading)]: reading,
     }));
   }
 

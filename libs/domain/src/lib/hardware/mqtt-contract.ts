@@ -11,19 +11,21 @@ export const UPDATE_COMMAND_CONTRACT = { major: 1, minor: 1 } as const;
 export const MQTT_ROOT = `tempestas/${MQTT_CONTRACT_VERSION}` as const;
 
 export const mqttTopics = {
-  nodeRoot: (n: NodeId) => `${MQTT_ROOT}/node/${n}`,
-  hello: (n: NodeId) => `${MQTT_ROOT}/node/${n}/hello`,
-  status: (n: NodeId) => `${MQTT_ROOT}/node/${n}/status`,
-  sample: (n: NodeId, s: string) => `${MQTT_ROOT}/node/${n}/sensor/${s}/sample`,
-  gpioSet: (n: NodeId) => `${MQTT_ROOT}/node/${n}/gpio/set`,
-  gpioSync: (n: NodeId) => `${MQTT_ROOT}/node/${n}/gpio/sync`,
-  gpioState: (n: NodeId, pin: number) =>
-    `${MQTT_ROOT}/node/${n}/gpio/state/${pin}`,
-  gpioResult: (n: NodeId) => `${MQTT_ROOT}/node/${n}/gpio/result`,
-  heartbeat: (n: NodeId) => `${MQTT_ROOT}/node/${n}/control/heartbeat`,
-  alarm: (n: NodeId) => `${MQTT_ROOT}/node/${n}/alarm`,
-  update: (n: NodeId) => `${MQTT_ROOT}/node/${n}/update`,
-  updateStatus: (n: NodeId) => `${MQTT_ROOT}/node/${n}/update/status`,
+  nodeRoot: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}`,
+  hello: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/hello`,
+  status: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/status`,
+  sample: (nodeId: NodeId, sensorId: string) =>
+    `${MQTT_ROOT}/node/${nodeId}/sensor/${sensorId}/sample`,
+  gpioSet: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/gpio/set`,
+  gpioSync: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/gpio/sync`,
+  gpioState: (nodeId: NodeId, pin: number) =>
+    `${MQTT_ROOT}/node/${nodeId}/gpio/state/${pin}`,
+  gpioResult: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/gpio/result`,
+  heartbeat: (nodeId: NodeId) =>
+    `${MQTT_ROOT}/node/${nodeId}/control/heartbeat`,
+  alarm: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/alarm`,
+  update: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/update`,
+  updateStatus: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/update/status`,
   allNodes: `${MQTT_ROOT}/node/+/#`,
   serverStatus: `${MQTT_ROOT}/server/status`,
 } as const;
@@ -44,7 +46,7 @@ export const MQTT_SCHEMAS = {
 } as const;
 
 /** `"sample/2"` -> `2`. Null when the value is not a schema string at all. */
-export function schemaMajor(schema: unknown): number | null {
+export function readSchemaMajor(schema: unknown): number | null {
   if (typeof schema !== 'string') {
     return null;
   }

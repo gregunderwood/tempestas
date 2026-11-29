@@ -107,7 +107,7 @@ feature added.
 
 ## The gauge
 
-Ranges, bands and `gaugeColorFor` come from `@tempestas/domain`, not from the component, because the
+Ranges, bands and `pickGaugeColor` come from `@tempestas/domain`, not from the component, because the
 rules engine and the gauge have to agree about what "orange" means. What each band _looks_ like is
 this app's business and lives as `--temp-gauge-*` custom properties in `styles.scss`, picked darker
 and more saturated than Material's defaults — a pale amber and a pale green are the same colour on a

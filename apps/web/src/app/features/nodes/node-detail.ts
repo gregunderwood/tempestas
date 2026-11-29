@@ -23,7 +23,7 @@ import { MatCardModule } from '@angular/material/card';
 import { RouterLink } from '@angular/router';
 import {
   GAUGE_METRICS,
-  sensorKey,
+  buildSensorKey,
   type GaugeMetricKey,
   type DayNightStats,
   type Device,
@@ -456,7 +456,7 @@ export class NodeDetail {
     return this.liveReadings()
       .filter((reading) => reading.nodeId === this.slug())
       .map((reading) => ({
-        key: sensorKey(reading),
+        key: buildSensorKey(reading),
         reading,
         metrics: metricsFor(reading, node),
       }))

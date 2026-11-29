@@ -1,7 +1,7 @@
 import {
   GAUGE_METRICS,
-  gaugeColorFor,
-  sensorKey,
+  pickGaugeColor,
+  buildSensorKey,
   type Device,
   type MetricKey,
   type Node,
@@ -111,14 +111,14 @@ function buildMetricStat(
   const startValue =
     periodStart?.readingsBySensor.get(reading.sensorId)?.[metricKey] ?? null;
   return {
-    key: `${sensorKey(reading)}:${metricKey}`,
+    key: `${buildSensorKey(reading)}:${metricKey}`,
     label: metric.label,
     sensorCaption: hasSeveralSensors ? reading.sensorId : null,
     value: value === null ? UNKNOWN_VALUE : value.toFixed(metric.decimals),
     unit: metric.unit,
     trend: describeTrend(value, startValue, metric.decimals, periodStart),
     rangePercent: value === null ? null : placeInRange(value, metric),
-    band: gaugeColorFor(metric, value),
+    band: pickGaugeColor(metric, value),
   };
 }
 

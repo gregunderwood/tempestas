@@ -1,5 +1,5 @@
 import { computed, inject, type Signal } from '@angular/core';
-import { sensorKey, type Reading } from '@tempestas/domain';
+import { buildSensorKey, type Reading } from '@tempestas/domain';
 import { ApiService } from './api.service';
 import { injectLiveSource, type SourceState } from './live-source';
 import { RealtimeService } from './realtime.service';
@@ -14,12 +14,12 @@ export function mergeLatestReadings(
   pushed: Record<string, Reading>,
 ): Reading[] {
   const latestBySensor = new Map(
-    fetched.map((reading) => [sensorKey(reading), reading]),
+    fetched.map((reading) => [buildSensorKey(reading), reading]),
   );
   for (const reading of Object.values(pushed)) {
-    const known = latestBySensor.get(sensorKey(reading));
+    const known = latestBySensor.get(buildSensorKey(reading));
     if (!known || isAtLeastAsNew(reading, known)) {
-      latestBySensor.set(sensorKey(reading), reading);
+      latestBySensor.set(buildSensorKey(reading), reading);
     }
   }
   return [...latestBySensor.values()];
