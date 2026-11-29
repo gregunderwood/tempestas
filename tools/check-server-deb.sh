@@ -45,6 +45,11 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   announce() { echo "  $*"; }
   fail() { echo "FAILED: $*" >&2; tail -n 30 "$STEP_LOG" >&2; exit 1; }
   read_setting() { sed -n "s/^$1=//p" "$ENVIRONMENT_FILE"; }
+  read_running_setting() {
+    local server_process
+    server_process="$(systemctl show --property=MainPID --value tempestas-server)"
+    tr "\0" "\n" <"/proc/$server_process/environ" | sed -n "s/^$1=//p"
+  }
   checksum_settings() { sha256sum "$ENVIRONMENT_FILE"; }
   answer_in_advance() {
     debconf-set-selections <<ANSWERS
@@ -128,12 +133,24 @@ ANSWERS
   test "$(read_setting MQTT_URL)" = mqtt://127.0.0.1:2 || fail "reconfiguring did not change the broker URL"
   test "$(read_setting MQTT_PASSWORD)" = leader-password || fail "the password was not asked again"
   test "$(read_setting TEMPESTAS_HAND_ADDED)" = kept || fail "reconfiguring dropped a hand-added setting"
+  test "$(read_running_setting CONTROLLER_ROLE)" = leader || fail "the running server is not leading"
   test -f "$RECORD" || fail "reconfiguring set the migration record aside"
 
-  announce "Reconfiguring as a follower with no new password, which keeps it"
+  announce "Demoting to a follower with no new password, over a role line spaced by hand"
+  echo "  CONTROLLER_ROLE = leader" >>"$ENVIRONMENT_FILE"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "reconfiguring as a follower failed"
   test "$(read_setting CONTROLLER_ROLE)" = follower || fail "the box did not go back to following"
+  ! grep -q "CONTROLLER_ROLE *= *leader" "$ENVIRONMENT_FILE" || fail "a hand-spaced leader line survived the demotion"
+  test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the running server still leads"
   test "$(read_setting MQTT_PASSWORD)" = leader-password || fail "an empty password did not keep the old one"
+
+  announce "Failing a promotion that cannot restart a masked, running server"
+  systemctl mask --runtime --quiet tempestas-server
+  ! reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "" || fail "the promotion reported success without a restart"
+  test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the masked server changed role"
+  systemctl unmask --runtime --quiet tempestas-server
+  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "going back to following failed"
+  test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the server did not come back as a follower"
   configured_checksum="$(checksum_settings)"
 
   announce "Reinstalling, which asks nothing and changes nothing"

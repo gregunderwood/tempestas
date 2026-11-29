@@ -9,8 +9,9 @@ is_update_of_a_configured_box() {
   [ "$1" = configure ] && [ "${DEBCONF_RECONFIGURE:-}" != 1 ] && [ -f "$SERVER_ENVIRONMENT_FILE" ]
 }
 
+# As systemd reads it: spaces allowed around the name and the =, trailing ones dropped, the last assignment winning.
 read_existing_setting() {
-  sed -n "s/^$1=//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null | tail -n 1
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null | sed 's/[[:space:]]*$//' | tail -n 1
 }
 
 # dpkg-reconfigure offers what the box already runs, not what was answered at install.

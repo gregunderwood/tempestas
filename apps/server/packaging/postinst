@@ -21,7 +21,7 @@ PACKAGED_UNITS="tempestas-server.service tempestas-migrate@show.service tempesta
 EXIT_MIGRATIONS_PENDING=3
 EXIT_IRREVERSIBLE_MIGRATIONS_PENDING=4
 EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED=5
-MANAGED_SETTINGS_PATTERN='^(CONTROLLER_ROLE|HARDWARE_DRIVER|MQTT_URL|MQTT_USERNAME|MQTT_PASSWORD|DATABASE_HOST|DATABASE_PORT|DATABASE_NAME|DATABASE_USER|DATABASE_PASSWORD)='
+MANAGED_SETTINGS_PATTERN='^[[:space:]]*(CONTROLLER_ROLE|HARDWARE_DRIVER|MQTT_URL|MQTT_USERNAME|MQTT_PASSWORD|DATABASE_HOST|DATABASE_PORT|DATABASE_NAME|DATABASE_USER|DATABASE_PASSWORD)[[:space:]]*='
 
 say() {
   echo "$*" >&2
@@ -79,8 +79,9 @@ are_answers_plain() {
   is_plain_setting "$MQTT_URL" && is_plain_setting "$MQTT_USERNAME" && is_plain_setting "$MQTT_PASSWORD"
 }
 
+# As systemd reads it: spaces allowed around the name and the =, trailing ones dropped, the last assignment winning.
 read_existing_setting() {
-  sed -n "s/^$1=//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null | tail -n 1
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null | sed 's/[[:space:]]*$//' | tail -n 1
 }
 
 reuse_or_generate_database_password() {
@@ -192,7 +193,7 @@ set_aside_previous_versions_record() {
 # A hand-installed unit in /etc outranks the package's and runs some other release's code.
 require_packaged_units() {
   for unit in $PACKAGED_UNITS; do
-    if [ "$(systemctl show --property=LoadState --value "$unit")" = masked ]; then
+    if [ "$unit" = "$SERVER_UNIT" ] && [ "$(systemctl show --property=LoadState --value "$unit")" = masked ]; then
       continue
     fi
     fragment_path="$(systemctl show --property=FragmentPath --value "$unit")"
@@ -208,6 +209,7 @@ require_packaged_units() {
 
 run_migrations() {
   say "Backing up and migrating the database"
+  systemctl reset-failed tempestas-backup.service tempestas-migrate@run.service 2>/dev/null || true
   if systemctl start tempestas-migrate@run.service 2>/dev/null; then
     return
   fi
@@ -215,7 +217,7 @@ run_migrations() {
   if [ "$run_status" = "$EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED" ]; then
     say "The migrations were applied but not recorded, so revert-applied cannot undo them; revert by hand if you need to."
   fi
-  say "The migration failed (status $run_status) and the server was not restarted; see: journalctl -u tempestas-migrate@run.service -n 50"
+  say "The backup or the migration failed, and the server was not restarted; see: journalctl -u tempestas-backup.service -u tempestas-migrate@run.service -n 50"
   exit 1
 }
 
@@ -251,14 +253,15 @@ is_left_off_by_hand() {
   ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"
 }
 
-# Enabled only by the run that configures it, so an update never turns back on a server someone turned off.
+# Only a run that writes server.env enables the server, so an update never turns back on one someone turned off.
+should_start_server() {
+  [ "$wrote_configuration" = yes ] || ! is_left_off_by_hand
+}
+
+# Called at top level, so a failed enable or restart fails the install rather than reporting a role the server does not run.
 start_server() {
-  wrote_configuration="$1"
   if [ "$wrote_configuration" = yes ]; then
     systemctl enable --quiet "$SERVER_UNIT"
-  elif is_left_off_by_hand; then
-    say "$SERVER_UNIT is disabled and stopped, so it was left that way."
-    return 1
   fi
   # A deliberate restart must not count against the start limit meant for crash loops.
   systemctl reset-failed "$SERVER_UNIT"
@@ -315,8 +318,11 @@ case "$1" in
         set_aside_previous_versions_record "$2"
       fi
       migrate_if_pending
-      if start_server "$wrote_configuration"; then
+      if should_start_server; then
+        start_server
         report_health
+      else
+        say "$SERVER_UNIT is disabled and stopped, so it was left that way."
       fi
     fi
     ;;
