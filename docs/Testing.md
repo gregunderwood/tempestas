@@ -126,8 +126,13 @@ review, and the reviewer compares them:
 ```bash
 tools/pr-screenshots.sh 138 dashboard nodes nodes/sim-pi       # <pr> then page paths
 tools/pr-screenshots.sh --after-only 138 reports/new-report    # a page that did not exist before
-tools/pr-screenshots.sh --history 139 reports                   # with 30 days of simulated history
+tools/pr-screenshots.sh --history 139 reports/runtime           # with 30 days of simulated history
+tools/pr-screenshots.sh 192 reports=reports/freeze-margin       # a page that moved: <before>=<after>
 ```
+
+A page given as `<before>=<after>` is shot at the first path on the base and the second on the PR,
+for a page whose URL the PR changes; the comment names both. Each report is its own tab, such as
+`reports/freeze-margin`, so a report is shot by its path.
 
 Run it from a checkout of the PR's branch, committed and pushed: it refuses if `HEAD` is not the
 PR's head commit or if tracked files have changes. It then:
