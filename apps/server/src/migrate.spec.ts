@@ -131,6 +131,14 @@ describe('migrate:run', () => {
   });
 
   // A second run with nothing pending must not make the release forget what it applied.
+  it('keeps the record when nothing was pending', async () => {
+    const appliedMigrationsFile = makeAppliedMigrationsFile(['AddA1']);
+
+    await runMigrationCommand('run', { appliedMigrationsFile });
+
+    expect(readNames(appliedMigrationsFile)).toEqual(['AddA1']);
+  });
+
   it('records where the APPLIED_MIGRATIONS_FILE setting says', async () => {
     const appliedMigrationsFile = makeAppliedMigrationsFile();
     database.appliedByRun = [{ name: 'AddB2' }];
@@ -143,14 +151,6 @@ describe('migrate:run', () => {
     });
 
     expect(readNames(appliedMigrationsFile)).toEqual(['AddB2']);
-  });
-
-  it('keeps the record when nothing was pending', async () => {
-    const appliedMigrationsFile = makeAppliedMigrationsFile(['AddA1']);
-
-    await runMigrationCommand('run', { appliedMigrationsFile });
-
-    expect(readNames(appliedMigrationsFile)).toEqual(['AddA1']);
   });
 
   it('lists a migration once when a hand revert and a run apply it again', async () => {

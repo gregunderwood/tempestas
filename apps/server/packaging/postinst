@@ -7,6 +7,7 @@ CONFIG_DIRECTORY=/etc/tempestas
 SERVER_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/server.env
 STATE_DIRECTORY=/var/lib/tempestas
 APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
+BACKUP_DIRECTORY=/var/backups/tempestas
 DATABASE_NAME=tempestas
 DATABASE_USER=tempestas
 DATABASE_PASSWORD_PATTERN='^[A-Za-z0-9][A-Za-z0-9]*$'
@@ -14,6 +15,9 @@ DEFAULT_PORT=7000
 NODE=/usr/lib/tempestas/node/bin/node
 SERVER_UNIT=tempestas-server.service
 HEALTH_WAIT_SECONDS=60
+POSTGRES_WAIT_SECONDS=30
+PACKAGED_UNIT_DIRECTORY=/usr/lib/systemd/system
+PACKAGED_UNITS="tempestas-server.service tempestas-migrate@show.service tempestas-backup.service"
 EXIT_MIGRATIONS_PENDING=3
 EXIT_IRREVERSIBLE_MIGRATIONS_PENDING=4
 
@@ -33,6 +37,7 @@ create_directories() {
     install -d -m 0750 -o root -g "$SERVICE_USER" "$CONFIG_DIRECTORY"
   fi
   install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY"
+  install -d -m 0700 -o postgres -g postgres "$BACKUP_DIRECTORY"
 }
 
 is_systemd_running() {
@@ -43,8 +48,33 @@ is_configured() {
   [ -f "$SERVER_ENVIRONMENT_FILE" ]
 }
 
+# dpkg-reconfigure runs postinst with `configure`, and says it is a reconfigure only through this variable.
+is_reconfiguring() {
+  [ "$1" = reconfigure ] || [ "${DEBCONF_RECONFIGURE:-}" = 1 ]
+}
+
 should_write_configuration() {
-  [ "$1" = reconfigure ] || ! is_configured
+  is_reconfiguring "$1" || ! is_configured
+}
+
+is_update_from_another_version() {
+  [ "$1" = configure ] && [ -n "$2" ] && ! is_reconfiguring "$1" &&
+    dpkg --compare-versions "$2" ne "$(dpkg-query --show --showformat='${Version}' tempestas-server)"
+}
+
+has_broker_login() {
+  [ -n "$MQTT_USERNAME" ] && [ -n "$MQTT_PASSWORD" ]
+}
+
+# systemd's EnvironmentFile strips quotes, spaces and backslashes and can expand $, so such a value would not arrive as typed.
+is_plain_setting() {
+  case "$1" in
+    *[[:space:]\\\"\'\$]*) return 1 ;;
+  esac
+}
+
+are_answers_plain() {
+  is_plain_setting "$MQTT_URL" && is_plain_setting "$MQTT_USERNAME" && is_plain_setting "$MQTT_PASSWORD"
 }
 
 read_existing_setting() {
@@ -53,8 +83,8 @@ read_existing_setting() {
 
 reuse_or_generate_database_password() {
   existing_password="$(read_existing_setting DATABASE_PASSWORD)"
-  if echo "$existing_password" | grep -qE "$DATABASE_PASSWORD_PATTERN"; then
-    echo "$existing_password"
+  if printf '%s\n' "$existing_password" | grep -qE "$DATABASE_PASSWORD_PATTERN"; then
+    printf '%s\n' "$existing_password"
   else
     head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32
   fi
@@ -81,10 +111,21 @@ forget_broker_password() {
   db_set tempestas-server/broker-password ""
 }
 
-start_postgres() {
+# postgresql.service is an umbrella that succeeds even when no cluster starts, so readiness is asked of Postgres itself.
+wait_for_postgres() {
   if is_systemd_running; then
     systemctl start postgresql.service
   fi
+  waited_seconds=0
+  until runuser -u postgres -- psql --quiet --no-psqlrc --command='SELECT 1' >/dev/null 2>&1; do
+    if [ "$waited_seconds" -ge "$POSTGRES_WAIT_SECONDS" ]; then
+      say "Postgres is not accepting connections, so nothing was configured; see: systemctl status 'postgresql@*'"
+      say "Once it is: sudo dpkg --configure -a"
+      exit 1
+    fi
+    sleep 1
+    waited_seconds=$((waited_seconds + 1))
+  done
 }
 
 # The password goes in on stdin, never in an argument that ps would show.
@@ -102,19 +143,12 @@ write_server_environment() {
   (
     umask 077
     {
-      echo "CONTROLLER_ROLE=$CONTROLLER_ROLE"
-      echo "HARDWARE_DRIVER=mqtt"
-      echo "MQTT_URL=$MQTT_URL"
-      echo "MQTT_USERNAME=$MQTT_USERNAME"
-      echo "MQTT_PASSWORD=$MQTT_PASSWORD"
-      echo "DATABASE_HOST=127.0.0.1"
-      echo "DATABASE_PORT=5432"
-      echo "DATABASE_NAME=$DATABASE_NAME"
-      echo "DATABASE_USER=$DATABASE_USER"
-      echo "DATABASE_PASSWORD=$DATABASE_PASSWORD"
-      echo "PORT=$PORT"
+      printf '%s\n' "CONTROLLER_ROLE=$CONTROLLER_ROLE" "HARDWARE_DRIVER=mqtt"
+      printf '%s\n' "MQTT_URL=$MQTT_URL" "MQTT_USERNAME=$MQTT_USERNAME" "MQTT_PASSWORD=$MQTT_PASSWORD"
+      printf '%s\n' "DATABASE_HOST=127.0.0.1" "DATABASE_PORT=5432" "DATABASE_NAME=$DATABASE_NAME"
+      printf '%s\n' "DATABASE_USER=$DATABASE_USER" "DATABASE_PASSWORD=$DATABASE_PASSWORD" "PORT=$PORT"
       if [ -n "$AGENT_RELEASES_URL" ]; then
-        echo "AGENT_RELEASES_URL=$AGENT_RELEASES_URL"
+        printf '%s\n' "AGENT_RELEASES_URL=$AGENT_RELEASES_URL"
       fi
     } >"$partial_file"
   )
@@ -122,29 +156,47 @@ write_server_environment() {
   mv "$partial_file" "$SERVER_ENVIRONMENT_FILE"
 }
 
-configure_server() {
+# Top level rather than a function called in a condition, where sh would ignore set -e for every line in it.
+configure_server_or_stop() {
   read_answers
   forget_broker_password
-  if [ -z "$MQTT_USERNAME" ] || [ -z "$MQTT_PASSWORD" ]; then
+  if ! has_broker_login; then
     say "The server is installed but not started: it has no broker login yet. Give it one with: sudo dpkg-reconfigure tempestas-server"
-    return 1
+    db_stop
+    exit 0
   fi
-  start_postgres
-  create_database
-  write_server_environment
-  say "Configured as $CONTROLLER_ROLE, with $SERVER_ENVIRONMENT_FILE readable by root only"
+  if ! are_answers_plain; then
+    say "The broker URL, username and password may not contain spaces, quotes, backslashes or $; nothing was configured."
+    say "Answer again with: sudo dpkg-reconfigure tempestas-server"
+    exit 1
+  fi
 }
 
 # Kept per version, so revert-applied after an update undoes only that update's migrations.
+# Never over one already set aside: a retried update would otherwise bury the older record under the newer.
 set_aside_previous_versions_record() {
-  previous_version="$1"
-  if [ -n "$previous_version" ] && [ -f "$APPLIED_MIGRATIONS_FILE" ]; then
-    mv "$APPLIED_MIGRATIONS_FILE" "$STATE_DIRECTORY/applied-migrations-$previous_version.json"
+  set_aside_record="$STATE_DIRECTORY/applied-migrations-$1.json"
+  if [ -f "$APPLIED_MIGRATIONS_FILE" ] && [ ! -e "$set_aside_record" ]; then
+    mv "$APPLIED_MIGRATIONS_FILE" "$set_aside_record"
   fi
 }
 
+# A hand-installed unit in /etc outranks the package's and runs some other release's code.
+require_packaged_units() {
+  for unit in $PACKAGED_UNITS; do
+    fragment_path="$(systemctl show --property=FragmentPath --value "$unit")"
+    case "$fragment_path" in
+      "$PACKAGED_UNIT_DIRECTORY"/*) ;;
+      *)
+        say "systemd runs $unit from $fragment_path, not from this package; remove that file, run 'sudo systemctl daemon-reload', then 'sudo dpkg --configure -a'."
+        exit 1
+        ;;
+    esac
+  done
+}
+
 read_show_status() {
-  if systemctl start tempestas-migrate@show.service; then
+  if systemctl start tempestas-migrate@show.service 2>/dev/null; then
     echo 0
     return
   fi
@@ -152,7 +204,7 @@ read_show_status() {
   systemctl reset-failed tempestas-migrate@show.service
 }
 
-# As a deploy does, but with no flag to allow an irreversible one: the old version keeps running until a human decides.
+# As a deploy does, but with no flag to allow an irreversible one: a human decides, and the server is left as it was.
 migrate_if_pending() {
   show_status="$(read_show_status)"
   case "$show_status" in
@@ -163,6 +215,7 @@ migrate_if_pending() {
       ;;
     "$EXIT_IRREVERSIBLE_MIGRATIONS_PENDING")
       say "A pending migration cannot be reverted; see: journalctl -u tempestas-migrate@show.service -n 20"
+      say "The running server was not restarted, but its next restart runs this version on the old schema."
       say "Once you mean it: sudo systemctl start tempestas-migrate@run.service && sudo dpkg --configure -a"
       exit 1
       ;;
@@ -173,8 +226,10 @@ migrate_if_pending() {
   esac
 }
 
+# A deliberate restart, so it must not count against the start limit meant for crash loops.
 restart_server() {
-  systemctl enable "$SERVER_UNIT" >/dev/null
+  systemctl enable --quiet "$SERVER_UNIT"
+  systemctl reset-failed "$SERVER_UNIT"
   systemctl restart "$SERVER_UNIT"
 }
 
@@ -208,15 +263,21 @@ case "$1" in
   configure | reconfigure)
     create_service_user
     create_directories
-    if should_write_configuration "$1" && ! configure_server; then
-      db_stop
-      exit 0
+    if is_systemd_running; then
+      systemctl daemon-reload
+      require_packaged_units
+    fi
+    if should_write_configuration "$1"; then
+      configure_server_or_stop
+      wait_for_postgres
+      create_database
+      write_server_environment
+      say "Configured as $CONTROLLER_ROLE, with $SERVER_ENVIRONMENT_FILE readable by root only"
     fi
     # Services started below must not inherit debconf's pipe, or the install waits on them.
     db_stop
     if is_systemd_running; then
-      systemctl daemon-reload
-      if [ "$1" = configure ]; then
+      if is_update_from_another_version "$1" "$2"; then
         set_aside_previous_versions_record "$2"
       fi
       migrate_if_pending

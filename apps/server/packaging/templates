@@ -23,3 +23,9 @@ Type: password
 Description: Broker password for this server:
  It is kept only in /etc/tempestas/server.env. Left empty, the password
  already set is kept.
+
+Template: tempestas-server/answer-not-plain
+Type: error
+Description: That answer cannot be used
+ The broker URL, username and password may not contain spaces, quotes,
+ backslashes or $: the server's settings file would not pass them on as typed.

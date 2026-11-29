@@ -72,9 +72,11 @@ install_production_modules() {
     npm prune "${omitted[@]}" --ignore-scripts --no-audit --no-fund --loglevel=error >&2
     find node_modules -type d -empty -delete
   )
-  if find "$server_directory/node_modules" -name '*.node' -o -name '*.so*' | grep -q .; then
+  local compiled_files
+  compiled_files="$(find "$server_directory/node_modules" -name '*.node' -o -name '*.so' -o -name '*.so.*')"
+  if [ -n "$compiled_files" ]; then
     echo "A production dependency is compiled, so one build can no longer serve every architecture:" >&2
-    find "$server_directory/node_modules" -name '*.node' -o -name '*.so*' >&2
+    echo "$compiled_files" >&2
     exit 1
   fi
 }

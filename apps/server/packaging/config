@@ -3,9 +3,10 @@ set -e
 . /usr/share/debconf/confmodule
 
 SERVER_ENVIRONMENT_FILE=/etc/tempestas/server.env
+DEBCONF_NOT_SHOWN=30
 
-is_upgrade_of_a_configured_box() {
-  [ "$1" = configure ] && [ -f "$SERVER_ENVIRONMENT_FILE" ]
+is_update_of_a_configured_box() {
+  [ "$1" = configure ] && [ "${DEBCONF_RECONFIGURE:-}" != 1 ] && [ -f "$SERVER_ENVIRONMENT_FILE" ]
 }
 
 read_existing_setting() {
@@ -20,8 +21,32 @@ offer_existing_setting() {
   fi
 }
 
+# The same rule as postinst's: systemd would not pass such a value on as typed.
+is_plain_setting() {
+  case "$1" in
+    *[[:space:]\\\"\'\$]*) return 1 ;;
+  esac
+}
+
+# Asked again until plain; an answer nobody was shown is left for postinst to refuse.
+ask_for_plain_answer() {
+  question="tempestas-server/$1"
+  while :; do
+    input_status=0
+    db_input high "$question" || input_status=$?
+    db_go || true
+    db_get "$question"
+    if is_plain_setting "$RET" || [ "$input_status" -eq "$DEBCONF_NOT_SHOWN" ]; then
+      return
+    fi
+    db_input high tempestas-server/answer-not-plain || true
+    db_go || true
+    db_fset "$question" seen false
+  done
+}
+
 # Updates never ask: the answers are already in server.env, and `dpkg-reconfigure tempestas-server` changes them.
-if is_upgrade_of_a_configured_box "$1"; then
+if is_update_of_a_configured_box "$1"; then
   exit 0
 fi
 
@@ -29,7 +54,8 @@ offer_existing_setting CONTROLLER_ROLE tempestas-server/role
 offer_existing_setting MQTT_URL tempestas-server/broker-url
 offer_existing_setting MQTT_USERNAME tempestas-server/broker-username
 
-for question in role broker-url broker-username broker-password; do
-  db_input high "tempestas-server/$question" || true
-done
+db_input high tempestas-server/role || true
 db_go || true
+for question in broker-url broker-username broker-password; do
+  ask_for_plain_answer "$question"
+done

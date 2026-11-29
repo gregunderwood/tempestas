@@ -14,6 +14,7 @@ Type=simple
 User=tempestas
 Group=tempestas
 StateDirectory=tempestas
+StateDirectoryMode=0750
 WorkingDirectory=/var/lib/tempestas
 ExecStart=/usr/lib/tempestas/node/bin/node /usr/lib/tempestas/server/main.js
 EnvironmentFile=/etc/tempestas/server.env

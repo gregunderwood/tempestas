@@ -7,7 +7,15 @@ Requires=postgresql.service
 Type=oneshot
 User=postgres
 Group=postgres
-ExecStartPre=+/usr/bin/install -d -o postgres -g postgres -m 0700 /var/backups/tempestas
 ExecStart=/usr/lib/tempestas/backup-database.sh
 StandardOutput=journal
 StandardError=journal
+
+ReadWritePaths=/var/backups/tempestas
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes

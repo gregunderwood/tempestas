@@ -12,6 +12,7 @@ Type=oneshot
 User=tempestas
 Group=tempestas
 StateDirectory=tempestas
+StateDirectoryMode=0750
 WorkingDirectory=/var/lib/tempestas
 ExecStart=/usr/lib/tempestas/node/bin/node /usr/lib/tempestas/server/main.js migrate:%i
 EnvironmentFile=/etc/tempestas/server.env
@@ -19,3 +20,11 @@ Environment=NODE_ENV=production
 Environment=APPLIED_MIGRATIONS_FILE=/var/lib/tempestas/applied-migrations.json
 StandardOutput=journal
 StandardError=journal
+
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes
