@@ -1,5 +1,4 @@
-# systemctl start tempestas-migrate@show.service: exits 3 when pending, 4 when a pending one is irreversible.
-# A unit, so the database password comes from server.env and never from a command line.
+# A unit, so the database password comes from server.env and never from a command line; show exits 3 when pending.
 
 [Unit]
 Description=tempestas migrations (%i)

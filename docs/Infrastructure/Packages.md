@@ -144,7 +144,8 @@ systemd's `EnvironmentFile` would not pass them on as typed. debconf asks again 
 
 To change an answer later, run `sudo dpkg-reconfigure tempestas-server`. It offers what
 `server.env` holds now, because that is what the box runs, and an empty password keeps the current
-one. Changing the role takes a broker login to match: a follower's is read-only, so a promoted box
+one. Settings it does not ask about, such as `PORT`, `AGENT_RELEASES_URL` or one added by hand, are
+kept as they are. Changing the role takes a broker login to match: a follower's is read-only, so a promoted box
 needs one that may command, and a demoted leader should lose its own.
 
 An install with nobody to answer, such as `DEBIAN_FRONTEND=noninteractive`, still succeeds. It
@@ -169,7 +170,9 @@ A follower's broker login reads and never writes: make it on the leader, with a 
 
 `apt install` of a newer package asks nothing: once `server.env` exists, the answers are in it.
 It runs `tempestas-migrate@show`, as a deploy does. If migrations are pending it backs up and runs
-them, then restarts the server.
+them, then restarts the server. Only the install that writes `server.env` enables the server, so a
+server someone disabled and stopped, or masked, stays that way through an update; it is migrated
+but not started.
 
 A pending migration that cannot be reverted stops the update before it migrates or restarts
 anything. The server process keeps running the old code it loaded, but the files on disk are
@@ -195,7 +198,9 @@ Installing the older package without that revert starts old code on the newer sc
 checks for it.
 
 `apt remove` keeps `server.env`. `apt purge` deletes it and the debconf answers. Neither touches
-the database or its backups, which hold the only copy of the history.
+the database or its backups, which hold the only copy of the history, nor `/var/lib/tempestas`,
+with its migration records and agent bundles, nor the `tempestas` user, which the agent package
+shares.
 
 ## Pitfalls
 

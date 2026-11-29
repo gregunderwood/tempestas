@@ -20,6 +20,8 @@ PACKAGED_UNIT_DIRECTORY=/usr/lib/systemd/system
 PACKAGED_UNITS="tempestas-server.service tempestas-migrate@show.service tempestas-backup.service"
 EXIT_MIGRATIONS_PENDING=3
 EXIT_IRREVERSIBLE_MIGRATIONS_PENDING=4
+EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED=5
+MANAGED_SETTINGS_PATTERN='^(CONTROLLER_ROLE|HARDWARE_DRIVER|MQTT_URL|MQTT_USERNAME|MQTT_PASSWORD|DATABASE_HOST|DATABASE_PORT|DATABASE_NAME|DATABASE_USER|DATABASE_PASSWORD)='
 
 say() {
   echo "$*" >&2
@@ -100,9 +102,6 @@ read_answers() {
   MQTT_USERNAME="$RET"
   db_get tempestas-server/broker-password
   MQTT_PASSWORD="${RET:-$(read_existing_setting MQTT_PASSWORD)}"
-  PORT="$(read_existing_setting PORT)"
-  PORT="${PORT:-$DEFAULT_PORT}"
-  AGENT_RELEASES_URL="$(read_existing_setting AGENT_RELEASES_URL)"
   DATABASE_PASSWORD="$(reuse_or_generate_database_password)"
 }
 
@@ -138,6 +137,13 @@ SELECT 'CREATE DATABASE $DATABASE_NAME OWNER $DATABASE_USER' WHERE NOT EXISTS (S
 SQL
 }
 
+# Anything added by hand, PORT and AGENT_RELEASES_URL among them, survives a reconfigure.
+keep_unmanaged_settings() {
+  if is_configured; then
+    grep -vE "$MANAGED_SETTINGS_PATTERN" "$SERVER_ENVIRONMENT_FILE" || true
+  fi
+}
+
 write_server_environment() {
   partial_file="$SERVER_ENVIRONMENT_FILE.partial"
   (
@@ -146,10 +152,8 @@ write_server_environment() {
       printf '%s\n' "CONTROLLER_ROLE=$CONTROLLER_ROLE" "HARDWARE_DRIVER=mqtt"
       printf '%s\n' "MQTT_URL=$MQTT_URL" "MQTT_USERNAME=$MQTT_USERNAME" "MQTT_PASSWORD=$MQTT_PASSWORD"
       printf '%s\n' "DATABASE_HOST=127.0.0.1" "DATABASE_PORT=5432" "DATABASE_NAME=$DATABASE_NAME"
-      printf '%s\n' "DATABASE_USER=$DATABASE_USER" "DATABASE_PASSWORD=$DATABASE_PASSWORD" "PORT=$PORT"
-      if [ -n "$AGENT_RELEASES_URL" ]; then
-        printf '%s\n' "AGENT_RELEASES_URL=$AGENT_RELEASES_URL"
-      fi
+      printf '%s\n' "DATABASE_USER=$DATABASE_USER" "DATABASE_PASSWORD=$DATABASE_PASSWORD"
+      keep_unmanaged_settings
     } >"$partial_file"
   )
   chown root:root "$partial_file"
@@ -160,6 +164,11 @@ write_server_environment() {
 configure_server_or_stop() {
   read_answers
   forget_broker_password
+  if ! has_broker_login && is_configured; then
+    say "A server needs a broker login, so nothing was changed; it keeps running with $SERVER_ENVIRONMENT_FILE as it was."
+    db_stop
+    exit 0
+  fi
   if ! has_broker_login; then
     say "The server is installed but not started: it has no broker login yet. Give it one with: sudo dpkg-reconfigure tempestas-server"
     db_stop
@@ -172,8 +181,7 @@ configure_server_or_stop() {
   fi
 }
 
-# Kept per version, so revert-applied after an update undoes only that update's migrations.
-# Never over one already set aside: a retried update would otherwise bury the older record under the newer.
+# Never over one already set aside, so a retried update cannot bury the older version's record under the newer.
 set_aside_previous_versions_record() {
   set_aside_record="$STATE_DIRECTORY/applied-migrations-$1.json"
   if [ -f "$APPLIED_MIGRATIONS_FILE" ] && [ ! -e "$set_aside_record" ]; then
@@ -184,6 +192,9 @@ set_aside_previous_versions_record() {
 # A hand-installed unit in /etc outranks the package's and runs some other release's code.
 require_packaged_units() {
   for unit in $PACKAGED_UNITS; do
+    if [ "$(systemctl show --property=LoadState --value "$unit")" = masked ]; then
+      continue
+    fi
     fragment_path="$(systemctl show --property=FragmentPath --value "$unit")"
     case "$fragment_path" in
       "$PACKAGED_UNIT_DIRECTORY"/*) ;;
@@ -193,6 +204,19 @@ require_packaged_units() {
         ;;
     esac
   done
+}
+
+run_migrations() {
+  say "Backing up and migrating the database"
+  if systemctl start tempestas-migrate@run.service 2>/dev/null; then
+    return
+  fi
+  run_status="$(systemctl show --property=ExecMainStatus --value tempestas-migrate@run.service)"
+  if [ "$run_status" = "$EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED" ]; then
+    say "The migrations were applied but not recorded, so revert-applied cannot undo them; revert by hand if you need to."
+  fi
+  say "The migration failed (status $run_status) and the server was not restarted; see: journalctl -u tempestas-migrate@run.service -n 50"
+  exit 1
 }
 
 read_show_status() {
@@ -209,10 +233,7 @@ migrate_if_pending() {
   show_status="$(read_show_status)"
   case "$show_status" in
     0) ;;
-    "$EXIT_MIGRATIONS_PENDING")
-      say "Backing up and migrating the database"
-      systemctl start tempestas-migrate@run.service
-      ;;
+    "$EXIT_MIGRATIONS_PENDING") run_migrations ;;
     "$EXIT_IRREVERSIBLE_MIGRATIONS_PENDING")
       say "A pending migration cannot be reverted; see: journalctl -u tempestas-migrate@show.service -n 20"
       say "The running server was not restarted, but its next restart runs this version on the old schema."
@@ -226,9 +247,20 @@ migrate_if_pending() {
   esac
 }
 
-# A deliberate restart, so it must not count against the start limit meant for crash loops.
-restart_server() {
-  systemctl enable --quiet "$SERVER_UNIT"
+is_left_off_by_hand() {
+  ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"
+}
+
+# Enabled only by the run that configures it, so an update never turns back on a server someone turned off.
+start_server() {
+  wrote_configuration="$1"
+  if [ "$wrote_configuration" = yes ]; then
+    systemctl enable --quiet "$SERVER_UNIT"
+  elif is_left_off_by_hand; then
+    say "$SERVER_UNIT is disabled and stopped, so it was left that way."
+    return 1
+  fi
+  # A deliberate restart must not count against the start limit meant for crash loops.
   systemctl reset-failed "$SERVER_UNIT"
   systemctl restart "$SERVER_UNIT"
 }
@@ -267,12 +299,14 @@ case "$1" in
       systemctl daemon-reload
       require_packaged_units
     fi
+    wrote_configuration=no
     if should_write_configuration "$1"; then
       configure_server_or_stop
       wait_for_postgres
       create_database
       write_server_environment
       say "Configured as $CONTROLLER_ROLE, with $SERVER_ENVIRONMENT_FILE readable by root only"
+      wrote_configuration=yes
     fi
     # Services started below must not inherit debconf's pipe, or the install waits on them.
     db_stop
@@ -281,8 +315,9 @@ case "$1" in
         set_aside_previous_versions_record "$2"
       fi
       migrate_if_pending
-      restart_server
-      report_health
+      if start_server "$wrote_configuration"; then
+        report_health
+      fi
     fi
     ;;
 esac

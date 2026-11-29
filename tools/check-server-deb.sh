@@ -18,10 +18,10 @@ CMD ["/lib/systemd/systemd"]
 DOCKERFILE
 }
 
-# systemd as PID 1 needs the host's cgroups and a writable /run.
+# Its own cgroup namespace, not the host's: on GitHub's runners systemd never finishes booting in the host's.
 boot_container() {
-  docker run --detach --name "$CONTAINER" --privileged --cgroupns=host \
-    --volume /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+  docker run --detach --name "$CONTAINER" --privileged --cgroupns=private \
+    --tmpfs /run --tmpfs /run/lock \
     --volume "$PACKAGE_FILE:/srv/tempestas-server.deb:ro" "$IMAGE" >/dev/null
 }
 
@@ -38,12 +38,15 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   NODE=/usr/lib/tempestas/node/bin/node
   ENVIRONMENT_FILE=/etc/tempestas/server.env
   STATE_DIRECTORY=/var/lib/tempestas
-
-  step() { echo "  $*"; }
+  RECORD="$STATE_DIRECTORY/applied-migrations.json"
   STEP_LOG=/var/log/tempestas-check.log
+  BOOT_WAIT_SECONDS=90
+
+  announce() { echo "  $*"; }
   fail() { echo "FAILED: $*" >&2; tail -n 30 "$STEP_LOG" >&2; exit 1; }
-  setting() { sed -n "s/^$1=//p" "$ENVIRONMENT_FILE"; }
-  answer() {
+  read_setting() { sed -n "s/^$1=//p" "$ENVIRONMENT_FILE"; }
+  checksum_settings() { sha256sum "$ENVIRONMENT_FILE"; }
+  answer_in_advance() {
     debconf-set-selections <<ANSWERS
 tempestas-server tempestas-server/role select $1
 tempestas-server tempestas-server/broker-url string $2
@@ -55,8 +58,30 @@ ANSWERS
   reconfigure_at_prompts() {
     printf "%s\n" "$@" | script --quiet --return --command "DEBIAN_FRONTEND=readline dpkg-reconfigure tempestas-server" /dev/null >>"$STEP_LOG" 2>&1
   }
-  saved_broker_password() {
+  read_saved_broker_password() {
     echo "get tempestas-server/broker-password" | debconf-communicate tempestas-server | cut -d" " -f2-
+  }
+  build_newer_package() {
+    local suffix="$1" unpacked="/tmp/newer-$1"
+    dpkg-deb --raw-extract /srv/tempestas-server.deb "$unpacked"
+    sed -i "s/^Version: .*/&+$suffix/" "$unpacked/DEBIAN/control"
+    dpkg-deb --root-owner-group --build "$unpacked" "/tmp/tempestas-server-$suffix.deb" >/dev/null
+    echo "/tmp/tempestas-server-$suffix.deb"
+  }
+  read_installed_version() { dpkg-query --show --showformat="\${Version}" tempestas-server; }
+  wait_for_systemd() {
+    local waited_seconds=0 state
+    while :; do
+      state="$(systemctl is-system-running 2>/dev/null || true)"
+      case "$state" in running | degraded) return ;; esac
+      if [ "$waited_seconds" -ge "$BOOT_WAIT_SECONDS" ]; then
+        echo "systemd is still \"$state\" after ${BOOT_WAIT_SECONDS}s; its jobs:" >&2
+        systemctl list-jobs --no-pager >&2 || true
+        exit 1
+      fi
+      sleep 1
+      waited_seconds=$((waited_seconds + 1))
+    done
   }
   require_healthy() {
     "$NODE" -e "
@@ -74,86 +99,113 @@ ANSWERS
     " || fail "the server did not report a healthy database"
   }
 
-  until systemctl is-system-running 2>/dev/null | grep -qE "running|degraded"; do sleep 1; done
+  wait_for_systemd
   apt-get update -qq
+  cluster=""
 
-  step "Installing with nobody to answer, which installs Postgres and leaves the server unconfigured"
-  apt-get install -y -qq /srv/tempestas-server.deb >/dev/null 2>&1
+  announce "Installing with nobody to answer, which installs Postgres and leaves the server unconfigured"
+  apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "installing failed"
+  cluster="postgresql@$(ls /etc/postgresql)-main"
   test ! -e "$ENVIRONMENT_FILE" || fail "an unanswered install wrote server.env"
   ! systemctl is-enabled --quiet tempestas-server || fail "an unanswered install enabled the server"
   echo "    Node $("$NODE" --version), product version $(cat /usr/lib/tempestas/product-version)"
 
-  step "Configuring as a follower, which migrates after a backup and starts the server"
-  answer follower mqtt://127.0.0.1:1 bench-server bench-password
+  announce "Configuring as a follower, which migrates after a backup and starts the server"
+  answer_in_advance follower mqtt://127.0.0.1:1 bench-server bench-password
   dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring as a follower failed"
   test "$(stat -c "%a %U" "$ENVIRONMENT_FILE")" = "600 root" || fail "server.env is not 0600 root"
-  test "$(setting MQTT_PASSWORD)" = bench-password || fail "the broker password did not reach server.env"
-  test -z "$(saved_broker_password)" || fail "debconf still holds the broker password"
+  test "$(read_setting MQTT_PASSWORD)" = bench-password || fail "the broker password did not reach server.env"
+  test -z "$(read_saved_broker_password)" || fail "debconf still holds the broker password"
   systemctl is-active --quiet tempestas-server || fail "the server is not running"
   require_healthy
-  grep -q "\"" "$STATE_DIRECTORY/applied-migrations.json" || fail "the migrations were not recorded"
+  grep -q "\"" "$RECORD" || fail "the migrations were not recorded"
   ls /var/backups/tempestas/tempestas-*.dump >/dev/null || fail "no backup was taken before migrating"
 
-  step "Reconfiguring as the leader at the prompts, where an unusable password is asked again"
+  announce "Reconfiguring as the leader at the prompts, where an unusable password is asked again"
+  echo "TEMPESTAS_HAND_ADDED=kept" >>"$ENVIRONMENT_FILE"
   reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "has space" leader-password || fail "reconfiguring as the leader failed"
-  test "$(setting CONTROLLER_ROLE)" = leader || fail "reconfiguring did not change the role"
-  test "$(setting MQTT_URL)" = mqtt://127.0.0.1:2 || fail "reconfiguring did not change the broker URL"
-  test "$(setting MQTT_PASSWORD)" = leader-password || fail "the password was not asked again"
-  test -f "$STATE_DIRECTORY/applied-migrations.json" || fail "reconfiguring set the migration record aside"
+  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "reconfiguring did not change the role"
+  test "$(read_setting MQTT_URL)" = mqtt://127.0.0.1:2 || fail "reconfiguring did not change the broker URL"
+  test "$(read_setting MQTT_PASSWORD)" = leader-password || fail "the password was not asked again"
+  test "$(read_setting TEMPESTAS_HAND_ADDED)" = kept || fail "reconfiguring dropped a hand-added setting"
+  test -f "$RECORD" || fail "reconfiguring set the migration record aside"
 
-  step "Reconfiguring as a follower with no new password, which keeps it"
+  announce "Reconfiguring as a follower with no new password, which keeps it"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "reconfiguring as a follower failed"
-  test "$(setting CONTROLLER_ROLE)" = follower || fail "the box did not go back to following"
-  test "$(setting MQTT_PASSWORD)" = leader-password || fail "an empty password did not keep the old one"
-  configured="$(sha256sum "$ENVIRONMENT_FILE")"
+  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "the box did not go back to following"
+  test "$(read_setting MQTT_PASSWORD)" = leader-password || fail "an empty password did not keep the old one"
+  configured_checksum="$(checksum_settings)"
 
-  step "Reinstalling, which asks nothing and changes nothing"
+  announce "Reinstalling, which asks nothing and changes nothing"
   apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling failed"
-  test "$(sha256sum "$ENVIRONMENT_FILE")" = "$configured" || fail "reinstalling changed server.env"
+  test "$(checksum_settings)" = "$configured_checksum" || fail "reinstalling changed server.env"
   ! ls "$STATE_DIRECTORY"/applied-migrations-*.json 2>/dev/null || fail "reinstalling set the migration record aside"
 
-  step "Updating to a newer version, which sets the old version'\''s record aside and restarts"
-  installed_version="$(dpkg-query --show --showformat="\${Version}" tempestas-server)"
-  dpkg-deb --raw-extract /srv/tempestas-server.deb /tmp/newer
-  sed -i "s/^Version: .*/&+newer/" /tmp/newer/DEBIAN/control
-  dpkg-deb --root-owner-group --build /tmp/newer /tmp/tempestas-server-newer.deb >/dev/null
-  apt-get install -y -qq /tmp/tempestas-server-newer.deb >>"$STEP_LOG" 2>&1 || fail "updating failed"
-  test "$(sha256sum "$ENVIRONMENT_FILE")" = "$configured" || fail "updating changed server.env"
-  test -f "$STATE_DIRECTORY/applied-migrations-$installed_version.json" || fail "updating did not set the old record aside"
+  announce "Reinstalling a server turned off by hand, which leaves it off"
+  systemctl disable --now --quiet tempestas-server
+  apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling a disabled server failed"
+  ! systemctl is-enabled --quiet tempestas-server || fail "reinstalling enabled a disabled server"
+  ! systemctl is-active --quiet tempestas-server || fail "reinstalling started a disabled server"
+  systemctl mask --quiet tempestas-server
+  apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling a masked server failed"
+  ! systemctl is-active --quiet tempestas-server || fail "reinstalling started a masked server"
+  systemctl unmask --quiet tempestas-server
+  systemctl enable --now --quiet tempestas-server
   require_healthy
 
-  step "Refusing to run a hand-installed unit in /etc"
+  announce "Updating to a newer version, which sets the old version'\''s record aside and restarts"
+  previous_version="$(read_installed_version)"
+  newer_package="$(build_newer_package newer)"
+  apt-get install -y -qq "$newer_package" >>"$STEP_LOG" 2>&1 || fail "updating failed"
+  test "$(checksum_settings)" = "$configured_checksum" || fail "updating changed server.env"
+  test -f "$STATE_DIRECTORY/applied-migrations-$previous_version.json" || fail "updating did not set the old record aside"
+  require_healthy
+
+  announce "Retrying an update that failed, which keeps the record it already set aside"
+  previous_version="$(read_installed_version)"
+  echo "[\"AppliedByThePreviousVersion\"]" >"$RECORD"
+  newest_package="$(build_newer_package newest)"
+  systemctl stop "$cluster"
+  ! apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "updating succeeded with Postgres down"
+  echo "[\"AppliedByHandBeforeTheRetry\"]" >"$RECORD"
+  systemctl start "$cluster"
+  dpkg --configure -a >>"$STEP_LOG" 2>&1 || fail "retrying the update failed"
+  grep -q AppliedByThePreviousVersion "$STATE_DIRECTORY/applied-migrations-$previous_version.json" ||
+    fail "the retry overwrote the record set aside by the first attempt"
+  grep -q AppliedByHandBeforeTheRetry "$RECORD" || fail "the retry moved the newer record aside"
+  require_healthy
+
+  announce "Refusing to run a hand-installed unit in /etc"
   cp /usr/lib/systemd/system/tempestas-server.service /etc/systemd/system/
   systemctl daemon-reload
   ! dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "a hand-installed unit was accepted"
   rm /etc/systemd/system/tempestas-server.service
   systemctl daemon-reload
 
-  step "Refusing an unusable answer given in advance, and writing nothing"
+  announce "Refusing an unusable answer given in advance, and writing nothing"
   mv "$ENVIRONMENT_FILE" /tmp/server.env.saved
-  answer follower mqtt://127.0.0.1:1 bench-server "has space"
+  answer_in_advance follower mqtt://127.0.0.1:1 bench-server "has space"
   ! dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "a password with a space was accepted"
   test ! -e "$ENVIRONMENT_FILE" || fail "a refused answer wrote server.env"
 
-  step "Writing nothing while Postgres is down"
-  cluster="postgresql@$(ls /etc/postgresql)-main"
+  announce "Writing nothing while Postgres is down"
   systemctl stop "$cluster"
-  systemctl mask --runtime "$cluster" >/dev/null 2>&1
-  answer follower mqtt://127.0.0.1:1 bench-server bench-password
+  systemctl mask --runtime --quiet "$cluster"
+  answer_in_advance follower mqtt://127.0.0.1:1 bench-server bench-password
   ! dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring succeeded with Postgres down"
   test ! -e "$ENVIRONMENT_FILE" || fail "server.env was written with Postgres down"
-  systemctl unmask --runtime "$cluster" >/dev/null 2>&1
+  systemctl unmask --runtime --quiet "$cluster"
   systemctl start "$cluster"
-  answer follower mqtt://127.0.0.1:1 bench-server bench-password
+  answer_in_advance follower mqtt://127.0.0.1:1 bench-server bench-password
   dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring did not recover once Postgres was back"
   require_healthy
 
-  step "Removing, which stops the server and keeps the settings; purging, which keeps the database"
-  apt-get remove -y -qq tempestas-server >/dev/null 2>&1
+  announce "Removing, which stops the server and keeps the settings; purging, which keeps the database"
+  apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing failed"
   ! systemctl is-active --quiet tempestas-server || fail "removing left the server running"
   test ! -e /usr/lib/tempestas/server || fail "removing left the code behind"
   test -f "$ENVIRONMENT_FILE" || fail "removing deleted server.env"
-  apt-get purge -y -qq tempestas-server >/dev/null 2>&1
+  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging failed"
   test ! -e "$ENVIRONMENT_FILE" || fail "purging kept server.env"
   runuser -u postgres -- psql --quiet --no-psqlrc --tuples-only --command="SELECT 1 FROM pg_database WHERE datname = '\''tempestas'\''" | grep -q 1 ||
     fail "purging dropped the database"
