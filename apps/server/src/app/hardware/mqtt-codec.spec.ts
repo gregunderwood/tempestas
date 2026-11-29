@@ -112,6 +112,12 @@ describe('parseNodeTopic', () => {
       parseNodeTopic('tempestas/v1/node/elantris/something/new')?.kind,
     ).toBe('unknown');
   });
+
+  it('treats a gpio/sync as unknown, so a stray one is not a command and raises no conflict', () => {
+    const kind = parseNodeTopic('tempestas/v1/node/elantris/gpio/sync')?.kind;
+    expect(kind).toBe('unknown');
+    expect(isCommandTopicKind(kind ?? 'unknown')).toBe(false);
+  });
 });
 
 describe('parseJson', () => {

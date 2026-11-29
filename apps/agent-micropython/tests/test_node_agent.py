@@ -165,7 +165,7 @@ def test_refuses_a_foreign_controller_and_leaves_the_lines_alone():
     assert node.levels() == [RELEASED_LEVEL, RELEASED_LEVEL]
 
 
-def test_a_sync_from_an_older_server_touches_nothing():
+def test_a_stray_sync_touches_nothing():
     node = AgentUnderTest()
     node.heartbeat()
     node.sync(DRIVEN_LOW_LEVEL)
