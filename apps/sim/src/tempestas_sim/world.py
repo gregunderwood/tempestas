@@ -180,7 +180,7 @@ class World:
         level = self.levels.get(key)
         return level is not None and level == fixture.on_level
 
-    def outdoor_temp_c(self, minute_of_day: float) -> float:
+    def calculate_outdoor_temp_c(self, minute_of_day: float) -> float:
         phase = ((minute_of_day - COLDEST_MINUTE_OF_DAY) / MINUTES_PER_DAY) * 2.0 * math.pi
         return self.outdoor_mean_c + self.outdoor_swing_c * math.sin(phase)
 
@@ -193,7 +193,7 @@ class World:
             remaining -= step_minutes
 
     def _step_once(self, step_minutes: float, minute_of_day: float) -> None:
-        outdoor_c = self.outdoor_temp_c(minute_of_day)
+        outdoor_c = self.calculate_outdoor_temp_c(minute_of_day)
         is_burner_on = self.is_energised(ROLE_CO2)
         is_fan_on = self.is_energised(ROLE_FAN)
 
