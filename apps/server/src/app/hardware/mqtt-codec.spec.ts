@@ -7,7 +7,6 @@ import {
 } from '@tempestas/domain';
 import {
   buildGpioSet,
-  buildGpioSync,
   buildStatus,
   buildUpdate,
   decodeAlarm,
@@ -72,7 +71,6 @@ describe('parseNodeTopic', () => {
     ['tempestas/v1/node/elantris/hello', 'hello'],
     ['tempestas/v1/node/elantris/status', 'status'],
     ['tempestas/v1/node/elantris/gpio/set', 'gpio-set'],
-    ['tempestas/v1/node/elantris/gpio/sync', 'gpio-sync'],
     ['tempestas/v1/node/elantris/gpio/result', 'gpio-result'],
     ['tempestas/v1/node/elantris/control/heartbeat', 'heartbeat'],
     ['tempestas/v1/node/elantris/alarm', 'alarm'],
@@ -497,22 +495,6 @@ describe('builders', () => {
     });
   });
 
-  it('carries the controller and epoch on a sync, so a takeover is detectable', () => {
-    const payload = buildGpioSync(
-      { nodeId: 'elantris', now: NOW },
-      'ctl',
-      99,
-      [],
-      false,
-    );
-    expect(payload).toMatchObject({
-      controller: 'ctl',
-      epoch: 99,
-      dryRun: false,
-      intent: [],
-    });
-  });
-
   it('builds an update that expires and names this server as its issuer', () => {
     const payload = buildUpdate(
       { nodeId: 'patji', now: NOW },
@@ -620,17 +602,15 @@ describe('decodeUpdateStatus', () => {
 describe('the command topics', () => {
   it('include the update command alongside gpio', () => {
     expect(isCommandTopicKind('gpio-set')).toBe(true);
-    expect(isCommandTopicKind('gpio-sync')).toBe(true);
     expect(isCommandTopicKind('update')).toBe(true);
     expect(isCommandTopicKind('alarm')).toBe(false);
     expect(isCommandTopicKind('unknown')).toBe(false);
   });
 
   it('read the issuer from the field each command names it in', () => {
-    const command = { issuedBy: 'laptop', controller: 'other-laptop' };
+    const command = { issuedBy: 'laptop' };
 
     expect(readCommandIssuer('gpio-set', command)).toBe('laptop');
     expect(readCommandIssuer('update', command)).toBe('laptop');
-    expect(readCommandIssuer('gpio-sync', command)).toBe('other-laptop');
   });
 });

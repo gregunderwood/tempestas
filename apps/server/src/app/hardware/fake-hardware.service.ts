@@ -227,10 +227,6 @@ export class FakeHardwareService
     return this.lastReports.get(toPinKey(nodeId, pin)) ?? null;
   }
 
-  async syncPins(nodeId: NodeId, commands: PinCommand[]): Promise<void> {
-    for (const command of commands) await this.setPin(nodeId, command);
-  }
-
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
     this.playUpdateThrough(this.requireNode(nodeId), order);
   }

@@ -93,9 +93,6 @@ export abstract class HardwareService {
   /** Resolves only on a matching readback. Callers must not persist a change when it rejects. */
   abstract setPin(nodeId: NodeId, command: PinCommand): Promise<void>;
 
-  /** Re-assert the full desired state of a node's pins. */
-  abstract syncPins(nodeId: NodeId, commands: PinCommand[]): Promise<void>;
-
   /** Resolves once the broker has the command. Progress arrives on `updateStatuses$`. */
   abstract sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void>;
 

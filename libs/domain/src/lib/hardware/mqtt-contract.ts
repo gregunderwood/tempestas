@@ -16,7 +16,6 @@ export const mqttTopics = {
   status: (n: NodeId) => `${MQTT_ROOT}/node/${n}/status`,
   sample: (n: NodeId, s: string) => `${MQTT_ROOT}/node/${n}/sensor/${s}/sample`,
   gpioSet: (n: NodeId) => `${MQTT_ROOT}/node/${n}/gpio/set`,
-  gpioSync: (n: NodeId) => `${MQTT_ROOT}/node/${n}/gpio/sync`,
   gpioState: (n: NodeId, pin: number) =>
     `${MQTT_ROOT}/node/${n}/gpio/state/${pin}`,
   gpioResult: (n: NodeId) => `${MQTT_ROOT}/node/${n}/gpio/result`,
@@ -34,7 +33,6 @@ export const MQTT_SCHEMAS = {
   status: 'status/1',
   sample: 'sample/1',
   gpioSet: 'gpioSet/1',
-  gpioSync: 'gpioSync/1',
   gpioState: 'gpioState/1',
   gpioResult: 'gpioResult/1',
   heartbeat: 'heartbeat/1',
@@ -118,15 +116,6 @@ export interface GpioSetPayload extends MqttEnvelope {
   /** Rejected as COMMAND_EXPIRED after this instant. */
   expiresAt: string;
   lines: GpioLine[];
-}
-
-/** Full desired state, re-asserted on connect and on a heartbeat tick. */
-export interface GpioSyncPayload extends MqttEnvelope {
-  controller: string;
-  epoch: number;
-  /** Log intent without actuating: shadow mode for cutover. */
-  dryRun: boolean;
-  intent: GpioLine[];
 }
 
 export interface GpioStatePayload extends MqttEnvelope {
@@ -223,7 +212,6 @@ export const mqttQos = {
   status: { qos: 1, retain: true },
   sample: { qos: 0, retain: false },
   gpioSet: { qos: 1, retain: false },
-  gpioSync: { qos: 1, retain: false },
   gpioState: { qos: 1, retain: true },
   gpioResult: { qos: 1, retain: false },
   /** QoS 0: a missed heartbeat must LOOK missed, not be redelivered late. */

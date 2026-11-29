@@ -174,11 +174,7 @@ client.on('connect', () => {
   log('connected');
   announce();
   client.subscribe(
-    [
-      `${nodeTopic}/gpio/set`,
-      `${nodeTopic}/gpio/sync`,
-      `${nodeTopic}/control/heartbeat`,
-    ],
+    [`${nodeTopic}/gpio/set`, `${nodeTopic}/control/heartbeat`],
     { qos: 1 },
   );
   publishSample();

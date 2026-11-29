@@ -53,7 +53,6 @@ class NodeAgent:
         node_id = self.node_id
         return [
             (contract.build_gpio_set_topic(node_id), read_quality_of_service("gpioSet")),
-            (contract.build_gpio_sync_topic(node_id), read_quality_of_service("gpioSync")),
             (contract.build_heartbeat_topic(node_id), read_quality_of_service("heartbeat")),
             (contract.build_update_topic(node_id), read_quality_of_service("update")),
             (contract.SERVER_STATUS_TOPIC, read_quality_of_service("serverStatus")),
@@ -67,8 +66,6 @@ class NodeAgent:
             self.on_server_status(payload, is_retained)
         elif topic == contract.build_gpio_set_topic(node_id):
             self.on_command(payload, is_retained)
-        elif topic == contract.build_gpio_sync_topic(node_id):
-            self.ignore_sync_request()
         elif topic == contract.build_update_topic(node_id):
             self.updates.on_command(payload, is_retained, self.bound_controller, self.read_set_clock())
 
@@ -85,9 +82,6 @@ class NodeAgent:
             self.build_result_payload(command["id"], line_results),
         )
         self.publish_gpio_states(self.select_managed_pins(line_results))
-
-    def ignore_sync_request(self):
-        self.log("ignored a gpio/sync: this agent does not apply desired-state sync")
 
     def select_managed_pins(self, line_results):
         return [

@@ -81,7 +81,6 @@ function makeService(
   } as unknown as Repository<NodeEntity>;
   const hardware = {
     setPin,
-    syncPins: vi.fn(),
     lastPinReport: vi.fn().mockReturnValue(lastReport),
   } as unknown as HardwareService;
   const publishDeviceState = vi.fn();
@@ -687,7 +686,6 @@ describe('DevicesService reconciliation during its own command', () => {
     });
     const hardware = {
       setPin,
-      syncPins: vi.fn(),
       pinStates$: pinStates.asObservable(),
       hello$: hellos.asObservable(),
     } as unknown as HardwareService;

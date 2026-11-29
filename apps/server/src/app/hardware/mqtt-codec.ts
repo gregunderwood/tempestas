@@ -11,7 +11,6 @@ import {
   type GpioResultPayload,
   type GpioSetPayload,
   type GpioStatePayload,
-  type GpioSyncPayload,
   type HelloPayload,
   type Measurement,
   type NodeId,
@@ -40,7 +39,6 @@ export type NodeTopicKind =
   | 'status'
   | 'sample'
   | 'gpio-set'
-  | 'gpio-sync'
   | 'gpio-state'
   | 'gpio-result'
   | 'heartbeat'
@@ -50,11 +48,10 @@ export type NodeTopicKind =
   | 'unknown';
 
 /** Topics only this server may publish; anything else on them is a controller conflict. */
-export type CommandTopicKind = 'gpio-set' | 'gpio-sync' | 'update';
+export type CommandTopicKind = 'gpio-set' | 'update';
 
 const COMMAND_ISSUER_FIELDS: Record<CommandTopicKind, string> = {
   'gpio-set': 'issuedBy',
-  'gpio-sync': 'controller',
   update: 'issuedBy',
 };
 
@@ -90,7 +87,6 @@ const FIXED_SUBTOPIC_KINDS = new Map<string, NodeTopicKind>([
   ['hello', 'hello'],
   ['status', 'status'],
   ['gpio/set', 'gpio-set'],
-  ['gpio/sync', 'gpio-sync'],
   ['gpio/result', 'gpio-result'],
   ['control/heartbeat', 'heartbeat'],
   ['alarm', 'alarm'],
@@ -404,24 +400,6 @@ export function buildGpioSet(
     // Every command expires, so one delivered late is refused rather than obeyed.
     expiresAt: new Date(seed.now.getTime() + ttlMs).toISOString(),
     lines: [...lines],
-  };
-}
-
-export function buildGpioSync(
-  seed: EnvelopeSeed,
-  controller: string,
-  epoch: number,
-  intent: readonly GpioLine[],
-  dryRun: boolean,
-): GpioSyncPayload {
-  return {
-    schema: MQTT_SCHEMAS.gpioSync,
-    node: seed.nodeId,
-    ts: seed.now.toISOString(),
-    controller,
-    epoch,
-    dryRun,
-    intent: [...intent],
   };
 }
 
