@@ -15,11 +15,12 @@ SCHEMAS = {
     "alarm": "alarm/1",
     "update": "update/1",
     "updateStatus": "updateStatus/1",
+    "helloRequest": "helloRequest/1",
 }
 
 SUPPORTED_MAJOR = 1
 # May trail the TypeScript minor, never lead it; the minor says what this agent accepts.
-MQTT_CONTRACT_MINOR = 2
+MQTT_CONTRACT_MINOR = 3
 # Added in 1.2, so a heartbeat without it comes from an older server.
 HEARTBEAT_ACCEPTED_VERSION_FIELD = "agentVersion"
 
@@ -73,6 +74,7 @@ def build_update_status_topic(node_id):
 
 
 SERVER_STATUS_TOPIC = MQTT_ROOT + "/server/status"
+HELLO_REQUEST_TOPIC = MQTT_ROOT + "/server/hello-request"
 
 QOS = {
     "hello": (1, False),
@@ -87,6 +89,7 @@ QOS = {
     "update": (1, False),
     "updateStatus": (1, False),
     "serverStatus": (1, True),
+    "helloRequest": (1, False),
 }
 
 # Nothing repeats these after a reconnect, unlike retained state, samples and the hello.

@@ -350,7 +350,7 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    | Identity             | May publish                                  | May read                        | Why                                                                            |
    | -------------------- | -------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------ |
    | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry          | The only legitimate publisher of a command                                     |
-   | `greenhouse-server`  | **nothing**                                  | the whole tree                  | The follower's server; promoting it takes a credential change, not just config |
+   | `greenhouse-server`  | **only** the hello request                   | the whole tree                  | The follower's server; promoting it takes a credential change, not just config |
    | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status | A node that could command itself makes the controller's ownership meaningless  |
    | `greenhouse`         | the same, for its own subtree                | the same                        | Provisioned as a node; one node cannot speak for another                       |
    | `patji`              | the same, for its own subtree                | the same                        | The pumphouse node, whose relays fail on                                       |

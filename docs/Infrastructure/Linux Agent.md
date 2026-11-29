@@ -404,7 +404,10 @@ The agent also watches the server's own LWT, but `server/status = offline` only 
 deploy restarts the server, so the dead-man alone decides when the lines fail safe. When the
 status turns `online` again the agent re-sends its `hello`, so a server that was down while the
 node restarted still learns the new boot id. The retained `online` replayed on the agent's own
-connect is skipped, since the connect has just announced.
+connect is skipped, since the connect has just announced. A follower server cannot speak on
+`server/status`, so from contract 1.3 the agent also says `hello` on a live
+`server/hello-request`, and ignores a retained or empty one. The request draws a `hello` and
+nothing else.
 
 ## The sensor
 
@@ -560,7 +563,7 @@ change.
 - **A graceful stop publishes `status: offline` explicitly.** MQTT suppresses the will on a
   clean disconnect, so without that the node is left looking online forever.
 - **`hello` is not retained,** so a node announces on its own MQTT connect and again whenever
-  `server/status` turns `online`. Without the second, a node that restarted while the server was
+  `server/status` turns `online` or a server asks on `server/hello-request`. Without the second, a node that restarted while the server was
   down kept its old boot id on the server, and every sample was dropped as a duplicate of the old
   boot's `seq`.
 - **Five starts in 300 s hits the start limit, and an update's restart counts as one.** A burst

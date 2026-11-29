@@ -37,6 +37,7 @@ tempestas/v1/node/{nodeId}/update                     server→node  QoS1  retai
 tempestas/v1/node/{nodeId}/update/status              node→server  QoS1  retain=false  (1.1)
 tempestas/v1/node/{nodeId}/status                     node LWT     QoS1  retain=true
 tempestas/v1/server/status                            server LWT   QoS1  retain=true
+tempestas/v1/server/hello-request                     server→node  QoS1  retain=false  (1.3)
 ```
 
 `{nodeId}` is the node's **slug**, which is also its broker ACL subject. The server subscribes to
@@ -141,6 +142,15 @@ interface MqttEnvelope {
   [the update command](#the-update-command).
 - **`update/status`** (1.1) — the command's `id`, a `state` and an optional `reason`. Not retained:
   the server keeps the history, and a retained `healthy` would describe an update long gone.
+- **`server/hello-request`** (1.3) — `requestedBy`, the asking server's controller id, for whoever
+  watches the bus. Every node answers a live one with its `hello`, and nothing else: no line moves,
+  no binding changes. A follower publishes it once its subscribe is acknowledged, on every connect,
+  because it may not speak on `server/status`. The leader never needs it: its `online` already
+  draws the hellos. A node ignores a retained one, which is the broker's replay on its own connect
+  and already answered by its announce, and an empty one. There is no rate limit: only a server
+  credential may publish it, and a server asks once per broker connect, so the worst case is one
+  hello per node per reconnect, every 2 s. A node before 1.3 never subscribes, so a follower learns
+  of it as before, only when it reconnects or the leader next announces `online`.
 
 ## The update command
 
@@ -254,6 +264,7 @@ in `tools/` implements all of them as a reference:
 - **Apply all three to `update` as well** (1.1), refuse every update until a controller is bound,
   and refuse an update for another `app` or another contract major with an `update/status` of
   `failed`.
+- **Say `hello` on a live `server/hello-request`** (1.3), and ignore a retained or empty one.
 - **Ignore an empty command payload.** A zero-length payload is how a retained command is cleared;
   parsing it throws, and reacting to it creates a publish loop.
 - **Publish `status: offline` (retained) before a clean shutdown.** MQTT **suppresses the will on a
@@ -310,11 +321,12 @@ mosquitto_pub -r -t 'tempestas/v1/node/elantris/gpio/set' -m '{...}'   # MUST be
 ## Pitfalls
 
 - **`hello` is not retained.** A late subscriber never sees it, so the server cannot assume it has
-  met every node — nodes re-announce on their own connect and whenever `server/status` turns
-  `online` (a live publish, not the retained replay), and the fake driver deliberately reproduces
-  this by announcing from `onApplicationBootstrap` rather than at construction.
-  The leader announces `online` only after the broker acknowledges its subscribe to
-  `tempestas/v1/node/#`, so those answering hellos cannot reach the broker ahead of it.
+  met every node — nodes re-announce on their own connect, whenever `server/status` turns
+  `online` (a live publish, not the retained replay), and on a live `server/hello-request`. The
+  fake driver deliberately reproduces this by announcing from `onApplicationBootstrap` rather than
+  at construction. The leader announces `online`, and a follower asks for hellos, only after the
+  broker acknowledges its subscribe to `tempestas/v1/node/#`, so the answering hellos cannot reach
+  the broker ahead of it.
 - **A retained `status` for an unknown slug arrives before that node's `hello`.** Ignore it; do not
   half-create a node from it.
 - **Per-node credentials and ACLs are not optional.** Any MQTT client can otherwise publish as any
@@ -343,6 +355,9 @@ What this means for anything speaking the contract:
 - **Only `tempestas-server` may publish `server/status`**, so another node cannot fake the server's
   LWT. Of the servers, only the leader does: a follower publishes neither the will nor an explicit
   `online` or `offline`. See [Multi-Controller](../Multi-Controller.md).
+- **Only a server credential may publish `server/hello-request`**, the follower's included, and
+  every client may read it. The read is a `pattern` line, so a new node block need not repeat it:
+  the request commands nothing, and the answer is a `hello` the node may send anyway.
 - **Read and write are separate grants.** A credential that publishes samples cannot subscribe to
   them - which is why a logger needs its own read-only identity rather than borrowing a node's.
 

@@ -39,6 +39,7 @@ import {
   EMPTY_PAYLOAD_REASON,
   buildGpioSet,
   buildGpioSync,
+  buildHelloRequest,
   buildStatus,
   buildUpdate,
   decodeAlarm,
@@ -256,7 +257,7 @@ export class MqttHardwareService
   ): void {
     client.on('connect', () => {
       this.logger.log(`Connected to ${url} as ${clientId}`);
-      void this.subscribeThenAnnounceOnline(client);
+      void this.subscribeThenAskForHellos(client);
       this.startHeartbeat();
     });
     client.on('message', (topic, payload, packet) => {
@@ -271,14 +272,38 @@ export class MqttHardwareService
     client.on('close', () => this.logger.warn('Broker connection closed'));
   }
 
-  // A leader's `online` draws a hello from every node; hellos are not retained, so they are lost without the SUBACK.
-  private async subscribeThenAnnounceOnline(client: MqttClient): Promise<void> {
+  // Hellos are not retained, so the answers to an ask sent before the SUBACK are lost.
+  private async subscribeThenAskForHellos(client: MqttClient): Promise<void> {
     const connectNumber = ++this.connectCount;
     await this.subscribeToAllNodes(client);
     // Queued while disconnected, it would replay ahead of the next connect's subscribe.
     if (!this.isStillConnectedAs(client, connectNumber)) return;
-    // Even after a refused subscribe: the server is connected and heartbeating, and a retained `offline` says not.
-    await this.announceServerStatus(client, 'online');
+    await this.askEveryNodeForHello(client);
+  }
+
+  // A leader's `online` draws a hello; `server/status` is the leader's alone, so a follower asks on its own topic.
+  private async askEveryNodeForHello(client: MqttClient): Promise<void> {
+    if (this.isLeader) {
+      // Even after a refused subscribe: the server is connected and heartbeating, and a retained `offline` says not.
+      await this.announceServerStatus(client, 'online');
+      return;
+    }
+    await this.requestHellos(client);
+  }
+
+  private async requestHellos(client: MqttClient): Promise<void> {
+    try {
+      await client.publishAsync(
+        mqttTopics.helloRequest,
+        JSON.stringify(buildHelloRequest(this.controllerId, this.clock.now())),
+        mqttQos.helloRequest,
+      );
+      this.logger.log('Follower: asked every node for a hello');
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not ask the nodes for a hello, so each is learned only when it next says one: ${describeError(error)}`,
+      );
+    }
   }
 
   private isStillConnectedAs(

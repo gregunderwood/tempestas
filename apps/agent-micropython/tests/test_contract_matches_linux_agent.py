@@ -58,6 +58,7 @@ def test_every_topic_matches():
         "node", 20
     )
     assert micropython_contract.SERVER_STATUS_TOPIC == linux_contract.SERVER_STATUS_TOPIC
+    assert micropython_contract.HELLO_REQUEST_TOPIC == linux_contract.HELLO_REQUEST_TOPIC
 
 
 def read_public_constants(constant_class):
