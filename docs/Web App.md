@@ -25,7 +25,9 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
-- [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: equipment runtime, freeze margin, time in range, node health and CO2 enrichment
+- [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
+- [../apps/web/src/app/features/reports/reports.routes.ts](../apps/web/src/app/features/reports/reports.routes.ts) / [report-tabs.ts](../apps/web/src/app/features/reports/report-tabs.ts) — a lazily loaded route per report, and the redirect from `/reports`
+- [../apps/web/src/app/features/reports/report-live-refresh.ts](../apps/web/src/app/features/reports/report-live-refresh.ts) — when a shown report fetches again, from the socket
 - [../apps/web/src/styles.scss](../apps/web/src/styles.scss) — the M3 theme, the rail and hero tokens, and the gauge band colours
 - [../apps/web/proxy.conf.json](../apps/web/proxy.conf.json) — `/api` and `/socket.io` to `:7000` in dev
 
@@ -357,7 +359,20 @@ cold did it get?".
 ## The reports screen
 
 `/reports` answers the questions a list of raw rows never did: was it a good night, is the heater
-working harder, did the pumphouse get close to freezing. Equipment runtime is the first report: a
+working harder, did the pumphouse get close to freezing. It shows one report at a time, under a
+`mat-tab-nav-bar` of five tabs, each with its own URL so a report can be bookmarked and the back
+button moves between them: `/reports/runtime`, `/reports/freeze-margin`, `/reports/time-in-range`,
+`/reports/node-health` and `/reports/co2-enrichment`. On a phone the tab bar scrolls sideways
+behind Material's pagination arrows. The page title names the report, such as `Freeze margin -
+Reports - tempestas`. `/reports` itself opens the report viewed last, remembered in browser
+storage, or runtime when there is none or the storage is blocked.
+
+Each report is its own lazily loaded component that owns its request and its socket refreshes, so
+only the shown report fetches and listens. Leaving a tab destroys it, which stops both; coming back
+fetches fresh. The five share `ReportSection` for the heading, the loading and failure lines, the
+empty line and the card grid, and `report-live-refresh.ts` for the refreshes below.
+
+Equipment runtime is the first report: a
 card per device with its hours on, starts, shortest run and unknown hours, a bar per day, and a
 day-by-day table. Freeze margin follows: a card per zone with a heater or heat tape, a row per night
 with the coldest reading, the heat at that moment and the hours below the warning, and a red line
@@ -377,7 +392,7 @@ and the share with no readings. Unknown relay hours show beside the hours on, ne
 A zone with no target has no hours-below column, and one with no exhaust fan no exhaust column. The
 latest week shows; earlier days fold away.
 
-Equipment runtime and freeze margin are fetched once and fetched again whenever a device switches
+While its tab is shown, each report follows the socket. Equipment runtime and freeze margin are fetched once and fetched again whenever a device switches
 or a node goes offline or comes back, so they follow the relays without polling. Freeze margin is
 also fetched again when a heated zone's reading arrives at least one 10-minute bucket past what it
 last covered, because tonight's row drifts colder without any heat switching. Time in range follows

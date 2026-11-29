@@ -24,11 +24,11 @@ async function landingUrlFor(url: string): Promise<string> {
 }
 
 describe('appRoutes', () => {
-  it('opens the reports screen', async () => {
-    expect(await landingUrlFor('/reports')).toBe('/reports');
+  it('opens the reports screen on its first report', async () => {
+    expect(await landingUrlFor('/reports')).toBe('/reports/runtime');
   });
 
   it('sends an old readings bookmark to the reports screen', async () => {
-    expect(await landingUrlFor('/readings')).toBe('/reports');
+    expect(await landingUrlFor('/readings')).toBe('/reports/runtime');
   });
 });

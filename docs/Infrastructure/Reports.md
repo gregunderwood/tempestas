@@ -5,7 +5,7 @@
 Summaries the raw tables never gave: how hard each device worked, how it cycled, how close the
 pumphouse came to freezing, how long each zone spent where its rules are set to hold it, which
 nodes went quiet or rebooted, and whether the propane burnt for CO2 by day bought any CO2. One server module, `apps/server/src/app/reports`, with one endpoint
-per report, the response types in `libs/domain/src/lib/reports`, and a section per report on the
+per report, the response types in `libs/domain/src/lib/reports`, and a tab per report on the
 web Reports screen. Equipment runtime was the first, freeze margin the second, time in range the
 third, node health the fourth and CO2 enrichment the fifth; a new report follows the same shape.
 

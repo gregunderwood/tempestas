@@ -16,14 +16,9 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'reports',
-    title: 'Reports - tempestas',
-    data: {
-      heading: 'Reports',
-      subtitle: 'How the nights went, and how hard the equipment worked',
-    },
-    loadComponent: () =>
-      import('./features/reports/reports-page').then(
-        (module) => module.ReportsPage,
+    loadChildren: () =>
+      import('./features/reports/reports.routes').then(
+        (module) => module.REPORTS_ROUTES,
       ),
   },
   { path: 'readings', redirectTo: 'reports' },
