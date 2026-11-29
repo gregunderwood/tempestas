@@ -143,4 +143,32 @@ describe('ReadingsService.bucketHeldTemperatures on Postgres', () => {
       expect.objectContaining({ averageC: 8, heldMs: 0 }),
     ]);
   });
+
+  it('holds a CO2 reading until the next reading with CO2, skipping the ones without', async () => {
+    await source.query(
+      `INSERT INTO sensor_readings (node_id, sensor_id, temperature, humidity, co2, created_at)
+       VALUES ($1, $2, 20, 50, 900, '2026-11-23T03:00:00Z'),
+              ($1, $2, 20, 50, NULL, '2026-11-23T03:00:20Z'),
+              ($1, $2, 20, 50, 1300, '2026-11-23T03:00:40Z')`,
+      [NODE_ID, SENSOR_ID],
+    );
+
+    const buckets = await service.bucketHeldReadings({
+      window: {
+        from: new Date('2026-11-23T03:00:00Z'),
+        to: new Date('2026-11-23T03:00:40Z'),
+      },
+      bucketMinutes: BUCKET_MINUTES,
+      longestHeldMinutes: LONGEST_HELD_MINUTES,
+      nodeSlugs: [NODE_SLUG],
+      metric: 'co2',
+    });
+
+    expect(buckets).toEqual([
+      expect.objectContaining({
+        average: 1100,
+        heldMs: 40 * MILLISECONDS_PER_SECOND,
+      }),
+    ]);
+  });
 });

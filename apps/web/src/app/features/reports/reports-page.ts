@@ -8,11 +8,11 @@ import {
   untracked,
 } from '@angular/core';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
-import { MatCardModule } from '@angular/material/card';
 import { ApiService } from '../../core/api.service';
 import { injectLiveSource, type LiveSource } from '../../core/live-source';
 import { RealtimeService } from '../../core/realtime.service';
 import { openBrowserStorage } from '../../shared/arrange/card-order';
+import { Co2EnrichmentCard } from './co2-enrichment-card';
 import { EquipmentRuntimeCard } from './equipment-runtime-card';
 import { FreezeMarginCard } from './freeze-margin-card';
 import { NodeHealthCard } from './node-health-card';
@@ -27,6 +27,7 @@ import {
 } from './propane-units';
 import { ReportLoadStatus } from './report-load-status';
 import {
+  CO2_ENRICHMENT_REFRESH_MILLISECONDS,
   findReadingDueARefresh,
   FREEZE_MARGIN_REFRESH_MILLISECONDS,
   TIME_IN_RANGE_REFRESH_MILLISECONDS,
@@ -34,13 +35,11 @@ import {
 } from './report-refresh';
 import { TimeInRangeCard } from './time-in-range-card';
 
-const UPCOMING_REPORTS: readonly string[] = ['CO2 enrichment'];
-
 @Component({
   selector: 'temp-reports-page',
   imports: [
     MatButtonToggleModule,
-    MatCardModule,
+    Co2EnrichmentCard,
     EquipmentRuntimeCard,
     FreezeMarginCard,
     NodeHealthCard,
@@ -163,16 +162,33 @@ const UPCOMING_REPORTS: readonly string[] = ['CO2 enrichment'];
         </div>
       }
     </section>
-    <mat-card appearance="outlined" class="temp-upcoming">
-      <mat-card-content>
-        <p>Still to come:</p>
-        <ul class="temp-upcoming-reports">
-          @for (report of upcomingReports; track report) {
-            <li>{{ report }}</li>
-          }
-        </ul>
-      </mat-card-content>
-    </mat-card>
+    <section
+      aria-labelledby="co2-enrichment-heading"
+      class="temp-co2-enrichment"
+    >
+      <h2 id="co2-enrichment-heading">CO₂ enrichment</h2>
+      <p class="temp-muted">
+        Each day's average CO₂ against the burner rule's target, the hours below
+        it, the generator's hours on, and how long the exhaust fan ran while it
+        did, for every zone with a CO₂ probe and a CO₂ generator.
+      </p>
+      <temp-report-load-status
+        [state]="co2EnrichmentState()"
+        subject="CO₂ enrichment"
+      />
+      @if (
+        co2EnrichmentState() !== 'loading' && co2EnrichmentZones().length === 0
+      ) {
+        <p class="temp-muted">
+          No zone has a CO₂ probe and a CO₂ generator yet.
+        </p>
+      }
+      <div class="temp-card-grid temp-co2-enrichment-cards">
+        @for (zone of co2EnrichmentZones(); track zone.zoneId) {
+          <temp-co2-enrichment-card [zone]="zone" />
+        }
+      </div>
+    </section>
   `,
   styles: `
     h2 {
@@ -199,15 +215,14 @@ const UPCOMING_REPORTS: readonly string[] = ['CO2 enrichment'];
     .temp-node-health-cards {
       --temp-card-min-width: 22rem;
     }
+    .temp-co2-enrichment-cards {
+      --temp-card-min-width: 36rem;
+    }
     .temp-freeze-margin,
     .temp-time-in-range,
     .temp-node-health,
-    .temp-upcoming {
+    .temp-co2-enrichment {
       margin-top: 1.5rem;
-    }
-    .temp-upcoming-reports {
-      margin: 0;
-      padding-left: 1.25rem;
     }
     .temp-muted {
       opacity: 0.7;
@@ -230,9 +245,11 @@ export class ReportsPage {
   private readonly nodeHealthSource = injectLiveSource((options) =>
     this.api.fetchNodeHealth({}, options),
   );
+  private readonly co2EnrichmentSource = injectLiveSource((options) =>
+    this.api.fetchCo2Enrichment({}, options),
+  );
   private readonly browserStorage = openBrowserStorage();
 
-  readonly upcomingReports = UPCOMING_REPORTS;
   protected readonly propaneUnits = PROPANE_UNITS;
   protected readonly labelPropaneUnit = labelPropaneUnit;
   protected readonly propaneUnit = signal(
@@ -258,6 +275,11 @@ export class ReportsPage {
     () => this.nodeHealthSource.latest()?.payload ?? null,
   );
 
+  protected readonly co2EnrichmentState = this.co2EnrichmentSource.sourceState;
+  protected readonly co2EnrichmentZones = computed(
+    () => this.co2EnrichmentSource.latest()?.payload.zones ?? [],
+  );
+
   protected readonly hasPropaneEstimate = computed(() =>
     this.runtimeDevices().some((device) => device.totalPropaneLitres !== null),
   );
@@ -274,6 +296,10 @@ export class ReportsPage {
     );
     this.refreshNodeHealthWhenANodeChanges();
     this.refreshNodeHealthWhenSensorsGoStaleOrRecover();
+    this.refreshAsReadingsArrive(
+      this.co2EnrichmentSource,
+      CO2_ENRICHMENT_REFRESH_MILLISECONDS,
+    );
   }
 
   protected choosePropaneUnit(unit: PropaneUnit): void {

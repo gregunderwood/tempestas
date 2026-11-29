@@ -3,6 +3,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import {
   DeviceRole,
+  type Co2EnrichmentReport,
   type DeviceRuntime,
   type EquipmentRuntimeReport,
   type FreezeMarginReport,
@@ -10,6 +11,7 @@ import {
   type Reading,
   type RulesCycle,
   type TimeInRangeReport,
+  type ZoneCo2Enrichment,
   type ZoneFreezeMargin,
   type ZoneTimeInRange,
 } from '@tempestas/domain';
@@ -257,10 +259,40 @@ function timeInRangeReport(zones: ZoneTimeInRange[]): TimeInRangeReport {
   return { days: 30, generatedAt: '2026-09-09T19:00:00Z', zones };
 }
 
+function greenhouseCo2Enrichment(): ZoneCo2Enrichment {
+  return {
+    zoneId: 'greenhouse-zone',
+    zoneSlug: 'greenhouse',
+    zoneName: 'Greenhouse',
+    timezone: 'America/Edmonton',
+    nodeIds: ['elantris'],
+    targetPpm: 1400,
+    sensorSource: 'mean',
+    hasExhaustFan: false,
+    days: [
+      {
+        from: '2026-09-09T12:30:00.000Z',
+        to: '2026-09-10T00:30:00.000Z',
+        inProgress: false,
+        averageCo2Ppm: 1320,
+        hoursWithReadings: 12,
+        hoursBelowTarget: 5,
+        generator: { hoursOn: 3.5, hoursUnknown: 0 },
+        exhaustWhileGeneratorOn: null,
+      },
+    ],
+  };
+}
+
+function co2EnrichmentReport(zones: ZoneCo2Enrichment[]): Co2EnrichmentReport {
+  return { days: 30, generatedAt: '2026-09-09T19:00:00Z', zones };
+}
+
 interface ReportAnswers {
   freezeMargin?: Observable<FreezeMarginReport>[];
   timeInRange?: Observable<TimeInRangeReport>[];
   nodeHealth?: Observable<NodeHealthReport>[];
+  co2Enrichment?: Observable<Co2EnrichmentReport>[];
 }
 
 interface RenderedReportsPage {
@@ -269,18 +301,25 @@ interface RenderedReportsPage {
   freezeMarginRequestCount(): number;
   timeInRangeRequestCount(): number;
   nodeHealthRequestCount(): number;
+  co2EnrichmentRequestCount(): number;
   render(): void;
   realtime: ReturnType<typeof fakeRealtime>;
 }
 
 function renderReportsPage(
   answers: Observable<EquipmentRuntimeReport>[],
-  { freezeMargin = [], timeInRange = [], nodeHealth = [] }: ReportAnswers = {},
+  {
+    freezeMargin = [],
+    timeInRange = [],
+    nodeHealth = [],
+    co2Enrichment = [],
+  }: ReportAnswers = {},
 ): RenderedReportsPage {
   let requests = 0;
   let freezeMarginRequests = 0;
   let timeInRangeRequests = 0;
   let nodeHealthRequests = 0;
+  let co2EnrichmentRequests = 0;
   const realtime = fakeRealtime();
   TestBed.configureTestingModule({
     imports: [ReportsPage],
@@ -305,6 +344,10 @@ function renderReportsPage(
             nodeHealthRequests += 1;
             return nodeHealth.shift() ?? NEVER;
           },
+          fetchCo2Enrichment: () => {
+            co2EnrichmentRequests += 1;
+            return co2Enrichment.shift() ?? NEVER;
+          },
         },
       },
       { provide: RealtimeService, useValue: realtime },
@@ -318,6 +361,7 @@ function renderReportsPage(
     freezeMarginRequestCount: () => freezeMarginRequests,
     timeInRangeRequestCount: () => timeInRangeRequests,
     nodeHealthRequestCount: () => nodeHealthRequests,
+    co2EnrichmentRequestCount: () => co2EnrichmentRequests,
     render: () => {
       TestBed.tick();
       fixture.detectChanges();
@@ -332,14 +376,6 @@ describe('ReportsPage', () => {
     localStorage.clear();
   });
   afterEach(() => vi.useRealTimers());
-
-  it('lists the reports still to come, without the ones already here', () => {
-    const { page } = renderReportsPage([NEVER]);
-    const listed = Array.from(page.querySelectorAll('li')).map((item) =>
-      item.textContent?.trim(),
-    );
-    expect(listed).toEqual(['CO2 enrichment']);
-  });
 
   it('shows a card per device with its totals and shortest run', () => {
     const { page } = renderReportsPage([of(report([burnerRuntime()]))]);
@@ -541,6 +577,7 @@ describe('ReportsPage', () => {
         'Freeze margin',
         'Time in range',
         'Node health',
+        'CO₂ enrichment',
       ]);
     });
 
@@ -684,6 +721,82 @@ describe('ReportsPage', () => {
       pushNode(rendered.realtime, { ...node('patji', null), online: false });
       rendered.render();
       expect(rendered.nodeHealthRequestCount()).toBe(2);
+    });
+  });
+
+  describe('CO2 enrichment', () => {
+    it('shows a card per enriched zone with its target and each day', () => {
+      const { page } = renderReportsPage([NEVER], {
+        co2Enrichment: [of(co2EnrichmentReport([greenhouseCo2Enrichment()]))],
+      });
+      const card = page.querySelector('temp-co2-enrichment-card');
+      expect(card?.textContent).toContain('Greenhouse');
+      expect(card?.textContent).toContain(
+        "Target: the CO₂ generator's 1400 ppm on-setpoint",
+      );
+      const cells = Array.from(card?.querySelectorAll('tbody td') ?? []).map(
+        (cell) => cell.textContent?.trim(),
+      );
+      expect(cells).toEqual(['1320 ppm', '5.0 h', '3.5 h', '0%']);
+    });
+
+    it('leaves out the exhaust column for a zone with no exhaust fan', () => {
+      const { page } = renderReportsPage([NEVER], {
+        co2Enrichment: [of(co2EnrichmentReport([greenhouseCo2Enrichment()]))],
+      });
+      const headers = Array.from(
+        page.querySelectorAll('temp-co2-enrichment-card thead th'),
+      ).map((header) => header.textContent?.trim());
+      expect(headers).toEqual([
+        'Day',
+        'Average CO₂',
+        'Below target',
+        'Generator on',
+        'No readings',
+      ]);
+      expect(page.textContent).not.toContain('Exhaust while on');
+    });
+
+    it('lists no reports still to come', () => {
+      const { page } = renderReportsPage([NEVER]);
+      expect(page.textContent).not.toContain('Still to come');
+    });
+
+    it("fetches again once a zone's readings are three buckets past the report", () => {
+      const rendered = renderReportsPage([NEVER], {
+        co2Enrichment: [
+          of(co2EnrichmentReport([greenhouseCo2Enrichment()])),
+          of(co2EnrichmentReport([greenhouseCo2Enrichment()])),
+        ],
+      });
+      const pushReading = (createdAt: string): void => {
+        rendered.realtime.readings.update((readings) => ({
+          ...readings,
+          elantris: { ...latestReading('elantris'), createdAt },
+        }));
+        rendered.render();
+      };
+      rendered.render();
+      pushReading('2026-09-09T19:14:00Z');
+      expect(rendered.co2EnrichmentRequestCount()).toBe(1);
+      pushReading('2026-09-09T19:15:00Z');
+      expect(rendered.co2EnrichmentRequestCount()).toBe(2);
+    });
+
+    it('says so when no zone is enriched', () => {
+      const { page } = renderReportsPage([NEVER], {
+        co2Enrichment: [of(co2EnrichmentReport([]))],
+      });
+      expect(page.textContent).toContain(
+        'No zone has a CO₂ probe and a CO₂ generator yet.',
+      );
+    });
+
+    it('says it could not load the CO2 enrichment when the request fails', () => {
+      const { page } = renderReportsPage([NEVER], {
+        co2Enrichment: [throwError(() => new Error('offline'))],
+      });
+      expect(page.textContent).toContain('Could not load the CO₂ enrichment.');
     });
   });
 

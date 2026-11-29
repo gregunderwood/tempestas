@@ -5,6 +5,10 @@ export const SEEDED_BOOT_ID = 'seeded-history';
 
 const ROWS_PER_INSERT = 1000;
 
+// The zone's co2-burner on-setpoint, the same target the CO2 enrichment report reads.
+const ENRICHMENT_TARGET_SQL = `case when zone.rules_config->'rules'->'co2_generator'->>'kind' = 'co2-burner'
+                then (zone.rules_config->'rules'->'co2_generator'->>'co2OnPpm')::float end`;
+
 export function buildFindProbesSql(defaultTimezone) {
   return `select coalesce(json_agg(probe order by probe."nodeId", probe."sensorId"), '[]')
      from (
@@ -12,12 +16,14 @@ export function buildFindProbesSql(defaultTimezone) {
               reading.sensor_id as "sensorId",
               coalesce(zone.rules_config->>'timezone', ${quote(defaultTimezone)}) as timezone,
               bool_or(reading.humidity is not null) as "reportsHumidity",
-              bool_or(reading.co2 is not null) as "reportsCo2"
+              bool_or(reading.co2 is not null) as "reportsCo2",
+              ${ENRICHMENT_TARGET_SQL} as "enrichmentTargetPpm"
          from sensor_readings reading
          join nodes node on node.id = reading.node_id
          left join zones zone on zone.id = node.zone_id
         where reading.boot_id is distinct from ${quote(SEEDED_BOOT_ID)}
-        group by reading.node_id, node.slug, node.zone_id, reading.sensor_id, zone.rules_config->>'timezone'
+        group by reading.node_id, node.slug, node.zone_id, reading.sensor_id, zone.rules_config->>'timezone',
+                 ${ENRICHMENT_TARGET_SQL}
      ) probe`;
 }
 

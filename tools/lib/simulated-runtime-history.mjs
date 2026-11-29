@@ -30,10 +30,15 @@ const HEATING = {
   night: { runMinutes: 30, gapMinutes: 20 },
   day: { runMinutes: 10, gapMinutes: 80 },
 };
+// By day the burner enriches, so it runs far more than a heater's daytime top-up.
+const CO2_ENRICHING = {
+  night: HEATING.night,
+  day: { runMinutes: 25, gapMinutes: 35 },
+};
 const DUTY_BY_ROLE = {
   heater: HEATING,
   heat_tape: HEATING,
-  co2_generator: HEATING,
+  co2_generator: CO2_ENRICHING,
   exhaust_fan: { night: STAYS_OFF, day: { runMinutes: 20, gapMinutes: 40 } },
   lights: { night: STAYS_OFF, day: ON_ALL_PERIOD },
 };

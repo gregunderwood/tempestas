@@ -25,7 +25,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
-- [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: equipment runtime, freeze margin, time in range, node health, and the reports still to come
+- [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: equipment runtime, freeze margin, time in range, node health and CO2 enrichment
 - [../apps/web/src/styles.scss](../apps/web/src/styles.scss) — the M3 theme, the rail and hero tokens, and the gauge band colours
 - [../apps/web/proxy.conf.json](../apps/web/proxy.conf.json) — `/api` and `/socket.io` to `:7000` in dev
 
@@ -369,15 +369,21 @@ temperature and humidity or the day's highest temperature, humidity and CO2, the
 share with no readings. The latest fourteen periods show; earlier ones fold away. Node health comes after it: a card per zone listing the periods its sensors were stale, each with
 its start, its end (or "Still stale") and what the rules did — held its last state, turned on or
 turned off — then a card per admitted node listing its gaps in readings, reboots and
-agent updates in one timeline, newest first, with the latest seven showing. Below them, a card names the reports still to come —
-CO2 enrichment — and loses a line as each lands.
+agent updates in one timeline, newest first, with the latest seven showing. CO2 enrichment is last:
+a card per zone with a CO2 probe and a CO2 generator, naming the burner rule's target (or saying
+there is none), the average CO2 over the month and the share of read hours below the target, the
+generator's hours and the exhaust fan's hours while it ran, and a row per day with the same figures
+and the share with no readings. Unknown relay hours show beside the hours on, never folded into off.
+A zone with no target has no hours-below column, and one with no exhaust fan no exhaust column. The
+latest week shows; earlier days fold away.
 
 Equipment runtime and freeze margin are fetched once and fetched again whenever a device switches
 or a node goes offline or comes back, so they follow the relays without polling. Freeze margin is
 also fetched again when a heated zone's reading arrives at least one 10-minute bucket past what it
 last covered, because tonight's row drifts colder without any heat switching. Time in range follows
 readings only, fetched again once a zone's reading is 15 minutes past what it last covered: it
-reads 30 days of readings, which is a heavy query on the Pi. Node health is fetched again on any
+reads 30 days of readings, which is a heavy query on the Pi. CO2 enrichment follows readings the
+same way, on the same 15 minutes, since it reads the same 30 days. Node health is fetched again on any
 node push, since a node going quiet, coming back or rebooting is what changes it, and whenever the
 set of zones and roles running on a stale policy in the `rules:cycle` changes, which is when a
 stale-sensor period opens or closes. The leader writes the period before it publishes that cycle,

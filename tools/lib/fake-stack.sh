@@ -100,34 +100,50 @@ admit_simulated_nodes() {
 
 # Devices point at node ids, which differ per database, so they are created through the API, not copied.
 # Each zone's enabled roles go to its node's pins in order, so the rules switch them and reports have runs.
+# A spare pin then takes a role no zone's own node could wire, since a zone's devices may sit on another zone's node.
 create_devices_on_simulated_pins() {
   say "Creating a device on each simulated relay pin"
   env FAKE_STACK_API_PORT="$SERVER_PORT" node -e '
     const api = `http://127.0.0.1:${process.env.FAKE_STACK_API_PORT}/api`;
     const fetchJson = async (path) => (await fetch(`${api}/${path}`)).json();
-    (async () => {
-      const zones = await fetchJson("zones");
+    const planDevices = (zones, nodes) => {
       const rolesByZone = new Map(zones.map((zone) => [zone.id, zone.rulesConfig?.enabledRoles ?? []]));
-      for (const node of await fetchJson("nodes")) {
-        const pins = node.capabilities?.gpio?.pins ?? [];
+      const planned = [];
+      const sparePins = [];
+      for (const node of nodes) {
         const roles = rolesByZone.get(node.zoneId) ?? [];
-        for (const [index, pin] of pins.entries()) {
-          const response = await fetch(`${api}/devices`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              nodeId: node.slug,
-              zoneId: node.zoneId,
-              name: roles[index] ? roles[index].replaceAll("_", " ") : `${node.slug} pin ${pin}`,
-              gpio: pin,
-              onLevel: 1,
-              onDelayDuration: 0,
-              rulesEnabled: true,
-              role: roles[index] ?? null,
-            }),
-          });
-          if (!response.ok) throw new Error(`device on ${node.slug} pin ${pin}: ${response.status} ${await response.text()}`);
+        for (const [index, pin] of (node.capabilities?.gpio?.pins ?? []).entries()) {
+          if (roles[index]) planned.push({ node, pin, zoneId: node.zoneId, role: roles[index] });
+          else sparePins.push({ node, pin });
         }
+      }
+      const isWired = (zoneId, role) => planned.some((device) => device.zoneId === zoneId && device.role === role);
+      const unwiredRoles = zones.flatMap((zone) =>
+        (rolesByZone.get(zone.id) ?? []).filter((role) => !isWired(zone.id, role)).map((role) => ({ zoneId: zone.id, role })),
+      );
+      return [
+        ...planned,
+        ...sparePins.map((sparePin, index) => ({ ...sparePin, zoneId: sparePin.node.zoneId, role: null, ...unwiredRoles[index] })),
+      ];
+    };
+    (async () => {
+      const devices = planDevices(await fetchJson("zones"), await fetchJson("nodes"));
+      for (const { node, pin, zoneId, role } of devices) {
+        const response = await fetch(`${api}/devices`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            nodeId: node.slug,
+            zoneId,
+            name: role ? role.replaceAll("_", " ") : `${node.slug} pin ${pin}`,
+            gpio: pin,
+            onLevel: 1,
+            onDelayDuration: 0,
+            rulesEnabled: true,
+            role,
+          }),
+        });
+        if (!response.ok) throw new Error(`device on ${node.slug} pin ${pin}: ${response.status} ${await response.text()}`);
       }
     })().catch((error) => { console.error(error.message); process.exit(1); });
   ' || fail "could not create the devices"
