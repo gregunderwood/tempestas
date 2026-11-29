@@ -181,7 +181,7 @@ also where the node gets its zone, because a node with no zone has nowhere to pu
 ### ✅ Ask the registry, don't re-derive the rule
 
 ```ts
-if (!acceptsCommands(device.node.status)) {
+if (!canAcceptCommands(device.node.status)) {
   throw new ConflictException({ code: ApiErrorCode.NodeNotAdmitted, ... });
 }
 ```
@@ -243,7 +243,7 @@ Two things about it are easy to get wrong:
 - **It only ever narrows.** A node the registry already believes offline stays offline. Stale is
   not online.
 
-`NodesService.counts()` applies the same rule in SQL, with `EXISTS` over the
+`NodesService.countNodes()` applies the same rule in SQL, with `EXISTS` over the
 `(node_id, created_at)` index rather than a `MAX()` across the table. The two must agree or the
 health endpoint contradicts the nodes screen.
 

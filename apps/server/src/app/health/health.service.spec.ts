@@ -64,7 +64,7 @@ function makeService(setup: Setup = {}) {
   } as unknown as Repository<SensorReadingEntity>;
 
   const nodes = {
-    counts: vi
+    countNodes: vi
       .fn()
       .mockResolvedValue(setup.counts ?? { total: 2, online: 2, pending: 0 }),
   } as unknown as NodesService;
@@ -216,7 +216,7 @@ describe('HealthService divergence reporting', () => {
       deviceName: 'CO2 Generator',
       nodeId: 'elantris',
       pin: 5,
-      hardwareOn: false,
+      isHardwareOn: false,
       reason: 'hardware reports de-energised, the row said on',
       isExplainedByReboot,
       at,

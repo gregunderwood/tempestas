@@ -152,7 +152,7 @@ It becomes a 500 with no `code`, and the Angular interceptor has nothing to bran
 export function canTurnOn(device: DeviceLike, now: Date): boolean { ... }
 
 // node-registry.ts
-export function acceptsCommands(status: NodeStatus): boolean { ... }
+export function canAcceptCommands(status: NodeStatus): boolean { ... }
 ```
 
 #### ❌ No `new Date()` in `rules/` or `device-state.ts`

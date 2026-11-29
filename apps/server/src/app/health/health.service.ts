@@ -64,7 +64,7 @@ export class HealthService {
     }
 
     const problems: string[] = [];
-    const counts = await this.nodes.counts();
+    const counts = await this.nodes.countNodes();
 
     const latestReadingAt = await this.findLatestReadingAt();
     const readingAge = latestReadingAt
@@ -165,7 +165,7 @@ export class HealthService {
   // Bounded because this log does not survive a restart; the journal's ERROR lines are the durable record.
   private describeRecentDivergences(now: Date): string[] {
     const recent = this.divergences
-      .since(secondsBefore(now, DIVERGENCE_WINDOW_SECONDS))
+      .findSince(secondsBefore(now, DIVERGENCE_WINDOW_SECONDS))
       .filter((divergence) => !divergence.isExplainedByReboot);
     if (recent.length === 0) {
       return [];

@@ -79,7 +79,7 @@ export class RealtimeGateway
     this.latestRulesCycle = null;
   }
 
-  connectedClients(): number {
+  countConnectedClients(): number {
     return this.connectedClientCount;
   }
 

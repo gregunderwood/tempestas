@@ -166,7 +166,7 @@ API over loopback 43,000 times a day, and why this one doesn't have to.
 
 ```ts
 // node-registry.ts — no repository, no subscription, no clock
-export function acceptsSamples(status: NodeStatus): boolean {
+export function canAcceptSamples(status: NodeStatus): boolean {
   return status === NodeStatus.Admitted;
 }
 ```

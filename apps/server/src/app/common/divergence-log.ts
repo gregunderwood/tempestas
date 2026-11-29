@@ -4,7 +4,7 @@ export interface Divergence {
   deviceName: string;
   nodeId: string;
   pin: number;
-  hardwareOn: boolean;
+  isHardwareOn: boolean;
   reason: string;
   // The first report after a provable node reboot: the agent claimed its fail-safe level on start.
   isExplainedByReboot: boolean;
@@ -25,7 +25,7 @@ export class DivergenceLog {
     }
   }
 
-  since(cutoff: Date): readonly Divergence[] {
+  findSince(cutoff: Date): readonly Divergence[] {
     return this.entries.filter(
       (entry) => entry.at.getTime() >= cutoff.getTime(),
     );
