@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # tools/pr-screenshots.sh [--after-only] [--history] <pr> <page>...
+# A page given as <before>=<after>, such as reports=reports/runtime, is one that moved.
 # Posts before-and-after desktop and phone screenshots of a PR's pages, each taken on a throwaway dev stack with the fake driver.
 # When and how to use it: docs/Testing.md.
 
 set -euo pipefail
 
-readonly USAGE="Usage: tools/pr-screenshots.sh [--after-only] [--history] <pr> <page>...   e.g. tools/pr-screenshots.sh --history 139 reports"
+readonly USAGE="Usage: tools/pr-screenshots.sh [--after-only] [--history] <pr> <page>|<before>=<after>...   e.g. tools/pr-screenshots.sh --history 139 reports/runtime"
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly SERVER_PORT="${PR_SCREENSHOTS_SERVER_PORT:-7020}"
 readonly WEB_PORT="${PR_SCREENSHOTS_WEB_PORT:-4220}"
@@ -166,7 +167,9 @@ take_screenshots() {
 take_screenshot() {
   local page=$1 form_factor=$2 label=$3
   local file="$WORK_DIR/shots/$(image_name "$page" "$form_factor" "$label")"
-  node "$FULL_PAGE_SCREENSHOT" "$form_factor" "http://localhost:$WEB_PORT/${page#/}" "$file" \
+  local side_path
+  side_path="$(path_on_side "$page" "$label")"
+  node "$FULL_PAGE_SCREENSHOT" "$form_factor" "http://localhost:$WEB_PORT/${side_path#/}" "$file" \
     "$WORK_DIR/chrome-profile-$label" 2>>"$WORK_DIR/chrome.log" ||
     fail_with_log "no screenshot of $page at $form_factor width" chrome.log
   echo "  $page, $form_factor, $label"
@@ -177,9 +180,32 @@ read_form_factor_widths() {
     -e 'const { FORM_FACTORS } = await import(process.env.SCRIPT); console.log(FORM_FACTORS.desktop.width, FORM_FACTORS.phone.width);')
 }
 
+path_on_side() {
+  local page=$1 label=$2
+  if [[ "$label" == before ]]; then
+    echo "${page%%=*}"
+  else
+    echo "${page#*=}"
+  fi
+}
+
 image_name() {
-  local page="${1#/}" form_factor=$2 label=$3
-  echo "${page//\//-}-$form_factor-$label.png"
+  local after_path form_factor=$2 label=$3
+  after_path="$(path_on_side "$1" after)"
+  after_path="${after_path#/}"
+  echo "${after_path//\//-}-$form_factor-$label.png"
+}
+
+page_heading() {
+  local page=$1
+  local before_path after_path
+  before_path="$(path_on_side "$page" before)"
+  after_path="$(path_on_side "$page" after)"
+  if [[ "$before_path" == "$after_path" ]] || $IS_AFTER_ONLY; then
+    echo "### \`/${after_path#/}\`"
+  else
+    echo "### \`/${after_path#/}\`, before at \`/${before_path#/}\`"
+  fi
 }
 
 publish_screenshots() {
@@ -203,7 +229,7 @@ write_comment_body() {
   local page
   for page in "${PAGES[@]}"; do
     echo
-    echo "### \`/${page#/}\`"
+    page_heading "$page"
     echo
     if $IS_AFTER_ONLY; then
       write_after_only_table "$image_base" "$page"
