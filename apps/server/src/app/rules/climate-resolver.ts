@@ -15,6 +15,12 @@ export interface ProbeTemperature {
   temperatureC: number;
 }
 
+export interface ProbeValue {
+  nodeId: string;
+  sensorId: string;
+  value: number;
+}
+
 const NODE_SOURCE_PREFIX = 'node:';
 const SENSOR_SOURCE_PREFIX = 'sensor:';
 
@@ -85,18 +91,28 @@ export function pickSourceTemperature(
   probes: readonly ProbeTemperature[],
   source: SensorSource,
 ): number | null {
-  const candidates = selectSource(probes, source);
-  if (candidates.length === 0) return null;
-  return pickBySource(
-    candidates.map((probe) => probe.temperatureC),
+  return pickSourceValue(
+    probes.map((probe) => ({ ...probe, value: probe.temperatureC })),
     source,
   );
 }
 
-function selectSource<Probe extends { nodeId: string; sensorId: string }>(
-  samples: readonly Probe[],
+// Null when the source names no probe among those given.
+export function pickSourceValue(
+  probes: readonly ProbeValue[],
   source: SensorSource,
-): Probe[] {
+): number | null {
+  const candidates = selectSource(probes, source);
+  if (candidates.length === 0) return null;
+  return pickBySource(
+    candidates.map((probe) => probe.value),
+    source,
+  );
+}
+
+export function selectSource<
+  Probe extends { nodeId: string; sensorId: string },
+>(samples: readonly Probe[], source: SensorSource): Probe[] {
   if (source.startsWith(NODE_SOURCE_PREFIX)) {
     const slug = source.slice(NODE_SOURCE_PREFIX.length);
     return samples.filter((sample) => sample.nodeId === slug);

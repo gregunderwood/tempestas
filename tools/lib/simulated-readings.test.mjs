@@ -165,6 +165,24 @@ describe('buildSimulatedReadings', () => {
     }
   });
 
+  it('keeps CO2 near ambient by day in a zone that is not enriched', () => {
+    const { rows } = readingsFor();
+    const afternoonCo2 = rows
+      .filter((row) => localHourOf(row).hour === 15)
+      .map((row) => row.co2);
+    assert.ok(Math.max(...afternoonCo2) < 500);
+  });
+
+  it("lifts the afternoon CO2 around an enriched zone's target, short of it on some days", () => {
+    const { rows } = readingsFor({ enrichmentTargetPpm: 1400 });
+    const afternoonCo2 = rows
+      .filter((row) => localHourOf(row).hour === 15)
+      .map((row) => row.co2);
+    assert.ok(Math.min(...afternoonCo2) > 850);
+    assert.ok(afternoonCo2.some((co2) => co2 < 1400));
+    assert.ok(afternoonCo2.some((co2) => co2 >= 1400));
+  });
+
   it("leaves the outage night out of the first node's readings only, as the runtime history does", () => {
     const [steadyNode, outageNode] = buildSimulatedReadings({
       probes: [probe({ nodeId: 'sim-pi-b' }), probe({ nodeId: 'sim-pi-a' })],
