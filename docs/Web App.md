@@ -366,7 +366,9 @@ earlier nights fold away. Time in range comes next: a card per zone with a node,
 that bound it (or saying there is no lower or upper bound), the share of read hours in range for
 nights and for days apart, and a row per daylight and night period with the night's lowest
 temperature and humidity or the day's highest temperature, humidity and CO2, the hours below, in range and above (a side with no bound has no column), and the
-share with no readings. The latest fourteen periods show; earlier ones fold away. Node health comes after it: a card per admitted node listing its gaps in readings, reboots and
+share with no readings. The latest fourteen periods show; earlier ones fold away. Node health comes after it: a card per zone listing the periods its sensors were stale, each with
+its start, its end (or "Still stale") and what the rules did — held its last state, turned on or
+turned off — then a card per admitted node listing its gaps in readings, reboots and
 agent updates in one timeline, newest first, with the latest seven showing. CO2 enrichment is last:
 a card per zone with a CO2 probe and a CO2 generator, naming the burner rule's target (or saying
 there is none), the average CO2 over the month and the share of read hours below the target, the
@@ -382,7 +384,10 @@ last covered, because tonight's row drifts colder without any heat switching. Ti
 readings only, fetched again once a zone's reading is 15 minutes past what it last covered: it
 reads 30 days of readings, which is a heavy query on the Pi. CO2 enrichment follows readings the
 same way, on the same 15 minutes, since it reads the same 30 days. Node health is fetched again on any
-node push only, since a node going quiet, coming back or rebooting is what changes it. The server side, and the rules for unknown spans, midnight and offline nodes, are
+node push, since a node going quiet, coming back or rebooting is what changes it, and whenever the
+set of zones and roles running on a stale policy in the `rules:cycle` changes, which is when a
+stale-sensor period opens or closes. The leader writes the period before it publishes that cycle,
+so the refetch finds it; if that write fails, the next node push brings the period in. The server side, and the rules for unknown spans, midnight and offline nodes, are
 in [Reports](Infrastructure/Reports.md).
 
 It replaced a Readings screen that listed the latest hundred rows, newest first. `/readings` still

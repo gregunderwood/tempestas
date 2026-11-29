@@ -1,4 +1,6 @@
+import type { DeviceRole } from '../devices/device.model';
 import type { NodeId } from '../nodes/node.model';
+import type { StalePolicy } from '../zones/zone.model';
 
 export const NODE_HEALTH_DEFAULT_DAYS = 30;
 export const NODE_HEALTH_MAX_DAYS = 90;
@@ -48,9 +50,28 @@ export interface NodeHealth {
   versionChanges: AgentVersionChange[];
 }
 
+/** A stretch the rules ran a role on its `onStale` policy because its sensors were stale. */
+export interface StaleSensorPeriod {
+  role: DeviceRole;
+  policy: StalePolicy;
+  startedAt: string;
+  /** Null while the sensors are still stale. */
+  endedAt: string | null;
+}
+
+export interface ZoneStaleSensorPeriods {
+  zoneId: string;
+  zoneName: string;
+  timezone: string;
+  /** Newest first. */
+  periods: StaleSensorPeriod[];
+}
+
 export interface NodeHealthReport {
   days: number;
   generatedAt: string;
   /** Admitted nodes only: a pending node's readings are discarded. */
   nodes: NodeHealth[];
+  /** Every zone, with the stale-sensor periods that overlap the report's days. */
+  zones: ZoneStaleSensorPeriods[];
 }

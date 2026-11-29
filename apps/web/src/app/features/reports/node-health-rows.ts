@@ -24,7 +24,7 @@ export interface HealthEventRow {
   length: string;
 }
 
-const EVENT_TIME_FORMAT: Intl.DateTimeFormatOptions = {
+export const EVENT_TIME_FORMAT: Intl.DateTimeFormatOptions = {
   weekday: 'short',
   day: 'numeric',
   month: 'short',
