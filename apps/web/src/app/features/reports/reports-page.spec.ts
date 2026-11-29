@@ -14,6 +14,11 @@ import {
   pushDevice,
   pushNode,
 } from '../../testing/fake-realtime';
+import {
+  fakeReportsApi,
+  type FakeReportsApi,
+  type ReportAnswers,
+} from '../../testing/render-report-tab';
 import { device, node } from '../zones/zone-fixtures';
 import { LAST_REPORT_KEY } from './last-report';
 import {
@@ -25,11 +30,6 @@ import {
 } from './report-fixtures';
 import { REPORT_TABS } from './report-tabs';
 import { REPORTS_ROUTES } from './reports.routes';
-import {
-  fakeReportsApi,
-  type FakeReportsApi,
-  type ReportAnswers,
-} from '../../testing/render-report-tab';
 
 interface ReportsRouter {
   harness: RouterTestingHarness;

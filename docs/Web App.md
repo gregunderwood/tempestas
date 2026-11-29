@@ -372,38 +372,40 @@ only the shown report fetches and listens. Leaving a tab destroys it, which stop
 fetches fresh. The five share `ReportSection` for the heading, the loading and failure lines, the
 empty line and the card grid, and `report-live-refresh.ts` for the refreshes below.
 
-Equipment runtime is the first report: a
-card per device with its hours on, starts, shortest run and unknown hours, a bar per day, and a
-day-by-day table. Freeze margin follows: a card per zone with a heater or heat tape, a row per night
-with the coldest reading, the heat at that moment and the hours below the warning, and a red line
-under any night where the heat was off, unknown, or on and not keeping up. The latest week shows;
-earlier nights fold away. Time in range comes next: a card per zone with a node, naming the rules
-that bound it (or saying there is no lower or upper bound), the share of read hours in range for
-nights and for days apart, and a row per daylight and night period with the night's lowest
-temperature and humidity or the day's highest temperature, humidity and CO2, the hours below, in range and above (a side with no bound has no column), and the
-share with no readings. The latest fourteen periods show; earlier ones fold away. Node health comes after it: a card per zone listing the periods its sensors were stale, each with
-its start, its end (or "Still stale") and what the rules did — held its last state, turned on or
-turned off — then a card per admitted node listing its gaps in readings, reboots and
-agent updates in one timeline, newest first, with the latest seven showing. CO2 enrichment is last:
-a card per zone with a CO2 probe and a CO2 generator, naming the burner rule's target (or saying
-there is none), the average CO2 over the month and the share of read hours below the target, the
-generator's hours and the exhaust fan's hours while it ran, and a row per day with the same figures
-and the share with no readings. Unknown relay hours show beside the hours on, never folded into off.
-A zone with no target has no hours-below column, and one with no exhaust fan no exhaust column. The
-latest week shows; earlier days fold away.
+Equipment runtime is the first report: a card per device with its hours on, starts, shortest run and
+unknown hours, a bar per day, and a day-by-day table. Freeze margin follows: a card per zone with a
+heater or heat tape, a row per night with the coldest reading, the heat at that moment and the hours
+below the warning, and a red line under any night where the heat was off, unknown, or on and not
+keeping up. The latest week shows; earlier nights fold away. Time in range comes next: a card per
+zone with a node, naming the rules that bound it (or saying there is no lower or upper bound), the
+share of read hours in range for nights and for days apart, and a row per daylight and night period
+with the night's lowest temperature and humidity or the day's highest temperature, humidity and CO2,
+the hours below, in range and above (a side with no bound has no column), and the share with no
+readings. The latest fourteen periods show; earlier ones fold away. Node health comes after it: a
+card per zone listing the periods its sensors were stale, each with its start, its end (or "Still
+stale") and what the rules did — held its last state, turned on or turned off — then a card per
+admitted node listing its gaps in readings, reboots and agent updates in one timeline, newest first,
+with the latest seven showing. CO2 enrichment is last: a card per zone with a CO2 probe and a CO2
+generator, naming the burner rule's target (or saying there is none), the average CO2 over the month
+and the share of read hours below the target, the generator's hours and the exhaust fan's hours
+while it ran, and a row per day with the same figures and the share with no readings. Unknown relay
+hours show beside the hours on, never folded into off. A zone with no target has no hours-below
+column, and one with no exhaust fan no exhaust column. The latest week shows; earlier days fold
+away.
 
-While its tab is shown, each report follows the socket. Equipment runtime and freeze margin are fetched once and fetched again whenever a device switches
-or a node goes offline or comes back, so they follow the relays without polling. Freeze margin is
-also fetched again when a heated zone's reading arrives at least one 10-minute bucket past what it
-last covered, because tonight's row drifts colder without any heat switching. Time in range follows
-readings only, fetched again once a zone's reading is 15 minutes past what it last covered: it
-reads 30 days of readings, which is a heavy query on the Pi. CO2 enrichment follows readings the
-same way, on the same 15 minutes, since it reads the same 30 days. Node health is fetched again on any
-node push, since a node going quiet, coming back or rebooting is what changes it, and whenever the
-set of zones and roles running on a stale policy in the `rules:cycle` changes, which is when a
-stale-sensor period opens or closes. The leader writes the period before it publishes that cycle,
-so the refetch finds it; if that write fails, the next node push brings the period in. The server side, and the rules for unknown spans, midnight and offline nodes, are
-in [Reports](Infrastructure/Reports.md).
+While its tab is shown, each report follows the socket. Equipment runtime and freeze margin are
+fetched once and fetched again whenever a device switches or a node goes offline or comes back, so
+they follow the relays without polling. Freeze margin is also fetched again when a heated zone's
+reading arrives at least one 10-minute bucket past what it last covered, because tonight's row
+drifts colder without any heat switching. Time in range follows readings only, fetched again once a
+zone's reading is 15 minutes past what it last covered: it reads 30 days of readings, which is a
+heavy query on the Pi. CO2 enrichment follows readings the same way, on the same 15 minutes, since
+it reads the same 30 days. Node health is fetched again on any node push, since a node going quiet,
+coming back or rebooting is what changes it, and whenever the set of zones and roles running on a
+stale policy in the `rules:cycle` changes, which is when a stale-sensor period opens or closes. The
+leader writes the period before it publishes that cycle, so the refetch finds it; if that write
+fails, the next node push brings the period in. The server side, and the rules for unknown spans,
+midnight and offline nodes, are in [Reports](Infrastructure/Reports.md).
 
 It replaced a Readings screen that listed the latest hundred rows, newest first. `/readings` still
 redirects here so an old bookmark does not land on the dashboard by way of the catch-all. The
