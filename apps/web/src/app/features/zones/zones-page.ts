@@ -19,6 +19,7 @@ import { injectServerNow } from '../../core/server-now';
 import { injectCardArrangement } from '../../shared/arrange/card-arrangement';
 import { FOLLOWER_NOTICE, isFollowing } from '../../shared/leadership';
 import { Pinboard } from '../../shared/pinboard/pinboard';
+import { RelayStatePipe } from '../../shared/relay-state';
 import {
   buildZoneCards,
   describeZoneSubtitle,
@@ -98,6 +99,7 @@ interface NamedSource {
     DatePipe,
     DecimalPipe,
     Pinboard,
+    RelayStatePipe,
     ZoneHistoryPanel,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -325,7 +327,7 @@ interface NamedSource {
                         [class.device--failed]="device.hasFailed"
                       >
                         <span class="device__state">{{
-                          device.isOn ? 'ON' : 'off'
+                          device.isOn | relayState
                         }}</span>
                         <span class="device__name">
                           <a [routerLink]="['/nodes', device.nodeId]">{{

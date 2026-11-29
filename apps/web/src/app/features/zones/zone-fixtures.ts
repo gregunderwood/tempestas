@@ -12,7 +12,7 @@ import {
   type ZoneHistoryReport,
   NO_UPDATE_SUMMARY,
 } from '@tempestas/domain';
-import { MILLISECONDS_PER_SECOND } from '../../shared/time';
+import { MILLISECONDS_PER_SECOND, SECONDS_PER_MINUTE } from '../../shared/time';
 
 export const NOW = new Date('2026-11-20T21:14:00.000Z');
 
@@ -85,6 +85,10 @@ function secondsBeforeNow(seconds: number): string {
   return new Date(
     NOW.getTime() - seconds * MILLISECONDS_PER_SECOND,
   ).toISOString();
+}
+
+export function minutesAgo(minutes: number): string {
+  return secondsBeforeNow(minutes * SECONDS_PER_MINUTE);
 }
 
 export function node(slug: string, zoneId: string | null): Node {
