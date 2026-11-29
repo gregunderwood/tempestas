@@ -1,6 +1,6 @@
 import { of, throwError } from 'rxjs';
 import { greenhouseTimeInRange, timeInRangeReport } from './report-fixtures';
-import { renderReportTab } from './render-report-tab';
+import { renderReportTab } from '../../testing/render-report-tab';
 import { TimeInRangeTab } from './time-in-range-tab';
 
 describe('TimeInRangeTab', () => {

@@ -3,7 +3,7 @@ import { pushDevice } from '../../testing/fake-realtime';
 import { device } from '../zones/zone-fixtures';
 import { FreezeMarginTab } from './freeze-margin-tab';
 import { freezeMarginReport, pumphouseFreezeMargin } from './report-fixtures';
-import { renderReportTab } from './render-report-tab';
+import { renderReportTab } from '../../testing/render-report-tab';
 
 describe('FreezeMarginTab', () => {
   beforeEach(() => vi.useFakeTimers());

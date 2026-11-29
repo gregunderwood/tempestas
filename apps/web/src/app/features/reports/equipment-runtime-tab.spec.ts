@@ -9,7 +9,10 @@ import {
   ratedBurnerRuntime,
   runtimeReport,
 } from './report-fixtures';
-import { renderReportTab, type RenderedReportTab } from './render-report-tab';
+import {
+  renderReportTab,
+  type RenderedReportTab,
+} from '../../testing/render-report-tab';
 
 function renderRuntime(
   ...answers: Observable<EquipmentRuntimeReport>[]

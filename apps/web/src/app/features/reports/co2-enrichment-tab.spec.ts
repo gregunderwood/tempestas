@@ -4,7 +4,7 @@ import {
   co2EnrichmentReport,
   greenhouseCo2Enrichment,
 } from './report-fixtures';
-import { renderReportTab } from './render-report-tab';
+import { renderReportTab } from '../../testing/render-report-tab';
 
 describe('Co2EnrichmentTab', () => {
   beforeEach(() => vi.useFakeTimers());

@@ -3,7 +3,7 @@ import { pushDevice, pushNode } from '../../testing/fake-realtime';
 import { device, node } from '../zones/zone-fixtures';
 import { NodeHealthTab } from './node-health-tab';
 import { heaterCycle, nodeHealthReport } from './report-fixtures';
-import { renderReportTab } from './render-report-tab';
+import { renderReportTab } from '../../testing/render-report-tab';
 
 describe('NodeHealthTab', () => {
   beforeEach(() => vi.useFakeTimers());

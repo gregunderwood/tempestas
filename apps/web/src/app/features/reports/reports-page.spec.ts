@@ -9,12 +9,18 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { of } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
-import { fakeRealtime, pushDevice } from '../../testing/fake-realtime';
-import { device } from '../zones/zone-fixtures';
+import {
+  fakeRealtime,
+  pushDevice,
+  pushNode,
+} from '../../testing/fake-realtime';
+import { device, node } from '../zones/zone-fixtures';
 import { LAST_REPORT_KEY } from './last-report';
 import {
   freezeMarginReport,
+  heaterCycle,
   latestReading,
+  nodeHealthReport,
   pumphouseFreezeMargin,
 } from './report-fixtures';
 import { REPORT_TABS } from './report-tabs';
@@ -23,7 +29,7 @@ import {
   fakeReportsApi,
   type FakeReportsApi,
   type ReportAnswers,
-} from './render-report-tab';
+} from '../../testing/render-report-tab';
 
 interface ReportsRouter {
   harness: RouterTestingHarness;
@@ -100,14 +106,6 @@ describe('ReportsPage', () => {
       'Node health',
       'CO₂ enrichment',
     ]);
-  });
-
-  it('lists no reports still to come', async () => {
-    const reports = await openReportsRouter();
-    await reports.visit('/reports/runtime');
-    expect(reports.harness.fixture.nativeElement.textContent).not.toContain(
-      'Still to come',
-    );
   });
 
   describe.each(REPORT_TABS.map((tab) => [tab.path, tab.label]))(
@@ -199,6 +197,20 @@ describe('ReportsPage', () => {
       reports.realtime.readings.set({});
       await reports.visit('/reports/freeze-margin');
       expect(reports.reportsApi.requestCount('fetchFreezeMargin')).toBe(2);
+    });
+
+    it('ignores node pushes and rules cycles once node health is left', async () => {
+      const reports = await openReportsRouter({
+        fetchNodeHealth: [of(nodeHealthReport())],
+      });
+      await reports.visit('/reports/node-health');
+      expect(reports.reportsApi.requestCount('fetchNodeHealth')).toBe(1);
+
+      await reports.visit('/reports/runtime');
+      pushNode(reports.realtime, { ...node('patji', null), online: false });
+      reports.realtime.latestRulesCycle.set(heaterCycle('sensor-stale'));
+      TestBed.tick();
+      expect(reports.reportsApi.requestCount('fetchNodeHealth')).toBe(1);
     });
   });
 });

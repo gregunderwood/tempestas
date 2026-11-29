@@ -1,10 +1,10 @@
 import { provideZonelessChangeDetection, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NEVER } from 'rxjs';
-import { ApiService } from '../../core/api.service';
-import { RealtimeService } from '../../core/realtime.service';
-import { fakeRealtime, type FakeRealtime } from '../../testing/fake-realtime';
-import { latestReading } from './report-fixtures';
+import { ApiService } from '../core/api.service';
+import { RealtimeService } from '../core/realtime.service';
+import { fakeRealtime, type FakeRealtime } from './fake-realtime';
+import { latestReading } from '../features/reports/report-fixtures';
 
 export type ReportFetchName =
   | 'fetchEquipmentRuntime'
