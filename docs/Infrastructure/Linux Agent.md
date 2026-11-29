@@ -563,9 +563,9 @@ change.
 - **A graceful stop publishes `status: offline` explicitly.** MQTT suppresses the will on a
   clean disconnect, so without that the node is left looking online forever.
 - **`hello` is not retained,** so a node announces on its own MQTT connect and again whenever
-  `server/status` turns `online` or a server asks on `server/hello-request`. Without the second, a node that restarted while the server was
-  down kept its old boot id on the server, and every sample was dropped as a duplicate of the old
-  boot's `seq`.
+  `server/status` turns `online` or a server asks on `server/hello-request`. Without the second, a
+  node that restarted while the server was down kept its old boot id on the server, and every
+  sample was dropped as a duplicate of the old boot's `seq`.
 - **Five starts in 300 s hits the start limit, and an update's restart counts as one.** A burst
   of deploys and updates can trip it, and `OnFailure=` then rolls back an update that was fine.
   `systemctl reset-failed tempestas-agent` clears the count.
