@@ -4,6 +4,8 @@ import { Observable, map } from 'rxjs';
 import { buildRequestContext, type RequestOptions } from './background-request';
 import type {
   AdmitNodePayload,
+  Co2EnrichmentQuery,
+  Co2EnrichmentReport,
   CreateDevicePayload,
   DayNightStats,
   Device,
@@ -34,7 +36,8 @@ type QueryParameters =
   | EquipmentRuntimeQuery
   | FreezeMarginQuery
   | NodeHealthQuery
-  | TimeInRangeQuery;
+  | TimeInRangeQuery
+  | Co2EnrichmentQuery;
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -156,6 +159,17 @@ export class ApiService {
   ): Observable<TimeInRangeReport> {
     return this.getFromApi<TimeInRangeReport>(
       '/reports/time-in-range',
+      options,
+      query,
+    );
+  }
+
+  fetchCo2Enrichment(
+    query: Co2EnrichmentQuery = {},
+    options: RequestOptions = {},
+  ): Observable<Co2EnrichmentReport> {
+    return this.getFromApi<Co2EnrichmentReport>(
+      '/reports/co2-enrichment',
       options,
       query,
     );

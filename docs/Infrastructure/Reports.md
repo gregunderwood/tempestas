@@ -3,11 +3,11 @@
 ## What it is
 
 Summaries the raw tables never gave: how hard each device worked, how it cycled, how close the
-pumphouse came to freezing, how long each zone spent where its rules are set to hold it, and which
-nodes went quiet or rebooted. One server module, `apps/server/src/app/reports`, with one endpoint
+pumphouse came to freezing, how long each zone spent where its rules are set to hold it, which
+nodes went quiet or rebooted, and whether the propane burnt for CO2 by day bought any CO2. One server module, `apps/server/src/app/reports`, with one endpoint
 per report, the response types in `libs/domain/src/lib/reports`, and a section per report on the
 web Reports screen. Equipment runtime was the first, freeze margin the second, time in range the
-third and node health the fourth; the next reports follow the same shape.
+third, node health the fourth and CO2 enrichment the fifth; a new report follows the same shape.
 
 ## Key files
 
@@ -30,6 +30,11 @@ third and node health the fourth; the next reports follow the same shape.
 - [../../apps/server/src/app/reports/node-health.ts](../../apps/server/src/app/reports/node-health.ts) — breaks and updates to each node's gaps, reboots and version changes, pure
 - [../../apps/server/src/app/reports/node-health.service.ts](../../apps/server/src/app/reports/node-health.service.ts) — loads the admitted nodes, their breaks and their healthy updates
 - [../../apps/web/src/app/features/reports/node-health-card.ts](../../apps/web/src/app/features/reports/node-health-card.ts) — the card, one per admitted node
+- [../../apps/server/src/app/reports/co2-enrichment.ts](../../apps/server/src/app/reports/co2-enrichment.ts) — a zone's days to average CO2, hours below the target, generator hours and exhaust overlap, pure
+- [../../apps/server/src/app/reports/co2-target.ts](../../apps/server/src/app/reports/co2-target.ts) — the target and sensor source, from the zone's `co2-burner` rule
+- [../../apps/server/src/app/reports/stretches.ts](../../apps/server/src/app/reports/stretches.ts) — merging, intersecting and measuring stretches of time, pure
+- [../../apps/server/src/app/reports/co2-enrichment.service.ts](../../apps/server/src/app/reports/co2-enrichment.service.ts) — finds the enriched zones, their days, held CO2 and relay spans
+- [../../apps/web/src/app/features/reports/co2-enrichment-card.ts](../../apps/web/src/app/features/reports/co2-enrichment-card.ts) — the card, one per enriched zone
 
 ## The API
 
@@ -38,6 +43,7 @@ GET /api/reports/equipment-runtime?days=     per device per day; days defaults t
 GET /api/reports/freeze-margin?nights=       per heated zone per night; nights defaults to 30, caps at 90
 GET /api/reports/time-in-range?days=         per zone per day and night; days defaults to 30, caps at 90
 GET /api/reports/node-health?days=           per admitted node; days defaults to 30, caps at 90
+GET /api/reports/co2-enrichment?days=        per enriched zone per daylight period; days defaults to 30, caps at 90
 ```
 
 ## Equipment runtime
@@ -196,7 +202,41 @@ times looks like one that ran all week. Per admitted node, over the last 30 days
 The other reports should mark periods with gaps rather than average over them; this report is where
 the gaps themselves are listed.
 
+## CO2 enrichment
+
+By day the propane burner is CO2 enrichment, and whether that propane buys anything was not visible
+anywhere. For every zone with a CO2 probe (a node whose capabilities list a sensor with `co2`) and a
+`co2_generator` device, one row per daylight period, newest first, today included while it runs.
+Nights are left out: at night the burner is frost protection and never consults CO2.
+
+- **The target is the rule's own**, as in time in range: the `co2-burner` rule's `co2OnPpm`, since
+  below it the burner should already be enriching. **Below is strict**, as the rule compares, so a
+  stretch at the on-setpoint is not below. A zone whose generator has no `co2-burner` rule has no
+  target: the card shows the average CO2 and the generator hours, with no hours below.
+- **CO2 is read the way the burner rule reads it**, through the generator rule's sensor source, or
+  the zone's default without one (`min` when the rules do not parse). A stretch in which that source
+  reported no CO2 counts as without readings, never as below or above, just as the burner sees a
+  missing CO2 as unknown.
+- **Held readings, as in time in range.** A reading holds until the probe's next reading _with CO2_,
+  for at most `CO2_ENRICHMENT_LONGEST_HELD_MINUTES`, 1 minute, summed into 5-minute buckets per
+  probe in SQL. A temperature-only reading neither holds nor breaks a CO2 hold. Each bucket's value
+  is picked from the source's probes; it counts for as long as the longest-held of them.
+- **The average is weighted by hold**, so a stretch with fewer readings counts for less, not more.
+- **Generator hours** come from the same `relay-spans.ts` as equipment runtime: hours known on
+  within the day, and hours unknown, being whatever is neither known on nor known off. Two
+  generators running at once count once, and the role is off only while every one of its devices
+  is known off, so one device's gap reads as unknown.
+- **Exhaust while on** is the exhaust fan's hours within the generator's hours on: fan known on, and
+  fan unknown, apart. That is the CO2 the burner made going straight out. A zone with no
+  `exhaust_fan` device shows no column. While the legacy app still runs the fan, tempestas has no
+  history for it, so those hours read as unknown rather than as off.
+- **A device's history before its row was created** is unknown, not off; the report does not trim to
+  when the device was added as equipment runtime does.
+
+Not here: propane per day of enrichment. Equipment runtime has the litres; this report has the hours
+they bought.
+
 ## When to update this file
 
 - A report is added, or a default or cap changes
-- The runtime, freeze margin, time in range or node health rules above change
+- The runtime, freeze margin, time in range, node health or CO2 enrichment rules above change

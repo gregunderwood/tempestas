@@ -1,4 +1,5 @@
 import {
+  CO2_ENRICHMENT_BUCKET_MINUTES,
   FREEZE_MARGIN_BUCKET_MINUTES,
   TIME_IN_RANGE_BUCKET_MINUTES,
   type Reading,
@@ -16,10 +17,15 @@ export const FREEZE_MARGIN_REFRESH_MILLISECONDS =
   FREEZE_MARGIN_BUCKET_MINUTES * MILLISECONDS_PER_MINUTE;
 
 // Thirty days of readings is a heavy query on a Pi, and the hours show to a tenth: a few buckets is soon enough.
-const TIME_IN_RANGE_BUCKETS_PER_REFRESH = 3;
+const MONTH_OF_READINGS_BUCKETS_PER_REFRESH = 3;
 export const TIME_IN_RANGE_REFRESH_MILLISECONDS =
-  TIME_IN_RANGE_BUCKETS_PER_REFRESH *
+  MONTH_OF_READINGS_BUCKETS_PER_REFRESH *
   TIME_IN_RANGE_BUCKET_MINUTES *
+  MILLISECONDS_PER_MINUTE;
+
+export const CO2_ENRICHMENT_REFRESH_MILLISECONDS =
+  MONTH_OF_READINGS_BUCKETS_PER_REFRESH *
+  CO2_ENRICHMENT_BUCKET_MINUTES *
   MILLISECONDS_PER_MINUTE;
 
 /** The newest reading from the report's zones when it is a refresh interval past what the report, or the last refresh, covered. */
