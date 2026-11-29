@@ -83,9 +83,12 @@ raises `COMMAND_EXPIRED`, an empty payload is ignored. The dead-man (600 s) driv
 then publishes the line states, then the alarm. A server `offline` status is logged and the lines
 are held, and a live `online` re-sends the hello, as on the Linux agent.
 
-A `gpio/sync` is subscribed to but never applied, as on the Linux agent: only a `gpio/set` drives
-a line. The Pico logs each one it ignores, so a sync sent to it shows up on the serial console
-rather than vanishing.
+Only a `gpio/set` drives a line. The Pico does not subscribe to `gpio/sync`, which the contract no
+longer has. A release from before that still subscribes and logs each sync it ignores, but nothing
+publishes there. It does need the broker to keep granting the subscription: a refused SUBACK makes
+`subscribe` raise, and the connect fails. After a reboot or a dead-man trip, a line leaves its
+failsafe level only when the server drives it, as the
+[MQTT Contract](MQTT%20Contract.md#level-triggered-not-edge-triggered) describes.
 
 ## Updates over the air
 

@@ -45,8 +45,13 @@ on reporting it as online.
 
 ### 2. Stale is not off
 
-When a node's LWT fires, its pins become **`unknown`**, not `0`. Only a fresh retained
-`gpio/state` or a successful sync restores known state, and the UI renders unknown distinctly.
+When a node's LWT fires, its pins become **`unknown`**, not `0`, and the UI renders unknown
+distinctly. Only a fresh `gpio/state` restores known state: each agent republishes every managed
+line as it connects, and a restarting server reads the retained ones. Nothing sends a node the
+state it should be in. The rules engine decides a rules-enabled device again from the corrected
+row at its next 10 s tick ([Level-triggered](#level-triggered-not-edge-triggered)). A device with
+`rulesEnabled` off is never driven again on its own: after a node reboot or a dead-man trip it
+stays at the failsafe level until a person switches it.
 An "assume off" default is how a UI ends up confidently showing a burner as idle while it burns.
 
 ### 3. Publish first, persist only on success
@@ -210,10 +215,10 @@ Three mitigations, all required, because each covers a window the others do not:
 > restarting the agent, whose claim then drives the failsafe; the exposure is the restart delay.
 >
 > Two consequences, both already in the code: claim at the **failsafe** level rather than trying to
-> preserve state across a restart, and rely on the server's level-triggered re-assert to bring a
-> legitimately-running burner back. The old system's `gpio_free()` hazard was real but had a
-> different mechanism — `RPi.GPIO.cleanup()` explicitly sets pins back to input, which the chardev
-> path does not.
+> preserve state across a restart, and rely on the rules engine to bring a legitimately-running
+> burner back once the claim's `gpio/state` has corrected its row. The old system's `gpio_free()`
+> hazard was real but had a different mechanism — `RPi.GPIO.cleanup()` explicitly sets pins back to
+> input, which the chardev path does not.
 
 Two related deletions, both carried from the old system:
 
@@ -321,9 +326,13 @@ remembering.
 
 ## Level-triggered, not edge-triggered
 
-The node re-asserts the **full desired state of every line** on a 5 s heartbeat rather than sending
-one-shot toggles. Any missed message self-heals on the next tick. This is what eliminates both the
-old system's 43k loopback POSTs a day _and_ its silent DB↔hardware divergence.
+The rules engine drives each rules-enabled device toward its decision every 10 s, against a row that
+every `gpio/state` corrects, rather than sending one-shot toggles. A failed command is tried again
+on the next tick, and a line a node changed on its own is decided again from its report. This is
+what eliminates both the old system's 43k loopback POSTs a day _and_ its silent DB↔hardware
+divergence. The heartbeat carries no pin state, and a device the rules do not own is never driven
+again; [MQTT Contract](Infrastructure/MQTT%20Contract.md#level-triggered-not-edge-triggered) has the
+detail.
 
 Guard rail: only one controller may hold the heartbeat. Starting the Mac's NestJS must stop the
 Pi's, or bump the controller `epoch` to take over cleanly. Bake that handover into one script so it

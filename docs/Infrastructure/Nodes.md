@@ -73,7 +73,7 @@ what the log line is for:
 
 | Outcome                | Level | Meaning                                                          |
 | ---------------------- | ----- | ---------------------------------------------------------------- |
-| `rebooted`             | log   | `bootId` changed. Phase 7 uses this to re-assert pin state       |
+| `rebooted`             | log   | `bootId` changed. The next pin reports may differ on purpose     |
 | `capabilities-changed` | warn  | A device may now be bound to a pin the node no longer exposes    |
 | `agent-upgraded`       | log   | Only the version moved                                           |
 | `seen`                 | debug | Re-announced, unchanged — must stay quiet or it buries the WARNs |
