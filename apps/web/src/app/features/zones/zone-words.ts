@@ -7,6 +7,7 @@ import type {
   StalePolicy,
 } from '@tempestas/domain';
 import {
+  HOURS_PER_DAY,
   MILLISECONDS_PER_SECOND,
   MINUTES_PER_HOUR,
   SECONDS_PER_MINUTE,
@@ -17,7 +18,6 @@ export type DecisionTone = 'on' | 'off' | 'hold' | 'warn' | 'idle';
 const NODE_SOURCE_PREFIX = 'node:';
 const SENSOR_SOURCE_PREFIX = 'sensor:';
 const HOUR_MINUTE_PATTERN = /^(\d{1,2}):(\d{2})$/;
-const HOURS_PER_DAY = 24;
 
 const ROLE_LABELS: Record<DeviceRole, string> = {
   heater: 'Heater',

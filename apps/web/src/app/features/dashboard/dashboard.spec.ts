@@ -28,18 +28,15 @@ import {
   NOW,
   cycleOf,
   device,
+  minutesAgo,
   pumphouseEvaluation,
 } from '../zones/zone-fixtures';
 import { FOLLOWER_NOTICE } from '../../shared/leadership';
+import { MINUTES_PER_DAY, MINUTES_PER_HOUR } from '../../shared/time';
 import { Dashboard } from './dashboard';
 import { PERIOD_START_RETRY_MILLISECONDS } from './period-start';
 
-const MINUTE_MILLISECONDS = 60_000;
-const DAY_BEGAN = new Date(NOW.getTime() - 6 * 60 * MINUTE_MILLISECONDS);
-
-function minutesAgo(minutes: number): string {
-  return new Date(NOW.getTime() - minutes * MINUTE_MILLISECONDS).toISOString();
-}
+const DAY_BEGAN = new Date(minutesAgo(6 * MINUTES_PER_HOUR));
 
 function reading(overrides: Partial<Reading> = {}): Reading {
   return {
@@ -456,7 +453,7 @@ describe('Dashboard stat cards', () => {
   it('fills in trends once the new period has its first reading', () => {
     const baseline = reading({ temperature: 22.5, createdAt: minutesAgo(1) });
     const rendered = renderDashboard({
-      dayNight: dayStartingAt(new Date(NOW.getTime() - MINUTE_MILLISECONDS)),
+      dayNight: dayStartingAt(new Date(minutesAgo(1))),
       periodStartResponses: [[], [baseline]],
     });
     expect(textsOf(rendered.page, '.stat__trend')[0]).toBe('—');
@@ -644,7 +641,7 @@ describe('Dashboard stat cards', () => {
   }
 
   it('dates a relay that has been on since an earlier day', () => {
-    const yesterday = minutesAgo(24 * 60);
+    const yesterday = minutesAgo(MINUTES_PER_DAY);
     const dayOfMonth = new Date(yesterday).getDate();
     expect(relayStateOnSince(yesterday)).toMatch(
       new RegExp(`since [A-Z][a-z]{2} ${dayOfMonth}, \\d\\d:\\d\\d`),

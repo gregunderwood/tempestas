@@ -9,6 +9,7 @@ import {
   NOW,
   cycleOf,
   device,
+  minutesAgo,
   pumphouseEvaluation,
 } from '../zones/zone-fixtures';
 import {
@@ -17,12 +18,6 @@ import {
   describeCycleChanges,
   describeSwitch,
 } from './activity-log';
-
-const MINUTE_MILLISECONDS = 60_000;
-
-function minutesAgo(minutes: number): string {
-  return new Date(NOW.getTime() - minutes * MINUTE_MILLISECONDS).toISOString();
-}
 
 function startLog(knownDevices: Device[] = []) {
   const realtime = fakeRealtime();
