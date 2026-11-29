@@ -641,7 +641,7 @@ export class ZonesPage {
     this.api.fetchZones(options),
   );
   private readonly nodes = injectLiveSource((options) =>
-    this.api.nodes(options),
+    this.api.fetchNodes(options),
   );
   private readonly cycle = injectLiveRulesCycle();
   private readonly readings = injectLiveReadings();

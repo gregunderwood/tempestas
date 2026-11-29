@@ -263,7 +263,7 @@ export class DeviceFormDialog {
     { initialValue: this.form.getRawValue() },
   );
   private readonly nodes = toSignal(
-    this.api.nodes().pipe(catchError(() => of<Node[]>([]))),
+    this.api.fetchNodes().pipe(catchError(() => of<Node[]>([]))),
     { initialValue: [] },
   );
   protected readonly zones = toSignal(

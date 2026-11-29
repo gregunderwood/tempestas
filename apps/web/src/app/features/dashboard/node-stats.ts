@@ -8,7 +8,7 @@ import {
   type Reading,
 } from '@tempestas/domain';
 import { READING_QUIET_AFTER_SECONDS } from '../../shared/freshness';
-import { metricsFor } from '../../shared/metrics';
+import { listMetricsFor } from '../../shared/metrics';
 import { secondsSince } from '../../shared/time';
 import { formatDuration } from '../zones/zone-words';
 import type { PeriodStart } from './period-start';
@@ -83,7 +83,7 @@ function buildNodeStatCard(
     nodeId,
     title: node?.displayName ?? nodeId,
     metrics: readings.flatMap((reading) =>
-      metricsFor(reading, node).map((metric) =>
+      listMetricsFor(reading, node).map((metric) =>
         buildMetricStat(
           reading,
           metric,

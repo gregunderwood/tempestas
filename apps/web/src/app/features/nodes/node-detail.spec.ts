@@ -24,7 +24,7 @@ import {
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
-  fakeRealtime,
+  createFakeRealtime,
   pushNode,
   type FakeRealtime,
 } from '../../testing/fake-realtime';
@@ -174,7 +174,7 @@ function renderNodeDetail(
   } = {},
 ): HTMLElement {
   statsRequestCount = 0;
-  realtime = fakeRealtime({ readings: signal(options.live ?? {}) });
+  realtime = createFakeRealtime({ readings: signal(options.live ?? {}) });
   // Some tests render twice, and TestBed refuses to be reconfigured once instantiated.
   TestBed.resetTestingModule();
   TestBed.configureTestingModule({
@@ -185,13 +185,14 @@ function renderNodeDetail(
       {
         provide: ApiService,
         useValue: {
-          nodes: () => of([options.fetchNode?.() ?? options.node ?? node()]),
-          latestReadings: () => of(options.latest ?? [reading()]),
-          dayNightStats: () => {
+          fetchNodes: () =>
+            of([options.fetchNode?.() ?? options.node ?? node()]),
+          fetchLatestReadings: () => of(options.latest ?? [reading()]),
+          fetchDayNightStats: () => {
             statsRequestCount++;
             return of(options.stats ?? dayNight());
           },
-          devices: () => of(options.devices ?? []),
+          fetchDevices: () => of(options.devices ?? []),
           updateNode: options.updateNode,
         },
       },

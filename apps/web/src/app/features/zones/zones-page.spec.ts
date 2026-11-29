@@ -12,7 +12,7 @@ import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import { FOLLOWER_NOTICE } from '../../shared/leadership';
 import {
-  fakeRealtime,
+  createFakeRealtime,
   pushDevice,
   pushNode,
   type FakeRealtime,
@@ -48,9 +48,9 @@ interface RenderOptions {
 
 type ApiRequest =
   | 'fetchZones'
-  | 'nodes'
-  | 'devices'
-  | 'latestReadings'
+  | 'fetchNodes'
+  | 'fetchDevices'
+  | 'fetchLatestReadings'
   | 'fetchLatestRulesCycle'
   | 'fetchZoneHistory';
 
@@ -70,7 +70,7 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
   const browserClockAheadMilliseconds =
     (options.browserClockAheadSeconds ?? 0) * 1_000;
   vi.setSystemTime(NOW.getTime() + browserClockAheadMilliseconds);
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   let historyFetches = 0;
   realtime.serverClockOffsetMilliseconds.set(-browserClockAheadMilliseconds);
   const firstCycle =
@@ -87,15 +87,17 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
         useValue: {
           fetchZones: () =>
             respondTo('fetchZones', options, options.zones ?? [PUMPHOUSE]),
-          nodes: () => respondTo('nodes', options, [node('patji', 'z-pump')]),
+          fetchNodes: () =>
+            respondTo('fetchNodes', options, [node('patji', 'z-pump')]),
           fetchLatestRulesCycle: () =>
             respondTo('fetchLatestRulesCycle', options, firstCycle),
-          latestReadings: () =>
-            respondTo('latestReadings', options, [
+          fetchLatestReadings: () =>
+            respondTo('fetchLatestReadings', options, [
               probe('pipes', 17.5),
               probe('air', 19.4),
             ]),
-          devices: () => respondTo('devices', options, [device(), heatTape()]),
+          fetchDevices: () =>
+            respondTo('fetchDevices', options, [device(), heatTape()]),
           fetchZoneHistory: () => {
             historyFetches += 1;
             return respondTo('fetchZoneHistory', options, pumphouseHistory());
@@ -337,20 +339,24 @@ describe('ZonesPage', () => {
   });
 
   it('says which source failed rather than that a zone has no probes', () => {
-    const { page } = renderZonesPage({ failingRequests: ['nodes'] });
+    const { page } = renderZonesPage({ failingRequests: ['fetchNodes'] });
     expect(page.textContent).toContain('Could not load the nodes.');
     expect(page.textContent).not.toContain('No probes reporting');
   });
 
   it('waits for every source rather than saying a role has no device', () => {
-    const { page } = renderZonesPage({ pendingRequests: ['devices'] });
+    const { page } = renderZonesPage({ pendingRequests: ['fetchDevices'] });
     expect(page.textContent).toContain('Loading zones…');
     expect(page.textContent).not.toContain('No device has this role');
   });
 
   it('names every source that failed together', () => {
     const { page } = renderZonesPage({
-      failingRequests: ['nodes', 'latestReadings', 'fetchLatestRulesCycle'],
+      failingRequests: [
+        'fetchNodes',
+        'fetchLatestReadings',
+        'fetchLatestRulesCycle',
+      ],
     });
     expect(page.textContent).toContain(
       'Could not load the nodes, readings, rules cycle.',
@@ -370,7 +376,7 @@ describe('ZonesPage', () => {
 
   it('waits for the readings request even when some readings were pushed', () => {
     const { page, realtime, render } = renderZonesPage({
-      pendingRequests: ['latestReadings'],
+      pendingRequests: ['fetchLatestReadings'],
     });
     realtime.readings.set({ 'patji/pipes': probe('pipes', 17.5) });
     render();
@@ -398,7 +404,7 @@ describe('ZonesPage', () => {
   });
 
   it('recovers from a failed request when the socket reconnects', () => {
-    const options: RenderOptions = { failingRequests: ['devices'] };
+    const options: RenderOptions = { failingRequests: ['fetchDevices'] };
     const { page, realtime, render } = renderZonesPage(options);
     expect(page.textContent).toContain('Could not load the devices.');
     options.failingRequests = [];
@@ -411,7 +417,7 @@ describe('ZonesPage', () => {
   it('keeps showing devices but says so when refreshing them fails', () => {
     const options: RenderOptions = {};
     const { page, realtime, render } = renderZonesPage(options);
-    options.failingRequests = ['devices'];
+    options.failingRequests = ['fetchDevices'];
     realtime.reconnectCount.update((count) => count + 1);
     render();
     expect(page.textContent).toContain(

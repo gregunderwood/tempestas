@@ -6,7 +6,7 @@ import { App } from './app';
 import { ApiService } from './core/api.service';
 import { RealtimeService } from './core/realtime.service';
 import { PageHeading } from './core/page-heading';
-import { fakeRealtime } from './testing/fake-realtime';
+import { createFakeRealtime } from './testing/fake-realtime';
 import {
   ArrangeMode,
   CardArrangement,
@@ -39,7 +39,7 @@ const ROUTES: Route[] = [
 
 function renderShell(status: SystemStatus | null, isConnected = true) {
   const realtime = {
-    ...fakeRealtime({
+    ...createFakeRealtime({
       connected: signal(isConnected),
       status: signal(status),
     }),
@@ -51,7 +51,7 @@ function renderShell(status: SystemStatus | null, isConnected = true) {
       provideZonelessChangeDetection(),
       provideRouter(ROUTES),
       { provide: RealtimeService, useValue: realtime },
-      { provide: ApiService, useValue: { devices: () => of([]) } },
+      { provide: ApiService, useValue: { fetchDevices: () => of([]) } },
     ],
   });
   const fixture = TestBed.createComponent(App);

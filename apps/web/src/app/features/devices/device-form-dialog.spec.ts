@@ -29,7 +29,7 @@ function renderDialog(
       {
         provide: ApiService,
         useValue: {
-          nodes: () => of([node('patji', 'z-pump')]),
+          fetchNodes: () => of([node('patji', 'z-pump')]),
           fetchZones: () => of([PUMPHOUSE]),
           updateDevice,
           createDevice,

@@ -252,11 +252,11 @@ function startPeriodStarts(
     providers: [provideZonelessChangeDetection()],
   });
   const api = {
-    dayNightStats: (query: ReadingsQuery) => {
+    fetchDayNightStats: (query: ReadingsQuery) => {
       lookedUpNodeIds.push(query.nodeId ?? '');
       return answerWith(answers.lookups.shift());
     },
-    readings: (query: ReadingsQuery) => {
+    fetchReadings: (query: ReadingsQuery) => {
       firstReadingQueries.push(query);
       return answerWith(firstReadings.shift());
     },

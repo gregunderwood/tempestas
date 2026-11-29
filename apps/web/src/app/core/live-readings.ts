@@ -32,7 +32,9 @@ function isAtLeastAsNew(candidate: Reading, known: Reading): boolean {
 export function injectLiveReadings(): LiveReadings {
   const api = inject(ApiService);
   const realtime = inject(RealtimeService);
-  const source = injectLiveSource((options) => api.latestReadings(options));
+  const source = injectLiveSource((options) =>
+    api.fetchLatestReadings(options),
+  );
   return {
     readings: computed(() =>
       mergeLatestReadings(source.latest()?.payload ?? [], realtime.readings()),

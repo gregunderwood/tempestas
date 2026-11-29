@@ -53,7 +53,7 @@ export class ActivityLog {
 
   constructor() {
     inject(ApiService)
-      .devices(IN_BACKGROUND)
+      .fetchDevices(IN_BACKGROUND)
       .pipe(catchError(() => EMPTY))
       .subscribe((devices) => this.learnDeviceStates(devices));
     effect(() => {

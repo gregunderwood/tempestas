@@ -8,7 +8,10 @@ import {
   signal,
 } from '@angular/core';
 import { NEVER, Subject, of, throwError, type Observable } from 'rxjs';
-import { fakeRealtime, type FakeRealtime } from '../testing/fake-realtime';
+import {
+  createFakeRealtime,
+  type FakeRealtime,
+} from '../testing/fake-realtime';
 import {
   REQUEST_TIMEOUT_MILLISECONDS,
   FIRST_RETRY_AFTER_MILLISECONDS,
@@ -30,7 +33,7 @@ function startSource(
   request: (options: RequestOptions) => Observable<string>,
   hasPushedSnapshot?: () => boolean,
 ): StartedSource {
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   TestBed.configureTestingModule({
     providers: [
       provideZonelessChangeDetection(),

@@ -266,7 +266,7 @@ function lookUpCurrentPeriod(
   api: ApiService,
   nodeId: string,
 ): Observable<PeriodLookup | null> {
-  return api.dayNightStats({ nodeId }, IN_BACKGROUND).pipe(
+  return api.fetchDayNightStats({ nodeId }, IN_BACKGROUND).pipe(
     map((stats) => ({ stats, period: findCurrentPeriod(stats) })),
     catchError(() => of(null)),
   );
@@ -290,7 +290,7 @@ function fetchFirstReading(
     order: ReadingOrder.OldestFirst,
     limit: 1,
   };
-  return api.readings(query, IN_BACKGROUND).pipe(
+  return api.fetchReadings(query, IN_BACKGROUND).pipe(
     map((readings) => findOldest(readings, liveReading.sensorId)),
     catchError(() => of(null)),
   );
