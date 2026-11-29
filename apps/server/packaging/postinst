@@ -1,14 +1,25 @@
 #!/bin/sh
 set -e
+. /usr/share/debconf/confmodule
 
 SERVICE_USER=tempestas
 CONFIG_DIRECTORY=/etc/tempestas
 SERVER_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/server.env
 STATE_DIRECTORY=/var/lib/tempestas
 APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
+DATABASE_NAME=tempestas
+DATABASE_USER=tempestas
+DATABASE_PASSWORD_PATTERN='^[A-Za-z0-9][A-Za-z0-9]*$'
+DEFAULT_PORT=7000
+NODE=/usr/lib/tempestas/node/bin/node
 SERVER_UNIT=tempestas-server.service
+HEALTH_WAIT_SECONDS=60
 EXIT_MIGRATIONS_PENDING=3
 EXIT_IRREVERSIBLE_MIGRATIONS_PENDING=4
+
+say() {
+  echo "$*" >&2
+}
 
 create_service_user() {
   if ! getent passwd "$SERVICE_USER" >/dev/null; then
@@ -16,6 +27,7 @@ create_service_user() {
   fi
 }
 
+# Left alone when it exists, as a leader's holds server.env with its own owner and mode.
 create_directories() {
   if [ ! -d "$CONFIG_DIRECTORY" ]; then
     install -d -m 0750 -o root -g "$SERVICE_USER" "$CONFIG_DIRECTORY"
@@ -31,7 +43,99 @@ is_configured() {
   [ -f "$SERVER_ENVIRONMENT_FILE" ]
 }
 
-# Kept per version, so revert-applied after an upgrade undoes only that upgrade's migrations.
+should_write_configuration() {
+  [ "$1" = reconfigure ] || ! is_configured
+}
+
+read_existing_setting() {
+  sed -n "s/^$1=//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null | tail -n 1
+}
+
+reuse_or_generate_database_password() {
+  existing_password="$(read_existing_setting DATABASE_PASSWORD)"
+  if echo "$existing_password" | grep -qE "$DATABASE_PASSWORD_PATTERN"; then
+    echo "$existing_password"
+  else
+    head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32
+  fi
+}
+
+# debconf talks over stdout, so db_get runs directly and never inside $(...).
+read_answers() {
+  db_get tempestas-server/role
+  CONTROLLER_ROLE="$RET"
+  db_get tempestas-server/broker-url
+  MQTT_URL="$RET"
+  db_get tempestas-server/broker-username
+  MQTT_USERNAME="$RET"
+  db_get tempestas-server/broker-password
+  MQTT_PASSWORD="${RET:-$(read_existing_setting MQTT_PASSWORD)}"
+  PORT="$(read_existing_setting PORT)"
+  PORT="${PORT:-$DEFAULT_PORT}"
+  AGENT_RELEASES_URL="$(read_existing_setting AGENT_RELEASES_URL)"
+  DATABASE_PASSWORD="$(reuse_or_generate_database_password)"
+}
+
+# The broker password then lives in server.env alone, not also in debconf's database.
+forget_broker_password() {
+  db_set tempestas-server/broker-password ""
+}
+
+start_postgres() {
+  if is_systemd_running; then
+    systemctl start postgresql.service
+  fi
+}
+
+# The password goes in on stdin, never in an argument that ps would show.
+create_database() {
+  runuser -u postgres -- psql --quiet --no-psqlrc --set=ON_ERROR_STOP=1 >/dev/null <<SQL
+\set database_password '$DATABASE_PASSWORD'
+SELECT 'CREATE ROLE $DATABASE_USER LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$DATABASE_USER')\gexec
+ALTER ROLE $DATABASE_USER WITH LOGIN PASSWORD :'database_password';
+SELECT 'CREATE DATABASE $DATABASE_NAME OWNER $DATABASE_USER' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '$DATABASE_NAME')\gexec
+SQL
+}
+
+write_server_environment() {
+  partial_file="$SERVER_ENVIRONMENT_FILE.partial"
+  (
+    umask 077
+    {
+      echo "CONTROLLER_ROLE=$CONTROLLER_ROLE"
+      echo "HARDWARE_DRIVER=mqtt"
+      echo "MQTT_URL=$MQTT_URL"
+      echo "MQTT_USERNAME=$MQTT_USERNAME"
+      echo "MQTT_PASSWORD=$MQTT_PASSWORD"
+      echo "DATABASE_HOST=127.0.0.1"
+      echo "DATABASE_PORT=5432"
+      echo "DATABASE_NAME=$DATABASE_NAME"
+      echo "DATABASE_USER=$DATABASE_USER"
+      echo "DATABASE_PASSWORD=$DATABASE_PASSWORD"
+      echo "PORT=$PORT"
+      if [ -n "$AGENT_RELEASES_URL" ]; then
+        echo "AGENT_RELEASES_URL=$AGENT_RELEASES_URL"
+      fi
+    } >"$partial_file"
+  )
+  chown root:root "$partial_file"
+  mv "$partial_file" "$SERVER_ENVIRONMENT_FILE"
+}
+
+configure_server() {
+  read_answers
+  forget_broker_password
+  if [ -z "$MQTT_USERNAME" ] || [ -z "$MQTT_PASSWORD" ]; then
+    say "The server is installed but not started: it has no broker login yet. Give it one with: sudo dpkg-reconfigure tempestas-server"
+    return 1
+  fi
+  start_postgres
+  create_database
+  write_server_environment
+  say "Configured as $CONTROLLER_ROLE, with $SERVER_ENVIRONMENT_FILE readable by root only"
+}
+
+# Kept per version, so revert-applied after an update undoes only that update's migrations.
 set_aside_previous_versions_record() {
   previous_version="$1"
   if [ -n "$previous_version" ] && [ -f "$APPLIED_MIGRATIONS_FILE" ]; then
@@ -53,14 +157,17 @@ migrate_if_pending() {
   show_status="$(read_show_status)"
   case "$show_status" in
     0) ;;
-    "$EXIT_MIGRATIONS_PENDING") systemctl start tempestas-migrate@run.service ;;
+    "$EXIT_MIGRATIONS_PENDING")
+      say "Backing up and migrating the database"
+      systemctl start tempestas-migrate@run.service
+      ;;
     "$EXIT_IRREVERSIBLE_MIGRATIONS_PENDING")
-      echo "A pending migration cannot be reverted; see: journalctl -u tempestas-migrate@show.service -n 20" >&2
-      echo "Once you mean it: sudo systemctl start tempestas-migrate@run.service && sudo dpkg --configure -a" >&2
+      say "A pending migration cannot be reverted; see: journalctl -u tempestas-migrate@show.service -n 20"
+      say "Once you mean it: sudo systemctl start tempestas-migrate@run.service && sudo dpkg --configure -a"
       exit 1
       ;;
     *)
-      echo "Could not check the migrations (status $show_status); see: journalctl -u tempestas-migrate@show.service -n 20" >&2
+      say "Could not check the migrations (status $show_status); see: journalctl -u tempestas-migrate@show.service -n 20"
       exit 1
       ;;
   esac
@@ -71,17 +178,50 @@ restart_server() {
   systemctl restart "$SERVER_UNIT"
 }
 
-if [ "$1" = configure ]; then
-  create_service_user
-  create_directories
-  if is_systemd_running; then
-    systemctl daemon-reload
-    if is_configured; then
-      set_aside_previous_versions_record "$2"
+# A warning, not a failure: the package is installed either way, and the journal says why.
+report_health() {
+  port="$(read_existing_setting PORT)"
+  if HEALTH_URL="http://127.0.0.1:${port:-$DEFAULT_PORT}/api/health" WAIT_SECONDS="$HEALTH_WAIT_SECONDS" "$NODE" -e '
+    const deadline = Date.now() + Number(process.env.WAIT_SECONDS) * 1000;
+    async function isDatabaseHealthy() {
+      try {
+        return (await (await fetch(process.env.HEALTH_URL)).json()).db === true;
+      } catch {
+        return false;
+      }
+    }
+    (async () => {
+      while (Date.now() < deadline) {
+        if (await isDatabaseHealthy()) process.exit(0);
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      process.exit(1);
+    })();
+  '; then
+    say "The server is up: http://$(hostname):${port:-$DEFAULT_PORT}/"
+  else
+    say "The server did not report a healthy database in ${HEALTH_WAIT_SECONDS}s; see: journalctl -u $SERVER_UNIT -n 50"
+  fi
+}
+
+case "$1" in
+  configure | reconfigure)
+    create_service_user
+    create_directories
+    if should_write_configuration "$1" && ! configure_server; then
+      db_stop
+      exit 0
+    fi
+    # Services started below must not inherit debconf's pipe, or the install waits on them.
+    db_stop
+    if is_systemd_running; then
+      systemctl daemon-reload
+      if [ "$1" = configure ]; then
+        set_aside_previous_versions_record "$2"
+      fi
       migrate_if_pending
       restart_server
-    else
-      echo "Run 'sudo tempestas setup' to configure the server, create its database and start it." >&2
+      report_health
     fi
-  fi
-fi
+    ;;
+esac

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-server-deb.sh <tempestas-server amd64 .deb>
-# Installs the package in a clean trixie container, sets it up as a follower, migrates, checks its health, then removes it.
+# In a clean trixie container: installs it unanswered, configures it as a follower, updates it, migrates, checks its health, removes and purges it.
 
 set -euo pipefail
 
@@ -12,22 +12,47 @@ docker run --rm --volume "$PACKAGE_FILE:/tmp/tempestas-server.deb:ro" "debian:$D
   export DEBIAN_FRONTEND=noninteractive
   NODE=/usr/lib/tempestas/node/bin/node
   SERVER=/usr/lib/tempestas/server/main.js
+  ENVIRONMENT_FILE=/etc/tempestas/server.env
+  read_saved_broker_password() {
+    echo "get tempestas-server/broker-password" | debconf-communicate tempestas-server | cut -d" " -f2-
+  }
+
   apt-get update -qq
+  apt-get install -y -qq postgresql >/dev/null 2>&1
+  pg_ctlcluster "$(ls /etc/postgresql)" main start
+
+  echo "  Installing with nobody to answer"
   apt-get install -y -qq /tmp/tempestas-server.deb >/dev/null
   getent passwd tempestas >/dev/null
-  test -f /usr/lib/systemd/system/tempestas-server.service
   test -f /usr/lib/systemd/system/tempestas-migrate@run.service.d/migrate-requires-backup.conf
   test -f /usr/lib/tempestas/web/index.html
+  test ! -e "$ENVIRONMENT_FILE"
   echo "  Node $("$NODE" --version), product version $(cat /usr/lib/tempestas/product-version)"
 
-  pg_ctlcluster "$(ls /etc/postgresql)" main start
-  printf "follower\nmqtt://127.0.0.1:1\nbench-server\nbench-password\n7000\n" | tempestas setup
-  test "$(stat -c "%a %U" /etc/tempestas/server.env)" = "600 root"
-  printf "follower\n\n\n\n\n" | tempestas setup
-  grep -qx "MQTT_PASSWORD=bench-password" /etc/tempestas/server.env
+  echo "  Answering in advance, then reconfiguring"
+  debconf-set-selections <<ANSWERS
+tempestas-server tempestas-server/role select follower
+tempestas-server tempestas-server/broker-url string mqtt://127.0.0.1:1
+tempestas-server tempestas-server/broker-username string bench-server
+tempestas-server tempestas-server/broker-password password bench-password
+ANSWERS
+  dpkg-reconfigure tempestas-server
+  test "$(stat -c "%a %U" "$ENVIRONMENT_FILE")" = "600 root"
+  grep -qx "CONTROLLER_ROLE=follower" "$ENVIRONMENT_FILE"
+  grep -qx "MQTT_PASSWORD=bench-password" "$ENVIRONMENT_FILE"
+  test -z "$(read_saved_broker_password)"
+
+  echo "  Updating, which asks nothing and changes nothing"
+  configured="$(sha256sum "$ENVIRONMENT_FILE")"
+  apt-get install -y -qq --reinstall /tmp/tempestas-server.deb >/dev/null
+  test "$(sha256sum "$ENVIRONMENT_FILE")" = "$configured"
+
+  echo "  Reconfiguring with no new password, which keeps it"
+  dpkg-reconfigure tempestas-server
+  grep -qx "MQTT_PASSWORD=bench-password" "$ENVIRONMENT_FILE"
 
   set -a
-  . /etc/tempestas/server.env
+  . "$ENVIRONMENT_FILE"
   set +a
   export NODE_ENV=production APPLIED_MIGRATIONS_FILE=/var/lib/tempestas/applied-migrations.json
   cd /var/lib/tempestas
@@ -53,6 +78,8 @@ docker run --rm --volume "$PACKAGE_FILE:/tmp/tempestas-server.deb:ro" "debian:$D
 
   apt-get remove -y -qq tempestas-server >/dev/null
   test ! -e /usr/lib/tempestas/server
-  test -f /etc/tempestas/server.env
+  test -f "$ENVIRONMENT_FILE"
+  apt-get purge -y -qq tempestas-server >/dev/null
+  test ! -e "$ENVIRONMENT_FILE"
 '
-echo "$(basename "$PACKAGE_FILE") installs, sets up, migrates, serves and removes cleanly on $DEBIAN_RELEASE" >&2
+echo "$(basename "$PACKAGE_FILE") installs, configures, updates, serves, removes and purges cleanly on $DEBIAN_RELEASE" >&2

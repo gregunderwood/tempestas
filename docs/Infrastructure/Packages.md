@@ -108,7 +108,6 @@ against a checksum pinned in the build script, and a mismatch fails the build.
 /usr/lib/tempestas/web/                           the web app, which the server serves from ../web
 /usr/lib/tempestas/product-version, release-id    what /api/health reports
 /usr/lib/tempestas/backup-database.sh             run as postgres by tempestas-backup.service
-/usr/bin/tempestas                                `tempestas setup`
 /usr/lib/systemd/system/tempestas-server.service, tempestas-migrate@.service, tempestas-backup.service
 ```
 
@@ -125,34 +124,55 @@ record of applied migrations. Backups go to `/var/backups/tempestas`, as they do
   timezone rules inside Node has already caused a DST bug once. The bundled Node moves only when
   `NODE_VERSION` and its two checksums in the build script do.
 
-#### Setting it up
+#### Installing it
 
 ```bash
 scp dist/packages/tempestas-server_*_arm64.deb <host>:
-ssh <host> sudo apt install ./tempestas-server_*_arm64.deb
-ssh -t <host> sudo tempestas setup
+ssh -t <host> sudo apt install ./tempestas-server_*_arm64.deb
 ```
 
-`tempestas setup` asks for the role (`leader` or `follower`), the broker URL, and this server's
-broker login. It creates the `tempestas` database and role, with a generated password, and writes
-`/etc/tempestas/server.env` as `0600 root`. It then backs up, migrates, starts the server and waits
-for `/api/health` to report `"db":true`. It is safe to rerun: every earlier answer is the default,
-and Enter at the password keeps the one already set.
+The install asks four questions, through debconf: the role (`follower` or `leader`), the broker
+URL, and this server's broker username and password. Then, with no more input, it:
+
+1. creates the `tempestas` database and its role, with a generated password,
+2. writes `/etc/tempestas/server.env` as `0600 root`, and clears the broker password from debconf's
+   database, so it is kept in one place,
+3. backs up and migrates, starts the server, and waits for `/api/health` to report `"db":true`.
+
+To change an answer later, run `sudo dpkg-reconfigure tempestas-server`. It offers what
+`server.env` holds now, and an empty password keeps the current one.
+
+An install with nobody to answer, such as `DEBIAN_FRONTEND=noninteractive`, still succeeds. It
+leaves the server unstarted and says to run `dpkg-reconfigure`. To install unattended, give the
+answers first:
+
+```bash
+sudo debconf-set-selections <<'ANSWERS'
+tempestas-server tempestas-server/role select follower
+tempestas-server tempestas-server/broker-url string mqtt://192.168.2.70:1883
+tempestas-server tempestas-server/broker-username string <host>-server
+tempestas-server tempestas-server/broker-password password <password>
+ANSWERS
+```
 
 A follower's broker login reads and never writes: make it on the leader, with a read-only block in
 [../../apps/broker/mosquitto/tempestas.acl](../../apps/broker/mosquitto/tempestas.acl) like
 `taldain-server`'s.
 
-#### Upgrading it
+#### Updating it
 
-`apt install` of a newer package runs `tempestas-migrate@show`, as a deploy does. If migrations
-are pending it backs up and runs them, then restarts the server. A pending migration that cannot be
-reverted stops the upgrade instead: the old server keeps running until someone starts
-`tempestas-migrate@run.service` deliberately and finishes with `sudo dpkg --configure -a`.
+`apt install` of a newer package asks nothing: once `server.env` exists, the answers are in it.
+It runs `tempestas-migrate@show`, as a deploy does. If migrations are pending it backs up and runs
+them, then restarts the server. A pending migration that cannot be reverted stops the update
+instead: the old server keeps running until someone starts `tempestas-migrate@run.service`
+deliberately and finishes with `sudo dpkg --configure -a`.
 
-Each upgrade records the migrations it applied in `/var/lib/tempestas/applied-migrations.json`, and
+Each update records the migrations it applied in `/var/lib/tempestas/applied-migrations.json`, and
 moves the previous version's record aside first. So `tempestas-migrate@revert-applied` undoes only
-the latest upgrade's migrations, which is what installing the older package again needs.
+the latest update's migrations, which is what installing the older package again needs.
+
+`apt remove` keeps `server.env`. `apt purge` deletes it and the debconf answers. Neither touches
+the database or its backups, which hold the only copy of the history.
 
 ## Pitfalls
 
@@ -162,9 +182,12 @@ the latest upgrade's migrations, which is what installing the older package agai
 - **typeorm loads its driver by name, so Nx cannot see it.** The server passes `pg` to typeorm
   itself, which is what puts it in the generated `package.json`. Without that, the package's modules
   have no Postgres driver at all.
-- **The server bench check runs no systemd either.** `tempestas setup` writes the config and
-  creates the database there, then says it did not start anything. The check migrates and boots
-  the server by hand, as the `tempestas` user.
+- **debconf talks to the install script over its stdout.** A `db_get` inside `$(...)` captures the
+  protocol instead of the answer, so the script calls it directly and reads `$RET`. It calls
+  `db_stop` before starting any service, or the install waits on the service holding that pipe.
+- **The server bench check runs no systemd either.** The install configures the server and
+  creates the database there, but starts nothing. The check migrates and boots the server by hand,
+  as the `tempestas` user.
 - **The bench check runs no systemd.** The containers prove the install, the user, the imports and
   the removal. They do not start the unit; a real box does.
 - **`gpio` and `i2c` are in the unit's `SupplementaryGroups`.** A box without those groups cannot

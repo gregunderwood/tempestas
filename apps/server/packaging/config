@@ -1,0 +1,35 @@
+#!/bin/sh
+set -e
+. /usr/share/debconf/confmodule
+
+SERVER_ENVIRONMENT_FILE=/etc/tempestas/server.env
+
+is_upgrade_of_a_configured_box() {
+  [ "$1" = configure ] && [ -f "$SERVER_ENVIRONMENT_FILE" ]
+}
+
+read_existing_setting() {
+  sed -n "s/^$1=//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null | tail -n 1
+}
+
+# dpkg-reconfigure offers what the box already runs, not what was answered at install.
+offer_existing_setting() {
+  existing_value="$(read_existing_setting "$1")"
+  if [ -n "$existing_value" ]; then
+    db_set "$2" "$existing_value"
+  fi
+}
+
+# Updates never ask: the answers are already in server.env, and `dpkg-reconfigure tempestas-server` changes them.
+if is_upgrade_of_a_configured_box "$1"; then
+  exit 0
+fi
+
+offer_existing_setting CONTROLLER_ROLE tempestas-server/role
+offer_existing_setting MQTT_URL tempestas-server/broker-url
+offer_existing_setting MQTT_USERNAME tempestas-server/broker-username
+
+for question in role broker-url broker-username broker-password; do
+  db_input high "tempestas-server/$question" || true
+done
+db_go || true

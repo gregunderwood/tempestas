@@ -13,7 +13,7 @@ PACKAGE_NAME=tempestas-server
 INSTALL_DIRECTORY=usr/lib/tempestas
 UNIT_DIRECTORY=usr/lib/systemd/system
 BACKUP_DROP_IN_UNITS=(run revert revert-applied)
-MAINTAINER_SCRIPTS=(postinst prerm postrm)
+MAINTAINER_SCRIPTS=(config postinst prerm postrm)
 OLDEST_SUPPORTED_POSTGRES=17
 NODE_VERSION=22.23.5
 declare -A NODE_PLATFORM_BY_ARCHITECTURE=([arm64]=linux-arm64 [amd64]=linux-x64)
@@ -90,10 +90,9 @@ copy_server_and_web() {
   echo "$PACKAGE_NAME-$debian_version" >"$install_root/release-id"
 }
 
-copy_commands_and_units() {
+copy_scripts_and_units() {
   local package_root="$1" unit drop_in_directory
-  mkdir -p "$package_root/usr/bin" "$package_root/$UNIT_DIRECTORY"
-  cp "$PACKAGING_DIRECTORY/tempestas" "$package_root/usr/bin/tempestas"
+  mkdir -p "$package_root/$UNIT_DIRECTORY"
   cp "$HERE/tools/host/backup-database.sh" "$package_root/$INSTALL_DIRECTORY/backup-database.sh"
   for unit in tempestas-server.service tempestas-migrate@.service tempestas-backup.service; do
     cp "$PACKAGING_DIRECTORY/$unit" "$package_root/$UNIT_DIRECTORY/"
@@ -110,8 +109,7 @@ normalise_modes() {
   local package_root="$1"
   find "$package_root" -path "$package_root/DEBIAN" -prune -o -type d -exec chmod 0755 {} +
   find "$package_root" -path "$package_root/DEBIAN" -prune -o -type f -exec chmod 0644 {} +
-  chmod 0755 "$package_root/usr/bin/tempestas" \
-    "$package_root/$INSTALL_DIRECTORY/node/bin/node" \
+  chmod 0755 "$package_root/$INSTALL_DIRECTORY/node/bin/node" \
     "$package_root/$INSTALL_DIRECTORY/backup-database.sh"
 }
 
@@ -126,17 +124,19 @@ Version: $debian_version
 Architecture: $ARCHITECTURE
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
-Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), passwd
+Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), passwd, debconf (>= 0.5) | debconf-2.0
 Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas
 Description: tempestas server and web app
  The controller: the API, the rules engine and the web app, with the Node
- runtime it needs. 'tempestas setup' configures it as a leader or a follower.
+ runtime it needs. The install asks whether it leads or follows, and for its
+ broker login; updates ask nothing.
 CONTROL
   for script in "${MAINTAINER_SCRIPTS[@]}"; do
     install -m 0755 "$PACKAGING_DIRECTORY/$script" "$package_root/DEBIAN/$script"
   done
+  install -m 0644 "$PACKAGING_DIRECTORY/templates" "$package_root/DEBIAN/templates"
 }
 
 require_known_architecture
@@ -151,7 +151,7 @@ PACKAGE_ROOT="$STAGING/root"
 build_server_and_web
 copy_server_and_web "$PACKAGE_ROOT" "$PRODUCT_VERSION" "$DEBIAN_VERSION"
 copy_node_runtime "$PACKAGE_ROOT" "$NODE_ARCHIVE" "$NODE_PLATFORM"
-copy_commands_and_units "$PACKAGE_ROOT"
+copy_scripts_and_units "$PACKAGE_ROOT"
 normalise_modes "$PACKAGE_ROOT"
 write_control "$PACKAGE_ROOT" "$DEBIAN_VERSION"
 
