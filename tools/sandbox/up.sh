@@ -10,6 +10,8 @@ CO2="${CO2:-700}"
 TEMP="${TEMP:-18}"
 WITH_SERVERS="${WITH_SERVERS:-1}"
 SIM_PORT=7100
+MARKER_PUBLISH_ATTEMPTS=40
+MARKER_PUBLISH_PAUSE_SECONDS=0.25
 BROKER_URL=mqtt://127.0.0.1:1883
 MARKER_TOPIC=tempestas/v1/broker/environment
 DEFAULT_ENVIRONMENT_NAME=sandbox
@@ -40,10 +42,11 @@ generate_password() { echo "$ENVIRONMENT_NAME-$(openssl rand -hex 16)"; }
 # Retained, and persistence is off, so it lives exactly as long as this broker does.
 publish_environment_marker() {
   local marker="{\"schema\":\"brokerEnvironment/1\",\"environment\":\"$ENVIRONMENT_NAME\"}"
-  for _ in $(seq 1 40); do
+  # Not wait_until, which carries on after its last attempt; a sandbox without its marker must stop.
+  for _ in $(seq 1 "$MARKER_PUBLISH_ATTEMPTS"); do
     mosquitto_pub -L "$BROKER_URL/$MARKER_TOPIC" -u "$MARKER_IDENTITY" \
       -P "$(read_password "$MARKER_IDENTITY")" -q 1 -r -m "$marker" >/dev/null 2>&1 && return 0
-    sleep 0.25
+    sleep "$MARKER_PUBLISH_PAUSE_SECONDS"
   done
   echo "could not publish the environment marker, so both servers would refuse this broker; see $RUN/mosquitto.log"
   exit 1

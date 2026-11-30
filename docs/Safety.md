@@ -422,8 +422,10 @@ on its own:
    since the server started, its readings are ingested by either kind of server. A virtual server
    sends such a node no heartbeat and no command until an accepted hello names its environment, so
    a real agent pointed at a virtual broker is never bound or switched. A production server keeps
-   heartbeating and commanding a node it knows from its retained status, because gating on a hello
-   would lock out agents that predate the hello request.
+   heartbeating and commanding a node it knows from its retained status, as before: heartbeats are
+   what keep real nodes out of failsafe, so holding them back for a hello that was lost (the
+   server's `online` publish failing, say) would fail every real node safe. Tightening that is a
+   change to production's heartbeat path, and is left for its own issue.
 4. **A virtual agent drives no hardware.** A Linux agent in a virtual environment refuses to start
    with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
    `--simulated`. Every pin and probe on a MicroPython board is real, so a board whose `ENVIRONMENT`

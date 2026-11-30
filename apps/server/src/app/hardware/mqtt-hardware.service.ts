@@ -417,7 +417,7 @@ export class MqttHardwareService
     );
   }
 
-  // Production keeps trusting a node before its hello, as agents that predate the hello request need.
+  // Production keeps heartbeating a node known before its hello: holding back would fail every real node safe if the hello were lost.
   private mayCommand(nodeId: NodeId): boolean {
     return (
       !this.environment.isVirtual ||
@@ -500,8 +500,9 @@ export class MqttHardwareService
 
     const now = this.clock.now();
     const nodeId = parsed.nodeId;
-    if (parsed.kind === 'hello')
+    if (parsed.kind === 'hello') {
       this.recordEnvironmentOfHello(nodeId, json.value, now);
+    }
     // Refused whole, readings too: a virtual environment's readings would drive production's rules, and the reverse.
     if (this.nodesFromAnotherEnvironment.has(nodeId)) return;
     this.knownNodes.add(nodeId);

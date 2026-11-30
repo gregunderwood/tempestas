@@ -787,6 +787,9 @@ describe('MqttHardwareService refusing a node from another environment', () => {
       code: ApiErrorCode.NodeFromAnotherEnvironment,
       message: expect.stringContaining('has not yet said hello as "staging"'),
     });
+    await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
+      code: ApiErrorCode.NodeFromAnotherEnvironment,
+    });
 
     brokerClient.deliver(
       mqttTopics.hello('patji'),
