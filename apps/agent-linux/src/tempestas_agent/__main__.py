@@ -135,6 +135,7 @@ def build_subscriptions(node_id: str) -> list[tuple[str, int]]:
         (contract.build_heartbeat_topic(node_id), contract.QOS["heartbeat"][0]),
         (contract.build_update_topic(node_id), contract.QOS["update"][0]),
         (contract.SERVER_STATUS_TOPIC, contract.QOS["serverStatus"][0]),
+        (contract.HELLO_REQUEST_TOPIC, contract.QOS["helloRequest"][0]),
     ]
 
 
@@ -143,6 +144,7 @@ def wire(agent: Agent, client: mqtt.Client) -> None:
     handlers = {
         contract.build_heartbeat_topic(config.node_id): handle_heartbeat,
         contract.SERVER_STATUS_TOPIC: handle_server_status,
+        contract.HELLO_REQUEST_TOPIC: handle_hello_request,
         contract.build_gpio_set_topic(config.node_id): handle_gpio_set,
         contract.build_update_topic(config.node_id): handle_update,
     }
@@ -201,6 +203,10 @@ def handle_update(agent: Agent, message) -> None:
 
 def handle_server_status(agent: Agent, message) -> None:
     agent.on_server_status(message.payload, is_retained=bool(message.retain))
+
+
+def handle_hello_request(agent: Agent, message) -> None:
+    agent.on_hello_request(message.payload, is_retained=bool(message.retain))
 
 
 def start(agent: Agent, config: AgentConfig) -> None:

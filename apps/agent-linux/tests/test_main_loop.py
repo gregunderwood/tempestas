@@ -109,6 +109,27 @@ def test_a_client_whose_loop_has_not_started_is_not_judged():
     require_network_loop_alive(None)
 
 
+def test_subscribes_to_the_hello_request_with_the_contract_quality_of_service():
+    subscriptions = main_module.build_subscriptions("patji")
+
+    assert (contract.HELLO_REQUEST_TOPIC, contract.QOS["helloRequest"][0]) in subscriptions
+
+
+def test_routes_a_hello_request_to_the_agent():
+    answered = []
+    agent = SimpleNamespace(
+        config=SimpleNamespace(node_id="patji"),
+        on_hello_request=lambda payload, is_retained: answered.append((payload, is_retained)),
+    )
+    client = SimpleNamespace()
+    main_module.wire(agent, client)
+    message = SimpleNamespace(topic=contract.HELLO_REQUEST_TOPIC, payload=b"{}", retain=0)
+
+    client.on_message(client, None, message)
+
+    assert answered == [(b"{}", False)]
+
+
 def test_a_message_its_handler_cannot_take_leaves_the_network_thread_running(monkeypatch):
     def raise_on_any_update(_agent, _message):
         raise ValueError("invalid literal for int()")

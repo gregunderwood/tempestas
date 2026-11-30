@@ -290,6 +290,48 @@ class TestServerStatus:
         assert agent.client.published == []
 
 
+HELLO_REQUEST = json.dumps(
+    {"schema": "helloRequest/1", "node": "server", "requestedBy": "nestjs-7"}
+).encode()
+
+
+class TestHelloRequest:
+    def _hellos(self, agent):
+        return [
+            payload
+            for topic, payload, _, _ in agent.client.published
+            if topic == contract.build_hello_topic("bench")
+        ]
+
+    def test_says_hello_when_a_server_asks(self):
+        agent, _ = make_agent(lines=(16,), failsafe={16: 1})
+        agent.on_hello_request(HELLO_REQUEST, is_retained=False)
+
+        hellos = self._hellos(agent)
+        assert len(hellos) == 1
+        assert hellos[0]["bootId"] == agent.boot_id
+        assert hellos[0]["capabilities"]["contractMinor"] == contract.MQTT_CONTRACT_MINOR
+
+    def test_answers_only_with_a_hello_and_leaves_the_lines_alone(self):
+        agent, _ = make_agent(lines=(16,), failsafe={16: 1})
+        agent.on_heartbeat(_heartbeat())
+        agent.gpio.write(16, 0)
+        agent.on_hello_request(HELLO_REQUEST, is_retained=False)
+
+        assert agent.client.topics() == [contract.build_hello_topic("bench")]
+        assert agent.gpio.level(16) == 0
+
+    def test_ignores_a_retained_request_replayed_on_connect(self):
+        agent, _ = make_agent()
+        agent.on_hello_request(HELLO_REQUEST, is_retained=True)
+        assert agent.client.published == []
+
+    def test_ignores_an_empty_payload_that_clears_a_retained_request(self):
+        agent, _ = make_agent()
+        agent.on_hello_request(b"", is_retained=False)
+        assert agent.client.published == []
+
+
 class TestBackendWiring:
     def test_no_lines_builds_a_backend_that_cannot_open_a_chip(self):
         config = AgentConfig(node_id="bench", sensor=SensorConfig(kind="simulated"))

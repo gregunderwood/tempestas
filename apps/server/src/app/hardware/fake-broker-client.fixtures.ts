@@ -10,6 +10,7 @@ interface PendingSubscription {
 export class FakeBrokerClient extends EventEmitter {
   readonly publishedTopics: string[] = [];
   readonly publishedServerStates: string[] = [];
+  readonly publishedHelloRequests: Record<string, unknown>[] = [];
   connected = false;
   private readonly pendingSubscriptions: PendingSubscription[] = [];
 
@@ -25,6 +26,9 @@ export class FakeBrokerClient extends EventEmitter {
     if (topic === mqttTopics.serverStatus) {
       this.publishedServerStates.push(JSON.parse(payload).state);
     }
+    if (topic === mqttTopics.helloRequest) {
+      this.publishedHelloRequests.push(JSON.parse(payload));
+    }
   });
 
   readonly publish = vi.fn();
@@ -39,6 +43,11 @@ export class FakeBrokerClient extends EventEmitter {
   loseConnection(): void {
     this.connected = false;
     this.takeOldestSubscription().refuse(new Error('Connection closed'));
+    this.emit('close');
+  }
+
+  loseConnectionWithNothingPending(): void {
+    this.connected = false;
     this.emit('close');
   }
 

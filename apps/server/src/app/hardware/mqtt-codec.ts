@@ -13,6 +13,7 @@ import {
   type GpioStatePayload,
   type GpioSyncPayload,
   type HelloPayload,
+  type HelloRequestPayload,
   type Measurement,
   type NodeId,
   type SamplePayload,
@@ -459,6 +460,18 @@ export function buildStatus(
   now: Date,
 ): StatusPayload {
   return { schema: MQTT_SCHEMAS.status, node, ts: now.toISOString(), state };
+}
+
+export function buildHelloRequest(
+  requestedBy: string,
+  now: Date,
+): HelloRequestPayload {
+  return {
+    schema: MQTT_SCHEMAS.helloRequest,
+    node: 'server',
+    ts: now.toISOString(),
+    requestedBy,
+  };
 }
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
