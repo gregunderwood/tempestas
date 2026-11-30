@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import argparse
+import os
+
+import pytest
+
 from tempestas_agent import gpio as gpio_backends
-from tempestas_agent.__main__ import find_config_file
+from tempestas_agent.__main__ import choose_config_file, find_optional_config_file
 from tempestas_agent.agent import Agent, build_backends
-from tempestas_agent.config import NO_SENSOR_KIND, load
+from tempestas_agent.config import NO_SENSOR_KIND, ConfigError, load
 from tempestas_agent.sensor import NoSensors
 
 BARE_ENVIRONMENT = {
@@ -20,14 +25,42 @@ def load_bare_config():
     return load(None, environment=BARE_ENVIRONMENT)
 
 
-def test_a_missing_settings_file_starts_the_agent_bare(tmp_path):
-    assert find_config_file(str(tmp_path / "agent.toml")) is None
+def test_a_missing_optional_settings_file_starts_the_agent_bare(tmp_path):
+    assert find_optional_config_file(str(tmp_path / "agent.toml")) is None
 
 
-def test_a_settings_file_that_exists_is_read(tmp_path):
+def test_an_optional_settings_file_that_exists_is_read(tmp_path):
     settings_file = tmp_path / "agent.toml"
     settings_file.write_text('node_id = "bench"\n')
-    assert find_config_file(str(settings_file)) == str(settings_file)
+    assert find_optional_config_file(str(settings_file)) == str(settings_file)
+
+
+# Starting bare would quietly drop the sensor and lines the file names.
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads through any mode")
+def test_a_settings_file_the_agent_cannot_reach_is_refused(tmp_path):
+    locked_directory = tmp_path / "locked"
+    locked_directory.mkdir()
+    (locked_directory / "agent.toml").write_text('node_id = "bench"\n')
+    locked_directory.chmod(0)
+    try:
+        with pytest.raises(ConfigError, match="cannot read"):
+            find_optional_config_file(str(locked_directory / "agent.toml"))
+    finally:
+        locked_directory.chmod(0o700)
+
+
+# A hand-deployed unit names its file with --config: a lost one must still stop the agent.
+def test_a_named_settings_file_is_never_dropped(tmp_path):
+    missing_file = str(tmp_path / "agent.toml")
+    arguments = argparse.Namespace(config=missing_file, config_if_present=None)
+    assert choose_config_file(arguments) == missing_file
+
+
+def test_a_sensor_table_with_no_kind_is_refused(tmp_path):
+    settings_file = tmp_path / "agent.toml"
+    settings_file.write_text('node_id = "bench"\n[sensor]\nsensor_id = "scd4x-0"\n')
+    with pytest.raises(ConfigError, match="needs a kind"):
+        load(settings_file, environment={})
 
 
 def test_the_environment_alone_names_the_node_and_its_broker():

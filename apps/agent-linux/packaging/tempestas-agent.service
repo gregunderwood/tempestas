@@ -21,7 +21,7 @@ Group=tempestas
 SupplementaryGroups=i2c gpio
 
 # The system interpreter, so the distro's compiled lgpio is importable; the pure-Python dependencies ride in vendor/.
-ExecStart=/usr/bin/python3 -m tempestas_agent --config /etc/tempestas/agent.toml
+ExecStart=/usr/bin/python3 -m tempestas_agent --config-if-present /etc/tempestas/agent.toml
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/usr/lib/tempestas/agent:/usr/lib/tempestas/agent/vendor

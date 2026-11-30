@@ -58,7 +58,7 @@ def test_an_unknown_sensor_kind_is_refused(tmp_path):
 
 def test_a_pointlessly_fast_sample_interval_is_refused(tmp_path):
     # The SCD4x produces a reading every 5 s; asking faster returns the same one.
-    body = 'node_id = "bench"\n[sensor]\nsample_interval_s = 1\n'
+    body = 'node_id = "bench"\n[sensor]\nkind = "scd4x"\nsample_interval_s = 1\n'
     with pytest.raises(ConfigError, match="sample_interval_s"):
         load(write_config(tmp_path, body), environment={})
 

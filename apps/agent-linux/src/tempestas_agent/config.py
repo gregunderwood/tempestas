@@ -200,8 +200,11 @@ def _read_sensor(section: dict, environment) -> SensorConfig:
     def read(key: str, convert: Callable = lambda value: value):
         return _read_setting(section, SensorConfig, key, convert)
 
+    kind = environment.get("TEMPESTAS_SENSOR_KIND") or section.get("kind")
+    if section and kind is None:
+        raise ConfigError('[sensor] needs a kind: it no longer defaults to "scd4x"')
     return SensorConfig(
-        kind=environment.get("TEMPESTAS_SENSOR_KIND") or read("kind"),
+        kind=kind or SensorConfig.kind,
         sensor_id=read("sensor_id"),
         bus=read("bus", int),
         address=read("address", int),

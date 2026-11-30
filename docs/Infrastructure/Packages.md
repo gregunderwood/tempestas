@@ -54,8 +54,9 @@ unit.
 
 - **The package never writes `agent.toml`, and the agent starts bare without one.** Its name and
   broker login come from `agent.env`; it announces no sensor and claims no relay line. Naming the
-  sensor and claiming lines stay human decisions. The unit has `ConditionPathExists` on `agent.env`
-  only, so until the box has a login it is skipped, not failed, and the install still succeeds.
+  sensor and claiming lines stay human decisions. An `agent.toml` the agent cannot read stops it
+  rather than starting it bare. The unit has `ConditionPathExists` on `agent.env` only, so until
+  the box has a login it is skipped, not failed, and the install still succeeds.
 - **One package for every Pi.** It is `Architecture: all`, because paho-mqtt and smbus2 are pure
   Python and ride inside it, and the build fails if a vendored file is compiled. Bundling them is
   deliberate: bookworm's `python3-paho-mqtt` is 1.6, too old for the agent's 2.1, and trixie's

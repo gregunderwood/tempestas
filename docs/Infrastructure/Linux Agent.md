@@ -39,9 +39,12 @@ uv run tempestas-agent --config /etc/tempestas/agent.toml
 uv run pytest -q && uv run ruff check .
 ```
 
-A missing config file starts the agent bare, from its environment alone: `TEMPESTAS_NODE_ID`
-and the `MQTT_*` settings. `sensor.kind` defaults to `none`, so a node announces a sensor only
-once one is named, and without `[gpio]` lines it claims no pin.
+`--config` names a file that must exist. The packaged unit uses `--config-if-present` instead:
+while that file is missing the agent starts bare, from its environment alone (`TEMPESTAS_NODE_ID`
+and the `MQTT_*` settings), and logs a warning. A file it cannot read still stops it. With no
+`[sensor]` table the sensor kind is `none`, so a node announces a sensor only once one is named.
+A `[sensor]` table must name its `kind`; it no longer defaults to `scd4x`. Without `[gpio]` lines
+the agent claims no pin.
 
 `environment` in the config file, or `TEMPESTAS_ENVIRONMENT` over it, names the environment the
 node belongs to: `production` (the default) or a virtual one such as `staging`. Every `hello`

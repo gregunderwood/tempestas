@@ -46,7 +46,7 @@ def main() -> int:
     faulthandler.enable()
 
     try:
-        config = load(find_config_file(arguments.config))
+        config = load(choose_config_file(arguments))
         refuse_real_hardware_in_a_virtual_environment(config, is_simulated=arguments.simulated)
     except ConfigError as error:
         log.error("refusing to start: %s", error)
@@ -89,7 +89,12 @@ def main() -> int:
 
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="tempestas-agent")
-    parser.add_argument("--config", help="path to agent.toml; a missing file starts the agent bare")
+    config_choice = parser.add_mutually_exclusive_group()
+    config_choice.add_argument("--config", help="path to agent.toml, which must exist")
+    config_choice.add_argument(
+        "--config-if-present",
+        help="path to agent.toml for a packaged install; while it is missing the agent starts bare",
+    )
     parser.add_argument(
         "--simulated",
         action="store_true",
@@ -104,12 +109,22 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def find_config_file(path: str | None) -> str | None:
-    """The settings file, or None when a bare install has not been given one yet."""
-    if path is None or os.path.exists(path):
-        return path
-    log.info("no settings file at %s: starting bare, from the environment alone", path)
-    return None
+def choose_config_file(arguments: argparse.Namespace) -> str | None:
+    if arguments.config_if_present is None:
+        return arguments.config
+    return find_optional_config_file(arguments.config_if_present)
+
+
+def find_optional_config_file(path: str) -> str | None:
+    """The settings file, or None only when it does not exist: an unreadable one is an error."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        log.warning("no settings file at %s: starting bare, with no sensor and no pin", path)
+        return None
+    except OSError as error:
+        raise ConfigError(f"cannot read the settings file {path}: {error}") from error
+    return path
 
 
 def configure_logging(level: str) -> None:

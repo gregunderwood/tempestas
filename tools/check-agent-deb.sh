@@ -29,14 +29,24 @@ assert is_installed_from_a_package()
 print(\"  Python\", sys.version.split()[0], \"imports the agent, which reports\", read_agent_version())
 "
     python3 -m tempestas_agent --help >/dev/null
-    run_status=0
-    TEMPESTAS_NODE_ID=bench MQTT_URL=mqtt://127.0.0.1:1 timeout -s INT 5 \
-      python3 -m tempestas_agent --config /etc/tempestas/agent.toml --lock-file /tmp/agent.lock >/tmp/bare-agent.log 2>&1 ||
-      run_status=$?
-    test "$run_status" = 124 || { cat /tmp/bare-agent.log; exit 1; }
-    grep -q "starting bare" /tmp/bare-agent.log
-    grep -q "sensor=no sensor configured" /tmp/bare-agent.log
+    run_agent_as_its_user() {
+      local run_status=0
+      TEMPESTAS_NODE_ID=bench MQTT_URL=mqtt://127.0.0.1:1 timeout -s INT 5 \
+        runuser -u tempestas -- python3 -m tempestas_agent --config-if-present /etc/tempestas/agent.toml \
+        --lock-file /tmp/agent.lock >/tmp/agent.log 2>&1 || run_status=$?
+      echo "$run_status"
+    }
+    test "$(run_agent_as_its_user)" = 124 || { cat /tmp/agent.log; exit 1; }
+    grep -q "starting bare" /tmp/agent.log
+    grep -q "sensor=no sensor configured" /tmp/agent.log
+    grep -q "cannot drive a pin at all" /tmp/agent.log
     echo "  With no agent.toml the agent starts bare, with no sensor and no pin"
+    install -m 0600 /dev/null /etc/tempestas/agent.toml
+    run_status="$(run_agent_as_its_user)"
+    test "$run_status" != 0 && test "$run_status" != 124 || { cat /tmp/agent.log; exit 1; }
+    ! grep -q "starting bare" /tmp/agent.log
+    rm /etc/tempestas/agent.toml
+    echo "  An agent.toml it cannot read stops it rather than starting it bare"
     apt-get remove -y -qq tempestas-agent >/dev/null
     test ! -e /usr/lib/tempestas/agent
   '
