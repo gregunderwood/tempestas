@@ -529,7 +529,8 @@ export class MqttHardwareService
   ): void {
     const nodeEnvironment = readHelloEnvironment(raw);
     if (nodeEnvironment === this.environment) {
-      this.nodesFromAnotherSite.delete(nodeId);
+      const isAcceptableHello = decodeHello(raw, nodeId, now).ok;
+      if (isAcceptableHello) this.nodesFromAnotherSite.delete(nodeId);
       return;
     }
     if (this.nodesFromAnotherSite.has(nodeId)) return;

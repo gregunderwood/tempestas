@@ -672,6 +672,24 @@ describe('MqttHardwareService refusing a node from another site', () => {
     expect(samples).toEqual(['patji']);
   });
 
+  it('keeps the node refused when its next hello is one the server rejects', async () => {
+    startService('production');
+    await connectToBroker();
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'twin' }),
+    );
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ schema: 'not-a-hello' }),
+    );
+    const samples = collectSamples();
+    deliverSample();
+
+    expect(samples).toEqual([]);
+  });
+
   it('accepts a hello with no environment on a real server, as every agent before contract 1.4 sends', async () => {
     startService('production');
     await connectToBroker();

@@ -388,8 +388,9 @@ the separation is built in layers, each of which fails closed on its own:
 1. **Every process knows which it is.** `TEMPESTAS_ENVIRONMENT` is `production` (the default, so
    every box configured before twins existed is unchanged) or `twin`. The server, the Linux agent
    (`TEMPESTAS_ENVIRONMENT` or `environment` in `agent.toml`) and the MicroPython agent
-   (`ENVIRONMENT` in `settings.py`) all read it, and a value that is neither is refused at
-   startup rather than read as production.
+   (`ENVIRONMENT` in `settings.py`) all read it. The server and the Linux agent refuse a value
+   that is neither at startup rather than read it as production, and a server refuses a node whose
+   hello names neither value.
 2. **A twin server refuses a broker it does not own.** Before its real connection, a twin server
    opens a separate probe with **no will and no publish**, subscribes to the retained
    `tempestas/v1/broker/environment` marker, and exits unless the marker says `twin` within 5 s.
@@ -410,7 +411,7 @@ the separation is built in layers, each of which fails closed on its own:
    unknown, never left at their last level. The environment is judged only on a hello, so anything
    a node sends before its first hello since the server started is ingested; gating on a hello
    would lock out agents that predate the hello request. It is taken back only by a hello from the
-   server's own environment.
+   server's own environment that the server accepts.
 4. **A twin agent drives no hardware.** A Linux agent configured as a twin refuses to start with
    GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run `--simulated`.
 5. **Twin credentials are never real ones.** `up.sh` generates a fresh `twin-` password for every
@@ -425,11 +426,6 @@ the separation is built in layers, each of which fails closed on its own:
 `tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a twin. It runs
 the fake driver, so it has no broker or relay to protect, and screenshots of it should look like the
 real site. Set `TEMPESTAS_ENVIRONMENT=twin` in its environment to see the banner on purpose.
-
-Proved against two local Docker brokers (never a real host): a twin server exits when given a
-real-style broker with either its copied real credentials or its own twin ones, and starts on the
-twin's; a real server refuses a twin agent's hello and registers nothing; a twin agent with relays
-and no world refuses to start.
 
 ## The transition interaction
 
