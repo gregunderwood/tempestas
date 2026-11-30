@@ -24,12 +24,21 @@ MQTT_CONTRACT_MINOR = 4
 HEARTBEAT_ACCEPTED_VERSION_FIELD = "agentVersion"
 
 
-class SiteEnvironment:
-    PRODUCTION = "production"
-    TWIN = "twin"
+PRODUCTION_ENVIRONMENT = "production"
+ENVIRONMENT_NAME_MAX_LENGTH = 32
+FIRST_NAME_CHARACTERS = "abcdefghijklmnopqrstuvwxyz"
+NAME_CHARACTERS = FIRST_NAME_CHARACTERS + "0123456789-"
 
 
-SITE_ENVIRONMENTS = (SiteEnvironment.PRODUCTION, SiteEnvironment.TWIN)
+# MicroPython's re has no {m,n}, so the Linux agent's pattern is spelt out by hand.
+def is_environment_name(value):
+    if not isinstance(value, str) or not 0 < len(value) <= ENVIRONMENT_NAME_MAX_LENGTH:
+        return False
+    return value[0] in FIRST_NAME_CHARACTERS and all(character in NAME_CHARACTERS for character in value)
+
+
+def is_virtual_environment(name):
+    return name != PRODUCTION_ENVIRONMENT
 
 
 def build_node_root(node_id):

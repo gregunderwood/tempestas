@@ -131,16 +131,15 @@ def test_heartbeat_names_the_accepted_version_in_the_same_field(source: str):
     assert contract.HEARTBEAT_ACCEPTED_VERSION_FIELD in typescript_fields
 
 
-def test_every_site_environment_matches():
-    source = (
-        TYPESCRIPT_CONTRACT.parent.parent / "environment/site-environment.model.ts"
-    ).read_text()
-    block = re.search(r"export enum SiteEnvironment \{(.*?)\}", source, re.S)
-    assert block, "SiteEnvironment not found in the TypeScript domain"
-    typescript_environments = set(re.findall(r"=\s*'([^']+)'", block.group(1)))
+ENVIRONMENT_MODEL = TYPESCRIPT_CONTRACT.parent.parent / "environment/environment.model.ts"
 
-    assert typescript_environments, "parsed no environments"
-    assert set(contract.SITE_ENVIRONMENTS) == typescript_environments
+
+def test_environment_names_follow_the_same_rule():
+    source = ENVIRONMENT_MODEL.read_text()
+    production = re.search(r"PRODUCTION_ENVIRONMENT: EnvironmentName = '([^']+)'", source)
+    pattern = re.search(r"ENVIRONMENT_NAME_PATTERN = /(.+)/;", source)
+    assert production and production.group(1) == contract.PRODUCTION_ENVIRONMENT
+    assert pattern and pattern.group(1) == contract.ENVIRONMENT_NAME_PATTERN.pattern
 
 
 def test_hello_names_the_environment_in_the_same_field(source: str):

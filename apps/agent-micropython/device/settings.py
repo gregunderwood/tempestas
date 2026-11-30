@@ -2,7 +2,7 @@
 
 NODE_ID = "braize"
 NODE_KIND = "pico"
-# "twin" only in a sandbox: a real server refuses a twin's hello, and a twin server a real one's.
+# Any name but "production" is a virtual environment: the board then drives no relay and reads no probe.
 ENVIRONMENT = "production"
 # Which file in boards/ the deploy installs as board.py.
 BOARD = "pico_w"

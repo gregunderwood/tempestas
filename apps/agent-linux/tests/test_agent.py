@@ -98,10 +98,10 @@ class TestCapabilities:
         # The dedupe of readings is scoped to this, so it must never be empty.
         assert len(hello["bootId"]) > len("boot-")
 
-    # A real server refuses a twin's hello, and a twin server a real node's.
+    # A server refuses any node whose hello names another environment than its own.
     def test_hello_names_the_environment_the_node_belongs_to(self):
         agent, _ = make_agent()
-        assert agent.build_hello_payload()["environment"] == contract.SiteEnvironment.PRODUCTION
+        assert agent.build_hello_payload()["environment"] == contract.PRODUCTION_ENVIRONMENT
 
 
 class TestProbeNode:

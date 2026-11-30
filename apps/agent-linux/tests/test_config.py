@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tempestas_agent.config import ConfigError, load, refuse_real_hardware_in_a_twin
+from tempestas_agent.config import ConfigError, load, refuse_real_hardware_in_a_virtual_environment
 
 
 def write_config(tmp_path, body: str):
@@ -138,53 +138,74 @@ class TestProbes:
 def test_a_node_is_production_unless_told_otherwise(tmp_path):
     config = load(write_config(tmp_path, 'node_id = "bench"\n'), environment={})
     assert config.environment == "production"
-    assert config.is_twin is False
+    assert config.is_virtual_environment is False
 
 
-def test_the_environment_setting_names_a_twin_over_the_file(tmp_path):
+def test_the_environment_setting_names_the_environment_over_the_file(tmp_path):
     path = write_config(tmp_path, 'node_id = "bench"\nenvironment = "production"\n')
-    config = load(path, environment={"TEMPESTAS_ENVIRONMENT": "Twin"})
-    assert config.environment == "twin"
-    assert config.is_twin is True
+    config = load(path, environment={"TEMPESTAS_ENVIRONMENT": "staging"})
+    assert config.environment == "staging"
+    assert config.is_virtual_environment is True
 
 
-# A misspelt twin read as production would lose the refusal of real hardware below.
-def test_an_unknown_environment_is_refused(tmp_path):
-    path = write_config(tmp_path, 'node_id = "bench"\nenvironment = "twinn"\n')
-    with pytest.raises(ConfigError, match='environment must be "production" or "twin"'):
+# A name read as another would lose, or misplace, the refusal of real hardware below.
+@pytest.mark.parametrize("name", ["Production", "layout trial", "214-pr", "a" * 33])
+def test_an_invalid_name_is_refused(tmp_path, name):
+    path = write_config(tmp_path, f'node_id = "bench"\nenvironment = "{name}"\n')
+    with pytest.raises(ConfigError, match="is not an environment name"):
         load(path, environment={})
 
 
-TWIN_WITH_RELAYS = (
-    'node_id = "bench"\nenvironment = "twin"\n[gpio]\nlines = [5]\n[gpio.failsafe]\n5 = 1\n'
-)
+def virtual_with_relays(name: str = "staging") -> str:
+    return (
+        f'node_id = "bench"\nenvironment = "{name}"\n[gpio]\nlines = [5]\n[gpio.failsafe]\n5 = 1\n'
+    )
 
 
-def test_a_twin_refuses_relays_it_would_drive_through_a_real_chip(tmp_path):
-    config = load(write_config(tmp_path, TWIN_WITH_RELAYS + '[sensor]\nkind = "simulated"\n'), {})
-    with pytest.raises(ConfigError, match="would drive real relays"):
-        refuse_real_hardware_in_a_twin(config, is_simulated=False)
+def test_a_virtual_agent_refuses_relays_it_would_drive_through_a_real_chip(tmp_path):
+    config = load(
+        write_config(tmp_path, virtual_with_relays() + '[sensor]\nkind = "simulated"\n'), {}
+    )
+    with pytest.raises(
+        ConfigError,
+        match='virtual environment "staging", and its gpio.lines would drive real relays',
+    ):
+        refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)
 
 
-def test_a_twin_refuses_a_real_sensor(tmp_path):
-    body = 'node_id = "bench"\nenvironment = "twin"\n[world]\nurl = "http://127.0.0.1:7100"\n'
+# Only the exact name production is real, so a real box misnamed this way fails safe.
+def test_a_real_agent_misnamed_prod_refuses_its_gpio(tmp_path):
+    config = load(
+        write_config(tmp_path, virtual_with_relays("prod") + '[sensor]\nkind = "simulated"\n'), {}
+    )
+    with pytest.raises(
+        ConfigError, match='virtual environment "prod", and its gpio.lines would drive real relays'
+    ):
+        refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)
+
+
+def test_a_virtual_agent_refuses_a_real_sensor(tmp_path):
+    body = (
+        'node_id = "bench"\nenvironment = "layout-trial"\n[world]\nurl = "http://127.0.0.1:7100"\n'
+    )
     config = load(write_config(tmp_path, body), environment={})
     with pytest.raises(ConfigError, match='sensor.kind = "scd4x" reads real hardware'):
-        refuse_real_hardware_in_a_twin(config, is_simulated=False)
+        refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)
 
 
-def test_a_twin_on_the_shared_world_starts(tmp_path):
-    body = TWIN_WITH_RELAYS + '[world]\nurl = "http://127.0.0.1:7100"\n[sensor]\nkind = "world"\n'
+def test_a_virtual_agent_on_the_shared_world_starts(tmp_path):
+    body = (
+        virtual_with_relays() + '[world]\nurl = "http://127.0.0.1:7100"\n[sensor]\nkind = "world"\n'
+    )
     config = load(write_config(tmp_path, body), environment={})
-    refuse_real_hardware_in_a_twin(config, is_simulated=False)
+    refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)
 
 
-def test_a_simulated_twin_starts_whatever_its_file_says(tmp_path):
-    config = load(write_config(tmp_path, TWIN_WITH_RELAYS), environment={})
-    refuse_real_hardware_in_a_twin(config, is_simulated=True)
+def test_a_simulated_virtual_agent_starts_whatever_its_file_says(tmp_path):
+    config = load(write_config(tmp_path, virtual_with_relays()), environment={})
+    refuse_real_hardware_in_a_virtual_environment(config, is_simulated=True)
 
 
-def test_a_real_node_keeps_its_real_hardware(tmp_path):
-    body = TWIN_WITH_RELAYS.replace('environment = "twin"\n', "")
-    config = load(write_config(tmp_path, body), environment={})
-    refuse_real_hardware_in_a_twin(config, is_simulated=False)
+def test_a_production_node_keeps_its_real_hardware(tmp_path):
+    config = load(write_config(tmp_path, virtual_with_relays("production")), environment={})
+    refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)

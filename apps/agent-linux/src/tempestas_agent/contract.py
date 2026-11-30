@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 MQTT_CONTRACT_VERSION = "v1"
 MQTT_ROOT = f"tempestas/{MQTT_CONTRACT_VERSION}"
 
@@ -26,14 +28,17 @@ MQTT_CONTRACT_MINOR = 4
 HEARTBEAT_ACCEPTED_VERSION_FIELD = "agentVersion"
 
 
-class SiteEnvironment:
-    """Added to the hello in 1.4: a server refuses a node from another environment."""
-
-    PRODUCTION = "production"
-    TWIN = "twin"
+# Added to the hello in 1.4: a server refuses a node whose environment is not its own.
+PRODUCTION_ENVIRONMENT = "production"
+ENVIRONMENT_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
 
 
-SITE_ENVIRONMENTS = (SiteEnvironment.PRODUCTION, SiteEnvironment.TWIN)
+def is_environment_name(value: object) -> bool:
+    return isinstance(value, str) and ENVIRONMENT_NAME_PATTERN.fullmatch(value) is not None
+
+
+def is_virtual_environment(name: str) -> bool:
+    return name != PRODUCTION_ENVIRONMENT
 
 
 def build_node_root(node_id: str) -> str:

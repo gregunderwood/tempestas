@@ -19,9 +19,9 @@ TEMPERATURE_DECIMAL_PLACES = 2
 KNOWN_LEVELS = (0, 1)
 
 
-def read_site_environment(settings):
-    # An update never replaces settings.py, so a board configured before twins existed has no ENVIRONMENT.
-    return getattr(settings, "ENVIRONMENT", contract.SiteEnvironment.PRODUCTION)
+def read_environment_name(settings):
+    # An update never replaces settings.py, so a board set up before environments has no ENVIRONMENT.
+    return getattr(settings, "ENVIRONMENT", contract.PRODUCTION_ENVIRONMENT)
 
 
 class NodeAgent:
@@ -34,6 +34,9 @@ class NodeAgent:
         self.log = log
         self.boot_id = boot_id
         self.node_id = settings.NODE_ID
+        self.environment = read_environment_name(settings)
+        # Every pin and probe on a board is real, so any name but production, valid or not, leaves them alone.
+        self.is_virtual_environment = contract.is_virtual_environment(self.environment)
         self.agent_version = read_agent_version()
         self.sequence_number = 0
         self.bound_controller = None
@@ -78,6 +81,9 @@ class NodeAgent:
             self.updates.on_command(payload, is_retained, self.bound_controller, self.read_set_clock())
 
     def on_command(self, payload, is_retained):
+        if self.is_virtual_environment:
+            self.log("ignored a command: this board is in the virtual environment %r" % self.environment)
+            return
         verdict = judge_command(payload, is_retained, self.bound_controller, self.read_set_clock())
         if not verdict.is_accepted:
             self.report_refusal(verdict)
@@ -185,6 +191,8 @@ class NodeAgent:
         self.publish_alarm(alarm_code, CRITICAL_SEVERITY, message)
 
     def publish_readings(self):
+        if self.is_virtual_environment:
+            return
         for reading in self.probes.read_all():
             topic = contract.build_sample_topic(self.node_id, reading.sensor_id)
             self.send("sample", topic, self.build_sample_payload(reading))
@@ -249,7 +257,7 @@ class NodeAgent:
         payload["agentVersion"] = self.agent_version
         payload["bootId"] = self.boot_id
         payload["capabilities"] = self.describe_capabilities()
-        payload["environment"] = read_site_environment(self.settings)
+        payload["environment"] = self.environment
         return payload
 
     def build_status_payload(self, state):

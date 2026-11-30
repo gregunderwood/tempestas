@@ -33,8 +33,29 @@ def test_minor_is_never_ahead_of_the_typescript_contract():
     assert int(typescript_minor.group(1)) >= micropython_contract.MQTT_CONTRACT_MINOR, "agent is ahead"
 
 
-def test_site_environments_match():
-    assert micropython_contract.SITE_ENVIRONMENTS == linux_contract.SITE_ENVIRONMENTS
+ENVIRONMENT_NAME_CASES = (
+    "production",
+    "staging",
+    "layout-trial",
+    "pr-214",
+    "a" * 32,
+    "a" * 33,
+    "",
+    "Production",
+    "214-pr",
+    "-staging",
+    "layout trial",
+    "layout_trial",
+    None,
+)
+
+
+def test_environment_names_follow_the_same_rule():
+    assert micropython_contract.PRODUCTION_ENVIRONMENT == linux_contract.PRODUCTION_ENVIRONMENT
+    for name in ENVIRONMENT_NAME_CASES:
+        assert micropython_contract.is_environment_name(name) == linux_contract.is_environment_name(name), (
+            name
+        )
 
 
 def test_qos_and_retain_match():
