@@ -12,29 +12,45 @@ WITH_SERVERS="${WITH_SERVERS:-1}"
 SIM_PORT=7100
 BROKER_URL=mqtt://127.0.0.1:1883
 MARKER_TOPIC=tempestas/v1/broker/environment
-MARKER_IDENTITY=tempestas-twin-broker
+DEFAULT_ENVIRONMENT_NAME=sandbox
+ENVIRONMENT_NAME_PATTERN='^[a-z][a-z0-9-]{0,31}$'
+ENVIRONMENT_NAME="${TEMPESTAS_ENVIRONMENT:-$DEFAULT_ENVIRONMENT_NAME}"
+MARKER_IDENTITY="tempestas-$ENVIRONMENT_NAME-broker"
 BROKER_IDENTITIES=(tempestas-server elantris greenhouse tempestas-observer "$MARKER_IDENTITY")
-# Every process the sandbox starts is a twin: a real server refuses its nodes, and it refuses a real broker.
-export TEMPESTAS_ENVIRONMENT=twin
 
 is_with_servers() { [[ "$WITH_SERVERS" == "1" ]]; }
 cleanup_note() { echo "  (stop everything with $HERE/down.sh)"; }
 record_pid() { echo "$1 $2" >> "$RUN/pids"; }
 read_password() { cat "$RUN/credentials/$1"; }
 
-# Fresh and prefixed on every run, so no twin password is ever a real one and none is ever committed.
-generate_twin_password() { echo "twin-$(openssl rand -hex 16)"; }
+is_virtual_environment_name() {
+  [[ "$1" =~ $ENVIRONMENT_NAME_PATTERN && "$1" != production ]]
+}
+
+refuse_unless_virtual_environment_name() {
+  is_virtual_environment_name "$ENVIRONMENT_NAME" && return 0
+  echo "TEMPESTAS_ENVIRONMENT=\"$ENVIRONMENT_NAME\" cannot name a sandbox: use lowercase letters, digits"
+  echo "and hyphens, starting with a letter, at most 32 characters, and never production."
+  exit 2
+}
+
+# Fresh and prefixed on every run, so no sandbox password is ever a real one and none is ever committed.
+generate_password() { echo "$ENVIRONMENT_NAME-$(openssl rand -hex 16)"; }
 
 # Retained, and persistence is off, so it lives exactly as long as this broker does.
-publish_twin_marker() {
+publish_environment_marker() {
+  local marker="{\"schema\":\"brokerEnvironment/1\",\"environment\":\"$ENVIRONMENT_NAME\"}"
   for _ in $(seq 1 40); do
     mosquitto_pub -L "$BROKER_URL/$MARKER_TOPIC" -u "$MARKER_IDENTITY" \
-      -P "$(read_password "$MARKER_IDENTITY")" -q 1 -r \
-      -m '{"schema":"brokerEnvironment/1","environment":"twin"}' >/dev/null 2>&1 && return 0
+      -P "$(read_password "$MARKER_IDENTITY")" -q 1 -r -m "$marker" >/dev/null 2>&1 && return 0
     sleep 0.25
   done
-  echo "could not publish the twin marker, so both servers would refuse this broker; see $RUN/mosquitto.log"
+  echo "could not publish the environment marker, so both servers would refuse this broker; see $RUN/mosquitto.log"
   exit 1
+}
+
+write_agent_config() {
+  sed -e "s|ENVIRONMENT_NAME|$ENVIRONMENT_NAME|" "$HERE/conf/agent-$1.toml" > "$RUN/agent-$1.toml"
 }
 
 # wait_until <attempts> <seconds between> <command...>
@@ -48,6 +64,10 @@ wait_until() {
   return 0
 }
 
+refuse_unless_virtual_environment_name
+# Every process the sandbox starts is in this virtual environment: a server checks its broker's marker for the name.
+export TEMPESTAS_ENVIRONMENT="$ENVIRONMENT_NAME"
+
 mkdir -p "$RUN"
 : > "$RUN/pids"
 # A lock left by a killed agent blocks the next run, and fails quietly enough to look like something else.
@@ -58,13 +78,14 @@ rm -rf "$PW" "$RUN/credentials"
 mkdir -m 700 "$RUN/credentials"
 ( umask 077; : > "$PW" )
 for IDENTITY in "${BROKER_IDENTITIES[@]}"; do
-  ( umask 077; generate_twin_password > "$RUN/credentials/$IDENTITY" )
+  ( umask 077; generate_password > "$RUN/credentials/$IDENTITY" )
   mosquitto_passwd -b "$PW" "$IDENTITY" "$(read_password "$IDENTITY")" >/dev/null 2>&1
 done
 
-# The production ACL verbatim, plus the twin's own lines, so a real broker never carries the marker grant.
+# The production ACL verbatim, plus the virtual environment's own lines, so a real broker never carries the marker grant.
 ACL="$RUN/tempestas.acl"
-cat "$ROOT/apps/broker/mosquitto/tempestas.acl" "$HERE/conf/twin.acl" > "$ACL"
+cat "$ROOT/apps/broker/mosquitto/tempestas.acl" > "$ACL"
+sed -e "s|MARKER_IDENTITY|$MARKER_IDENTITY|" "$HERE/conf/virtual-environment.acl" >> "$ACL"
 sed -e "s|PWFILE|$PW|" -e "s|ACLFILE|$ACL|" \
   "$HERE/conf/mosquitto.conf" > "$RUN/mosquitto.conf"
 
@@ -72,8 +93,8 @@ echo "==> mosquitto"
 mosquitto -c "$RUN/mosquitto.conf" >"$RUN/mosquitto.log" 2>&1 &
 record_pid mosquitto $!
 
-echo "==> twin marker"
-publish_twin_marker
+echo "==> environment marker ($ENVIRONMENT_NAME)"
+publish_environment_marker
 
 echo "==> greenhouse simulator (speed ${SPEED}x)"
 ( cd "$ROOT/apps/sim" && uv run tempestas-sim \
@@ -154,9 +175,10 @@ fi
 
 for NODE in elantris greenhouse; do
   echo "==> agent $NODE"
+  write_agent_config "$NODE"
   ( cd "$ROOT/apps/agent-linux" && \
     MQTT_USERNAME="$NODE" MQTT_PASSWORD="$(read_password "$NODE")" \
-    uv run tempestas-agent --config "$HERE/conf/agent-$NODE.toml" \
+    uv run tempestas-agent --config "$RUN/agent-$NODE.toml" \
       --lock-file "$RUN/agent-$NODE.lock" \
   ) >"$RUN/agent-$NODE.log" 2>&1 &
   record_pid "agent-$NODE" $!
@@ -164,9 +186,9 @@ done
 
 sleep 3
 echo
-echo "sandbox up:"
+echo "sandbox up, as the virtual environment $ENVIRONMENT_NAME:"
 echo "  world     http://127.0.0.1:$SIM_PORT/world"
-echo "  broker    $BROKER_URL  (each identity's twin password is in $RUN/credentials/)"
+echo "  broker    $BROKER_URL  (each identity's password is in $RUN/credentials/)"
 if is_with_servers; then
   echo "  leader    http://127.0.0.1:7010  (elantris,   postgres :5442)"
   echo "  follower  http://127.0.0.1:7011  (greenhouse, postgres :5443)"
