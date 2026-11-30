@@ -82,7 +82,7 @@ class SimulatedGpio:
     def __init__(self) -> None:
         self._levels: dict[int, int | None] = {}
         self._failsafe: dict[int, int] = {}
-        self.closed = False
+        self.is_closed = False
 
     @property
     def failsafe_levels(self) -> dict[int, int]:
@@ -110,7 +110,7 @@ class SimulatedGpio:
 
     def close(self) -> None:
         # Never releases: a freed line floats to its pull-down and energises an active-LOW relay.
-        self.closed = True
+        self.is_closed = True
 
     def describe(self) -> str:
         return f"simulated gpio ({self.line_count} lines)"
@@ -290,8 +290,8 @@ class WorldGpio:
         self._local.close()
 
     @property
-    def closed(self) -> bool:
-        return self._local.closed
+    def is_closed(self) -> bool:
+        return self._local.is_closed
 
     def describe(self) -> str:
         return f"world gpio for {self._node_id} ({self._local.line_count} lines)"
@@ -305,10 +305,10 @@ class WorldGpio:
             ) from error
 
 
-def build(lines: tuple[int, ...], chip_label: str, simulated: bool):
+def build(lines: tuple[int, ...], chip_label: str, is_simulated: bool):
     """Pick a backend. No lines means no GPIO, whatever else is configured."""
     if not lines:
         return NoGpio()
-    if simulated:
+    if is_simulated:
         return SimulatedGpio()
     return LgpioBackend(chip_label)

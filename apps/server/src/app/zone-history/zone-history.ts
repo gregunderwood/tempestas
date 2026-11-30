@@ -1,5 +1,5 @@
 import {
-  sensorKey,
+  buildSensorKey,
   type DeviceRole,
   type DeviceRunHistory,
   type ProbeHistory,
@@ -94,7 +94,7 @@ function buildProbeHistories(
 ): ProbeHistory[] {
   const byProbe = new Map<string, ProbeHistory>();
   for (const bucket of sortOldestFirst(buckets, (row) => row.at)) {
-    const probeKey = sensorKey(bucket);
+    const probeKey = buildSensorKey(bucket);
     const probe = byProbe.get(probeKey) ?? {
       nodeId: bucket.nodeId,
       sensorId: bucket.sensorId,

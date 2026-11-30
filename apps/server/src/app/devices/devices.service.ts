@@ -15,7 +15,7 @@ import {
   type DeviceRole,
   type GpioLevel,
 } from '@tempestas/domain';
-import { acceptsCommands } from '../nodes/node-registry';
+import { canAcceptCommands } from '../nodes/node-registry';
 import { NodeEntity } from '../nodes/models';
 import { Clock } from '../common/clock';
 import {
@@ -299,7 +299,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       deviceName: device.name,
       nodeId: report.nodeId,
       pin: report.pin,
-      hardwareOn: verdict.hardwareOn,
+      isHardwareOn: verdict.hardwareOn,
       reason: verdict.reason,
       isExplainedByReboot: isFirstReportSinceBoot,
       at: now,
@@ -491,7 +491,7 @@ function assertCooldownOver(device: DeviceEntity, now: Date): void {
 
 // Reachability is the transport's problem; this is whether we are willing to drive the node at all.
 function assertNodeAcceptsCommands(node: NodeEntity): void {
-  if (acceptsCommands(node.status)) return;
+  if (canAcceptCommands(node.status)) return;
   throw new ConflictException({
     code: ApiErrorCode.NodeNotAdmitted,
     message: `Node "${node.slug}" is ${node.status}; it receives no commands`,

@@ -70,7 +70,9 @@ class Simulation:
                     "temp_c": round(world.air.temp_c, 2),
                     "vapour_hpa": round(world.air.vapour_hpa, 2),
                 },
-                "outdoor_c": round(world.outdoor_temp_c(self.clock.minute_of_day(LOCAL_TZ)), 2),
+                "outdoor_c": round(
+                    world.calculate_outdoor_temp_c(self.clock.minute_of_day(LOCAL_TZ)), 2
+                ),
                 "in_flight_ppm": round(world.in_flight_ppm, 1),
                 "lines": [
                     {

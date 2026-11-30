@@ -202,7 +202,7 @@ class Agent:
         self.last_hello_at: float | None = None
         self.is_deadman_tripped = False
 
-    def capabilities(self) -> dict:
+    def build_capabilities(self) -> dict:
         capabilities: dict = {
             "contractVersion": contract.SUPPORTED_MAJOR,
             "contractMinor": contract.MQTT_CONTRACT_MINOR,
@@ -217,20 +217,20 @@ class Agent:
             capabilities["gpio"] = {"pins": list(self.config.gpio.lines), "supportsReadback": True}
         return capabilities
 
-    def hello_payload(self) -> dict:
+    def build_hello_payload(self) -> dict:
         return {
             **self._envelope("hello"),
             "kind": self.config.kind,
             "agentName": AGENT_NAME,
             "agentVersion": self.agent_version,
             "bootId": self.boot_id,
-            "capabilities": self.capabilities(),
+            "capabilities": self.build_capabilities(),
         }
 
-    def status_payload(self, state: str) -> dict:
+    def build_status_payload(self, state: str) -> dict:
         return {**self._envelope("status"), "state": state}
 
-    def sample_payload(self, sensor_id: str, reading: sensor_backends.Reading) -> dict:
+    def build_sample_payload(self, sensor_id: str, reading: sensor_backends.Reading) -> dict:
         # One counter per node: the server's dedupe key includes the sensor, so it is unique enough.
         self.sample_sequence += 1
         return {
@@ -249,7 +249,7 @@ class Agent:
             },
         }
 
-    def gpio_state_payload(self, pin: int) -> dict:
+    def build_gpio_state_payload(self, pin: int) -> dict:
         level = self.gpio.level(pin)
         return {
             **self._envelope("gpioState"),
@@ -258,7 +258,7 @@ class Agent:
             "known": level in gpio_backends.VALID_LEVELS,
         }
 
-    def alarm_payload(self, code: str, severity: str, message: str) -> dict:
+    def build_alarm_payload(self, code: str, severity: str, message: str) -> dict:
         return {
             **self._envelope("alarm"),
             "code": code,
@@ -350,9 +350,16 @@ class Agent:
             self.config.deadman_s,
         )
 
+    def on_hello_request(self, payload: bytes, is_retained: bool) -> None:
+        # A retained request is the broker's replay on our connect, already answered by announce.
+        if is_retained or not payload:
+            return
+        log.info("a server asked for a hello - saying hello again")
+        self.say_hello()
+
     def say_hello(self) -> None:
         topic = contract.build_hello_topic(self.config.node_id)
-        delivery = self.publish("hello", topic, self.hello_payload())
+        delivery = self.publish("hello", topic, self.build_hello_payload())
         if not has_left_this_node(delivery):
             return
         self.last_hello_at = self._clock()
@@ -542,14 +549,14 @@ class Agent:
             self.publish(
                 "gpioState",
                 contract.build_gpio_state_topic(self.config.node_id, pin),
-                self.gpio_state_payload(pin),
+                self.build_gpio_state_payload(pin),
             )
 
     def publish_alarm(self, code: str, severity: str, message: str) -> None:
         self.publish(
             "alarm",
             contract.build_alarm_topic(self.config.node_id),
-            self.alarm_payload(code, severity, message),
+            self.build_alarm_payload(code, severity, message),
         )
 
     def _envelope(self, schema_kind: str) -> dict:
@@ -846,23 +853,25 @@ def serialize_measurement(measurement: sensor_backends.Measurement) -> dict:
     return serialized
 
 
-def build_backends(config: AgentConfig, simulated: bool):
+def build_backends(config: AgentConfig, is_simulated: bool):
     """Wire the sensor and GPIO backends the configuration asks for."""
     world_client = WorldClient(config.world.url) if config.world.url else None
-    gpio = _build_gpio(config, world_client, simulated)
+    gpio = _build_gpio(config, world_client, is_simulated)
     gpio.claim(config.gpio.lines, config.gpio.failsafe)
-    return _build_sensor_set(config, world_client, gpio, simulated), gpio
+    return _build_sensor_set(config, world_client, gpio, is_simulated), gpio
 
 
-def _build_gpio(config: AgentConfig, world_client: WorldClient | None, simulated: bool):
+def _build_gpio(config: AgentConfig, world_client: WorldClient | None, is_simulated: bool):
     if world_client is not None and config.gpio.lines:
         return gpio_backends.WorldGpio(config.node_id, world_client)
-    return gpio_backends.build(config.gpio.lines, config.gpio.chip_label, simulated)
+    return gpio_backends.build(config.gpio.lines, config.gpio.chip_label, is_simulated)
 
 
-def _build_sensor_set(config: AgentConfig, world_client: WorldClient | None, gpio, simulated: bool):
+def _build_sensor_set(
+    config: AgentConfig, world_client: WorldClient | None, gpio, is_simulated: bool
+):
     sensor_config = config.sensor
-    if sensor_config.kind == "ds18b20" and not simulated:
+    if sensor_config.kind == "ds18b20" and not is_simulated:
         return Ds18b20Sensors(
             tuple(Probe(probe.rom, probe.sensor_id) for probe in sensor_config.probes),
             w1_root=sensor_config.w1_root,
@@ -870,19 +879,19 @@ def _build_sensor_set(config: AgentConfig, world_client: WorldClient | None, gpi
         )
     sensor_info = sensor_backends.SensorInfo(sensor_config.sensor_id, "scd4x", SCD4X_METRICS)
     return sensor_backends.SingleSensor(
-        _build_single_sensor(config, world_client, gpio, simulated), sensor_info
+        _build_single_sensor(config, world_client, gpio, is_simulated), sensor_info
     )
 
 
 def _build_single_sensor(
-    config: AgentConfig, world_client: WorldClient | None, gpio, simulated: bool
+    config: AgentConfig, world_client: WorldClient | None, gpio, is_simulated: bool
 ):
     sensor_config = config.sensor
     if world_client is not None and sensor_config.kind == "world":
         return sensor_backends.WorldSensor(
             world_client, config.world.position, offset_c=sensor_config.temperature_offset_c
         )
-    if sensor_config.kind == "simulated" or simulated:
+    if sensor_config.kind == "simulated" or is_simulated:
         return sensor_backends.SimulatedSensor(gpio=gpio if config.has_gpio else None)
     return sensor_backends.Scd4xSensor(
         bus=sensor_config.bus,

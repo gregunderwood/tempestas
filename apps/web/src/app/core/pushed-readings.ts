@@ -1,5 +1,5 @@
 import {
-  sensorKey,
+  buildSensorKey,
   ZONE_HISTORY_BUCKET_MINUTES,
   ZONE_HISTORY_HOURS,
   type Reading,
@@ -30,7 +30,7 @@ export function addPushedReadings(
 ): PushedReadings {
   let updated = dropWhatTheFetchCovered(pushed, fetchedTo);
   for (const reading of latestBySensor) {
-    const key = sensorKey(reading);
+    const key = buildSensorKey(reading);
     const probe = updated.get(key) ?? startProbe(reading);
     if (!isNewReading(probe, reading, fetchedTo)) continue;
     updated = new Map(updated).set(key, addReading(probe, reading));

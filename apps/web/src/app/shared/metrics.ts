@@ -7,7 +7,7 @@ export const METRIC_ORDER: readonly MetricKey[] = [
 ];
 
 // A declared metric that is still null keeps its gauge, showing unknown rather than a missing dial.
-export function metricsFor(
+export function listMetricsFor(
   reading: Reading,
   node: Node | null | undefined,
 ): MetricKey[] {
@@ -20,7 +20,7 @@ export function metricsFor(
   return METRIC_ORDER.filter((metric) => reading[metric] !== null);
 }
 
-export function nodeMetrics(node: Node | null | undefined): MetricKey[] {
+export function listNodeMetrics(node: Node | null | undefined): MetricKey[] {
   const sensors = node?.capabilities?.sensors;
   if (!sensors || sensors.length === 0) {
     return [...METRIC_ORDER];

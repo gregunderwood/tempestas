@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { NEVER } from 'rxjs';
 import { ApiService } from '../core/api.service';
 import { RealtimeService } from '../core/realtime.service';
-import { fakeRealtime, type FakeRealtime } from './fake-realtime';
+import { createFakeRealtime, type FakeRealtime } from './fake-realtime';
 import { latestReading } from '../features/reports/report-fixtures';
 
 export type ReportFetchName =
@@ -56,7 +56,7 @@ export function renderReportTab(
   answers: ReportAnswers = {},
 ): RenderedReportTab {
   const reportsApi = fakeReportsApi(answers);
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   TestBed.configureTestingModule({
     imports: [component],
     providers: [

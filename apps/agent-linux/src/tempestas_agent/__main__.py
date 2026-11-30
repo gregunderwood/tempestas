@@ -59,7 +59,7 @@ def main() -> int:
         log.error("refusing to start: %s", error)
         return EXIT_ALREADY_RUNNING
 
-    sensor, gpio = build_backends(config, simulated=arguments.simulated)
+    sensor, gpio = build_backends(config, is_simulated=arguments.simulated)
     agent = Agent(
         config, client=None, sensor=sensor, gpio=gpio, layout=ReleaseLayout.from_environment()
     )
@@ -121,7 +121,7 @@ def build_client(agent: Agent) -> mqtt.Client:
     qos, retain = contract.QOS["status"]
     client.will_set(
         contract.build_status_topic(config.node_id),
-        json.dumps(agent.status_payload("offline")),
+        json.dumps(agent.build_status_payload("offline")),
         qos=qos,
         retain=retain,
     )
@@ -134,6 +134,7 @@ def build_subscriptions(node_id: str) -> list[tuple[str, int]]:
         (contract.build_heartbeat_topic(node_id), contract.QOS["heartbeat"][0]),
         (contract.build_update_topic(node_id), contract.QOS["update"][0]),
         (contract.SERVER_STATUS_TOPIC, contract.QOS["serverStatus"][0]),
+        (contract.HELLO_REQUEST_TOPIC, contract.QOS["helloRequest"][0]),
     ]
 
 
@@ -142,6 +143,7 @@ def wire(agent: Agent, client: mqtt.Client) -> None:
     handlers = {
         contract.build_heartbeat_topic(config.node_id): handle_heartbeat,
         contract.SERVER_STATUS_TOPIC: handle_server_status,
+        contract.HELLO_REQUEST_TOPIC: handle_hello_request,
         contract.build_gpio_set_topic(config.node_id): handle_gpio_set,
         contract.build_update_topic(config.node_id): handle_update,
     }
@@ -175,7 +177,9 @@ def wire(agent: Agent, client: mqtt.Client) -> None:
 
 def announce(agent: Agent) -> None:
     node_id = agent.config.node_id
-    agent.publish("status", contract.build_status_topic(node_id), agent.status_payload("online"))
+    agent.publish(
+        "status", contract.build_status_topic(node_id), agent.build_status_payload("online")
+    )
     agent.say_hello()
     # Retained, so a restarting controller would otherwise read the level from before our restart.
     agent.publish_gpio_state(agent.config.gpio.lines)
@@ -200,6 +204,10 @@ def handle_update(agent: Agent, message) -> None:
 
 def handle_server_status(agent: Agent, message) -> None:
     agent.on_server_status(message.payload, is_retained=bool(message.retain))
+
+
+def handle_hello_request(agent: Agent, message) -> None:
+    agent.on_hello_request(message.payload, is_retained=bool(message.retain))
 
 
 def start(agent: Agent, config: AgentConfig) -> None:
@@ -295,7 +303,7 @@ def publish_samples(agent: Agent) -> None:
         agent.publish(
             "sample",
             contract.build_sample_topic(node_id, sensor_id),
-            agent.sample_payload(sensor_id, reading),
+            agent.build_sample_payload(sensor_id, reading),
         )
 
 
@@ -316,7 +324,7 @@ def shut_down(agent: Agent, lock: SingleInstance) -> None:
     agent.publish(
         "status",
         contract.build_status_topic(agent.config.node_id),
-        agent.status_payload("offline"),
+        agent.build_status_payload("offline"),
     )
     time.sleep(OFFLINE_FLUSH_S)
     agent.client.loop_stop()

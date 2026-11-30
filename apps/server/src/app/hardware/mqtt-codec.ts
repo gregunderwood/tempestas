@@ -2,7 +2,7 @@ import {
   MQTT_CONTRACT_MAJOR,
   MQTT_ROOT,
   MQTT_SCHEMAS,
-  schemaMajor,
+  readSchemaMajor,
   isUpdateStatusPayload,
   type AlarmPayload,
   type GpioLevel,
@@ -12,6 +12,7 @@ import {
   type GpioSetPayload,
   type GpioStatePayload,
   type HelloPayload,
+  type HelloRequestPayload,
   type Measurement,
   type NodeId,
   type SamplePayload,
@@ -165,7 +166,7 @@ export function checkSchema(
   raw: Record<string, unknown>,
   expected: string,
 ): DecodeFailure | null {
-  const major = schemaMajor(raw['schema']);
+  const major = readSchemaMajor(raw['schema']);
   if (major === null) {
     return {
       ok: false,
@@ -437,6 +438,18 @@ export function buildStatus(
   now: Date,
 ): StatusPayload {
   return { schema: MQTT_SCHEMAS.status, node, ts: now.toISOString(), state };
+}
+
+export function buildHelloRequest(
+  requestedBy: string,
+  now: Date,
+): HelloRequestPayload {
+  return {
+    schema: MQTT_SCHEMAS.helloRequest,
+    node: 'server',
+    ts: now.toISOString(),
+    requestedBy,
+  };
 }
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {

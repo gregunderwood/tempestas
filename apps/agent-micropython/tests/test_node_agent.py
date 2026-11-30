@@ -4,7 +4,7 @@ import tempfile
 from types import SimpleNamespace
 
 from agent_version import read_agent_version
-from contract import SERVER_STATUS_TOPIC, AlarmCode
+from contract import HELLO_REQUEST_TOPIC, SERVER_STATUS_TOPIC, AlarmCode
 from ds18b20_probes import Ds18b20Probes
 from fakes import (
     SET_CLOCK_EPOCH_SECONDS,
@@ -123,6 +123,7 @@ def test_subscribes_with_the_contract_quality_of_service():
         (NODE_ROOT + "/control/heartbeat", 0),
         (NODE_ROOT + "/update", 1),
         (SERVER_STATUS_TOPIC, 1),
+        (HELLO_REQUEST_TOPIC, 1),
     ]
 
 
@@ -139,7 +140,7 @@ def test_announces_online_hello_and_the_lines_on_connect():
     assert hello.payload["capabilities"]["hasRtc"] is False
     assert hello.payload["kind"] == "pico"
     assert hello.payload["agentName"] == "agent-micropython"
-    assert hello.payload["capabilities"]["contractMinor"] == 2
+    assert hello.payload["capabilities"]["contractMinor"] == 3
     assert [(state.payload["pin"], state.payload["level"], state.is_retained) for state in states] == [
         (HEATER_PIN, RELEASED_LEVEL, True),
         (HEAT_TAPE_PIN, RELEASED_LEVEL, True),
@@ -276,6 +277,38 @@ def test_a_server_coming_back_online_leaves_the_lines_alone():
     node.deliver("server", {"state": "online"})
     assert node.levels() == [DRIVEN_LOW_LEVEL, RELEASED_LEVEL]
     assert node.alarm_codes() == []
+
+
+HELLO_REQUEST = {"schema": "helloRequest/1", "node": "server", "requestedBy": "nestjs-7"}
+
+
+def test_says_hello_when_a_server_asks():
+    node = AgentUnderTest()
+    node.agent.on_message(HELLO_REQUEST_TOPIC, json.dumps(HELLO_REQUEST).encode(), False)
+    hellos = node.publisher.on_topic("/hello")
+    assert [(hello.payload["bootId"], hello.is_retained) for hello in hellos] == [("boot-1", False)]
+
+
+def test_a_hello_request_draws_only_a_hello_and_leaves_the_lines_alone():
+    node = AgentUnderTest()
+    node.heartbeat()
+    node.command(DRIVEN_LOW_LEVEL)
+    published_before = len(node.publisher.messages)
+    node.agent.on_message(HELLO_REQUEST_TOPIC, json.dumps(HELLO_REQUEST).encode(), False)
+    assert [message.topic for message in node.publisher.messages[published_before:]] == [NODE_ROOT + "/hello"]
+    assert node.levels() == [DRIVEN_LOW_LEVEL, RELEASED_LEVEL]
+
+
+def test_ignores_a_retained_hello_request_replayed_on_connect():
+    node = AgentUnderTest()
+    node.agent.on_message(HELLO_REQUEST_TOPIC, json.dumps(HELLO_REQUEST).encode(), True)
+    assert node.publisher.on_topic("/hello") == []
+
+
+def test_ignores_an_empty_hello_request():
+    node = AgentUnderTest()
+    node.agent.on_message(HELLO_REQUEST_TOPIC, b"", False)
+    assert node.publisher.on_topic("/hello") == []
 
 
 def test_publishes_each_reading_with_a_rising_sequence():

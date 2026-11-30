@@ -56,6 +56,7 @@ class NodeAgent:
             (contract.build_heartbeat_topic(node_id), read_quality_of_service("heartbeat")),
             (contract.build_update_topic(node_id), read_quality_of_service("update")),
             (contract.SERVER_STATUS_TOPIC, read_quality_of_service("serverStatus")),
+            (contract.HELLO_REQUEST_TOPIC, read_quality_of_service("helloRequest")),
         ]
 
     def on_message(self, topic, payload, is_retained):
@@ -64,6 +65,8 @@ class NodeAgent:
             self.on_heartbeat(payload)
         elif topic == contract.SERVER_STATUS_TOPIC:
             self.on_server_status(payload, is_retained)
+        elif topic == contract.HELLO_REQUEST_TOPIC:
+            self.on_hello_request(payload, is_retained)
         elif topic == contract.build_gpio_set_topic(node_id):
             self.on_command(payload, is_retained)
         elif topic == contract.build_update_topic(node_id):
@@ -134,6 +137,13 @@ class NodeAgent:
                 "the server reported itself offline - holding the lines for the dead-man (%ds)"
                 % self.settings.DEADMAN_SECONDS
             )
+
+    def on_hello_request(self, payload, is_retained):
+        # A retained request is the broker's replay on our connect, already answered by announce.
+        if is_retained or not payload:
+            return
+        self.log("a server asked for a hello - saying hello again")
+        self.send_hello()
 
     def tend_update(self, is_connected):
         self.updates.tend(is_connected)

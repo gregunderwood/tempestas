@@ -10,7 +10,7 @@ import {
 import { catchError, map, of, type Observable } from 'rxjs';
 import {
   ReadingOrder,
-  sensorKey,
+  buildSensorKey,
   type DayNightStats,
   type Reading,
   type SegmentStats,
@@ -147,7 +147,7 @@ class PeriodStartRequests {
   }
 
   private loadBaseline(liveReading: Reading, period: CurrentPeriod): void {
-    const key = sensorKey(liveReading);
+    const key = buildSensorKey(liveReading);
     this.recordBaseline(key, {
       periodFrom: period.from,
       reading: null,
@@ -190,7 +190,7 @@ export function isBaselineDue(
   const hasSpokenThisPeriod =
     Date.parse(liveReading.createdAt) >= Date.parse(period.from);
   if (!hasSpokenThisPeriod) return false;
-  const baseline = baselines.get(sensorKey(liveReading));
+  const baseline = baselines.get(buildSensorKey(liveReading));
   if (!baseline || baseline.periodFrom !== period.from) return true;
   if (baseline.reading || baseline.failedAt === null) return false;
   return now - baseline.failedAt >= PERIOD_START_RETRY_MILLISECONDS;
@@ -266,7 +266,7 @@ function lookUpCurrentPeriod(
   api: ApiService,
   nodeId: string,
 ): Observable<PeriodLookup | null> {
-  return api.dayNightStats({ nodeId }, IN_BACKGROUND).pipe(
+  return api.fetchDayNightStats({ nodeId }, IN_BACKGROUND).pipe(
     map((stats) => ({ stats, period: findCurrentPeriod(stats) })),
     catchError(() => of(null)),
   );
@@ -290,7 +290,7 @@ function fetchFirstReading(
     order: ReadingOrder.OldestFirst,
     limit: 1,
   };
-  return api.readings(query, IN_BACKGROUND).pipe(
+  return api.fetchReadings(query, IN_BACKGROUND).pipe(
     map((readings) => findOldest(readings, liveReading.sensorId)),
     catchError(() => of(null)),
   );

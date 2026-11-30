@@ -8,7 +8,7 @@ import {
 import type { Server, Socket } from 'socket.io';
 import {
   REALTIME_EVENTS,
-  sensorKey,
+  buildSensorKey,
   type Device,
   type Node,
   type Reading,
@@ -51,7 +51,7 @@ export class RealtimeGateway
   }
 
   publishReading(reading: Reading): void {
-    this.lastReadingBySensor.set(sensorKey(reading), reading);
+    this.lastReadingBySensor.set(buildSensorKey(reading), reading);
     this.emit(REALTIME_EVENTS.readingLatest, reading);
   }
 
@@ -79,7 +79,7 @@ export class RealtimeGateway
     this.latestRulesCycle = null;
   }
 
-  connectedClients(): number {
+  countConnectedClients(): number {
     return this.connectedClientCount;
   }
 

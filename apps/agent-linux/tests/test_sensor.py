@@ -83,7 +83,7 @@ class FakeBus:
         self.commands: list[int] = []
         self._replies = replies or {}
         self._pending: list[int] = []
-        self.closed = False
+        self.is_closed = False
 
     def i2c_rdwr(self, message):
         if getattr(message, "is_read", False):
@@ -94,7 +94,7 @@ class FakeBus:
         self._pending = self._replies.get(command, [0x0000])
 
     def close(self):
-        self.closed = True
+        self.is_closed = True
 
 
 class FakeWriteMessage:

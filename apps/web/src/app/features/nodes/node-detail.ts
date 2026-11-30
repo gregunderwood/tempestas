@@ -23,7 +23,7 @@ import { MatCardModule } from '@angular/material/card';
 import { RouterLink } from '@angular/router';
 import {
   GAUGE_METRICS,
-  sensorKey,
+  buildSensorKey,
   type GaugeMetricKey,
   type DayNightStats,
   type Device,
@@ -38,7 +38,7 @@ import { injectLiveNodes } from '../../core/live-nodes';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveReadings } from '../../core/live-readings';
 import { Gauge } from '../../shared/gauge/gauge';
-import { metricsFor, nodeMetrics } from '../../shared/metrics';
+import { listMetricsFor, listNodeMetrics } from '../../shared/metrics';
 import { RelayStatePipe } from '../../shared/relay-state';
 import { LONGEST_TIMEOUT_MILLISECONDS } from '../../shared/time';
 import { isHeldOffByInterlock } from '../devices/device-hold';
@@ -456,9 +456,9 @@ export class NodeDetail {
     return this.liveReadings()
       .filter((reading) => reading.nodeId === this.slug())
       .map((reading) => ({
-        key: sensorKey(reading),
+        key: buildSensorKey(reading),
         reading,
-        metrics: metricsFor(reading, node),
+        metrics: listMetricsFor(reading, node),
       }))
       .sort((first, second) => first.key.localeCompare(second.key));
   });
@@ -474,7 +474,7 @@ export class NodeDetail {
   protected readonly blocks = computed<MetricBlock[]>(() => {
     const segments = sortNewestFirst(this.stats()?.periods ?? []);
     if (segments.length === 0) return [];
-    return nodeMetrics(this.node()).map((key) =>
+    return listNodeMetrics(this.node()).map((key) =>
       buildMetricBlock(key, segments),
     );
   });
@@ -535,7 +535,7 @@ export class NodeDetail {
     combineLatest([toObservable(this.slug), this.reload])
       .pipe(
         tap(() => this.rememberNewestReadingInStats()),
-        switchMap(([slug]) => this.api.dayNightStats({ nodeId: slug })),
+        switchMap(([slug]) => this.api.fetchDayNightStats({ nodeId: slug })),
         takeUntilDestroyed(),
       )
       .subscribe((stats) => {

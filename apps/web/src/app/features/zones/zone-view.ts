@@ -1,5 +1,5 @@
 import {
-  sensorKey,
+  buildSensorKey,
   type ClimateSample,
   type DecisionOutcome,
   type Device,
@@ -501,8 +501,8 @@ function toProbeReading(
 ): ProbeReading {
   const ageSeconds = secondsSince(reading.createdAt, now);
   return {
-    key: sensorKey(reading),
-    label: hasSeveralNodes ? sensorKey(reading) : reading.sensorId,
+    key: buildSensorKey(reading),
+    label: hasSeveralNodes ? buildSensorKey(reading) : reading.sensorId,
     temperatureC: reading.temperature,
     co2Ppm: reading.co2,
     ageSeconds,

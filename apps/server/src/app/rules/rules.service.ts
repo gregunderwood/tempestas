@@ -198,7 +198,7 @@ export class RulesService implements OnApplicationBootstrap {
   // One status per cycle, not per zone: the banner it drives belongs to the installation.
   private async publishStatus(evaluations: RulesEvaluation[]): Promise<void> {
     const staleRoles = collectStaleRoles(evaluations);
-    const counts = await this.nodes.counts();
+    const counts = await this.nodes.countNodes();
     const lastEvaluationAt = evaluations
       .map((evaluation) => evaluation.evaluatedAt)
       .sort()

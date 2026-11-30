@@ -7,6 +7,7 @@ import {
 } from '@tempestas/domain';
 import {
   buildGpioSet,
+  buildHelloRequest,
   buildStatus,
   buildUpdate,
   decodeAlarm,
@@ -536,6 +537,15 @@ describe('builders', () => {
       node: 'server',
       ts: NOW.toISOString(),
       state: 'offline',
+    });
+  });
+
+  it('builds a hello request naming the server that asks', () => {
+    expect(buildHelloRequest('nestjs-7', NOW)).toEqual({
+      schema: MQTT_SCHEMAS.helloRequest,
+      node: 'server',
+      ts: NOW.toISOString(),
+      requestedBy: 'nestjs-7',
     });
   });
 });

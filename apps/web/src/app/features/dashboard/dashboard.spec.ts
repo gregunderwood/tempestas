@@ -20,7 +20,7 @@ import {
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
-  fakeRealtime,
+  createFakeRealtime,
   pushDevice,
   type FakeRealtime,
 } from '../../testing/fake-realtime';
@@ -164,7 +164,7 @@ function renderDashboard(options: DashboardSetup = {}): RenderedDashboard {
   const browserClockAheadMilliseconds =
     (options.browserClockAheadSeconds ?? 0) * 1_000;
   vi.setSystemTime(NOW.getTime() + browserClockAheadMilliseconds);
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   realtime.serverClockOffsetMilliseconds.set(-browserClockAheadMilliseconds);
   const readingsQueries: ReadingsQuery[] = [];
   realtime.status.set(
@@ -182,15 +182,15 @@ function renderDashboard(options: DashboardSetup = {}): RenderedDashboard {
       {
         provide: ApiService,
         useValue: {
-          latestReadings: () => of(options.readings ?? [reading()]),
-          devices: () => of(options.devices ?? []),
-          nodes: () => of(options.nodes ?? [ELANTRIS]),
+          fetchLatestReadings: () => of(options.readings ?? [reading()]),
+          fetchDevices: () => of(options.devices ?? []),
+          fetchNodes: () => of(options.nodes ?? [ELANTRIS]),
           fetchLatestRulesCycle: () => of(options.cycle ?? null),
-          dayNightStats: () =>
+          fetchDayNightStats: () =>
             of(
               options.dayNight ?? { ...dayStartingAt(DAY_BEGAN), periods: [] },
             ),
-          readings: (query: ReadingsQuery) => {
+          fetchReadings: (query: ReadingsQuery) => {
             readingsQueries.push(query);
             const response =
               options.periodStartResponses?.shift() ??

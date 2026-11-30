@@ -3,7 +3,7 @@ import {
   type ClimateSample,
   type SensorPolicy,
   type ZoneRulesConfig,
-  sensorKey,
+  buildSensorKey,
 } from '@tempestas/domain';
 import { ROLE_ORDER } from './rules.engine';
 
@@ -119,7 +119,7 @@ export function selectSource<
   }
   if (source.startsWith(SENSOR_SOURCE_PREFIX)) {
     const key = source.slice(SENSOR_SOURCE_PREFIX.length);
-    return samples.filter((sample) => sensorKey(sample) === key);
+    return samples.filter((sample) => buildSensorKey(sample) === key);
   }
   return [...samples];
 }
@@ -150,7 +150,7 @@ function aggregate(samples: NodeSample[], source: SensorSource): ClimateSample {
       Math.min(...samples.map((sample) => sample.observedAt.getTime())),
     ).toISOString(),
     sourceNodeIds: [...new Set(samples.map((sample) => sample.nodeId))],
-    sourceSensorIds: samples.map(sensorKey),
+    sourceSensorIds: samples.map(buildSensorKey),
     decidingSensorIds: findDecidingSensorIds(
       samples,
       source,
@@ -171,7 +171,7 @@ function findDecidingSensorIds(
 ): string[] {
   const picksOneSample = source === 'min' || source === 'max';
   const deciding = picksOneSample ? samples.filter(holdsPickedValue) : samples;
-  return deciding.map(sensorKey);
+  return deciding.map(buildSensorKey);
 }
 
 function pickBySource(values: number[], source: SensorSource): number {

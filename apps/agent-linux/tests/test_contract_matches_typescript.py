@@ -51,16 +51,16 @@ def test_every_topic_builder_matches(source: str):
 
     # Each TypeScript template literal is rendered with the arguments the Python builder gets.
     cases = {
-        "hello": (contract.build_hello_topic("n"), {"n": "n"}),
-        "status": (contract.build_status_topic("n"), {"n": "n"}),
-        "gpioSet": (contract.build_gpio_set_topic("n"), {"n": "n"}),
-        "gpioResult": (contract.build_gpio_result_topic("n"), {"n": "n"}),
-        "heartbeat": (contract.build_heartbeat_topic("n"), {"n": "n"}),
-        "alarm": (contract.build_alarm_topic("n"), {"n": "n"}),
-        "update": (contract.build_update_topic("n"), {"n": "n"}),
-        "updateStatus": (contract.build_update_status_topic("n"), {"n": "n"}),
-        "sample": (contract.build_sample_topic("n", "s"), {"n": "n", "s": "s"}),
-        "gpioState": (contract.build_gpio_state_topic("n", 16), {"n": "n", "pin": "16"}),
+        "hello": (contract.build_hello_topic("n"), {"nodeId": "n"}),
+        "status": (contract.build_status_topic("n"), {"nodeId": "n"}),
+        "gpioSet": (contract.build_gpio_set_topic("n"), {"nodeId": "n"}),
+        "gpioResult": (contract.build_gpio_result_topic("n"), {"nodeId": "n"}),
+        "heartbeat": (contract.build_heartbeat_topic("n"), {"nodeId": "n"}),
+        "alarm": (contract.build_alarm_topic("n"), {"nodeId": "n"}),
+        "update": (contract.build_update_topic("n"), {"nodeId": "n"}),
+        "updateStatus": (contract.build_update_status_topic("n"), {"nodeId": "n"}),
+        "sample": (contract.build_sample_topic("n", "s"), {"nodeId": "n", "sensorId": "s"}),
+        "gpioState": (contract.build_gpio_state_topic("n", 16), {"nodeId": "n", "pin": "16"}),
     }
 
     for name, (python_topic, placeholders) in cases.items():
@@ -72,6 +72,20 @@ def test_every_topic_builder_matches(source: str):
             rendered = rendered.replace(f"${{{placeholder}}}", value)
         assert "${" not in rendered, f"unsubstituted placeholder in {name}: {rendered}"
         assert rendered == python_topic, f"{name} drifted"
+
+
+def test_every_server_topic_matches(source: str):
+    block = re.search(r"mqttTopics = \{(.*?)\} as const;", source, re.S)
+    assert block, "mqttTopics not found"
+    cases = {
+        "serverStatus": contract.SERVER_STATUS_TOPIC,
+        "helloRequest": contract.HELLO_REQUEST_TOPIC,
+    }
+
+    for name, python_topic in cases.items():
+        match = re.search(rf"\b{name}: `([^`]+)`", block.group(1))
+        assert match, f"no topic {name} in the TypeScript contract"
+        assert match.group(1).replace("${MQTT_ROOT}", contract.MQTT_ROOT) == python_topic
 
 
 def test_qos_and_retain_match(source: str):

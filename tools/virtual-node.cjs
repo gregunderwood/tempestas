@@ -18,6 +18,7 @@ const tempC = Number(process.argv[3] ?? 2);
 const seconds = Number(process.argv[4] ?? 40);
 const bootId = `boot-${Date.now()}`;
 const nodeTopic = `${ROOT}/node/${slug}`;
+const helloRequestTopic = `${ROOT}/server/hello-request`;
 const levelsByPin = {};
 let sequence = 0;
 
@@ -82,6 +83,10 @@ function announce() {
     { schema: 'status/1', node: slug, ts: now(), state: 'online' },
     RETAINED,
   );
+  publishHello();
+}
+
+function publishHello() {
   publish(`${nodeTopic}/hello`, {
     schema: 'hello/1',
     node: slug,
@@ -170,6 +175,14 @@ function handleGpioSet(payload, packet) {
   applyCommand(command);
 }
 
+const isLiveRequest = (payload, packet) => !packet.retain && payload.length > 0;
+
+function handleHelloRequest(payload, packet) {
+  if (!isLiveRequest(payload, packet)) return;
+  log('answered a hello request');
+  publishHello();
+}
+
 client.on('connect', () => {
   log('connected');
   announce();
@@ -177,12 +190,14 @@ client.on('connect', () => {
     [`${nodeTopic}/gpio/set`, `${nodeTopic}/control/heartbeat`],
     { qos: 1 },
   );
+  client.subscribe(helloRequestTopic, { qos: 1 });
   publishSample();
   setInterval(publishSample, SAMPLE_INTERVAL_MS);
 });
 
 client.on('message', (topic, payload, packet) => {
   if (topic.endsWith('/gpio/set')) handleGpioSet(payload, packet);
+  if (topic === helloRequestTopic) handleHelloRequest(payload, packet);
 });
 
 setTimeout(() => {
