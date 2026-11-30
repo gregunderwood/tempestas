@@ -56,6 +56,30 @@ def test_a_named_settings_file_is_never_dropped(tmp_path):
     assert choose_config_file(arguments) == missing_file
 
 
+@pytest.mark.parametrize("sensor_table", ["[sensor]\n", '[sensor]\nkind = ""\n'])
+def test_an_empty_or_blank_sensor_kind_is_refused(tmp_path, sensor_table):
+    settings_file = tmp_path / "agent.toml"
+    settings_file.write_text('node_id = "bench"\n' + sensor_table)
+    with pytest.raises(ConfigError, match="kind"):
+        load(settings_file, environment={})
+
+
+def test_the_environment_can_name_the_kind_a_sensor_table_leaves_out(tmp_path):
+    settings_file = tmp_path / "agent.toml"
+    settings_file.write_text('node_id = "bench"\n[sensor]\nsensor_id = "sim-0"\n')
+    config = load(settings_file, environment={"TEMPESTAS_SENSOR_KIND": "simulated"})
+    assert config.sensor.kind == "simulated"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads through any mode")
+def test_a_settings_file_the_agent_cannot_read_is_a_config_error(tmp_path):
+    settings_file = tmp_path / "agent.toml"
+    settings_file.write_text('node_id = "bench"\n')
+    settings_file.chmod(0)
+    with pytest.raises(ConfigError, match="cannot read"):
+        load(settings_file, environment={})
+
+
 def test_a_sensor_table_with_no_kind_is_refused(tmp_path):
     settings_file = tmp_path / "agent.toml"
     settings_file.write_text('node_id = "bench"\n[sensor]\nsensor_id = "scd4x-0"\n')

@@ -43,8 +43,9 @@ print(\"  Python\", sys.version.split()[0], \"imports the agent, which reports\"
     echo "  With no agent.toml the agent starts bare, with no sensor and no pin"
     install -m 0600 /dev/null /etc/tempestas/agent.toml
     run_status="$(run_agent_as_its_user)"
-    test "$run_status" != 0 && test "$run_status" != 124 || { cat /tmp/agent.log; exit 1; }
-    ! grep -q "starting bare" /tmp/agent.log
+    test "$run_status" = 2 || { cat /tmp/agent.log; exit 1; }
+    grep -q "refusing to start: cannot read the settings file" /tmp/agent.log
+    if grep -q "starting bare" /tmp/agent.log; then cat /tmp/agent.log; exit 1; fi
     rm /etc/tempestas/agent.toml
     echo "  An agent.toml it cannot read stops it rather than starting it bare"
     apt-get remove -y -qq tempestas-agent >/dev/null

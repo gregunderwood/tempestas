@@ -87,7 +87,8 @@ To give it a sensor or relay lines, write `agent.toml` from the example and rest
 
 ```bash
 sudo install -m 0640 -o root -g tempestas /usr/share/doc/tempestas-agent/agent.example.toml /etc/tempestas/agent.toml
-sudoedit /etc/tempestas/agent.toml        # the sensor; no lines until a human claims them
+sudoedit /etc/tempestas/agent.toml        # [sensor]: name this box's kind, or drop the table; no lines until a human claims them
+sudo systemctl restart tempestas-agent
 ```
 
 On a broker set up by hand, the broker account and its ACL are made on the leader, as
