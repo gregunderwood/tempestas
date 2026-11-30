@@ -100,7 +100,7 @@ describe('VirtualEnvironmentClock', () => {
     try {
       const clock = await world.startClock();
       const refresh = vi.spyOn(clock, 'refresh');
-      clock.followEvery(1_000);
+      clock.followTheWorld(1_000);
       vi.advanceTimersByTime(2_000);
       expect(refresh).toHaveBeenCalledTimes(2);
       clock.onModuleDestroy();

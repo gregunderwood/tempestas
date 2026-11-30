@@ -76,7 +76,7 @@ export class VirtualEnvironmentClock extends Clock implements OnModuleDestroy {
     }
   }
 
-  followEvery(intervalMilliseconds = WORLD_CLOCK_FOLLOW_INTERVAL_MS): void {
+  followTheWorld(intervalMilliseconds = WORLD_CLOCK_FOLLOW_INTERVAL_MS): void {
     this.followTimer = setInterval(
       () => void this.refresh(),
       intervalMilliseconds,

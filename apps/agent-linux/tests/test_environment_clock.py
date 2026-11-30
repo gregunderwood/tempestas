@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -23,6 +25,13 @@ from tempestas_agent.world_client import WorldUnreachable
 
 WORLD_URL = "http://127.0.0.1:7100"
 WORLD_START = datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
+GARBLED_ANSWERS = [
+    json.JSONDecodeError("Expecting value", "<html>", 0),
+    http.client.IncompleteRead(b'{"sim_'),
+    ValueError("unparseable sim_time"),
+]
+BACKGROUND_FOLLOW_INTERVAL_S = 0.01
+WAIT_LIMIT_S = 2.0
 
 
 class FakeMonotonic:
@@ -67,6 +76,30 @@ def follow(world: FakeWorld, monotonic: FakeMonotonic) -> VirtualEnvironmentCloc
     return VirtualEnvironmentClock(world.read_world_clock, monotonic=monotonic)
 
 
+class GarbledOnceReader:
+    """Answers the first reading, garbles the second, then answers truthfully again."""
+
+    def __init__(self, world: FakeWorld, garbled_answer: Exception) -> None:
+        self._world = world
+        self._garbled_answer = garbled_answer
+        self._readings_taken = 0
+
+    def __call__(self) -> WorldClockReading:
+        self._readings_taken += 1
+        if self._readings_taken == 2:
+            raise self._garbled_answer
+        return self._world.read_world_clock()
+
+
+def wait_until(is_done) -> bool:
+    deadline = time.monotonic() + WAIT_LIMIT_S
+    while time.monotonic() < deadline:
+        if is_done():
+            return True
+        time.sleep(BACKGROUND_FOLLOW_INTERVAL_S)
+    return False
+
+
 class TestVirtualEnvironmentClock:
     def test_starts_at_the_worlds_time_not_the_hosts(self, world, monotonic):
         assert follow(world, monotonic)() == WORLD_START
@@ -84,9 +117,7 @@ class TestVirtualEnvironmentClock:
 
     def test_follows_a_jump_at_its_next_reading(self, world, monotonic):
         clock = follow(world, monotonic)
-        world.reading = WorldClockReading(
-            WORLD_START + timedelta(hours=4), 1.0
-        )
+        world.reading = WorldClockReading(WORLD_START + timedelta(hours=4), 1.0)
         clock.refresh()
         assert clock() == WORLD_START + timedelta(hours=4)
 
@@ -112,15 +143,35 @@ class TestVirtualEnvironmentClock:
         clock.refresh()
         assert clock() == WORLD_START + timedelta(seconds=10)
 
+    @pytest.mark.parametrize(
+        "garbled_answer", GARBLED_ANSWERS, ids=lambda answer: type(answer).__name__
+    )
+    def test_follows_a_jump_after_the_world_answers_garbage(self, world, monotonic, garbled_answer):
+        clock = VirtualEnvironmentClock(
+            GarbledOnceReader(world, garbled_answer), monotonic=monotonic
+        )
+        world.reading = WorldClockReading(WORLD_START + timedelta(hours=4), 1.0)
+        clock.refresh()
+        assert clock() == WORLD_START
+        clock.refresh()
+        assert clock() == WORLD_START + timedelta(hours=4)
+
+    def test_keeps_following_in_the_background_after_garbage(self, world):
+        clock = VirtualEnvironmentClock(GarbledOnceReader(world, GARBLED_ANSWERS[0]))
+        world.reading = WorldClockReading(WORLD_START + timedelta(days=30), 1.0)
+        clock.follow_in_background(interval_s=BACKGROUND_FOLLOW_INTERVAL_S)
+        try:
+            assert wait_until(lambda: clock() >= WORLD_START + timedelta(days=30))
+        finally:
+            clock.stop_following()
+
 
 class TestParseWorldClockReading:
     def test_reads_the_worlds_answer(self):
         reading = parse_world_clock_reading(
             {"sim_time": "2026-10-31T23:30:00.250000-07:00", "speed": 1.0}
         )
-        assert reading.world_time == WORLD_START + timedelta(
-            milliseconds=250
-        )
+        assert reading.world_time == WORLD_START + timedelta(milliseconds=250)
         assert reading.speed == 1.0
 
     @pytest.mark.parametrize(

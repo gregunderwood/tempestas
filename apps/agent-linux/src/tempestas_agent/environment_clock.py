@@ -76,7 +76,8 @@ class VirtualEnvironmentClock:
     def refresh(self) -> None:
         try:
             reading = self._read_world_clock()
-        except WorldUnreachable as error:
+        # Broad on purpose: anything escaping here would end the follower thread for good.
+        except Exception as error:
             self._note_world_unreachable(error)
             return
         self._anchor_at(reading)
@@ -107,7 +108,7 @@ class VirtualEnvironmentClock:
             self._is_world_unreachable = False
             log.info("the world answers again; following its clock")
 
-    def _note_world_unreachable(self, error: WorldUnreachable) -> None:
+    def _note_world_unreachable(self, error: Exception) -> None:
         if not self._is_world_unreachable:
             self._is_world_unreachable = True
             log.warning(

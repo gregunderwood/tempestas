@@ -34,7 +34,7 @@ export async function createEnvironmentClock(
   const clock = await VirtualEnvironmentClock.start(() =>
     readWorldClockAt(clockUrl),
   );
-  clock.followEvery();
+  clock.followTheWorld();
   new Logger('EnvironmentClock').log(
     `Virtual environment "${environment}" follows the world's clock at ${clockUrl}: it reads ${clock.now().toISOString()}`,
   );
