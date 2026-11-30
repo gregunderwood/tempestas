@@ -231,6 +231,26 @@ ANSWERS
   require_server_subscribed
   require_node_kept_to_its_own_topics
 
+  announce "Starting a new system whose agent is named and pointed in agent.toml, or pointed elsewhere"
+  mv "$AGENT_ENVIRONMENT_FILE" /tmp/agent.env.ours
+  printf "node_id = \x27toml-node\x27\n\n[mqtt]\nurl = \"%s\"\n" "$LOCAL_BROKER_URL" >/etc/tempestas/agent.toml
+  reconfigure_at_prompts 2 || fail "starting a new system with an agent.toml failed"
+  test "$(read_agent_setting TEMPESTAS_NODE_ID)" = toml-node || fail "the agent was not named from agent.toml"
+  require_node_kept_to_its_own_topics
+  printf "node_id = \"toml-node\"\n\n[mqtt]\nurl = \"mqtt://192.0.2.1:1883\"\n" >/etc/tempestas/agent.toml
+  printf "TEMPESTAS_NODE_ID=toml-node\n" >"$AGENT_ENVIRONMENT_FILE"
+  reconfigure_at_prompts 2 || fail "starting a new system with an agent pointed elsewhere failed"
+  test "$(cat "$AGENT_ENVIRONMENT_FILE")" = "TEMPESTAS_NODE_ID=toml-node" || fail "the install rewrote an agent pointed at another broker"
+  rm /etc/tempestas/agent.toml
+  mv /tmp/agent.env.ours "$AGENT_ENVIRONMENT_FILE"
+  reconfigure_at_prompts 2 || fail "starting the new system again with its own agent failed"
+
+  announce "Reinstalling a leader that is masked but still running, which keeps its broker up"
+  systemctl mask --runtime --quiet tempestas-server
+  apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling a masked, running leader failed"
+  systemctl is-active --quiet mosquitto || fail "reinstalling stopped the broker under a masked, running leader"
+  systemctl unmask --runtime --quiet tempestas-server
+
   announce "Reinstalling a new system whose broker is back on its defaults without the node login, which repairs both"
   delete_node_login
   reset_broker_to_its_defaults
@@ -249,6 +269,9 @@ ANSWERS
   test "$(sha256sum /etc/mosquitto/conf.d/tempestas.conf)" = "$hand_made_checksum" || fail "the install rewrote a hand-made broker"
   test "$(sha256sum "$BROKER_LOGINS_FILE")" = "$logins_checksum" || fail "the install changed the logins beside a hand-made broker"
   systemctl is-active --quiet mosquitto || fail "the install stopped a hand-made broker on a leader"
+  sed -i "s/^MQTT_PASSWORD=.*/MQTT_PASSWORD=made+by\/hand=/" "$ENVIRONMENT_FILE"
+  reconfigure_at_prompts 2 || fail "reconfiguring a leader on a hand-made broker failed"
+  test "$(read_setting MQTT_PASSWORD)" = "made+by/hand=" || fail "a new system replaced the login on a hand-made broker"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "joining beside a hand-made broker failed"
   systemctl is-active --quiet mosquitto || fail "joining stopped a hand-made broker"
   cp /tmp/tempestas.conf.ours /etc/mosquitto/conf.d/tempestas.conf
@@ -455,7 +478,8 @@ ANSWERS
   answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
   apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "joining beside a hand-configured broker failed"
   systemctl is-active --quiet mosquitto || fail "joining stopped a broker configured by hand"
-  ! reconfigure_at_prompts 2 || fail "a new system took over a broker configured by hand"
+  reconfigure_at_prompts 2 || fail "refusing a new system beside a hand-configured broker failed the package"
+  tail -n 5 "$STEP_LOG" | grep -q "set up by hand" || fail "a new system beside a hand-configured broker was not refused"
   test ! -e /etc/mosquitto/conf.d/tempestas.conf || fail "a refused new system wrote broker settings"
   test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a refused new system changed the role"
   systemctl is-active --quiet mosquitto || fail "a refused new system stopped a broker configured by hand"

@@ -170,7 +170,8 @@ that fails and puts back a follower's `server.env` stops the broker it started.
 A broker set up by hand is never touched: by the install, the removal or the purge. It counts as
 set up by hand when `tempestas.conf` lacks the install's first line, as elantris's does, or, with
 no `tempestas.conf`, when another file is in `/etc/mosquitto/conf.d` or `mosquitto.conf` differs
-from the package's. Starting a new system beside one is refused. A box that already leads on one
+from the package's. Starting a new system beside one changes nothing, asks again next time, and
+says to join or move the settings aside. A box that already leads on one
 keeps its server's login there, and its agent as it is.
 
 The agent's broker is the one it would use: `MQTT_URL` from `agent.env`, else `url` from

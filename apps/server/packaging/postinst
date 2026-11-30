@@ -188,9 +188,11 @@ read_answers_or_stop() {
   read_answers
   forget_broker_password
   if is_new_system_chosen && ! is_broker_ours && ! runs_system_broker; then
-    say "This box's broker was set up by hand, so a new system cannot make its logins; nothing was configured."
-    say "Join instead, or move its settings aside first."
-    exit 1
+    say "This box's broker was set up by hand, so a new system cannot make its logins; nothing was changed."
+    say "Join instead, or move its settings aside first, then run: sudo dpkg-reconfigure tempestas-server"
+    db_fset tempestas-server/system seen false
+    db_stop
+    exit 0
   fi
   if is_new_system_chosen && ! is_systemd_running; then
     say "A new system starts its own broker, which needs systemd running, so nothing was configured."
@@ -784,7 +786,8 @@ keep_broker_off() {
 
 restart_local_agent_if_changed() {
   if [ "${has_changed_agent_settings:-no}" = yes ] && systemctl is-enabled --quiet "$AGENT_UNIT" 2>/dev/null; then
-    systemctl restart "$AGENT_UNIT"
+    systemctl restart "$AGENT_UNIT" ||
+      say "This box's agent did not restart with its new login; see: journalctl -u $AGENT_UNIT -n 50"
   fi
 }
 
