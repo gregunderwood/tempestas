@@ -139,7 +139,8 @@ snapshot came from: a snapshot carries no environment, and the loader refuses `p
   named by `sensor` in `greenhouse-model.json` or `heated-zones-model.json`, keeps its measured
   place; any other gets a place of its own with no offset. A device or sensor in a zone the world
   does not model is said out loud: the device switches nothing and the sensor reads the greenhouse
-  air. Every light is modelled as HPS, since a snapshot does not say which lamp a relay drives.
+  air. The sim and `tempestas-agent-configs` each plan the environment, so every such `warning:`
+  prints twice, once in `run/sim.log` and once on `up.sh`'s terminal; read the terminal. Every light is modelled as HPS, since a snapshot does not say which lamp a relay drives.
 - **The world starts from the last real reading** of each zone, with the model's site offsets taken
   back out, so its first minute reads like the site's last.
 

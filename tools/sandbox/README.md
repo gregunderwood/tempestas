@@ -80,9 +80,10 @@ in the sandbox they look like this, all following the name:
   equipment" on every page, and every tab title starts `sandbox · `.
 
 **Two Postgres instances, not two schemas.** Per-box databases are the design.
-Sharing one would make takeover look easier than it is - and note that the same
-node has a _different UUID_ in each database, which is what independent
-databases actually means.
+Sharing one would make takeover look easier than it is. Both databases are
+loaded from the same snapshot, though, so every zone, node and device has the
+_same UUID_ in each. On a real site the follower's ids differ from the
+leader's, so a bug that compares ids across boxes passes here and fails there.
 
 **Order matters.** `hello` is QoS 1 and not retained, so the servers must be
 subscribed before any agent announces. `up.sh` waits for both APIs first. The
