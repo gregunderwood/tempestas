@@ -1,4 +1,4 @@
-"""The zones that fail on: a twin with the polarity wrong would pass what real hardware fails."""
+"""The zones that fail on: get the polarity wrong and a simulation passes what real hardware fails."""
 
 from __future__ import annotations
 
