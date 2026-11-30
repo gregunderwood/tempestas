@@ -852,11 +852,13 @@ configure_server() {
   fi
   if runs_system_broker; then
     set_up_system_broker
-  else
-    keep_broker_off
   fi
   start_server
   report_health
+  # Only after the restart, so a failed demotion leaves the leader with its broker.
+  if ! runs_system_broker; then
+    keep_broker_off
+  fi
   restart_local_agent_if_changed
 }
 

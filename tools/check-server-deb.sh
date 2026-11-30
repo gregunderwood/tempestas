@@ -231,6 +231,14 @@ ANSWERS
   require_server_subscribed
   require_node_kept_to_its_own_topics
 
+  announce "Failing a demotion that cannot restart a masked, running leader, which keeps its broker"
+  systemctl mask --runtime --quiet tempestas-server
+  ! reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server bench-password || fail "the demotion reported success without a restart"
+  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "the failed demotion left follower in server.env"
+  systemctl is-active --quiet mosquitto || fail "the failed demotion stopped the broker of a running leader"
+  systemctl is-enabled --quiet mosquitto || fail "the failed demotion disabled the broker of a running leader"
+  systemctl unmask --runtime --quiet tempestas-server
+
   announce "Starting a new system whose agent is named and pointed in agent.toml, or pointed elsewhere"
   mv "$AGENT_ENVIRONMENT_FILE" /tmp/agent.env.ours
   printf "node_id = \x27toml-node\x27\n\n[mqtt]\nurl = \"%s\"\n" "$LOCAL_BROKER_URL" >/etc/tempestas/agent.toml

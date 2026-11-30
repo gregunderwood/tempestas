@@ -183,7 +183,9 @@ ever added to: Mosquitto 2.0's roles do not expand `%u`, so each node has its ow
 
 The broker runs only beside a running leader. A server left off by hand, or removed, has its
 broker stopped and disabled too, unless a masked server is still running on it, and a configure
-that fails and puts back a follower's `server.env` stops the broker it started.
+that fails and puts back a follower's `server.env` stops the broker it started. A join stops the
+broker only once the server has restarted as a follower, so a demotion that fails leaves the
+leader with its broker.
 
 A broker set up by hand is never touched: by the install, the removal or the purge. It counts as
 set up by hand when `tempestas.conf` lacks the install's first line, as elantris's does, or, with
@@ -198,7 +200,9 @@ it is.
 
 **Join an existing system** on every later box. It is always a follower, and asks for the
 system's broker URL and this server's broker username and password. It stops and disables this
-box's broker. Until "Add box" makes join codes (#219), make the follower's login on the leader:
+box's broker. Until "Add box" makes join codes (#219), make the follower's login on the leader.
+The role is made once per system, so for a later follower skip the `createRole` and `addRoleACL`
+lines:
 
 ```bash
 sudo mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createClient <host>-server
