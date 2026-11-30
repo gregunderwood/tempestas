@@ -442,6 +442,13 @@ on its own:
    title starts with the name, `staging · `. Production shows no banner. The browser learns the
    name from the server over the socket; `GET /api/health` reports it too. See
    [Web App](Web%20App.md#the-virtual-environment-banner).
+7. **A copy of a real site is still virtual.** A virtual environment built from a
+   [site snapshot](Infrastructure/Site%20Snapshots.md#loading-one-into-a-virtual-environment) has
+   the site's node slugs, pins and devices, but no environment of the site's: a snapshot carries
+   none. The loader refuses unless `TEMPESTAS_ENVIRONMENT` names a virtual environment, and the
+   agent configs written from it refuse `production`, so every hello still names the virtual
+   environment and every agent reads the world. A node the production ACL does not name gets a
+   copy of a production node's block in the virtual broker's ACL only.
 
 `tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a virtual
 environment. It runs the fake driver, so it has no broker or relay to protect, and screenshots of it

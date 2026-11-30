@@ -1,0 +1,15 @@
+
+# A node the production ACL does not name, from a made-up or another site's snapshot, with a production node's block.
+user NODE_ID
+topic write tempestas/v1/node/NODE_ID/hello
+topic write tempestas/v1/node/NODE_ID/status
+topic write tempestas/v1/node/NODE_ID/sensor/+/sample
+topic write tempestas/v1/node/NODE_ID/gpio/result
+topic write tempestas/v1/node/NODE_ID/gpio/state/+
+topic write tempestas/v1/node/NODE_ID/alarm
+topic write tempestas/v1/node/NODE_ID/update/status
+topic read tempestas/v1/node/NODE_ID/gpio/set
+topic read tempestas/v1/node/NODE_ID/gpio/sync
+topic read tempestas/v1/node/NODE_ID/control/heartbeat
+topic read tempestas/v1/node/NODE_ID/update
+topic read tempestas/v1/server/status

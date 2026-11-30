@@ -8,7 +8,10 @@ days of sensor readings and pin transitions. A virtual environment starts from o
 rather than from hand-kept SQL and wiring files that drift.
 
 A snapshot holds real site data. It is written to `snapshots/` at the repo root, which is
-gitignored, and is never committed.
+gitignored, and is never committed. The one snapshot in the repo,
+[../../tools/sandbox/sample-site.jsonl.gz](../../tools/sandbox/sample-site.jsonl.gz), is made up:
+three invented nodes and generated readings, written by
+[../../apps/sim/src/tempestas_sim/sample_site.py](../../apps/sim/src/tempestas_sim/sample_site.py).
 
 ## Key files
 
@@ -16,6 +19,8 @@ gitignored, and is never committed.
 - [../../apps/server/src/site-snapshot/snapshot-tables.ts](../../apps/server/src/site-snapshot/snapshot-tables.ts) — every table and column a snapshot reads, and every one it leaves out
 - [../../apps/server/src/site-snapshot/site-snapshot.ts](../../apps/server/src/site-snapshot/site-snapshot.ts) — the read-only export
 - [../../apps/server/src/site-snapshot/site-snapshot.postgres.ts](../../apps/server/src/site-snapshot/site-snapshot.postgres.ts) — the export and the secret-column check against real Postgres
+- [../../apps/server/src/site-snapshot/load-site-snapshot.ts](../../apps/server/src/site-snapshot/load-site-snapshot.ts) — loads one into a virtual environment's fresh database
+- [../../apps/sim/src/tempestas_sim/environment_plan.py](../../apps/sim/src/tempestas_sim/environment_plan.py) — the world's fixtures and sensor positions, and one agent per node, from one
 
 ## Taking one
 
@@ -100,6 +105,38 @@ but takes 24 s more on its own, and Node ships no reader for it, so gzip stays.
 - The same command can read any database named by the `DATABASE_*` settings. Pointing it at a live
   one is safe in that it cannot write, but a migration waits behind its transaction, and ingest
   waits behind the migration. The script does not offer that route.
+
+## Loading one into a virtual environment
+
+```bash
+tools/sandbox/up.sh --from snapshots/elantris-<time>.jsonl.gz
+```
+
+`up.sh` builds the virtual environment from the snapshot, and from the sample site without
+`--from`. Its name stays the sandbox's own (`sandbox`, or `TEMPESTAS_ENVIRONMENT`), whatever box the
+snapshot came from: a snapshot carries no environment, and the loader refuses `production`.
+
+- **A fresh database for each box**, loaded in three steps: migrations up to the snapshot's
+  `schemaMigration`, then its rows, then every newer migration. So a snapshot from an older server
+  migrates forward on real rows, as a deploy would, and a migration that breaks on them fails here
+  first. A snapshot newer than the checkout, a database that already has tables, a file without
+  its end line or a row count that disagrees with it is refused, and the rows go in one transaction.
+- **History moves to now.** Every timestamp shifts by the same amount, so the newest reading lands
+  on the moment of loading and the reports show the snapshot's 14 days.
+- **Nodes arrive as the site had them**, admitted or pending, but offline until their simulated
+  agent says hello, so nothing hangs on catching a hello that is not retained.
+- **One simulated agent per node** that is not disabled, with its slug, kind, pins and sensors.
+  Each pin claims at the level that releases its relay: `1 - onLevel`, except a heater or heat
+  tape, which hangs off an NC contact and so fails on at its `onLevel`. A pin with no device drives
+  nothing in the world. A node the production ACL does not name gets the same block a production
+  node has, in the virtual broker only.
+- **The world is wired from the devices and sensors.** A sensor the world's model was measured on,
+  named by `sensor` in `greenhouse-model.json` or `heated-zones-model.json`, keeps its measured
+  place; any other gets a place of its own with no offset. A device or sensor in a zone the world
+  does not model is said out loud: the device switches nothing and the sensor reads the greenhouse
+  air. Every light is modelled as HPS, since a snapshot does not say which lamp a relay drives.
+- **The world starts from the last real reading** of each zone, with the model's site offsets taken
+  back out, so its first minute reads like the site's last.
 
 ## When to update this file
 

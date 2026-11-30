@@ -1,24 +1,41 @@
 # The sandbox
 
-Runs **what we plan to run on the real hardware**, on a laptop: two boxes, one
-greenhouse, a real broker with the production ACL, and two Postgres instances.
+Runs **what a site runs**, on a laptop: two server boxes, a real broker with the
+production ACL, two Postgres instances, and one simulated agent per node, all
+built from a [site snapshot](../../docs/Infrastructure/Site%20Snapshots.md).
 
 ```bash
-tools/sandbox/up.sh      # broker, world, both servers, both agents
-tools/sandbox/seed.sh    # zone, admit both nodes, create every device
+tools/sandbox/up.sh                                # the made-up sample site
+tools/sandbox/up.sh --from snapshots/<box>-<time>.jsonl.gz   # a real site
 tools/sandbox/down.sh
 ```
 
-|          | leader                | follower               |
-| -------- | --------------------- | ---------------------- |
-| Box      | `elantris`            | `greenhouse`           |
-| API      | http://127.0.0.1:7010 | http://127.0.0.1:7011  |
-| Postgres | `:5442`               | `:5443`                |
-| Sensor   | `entrance`            | `canopy`               |
-| Relays   | BCM 5                 | BCM 21, 20, 26, 16, 12 |
+|          | leader                | follower              |
+| -------- | --------------------- | --------------------- |
+| Box      | `elantris`            | `greenhouse`          |
+| API      | http://127.0.0.1:7010 | http://127.0.0.1:7011 |
+| Postgres | `:5442`               | `:5443`               |
 
 Shared world at http://127.0.0.1:7100/world. Ports avoid the everyday dev stack
 (`tempestas-db` on 5433, the dev server on 7000).
+
+## Built from a site snapshot
+
+`up.sh` loads the snapshot into a fresh database for each box, migrated forward to
+this checkout, with its history moved so the newest reading is now. It writes an
+agent config per node into `run/agents/`, with the node's slug, kind, pins and
+sensors, and wires the world from the snapshot's devices and sensors, starting from
+each zone's last reading. Nodes arrive admitted, as on the site, so nothing waits on
+a `hello`. How each step works, and what it refuses, is in
+[Site Snapshots](../../docs/Infrastructure/Site%20Snapshots.md#loading-one-into-a-virtual-environment).
+
+Without `--from` it uses [sample-site.jsonl.gz](sample-site.jsonl.gz), a made-up
+site with no real data in it: a greenhouse with `north-pi` (the burner, BCM 5) and
+`south-pi` (lights, fan, a spare channel and the active-HIGH BCM 26), and a
+pumphouse with `shed-pi` (heater and heat tape on NC contacts, two probes). Its
+burner, heater and heat tape have rules enabled. To change it, edit
+`apps/sim/src/tempestas_sim/sample_site.py` and regenerate it as its docstring says;
+a test fails while the two disagree.
 
 ## Why it is built this way
 
@@ -53,11 +70,10 @@ in the sandbox they look like this, all following the name:
   run, in `run/credentials/<identity>` (0600, git-ignored, never printed). A
   config copied out of the sandbox cannot log in to a real broker. `ctl.py`
   reads its password from there too.
-- **Refused hellos.** `up.sh` writes each agent's config into `run/` with the
-  name filled in, so every hello names it and a real server refuses the node
-  whole, readings included; the sandbox's servers equally refuse a real one.
-  The configs in `conf/` hold a placeholder that is no valid name, so an agent
-  started from one directly refuses to start.
+- **Refused hellos.** Each agent's config in `run/agents/` is written with the
+  name filled in, and never for `production`, so every hello names it and a real
+  server refuses the node whole, readings included; the sandbox's servers equally
+  refuse a real one.
 - **No hardware.** A virtual agent with relays and no `world.url`, or with a
   real sensor kind, refuses to start.
 - **The banner.** Both web apps show "Virtual environment: sandbox · no real
@@ -69,9 +85,9 @@ node has a _different UUID_ in each database, which is what independent
 databases actually means.
 
 **Order matters.** `hello` is QoS 1 and not retained, so the servers must be
-subscribed before any agent announces. `up.sh` waits for both APIs first.
-Production self-heals because nodes persist in its database; a sandbox with a
-fresh one would simply never discover them.
+subscribed before any agent announces. `up.sh` waits for both APIs first. The
+nodes are already in each database from the snapshot, as they persist in
+production's, so a missed `hello` does not lose a node.
 
 ## How the world models the air
 
@@ -81,9 +97,10 @@ dependencies, so it runs anywhere an agent does.
 - **A line nobody has written is unknown, not off**, the same rule the real
   backends follow. Assuming off would let the sandbox pass a test that real
   hardware fails.
-- **Polarity is per fixture.** Four channels are active-LOW and BCM 26 is
-  active-HIGH; getting that backwards is the migration bug that lights a lamp.
-  Two lines drive nothing, so a command routed to a dead channel is reproduced too.
+- **Polarity is per fixture**, from each device's `onLevel`: on the sample, BCM 26
+  is active-HIGH and the rest active-LOW; getting that backwards is the migration
+  bug that lights a lamp. A pin with no device drives nothing, so a command routed
+  to a dead channel is reproduced too.
 - **Burner CO2 passes through an in-flight reservoir** that drains to the
   measured air with a time constant. A threshold-style warm-up would model only
   the rising edge and stop the burner dead on command; the greenhouse overshot
@@ -100,18 +117,21 @@ dependencies, so it runs anywhere an agent does.
   once. Their DS18B20 probes report temperature only. The heaters and heat tape
   hang off **NC contacts**, so a released relay heats, and a line nobody has
   written heats too: the relay is at rest, and its level is still reported as
-  unknown. patji and braize are wired in `apps/sim/sandbox-wiring.json`, but no
-  agent drives them in the sandbox yet; the world's own tests do.
+  unknown.
 - **Sim time runs faster than real time** so day/night segments and DST
   boundaries are reachable in a test. A single advance is capped at four hours,
   so a laptop waking from sleep does not integrate the night in one step.
 
 ## What it proves today
 
-- Both agents claim at failsafe, with **BCM 26 at 0** and the other four at 1,
-  all six de-energised. Mixed polarity is handled per fixture.
-- A fenced `gpio/set` from the leader energises the burner, and **both** sensors
-  then track it, ~143 ppm apart.
+- The Zones, Nodes and Devices pages show the snapshot's site, its reports show
+  its last 14 days, and every node comes online as its agent says hello.
+- Every agent claims at failsafe: on the sample, **BCM 26 at 0**, the heaters'
+  lines at 1 so they heat, and the rest at 1. Mixed polarity is handled per
+  fixture.
+- The leader's rules switch the simulated relays: on the sample, the burner turns
+  on under its CO2 threshold and the pumphouse heater and tape turn off above
+  their setpoints, and the world's air follows.
 - A follower refuses to command with `CONTROLLER_IS_FOLLOWER`, does not
   heartbeat, and registers no server LWT - while still ingesting every reading
   into its own database.
@@ -120,15 +140,16 @@ dependencies, so it runs anywhere an agent does.
 
 ```bash
 SPEED=120 tools/sandbox/up.sh        # sim minutes per real minute (default 60)
-CO2=1450 TEMP=24 tools/sandbox/up.sh # starting air
+CO2=1450 TEMP=24 tools/sandbox/up.sh # starting air, instead of the last reading
 WITH_SERVERS=0 tools/sandbox/up.sh   # agents + world only
+tools/sandbox/up.sh --from snapshots/elantris-<time>.jsonl.gz   # another site
 TEMPESTAS_ENVIRONMENT=layout-trial tools/sandbox/up.sh   # another name (default sandbox)
 
 curl -X POST localhost:7100/clock -d '{"speed":600}'
 curl -X POST localhost:7100/clock -d '{"jump_minutes":420}'   # jump to a boundary
 
 # Drive a node directly, without a server, with the password up.sh wrote:
-uv run python tools/sandbox/ctl.py elantris --pin 5 --level 0
+uv run python tools/sandbox/ctl.py north-pi --pin 5 --level 0
 ```
 
 ## Do not move the run directory under a dotfile
