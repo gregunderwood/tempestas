@@ -408,7 +408,8 @@ on its own:
    forged onto a real broker. Some production identities may read it, so on a real broker the probe
    is refused either by its subscription or by the timeout; `production-acl.spec.ts` fails if
    `tempestas.acl` ever grants a write that covers the marker. The probe carries no will because a
-   virtual server's will on a real broker would tell every real node the server is gone. A
+   virtual server's will on a real broker would tell every real node the server is gone. The check
+   runs once, at startup; a reconnect goes back to the same `MQTT_URL` without repeating it. A
    production server makes no such check, so production starts exactly as before.
 3. **A server refuses a node from another environment.** Since contract 1.4 every `hello` names
    its `environment`; an absent one is `production`, as every older agent is. A server that hears
@@ -416,14 +417,18 @@ on its own:
    that hello on: no registration, no heartbeat, no command or update
    (`NODE_FROM_ANOTHER_ENVIRONMENT`), and **none of its readings**, because a simulated cold snap
    would otherwise switch a real heater. What the node said before is forgotten too: it is reported
-   offline and its pins become unknown, never left at their last level. The environment is judged
-   only on a hello, so anything a node sends before its first hello since the server started is
-   ingested; gating on a hello would lock out agents that predate the hello request. It is taken
-   back only by a hello naming the server's own environment that the server accepts.
+   offline and its pins become unknown, never left at their last level. It is taken back only by a
+   hello naming the server's own environment that the server accepts. Before a node's first hello
+   since the server started, its readings are ingested by either kind of server. A virtual server
+   sends such a node no heartbeat and no command until an accepted hello names its environment, so
+   a real agent pointed at a virtual broker is never bound or switched. A production server keeps
+   heartbeating and commanding a node it knows from its retained status, because gating on a hello
+   would lock out agents that predate the hello request.
 4. **A virtual agent drives no hardware.** A Linux agent in a virtual environment refuses to start
    with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
    `--simulated`. Every pin and probe on a MicroPython board is real, so a board whose `ENVIRONMENT`
-   is anything but `production`, valid or not, ignores every `gpio/set` and publishes no readings.
+   is anything but `production`, valid or not, answers every `gpio/set` with a failed
+   `gpio/result` naming the reason, drives nothing, and publishes no readings.
 5. **A virtual environment's credentials are never real ones.** `up.sh` generates a fresh password
    for every identity on every run, prefixed with the environment's name, and keeps it in
    `tools/sandbox/run/credentials/` (git-ignored, 0600). A copied sandbox config cannot

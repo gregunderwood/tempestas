@@ -12,7 +12,7 @@ export function buildSiteTitle(
   environmentName: EnvironmentName | null,
 ): string {
   const title = routeTitle ?? UNTITLED_PAGE;
-  return isVirtualEnvironment(environmentName)
+  return environmentName !== null && isVirtualEnvironment(environmentName)
     ? `${environmentName}${TITLE_SEPARATOR}${title}`
     : title;
 }

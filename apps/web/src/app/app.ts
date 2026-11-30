@@ -83,12 +83,13 @@ export class App implements OnInit {
 
   readonly sensorStale = computed(() => this.status()?.sensorStale === true);
   readonly environmentName = this.realtime.environmentName;
-  readonly isVirtualEnvironment = computed(() =>
-    isVirtualEnvironment(this.environmentName()),
-  );
-  readonly virtualEnvironmentBanner = computed(() =>
-    describeVirtualEnvironment(this.environmentName() ?? ''),
-  );
+  // Null until the server says, and no banner is better than a guessed one.
+  readonly virtualEnvironmentBanner = computed(() => {
+    const name = this.environmentName();
+    return name !== null && isVirtualEnvironment(name)
+      ? describeVirtualEnvironment(name)
+      : null;
+  });
 
   readonly staleRoles = computed(
     () => this.status()?.staleRoles.join(', ') ?? '',

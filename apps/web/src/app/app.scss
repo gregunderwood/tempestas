@@ -96,6 +96,10 @@ $tap-target: 3rem;
   --temp-virtual-environment-banner-height: 2.25rem;
 }
 
+$virtual-environment-stripe: #a0006e;
+$virtual-environment-stripe-shade: #7c0055;
+$virtual-environment-text: #ffffff;
+
 // Magenta appears nowhere else in the app, so no screenshot of a virtual environment passes for production.
 .temp-virtual-environment-banner {
   position: sticky;
@@ -108,10 +112,10 @@ $tap-target: 3rem;
   padding: 0 1rem;
   background: repeating-linear-gradient(
     -45deg,
-    #a0006e 0 0.75rem,
-    #7c0055 0.75rem 1.5rem
+    $virtual-environment-stripe 0 0.75rem,
+    $virtual-environment-stripe-shade 0.75rem 1.5rem
   );
-  color: #ffffff;
+  color: $virtual-environment-text;
   font-size: 0.95rem;
   font-weight: 700;
   letter-spacing: 0.04em;
