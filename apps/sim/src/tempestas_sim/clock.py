@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 MINUTES_PER_HOUR = 60
 SECONDS_PER_MINUTE = 60.0
@@ -13,7 +13,8 @@ class SimClock:
     def __init__(self, start: datetime, speed: float = 1.0, monotonic=time.monotonic) -> None:
         if start.tzinfo is None:
             raise ValueError("sim clock needs an aware datetime; naive time is how DST bugs start")
-        self._start = start
+        # Aware arithmetic in a zone is wall-clock arithmetic, which loses or gains an hour at DST.
+        self._start = start.astimezone(UTC)
         self._speed = speed
         self._monotonic = monotonic
         self._anchor = monotonic()
@@ -29,10 +30,12 @@ class SimClock:
         self._speed = speed
 
     def jump(self, minutes: float) -> None:
+        if minutes < 0:
+            raise ValueError("a jump only goes forward: no clock following this one may run back")
         self._reanchor(self.now() + timedelta(minutes=minutes))
 
     def _reanchor(self, start: datetime) -> None:
-        self._start = start
+        self._start = start.astimezone(UTC)
         self._anchor = self._monotonic()
 
     def now(self) -> datetime:

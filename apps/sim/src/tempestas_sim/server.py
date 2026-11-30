@@ -117,6 +117,7 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
                 "/health": self._get_health,
                 "/world": self._get_world,
                 "/sensor": self._get_sensor,
+                "/clock": self._get_clock,
             }
             try:
                 route = routes.get(url.path)
@@ -131,6 +132,9 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
 
         def _get_world(self, _url: ParseResult) -> None:
             self._send(200, simulation.take_snapshot())
+
+        def _get_clock(self, _url: ParseResult) -> None:
+            self._send(200, simulation.describe_clock())
 
         def _get_sensor(self, url: ParseResult) -> None:
             query = parse_qs(url.query)
