@@ -40,7 +40,7 @@ class Simulation:
         self.world.step(minutes, self.clock.minute_of_day(LOCAL_TZ))
         self._last_advanced_at = now
 
-    def read_site(self, position: str) -> dict:
+    def read_position(self, position: str) -> dict:
         with self._lock:
             self._advance_locked()
             return {
@@ -136,8 +136,8 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
             query = parse_qs(url.query)
             position = (query.get("position") or [""])[0]
             if not simulation.world.knows_position(position):
-                return self._send(404, {"error": f"no site {position!r}"})
-            self._send(200, simulation.read_site(position))
+                return self._send(404, {"error": f"no position {position!r}"})
+            self._send(200, simulation.read_position(position))
 
         def do_POST(self) -> None:  # noqa: N802
             url = urlparse(self.path)

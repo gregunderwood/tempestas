@@ -171,9 +171,15 @@ def test_a_cold_night_is_cold_everywhere_at_once(site: World) -> None:
 
 def test_a_probe_reports_only_temperature() -> None:
     simulation = Simulation(build_cold_site(), SimClock(datetime(2026, 12, 1, tzinfo=LOCAL_TZ)))
-    reading = simulation.read_site("crawlspace-air")
+    reading = simulation.read_position("crawlspace-air")
     assert set(reading) == {"position", "temperature_c", "sim_time"}
     assert reading["temperature_c"] == pytest.approx(ZONE_START_C)
+
+
+def test_the_world_knows_a_probe_position_and_not_a_made_up_one() -> None:
+    world = build_cold_site()
+    assert world.knows_position("pumphouse-pipes")
+    assert not world.knows_position("woodshed-air")
 
 
 def test_the_world_snapshot_shows_each_heated_zone() -> None:
