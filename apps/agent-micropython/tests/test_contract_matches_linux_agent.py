@@ -42,7 +42,6 @@ def test_every_topic_matches():
         "build_hello_topic",
         "build_status_topic",
         "build_gpio_set_topic",
-        "build_gpio_sync_topic",
         "build_gpio_result_topic",
         "build_heartbeat_topic",
         "build_alarm_topic",
@@ -58,6 +57,7 @@ def test_every_topic_matches():
         "node", 20
     )
     assert micropython_contract.SERVER_STATUS_TOPIC == linux_contract.SERVER_STATUS_TOPIC
+    assert micropython_contract.HELLO_REQUEST_TOPIC == linux_contract.HELLO_REQUEST_TOPIC
 
 
 def read_public_constants(constant_class):

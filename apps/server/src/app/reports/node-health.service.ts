@@ -10,12 +10,15 @@ import {
   type Node,
   type NodeHealthQuery,
   type NodeHealthReport,
+  type ZoneStaleSensorPeriods,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { MILLISECONDS_PER_DAY } from '../common/time-units';
 import { NodeUpdateEntity } from '../nodes/models';
 import { NodesService } from '../nodes/nodes.service';
 import { SensorReadingEntity } from '../readings/models';
+import { StaleSensorPeriodEntity } from '../rules/models';
+import { findStaleSensorPeriodsOverlapping } from '../rules/stale-sensor-period-history';
 import {
   findNodeReadingSpans,
   findReadingBreaks,
@@ -28,7 +31,9 @@ import {
 import { ZoneEntity } from '../zones/models';
 import {
   summariseNodeHealth,
+  summariseStaleSensorPeriods,
   type HealthNode,
+  type HealthZone,
   type NodeVersionChange,
 } from './node-health';
 
@@ -41,6 +46,8 @@ export class NodeHealthService {
     private readonly readings: Repository<SensorReadingEntity>,
     @InjectRepository(NodeUpdateEntity)
     private readonly updates: Repository<NodeUpdateEntity>,
+    @InjectRepository(StaleSensorPeriodEntity)
+    private readonly staleSensorPeriods: Repository<StaleSensorPeriodEntity>,
     private readonly nodes: NodesService,
     private readonly clock: Clock,
     private readonly config: ConfigService,
@@ -53,12 +60,15 @@ export class NodeHealthService {
       from: new Date(now.getTime() - days * MILLISECONDS_PER_DAY),
       to: now,
     };
-    const [nodes, breaks, readingSpans, versionChanges] = await Promise.all([
-      this.findHealthNodes(),
-      findReadingBreaks(this.readings, window, NODE_HEALTH_GAP_MINUTES),
-      findNodeReadingSpans(this.readings, window),
-      this.findVersionChanges(window),
-    ]);
+    const zones = await this.zones.find({ order: { slug: 'ASC' } });
+    const [nodes, breaks, readingSpans, versionChanges, zoneStalePeriods] =
+      await Promise.all([
+        this.findHealthNodes(zones),
+        findReadingBreaks(this.readings, window, NODE_HEALTH_GAP_MINUTES),
+        findNodeReadingSpans(this.readings, window),
+        this.findVersionChanges(window),
+        this.findZoneStaleSensorPeriods(zones, window),
+      ]);
     return {
       days,
       generatedAt: now.toISOString(),
@@ -70,14 +80,14 @@ export class NodeHealthService {
         gapMinutes: NODE_HEALTH_GAP_MINUTES,
         now,
       }),
+      zones: zoneStalePeriods,
     };
   }
 
-  private async findHealthNodes(): Promise<HealthNode[]> {
-    const [nodes, zones] = await Promise.all([
-      this.nodes.findAll(),
-      this.zones.find(),
-    ]);
+  private async findHealthNodes(
+    zones: readonly ZoneEntity[],
+  ): Promise<HealthNode[]> {
+    const nodes = await this.nodes.findAll();
     return nodes
       .filter((node) => node.status === NodeStatus.Admitted)
       .sort((first, second) => first.slug.localeCompare(second.slug))
@@ -92,10 +102,30 @@ export class NodeHealthService {
   // History, not control: a node with no zone still gets the deployment's timezone.
   private resolveTimezone(node: Node, zones: readonly ZoneEntity[]): string {
     const zone = zones.find((candidate) => candidate.id === node.zoneId);
+    return this.resolveZoneTimezone(zone);
+  }
+
+  private resolveZoneTimezone(zone: ZoneEntity | undefined): string {
     return resolveZoneDaylight(
       zone?.rulesConfig,
       resolveDefaultTimezone(this.config),
     ).timezone;
+  }
+
+  private async findZoneStaleSensorPeriods(
+    zones: readonly ZoneEntity[],
+    window: ReadingWindow,
+  ): Promise<ZoneStaleSensorPeriods[]> {
+    const periods = await findStaleSensorPeriodsOverlapping(
+      this.staleSensorPeriods,
+      window,
+    );
+    const healthZones: HealthZone[] = zones.map((zone) => ({
+      zoneId: zone.id,
+      zoneName: zone.displayName,
+      timezone: this.resolveZoneTimezone(zone),
+    }));
+    return summariseStaleSensorPeriods(healthZones, periods);
   }
 
   private async findVersionChanges(

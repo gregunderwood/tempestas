@@ -4,20 +4,29 @@ import { NEVER, of, throwError, type Observable } from 'rxjs';
 import type { Device } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
-import { fakeRealtime, pushDevice } from '../../testing/fake-realtime';
+import { createFakeRealtime, pushDevice } from '../../testing/fake-realtime';
+import { findButton } from '../../testing/find-button';
 import { device, heatTape } from '../zones/zone-fixtures';
 import { DevicesPage } from './devices-page';
 
 interface RenderedDevicesPage {
   page: HTMLElement;
-  turnOnAndRender(switched: Device): void;
+  switchedDeviceIds: string[];
+  devicesRequestCount(): number;
+  pressAndRender(buttonText: string): void;
   pushAndRender(pushed: Device): void;
 }
 
 function renderDevicesPage(
   answers: Observable<Device[]>[],
 ): RenderedDevicesPage {
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
+  const switchedDeviceIds: string[] = [];
+  let devicesRequests = 0;
+  const recordSwitch = (deviceId: string): Observable<undefined> => {
+    switchedDeviceIds.push(deviceId);
+    return of(undefined);
+  };
   TestBed.configureTestingModule({
     imports: [DevicesPage],
     providers: [
@@ -25,8 +34,12 @@ function renderDevicesPage(
       {
         provide: ApiService,
         useValue: {
-          devices: () => answers.shift() ?? NEVER,
-          turnOn: () => of(undefined),
+          fetchDevices: () => {
+            devicesRequests += 1;
+            return answers.shift() ?? NEVER;
+          },
+          turnOn: recordSwitch,
+          turnOff: recordSwitch,
         },
       },
       { provide: RealtimeService, useValue: realtime },
@@ -34,10 +47,13 @@ function renderDevicesPage(
   });
   const fixture = TestBed.createComponent(DevicesPage);
   fixture.detectChanges();
+  const page = fixture.nativeElement as HTMLElement;
   return {
-    page: fixture.nativeElement as HTMLElement,
-    turnOnAndRender: (switched) => {
-      fixture.componentInstance.turnOn(switched);
+    page,
+    switchedDeviceIds,
+    devicesRequestCount: () => devicesRequests,
+    pressAndRender: (buttonText) => {
+      findButton(page, buttonText).click();
       TestBed.tick();
       fixture.detectChanges();
     },
@@ -63,15 +79,37 @@ describe('DevicesPage', () => {
   });
 
   it('keeps the devices but says so when refreshing them after a switch fails', () => {
-    const { page, turnOnAndRender } = renderDevicesPage([
+    const { page, pressAndRender } = renderDevicesPage([
       of([device()]),
       offline(),
     ]);
-    turnOnAndRender(device());
+    pressAndRender('Turn on');
     expect(page.textContent).toContain('Heater');
     expect(page.textContent).toContain(
       'Could not refresh the devices; the states below may be out of date.',
     );
+  });
+
+  it('turns an idle device on, then fetches the devices again', () => {
+    const rendered = renderDevicesPage([
+      of([device({ id: 'heater-id' })]),
+      of([device({ id: 'heater-id', isOn: true })]),
+    ]);
+    rendered.pressAndRender('Turn on');
+    expect(rendered.switchedDeviceIds).toEqual(['heater-id']);
+    expect(rendered.devicesRequestCount()).toBe(2);
+    expect(findButton(rendered.page, 'Turn on').disabled).toBe(true);
+  });
+
+  it('turns an energised device off, then fetches the devices again', () => {
+    const rendered = renderDevicesPage([
+      of([device({ id: 'heater-id', isOn: true })]),
+      of([device({ id: 'heater-id' })]),
+    ]);
+    rendered.pressAndRender('Turn off');
+    expect(rendered.switchedDeviceIds).toEqual(['heater-id']);
+    expect(rendered.devicesRequestCount()).toBe(2);
+    expect(findButton(rendered.page, 'Turn off').disabled).toBe(true);
   });
 
   it('offers to add a device and to edit each one', () => {

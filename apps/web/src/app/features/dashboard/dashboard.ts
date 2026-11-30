@@ -201,7 +201,7 @@ export class Dashboard {
   protected readonly nameNodeCard = nameNodeCard;
 
   constructor() {
-    this.api.nodes().subscribe((nodes) => this.nodes.set(nodes));
+    this.api.fetchNodes().subscribe((nodes) => this.nodes.set(nodes));
   }
 
   private describeRulesAge(): string | null {

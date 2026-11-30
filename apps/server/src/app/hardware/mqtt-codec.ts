@@ -2,7 +2,7 @@ import {
   MQTT_CONTRACT_MAJOR,
   MQTT_ROOT,
   MQTT_SCHEMAS,
-  schemaMajor,
+  readSchemaMajor,
   isUpdateStatusPayload,
   type AlarmPayload,
   type GpioLevel,
@@ -11,8 +11,8 @@ import {
   type GpioResultPayload,
   type GpioSetPayload,
   type GpioStatePayload,
-  type GpioSyncPayload,
   type HelloPayload,
+  type HelloRequestPayload,
   type Measurement,
   type NodeId,
   type SamplePayload,
@@ -40,7 +40,6 @@ export type NodeTopicKind =
   | 'status'
   | 'sample'
   | 'gpio-set'
-  | 'gpio-sync'
   | 'gpio-state'
   | 'gpio-result'
   | 'heartbeat'
@@ -50,11 +49,10 @@ export type NodeTopicKind =
   | 'unknown';
 
 /** Topics only this server may publish; anything else on them is a controller conflict. */
-export type CommandTopicKind = 'gpio-set' | 'gpio-sync' | 'update';
+export type CommandTopicKind = 'gpio-set' | 'update';
 
 const COMMAND_ISSUER_FIELDS: Record<CommandTopicKind, string> = {
   'gpio-set': 'issuedBy',
-  'gpio-sync': 'controller',
   update: 'issuedBy',
 };
 
@@ -90,7 +88,6 @@ const FIXED_SUBTOPIC_KINDS = new Map<string, NodeTopicKind>([
   ['hello', 'hello'],
   ['status', 'status'],
   ['gpio/set', 'gpio-set'],
-  ['gpio/sync', 'gpio-sync'],
   ['gpio/result', 'gpio-result'],
   ['control/heartbeat', 'heartbeat'],
   ['alarm', 'alarm'],
@@ -169,7 +166,7 @@ export function checkSchema(
   raw: Record<string, unknown>,
   expected: string,
 ): DecodeFailure | null {
-  const major = schemaMajor(raw['schema']);
+  const major = readSchemaMajor(raw['schema']);
   if (major === null) {
     return {
       ok: false,
@@ -407,24 +404,6 @@ export function buildGpioSet(
   };
 }
 
-export function buildGpioSync(
-  seed: EnvelopeSeed,
-  controller: string,
-  epoch: number,
-  intent: readonly GpioLine[],
-  dryRun: boolean,
-): GpioSyncPayload {
-  return {
-    schema: MQTT_SCHEMAS.gpioSync,
-    node: seed.nodeId,
-    ts: seed.now.toISOString(),
-    controller,
-    epoch,
-    dryRun,
-    intent: [...intent],
-  };
-}
-
 export function buildUpdate(
   seed: EnvelopeSeed,
   issuedBy: string,
@@ -459,6 +438,18 @@ export function buildStatus(
   now: Date,
 ): StatusPayload {
   return { schema: MQTT_SCHEMAS.status, node, ts: now.toISOString(), state };
+}
+
+export function buildHelloRequest(
+  requestedBy: string,
+  now: Date,
+): HelloRequestPayload {
+  return {
+    schema: MQTT_SCHEMAS.helloRequest,
+    node: 'server',
+    ts: now.toISOString(),
+    requestedBy,
+  };
 }
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {

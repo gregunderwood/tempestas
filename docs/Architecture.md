@@ -107,7 +107,7 @@ HardwareService (abstract)  ──fake──►  FakeHardwareService   closed-lo
 
 ### The hardware seam
 
-`HardwareService` is an abstract class with `setPin`, `syncPins`, `sendUpdate` and
+`HardwareService` is an abstract class with `setPin`, `sendUpdate` and
 `recordAcceptedHello`, and the observables `samples$`, `availability$`, `hello$`, `pinStates$` and
 `updateStatuses$`. Every consumer injects the abstract class. The fake plays an update through in a
 few seconds and says hello again on the new version, so the node page can be tried without a node.
@@ -166,7 +166,7 @@ API over loopback 43,000 times a day, and why this one doesn't have to.
 
 ```ts
 // node-registry.ts — no repository, no subscription, no clock
-export function acceptsSamples(status: NodeStatus): boolean {
+export function canAcceptSamples(status: NodeStatus): boolean {
   return status === NodeStatus.Admitted;
 }
 ```

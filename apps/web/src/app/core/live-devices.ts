@@ -50,7 +50,7 @@ export function findNewestUnlistedPushAt(
 export function injectLiveDevices(): LiveDevices {
   const api = inject(ApiService);
   const realtime = inject(RealtimeService);
-  const source = injectLiveSource((options) => api.devices(options));
+  const source = injectLiveSource((options) => api.fetchDevices(options));
   refetchForEachAddedDevice(source, realtime);
   return {
     devices: computed(() =>

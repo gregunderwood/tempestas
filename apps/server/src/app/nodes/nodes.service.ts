@@ -37,7 +37,7 @@ import type { NodeOperatorFieldsDto } from './dto/node-operator-fields.dto';
 import type { AdmitNodeDto } from './dto/admit-node.dto';
 import type { UpdateNodeDto } from './dto/update-node.dto';
 import {
-  acceptsSamples,
+  canAcceptSamples,
   findContractStanding,
   newNodeFromHello,
   patchFromHello,
@@ -225,14 +225,14 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   async resolveForSample(nodeId: NodeId): Promise<SampleResolution> {
     const node = await this.nodes.findOne({ where: { slug: nodeId } });
     if (!node) return { accepted: false, reason: 'unknown-node' };
-    if (!acceptsSamples(node.status)) {
+    if (!canAcceptSamples(node.status)) {
       return { accepted: false, reason: rejectionFor(node.status) };
     }
     return { accepted: true, node };
   }
 
   // The SQL twin of `isNodeOnline`: if they disagree, the health endpoint contradicts the nodes screen.
-  async counts(): Promise<NodeCounts> {
+  async countNodes(): Promise<NodeCounts> {
     const cutoff = new Date(this.clock.now().getTime() - NODE_OFFLINE_AFTER_MS);
     const row = await this.nodes
       .createQueryBuilder('node')

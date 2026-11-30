@@ -3,7 +3,7 @@ import {
   type ClimateSample,
   type SensorPolicy,
   type ZoneRulesConfig,
-  sensorKey,
+  buildSensorKey,
 } from '@tempestas/domain';
 import { ROLE_ORDER } from './rules.engine';
 
@@ -13,6 +13,12 @@ export interface ProbeTemperature {
   nodeId: string;
   sensorId: string;
   temperatureC: number;
+}
+
+export interface ProbeValue {
+  nodeId: string;
+  sensorId: string;
+  value: number;
 }
 
 const NODE_SOURCE_PREFIX = 'node:';
@@ -85,25 +91,35 @@ export function pickSourceTemperature(
   probes: readonly ProbeTemperature[],
   source: SensorSource,
 ): number | null {
-  const candidates = selectSource(probes, source);
-  if (candidates.length === 0) return null;
-  return pickBySource(
-    candidates.map((probe) => probe.temperatureC),
+  return pickSourceValue(
+    probes.map((probe) => ({ ...probe, value: probe.temperatureC })),
     source,
   );
 }
 
-function selectSource<Probe extends { nodeId: string; sensorId: string }>(
-  samples: readonly Probe[],
+// Null when the source names no probe among those given.
+export function pickSourceValue(
+  probes: readonly ProbeValue[],
   source: SensorSource,
-): Probe[] {
+): number | null {
+  const candidates = selectSource(probes, source);
+  if (candidates.length === 0) return null;
+  return pickBySource(
+    candidates.map((probe) => probe.value),
+    source,
+  );
+}
+
+export function selectSource<
+  Probe extends { nodeId: string; sensorId: string },
+>(samples: readonly Probe[], source: SensorSource): Probe[] {
   if (source.startsWith(NODE_SOURCE_PREFIX)) {
     const slug = source.slice(NODE_SOURCE_PREFIX.length);
     return samples.filter((sample) => sample.nodeId === slug);
   }
   if (source.startsWith(SENSOR_SOURCE_PREFIX)) {
     const key = source.slice(SENSOR_SOURCE_PREFIX.length);
-    return samples.filter((sample) => sensorKey(sample) === key);
+    return samples.filter((sample) => buildSensorKey(sample) === key);
   }
   return [...samples];
 }
@@ -134,7 +150,7 @@ function aggregate(samples: NodeSample[], source: SensorSource): ClimateSample {
       Math.min(...samples.map((sample) => sample.observedAt.getTime())),
     ).toISOString(),
     sourceNodeIds: [...new Set(samples.map((sample) => sample.nodeId))],
-    sourceSensorIds: samples.map(sensorKey),
+    sourceSensorIds: samples.map(buildSensorKey),
     decidingSensorIds: findDecidingSensorIds(
       samples,
       source,
@@ -155,7 +171,7 @@ function findDecidingSensorIds(
 ): string[] {
   const picksOneSample = source === 'min' || source === 'max';
   const deciding = picksOneSample ? samples.filter(holdsPickedValue) : samples;
-  return deciding.map(sensorKey);
+  return deciding.map(buildSensorKey);
 }
 
 function pickBySource(values: number[], source: SensorSource): number {

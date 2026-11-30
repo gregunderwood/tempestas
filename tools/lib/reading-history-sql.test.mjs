@@ -88,6 +88,13 @@ describe('buildFindProbesSql', () => {
       new RegExp(`boot_id is distinct from '${SEEDED_BOOT_ID}'`),
     );
   });
+
+  it("reads each probe's zone co2-burner target, for enriched CO2", () => {
+    const sql = buildFindProbesSql('America/Vancouver');
+    assert.match(sql, /'co2-burner'/);
+    assert.match(sql, /->>'co2OnPpm'/);
+    assert.match(sql, /as "enrichmentTargetPpm"/);
+  });
 });
 
 describe('buildFindFirstRealReadingsSql', () => {

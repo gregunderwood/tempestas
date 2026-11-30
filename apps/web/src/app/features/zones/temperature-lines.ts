@@ -1,5 +1,5 @@
 import {
-  sensorKey,
+  buildSensorKey,
   type ProbeHistory,
   type SensorSource,
   type TemperatureBucket,
@@ -131,7 +131,7 @@ export function mergePushedReadings(
 ): ProbeSeries[] {
   const probesByKey = new Map<string, ProbeBuckets>(
     probes.map((probe) => [
-      sensorKey(probe),
+      buildSensorKey(probe),
       {
         nodeId: probe.nodeId,
         sensorId: probe.sensorId,
@@ -142,7 +142,7 @@ export function mergePushedReadings(
     ]),
   );
   for (const pushed of pushedProbes) {
-    const key = sensorKey(pushed);
+    const key = buildSensorKey(pushed);
     const probe = probesByKey.get(key) ?? {
       nodeId: pushed.nodeId,
       sensorId: pushed.sensorId,

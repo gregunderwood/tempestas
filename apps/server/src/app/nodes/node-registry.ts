@@ -77,12 +77,12 @@ const HELLO_CHANGE_DETECTORS: readonly [HelloOutcome, HelloChangeDetector][] = [
 // Generous next to a 10 s sample interval and a ~45 s broker will, so a WiFi blip does not flap.
 export const NODE_OFFLINE_AFTER_MS = 5 * 60_000;
 
-export function acceptsSamples(status: NodeStatus): boolean {
+export function canAcceptSamples(status: NodeStatus): boolean {
   return status === NodeStatus.Admitted;
 }
 
 // A disabled node may still be shouting on the broker, and it must still get nothing back.
-export function acceptsCommands(status: NodeStatus): boolean {
+export function canAcceptCommands(status: NodeStatus): boolean {
   return status === NodeStatus.Admitted;
 }
 

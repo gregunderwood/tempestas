@@ -4,11 +4,12 @@ import { of } from 'rxjs';
 import type { Device } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
-import { fakeRealtime, pushDevice } from '../../testing/fake-realtime';
+import { createFakeRealtime, pushDevice } from '../../testing/fake-realtime';
 import {
   NOW,
   cycleOf,
   device,
+  minutesAgo,
   pumphouseEvaluation,
 } from '../zones/zone-fixtures';
 import {
@@ -18,19 +19,16 @@ import {
   describeSwitch,
 } from './activity-log';
 
-const MINUTE_MILLISECONDS = 60_000;
-
-function minutesAgo(minutes: number): string {
-  return new Date(NOW.getTime() - minutes * MINUTE_MILLISECONDS).toISOString();
-}
-
 function startLog(knownDevices: Device[] = []) {
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   TestBed.configureTestingModule({
     providers: [
       provideZonelessChangeDetection(),
       { provide: RealtimeService, useValue: realtime },
-      { provide: ApiService, useValue: { devices: () => of(knownDevices) } },
+      {
+        provide: ApiService,
+        useValue: { fetchDevices: () => of(knownDevices) },
+      },
     ],
   });
   return { log: TestBed.inject(ActivityLog), realtime };

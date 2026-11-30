@@ -10,6 +10,7 @@ import { ApiService } from '../../core/api.service';
 import { IN_BACKGROUND } from '../../core/background-request';
 import type { NumberedPush, PushedDevice } from '../../core/device-pushes';
 import { RealtimeService } from '../../core/realtime.service';
+import { describeRelayState } from '../../shared/relay-state';
 import { MILLISECONDS_PER_SECOND } from '../../shared/time';
 import {
   describeDecision,
@@ -52,7 +53,7 @@ export class ActivityLog {
 
   constructor() {
     inject(ApiService)
-      .devices(IN_BACKGROUND)
+      .fetchDevices(IN_BACKGROUND)
       .pipe(catchError(() => EMPTY))
       .subscribe((devices) => this.learnDeviceStates(devices));
     effect(() => {
@@ -124,7 +125,7 @@ export function describeSwitch(
   return {
     at: switchedAt ?? new Date(push.receivedAt).toISOString(),
     kind: 'switch',
-    text: `${device.name} switched ${describeRelayState(device)}`,
+    text: `${device.name} switched ${describeRelayState(device.isOn)}`,
   };
 }
 
@@ -224,8 +225,4 @@ function hasSwitchedRecently(
   const secondsBeforePush =
     (receivedAt - Date.parse(switchedAt)) / MILLISECONDS_PER_SECOND;
   return secondsBeforePush <= RECENT_SWITCH_SECONDS;
-}
-
-function describeRelayState(device: Device): string {
-  return device.isOn ? 'ON' : 'off';
 }

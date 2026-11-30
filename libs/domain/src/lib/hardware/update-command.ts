@@ -7,7 +7,7 @@ import {
   isAgentApp,
   type AgentApp,
   MQTT_CONTRACT_MAJOR,
-  schemaMajor,
+  readSchemaMajor,
   UpdateState,
   type UpdateCommandPayload,
   type UpdateStatusPayload,
@@ -60,7 +60,7 @@ export function judgeUpdateCommand(
   if (body === null) {
     return logOnly('payload is not a JSON object');
   }
-  if (schemaMajor(body['schema']) !== MQTT_CONTRACT_MAJOR) {
+  if (readSchemaMajor(body['schema']) !== MQTT_CONTRACT_MAJOR) {
     return logOnly(`unsupported schema ${String(body['schema'])}`);
   }
 
@@ -95,7 +95,7 @@ export function isUpdateStatusPayload(
   value: unknown,
 ): value is UpdateStatusPayload {
   if (!isJsonObject(value)) return false;
-  if (schemaMajor(value['schema']) !== MQTT_CONTRACT_MAJOR) return false;
+  if (readSchemaMajor(value['schema']) !== MQTT_CONTRACT_MAJOR) return false;
   if (!isNonEmptyString(value['node']) || !isNonEmptyString(value['ts'])) {
     return false;
   }

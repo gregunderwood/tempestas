@@ -6,7 +6,7 @@ import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { appRoutes } from './app.routes';
 import { RealtimeService } from './core/realtime.service';
-import { fakeRealtime } from './testing/fake-realtime';
+import { createFakeRealtime } from './testing/fake-realtime';
 
 async function landingUrlFor(url: string): Promise<string> {
   TestBed.configureTestingModule({
@@ -15,7 +15,7 @@ async function landingUrlFor(url: string): Promise<string> {
       provideRouter(appRoutes),
       provideHttpClient(),
       provideHttpClientTesting(),
-      { provide: RealtimeService, useValue: fakeRealtime() },
+      { provide: RealtimeService, useValue: createFakeRealtime() },
     ],
   });
   const harness = await RouterTestingHarness.create();
@@ -24,11 +24,11 @@ async function landingUrlFor(url: string): Promise<string> {
 }
 
 describe('appRoutes', () => {
-  it('opens the reports screen', async () => {
-    expect(await landingUrlFor('/reports')).toBe('/reports');
+  it('opens the reports screen on its first report', async () => {
+    expect(await landingUrlFor('/reports')).toBe('/reports/runtime');
   });
 
   it('sends an old readings bookmark to the reports screen', async () => {
-    expect(await landingUrlFor('/readings')).toBe('/reports');
+    expect(await landingUrlFor('/readings')).toBe('/reports/runtime');
   });
 });

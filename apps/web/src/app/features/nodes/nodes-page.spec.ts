@@ -1,15 +1,16 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, type Observable } from 'rxjs';
 import { NodeStatus, type Node } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
-  fakeRealtime,
+  createFakeRealtime,
   pushNode,
   type FakeRealtime,
 } from '../../testing/fake-realtime';
+import { findButton } from '../../testing/find-button';
 import { NodesPage } from './nodes-page';
 
 function node(overrides: Partial<Node> = {}): Node {
@@ -31,26 +32,64 @@ function node(overrides: Partial<Node> = {}): Node {
 interface RenderedPage {
   page: HTMLElement;
   realtime: FakeRealtime;
+  admittedNodeIds: string[];
+  disabledNodeIds: string[];
+  nodesRequestCount(): number;
   render(): void;
+  pressAndRender(buttonText: string): void;
+}
+
+function recordNodeIdsInto(
+  nodeIds: string[],
+): (nodeId: string) => Observable<Node> {
+  return (nodeId) => {
+    nodeIds.push(nodeId);
+    return of(node({ id: nodeId }));
+  };
 }
 
 function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
+  const admittedNodeIds: string[] = [];
+  const disabledNodeIds: string[] = [];
+  let nodesRequests = 0;
   TestBed.configureTestingModule({
     imports: [NodesPage],
     providers: [
       provideZonelessChangeDetection(),
       provideRouter([]),
-      { provide: ApiService, useValue: { nodes: () => of(fetchedNodes) } },
+      {
+        provide: ApiService,
+        useValue: {
+          fetchNodes: () => {
+            nodesRequests += 1;
+            return of(fetchedNodes);
+          },
+          admitNode: recordNodeIdsInto(admittedNodeIds),
+          disableNode: recordNodeIdsInto(disabledNodeIds),
+        },
+      },
       { provide: RealtimeService, useValue: realtime },
     ],
   });
   const fixture = TestBed.createComponent(NodesPage);
   fixture.detectChanges();
+  const page = fixture.nativeElement as HTMLElement;
+  const render = (): void => {
+    TestBed.tick();
+    fixture.detectChanges();
+  };
   return {
-    page: fixture.nativeElement as HTMLElement,
+    page,
     realtime,
-    render: () => fixture.detectChanges(),
+    admittedNodeIds,
+    disabledNodeIds,
+    nodesRequestCount: () => nodesRequests,
+    render,
+    pressAndRender: (buttonText) => {
+      findButton(page, buttonText).click();
+      render();
+    },
   };
 }
 
@@ -106,6 +145,22 @@ describe('NodesPage', () => {
     render();
 
     expect(cardTexts(page)[0]).toContain('agent-linux 1.3.0');
+  });
+
+  it('admits a pending node, then fetches the nodes again', () => {
+    const rendered = renderNodesPage([
+      node({ id: 'braize-id', status: NodeStatus.Pending }),
+    ]);
+    rendered.pressAndRender('Admit');
+    expect(rendered.admittedNodeIds).toEqual(['braize-id']);
+    expect(rendered.nodesRequestCount()).toBe(2);
+  });
+
+  it('disables an admitted node, then fetches the nodes again', () => {
+    const rendered = renderNodesPage([node({ id: 'patji-id' })]);
+    rendered.pressAndRender('Disable');
+    expect(rendered.disabledNodeIds).toEqual(['patji-id']);
+    expect(rendered.nodesRequestCount()).toBe(2);
   });
 
   it('says which release a node could be updated to', () => {

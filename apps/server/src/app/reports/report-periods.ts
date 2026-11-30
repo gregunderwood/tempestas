@@ -22,8 +22,27 @@ export function listRecentNights(
   daylight: Daylight,
   count: number,
 ): NightWindow[] {
+  return listRecentPeriodsOfKind(now, daylight, count, 'night');
+}
+
+/** Newest first, today included while it runs. Empty for a zero-length daylight window. */
+export function listRecentDaylightPeriods(
+  now: Date,
+  daylight: Daylight,
+  count: number,
+): PeriodWindow[] {
+  return listRecentPeriodsOfKind(now, daylight, count, 'day');
+}
+
+// One extra period, so the count is reached whichever kind is running now.
+function listRecentPeriodsOfKind(
+  now: Date,
+  daylight: Daylight,
+  count: number,
+  kind: PeriodKind,
+): PeriodWindow[] {
   return listRecentPeriods(now, daylight, count * PERIODS_PER_DAY + 1)
-    .filter((period) => period.kind === 'night')
+    .filter((period) => period.kind === kind)
     .slice(0, count)
     .map(({ from, to, inProgress }) => ({ from, to, inProgress }));
 }

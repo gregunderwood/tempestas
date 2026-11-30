@@ -125,7 +125,7 @@ accident most often:
 - **Commands are never retained.** A retained `gpio/set` replays a burner-on command on every
   reconnect. State and status are retained; commands are not.
 - **Stale is not off.** When a node drops, its pins become _unknown_, not `0`. Only a fresh
-  retained `gpio/state` or a successful sync restores known state.
+  `gpio/state` restores known state; nothing sends a node the state it should be in.
 - **Publish first, persist only on success.** The old system logged a failed GPIO write and
   updated the row anyway, so the UI confidently showed a heater running when it was not.
 - **A null CO2 means unknown, never zero.** It coerces to `+Infinity` so the daytime enrichment

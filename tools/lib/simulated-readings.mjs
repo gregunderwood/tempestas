@@ -1,4 +1,5 @@
 // Pure: builds sensor_readings rows for probes, from their zone's timezone and a `now`. No database here.
+import { DateTime } from 'luxon';
 import {
   countDaysAgo,
   findHistoryStart,
@@ -32,11 +33,15 @@ const HIGHEST_HUMIDITY_PCT = 99;
 const AFTERNOON_CO2_PPM = 430;
 const PRE_DAWN_CO2_RISE_PPM = 250;
 const CO2_NOISE_RANGE_PPM = 20;
+const NIGHT_CO2_PPM = AFTERNOON_CO2_PPM + PRE_DAWN_CO2_RISE_PPM;
+const ENRICHED_PEAK_SHORTFALL_RANGE_PPM = 500;
+const ENRICHED_PEAK_OVERSHOOT_PPM = 200;
 
 /**
  * @typedef {{ at: Date, temperature: number }} RealReading
  * @typedef {{ nodeUuid: string, nodeId: string, zoneId: string | null, sensorId: string, timezone: string,
- *   reportsHumidity: boolean, reportsCo2: boolean, firstRealReading: RealReading }} Probe
+ *   reportsHumidity: boolean, reportsCo2: boolean, enrichmentTargetPpm?: number | null,
+ *   firstRealReading: RealReading }} Probe
  * @typedef {{ nodeUuid: string, sensorId: string, temperature: number, humidity: number | null,
  *   co2: number | null, nodeSeq: number, createdAt: Date }} ReadingRow
  * @typedef {{ probe: Probe, historyStart: Date, rows: ReadingRow[] }} ProbeReadings
@@ -56,6 +61,7 @@ export function buildSimulatedReadings({ probes, now }) {
 function buildProbeReadings(probe, now, hasOutage) {
   const { historyStart, minutes } = simulateProbeClimate(probe, now);
   const random = seededRandom(`${probe.nodeId}:${probe.sensorId}:readings`);
+  const findPeakCo2 = buildEnrichedPeakFinder(probe);
   const rows = minutes.map((minute, index) => ({
     nodeUuid: probe.nodeUuid,
     sensorId: probe.sensorId,
@@ -63,7 +69,7 @@ function buildProbeReadings(probe, now, hasOutage) {
     humidity: probe.reportsHumidity
       ? simulateHumidity(minute.temperature, random)
       : null,
-    co2: probe.reportsCo2 ? simulateCo2(minute.nightness, random) : null,
+    co2: probe.reportsCo2 ? simulateCo2(minute, findPeakCo2, random) : null,
     nodeSeq: index + 1,
     createdAt: minute.at,
   }));
@@ -136,12 +142,36 @@ function simulateHumidity(temperature, random) {
   );
 }
 
-function simulateCo2(nightness, random) {
+// Respiration lifts CO2 overnight; by day an enriched zone climbs toward its target and an unenriched one is drawn down.
+function simulateCo2(minute, findPeakCo2, random) {
+  const afternoonPpm = findPeakCo2(minute.at);
   return Math.round(
-    AFTERNOON_CO2_PPM +
-      PRE_DAWN_CO2_RISE_PPM * nightness +
+    interpolate(afternoonPpm, NIGHT_CO2_PPM, minute.nightness) +
       spread(CO2_NOISE_RANGE_PPM, random),
   );
+}
+
+/** Each local day's afternoon CO2: ambient, or around the zone's target, some days short of it. */
+function buildEnrichedPeakFinder(probe) {
+  const targetPpm = probe.enrichmentTargetPpm ?? null;
+  if (targetPpm === null) return () => AFTERNOON_CO2_PPM;
+  const peakByLocalDate = new Map();
+  return (at) => {
+    const localDate = DateTime.fromJSDate(at, {
+      zone: probe.timezone,
+    }).toISODate();
+    if (!peakByLocalDate.has(localDate)) {
+      const random = seededRandom(
+        `${probe.nodeId}:${probe.sensorId}:enrichment:${localDate}`,
+      );
+      const shortfallPpm =
+        random() *
+          (ENRICHED_PEAK_SHORTFALL_RANGE_PPM + ENRICHED_PEAK_OVERSHOOT_PPM) -
+        ENRICHED_PEAK_OVERSHOOT_PPM;
+      peakByLocalDate.set(localDate, targetPpm - shortfallPpm);
+    }
+    return peakByLocalDate.get(localDate);
+  };
 }
 
 /**

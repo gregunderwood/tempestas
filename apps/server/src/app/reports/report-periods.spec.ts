@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import {
   listRecentDayAndNightPeriods,
+  listRecentDaylightPeriods,
   listRecentNights,
 } from './report-periods';
 
@@ -46,6 +47,33 @@ describe('listRecentNights', () => {
         3,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('listRecentDaylightPeriods', () => {
+  it('leads with today, still running, during the day', () => {
+    const now = atLocal('2026-11-24T12:00');
+    const days = listRecentDaylightPeriods(now, DAYLIGHT, 2);
+    expect(
+      days.map((day) => [localLabel(day.from), localLabel(day.to)]),
+    ).toEqual([
+      ['11-24 07:00', '11-24 12:00'],
+      ['11-23 07:00', '11-23 17:00'],
+    ]);
+    expect(days.map((day) => day.inProgress)).toEqual([true, false]);
+  });
+
+  it('lists only finished days after dark', () => {
+    const days = listRecentDaylightPeriods(
+      atLocal('2026-11-24T22:00'),
+      DAYLIGHT,
+      2,
+    );
+    expect(days.map((day) => localLabel(day.from))).toEqual([
+      '11-24 07:00',
+      '11-23 07:00',
+    ]);
+    expect(days.every((day) => !day.inProgress)).toBe(true);
   });
 });
 

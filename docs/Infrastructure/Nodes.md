@@ -71,12 +71,12 @@ event that needs a human.
 **`hello` from a known slug** refreshes the node-owned fields and classifies the result, which is
 what the log line is for:
 
-| Outcome                | Level | Meaning                                                          |
-| ---------------------- | ----- | ---------------------------------------------------------------- |
-| `rebooted`             | log   | `bootId` changed. Phase 7 uses this to re-assert pin state       |
-| `capabilities-changed` | warn  | A device may now be bound to a pin the node no longer exposes    |
-| `agent-upgraded`       | log   | Only the version moved                                           |
-| `seen`                 | debug | Re-announced, unchanged — must stay quiet or it buries the WARNs |
+| Outcome                | Level | Meaning                                                                                               |
+| ---------------------- | ----- | ----------------------------------------------------------------------------------------------------- |
+| `rebooted`             | log   | `bootId` changed. The node claimed its lines at failsafe, so its pin reports may differ from the rows |
+| `capabilities-changed` | warn  | A device may now be bound to a pin the node no longer exposes                                         |
+| `agent-upgraded`       | log   | Only the version moved                                                                                |
+| `seen`                 | debug | Re-announced, unchanged — must stay quiet or it buries the WARNs                                      |
 
 **Availability** sets `online`. Only an _online_ transition updates `lastSeenAt`: leaving it alone on
 an LWT is what makes "offline since" answerable at all. Going offline logs at WARN and says the
@@ -181,7 +181,7 @@ also where the node gets its zone, because a node with no zone has nowhere to pu
 ### ✅ Ask the registry, don't re-derive the rule
 
 ```ts
-if (!acceptsCommands(device.node.status)) {
+if (!canAcceptCommands(device.node.status)) {
   throw new ConflictException({ code: ApiErrorCode.NodeNotAdmitted, ... });
 }
 ```
@@ -243,7 +243,7 @@ Two things about it are easy to get wrong:
 - **It only ever narrows.** A node the registry already believes offline stays offline. Stale is
   not online.
 
-`NodesService.counts()` applies the same rule in SQL, with `EXISTS` over the
+`NodesService.countNodes()` applies the same rule in SQL, with `EXISTS` over the
 `(node_id, created_at)` index rather than a `MAX()` across the table. The two must agree or the
 health endpoint contradicts the nodes screen.
 

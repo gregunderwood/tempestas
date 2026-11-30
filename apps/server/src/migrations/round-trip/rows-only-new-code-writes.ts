@@ -7,6 +7,7 @@ import {
   AddNodeBootId1788923106173,
   AddPicoNodeKind1795220722652,
   AddPinTransitions1789170000000,
+  AddStaleSensorPeriods1795905221325,
   HumidityIsOptional1794977000000,
   InitialSchema1788917132521,
   RuleKindsPerRole1794975900000,
@@ -203,6 +204,24 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               false,
               'in-progress',
               '2026-11-24T13:00:00Z',
+            ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddStaleSensorPeriods1795905221325.name,
+      {
+        statements: [
+          {
+            sql: `INSERT INTO stale_sensor_periods (zone_id, role, policy, started_at)
+                    VALUES ($1, $2, $3, $4)`,
+            parameters: [
+              ZONE_ID,
+              'co2_generator',
+              'hold',
+              '2026-11-28T02:00:00Z',
             ],
           },
         ],

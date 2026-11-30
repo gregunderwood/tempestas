@@ -81,7 +81,6 @@ function makeService(
   } as unknown as Repository<NodeEntity>;
   const hardware = {
     setPin,
-    syncPins: vi.fn(),
     lastPinReport: vi.fn().mockReturnValue(lastReport),
   } as unknown as HardwareService;
   const publishDeviceState = vi.fn();
@@ -687,7 +686,6 @@ describe('DevicesService reconciliation during its own command', () => {
     });
     const hardware = {
       setPin,
-      syncPins: vi.fn(),
       pinStates$: pinStates.asObservable(),
       hello$: hellos.asObservable(),
     } as unknown as HardwareService;
@@ -729,7 +727,7 @@ describe('DevicesService reconciliation during its own command', () => {
     const { service, divergences } = await started('answers-the-command');
     await service.turnOff('dev-1');
     await settle();
-    expect(divergences.since(new Date(0))).toHaveLength(0);
+    expect(divergences.findSince(new Date(0))).toHaveLength(0);
     service.onModuleDestroy();
   });
 
@@ -738,14 +736,14 @@ describe('DevicesService reconciliation during its own command', () => {
     const { service, pinStates, divergences } = await started('unprompted');
     pinStates.next(report());
     await settle();
-    expect(divergences.since(new Date(0))).toHaveLength(1);
+    expect(divergences.findSince(new Date(0))).toHaveLength(1);
     service.onModuleDestroy();
   });
 
   // An agent claims its fail-safe level as it starts: docs/Safety.md 3c.
   describe('after the node restarts', () => {
     const recorded = (divergences: DivergenceLog) =>
-      divergences.since(new Date(0));
+      divergences.findSince(new Date(0));
 
     it('explains the first report after a new boot and warns rather than errs', async () => {
       const warn = vi.spyOn(Logger.prototype, 'warn');
@@ -917,7 +915,7 @@ describe('DevicesService reconciliation alongside edits and switches', () => {
     await settle();
 
     expect(stack.storedRow()).toMatchObject({ onLevel: 1, onAt: null });
-    expect(stack.divergences.since(new Date(0))).toHaveLength(0);
+    expect(stack.divergences.findSince(new Date(0))).toHaveLength(0);
     expect(stack.publishDeviceState).toHaveBeenLastCalledWith(
       expect.objectContaining({ onLevel: 1, isOn: false }),
     );
@@ -957,7 +955,7 @@ describe('DevicesService reconciliation alongside edits and switches', () => {
     await settle();
 
     expect(stack.storedRow()).toMatchObject({ onAt: NOW, offAt: null });
-    expect(stack.divergences.since(new Date(0))).toHaveLength(0);
+    expect(stack.divergences.findSince(new Date(0))).toHaveLength(0);
     stack.service.onModuleDestroy();
   });
   it('still reads a waiting report when the command ahead of it never reached the node', async () => {
@@ -975,7 +973,7 @@ describe('DevicesService reconciliation alongside edits and switches', () => {
     await settle();
 
     expect(stack.storedRow()).toMatchObject({ onAt: NOW });
-    expect(stack.divergences.since(new Date(0))).toHaveLength(1);
+    expect(stack.divergences.findSince(new Date(0))).toHaveLength(1);
     stack.service.onModuleDestroy();
   });
 
@@ -993,7 +991,7 @@ describe('DevicesService reconciliation alongside edits and switches', () => {
     await settle();
 
     expect(stack.storedRow()).toMatchObject({ gpio: 12, onAt: null });
-    expect(stack.divergences.since(new Date(0))).toHaveLength(0);
+    expect(stack.divergences.findSince(new Date(0))).toHaveLength(0);
     stack.service.onModuleDestroy();
   });
   it('leaves alone a device that took the pin while the report waited', async () => {
@@ -1014,7 +1012,7 @@ describe('DevicesService reconciliation alongside edits and switches', () => {
     await settle();
 
     expect(stack.storedRow()).toMatchObject({ id: 'dev-2', onAt: null });
-    expect(stack.divergences.since(new Date(0))).toHaveLength(0);
+    expect(stack.divergences.findSince(new Date(0))).toHaveLength(0);
     stack.service.onModuleDestroy();
   });
 });

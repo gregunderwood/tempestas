@@ -179,6 +179,55 @@ describe('MqttHardwareService server status by role', () => {
       expect.not.objectContaining({ will: expect.anything() }),
     );
   });
+
+  it('a follower asks every node for a hello once its subscription is acknowledged', async () => {
+    startService('follower');
+    brokerClient.connectToBroker();
+    await settlePendingWork();
+    expect(brokerClient.publishedTopics).toEqual([]);
+
+    brokerClient.acknowledgeSubscribe();
+    await settlePendingWork();
+
+    expect(brokerClient.publishAsync).toHaveBeenCalledWith(
+      mqttTopics.helloRequest,
+      expect.any(String),
+      mqttQos.helloRequest,
+    );
+    expect(brokerClient.publishedHelloRequests[0]).toMatchObject({
+      schema: MQTT_SCHEMAS.helloRequest,
+      node: 'server',
+      requestedBy: expect.stringMatching(/^nestjs-/),
+    });
+  });
+
+  it('a follower asks again on every reconnect, since a node may have rebooted meanwhile', async () => {
+    startService('follower');
+    await connectAndAcknowledgeSubscribe();
+    brokerClient.loseConnectionWithNothingPending();
+    await connectAndAcknowledgeSubscribe();
+
+    expect(brokerClient.publishedHelloRequests).toHaveLength(2);
+    expect(brokerClient.hasAnnouncedServerStatus()).toBe(false);
+  });
+
+  it('a follower that cannot ask carries on, so a broker hiccup does not crash the server', async () => {
+    startService('follower');
+    brokerClient.publishAsync.mockRejectedValueOnce(
+      new Error('Publish error: Not authorized'),
+    );
+
+    await expect(connectAndAcknowledgeSubscribe()).resolves.toBeUndefined();
+    expect(brokerClient.publishAsync).toHaveBeenCalledTimes(1);
+    expect(brokerClient.hasAnnouncedServerStatus()).toBe(false);
+  });
+
+  it("a leader never asks on the follower's topic: its online already draws the hellos", async () => {
+    startService('leader');
+    await connectAndAcknowledgeSubscribe();
+
+    expect(brokerClient.publishedTopics).toEqual([mqttTopics.serverStatus]);
+  });
 });
 
 const ORDER: UpdateOrder = {

@@ -171,9 +171,9 @@ describe('RealtimeGateway', () => {
     attach(gateway);
     gateway.handleConnection(fakeClient());
     gateway.handleConnection(fakeClient());
-    expect(gateway.connectedClients()).toBe(2);
+    expect(gateway.countConnectedClients()).toBe(2);
     gateway.handleDisconnect();
-    expect(gateway.connectedClients()).toBe(1);
+    expect(gateway.countConnectedClients()).toBe(1);
   });
 });
 

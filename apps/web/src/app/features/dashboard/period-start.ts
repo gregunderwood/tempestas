@@ -10,7 +10,7 @@ import {
 import { catchError, map, of, type Observable } from 'rxjs';
 import {
   ReadingOrder,
-  sensorKey,
+  buildSensorKey,
   type DayNightStats,
   type Reading,
   type SegmentStats,
@@ -47,98 +47,136 @@ export interface SensorBaseline {
 export function injectPeriodStarts(
   liveReadings: Signal<readonly Reading[]>,
 ): Signal<ReadonlyMap<string, PeriodStart>> {
-  const api = inject(ApiService);
-  const destroyRef = inject(DestroyRef);
-  const periods = signal<ReadonlyMap<string, CurrentPeriod>>(new Map());
-  const baselines = signal<ReadonlyMap<string, SensorBaseline>>(new Map());
-  const retryCount = signal(0);
-  const retryTimers = new Set<ReturnType<typeof setTimeout>>();
-  const periodTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  destroyRef.onDestroy(() => {
-    retryTimers.forEach(clearTimeout);
-    periodTimers.forEach(clearTimeout);
+  const requests = new PeriodStartRequests(
+    inject(ApiService),
+    inject(DestroyRef),
+  );
+  effect(() => {
+    const nodeIds = liveReadings().map((reading) => reading.nodeId);
+    untracked(() => requests.loadPeriodsOfNewNodes(nodeIds));
   });
+  effect(() => {
+    const due = requests.findDueBaselines(liveReadings());
+    untracked(() => requests.loadBaselines(due));
+  });
+  return requests.periodStarts;
+}
 
-  const schedulePeriodLoad = (nodeId: string, delay: number | null): void => {
-    clearTimeout(periodTimers.get(nodeId));
-    const isSchedulable =
-      delay !== null && delay <= LONGEST_TIMEOUT_MILLISECONDS;
-    if (!isSchedulable || destroyRef.destroyed) return;
-    periodTimers.set(
-      nodeId,
-      setTimeout(() => loadPeriod(nodeId), delay),
+type Timer = ReturnType<typeof setTimeout>;
+
+interface DueBaseline {
+  liveReading: Reading;
+  period: CurrentPeriod;
+}
+
+class PeriodStartRequests {
+  private readonly periods = signal<ReadonlyMap<string, CurrentPeriod>>(
+    new Map(),
+  );
+  private readonly baselines = signal<ReadonlyMap<string, SensorBaseline>>(
+    new Map(),
+  );
+  private readonly retryCount = signal(0);
+  private readonly retryTimers = new Set<Timer>();
+  private readonly periodTimers = new Map<string, Timer>();
+  private readonly requestedNodeIds = new Set<string>();
+  readonly periodStarts = computed(() =>
+    buildPeriodStarts(this.periods(), this.baselines()),
+  );
+
+  constructor(
+    private readonly api: ApiService,
+    private readonly destroyRef: DestroyRef,
+  ) {
+    destroyRef.onDestroy(() => {
+      this.retryTimers.forEach(clearTimeout);
+      this.periodTimers.forEach(clearTimeout);
+    });
+  }
+
+  loadPeriodsOfNewNodes(nodeIds: readonly string[]): void {
+    for (const nodeId of new Set(nodeIds)) {
+      if (this.requestedNodeIds.has(nodeId)) continue;
+      this.requestedNodeIds.add(nodeId);
+      this.loadPeriod(nodeId);
+    }
+  }
+
+  findDueBaselines(liveReadings: readonly Reading[]): DueBaseline[] {
+    this.trackRetries();
+    const periods = this.periods();
+    const baselines = this.baselines();
+    const now = Date.now();
+    return liveReadings.flatMap((liveReading) => {
+      const period = periods.get(liveReading.nodeId);
+      const isDue = isBaselineDue(liveReading, period, baselines, now);
+      return period && isDue ? [{ liveReading, period }] : [];
+    });
+  }
+
+  loadBaselines(due: readonly DueBaseline[]): void {
+    due.forEach(({ liveReading, period }) =>
+      this.loadBaseline(liveReading, period),
     );
-  };
+  }
 
-  const loadPeriod = (nodeId: string): void => {
-    lookUpCurrentPeriod(api, nodeId).subscribe((lookup) => {
-      if (destroyRef.destroyed) return;
+  private trackRetries(): void {
+    this.retryCount();
+  }
+
+  private loadPeriod(nodeId: string): void {
+    lookUpCurrentPeriod(this.api, nodeId).subscribe((lookup) => {
+      if (this.destroyRef.destroyed) return;
       const now = Date.now();
-      periods.update((current) =>
+      this.periods.update((current) =>
         replaceCurrentPeriod(current, nodeId, lookup, now),
       );
-      schedulePeriodLoad(nodeId, chooseNextPeriodLoadDelay(lookup, now));
+      this.schedulePeriodLoad(nodeId, chooseNextPeriodLoadDelay(lookup, now));
     });
-  };
+  }
 
-  const scheduleRetry = (): void => {
-    const timer = setTimeout(() => {
-      retryTimers.delete(timer);
-      retryCount.update((count) => count + 1);
-    }, PERIOD_START_RETRY_MILLISECONDS);
-    retryTimers.add(timer);
-  };
+  private schedulePeriodLoad(nodeId: string, delay: number | null): void {
+    clearTimeout(this.periodTimers.get(nodeId));
+    const isSchedulable =
+      delay !== null && delay <= LONGEST_TIMEOUT_MILLISECONDS;
+    if (!isSchedulable || this.destroyRef.destroyed) return;
+    this.periodTimers.set(
+      nodeId,
+      setTimeout(() => this.loadPeriod(nodeId), delay),
+    );
+  }
 
-  const recordBaseline = (key: string, baseline: SensorBaseline): void =>
-    baselines.update((current) => new Map(current).set(key, baseline));
-
-  const loadBaseline = (liveReading: Reading, period: CurrentPeriod): void => {
-    const key = sensorKey(liveReading);
-    recordBaseline(key, {
+  private loadBaseline(liveReading: Reading, period: CurrentPeriod): void {
+    const key = buildSensorKey(liveReading);
+    this.recordBaseline(key, {
       periodFrom: period.from,
       reading: null,
       failedAt: null,
     });
-    fetchFirstReading(api, liveReading, period).subscribe((firstReading) => {
-      if (destroyRef.destroyed) return;
-      if (!firstReading) scheduleRetry();
-      recordBaseline(key, {
-        periodFrom: period.from,
-        reading: firstReading,
-        failedAt: firstReading ? null : Date.now(),
-      });
-    });
-  };
-
-  const requestedNodeIds = new Set<string>();
-  effect(() => {
-    const unrequested = [
-      ...new Set(liveReadings().map((reading) => reading.nodeId)),
-    ].filter((nodeId) => !requestedNodeIds.has(nodeId));
-    untracked(() =>
-      unrequested.forEach((nodeId) => {
-        requestedNodeIds.add(nodeId);
-        loadPeriod(nodeId);
-      }),
+    fetchFirstReading(this.api, liveReading, period).subscribe(
+      (firstReading) => {
+        if (this.destroyRef.destroyed) return;
+        if (!firstReading) this.scheduleRetry();
+        this.recordBaseline(key, {
+          periodFrom: period.from,
+          reading: firstReading,
+          failedAt: firstReading ? null : Date.now(),
+        });
+      },
     );
-  });
+  }
 
-  effect(() => {
-    retryCount();
-    const currentPeriods = periods();
-    const known = baselines();
-    const now = Date.now();
-    const due = liveReadings().flatMap((reading) => {
-      const period = currentPeriods.get(reading.nodeId);
-      const isDue = isBaselineDue(reading, period, known, now);
-      return period && isDue ? [{ reading, period }] : [];
-    });
-    untracked(() =>
-      due.forEach(({ reading, period }) => loadBaseline(reading, period)),
-    );
-  });
+  private recordBaseline(key: string, baseline: SensorBaseline): void {
+    this.baselines.update((current) => new Map(current).set(key, baseline));
+  }
 
-  return computed(() => buildPeriodStarts(periods(), baselines()));
+  private scheduleRetry(): void {
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(timer);
+      this.retryCount.update((count) => count + 1);
+    }, PERIOD_START_RETRY_MILLISECONDS);
+    this.retryTimers.add(timer);
+  }
 }
 
 // Only once the sensor has spoken this period, so a dead probe is never asked about.
@@ -152,7 +190,7 @@ export function isBaselineDue(
   const hasSpokenThisPeriod =
     Date.parse(liveReading.createdAt) >= Date.parse(period.from);
   if (!hasSpokenThisPeriod) return false;
-  const baseline = baselines.get(sensorKey(liveReading));
+  const baseline = baselines.get(buildSensorKey(liveReading));
   if (!baseline || baseline.periodFrom !== period.from) return true;
   if (baseline.reading || baseline.failedAt === null) return false;
   return now - baseline.failedAt >= PERIOD_START_RETRY_MILLISECONDS;
@@ -228,7 +266,7 @@ function lookUpCurrentPeriod(
   api: ApiService,
   nodeId: string,
 ): Observable<PeriodLookup | null> {
-  return api.dayNightStats({ nodeId }, IN_BACKGROUND).pipe(
+  return api.fetchDayNightStats({ nodeId }, IN_BACKGROUND).pipe(
     map((stats) => ({ stats, period: findCurrentPeriod(stats) })),
     catchError(() => of(null)),
   );
@@ -252,7 +290,7 @@ function fetchFirstReading(
     order: ReadingOrder.OldestFirst,
     limit: 1,
   };
-  return api.readings(query, IN_BACKGROUND).pipe(
+  return api.fetchReadings(query, IN_BACKGROUND).pipe(
     map((readings) => findOldest(readings, liveReading.sensorId)),
     catchError(() => of(null)),
   );

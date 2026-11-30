@@ -7,6 +7,7 @@ import { ApiService } from '../../core/api.service';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveDevices } from '../../core/live-devices';
 import type { Device } from '@tempestas/domain';
+import { RelayStatePipe } from '../../shared/relay-state';
 import { isHeldOffByInterlock } from './device-hold';
 import {
   DEVICE_FORM_DIALOG_SIZE,
@@ -17,7 +18,12 @@ import {
 // No force-on here: it bypasses the burner's anti-short-cycle interlock.
 @Component({
   selector: 'temp-devices-page',
-  imports: [MatCardModule, MatButtonModule, MatSlideToggleModule],
+  imports: [
+    MatCardModule,
+    MatButtonModule,
+    MatSlideToggleModule,
+    RelayStatePipe,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="temp-toolbar">
@@ -46,7 +52,7 @@ import {
           </mat-card-header>
           <mat-card-content>
             <p>
-              <strong>{{ device.isOn ? 'ON' : 'off' }}</strong>
+              <strong>{{ device.isOn | relayState }}</strong>
             </p>
             @if (isHeldOffByInterlock(device)) {
               <p class="temp-muted">
@@ -105,25 +111,25 @@ export class DevicesPage {
   private readonly api = inject(ApiService);
   private readonly dialog = inject(MatDialog);
   private readonly liveDevices = injectLiveDevices();
-  readonly devices = this.liveDevices.devices;
+  protected readonly devices = this.liveDevices.devices;
   protected readonly sourceState = this.liveDevices.sourceState;
   protected readonly isHeldOffByInterlock = isHeldOffByInterlock;
 
-  turnOn(device: Device): void {
+  protected turnOn(device: Device): void {
     refreshAfterSuccess(this.api.turnOn(device.id), () => this.refresh());
   }
 
-  turnOff(device: Device): void {
+  protected turnOff(device: Device): void {
     refreshAfterSuccess(this.api.turnOff(device.id), () => this.refresh());
   }
 
-  setRulesEnabled(device: Device, rulesEnabled: boolean): void {
+  protected setRulesEnabled(device: Device, rulesEnabled: boolean): void {
     this.api
       .setRulesEnabled(device.id, rulesEnabled)
       .subscribe({ next: () => this.refresh(), error: () => this.refresh() });
   }
 
-  openForm(device: Device | null): void {
+  protected openForm(device: Device | null): void {
     const data: DeviceFormDialogData = { device, devices: this.devices() };
     this.dialog
       .open<DeviceFormDialog, DeviceFormDialogData, Device>(DeviceFormDialog, {

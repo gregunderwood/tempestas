@@ -104,7 +104,7 @@ const CONTRACT_STANDING_NOTES: Record<
 export class NodesPage {
   private readonly api = inject(ApiService);
   private readonly liveNodes = injectLiveNodes();
-  readonly nodes = this.liveNodes.nodes;
+  protected readonly nodes = this.liveNodes.nodes;
 
   protected readonly describeAgent = describeAgent;
 
@@ -118,11 +118,11 @@ export class NodesPage {
     return node.status === NodeStatus.Pending;
   }
 
-  admit(node: Node): void {
+  protected admit(node: Node): void {
     refreshAfterSuccess(this.api.admitNode(node.id), this.liveNodes.refresh);
   }
 
-  disable(node: Node): void {
+  protected disable(node: Node): void {
     refreshAfterSuccess(this.api.disableNode(node.id), this.liveNodes.refresh);
   }
 }

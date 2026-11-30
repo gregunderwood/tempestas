@@ -7,14 +7,18 @@ import {
 } from './lib/development-database.mjs';
 import {
   explainDevelopmentDatabaseRefusal,
+  readJson,
   runSql,
 } from './lib/development-database-psql.mjs';
 import { HISTORY_DAYS } from './lib/history-window.mjs';
 import { readProbesWithRealReadings } from './lib/probes-psql.mjs';
 import {
+  buildFindZoneRulesSql,
   buildReplaceReadingsSql,
+  buildReplaceStalePeriodsSql,
   SEEDED_BOOT_ID,
 } from './lib/reading-history-sql.mjs';
+import { buildOutageStalePeriods } from './lib/simulated-stale-sensor-periods.mjs';
 import {
   buildSimulatedReadings,
   READING_INTERVAL_MINUTES,
@@ -25,7 +29,8 @@ const USAGE = `Usage: tools/seed-reading-history.mjs <database>
 Writes ${HISTORY_DAYS} days of sensor_readings, one every ${READING_INTERVAL_MINUTES} minute, for every probe that has
 reported in <database>, in the ${DEVELOPMENT_DATABASE_CONTAINER} container. Coldest before dawn and warmest
 mid-afternoon in the zone's timezone, with the same cold nights the runtime history heats through,
-two of them near 0 °C. Each probe's seed ends at its first real reading in the window, and its rows
+two of them near 0 °C. The outage night is also written as a stale-sensor period for each role
+its node's zone owns, when no other node reads that zone. Each probe's seed ends at its first real reading in the window, and its rows
 carry boot_id '${SEEDED_BOOT_ID}', so a rerun replaces only them and never touches a real reading.
 
 ${DEVELOPMENT_DATABASE_RULE}`;
@@ -49,6 +54,22 @@ function main() {
   const probeReadings = buildSimulatedReadings({ probes, now });
   runSql(databaseName, buildReplaceReadingsSql(probeReadings));
   describeWhatWasWritten(databaseName, probeReadings);
+  seedOutageStalePeriods(databaseName, probes, now);
+}
+
+function seedOutageStalePeriods(databaseName, probes, now) {
+  const zones = readJson(databaseName, buildFindZoneRulesSql());
+  const outage = buildOutageStalePeriods({ probes, zones, now });
+  if (!outage) {
+    console.log(
+      'seed-reading-history: no stale-sensor period, since the outage node has no zone of its own to go stale.',
+    );
+    return;
+  }
+  runSql(databaseName, buildReplaceStalePeriodsSql(outage));
+  console.log(
+    `seed-reading-history: wrote ${outage.periods.length} stale-sensor period(s) for the outage night.`,
+  );
 }
 
 function parseArguments(argumentsAfterScript) {

@@ -2,6 +2,7 @@ import type { DataSource } from 'typeorm';
 import {
   AddNodeUpdates1795546658688,
   AddPinTransitions1789170000000,
+  AddStaleSensorPeriods1795905221325,
   InitialSchema1788917132521,
 } from '..';
 
@@ -11,6 +12,7 @@ export const DEVICE_ID = '00000000-0000-4000-8000-000000000003';
 const READING_ID = '00000000-0000-4000-8000-000000000004';
 const PIN_TRANSITION_ID = '00000000-0000-4000-8000-000000000005';
 const NODE_UPDATE_ID = '00000000-0000-4000-8000-000000000006';
+const STALE_SENSOR_PERIOD_ID = '00000000-0000-4000-8000-000000000007';
 
 // The greenhouse as it was before the CO2 dead band, so every later down can still express it.
 const GREENHOUSE_RULES_BEFORE_DEAD_BAND = {
@@ -129,6 +131,23 @@ export const ROWS_ADDED_AFTER = new Map<string, Statement[]>([
           '2026-11-24T12:00:00Z',
           '2026-11-24T12:01:00Z',
           '2026-11-24T12:01:00Z',
+        ],
+      },
+    ],
+  ],
+  [
+    AddStaleSensorPeriods1795905221325.name,
+    [
+      {
+        sql: `INSERT INTO stale_sensor_periods (id, zone_id, role, policy, started_at, ended_at)
+                VALUES ($1, $2, $3, $4, $5, $6)`,
+        parameters: [
+          STALE_SENSOR_PERIOD_ID,
+          ZONE_ID,
+          'co2_generator',
+          'hold',
+          '2026-11-27T02:00:00Z',
+          '2026-11-27T04:30:00Z',
         ],
       },
     ],

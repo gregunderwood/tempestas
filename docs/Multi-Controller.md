@@ -228,21 +228,25 @@ What a follower's server does today, in `MqttHardwareService`:
 - **It publishes no `server/status` at all**, neither `online` on connect nor `offline` on a clean
   shutdown. A follower restarted for a deploy would otherwise tell every node the server is gone,
   and one starting up would cover a crashed leader's will with an `online` nobody stands behind.
-  The topic speaks for the leader alone. The cost: `online` is also what draws a hello from every
-  node, and hellos are not retained, so a follower that boots learns of new nodes, capabilities
-  and agent versions only as each node reconnects or the leader next announces `online`. Worse, a
-  node that rebooted while the follower was down keeps its old boot id there, so the follower
-  drops that node's samples as duplicates of the old boot's `seq` until it next hears the node's
-  hello, leaving a gap in its history.
+  The topic speaks for the leader alone.
+- **It asks for hellos on `server/hello-request` instead.** `online` is also what draws a hello
+  from every node, and hellos are not retained. Without asking, a node that rebooted while the
+  follower was down would keep its old boot id there, and the follower would drop that node's
+  samples as duplicates of the old boot's `seq`, leaving a gap in its history. So on every
+  connect, once its subscribe is acknowledged, a follower publishes a non-retained hello request,
+  which every node from contract 1.3 answers with its hello and nothing else. A node on an older
+  agent does not answer: the follower learns of it only as it reconnects or the leader next
+  announces `online`, and may drop its samples until then. See
+  [MQTT Contract](Infrastructure/MQTT%20Contract.md#payloads).
 - **Promotion and demotion are a restart with the other `CONTROLLER_ROLE`.** The role is read once
   at boot. A promoted box connects as leader and announces `online`. A demoted box stops as leader,
   so its last word is a truthful `offline`, and comes back as a follower that leaves the topic
   alone: it does not clear it, because it cannot tell whether the retained status is already a
   new leader's `online`. So demote before promoting: the other way round, the old leader's
   shutdown `offline` covers the new leader's `online` until the new leader next reconnects.
-- **It refuses `setPin` and `syncPins` locally** with `CONTROLLER_IS_FOLLOWER`. The node would deny
-  the command anyway, but as a `CONTROLLER_CONFLICT` alarm, and a click on a follower's UI must not
-  manufacture a real incident signal.
+- **It refuses `setPin` and `sendUpdate` locally** with `CONTROLLER_IS_FOLLOWER`. The node would
+  deny the command anyway, but as a `CONTROLLER_CONFLICT` alarm, and a click on a follower's UI
+  must not manufacture a real incident signal.
 - **It says so to browsers**, from `RulesService`: `system:status` carries `isLeading: false`
   from boot, and the zones page reads "This controller is a follower; rules run on the leader"
   instead of a stall alert.

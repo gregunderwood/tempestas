@@ -3,11 +3,11 @@
 ## What it is
 
 Summaries the raw tables never gave: how hard each device worked, how it cycled, how close the
-pumphouse came to freezing, how long each zone spent where its rules are set to hold it, and which
-nodes went quiet or rebooted. One server module, `apps/server/src/app/reports`, with one endpoint
-per report, the response types in `libs/domain/src/lib/reports`, and a section per report on the
+pumphouse came to freezing, how long each zone spent where its rules are set to hold it, which
+nodes went quiet or rebooted, and whether the propane burnt for CO2 by day bought any CO2. One server module, `apps/server/src/app/reports`, with one endpoint
+per report, the response types in `libs/domain/src/lib/reports`, and a tab per report on the
 web Reports screen. Equipment runtime was the first, freeze margin the second, time in range the
-third and node health the fourth; the next reports follow the same shape.
+third, node health the fourth and CO2 enrichment the fifth; a new report follows the same shape.
 
 ## Key files
 
@@ -30,6 +30,14 @@ third and node health the fourth; the next reports follow the same shape.
 - [../../apps/server/src/app/reports/node-health.ts](../../apps/server/src/app/reports/node-health.ts) — breaks and updates to each node's gaps, reboots and version changes, pure
 - [../../apps/server/src/app/reports/node-health.service.ts](../../apps/server/src/app/reports/node-health.service.ts) — loads the admitted nodes, their breaks and their healthy updates
 - [../../apps/web/src/app/features/reports/node-health-card.ts](../../apps/web/src/app/features/reports/node-health-card.ts) — the card, one per admitted node
+- [../../apps/server/src/app/rules/stale-sensor-periods.ts](../../apps/server/src/app/rules/stale-sensor-periods.ts) — which roles ran on their stale policy, and which periods to open and close, pure
+- [../../apps/server/src/app/rules/stale-sensor-period-log.service.ts](../../apps/server/src/app/rules/stale-sensor-period-log.service.ts) — writes `stale_sensor_periods` on each transition, for the leader
+- [../../apps/web/src/app/features/reports/stale-sensor-periods-card.ts](../../apps/web/src/app/features/reports/stale-sensor-periods-card.ts) — the card, one per zone
+- [../../apps/server/src/app/reports/co2-enrichment.ts](../../apps/server/src/app/reports/co2-enrichment.ts) — a zone's days to average CO2, hours below the target, generator hours and exhaust overlap, pure
+- [../../apps/server/src/app/reports/co2-target.ts](../../apps/server/src/app/reports/co2-target.ts) — the target and sensor source, from the zone's `co2-burner` rule
+- [../../apps/server/src/app/reports/stretches.ts](../../apps/server/src/app/reports/stretches.ts) — merging, intersecting and measuring stretches of time, pure
+- [../../apps/server/src/app/reports/co2-enrichment.service.ts](../../apps/server/src/app/reports/co2-enrichment.service.ts) — finds the enriched zones, their days, held CO2 and relay spans
+- [../../apps/web/src/app/features/reports/co2-enrichment-card.ts](../../apps/web/src/app/features/reports/co2-enrichment-card.ts) — the card, one per enriched zone
 
 ## The API
 
@@ -37,7 +45,8 @@ third and node health the fourth; the next reports follow the same shape.
 GET /api/reports/equipment-runtime?days=     per device per day; days defaults to 30, caps at 90
 GET /api/reports/freeze-margin?nights=       per heated zone per night; nights defaults to 30, caps at 90
 GET /api/reports/time-in-range?days=         per zone per day and night; days defaults to 30, caps at 90
-GET /api/reports/node-health?days=           per admitted node; days defaults to 30, caps at 90
+GET /api/reports/node-health?days=           per admitted node, and per zone its stale-sensor periods; days defaults to 30, caps at 90
+GET /api/reports/co2-enrichment?days=        per enriched zone per daylight period; days defaults to 30, caps at 90
 ```
 
 ## Equipment runtime
@@ -187,16 +196,85 @@ times looks like one that ran all week. Per admitted node, over the last 30 days
 - **Agent version changes** are the `node_updates` rows that finished `healthy`. Only updates run
   from the Nodes page are recorded; an agent installed by hand or by a deploy script changes
   `agent_version` on the node with no history, so it is not listed.
-- **Stale-sensor holds are not recorded.** When a role's sensors go stale the rules hold its last
-  state and only log it, so this report cannot list those periods. Recording them is
-  [#182](https://github.com/gregunderwood/tempestas/issues/182).
+- **Stale-sensor periods**, per zone, are the stretches a role ran on its `onStale` policy (`hold`,
+  `on` or `off`) because none of its sensors was fresh, with the policy applied. Any period that
+  overlaps the window is listed, an open one as still stale. See below.
 - A gap that straddles the start of the window is not counted, and a node with no sensors has no
   readings to read gaps or reboots from; its card lists updates only.
 
 The other reports should mark periods with gaps rather than average over them; this report is where
 the gaps themselves are listed.
 
+### Recording stale-sensor periods
+
+`RulesService` hands each zone's decisions to `StaleSensorPeriodLog` after it has dispatched them. A
+decision with reason `sensor-stale` (policy `hold`) or `stale-failsafe` (policy `on` or `off`) is a
+stale hold; a role the zone does not own had no policy applied and is never recorded.
+
+- **Transitions only.** A row opens in `stale_sensor_periods` the first evaluation a role is stale
+  and closes, `ended_at` set, the first evaluation it is not. A night-long outage is one row, not
+  8,640. A policy edited mid-outage closes the period and opens another, so each row has one policy.
+  A partial unique index allows one open period per zone and role.
+- **History only.** It runs after dispatch, so a slow write cannot delay this zone's relays, and it
+  catches and logs every failure, so a database fault cannot change or fail a decision. Zones are
+  evaluated in turn, so a slow write on a transition can delay the next zone's dispatch in that
+  tick; writes happen only on transitions, so that is rare and short. A spec runs
+  the same evaluations with recording on, off and failing and expects identical decisions and
+  identical relay calls. After a failure it re-reads the open periods from the table, so a change
+  written half way is not written twice.
+- **Across a restart.** The open periods are read from the table at the first evaluation. One still
+  stale on the same policy carries on as the same row; one whose sensors are fresh again closes at
+  that first evaluation. The server ingests the readings too, so nothing could have been learned
+  while it was down, and the period includes the downtime.
+- **The leader alone writes.** Only the leader evaluates, so only it held anything. A follower asked
+  to evaluate by hand records nothing. Each box keeps its own database (see
+  [Multi-Controller](../Multi-Controller.md)), and a box that boots as a follower closes any period
+  it left open while it led, at its boot, because it holds nothing now; a follower's report
+  therefore lists only what it held while it led.
+- **An invalid `rules_config` leaves a period open.** A zone whose config stops parsing during an
+  outage is not evaluated, so its open period stays "Still stale" until the config is fixed, even
+  though the stale policy no longer applies; the failing-zone banner says so meanwhile.
+- **A deleted zone takes its periods with it** (`ON DELETE CASCADE`), as the report lists zones that
+  exist.
+- **The dev seeder** writes the outage night as a stale-sensor period for each role the outage
+  node's zone owns, when no other node reads that zone; see [Testing](../Testing.md).
+
+## CO2 enrichment
+
+By day the propane burner is CO2 enrichment, and whether that propane buys anything was not visible
+anywhere. For every zone with a CO2 probe (a node whose capabilities list a sensor with `co2`) and a
+`co2_generator` device, one row per daylight period, newest first, today included while it runs.
+Nights are left out: at night the burner is frost protection and never consults CO2.
+
+- **The target is the rule's own**, as in time in range: the `co2-burner` rule's `co2OnPpm`, since
+  below it the burner should already be enriching. **Below is strict**, as the rule compares, so a
+  stretch at the on-setpoint is not below. A zone whose generator has no `co2-burner` rule has no
+  target: the card shows the average CO2 and the generator hours, with no hours below.
+- **CO2 is read the way the burner rule reads it**, through the generator rule's sensor source, or
+  the zone's default without one (`min` when the rules do not parse). A stretch in which that source
+  reported no CO2 counts as without readings, never as below or above, just as the burner sees a
+  missing CO2 as unknown.
+- **Held readings, as in time in range.** A reading holds until the probe's next reading _with CO2_,
+  for at most `CO2_ENRICHMENT_LONGEST_HELD_MINUTES`, 1 minute, summed into 5-minute buckets per
+  probe in SQL. A temperature-only reading neither holds nor breaks a CO2 hold. Each bucket's value
+  is picked from the source's probes; it counts for as long as the longest-held of them.
+- **The average is weighted by hold**, so a stretch with fewer readings counts for less, not more.
+- **Generator hours** come from the same `relay-spans.ts` as equipment runtime: hours known on
+  within the day, and hours unknown, being whatever is neither known on nor known off. Two
+  generators running at once count once, and the role is off only while every one of its devices
+  is known off, so one device's gap reads as unknown.
+- **Exhaust while on** is the exhaust fan's hours within the generator's hours on: fan known on, and
+  fan unknown, apart. That is the CO2 the burner made going straight out. A zone with no
+  `exhaust_fan` device shows no column. While the legacy app still runs the fan, tempestas has no
+  history for it, so those hours read as unknown rather than as off.
+- **A device's history before its row was created** is unknown, not off; the report does not trim to
+  when the device was added as equipment runtime does.
+
+Not here: propane per day of enrichment. Equipment runtime has the litres; this report has the hours
+they bought.
+
 ## When to update this file
 
 - A report is added, or a default or cap changes
-- The runtime, freeze margin, time in range or node health rules above change
+- The runtime, freeze margin, time in range, node health or CO2 enrichment rules above change
+- What counts as a stale-sensor period, or who writes one, changes

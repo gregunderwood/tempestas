@@ -426,17 +426,17 @@ inactive`. This proves the boot-window fix.
    into a socket already proven with something harmless.
 
 **Stage D — shadow mode.** Move elantris into the greenhouse, sensor connected, **relays connected
-to nothing**, global `dry_run: true` so NestJS computes and publishes intent that the agent logs but
-never actuates. Diff the two decision streams for **3–7 days spanning at least one cold night and
-one hot day**. Every divergence is a rules-porting bug. This is nearly free — the two Pis coexist
-happily because only one is wired — and it is the only way to find those bugs before they can hurt
-anything.
+to nothing**, so NestJS computes and commands as normal and nothing it drives can hurt anything; its
+decisions are read from `GET /api/rules/last-evaluation` and the log. Diff the two decision streams
+for **3–7 days spanning at least one cold night and one hot day**. Every divergence is a
+rules-porting bug. This is nearly free — the two Pis coexist happily because only one is wired — and
+it is the only way to find those bugs before they can hurt anything.
 
 **Stage E — cutover, on a mild day, mid-morning, with a person present.** `pg_dump` greenhouse
 first. Stop and disable the three old units; power the Pi 5 down but **do not wipe it**. Move the
 wiring pin-for-pin. **Power on with the gas valve still shut** and confirm no relay clicks at boot;
-then `dry_run: false` and watch a full cycle on fan and lights only. Open the gas valve, observe one
-complete burner cycle with the CO alarm in the room. Watch 24 h.
+then watch a full cycle on fan and lights only. Open the gas valve, observe one complete burner
+cycle with the CO alarm in the room. Watch 24 h.
 
 Then one role at a time, each rollback a single config edit: add the legacy system as a `virtual`
 node so vent state is visible to the burner rule → reflash the Pi 5 to arm64 and admit it as a node
@@ -595,8 +595,9 @@ Answer each before its stage, not before starting.
   Take a prebuilt (`azure-blue`) or define a custom M3 theme. Budget an hour; don't discover it in
   phase 9.
 - **SD card writes** ~150–250 MB/day before amplification. Mitigations in [Hardware](Hardware.md).
-- **Boot-state divergence** between server and node after either restarts — mitigated by a full
-  desired-state sync on connect plus retained per-pin state topics, so divergence is detectable.
+- **Boot-state divergence** between server and node after either restarts — mitigated by retained
+  per-pin state topics that each node republishes as it connects, so divergence is detectable and
+  the rules engine decides a device it owns again from the truth.
 
 ## When to update this file
 

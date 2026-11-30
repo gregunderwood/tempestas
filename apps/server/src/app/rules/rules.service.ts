@@ -32,6 +32,7 @@ import { evaluateRules } from './rules.engine';
 import { parseZoneRulesConfig } from './rules-config';
 import { localTimeLabel, minutesSinceMidnight } from './local-time';
 import { collectStaleRoles } from './stale-roles';
+import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
 
 // One evaluation per sensor sample: 8,640 a day.
 const EVALUATION_INTERVAL_MS = 10_000;
@@ -78,6 +79,7 @@ export class RulesService implements OnApplicationBootstrap {
     private readonly realtime: RealtimeGateway,
     private readonly clock: Clock,
     private readonly hardware: HardwareService,
+    private readonly staleSensorPeriods: StaleSensorPeriodLog,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -94,6 +96,7 @@ export class RulesService implements OnApplicationBootstrap {
   // Demotion is a restart, and browsers would otherwise keep the old leader's status for a whole interval.
   private async announceFollowingAtBoot(): Promise<void> {
     if (this.hardware.isLeader) return;
+    await this.staleSensorPeriods.closeOpenPeriods(this.clock.now());
     try {
       await this.publishStatus([]);
     } catch (error: unknown) {
@@ -195,7 +198,7 @@ export class RulesService implements OnApplicationBootstrap {
   // One status per cycle, not per zone: the banner it drives belongs to the installation.
   private async publishStatus(evaluations: RulesEvaluation[]): Promise<void> {
     const staleRoles = collectStaleRoles(evaluations);
-    const counts = await this.nodes.counts();
+    const counts = await this.nodes.countNodes();
     const lastEvaluationAt = evaluations
       .map((evaluation) => evaluation.evaluatedAt)
       .sort()
@@ -245,6 +248,7 @@ export class RulesService implements OnApplicationBootstrap {
       decisions,
       climateByRole,
     );
+    await this.recordStaleSensorPeriods(zone, decisions, now);
 
     const evaluation: RulesEvaluation = {
       zoneId: zone.id,
@@ -289,6 +293,20 @@ export class RulesService implements OnApplicationBootstrap {
         );
       }
     }
+  }
+
+  // After dispatch, so a slow history write cannot delay this zone's relays; and the leader's alone, as only it held anything.
+  private async recordStaleSensorPeriods(
+    zone: ZoneEntity,
+    decisions: readonly RuleDecision[],
+    evaluatedAt: Date,
+  ): Promise<void> {
+    if (!this.hardware.isLeader) return;
+    await this.staleSensorPeriods.recordEvaluation(
+      zone,
+      decisions,
+      evaluatedAt,
+    );
   }
 
   private async dispatchDecisions(

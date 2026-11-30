@@ -82,17 +82,17 @@ class TestCapabilities:
     # The Stage B property: with no gpio advertised, no pin on this node can ever be addressed.
     def test_a_sensor_only_node_advertises_no_gpio(self):
         agent, _ = make_agent(lines=())
-        capabilities = agent.capabilities()
+        capabilities = agent.build_capabilities()
         assert "gpio" not in capabilities
         assert capabilities["sensors"][0]["sensorId"] == "scd4x-v"
 
     def test_a_node_with_lines_advertises_exactly_those_pins(self):
         agent, _ = make_agent(lines=(16, 20), failsafe={16: 1, 20: 1})
-        assert agent.capabilities()["gpio"] == {"pins": [16, 20], "supportsReadback": True}
+        assert agent.build_capabilities()["gpio"] == {"pins": [16, 20], "supportsReadback": True}
 
     def test_hello_carries_a_boot_id_so_a_reboot_is_detectable(self):
         agent, _ = make_agent()
-        hello = agent.hello_payload()
+        hello = agent.build_hello_payload()
         assert hello["bootId"].startswith("boot-")
         assert hello["schema"] == contract.SCHEMAS["hello"]
         # The dedupe of readings is scoped to this, so it must never be empty.
@@ -120,11 +120,11 @@ class TestProbeNode:
                 w1_root=str(tmp_path),
             ),
         )
-        sensor, gpio = build_backends(config, simulated=False)
+        sensor, gpio = build_backends(config, is_simulated=False)
         return Agent(config, FakeClient(), sensor, gpio)
 
     def test_each_probe_is_announced_with_temperature_only(self, tmp_path):
-        sensors = self._agent(tmp_path).capabilities()["sensors"]
+        sensors = self._agent(tmp_path).build_capabilities()["sensors"]
         assert [(sensor["sensorId"], sensor["kind"], sensor["metrics"]) for sensor in sensors] == [
             ("pipes", "ds18b20", ["temperature"]),
             ("air", "ds18b20", ["temperature"]),
@@ -133,7 +133,7 @@ class TestProbeNode:
     def test_each_sample_names_its_own_probe(self, tmp_path):
         agent = self._agent(tmp_path)
         payloads = [
-            agent.sample_payload(sensor_id, reading)
+            agent.build_sample_payload(sensor_id, reading)
             for sensor_id, reading in agent.sensor.read_all()
         ]
         assert [
@@ -150,8 +150,8 @@ class TestSampling:
     def test_sequence_numbers_increment_so_duplicates_are_detectable(self):
         agent, _ = make_agent()
         [(sensor_id, reading)] = agent.sensor.read_all()
-        first = agent.sample_payload(sensor_id, reading)["seq"]
-        second = agent.sample_payload(sensor_id, reading)["seq"]
+        first = agent.build_sample_payload(sensor_id, reading)["seq"]
+        second = agent.build_sample_payload(sensor_id, reading)["seq"]
         assert second == first + 1
 
     def test_an_invalid_co2_crosses_the_wire_as_null_with_a_reason(self):
@@ -161,7 +161,7 @@ class TestSampling:
             temperature_c=Measurement(21.5, True, "C"),
             humidity_pct=Measurement(55.0, True, "%"),
         )
-        payload = agent.sample_payload("scd4x-v", reading)
+        payload = agent.build_sample_payload("scd4x-v", reading)
         assert payload["measurements"]["co2Ppm"] == {
             "value": None,
             "valid": False,
@@ -290,10 +290,52 @@ class TestServerStatus:
         assert agent.client.published == []
 
 
+HELLO_REQUEST = json.dumps(
+    {"schema": "helloRequest/1", "node": "server", "requestedBy": "nestjs-7"}
+).encode()
+
+
+class TestHelloRequest:
+    def _hellos(self, agent):
+        return [
+            payload
+            for topic, payload, _, _ in agent.client.published
+            if topic == contract.build_hello_topic("bench")
+        ]
+
+    def test_says_hello_when_a_server_asks(self):
+        agent, _ = make_agent(lines=(16,), failsafe={16: 1})
+        agent.on_hello_request(HELLO_REQUEST, is_retained=False)
+
+        hellos = self._hellos(agent)
+        assert len(hellos) == 1
+        assert hellos[0]["bootId"] == agent.boot_id
+        assert hellos[0]["capabilities"]["contractMinor"] == contract.MQTT_CONTRACT_MINOR
+
+    def test_answers_only_with_a_hello_and_leaves_the_lines_alone(self):
+        agent, _ = make_agent(lines=(16,), failsafe={16: 1})
+        agent.on_heartbeat(_heartbeat())
+        agent.gpio.write(16, 0)
+        agent.on_hello_request(HELLO_REQUEST, is_retained=False)
+
+        assert agent.client.topics() == [contract.build_hello_topic("bench")]
+        assert agent.gpio.level(16) == 0
+
+    def test_ignores_a_retained_request_replayed_on_connect(self):
+        agent, _ = make_agent()
+        agent.on_hello_request(HELLO_REQUEST, is_retained=True)
+        assert agent.client.published == []
+
+    def test_ignores_an_empty_payload_that_clears_a_retained_request(self):
+        agent, _ = make_agent()
+        agent.on_hello_request(b"", is_retained=False)
+        assert agent.client.published == []
+
+
 class TestBackendWiring:
     def test_no_lines_builds_a_backend_that_cannot_open_a_chip(self):
         config = AgentConfig(node_id="bench", sensor=SensorConfig(kind="simulated"))
-        _, gpio = build_backends(config, simulated=False)
+        _, gpio = build_backends(config, is_simulated=False)
         assert isinstance(gpio, gpio_backends.NoGpio)
 
     # The production path must reach the real chardev backend, not a simulator that lies.
@@ -309,7 +351,7 @@ class TestBackendWiring:
             "claim",
             lambda _self, lines, failsafe: claimed.append((lines, failsafe)),
         )
-        _, gpio = build_backends(config, simulated=False)
+        _, gpio = build_backends(config, is_simulated=False)
         assert isinstance(gpio, gpio_backends.LgpioBackend)
         assert claimed == [((5,), {5: 1})]
 

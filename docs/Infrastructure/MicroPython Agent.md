@@ -81,11 +81,16 @@ Everything else on the command path matches the Linux agent: a retained command 
 `RETAINED_COMMAND_DROPPED`, a foreign `issuedBy` raises `CONTROLLER_CONFLICT`, an expired command
 raises `COMMAND_EXPIRED`, an empty payload is ignored. The dead-man (600 s) drives the failsafe,
 then publishes the line states, then the alarm. A server `offline` status is logged and the lines
-are held, and a live `online` re-sends the hello, as on the Linux agent.
+are held, and a live `online` re-sends the hello, as on the Linux agent. So does a live
+`server/hello-request` (1.3), which is how a follower server asks; a retained or empty one is
+ignored.
 
-A `gpio/sync` is subscribed to but never applied, as on the Linux agent: only a `gpio/set` drives
-a line. The Pico logs each one it ignores, so a sync sent to it shows up on the serial console
-rather than vanishing.
+Only a `gpio/set` drives a line. The Pico does not subscribe to `gpio/sync`, which the contract no
+longer has. A release from before that still subscribes and logs each sync it ignores, but nothing
+publishes there. It does need the broker to keep granting the subscription: a refused SUBACK makes
+`subscribe` raise, and the connect fails. After a reboot or a dead-man trip, a line leaves its
+failsafe level only when the server drives it, as the
+[MQTT Contract](MQTT%20Contract.md#level-triggered-not-edge-triggered) describes.
 
 ## Updates over the air
 
@@ -272,8 +277,8 @@ timeout range differs, and its Wi-Fi takes no `pm` setting.
   after a reconnect, not a live one. The broker ACL is what stops a live command from anyone but
   the server.
 - **`hello` is not retained**, as with the Linux agent. The node re-sends it when
-  `server/status` turns `online`, so a controller that starts after the node connected still
-  hears it.
+  `server/status` turns `online` or a server asks on `server/hello-request`, so a controller,
+  leader or follower, that starts after the node connected still hears it.
 - **Migrate the server before the first Pico connects.** Its kind, `pico`, is a Postgres enum value
   added by `AddPicoNodeKind`; an unmigrated server fails to store the hello.
 
