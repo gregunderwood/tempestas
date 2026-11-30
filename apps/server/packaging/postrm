@@ -1,10 +1,31 @@
 #!/bin/sh
 set -e
 
+BROKER_SETTINGS_FILE=/etc/mosquitto/conf.d/tempestas.conf
+BROKER_SETTINGS_HEADER="# Written by tempestas-server's install, which rewrites it. Why each line: docs/Safety.md."
+AGENT_ENVIRONMENT_FILE=/etc/tempestas/agent.env
+
+is_broker_ours() {
+  [ "$(head -n 1 "$BROKER_SETTINGS_FILE" 2>/dev/null)" = "$BROKER_SETTINGS_HEADER" ]
+}
+
+# Left running, Mosquitto would fall back to its own defaults, an anonymous broker; one set up by hand is never touched.
+forget_broker() {
+  rm -f "$BROKER_SETTINGS_FILE" /var/lib/mosquitto/dynamic-security.json
+  if grep -qx "MQTT_URL=mqtt://127.0.0.1:1883" "$AGENT_ENVIRONMENT_FILE" 2>/dev/null; then
+    rm -f "$AGENT_ENVIRONMENT_FILE"
+  fi
+  systemctl disable --now --quiet mosquitto.service 2>/dev/null || true
+}
+
 # A purge forgets the configuration and the answers; the database and its backups stay, as the only copy of the history.
 if [ "$1" = purge ]; then
   rm -f /etc/tempestas/server.env /etc/tempestas/server.env.previous /etc/tempestas/server.env.partial
-  rm -f /var/lib/tempestas/server-first-start-pending
+  rm -f /var/lib/tempestas/server-first-start-pending /var/lib/tempestas/broker-restart-pending
+  rm -f /etc/tempestas/broker-admin.options /etc/mosquitto/conf.d/tempestas.conf.partial
+  if is_broker_ours; then
+    forget_broker
+  fi
   if [ -e /usr/share/debconf/confmodule ]; then
     . /usr/share/debconf/confmodule
     db_purge

@@ -1,22 +1,25 @@
-Template: tempestas-server/role
+Template: tempestas-server/system
 Type: select
-Choices: follower, leader
-Default: follower
-Description: Role of this server:
- Only one box may lead. The leader runs the rules and commands the relays; a
- follower records everything and commands nothing.
+Choices-C: join, new
+Choices: Join an existing system, Start a new system
+Default: join
+Description: Start a new system, or join an existing one?
+ Start a new system on the first box only. It runs the broker and leads,
+ and its broker logins are made here.
+ .
+ Every later box joins and follows. Promoting a follower to lead is a
+ step taken afterwards, never at install.
 
 Template: tempestas-server/broker-url
 Type: string
-Default: mqtt://127.0.0.1:1883
-Description: Broker URL:
- The MQTT broker every box connects to, such as mqtt://192.168.2.70:1883.
+Description: The system's broker URL:
+ The broker the leader runs, such as mqtt://192.168.2.70:1883.
 
 Template: tempestas-server/broker-username
 Type: string
 Description: Broker username for this server:
- Made on the leader's broker, with an ACL block that commands nothing for
- a follower. Left empty, the server is installed but not started.
+ Made on the leader's broker, with a role that commands nothing. Left
+ empty, the server is installed but not started.
 
 Template: tempestas-server/broker-password
 Type: password

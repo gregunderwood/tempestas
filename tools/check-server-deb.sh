@@ -13,7 +13,7 @@ CONTAINER="tempestas-server-check-$$"
 build_systemd_image() {
   docker build --quiet --tag "$IMAGE" - >/dev/null <<DOCKERFILE
 FROM debian:$DEBIAN_RELEASE
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv >/dev/null
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
 CMD ["/lib/systemd/systemd"]
 DOCKERFILE
 }
@@ -37,6 +37,9 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   export DEBIAN_FRONTEND=noninteractive
   NODE=/usr/lib/tempestas/node/bin/node
   ENVIRONMENT_FILE=/etc/tempestas/server.env
+  AGENT_ENVIRONMENT_FILE=/etc/tempestas/agent.env
+  BROKER_LOGINS_FILE=/var/lib/mosquitto/dynamic-security.json
+  LOCAL_BROKER_URL=mqtt://127.0.0.1:1883
   STATE_DIRECTORY=/var/lib/tempestas
   RECORD="$STATE_DIRECTORY/applied-migrations.json"
   STEP_LOG=/var/log/tempestas-check.log
@@ -45,6 +48,7 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   announce() { echo "  $*"; }
   fail() { echo "FAILED: $*" >&2; tail -n 30 "$STEP_LOG" >&2; exit 1; }
   read_setting() { sed -n "s/^$1=//p" "$ENVIRONMENT_FILE"; }
+  read_agent_setting() { sed -n "s/^$1=//p" "$AGENT_ENVIRONMENT_FILE"; }
   read_running_setting() {
     local server_process
     server_process="$(systemctl show --property=MainPID --value tempestas-server)"
@@ -53,13 +57,13 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   checksum_settings() { sha256sum "$ENVIRONMENT_FILE"; }
   answer_in_advance() {
     debconf-set-selections <<ANSWERS
-tempestas-server tempestas-server/role select $1
-tempestas-server tempestas-server/broker-url string $2
-tempestas-server tempestas-server/broker-username string $3
-tempestas-server tempestas-server/broker-password password $4
+tempestas-server tempestas-server/system select $1
+tempestas-server tempestas-server/broker-url string ${2:-}
+tempestas-server tempestas-server/broker-username string ${3:-}
+tempestas-server tempestas-server/broker-password password ${4:-}
 ANSWERS
   }
-  # As a person would: at the prompts, one line per question, the role by its number in the list.
+  # As a person would: at the prompts, one line per question, 1 to join and 2 for a new system.
   reconfigure_at_prompts() {
     printf "%s\n" "$@" | script --quiet --return --command "DEBIAN_FRONTEND=readline dpkg-reconfigure tempestas-server" /dev/null >>"$STEP_LOG" 2>&1
   }
@@ -103,9 +107,80 @@ ANSWERS
       })();
     " || fail "the server did not report a healthy database"
   }
+  require_server_subscribed() {
+    local waited_seconds=0 server_process
+    while :; do
+      server_process="$(systemctl show --property=MainPID --value tempestas-server)"
+      if journalctl --no-pager "_PID=$server_process" | grep -q "Subscribed to tempestas/v1/node/+/#"; then return; fi
+      [ "$waited_seconds" -lt 60 ] || fail "the server did not subscribe on the local broker"
+      sleep 1
+      waited_seconds=$((waited_seconds + 1))
+    done
+  }
+  require_broker_off() {
+    ! systemctl is-active --quiet mosquitto || fail "$1 left the broker running"
+    ! systemctl is-enabled --quiet mosquitto || fail "$1 left the broker enabled"
+  }
+  # Read with the server login, which subscribes to every node.
+  require_node_kept_to_its_own_topics() {
+    local node_id node_password seen=/tmp/seen-by-the-server listener
+    node_id="$(read_agent_setting MQTT_USERNAME)"
+    node_password="$(read_agent_setting MQTT_PASSWORD)"
+    ! mosquitto_pub -h 127.0.0.1 -t "tempestas/v1/node/$node_id/hello" -m anonymous 2>/dev/null || fail "the broker let an anonymous client in"
+    mosquitto_sub -h 127.0.0.1 -u tempestas-server -P "$(read_setting MQTT_PASSWORD)" -t "tempestas/v1/node/+/#" -v -W 4 >"$seen" 2>/dev/null &
+    listener=$!
+    sleep 1
+    mosquitto_pub -h 127.0.0.1 -u "$node_id" -P "$node_password" -t tempestas/v1/node/someone-else/hello -m foreign
+    mosquitto_pub -h 127.0.0.1 -u "$node_id" -P "$node_password" -t "tempestas/v1/node/$node_id/gpio/set" -m command
+    mosquitto_pub -h 127.0.0.1 -u "$node_id" -P "$node_password" -t "tempestas/v1/node/$node_id/hello" -m own
+    wait "$listener" || true
+    grep -q " own$" "$seen" || fail "the node login could not publish its own hello"
+    ! grep -q " foreign$" "$seen" || fail "the node login published on another node topic"
+    ! grep -q " command$" "$seen" || fail "the node login published a command"
+  }
+  # What the agent subscribes to, each published by the server login, which must reach the node.
+  require_node_receives_its_commands() {
+    local node_id node_root server_password heard=/tmp/heard-by-the-node listener topic
+    node_id="$(read_agent_setting MQTT_USERNAME)"
+    node_root="tempestas/v1/node/$node_id"
+    server_password="$(read_setting MQTT_PASSWORD)"
+    local topics=("$node_root/gpio/set" "$node_root/control/heartbeat" "$node_root/update" tempestas/v1/server/status tempestas/v1/server/hello-request)
+    mosquitto_sub -h 127.0.0.1 -u "$node_id" -P "$(read_agent_setting MQTT_PASSWORD)" -q 1 \
+      -t "${topics[0]}" -t "${topics[1]}" -t "${topics[2]}" -t "${topics[3]}" -t "${topics[4]}" -v -W 4 >"$heard" 2>/dev/null &
+    listener=$!
+    sleep 1
+    for topic in "${topics[@]}"; do
+      mosquitto_pub -h 127.0.0.1 -u tempestas-server -P "$server_password" -q 1 -t "$topic" -m bench
+    done
+    wait "$listener" || true
+    for topic in "${topics[@]}"; do
+      grep -qx "$topic bench" "$heard" || fail "the node login did not receive $topic from the server login"
+    done
+  }
+  delete_node_login() {
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient "$(read_agent_setting MQTT_USERNAME)" >/dev/null 2>&1
+  }
+  # The settings file stays the same, so only a check of the running broker notices.
+  reset_broker_to_its_defaults() {
+    mv /etc/mosquitto/conf.d/tempestas.conf /tmp/tempestas.conf.ours
+    systemctl restart mosquitto
+    mv /tmp/tempestas.conf.ours /etc/mosquitto/conf.d/tempestas.conf
+  }
+
+  # Ubuntu hosts confine /usr/sbin/mosquitto by path, even inside this privileged container, and deny the logins file.
+  run_broker_outside_host_apparmor() {
+    apt-get install -y -qq mosquitto >>"$STEP_LOG" 2>&1
+    cp /usr/sbin/mosquitto /usr/local/sbin/mosquitto
+    mkdir -p /etc/systemd/system/mosquitto.service.d
+    printf "[Service]\nExecStart=\nExecStart=/usr/local/sbin/mosquitto -c /etc/mosquitto/mosquitto.conf\n" \
+      >/etc/systemd/system/mosquitto.service.d/outside-host-apparmor.conf
+    systemctl daemon-reload
+    systemctl restart mosquitto
+  }
 
   wait_for_systemd
   apt-get update -qq
+  run_broker_outside_host_apparmor
 
   announce "Installing with nobody to answer, which installs Postgres and leaves the server unconfigured"
   apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "installing failed"
@@ -114,42 +189,123 @@ ANSWERS
   ! systemctl is-enabled --quiet tempestas-server || fail "an unanswered install enabled the server"
   echo "    Node $("$NODE" --version), product version $(cat /usr/lib/tempestas/product-version)"
 
-  announce "Configuring as a follower, which migrates after a backup and starts the server"
-  answer_in_advance follower mqtt://127.0.0.1:1 bench-server bench-password
-  dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring as a follower failed"
+  announce "Joining unattended, which migrates after a backup, starts the server and keeps the broker off"
+  answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
+  dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "joining failed"
   test "$(stat -c "%a %U" "$ENVIRONMENT_FILE")" = "600 root" || fail "server.env is not 0600 root"
+  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a box that joined is not a follower"
   test "$(read_setting MQTT_PASSWORD)" = bench-password || fail "the broker password did not reach server.env"
   test -z "$(read_saved_broker_password)" || fail "debconf still holds the broker password"
   systemctl is-active --quiet tempestas-server || fail "the server is not running"
   require_healthy
   grep -q "\"" "$RECORD" || fail "the migrations were not recorded"
   ls /var/backups/tempestas/tempestas-*.dump >/dev/null || fail "no backup was taken before migrating"
+  require_broker_off "joining"
 
-  announce "Reconfiguring as the leader at the prompts, where an unusable password is asked again"
+  announce "Starting a new system at the prompts, which sets up the broker, its logins and the agent login on this box"
   echo "TEMPESTAS_HAND_ADDED=kept" >>"$ENVIRONMENT_FILE"
-  reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "has space" leader-password || fail "reconfiguring as the leader failed"
-  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "reconfiguring did not change the role"
-  test "$(read_setting MQTT_URL)" = mqtt://127.0.0.1:2 || fail "reconfiguring did not change the broker URL"
-  test "$(read_setting MQTT_PASSWORD)" = leader-password || fail "the password was not asked again"
+  reconfigure_at_prompts 2 || fail "starting a new system failed"
+  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "a new system does not lead"
+  test "$(read_setting MQTT_URL)" = "$LOCAL_BROKER_URL" || fail "a new system does not use its own broker"
   test "$(read_setting TEMPESTAS_HAND_ADDED)" = kept || fail "reconfiguring dropped a hand-added setting"
   test "$(read_running_setting CONTROLLER_ROLE)" = leader || fail "the running server is not leading"
   test -f "$RECORD" || fail "reconfiguring set the migration record aside"
   test ! -e "$ENVIRONMENT_FILE.previous" || fail "a reconfigure that succeeded kept a copy of the old settings"
+  systemctl is-active --quiet mosquitto || fail "the broker is not running"
+  systemctl is-enabled --quiet mosquitto || fail "the broker is not enabled"
+  test "$(stat -c "%a %U" /etc/tempestas/broker-admin.options)" = "600 root" || fail "the admin login is not 0600 root"
+  test "$(stat -c "%a %U" "$BROKER_LOGINS_FILE")" = "600 mosquitto" || fail "the logins file is not 0600 mosquitto"
+  test "$(stat -c "%a %U" "$AGENT_ENVIRONMENT_FILE")" = "600 root" || fail "agent.env is not 0600 root"
+  test "$(read_agent_setting TEMPESTAS_NODE_ID)" = "$(hostname -s)" || fail "the agent is not named after the box"
+  ! grep -rq "$(read_setting MQTT_PASSWORD)" /var/lib/mosquitto || fail "the broker keeps a password in clear text"
+  require_server_subscribed
+  require_node_kept_to_its_own_topics
+  require_node_receives_its_commands
 
-  announce "Demoting to a follower with no new password, over a role line spaced by hand"
+  announce "Reconfiguring the new system, which keeps its logins"
+  leader_password="$(read_setting MQTT_PASSWORD)"
+  agent_checksum="$(sha256sum "$AGENT_ENVIRONMENT_FILE")"
+  reconfigure_at_prompts 2 || fail "reconfiguring the new system failed"
+  test "$(read_setting MQTT_PASSWORD)" = "$leader_password" || fail "reconfiguring changed the server login"
+  test "$(sha256sum "$AGENT_ENVIRONMENT_FILE")" = "$agent_checksum" || fail "reconfiguring changed agent.env"
+  require_server_subscribed
+  require_node_kept_to_its_own_topics
+
+  announce "Failing a demotion that cannot restart a masked, running leader, which keeps its broker"
+  systemctl mask --runtime --quiet tempestas-server
+  ! reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server bench-password || fail "the demotion reported success without a restart"
+  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "the failed demotion left follower in server.env"
+  systemctl is-active --quiet mosquitto || fail "the failed demotion stopped the broker of a running leader"
+  systemctl is-enabled --quiet mosquitto || fail "the failed demotion disabled the broker of a running leader"
+  systemctl unmask --runtime --quiet tempestas-server
+
+  announce "Starting a new system whose agent is named and pointed in agent.toml, or pointed elsewhere"
+  mv "$AGENT_ENVIRONMENT_FILE" /tmp/agent.env.ours
+  printf "node_id = \x27toml-node\x27\n\n[mqtt]\nurl = \"%s\"\n" "$LOCAL_BROKER_URL" >/etc/tempestas/agent.toml
+  reconfigure_at_prompts 2 || fail "starting a new system with an agent.toml failed"
+  test "$(read_agent_setting TEMPESTAS_NODE_ID)" = toml-node || fail "the agent was not named from agent.toml"
+  require_node_kept_to_its_own_topics
+  printf "node_id = \"toml-node\"\n\n[mqtt]\nurl = \"mqtt://192.0.2.1:1883\"\n" >/etc/tempestas/agent.toml
+  printf "TEMPESTAS_NODE_ID=toml-node\n" >"$AGENT_ENVIRONMENT_FILE"
+  reconfigure_at_prompts 2 || fail "starting a new system with an agent pointed elsewhere failed"
+  test "$(cat "$AGENT_ENVIRONMENT_FILE")" = "TEMPESTAS_NODE_ID=toml-node" || fail "the install rewrote an agent pointed at another broker"
+  rm /etc/tempestas/agent.toml
+  mv /tmp/agent.env.ours "$AGENT_ENVIRONMENT_FILE"
+  reconfigure_at_prompts 2 || fail "starting the new system again with its own agent failed"
+
+  announce "Reinstalling a leader that is masked but still running, which keeps its broker up"
+  systemctl mask --runtime --quiet tempestas-server
+  apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling a masked, running leader failed"
+  systemctl is-active --quiet mosquitto || fail "reinstalling stopped the broker under a masked, running leader"
+  systemctl unmask --runtime --quiet tempestas-server
+
+  announce "Reinstalling a new system whose broker is back on its defaults without the node login, which repairs both"
+  delete_node_login
+  reset_broker_to_its_defaults
+  apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling the new system failed"
+  test "$(sha256sum "$AGENT_ENVIRONMENT_FILE")" = "$agent_checksum" || fail "reinstalling changed agent.env"
+  require_server_subscribed
+  require_node_kept_to_its_own_topics
+  require_node_receives_its_commands
+
+  announce "Leaving a broker set up by hand as it is, on a leader and when joining"
+  cp /etc/mosquitto/conf.d/tempestas.conf /tmp/tempestas.conf.ours
+  printf "listener 1883\nallow_anonymous true\n" >/etc/mosquitto/conf.d/tempestas.conf
+  hand_made_checksum="$(sha256sum /etc/mosquitto/conf.d/tempestas.conf)"
+  logins_checksum="$(sha256sum "$BROKER_LOGINS_FILE")"
+  apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling beside a hand-made broker failed"
+  test "$(sha256sum /etc/mosquitto/conf.d/tempestas.conf)" = "$hand_made_checksum" || fail "the install rewrote a hand-made broker"
+  test "$(sha256sum "$BROKER_LOGINS_FILE")" = "$logins_checksum" || fail "the install changed the logins beside a hand-made broker"
+  systemctl is-active --quiet mosquitto || fail "the install stopped a hand-made broker on a leader"
+  sed -i "s/^MQTT_PASSWORD=.*/MQTT_PASSWORD=made+by\/hand=/" "$ENVIRONMENT_FILE"
+  reconfigure_at_prompts 2 || fail "reconfiguring a leader on a hand-made broker failed"
+  test "$(read_setting MQTT_PASSWORD)" = "made+by/hand=" || fail "a new system replaced the login on a hand-made broker"
+  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "joining beside a hand-made broker failed"
+  systemctl is-active --quiet mosquitto || fail "joining stopped a hand-made broker"
+  cp /tmp/tempestas.conf.ours /etc/mosquitto/conf.d/tempestas.conf
+  reconfigure_at_prompts 2 || fail "starting the new system again failed"
+  require_node_kept_to_its_own_topics
+
+  announce "Joining at the prompts over a role line spaced by hand, where an unusable password is asked again"
   echo "  CONTROLLER_ROLE = leader" >>"$ENVIRONMENT_FILE"
-  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "reconfiguring as a follower failed"
+  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "has space" follower-password || fail "joining at the prompts failed"
   test "$(read_setting CONTROLLER_ROLE)" = follower || fail "the box did not go back to following"
-  ! grep -q "CONTROLLER_ROLE *= *leader" "$ENVIRONMENT_FILE" || fail "a hand-spaced leader line survived the demotion"
+  ! grep -q "CONTROLLER_ROLE *= *leader" "$ENVIRONMENT_FILE" || fail "a hand-spaced leader line survived joining"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the running server still leads"
-  test "$(read_setting MQTT_PASSWORD)" = leader-password || fail "an empty password did not keep the old one"
+  test "$(read_setting MQTT_PASSWORD)" = follower-password || fail "the password was not asked again"
+  require_broker_off "joining a leader to another system"
+
+  announce "Joining again with no new password, which keeps the old one"
+  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "joining again failed"
+  test "$(read_setting MQTT_PASSWORD)" = follower-password || fail "an empty password did not keep the old one"
 
   announce "Failing a promotion that cannot restart a masked, running server"
   systemctl mask --runtime --quiet tempestas-server
-  ! reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "" || fail "the promotion reported success without a restart"
+  ! reconfigure_at_prompts 2 || fail "the promotion reported success without a restart"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the masked server changed role"
   test "$(read_setting CONTROLLER_ROLE)" = follower || fail "the failed promotion left leader in server.env"
   test ! -e "$ENVIRONMENT_FILE.previous" || fail "the failed promotion kept a copy of the old settings"
+  require_broker_off "the failed promotion"
   systemctl unmask --runtime --quiet tempestas-server
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "going back to following failed"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the server did not come back as a follower"
@@ -196,6 +352,23 @@ ANSWERS
   grep -q AppliedByHandBeforeTheRetry "$RECORD" || fail "the retry moved the newer record aside"
   require_healthy
 
+  announce "Updating a new system, failing for Postgres and retrying, which keeps its broker and logins"
+  reconfigure_at_prompts 2 || fail "starting a new system before the update failed"
+  leader_password="$(read_setting MQTT_PASSWORD)"
+  agent_checksum="$(sha256sum "$AGENT_ENVIRONMENT_FILE")"
+  leader_package="$(build_newer_package newest-leader)"
+  systemctl stop "$cluster"
+  ! apt-get install -y -qq "$leader_package" >>"$STEP_LOG" 2>&1 || fail "updating the new system succeeded with Postgres down"
+  systemctl start "$cluster"
+  dpkg --configure -a >>"$STEP_LOG" 2>&1 || fail "retrying the update of the new system failed"
+  test "$(read_setting MQTT_PASSWORD)" = "$leader_password" || fail "the update changed the server login"
+  test "$(sha256sum "$AGENT_ENVIRONMENT_FILE")" = "$agent_checksum" || fail "the update changed agent.env"
+  require_healthy
+  require_server_subscribed
+  require_node_kept_to_its_own_topics
+  require_node_receives_its_commands
+  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "joining again after the update failed"
+
   announce "Refusing to run a hand-installed unit in /etc"
   cp /usr/lib/systemd/system/tempestas-server.service /etc/systemd/system/
   systemctl daemon-reload
@@ -205,19 +378,19 @@ ANSWERS
 
   announce "Refusing an unusable answer given in advance, and writing nothing"
   mv "$ENVIRONMENT_FILE" /tmp/server.env.saved
-  answer_in_advance follower mqtt://127.0.0.1:1 bench-server "has space"
+  answer_in_advance join mqtt://127.0.0.1:1 bench-server "has space"
   ! dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "a password with a space was accepted"
   test ! -e "$ENVIRONMENT_FILE" || fail "a refused answer wrote server.env"
 
   announce "Writing nothing while Postgres is down"
   systemctl stop "$cluster"
   systemctl mask --runtime --quiet "$cluster"
-  answer_in_advance follower mqtt://127.0.0.1:1 bench-server bench-password
+  answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
   ! dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring succeeded with Postgres down"
   test ! -e "$ENVIRONMENT_FILE" || fail "server.env was written with Postgres down"
   systemctl unmask --runtime --quiet "$cluster"
   systemctl start "$cluster"
-  answer_in_advance follower mqtt://127.0.0.1:1 bench-server bench-password
+  answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
   dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring did not recover once Postgres was back"
   require_healthy
 
@@ -235,11 +408,13 @@ ANSWERS
   require_healthy
 
   announce "Removing a leader, which stays off when installed again until it is demoted"
-  reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "" || fail "promoting before the removal failed"
+  reconfigure_at_prompts 2 || fail "starting a new system before the removal failed"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing the leader failed"
+  require_broker_off "removing the leader"
   apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing over a removed leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "installing again brought a removed leader back"
   ! systemctl is-enabled --quiet tempestas-server || fail "installing again enabled a removed leader"
+  require_broker_off "installing over a removed leader"
   apt-get install --reinstall -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "reinstalling over a left-off leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "reinstalling brought a left-off leader back"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "demoting the removed leader failed"
@@ -249,6 +424,10 @@ ANSWERS
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing failed"
   apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging failed"
   test ! -e "$ENVIRONMENT_FILE" || fail "purging kept server.env"
+  test ! -e "$BROKER_LOGINS_FILE" || fail "purging kept the broker logins"
+  test ! -e /etc/mosquitto/conf.d/tempestas.conf || fail "purging kept the broker settings"
+  test ! -e "$AGENT_ENVIRONMENT_FILE" || fail "purging kept an agent login the broker no longer has"
+  require_broker_off "purging"
   runuser -u postgres -- psql --quiet --no-psqlrc --tuples-only --command="SELECT 1 FROM pg_database WHERE datname = '\''tempestas'\''" | grep -q 1 ||
     fail "purging dropped the database"
 
@@ -257,7 +436,7 @@ ANSWERS
   mkdir -p "$failing_start_directory"
   printf "[Service]\nExecStartPre=/bin/false\n" >"$failing_start_directory/fail-to-start.conf"
   systemctl daemon-reload
-  answer_in_advance follower mqtt://127.0.0.1:1 bench-server bench-password
+  answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
   ! apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "a first install whose start failed reported success"
   test -f "$ENVIRONMENT_FILE" || fail "the failed first install did not keep the settings it wrote"
   ! systemctl is-enabled --quiet tempestas-server || fail "a start that failed still enabled the server"
@@ -274,7 +453,7 @@ ANSWERS
   mkdir -p "$failing_start_directory"
   printf "[Service]\nExecStartPre=/bin/false\n" >"$failing_start_directory/fail-to-start.conf"
   systemctl daemon-reload
-  answer_in_advance leader mqtt://127.0.0.1:2 bench-leader bench-password
+  answer_in_advance new
   ! apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "a first install whose start failed reported success"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing after the failed first install failed"
   test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "removing kept the first start pending"
@@ -289,7 +468,7 @@ ANSWERS
   mkdir -p "$failing_start_directory"
   printf "[Service]\nExecStartPre=/bin/false\n" >"$failing_start_directory/fail-to-start.conf"
   systemctl daemon-reload
-  answer_in_advance leader mqtt://127.0.0.1:2 bench-leader bench-password
+  answer_in_advance new
   ! apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "a first install whose start failed reported success"
   rm -r "$failing_start_directory"
   systemctl mask --runtime --quiet tempestas-server
@@ -299,5 +478,36 @@ ANSWERS
   apt-get install --reinstall -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "updating after the unmask failed"
   ! systemctl is-enabled --quiet tempestas-server || fail "an update enabled a server left off while masked"
   ! systemctl is-active --quiet tempestas-server || fail "an update started a server left off while masked"
+
+  announce "Leaving a broker configured by hand in another file as it is, when joining and when starting a new system"
+  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging before the hand-configured broker failed"
+  printf "listener 1883\nallow_anonymous true\n" >/etc/mosquitto/conf.d/home-automation.conf
+  systemctl enable --now --quiet mosquitto
+  answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "joining beside a hand-configured broker failed"
+  systemctl is-active --quiet mosquitto || fail "joining stopped a broker configured by hand"
+  reconfigure_at_prompts 2 || fail "refusing a new system beside a hand-configured broker failed the package"
+  tail -n 5 "$STEP_LOG" | grep -q "set up by hand" || fail "a new system beside a hand-configured broker was not refused"
+  test ! -e /etc/mosquitto/conf.d/tempestas.conf || fail "a refused new system wrote broker settings"
+  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a refused new system changed the role"
+  systemctl is-active --quiet mosquitto || fail "a refused new system stopped a broker configured by hand"
+
+  announce "Installing a first box as a new system, unattended, which brings up its broker and logins"
+  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging before the first box failed"
+  rm -f /etc/mosquitto/conf.d/home-automation.conf "$AGENT_ENVIRONMENT_FILE"
+  systemctl restart mosquitto
+  answer_in_advance new
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing the first box as a new system failed"
+  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "the first box does not lead"
+  test "$(read_setting MQTT_URL)" = "$LOCAL_BROKER_URL" || fail "the first box does not use its own broker"
+  systemctl is-enabled --quiet tempestas-server || fail "the first box left its server disabled"
+  systemctl is-active --quiet mosquitto || fail "the first box broker is not running"
+  systemctl is-enabled --quiet mosquitto || fail "the first box broker is not enabled"
+  test "$(stat -c "%a %U" "$AGENT_ENVIRONMENT_FILE")" = "600 root" || fail "the first box agent.env is not 0600 root"
+  test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "the first box left its first start pending"
+  require_healthy
+  require_server_subscribed
+  require_node_kept_to_its_own_topics
+  require_node_receives_its_commands
 '
 echo "$(basename "$PACKAGE_FILE") installs, configures, updates, refuses, serves and removes cleanly on $DEBIAN_RELEASE" >&2
