@@ -149,8 +149,11 @@ one. It rewrites the settings it manages: the four answers, `HARDWARE_DRIVER=mqt
 `DATABASE_*` ones. Every other line, such as `PORT`, `AGENT_RELEASES_URL` or one added by hand, is
 kept as it is. It reads the file as systemd does, enclosing quotes included, so a managed name
 with spaces around it or the `=` is still replaced, never left behind to win. If the migration
-check or the restart then fails, the reconfigure fails and puts the previous `server.env` back, so
-no new role waits for the server's next start. Changing the role takes a broker login to match: a
+check or the restart then fails, or the run is interrupted, the reconfigure fails and puts the
+previous `server.env` back, so no new role waits for the server's next start. The server is
+restarted before it is enabled, so a failed restart leaves it enabled or not as it was, though it
+may now be stopped. A first install that fails after writing `server.env` keeps it, and
+`dpkg --configure -a` then starts and enables the server. Changing the role takes a broker login to match: a
 follower's commands nothing, so a promoted box needs one that may command, and a demoted leader should
 lose its own.
 

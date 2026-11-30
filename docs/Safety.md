@@ -365,7 +365,7 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    | `greenhouse`         | the same, for its own subtree                | the same                                               | Provisioned as a node; one node cannot speak for another                       |
    | `patji`              | the same, for its own subtree                | the same                                               | The pumphouse node, whose relays fail on                                       |
    | `braize`             | the same, for its own subtree                | the same                                               | The crawlspace Pico; its password is in plain text on the board                |
-   | `taldain`            | its own samples, status and alarms           | its heartbeat, update, server/status and hello-request | Sensor-only, so it has no gpio topics either way                               |
+   | `taldain`            | **only its own** subtree, never a command    | its heartbeat, update, server/status and hello-request | Sensor-only, so it has no gpio topics either way                               |
    | `tempestas-observer` | **nothing**                                  | the whole tree                                         | The node credential cannot read its own samples, so a logger cannot borrow it  |
 
    Authentication says who a client is; only the ACL says whose relays it may command. Both halves

@@ -12,6 +12,7 @@ PREVIOUS_ENVIRONMENT_FILE=$SERVER_ENVIRONMENT_FILE.previous
 STATE_DIRECTORY=/var/lib/tempestas
 APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
 STOPPED_BY_REMOVAL_MARKER=$STATE_DIRECTORY/server-stopped-by-removal
+FIRST_START_PENDING_MARKER=$STATE_DIRECTORY/server-first-start-pending
 BACKUP_DIRECTORY=/var/backups/tempestas
 DATABASE_NAME=tempestas
 DATABASE_USER=tempestas
@@ -74,6 +75,9 @@ say_how_to_retry() {
     say "Then run: sudo dpkg-reconfigure tempestas-server"
   else
     say "Then run: sudo dpkg --configure -a"
+    if ! is_configured; then
+      say "It asks nothing then, so give the broker login again afterwards with: sudo dpkg-reconfigure tempestas-server"
+    fi
   fi
 }
 
@@ -187,10 +191,18 @@ keep_unmanaged_settings() {
   fi
 }
 
-keep_previous_settings() {
+# A retry after a first install that failed must still start the server it wrote settings for.
+keep_previous_settings_or_mark_first_start() {
   if is_configured; then
     cp -p "$SERVER_ENVIRONMENT_FILE" "$PREVIOUS_ENVIRONMENT_FILE"
+  else
+    rm -f "$PREVIOUS_ENVIRONMENT_FILE"
+    touch "$FIRST_START_PENDING_MARKER"
   fi
+}
+
+forget_previous_settings() {
+  rm -f "$PREVIOUS_ENVIRONMENT_FILE"
 }
 
 # A run that fails after writing must not leave new answers waiting for the server's next start.
@@ -198,14 +210,14 @@ put_back_previous_settings_on_failure() {
   exit_status=$?
   if [ "$exit_status" -ne 0 ] && [ "$has_written_configuration" = yes ] && [ -f "$PREVIOUS_ENVIRONMENT_FILE" ]; then
     mv "$PREVIOUS_ENVIRONMENT_FILE" "$SERVER_ENVIRONMENT_FILE"
-    say "$SERVER_ENVIRONMENT_FILE was put back as it was, so none of the new answers take effect."
+    say "$SERVER_ENVIRONMENT_FILE was put back as it was, so none of the new answers take effect; see: systemctl status $SERVER_UNIT"
   fi
-  rm -f "$PREVIOUS_ENVIRONMENT_FILE"
+  forget_previous_settings
 }
 
 write_server_environment() {
   partial_file="$SERVER_ENVIRONMENT_FILE.partial"
-  keep_previous_settings
+  keep_previous_settings_or_mark_first_start
   (
     umask 077
     write_managed_settings >"$partial_file"
@@ -316,9 +328,13 @@ is_left_off_by_hand() {
   is_server_masked || { ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"; }
 }
 
+is_first_start_pending() {
+  [ -e "$FIRST_START_PENDING_MARKER" ]
+}
+
 # Only writing server.env or undoing a removal enables the server, so an update never turns on one someone turned off.
 should_enable_server() {
-  [ "$has_written_configuration" = yes ] || was_stopped_by_removal
+  [ "$has_written_configuration" = yes ] || was_stopped_by_removal || is_first_start_pending
 }
 
 should_start_server() {
@@ -326,14 +342,15 @@ should_start_server() {
 }
 
 # Never called as a condition, so a failed enable or restart fails the install rather than reporting a role the server does not run.
+# Restarted before it is enabled, so a restart that fails leaves the unit enabled or not as it was.
 start_server() {
+  # A deliberate restart must not count against the start limit meant for crash loops.
+  systemctl reset-failed "$SERVER_UNIT" 2>/dev/null || true
+  systemctl restart "$SERVER_UNIT"
   if should_enable_server; then
     systemctl enable --quiet "$SERVER_UNIT"
-    rm -f "$STOPPED_BY_REMOVAL_MARKER"
+    rm -f "$STOPPED_BY_REMOVAL_MARKER" "$FIRST_START_PENDING_MARKER"
   fi
-  # A deliberate restart must not count against the start limit meant for crash loops.
-  systemctl reset-failed "$SERVER_UNIT"
-  systemctl restart "$SERVER_UNIT"
 }
 
 # A warning, not a failure: the package is installed either way, and the journal says why.
@@ -394,6 +411,7 @@ configure_server() {
     leave_removed_leader_off
   elif should_start_server; then
     start_server
+    forget_previous_settings
     report_health
   else
     say "$SERVER_UNIT is disabled or masked, so it was left off."
@@ -409,6 +427,8 @@ restart_server_stopped_by_removal() {
 }
 
 trap put_back_previous_settings_on_failure EXIT
+# dash runs the EXIT trap only on an exit, so an interrupted run is turned into one.
+trap 'exit 1' INT TERM HUP
 case "$ACTION" in
   configure | reconfigure) configure_server ;;
   abort-remove) restart_server_stopped_by_removal ;;

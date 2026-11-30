@@ -134,6 +134,7 @@ ANSWERS
   test "$(read_setting TEMPESTAS_HAND_ADDED)" = kept || fail "reconfiguring dropped a hand-added setting"
   test "$(read_running_setting CONTROLLER_ROLE)" = leader || fail "the running server is not leading"
   test -f "$RECORD" || fail "reconfiguring set the migration record aside"
+  test ! -e "$ENVIRONMENT_FILE.previous" || fail "a reconfigure that succeeded kept a copy of the old settings"
 
   announce "Demoting to a follower with no new password, over a role line spaced by hand"
   echo "  CONTROLLER_ROLE = leader" >>"$ENVIRONMENT_FILE"
@@ -148,6 +149,7 @@ ANSWERS
   ! reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "" || fail "the promotion reported success without a restart"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the masked server changed role"
   test "$(read_setting CONTROLLER_ROLE)" = follower || fail "the failed promotion left leader in server.env"
+  test ! -e "$ENVIRONMENT_FILE.previous" || fail "the failed promotion kept a copy of the old settings"
   systemctl unmask --runtime --quiet tempestas-server
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "going back to following failed"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the server did not come back as a follower"
@@ -266,5 +268,21 @@ ANSWERS
   test ! -e "$ENVIRONMENT_FILE" || fail "purging kept server.env"
   runuser -u postgres -- psql --quiet --no-psqlrc --tuples-only --command="SELECT 1 FROM pg_database WHERE datname = '\''tempestas'\''" | grep -q 1 ||
     fail "purging dropped the database"
+
+  announce "Retrying a first install whose start failed, which then turns the server on"
+  failing_start_directory=/run/systemd/system/tempestas-server.service.d
+  mkdir -p "$failing_start_directory"
+  printf "[Service]\nExecStartPre=/bin/false\n" >"$failing_start_directory/fail-to-start.conf"
+  systemctl daemon-reload
+  answer_in_advance follower mqtt://127.0.0.1:1 bench-server bench-password
+  ! apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "a first install whose start failed reported success"
+  test -f "$ENVIRONMENT_FILE" || fail "the failed first install did not keep the settings it wrote"
+  ! systemctl is-enabled --quiet tempestas-server || fail "a start that failed still enabled the server"
+  rm -r "$failing_start_directory"
+  systemctl daemon-reload
+  dpkg --configure -a >>"$STEP_LOG" 2>&1 || fail "retrying the first install failed"
+  systemctl is-enabled --quiet tempestas-server || fail "the retried first install left the server disabled"
+  require_healthy
+  test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "the first start left its marker behind"
 '
 echo "$(basename "$PACKAGE_FILE") installs, configures, updates, refuses, serves and removes cleanly on $DEBIAN_RELEASE" >&2
