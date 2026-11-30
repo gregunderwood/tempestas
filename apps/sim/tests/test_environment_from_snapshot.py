@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import json
 import tomllib
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tempestas_sim.agent_configs import main as write_agent_configs
-from tempestas_sim.agent_configs import render_agent_config
+from tempestas_sim.agent_configs import refuse_unsafe_node_ids, render_agent_config
 from tempestas_sim.environment_plan import calculate_failsafe_level, plan_environment
 from tempestas_sim.heated_zones import load_heated_zones
 from tempestas_sim.sample_site import SAMPLE_PATH, write_sample
@@ -248,6 +249,14 @@ def test_no_agent_config_is_written_for_production_or_a_bad_name(
 ) -> None:
     with pytest.raises(ValueError):
         render_agent_config(sample_plan.agents[0], environment, "mqtt://x", "http://x")
+
+
+@pytest.mark.parametrize("node_id", ["../etc", "north pi", "North-Pi", "-north", ""])
+def test_a_node_id_that_is_not_a_plain_slug_is_refused(sample_plan, node_id: str) -> None:
+    unsafe = dataclasses.replace(sample_plan.agents[0], node_id=node_id)
+
+    with pytest.raises(SnapshotError):
+        refuse_unsafe_node_ids([unsafe])
 
 
 def test_the_command_writes_a_config_per_node_and_the_node_list(tmp_path: Path) -> None:

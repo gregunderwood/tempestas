@@ -8,7 +8,7 @@ import re
 import sys
 from pathlib import Path
 
-from .environment_plan import AgentPlan, plan_environment
+from .environment_plan import AgentPlan, SensorPlacement, plan_environment
 from .heated_zones import load_heated_zones
 from .site_snapshot import SnapshotError, read_site_snapshot
 from .world import Model
@@ -16,6 +16,7 @@ from .world import Model
 SIM_ROOT = Path(__file__).resolve().parents[2]
 PRODUCTION_ENVIRONMENT = "production"
 ENVIRONMENT_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+NODE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 NODE_LIST_FILE = "nodes"
 AGENT_DEADMAN_S = 30.0
 EXIT_REFUSED = 2
@@ -23,6 +24,13 @@ EXIT_REFUSED = 2
 
 def is_virtual_environment_name(name: str) -> bool:
     return bool(ENVIRONMENT_NAME_PATTERN.match(name)) and name != PRODUCTION_ENVIRONMENT
+
+
+# A node id names files and broker ACL lines in up.sh, so it must be a plain slug.
+def refuse_unsafe_node_ids(agents: list[AgentPlan]) -> None:
+    unsafe = [agent.node_id for agent in agents if not NODE_ID_PATTERN.match(agent.node_id)]
+    if unsafe:
+        raise SnapshotError(f"node ids that are not plain slugs: {', '.join(map(repr, unsafe))}")
 
 
 def quote(text: str) -> str:
@@ -60,7 +68,7 @@ def render_agent_config(agent: AgentPlan, environment: str, mqtt_url: str, world
     return "\n".join(lines) + "\n"
 
 
-def render_world_sensor(sensor) -> str:
+def render_world_sensor(sensor: SensorPlacement) -> str:
     metrics = ", ".join(quote(metric) for metric in sensor.metrics)
     return (
         f"{{ sensor_id = {quote(sensor.sensor_id)}, kind = {quote(sensor.kind)}, "
@@ -86,6 +94,7 @@ def write_agent_configs(arguments: argparse.Namespace) -> list[str]:
         Model.load(arguments.model),
         load_heated_zones(arguments.zones),
     )
+    refuse_unsafe_node_ids(plan.agents)
     arguments.out.mkdir(parents=True, exist_ok=True)
     for agent in plan.agents:
         config = render_agent_config(

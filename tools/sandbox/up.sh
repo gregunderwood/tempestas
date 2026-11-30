@@ -80,7 +80,7 @@ write_agent_configs() {
   mapfile -t NODES < "$AGENTS/nodes"
 }
 
-is_in_production_acl() { grep -qx "user $1" "$PRODUCTION_ACL"; }
+is_in_production_acl() { grep -qx "topic write tempestas/v1/node/$1/hello" "$PRODUCTION_ACL"; }
 
 # A made-up or another site's node gets the same block a production node has, in this broker only.
 append_virtual_node_acl() {

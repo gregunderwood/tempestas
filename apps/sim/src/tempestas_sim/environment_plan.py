@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from .heated_zones import HEAT_SOURCE_ROLES, ROLE_HEAT_TAPE, ROLE_HEATER, HeatedZone, Probe
@@ -295,7 +296,7 @@ class EnvironmentPlanner:
             self.plan.heated_zone_temps_c[zone] = reading.temperature_c - offset_c
 
     def find_newest_reading(
-        self, zone: str, is_usable
+        self, zone: str, is_usable: Callable[[LatestReading], bool]
     ) -> tuple[SensorPlacement, LatestReading] | None:
         candidates = [
             (placement, reading)

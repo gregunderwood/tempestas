@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .sensor import (
+    NOT_MEASURED,
     UNIT_CELSIUS,
     UNIT_PERCENT,
     UNIT_PPM,
@@ -38,7 +39,6 @@ DEFAULT_MAX_C = 60.0
 DEFAULT_MAX_CHANGE_C_PER_MIN = 10.0
 CORROBORATE_WITHIN_C = 1.0
 
-NOT_MEASURED = "NOT_MEASURED"
 CRC_PASSED = "YES"
 ZERO_BYTE = "00"
 KERNEL_LINE_COUNT = 2

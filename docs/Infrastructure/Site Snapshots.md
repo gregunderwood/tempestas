@@ -120,16 +120,21 @@ snapshot came from: a snapshot carries no environment, and the loader refuses `p
   `schemaMigration`, then its rows, then every newer migration. So a snapshot from an older server
   migrates forward on real rows, as a deploy would, and a migration that breaks on them fails here
   first. A snapshot newer than the checkout, a database that already has tables, a file without
-  its end line or a row count that disagrees with it is refused, and the rows go in one transaction.
+  its end line or a row count that disagrees with it is refused, and so is a second header, a line
+  after the end, a table a snapshot never exports or a column the schema lacks. The rows go in one
+  transaction.
 - **History moves to now.** Every timestamp shifts by the same amount, so the newest reading lands
-  on the moment of loading and the reports show the snapshot's 14 days.
+  on the moment of loading and the reports show the snapshot's 14 days. The shift is not whole
+  days, so history moves to a different time of day while daylight windows and light schedules
+  stay put. A snapshot loaded soon after it was taken barely moves; an older one shows burner runs
+  and day-night swings out of step with the daylight window.
 - **Nodes arrive as the site had them**, admitted or pending, but offline until their simulated
   agent says hello, so nothing hangs on catching a hello that is not retained.
 - **One simulated agent per node** that is not disabled, with its slug, kind, pins and sensors.
   Each pin claims at the level that releases its relay: `1 - onLevel`, except a heater or heat
   tape, which hangs off an NC contact and so fails on at its `onLevel`. A pin with no device drives
-  nothing in the world. A node the production ACL does not name gets the same block a production
-  node has, in the virtual broker only.
+  nothing in the world. A node id that is not a plain slug is refused. A node the production ACL
+  does not name gets the same block a production node has, in the virtual broker only.
 - **The world is wired from the devices and sensors.** A sensor the world's model was measured on,
   named by `sensor` in `greenhouse-model.json` or `heated-zones-model.json`, keeps its measured
   place; any other gets a place of its own with no offset. A device or sensor in a zone the world

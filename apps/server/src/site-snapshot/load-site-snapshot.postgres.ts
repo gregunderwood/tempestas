@@ -10,7 +10,12 @@ import {
   loadSiteSnapshot,
   type SiteSnapshotLoadResult,
 } from './load-site-snapshot';
-import type { SiteSnapshotLine } from './site-snapshot';
+import type {
+  SiteSnapshotEnd,
+  SiteSnapshotHeader,
+  SiteSnapshotLine,
+  SiteSnapshotRow,
+} from './site-snapshot';
 import { readSnapshotLines } from './snapshot-lines';
 
 const throwawayPostgres = inject('throwawayPostgres');
@@ -71,20 +76,53 @@ async function query<Row>(database: string, sql: string): Promise<Row[]> {
   }
 }
 
-async function* withHeaderChanged(
-  change: (line: SiteSnapshotLine) => SiteSnapshotLine,
+async function* withLinesChanged(
+  change: (line: SiteSnapshotLine) => SiteSnapshotLine[],
 ): AsyncGenerator<SiteSnapshotLine> {
   for await (const line of readSnapshotLines(SAMPLE_SNAPSHOT)) {
-    yield line.kind === 'header' ? change(line) : line;
+    yield* change(line);
   }
 }
 
-async function* withoutEndLine(): AsyncGenerator<SiteSnapshotLine> {
-  for await (const line of readSnapshotLines(SAMPLE_SNAPSHOT)) {
-    if (line.kind !== 'end') {
-      yield line;
-    }
-  }
+function withHeaderChanged(
+  change: (header: SiteSnapshotHeader) => SiteSnapshotHeader,
+): AsyncGenerator<SiteSnapshotLine> {
+  return withLinesChanged((line) => [
+    line.kind === 'header' ? change(line) : line,
+  ]);
+}
+
+function withRowsChanged(
+  table: string,
+  change: (row: SiteSnapshotRow) => SiteSnapshotRow,
+): AsyncGenerator<SiteSnapshotLine> {
+  return withLinesChanged((line) => [
+    line.kind === 'row' && line.table === table ? change(line) : line,
+  ]);
+}
+
+function withEndChanged(
+  change: (end: SiteSnapshotEnd) => SiteSnapshotLine[],
+): AsyncGenerator<SiteSnapshotLine> {
+  return withLinesChanged((line) =>
+    line.kind === 'end' ? change(line) : [line],
+  );
+}
+
+function withHeaderRepeatedBeforeEnd(): AsyncGenerator<SiteSnapshotLine> {
+  let header: SiteSnapshotLine | undefined;
+  return withLinesChanged((line) => {
+    header ??= line;
+    return line.kind === 'end' ? [header, line] : [line];
+  });
+}
+
+async function countReadingsLeft(database: string): Promise<number> {
+  const [{ count }] = await query<{ count: string }>(
+    database,
+    'SELECT count(*) FROM sensor_readings',
+  );
+  return Number(count);
 }
 
 describe('loadSiteSnapshot on Postgres', () => {
@@ -161,15 +199,77 @@ describe('loadSiteSnapshot on Postgres', () => {
   it('leaves no rows behind from a snapshot cut short', async () => {
     const database = createFreshDatabase();
 
-    await expect(load(database, withoutEndLine())).rejects.toThrow(
-      SnapshotLoadRefused,
+    await expect(
+      load(
+        database,
+        withEndChanged(() => []),
+      ),
+    ).rejects.toThrow(/cut short/);
+
+    expect(await countReadingsLeft(database)).toBe(0);
+  });
+
+  it('refuses rows that do not add up to the end line, leaving none behind', async () => {
+    const database = createFreshDatabase();
+    const overcounted = withEndChanged((end) => [
+      {
+        ...end,
+        rowCounts: {
+          ...end.rowCounts,
+          sensor_readings: end.rowCounts['sensor_readings'] + 1,
+        },
+      },
+    ]);
+
+    await expect(load(database, overcounted)).rejects.toThrow(/do not add up/);
+
+    expect(await countReadingsLeft(database)).toBe(0);
+  });
+
+  it('refuses a second header line, leaving no rows behind', async () => {
+    const database = createFreshDatabase();
+    await expect(load(database, withHeaderRepeatedBeforeEnd())).rejects.toThrow(
+      /second header/,
     );
 
-    const [{ count }] = await query<{ count: string }>(
-      database,
-      'SELECT count(*) FROM sensor_readings',
+    expect(await countReadingsLeft(database)).toBe(0);
+  });
+
+  it('refuses lines after the end line, leaving no rows behind', async () => {
+    const database = createFreshDatabase();
+
+    await expect(
+      load(
+        database,
+        withEndChanged((end) => [end, end]),
+      ),
+    ).rejects.toThrow(/after its end line/);
+
+    expect(await countReadingsLeft(database)).toBe(0);
+  });
+
+  it('refuses a table a snapshot never exports', async () => {
+    const database = createFreshDatabase();
+    const intoMigrations = withRowsChanged('pin_transitions', (line) => ({
+      ...line,
+      table: 'migrations',
+    }));
+
+    await expect(load(database, intoMigrations)).rejects.toThrow(
+      /never exports: migrations/,
     );
-    expect(Number(count)).toBe(0);
+  });
+
+  it('refuses a column the snapshot schema does not have', async () => {
+    const database = createFreshDatabase();
+    const withExtraColumn = withRowsChanged('zones', (line) => ({
+      ...line,
+      row: { ...line.row, colour: 'green' },
+    }));
+
+    await expect(load(database, withExtraColumn)).rejects.toThrow(
+      /zones has no colour/,
+    );
   });
 
   it('refuses a database that already holds a site', async () => {

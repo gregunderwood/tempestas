@@ -178,30 +178,45 @@ async function insertRows(
   await queryRunner.startTransaction();
   try {
     const writer = new RowWriter(queryRunner, shiftedByMs);
-    for await (const line of lines) {
-      if (line.kind === 'end') {
-        await writer.flush();
-        refuseMismatchedCounts(line, writer.rowCounts);
-        await markNodesOffline(queryRunner);
-        await queryRunner.commitTransaction();
-        return writer.rowCounts;
-      }
-      if (line.kind !== 'row') {
-        throw new SnapshotLoadRefused(
-          `A second ${line.kind} line in the snapshot.`,
-        );
-      }
-      await writer.add(line);
-    }
-    throw new SnapshotLoadRefused(
-      'The snapshot has no end line, so it was cut short.',
-    );
+    const end = await writeUntilEnd(lines, writer);
+    await writer.flush();
+    refuseMismatchedCounts(end, writer.rowCounts);
+    await markNodesOffline(queryRunner);
+    await queryRunner.commitTransaction();
+    return writer.rowCounts;
   } catch (loadError) {
     await queryRunner.rollbackTransaction();
     throw loadError;
   } finally {
     await queryRunner.release();
   }
+}
+
+async function writeUntilEnd(
+  lines: AsyncIterable<SiteSnapshotLine>,
+  writer: RowWriter,
+): Promise<SiteSnapshotEnd> {
+  let end: SiteSnapshotEnd | null = null;
+  for await (const line of lines) {
+    if (end) {
+      throw new SnapshotLoadRefused('The snapshot goes on after its end line.');
+    }
+    if (line.kind === 'end') {
+      end = line;
+    } else if (line.kind === 'row') {
+      await writer.add(line);
+    } else {
+      throw new SnapshotLoadRefused(
+        `A second ${line.kind} line in the snapshot.`,
+      );
+    }
+  }
+  if (!end) {
+    throw new SnapshotLoadRefused(
+      'The snapshot has no end line, so it was cut short.',
+    );
+  }
+  return end;
 }
 
 function refuseMismatchedCounts(
