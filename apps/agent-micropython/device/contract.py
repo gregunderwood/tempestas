@@ -8,7 +8,6 @@ SCHEMAS = {
     "status": "status/1",
     "sample": "sample/1",
     "gpioSet": "gpioSet/1",
-    "gpioSync": "gpioSync/1",
     "gpioState": "gpioState/1",
     "gpioResult": "gpioResult/1",
     "heartbeat": "heartbeat/1",
@@ -45,10 +44,6 @@ def build_gpio_set_topic(node_id):
     return build_node_root(node_id) + "/gpio/set"
 
 
-def build_gpio_sync_topic(node_id):
-    return build_node_root(node_id) + "/gpio/sync"
-
-
 def build_gpio_state_topic(node_id, pin):
     return build_node_root(node_id) + "/gpio/state/" + str(pin)
 
@@ -81,7 +76,6 @@ QOS = {
     "status": (1, True),
     "sample": (0, False),
     "gpioSet": (1, False),
-    "gpioSync": (1, False),
     "gpioState": (1, True),
     "gpioResult": (1, False),
     "heartbeat": (0, False),

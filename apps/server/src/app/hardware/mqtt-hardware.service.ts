@@ -38,7 +38,6 @@ import {
 import {
   EMPTY_PAYLOAD_REASON,
   buildGpioSet,
-  buildGpioSync,
   buildHelloRequest,
   buildStatus,
   buildUpdate,
@@ -165,24 +164,6 @@ export class MqttHardwareService
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
     this.refuseIfFollower('set a pin');
     return this.dispatch(nodeId, [command]);
-  }
-
-  // No result topic for a sync: it resolves once the broker accepts the publish.
-  async syncPins(nodeId: NodeId, commands: PinCommand[]): Promise<void> {
-    this.refuseIfFollower('sync pins');
-    const client = this.requireClient();
-    const payload = buildGpioSync(
-      { nodeId, now: this.clock.now() },
-      this.controllerId,
-      this.epoch,
-      toGpioLines(commands),
-      false,
-    );
-    await client.publishAsync(
-      mqttTopics.gpioSync(nodeId),
-      JSON.stringify(payload),
-      mqttQos.gpioSync,
-    );
   }
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {

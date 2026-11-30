@@ -244,9 +244,9 @@ What a follower's server does today, in `MqttHardwareService`:
   alone: it does not clear it, because it cannot tell whether the retained status is already a
   new leader's `online`. So demote before promoting: the other way round, the old leader's
   shutdown `offline` covers the new leader's `online` until the new leader next reconnects.
-- **It refuses `setPin` and `syncPins` locally** with `CONTROLLER_IS_FOLLOWER`. The node would deny
-  the command anyway, but as a `CONTROLLER_CONFLICT` alarm, and a click on a follower's UI must not
-  manufacture a real incident signal.
+- **It refuses `setPin` and `sendUpdate` locally** with `CONTROLLER_IS_FOLLOWER`. The node would
+  deny the command anyway, but as a `CONTROLLER_CONFLICT` alarm, and a click on a follower's UI
+  must not manufacture a real incident signal.
 - **It says so to browsers**, from `RulesService`: `system:status` carries `isLeading: false`
   from boot, and the zones page reads "This controller is a follower; rules run on the leader"
   instead of a stall alert.

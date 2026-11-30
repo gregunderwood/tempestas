@@ -54,7 +54,6 @@ def test_every_topic_builder_matches(source: str):
         "hello": (contract.build_hello_topic("n"), {"nodeId": "n"}),
         "status": (contract.build_status_topic("n"), {"nodeId": "n"}),
         "gpioSet": (contract.build_gpio_set_topic("n"), {"nodeId": "n"}),
-        "gpioSync": (contract.build_gpio_sync_topic("n"), {"nodeId": "n"}),
         "gpioResult": (contract.build_gpio_result_topic("n"), {"nodeId": "n"}),
         "heartbeat": (contract.build_heartbeat_topic("n"), {"nodeId": "n"}),
         "alarm": (contract.build_alarm_topic("n"), {"nodeId": "n"}),
@@ -99,6 +98,7 @@ def test_qos_and_retain_match(source: str):
         )
     }
     assert typescript_qos, "parsed no QoS entries"
+    assert set(contract.QOS) == set(typescript_qos), "the two contracts name different topics"
 
     for name, expected in typescript_qos.items():
         assert name in contract.QOS, f"the Python contract is missing {name}"
@@ -118,7 +118,7 @@ def test_every_update_state_matches(source: str):
 
 
 def test_commands_are_never_retained():
-    for command in ("gpioSet", "gpioSync", "update"):
+    for command in ("gpioSet", "update"):
         _, retain = contract.QOS[command]
         assert retain is False, f"{command} must never be retained"
 

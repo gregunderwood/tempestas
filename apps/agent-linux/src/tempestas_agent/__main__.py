@@ -131,7 +131,6 @@ def build_client(agent: Agent) -> mqtt.Client:
 def build_subscriptions(node_id: str) -> list[tuple[str, int]]:
     return [
         (contract.build_gpio_set_topic(node_id), contract.QOS["gpioSet"][0]),
-        (contract.build_gpio_sync_topic(node_id), contract.QOS["gpioSync"][0]),
         (contract.build_heartbeat_topic(node_id), contract.QOS["heartbeat"][0]),
         (contract.build_update_topic(node_id), contract.QOS["update"][0]),
         (contract.SERVER_STATUS_TOPIC, contract.QOS["serverStatus"][0]),

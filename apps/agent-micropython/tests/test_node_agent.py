@@ -120,7 +120,6 @@ def test_subscribes_with_the_contract_quality_of_service():
     node = AgentUnderTest()
     assert node.agent.list_subscriptions() == [
         (NODE_ROOT + "/gpio/set", 1),
-        (NODE_ROOT + "/gpio/sync", 1),
         (NODE_ROOT + "/control/heartbeat", 0),
         (NODE_ROOT + "/update", 1),
         (SERVER_STATUS_TOPIC, 1),
@@ -167,21 +166,19 @@ def test_refuses_a_foreign_controller_and_leaves_the_lines_alone():
     assert node.levels() == [RELEASED_LEVEL, RELEASED_LEVEL]
 
 
-def test_ignores_a_sync_request_without_touching_the_lines():
+def test_a_stray_sync_touches_nothing():
     node = AgentUnderTest()
     node.heartbeat()
     node.sync(DRIVEN_LOW_LEVEL)
     assert node.levels() == [RELEASED_LEVEL, RELEASED_LEVEL]
     assert node.publisher.messages == []
-    assert node.has_logged("ignored a gpio/sync")
 
 
-def test_ignores_a_sync_request_before_any_heartbeat_and_binds_no_controller():
+def test_a_sync_before_any_heartbeat_binds_no_controller():
     node = AgentUnderTest()
     node.sync(DRIVEN_LOW_LEVEL)
     assert node.levels() == [RELEASED_LEVEL, RELEASED_LEVEL]
     assert node.publisher.messages == []
-    assert node.has_logged("ignored a gpio/sync")
     assert node.agent.bound_controller is None
 
 

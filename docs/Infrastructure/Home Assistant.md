@@ -324,9 +324,9 @@ There is no way to unit-test an HA automation against a synthetic cold night in 
 
 **Shadow mode has no HA equivalent.** Stage D diffs two decision streams for 3–7 days with the
 relays connected to nothing, and every divergence is a rules-porting bug caught before it can hurt
-anything. It relies on `dryRun` in `GpioSyncPayload` — compute the decision, publish the intent,
-actuate nothing. HA automations either run or do not run. Moving the rules there means flying the
-cutover blind.
+anything. It relies on the server computing and commanding as normal while the relays drive nothing,
+with `GET /api/rules/last-evaluation` and the log saying what it decided. HA automations either run
+or do not run. Moving the rules there means flying the cutover blind.
 
 **"Why did nothing happen" must be answerable.** `GET /api/rules/last-evaluation` exists because the
 Python system logged what it did but never what it saw. HA's traces explain automations that

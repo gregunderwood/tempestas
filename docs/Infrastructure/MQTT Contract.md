@@ -28,7 +28,6 @@ including the QoS and retain flags as a const object — so they cannot drift in
 tempestas/v1/node/{nodeId}/hello                      node→server  QoS1  retain=false
 tempestas/v1/node/{nodeId}/sensor/{sensorId}/sample   node→server  QoS0  retain=false
 tempestas/v1/node/{nodeId}/gpio/set                   server→node  QoS1  retain=FALSE ← hazard
-tempestas/v1/node/{nodeId}/gpio/sync                  server→node  QoS1  retain=false
 tempestas/v1/node/{nodeId}/gpio/state/{pin}           node→server  QoS1  retain=true
 tempestas/v1/node/{nodeId}/gpio/result                node→server  QoS1  retain=false
 tempestas/v1/node/{nodeId}/control/heartbeat          server→node  QoS0  retain=false
@@ -70,6 +69,9 @@ contract-match tests fail if they drift.
 | **Major** | Something removed, renamed or reshaped         | Refused, as `contractVersion` always was    |
 | **Minor** | Additions only: an optional field, a new topic | Works; the newer side's additions go unused |
 | **Patch** | A fix inside one agent, no contract change     | Works                                       |
+
+Removing `gpio/sync` took no bump. No server ever published it and no agent ever acted on it, so
+no node on any version sees a change on the wire.
 
 **A minor bump never makes a field required.** The side that receives an addition must behave
 sensibly without it, because a node on the previous minor will not send it. That is the whole
@@ -119,9 +121,11 @@ interface MqttEnvelope {
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
   reports `valid: false, value: null` and **never** substitutes a last-known-good value.
 - **`gpio/set`** — `id`, `issuedBy`, `expiresAt`, and `lines: [{ pin, level, label? }]`.
-- **`gpio/sync`** — the **full desired state**: `controller`, `epoch`, `dryRun`, `intent[]`.
-  Re-asserted on connect and on the heartbeat tick. `dryRun` is the shadow-mode mechanism for
-  cutover: the node logs intent and actuates nothing.
+- **`gpio/sync`** — removed. It was to carry a node's full desired state, but the server never
+  sent one and neither agent applied one. Nothing sends a node the state it should be in; known
+  state comes back through `gpio/state`, as
+  [Level-triggered, not edge-triggered](#level-triggered-not-edge-triggered) describes. An agent
+  from before the removal still subscribes to it, which is harmless: nothing publishes there.
 - **`gpio/state/{pin}`** — `level` and a `known` flag. Retained, so a reconnecting server learns the
   world without commanding it.
 - **`gpio/result`** — per-line `requested` / `readback` / `ok`. A `setPin` resolves only on a
@@ -276,11 +280,23 @@ in `tools/` implements all of them as a reference:
 
 ## Level-triggered, not edge-triggered
 
-The node re-asserts the full desired state of every line on a **5 s heartbeat** rather than sending
-one-shot toggles, so any missed message self-heals on the next tick. This is what eliminates both
-the old system's ~43,000 loopback HTTP POSTs a day _and_ its silent DB↔hardware divergence.
+The rules engine is level-triggered against the device row. Every **10 s** it decides each role and
+drives any rules-enabled device whose row disagrees with the decision; a device already where the
+rule wants it gets no command. The row follows the hardware, because every `gpio/state` a node
+reports corrects it ([Safety](../Safety.md#3c-the-hardware-wins-and-the-disagreement-alarms)). Each
+agent republishes every managed line as it connects, and a restarting server reads the retained
+ones. So a failed command is tried again on the next tick, and a line a node changed on its own, by
+a reboot or a dead-man trip, is driven again on the first tick after its report lands if the rule
+still wants it otherwise and its cooldown allows. It is the rule deciding again from the truth, not
+the hardware being made to match an old row. This is what eliminates both the old system's ~43,000
+loopback HTTP POSTs a day _and_ its silent DB↔hardware divergence.
 
-Only one controller may hold the heartbeat — `epoch` is how a second controller takes over cleanly.
+Nothing drives a device again when the rule has no say: a device with `rulesEnabled` off, or a
+decision in the dead band. After a node reboot or a dead-man trip it stays at the failsafe level the
+node chose, its row says so, and only a person or the next decisive rule changes it.
+
+The 5 s heartbeat carries no pin state: it names the controller a node obeys and feeds the node's
+dead-man. Only one controller may hold it — `epoch` is how a second controller takes over cleanly.
 
 ## Patterns to follow
 

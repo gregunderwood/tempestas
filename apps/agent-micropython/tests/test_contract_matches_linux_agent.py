@@ -42,7 +42,6 @@ def test_every_topic_matches():
         "build_hello_topic",
         "build_status_topic",
         "build_gpio_set_topic",
-        "build_gpio_sync_topic",
         "build_gpio_result_topic",
         "build_heartbeat_topic",
         "build_alarm_topic",

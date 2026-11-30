@@ -71,12 +71,12 @@ event that needs a human.
 **`hello` from a known slug** refreshes the node-owned fields and classifies the result, which is
 what the log line is for:
 
-| Outcome                | Level | Meaning                                                          |
-| ---------------------- | ----- | ---------------------------------------------------------------- |
-| `rebooted`             | log   | `bootId` changed. Phase 7 uses this to re-assert pin state       |
-| `capabilities-changed` | warn  | A device may now be bound to a pin the node no longer exposes    |
-| `agent-upgraded`       | log   | Only the version moved                                           |
-| `seen`                 | debug | Re-announced, unchanged — must stay quiet or it buries the WARNs |
+| Outcome                | Level | Meaning                                                                                               |
+| ---------------------- | ----- | ----------------------------------------------------------------------------------------------------- |
+| `rebooted`             | log   | `bootId` changed. The node claimed its lines at failsafe, so its pin reports may differ from the rows |
+| `capabilities-changed` | warn  | A device may now be bound to a pin the node no longer exposes                                         |
+| `agent-upgraded`       | log   | Only the version moved                                                                                |
+| `seen`                 | debug | Re-announced, unchanged — must stay quiet or it buries the WARNs                                      |
 
 **Availability** sets `online`. Only an _online_ transition updates `lastSeenAt`: leaving it alone on
 an LWT is what makes "offline since" answerable at all. Going offline logs at WARN and says the
