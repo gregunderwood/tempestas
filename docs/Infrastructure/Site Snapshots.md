@@ -4,7 +4,7 @@
 
 One file that holds what a real site runs: its zones with their `rules_config`, its nodes with
 their capabilities and admission state, its devices with pins, roles and polarity, and the last 14
-days of sensor readings and pin transitions. A twin starts from one, so it is built from the site
+days of sensor readings and pin transitions. A virtual environment starts from one, so it is built from the site
 rather than from hand-kept SQL and wiring files that drift.
 
 A snapshot holds real site data. It is written to `snapshots/` at the repo root, which is

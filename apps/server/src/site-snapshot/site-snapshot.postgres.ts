@@ -149,7 +149,7 @@ async function readSchemaColumns(): Promise<SchemaColumn[]> {
 }
 
 describe('exportSiteSnapshot on Postgres', () => {
-  it('starts with a header a twin can check before reading on', async () => {
+  it('starts with a header a virtual environment can check before reading on', async () => {
     const [newestMigration]: { name: string }[] = await source.query(
       'SELECT name FROM migrations ORDER BY id DESC LIMIT 1',
     );

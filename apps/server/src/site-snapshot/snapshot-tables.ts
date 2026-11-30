@@ -2,7 +2,7 @@
 export interface SnapshotTable {
   name: string;
   columns: readonly string[];
-  /** A column deliberately not exported, with why: a secret, or something a twin must not have. */
+  /** A column deliberately not exported, with why: a secret, or something a virtual environment must not have. */
   columnsLeftOut?: Readonly<Record<string, string>>;
   historyTimeColumn?: string;
 }
@@ -94,11 +94,13 @@ export const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
   },
 ];
 
-/** Every other table in the schema, with why a twin does without it. A new table fails the spec until it is listed here or above. */
+/** Every other table in the schema, with why a virtual environment does without it. A new table fails the spec until it is listed here or above. */
 export const TABLES_LEFT_OUT: Readonly<Record<string, string>> = {
   migrations: 'bookkeeping; the newest name is the header’s schemaMigration',
-  node_updates: 'agent update history, which a twin never replays',
-  stale_sensor_periods: 'derived by the rules, which the twin runs itself',
+  node_updates:
+    'agent update history, which a virtual environment never replays',
+  stale_sensor_periods:
+    'derived by the rules, which a virtual environment runs itself',
 };
 
 const SECRET_LOOKING_NAME =

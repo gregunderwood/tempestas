@@ -2,7 +2,7 @@ import type { DataSource, QueryRunner } from 'typeorm';
 import type { Clock } from '../app/common/clock';
 import { SNAPSHOT_TABLES, type SnapshotTable } from './snapshot-tables';
 
-// A twin refuses a version it does not know, so bump this on any change to what a line holds.
+// A virtual environment refuses a version it does not know, so bump this on any change to what a line holds.
 export const SITE_SNAPSHOT_SCHEMA_VERSION = 1;
 export const DEFAULT_HISTORY_DAYS = 14;
 export const DEFAULT_ROWS_PER_PAGE = 5000;
