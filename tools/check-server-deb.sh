@@ -321,6 +321,23 @@ ANSWERS
   grep -q AppliedByHandBeforeTheRetry "$RECORD" || fail "the retry moved the newer record aside"
   require_healthy
 
+  announce "Updating a new system, failing for Postgres and retrying, which keeps its broker and logins"
+  reconfigure_at_prompts 2 || fail "starting a new system before the update failed"
+  leader_password="$(read_setting MQTT_PASSWORD)"
+  agent_checksum="$(sha256sum "$AGENT_ENVIRONMENT_FILE")"
+  leader_package="$(build_newer_package newest-leader)"
+  systemctl stop "$cluster"
+  ! apt-get install -y -qq "$leader_package" >>"$STEP_LOG" 2>&1 || fail "updating the new system succeeded with Postgres down"
+  systemctl start "$cluster"
+  dpkg --configure -a >>"$STEP_LOG" 2>&1 || fail "retrying the update of the new system failed"
+  test "$(read_setting MQTT_PASSWORD)" = "$leader_password" || fail "the update changed the server login"
+  test "$(sha256sum "$AGENT_ENVIRONMENT_FILE")" = "$agent_checksum" || fail "the update changed agent.env"
+  require_healthy
+  require_server_subscribed
+  require_node_kept_to_its_own_topics
+  require_node_receives_its_commands
+  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "joining again after the update failed"
+
   announce "Refusing to run a hand-installed unit in /etc"
   cp /usr/lib/systemd/system/tempestas-server.service /etc/systemd/system/
   systemctl daemon-reload
@@ -430,5 +447,17 @@ ANSWERS
   apt-get install --reinstall -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "updating after the unmask failed"
   ! systemctl is-enabled --quiet tempestas-server || fail "an update enabled a server left off while masked"
   ! systemctl is-active --quiet tempestas-server || fail "an update started a server left off while masked"
+
+  announce "Leaving a broker configured by hand in another file as it is, when joining and when starting a new system"
+  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging before the hand-configured broker failed"
+  printf "listener 1883\nallow_anonymous true\n" >/etc/mosquitto/conf.d/home-automation.conf
+  systemctl enable --now --quiet mosquitto
+  answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "joining beside a hand-configured broker failed"
+  systemctl is-active --quiet mosquitto || fail "joining stopped a broker configured by hand"
+  ! reconfigure_at_prompts 2 || fail "a new system took over a broker configured by hand"
+  test ! -e /etc/mosquitto/conf.d/tempestas.conf || fail "a refused new system wrote broker settings"
+  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a refused new system changed the role"
+  systemctl is-active --quiet mosquitto || fail "a refused new system stopped a broker configured by hand"
 '
 echo "$(basename "$PACKAGE_FILE") installs, configures, updates, refuses, serves and removes cleanly on $DEBIAN_RELEASE" >&2

@@ -21,7 +21,7 @@ forget_broker() {
 # A purge forgets the configuration and the answers; the database and its backups stay, as the only copy of the history.
 if [ "$1" = purge ]; then
   rm -f /etc/tempestas/server.env /etc/tempestas/server.env.previous /etc/tempestas/server.env.partial
-  rm -f /var/lib/tempestas/server-first-start-pending
+  rm -f /var/lib/tempestas/server-first-start-pending /var/lib/tempestas/broker-restart-pending
   rm -f /etc/tempestas/broker-admin.options /etc/mosquitto/conf.d/tempestas.conf.partial
   if is_broker_ours; then
     forget_broker

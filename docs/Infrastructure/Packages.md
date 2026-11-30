@@ -84,7 +84,9 @@ sudo systemctl restart tempestas-agent
 ```
 
 The broker account and its ACL are made on the leader, as
-[Provisioning](Provisioning.md) describes.
+[Provisioning](Provisioning.md) describes. On a box started as a new system, `agent.env` already
+holds the agent's login, made by the server's install, and its `TEMPESTAS_NODE_ID` wins over
+`agent.toml`'s `node_id`: write only `agent.toml` there.
 
 ### The server
 
@@ -162,10 +164,18 @@ ever added to: Mosquitto 2.0's roles do not expand `%u`, so each node has its ow
 `tempestas-node-<node>`.
 
 The broker runs only beside a running leader. A server left off by hand, or removed, has its
-broker stopped and disabled too, and a configure that fails and puts back a follower's
-`server.env` stops the broker it started. A `tempestas.conf` without the install's first line was
-set up by hand, as elantris's is, and the install, the removal and the purge never touch that
-broker, its logins or `agent.env`.
+broker stopped and disabled too, unless a masked server is still running on it, and a configure
+that fails and puts back a follower's `server.env` stops the broker it started.
+
+A broker set up by hand is never touched: by the install, the removal or the purge. It counts as
+set up by hand when `tempestas.conf` lacks the install's first line, as elantris's does, or, with
+no `tempestas.conf`, when another file is in `/etc/mosquitto/conf.d` or `mosquitto.conf` differs
+from the package's. Starting a new system beside one is refused. A box that already leads on one
+keeps its server's login there, and its agent as it is.
+
+The agent's broker is the one it would use: `MQTT_URL` from `agent.env`, else `url` from
+`agent.toml`'s `[mqtt]`, else `mqtt://127.0.0.1:1883`. An agent pointed anywhere else is left as
+it is.
 
 **Join an existing system** on every later box. It is always a follower, and asks for the
 system's broker URL and this server's broker username and password. It stops and disables this
