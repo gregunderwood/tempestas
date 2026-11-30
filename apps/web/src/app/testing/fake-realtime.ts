@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import type {
   Device,
+  EnvironmentName,
   Node,
   Reading,
   RulesCycle,
@@ -25,6 +26,7 @@ export type FakeRealtime = Pick<
   | 'nodePushes'
   | 'latestRulesCycle'
   | 'serverClockOffsetMilliseconds'
+  | 'environmentName'
 >;
 
 export function createFakeRealtime(
@@ -40,6 +42,7 @@ export function createFakeRealtime(
     nodePushes: signal<ReadonlyMap<string, PushedNode>>(new Map()),
     latestRulesCycle: signal<RulesCycle | null>(null),
     serverClockOffsetMilliseconds: signal(0),
+    environmentName: signal<EnvironmentName | null>(null),
     ...overrides,
   };
 }

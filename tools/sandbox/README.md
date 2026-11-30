@@ -9,13 +9,13 @@ tools/sandbox/seed.sh    # zone, admit both nodes, create every device
 tools/sandbox/down.sh
 ```
 
-|            | leader                 | follower                 |
-| ---------- | ---------------------- | ------------------------ |
-| Box        | `elantris`             | `greenhouse`             |
-| API        | http://127.0.0.1:7010  | http://127.0.0.1:7011    |
-| Postgres   | `:5442`                | `:5443`                  |
-| Sensor     | `entrance`             | `canopy`                 |
-| Relays     | BCM 5                  | BCM 21, 20, 26, 16, 12   |
+|          | leader                | follower               |
+| -------- | --------------------- | ---------------------- |
+| Box      | `elantris`            | `greenhouse`           |
+| API      | http://127.0.0.1:7010 | http://127.0.0.1:7011  |
+| Postgres | `:5442`               | `:5443`                |
+| Sensor   | `entrance`            | `canopy`               |
+| Relays   | BCM 5                 | BCM 21, 20, 26, 16, 12 |
 
 Shared world at http://127.0.0.1:7100/world. Ports avoid the everyday dev stack
 (`tempestas-db` on 5433, the dev server on 7000).
@@ -28,13 +28,44 @@ refusals - and it cannot express the thing that matters most here: elantris's
 burner changing what greenhouse's canopy sensor reads. The world is therefore a
 separate service both agents talk to.
 
-**The production ACL file, not a copy.** `up.sh` points mosquitto at
-`apps/broker/mosquitto/tempestas.acl`. A sandbox with looser rules would not
+**The production ACL file, not a copy.** `up.sh` builds the broker's ACL from
+`apps/broker/mosquitto/tempestas.acl` verbatim, with only
+[conf/virtual-environment.acl](conf/virtual-environment.acl) appended. A sandbox with looser rules would not
 have caught the silent QoS-0 denial that bit us on the real broker.
+
+## It is a virtual environment, and cannot reach a real site
+
+The sandbox is a virtual environment named `sandbox`: everything `up.sh` starts
+runs with `TEMPESTAS_ENVIRONMENT=sandbox`. Give it another name with
+`TEMPESTAS_ENVIRONMENT=layout-trial tools/sandbox/up.sh`; `up.sh` refuses
+`production` and anything that is not a valid name. The layers, and why each
+fails closed, are in
+[docs/Safety.md](../../docs/Safety.md#only-production-reaches-real-equipment);
+in the sandbox they look like this, all following the name:
+
+- **The environment marker.** Once mosquitto is up, `up.sh` publishes the
+  retained `tempestas/v1/broker/environment` marker naming the environment, as
+  `tempestas-<name>-broker`, an identity only `virtual-environment.acl` grants.
+  Each server checks the marker names its own environment before it connects
+  for real, and exits otherwise, so a sandbox server pointed at elantris's
+  broker, or at another virtual environment's, never starts.
+- **Its own passwords.** Each identity gets a fresh `<name>-` password on every
+  run, in `run/credentials/<identity>` (0600, git-ignored, never printed). A
+  config copied out of the sandbox cannot log in to a real broker. `ctl.py`
+  reads its password from there too.
+- **Refused hellos.** `up.sh` writes each agent's config into `run/` with the
+  name filled in, so every hello names it and a real server refuses the node
+  whole, readings included; the sandbox's servers equally refuse a real one.
+  The configs in `conf/` hold a placeholder that is no valid name, so an agent
+  started from one directly refuses to start.
+- **No hardware.** A virtual agent with relays and no `world.url`, or with a
+  real sensor kind, refuses to start.
+- **The banner.** Both web apps show "Virtual environment: sandbox · no real
+  equipment" on every page, and every tab title starts `sandbox · `.
 
 **Two Postgres instances, not two schemas.** Per-box databases are the design.
 Sharing one would make takeover look easier than it is - and note that the same
-node has a *different UUID* in each database, which is what independent
+node has a _different UUID_ in each database, which is what independent
 databases actually means.
 
 **Order matters.** `hello` is QoS 1 and not retained, so the servers must be
@@ -91,11 +122,12 @@ dependencies, so it runs anywhere an agent does.
 SPEED=120 tools/sandbox/up.sh        # sim minutes per real minute (default 60)
 CO2=1450 TEMP=24 tools/sandbox/up.sh # starting air
 WITH_SERVERS=0 tools/sandbox/up.sh   # agents + world only
+TEMPESTAS_ENVIRONMENT=layout-trial tools/sandbox/up.sh   # another name (default sandbox)
 
 curl -X POST localhost:7100/clock -d '{"speed":600}'
 curl -X POST localhost:7100/clock -d '{"jump_minutes":420}'   # jump to a boundary
 
-# Drive a node directly, without a server:
+# Drive a node directly, without a server, with the password up.sh wrote:
 uv run python tools/sandbox/ctl.py elantris --pin 5 --level 0
 ```
 

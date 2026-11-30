@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 MQTT_CONTRACT_VERSION = "v1"
 MQTT_ROOT = f"tempestas/{MQTT_CONTRACT_VERSION}"
 
@@ -21,9 +23,22 @@ SCHEMAS = {
 
 SUPPORTED_MAJOR = 1
 # May trail the TypeScript minor, never lead it.
-MQTT_CONTRACT_MINOR = 3
+MQTT_CONTRACT_MINOR = 4
 # Added in 1.2, so a heartbeat without it comes from an older server.
 HEARTBEAT_ACCEPTED_VERSION_FIELD = "agentVersion"
+
+
+# Added to the hello in 1.4: a server refuses a node whose environment is not its own.
+PRODUCTION_ENVIRONMENT = "production"
+ENVIRONMENT_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+
+
+def is_environment_name(value: object) -> bool:
+    return isinstance(value, str) and ENVIRONMENT_NAME_PATTERN.fullmatch(value) is not None
+
+
+def is_virtual_environment(name: str) -> bool:
+    return name != PRODUCTION_ENVIRONMENT
 
 
 def build_node_root(node_id: str) -> str:

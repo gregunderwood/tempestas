@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .contract import PRODUCTION_ENVIRONMENT, is_environment_name, is_virtual_environment
 from .ds18b20 import ROM_PATTERN, W1_ROOT
 
 DEFAULT_MQTT_PORT = 1883
@@ -16,6 +17,7 @@ URL_SCHEME_SEPARATOR = "://"
 # An MQTT topic segment, narrower than MQTT allows so it also reads well in a log line.
 SENSOR_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 SENSOR_KINDS = ("scd4x", "simulated", "world", "ds18b20")
+HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
 
@@ -97,25 +99,31 @@ class AgentConfig:
     gpio: GpioConfig = field(default_factory=GpioConfig)
     world: WorldConfig = field(default_factory=WorldConfig)
     deadman_s: float = 30.0
+    environment: str = PRODUCTION_ENVIRONMENT
 
     @property
     def has_gpio(self) -> bool:
         return len(self.gpio.lines) > 0
 
+    @property
+    def is_virtual_environment(self) -> bool:
+        return is_virtual_environment(self.environment)
+
 
 def load(path: str | Path | None = None, environment: dict[str, str] | None = None) -> AgentConfig:
     """Load from TOML then apply environment overrides."""
-    environment = os.environ if environment is None else environment
+    process_environment = os.environ if environment is None else environment
     document = tomllib.loads(Path(path).read_text()) if path is not None else {}
 
-    node_id = _read_node_id(document, environment)
-    mqtt = _read_mqtt(document.get("mqtt", {}), environment)
-    sensor = _read_sensor(document.get("sensor", {}), environment)
+    node_id = _read_node_id(document, process_environment)
+    mqtt = _read_mqtt(document.get("mqtt", {}), process_environment)
+    sensor = _read_sensor(document.get("sensor", {}), process_environment)
     _validate_sensor(sensor)
-    world = _read_world(document.get("world", {}), environment)
+    world = _read_world(document.get("world", {}), process_environment)
     if sensor.kind == "world" and not world.url:
         raise ConfigError('sensor.kind = "world" needs world.url (or TEMPESTAS_WORLD_URL)')
     gpio = _read_gpio(document.get("gpio", {}))
+    environment_name = _read_environment_name(document, process_environment)
 
     return AgentConfig(
         node_id=node_id,
@@ -125,7 +133,38 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         gpio=gpio,
         world=world,
         deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
+        environment=environment_name,
     )
+
+
+def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simulated: bool) -> None:
+    if not config.is_virtual_environment or is_simulated:
+        return
+    if config.has_gpio and not config.world.url:
+        raise ConfigError(
+            f'this agent is in the virtual environment "{config.environment}", and its gpio.lines '
+            "would drive real relays: set world.url, or run with --simulated"
+        )
+    if config.sensor.kind in HARDWARE_SENSOR_KINDS:
+        raise ConfigError(
+            f'this agent is in the virtual environment "{config.environment}", and '
+            f'sensor.kind = "{config.sensor.kind}" reads real hardware: use "world" or "simulated"'
+        )
+
+
+def _read_environment_name(document: dict, process_environment) -> str:
+    # Stripped before choosing, so a blank setting never hides the file's name.
+    setting = process_environment.get("TEMPESTAS_ENVIRONMENT", "").strip()
+    name = setting or str(document.get("environment", "")).strip()
+    if not name:
+        return PRODUCTION_ENVIRONMENT
+    # Never guessed from a typo, as the server does not guess either.
+    if not is_environment_name(name):
+        raise ConfigError(
+            f'environment "{name}" is not an environment name: use lowercase letters, digits '
+            "and hyphens, starting with a letter, at most 32 characters"
+        )
+    return name
 
 
 def _read_setting(section: dict, defaults: type, key: str, convert: Callable = lambda value: value):

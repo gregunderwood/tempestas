@@ -106,4 +106,15 @@ describe('RealtimeService', () => {
       receivedAt: Date.now(),
     });
   });
+
+  it('learns from the server which environment it is, and remembers it while the socket is down', () => {
+    expect(realtime.environmentName()).toBeNull();
+
+    fakeSocket.emitFromServer(REALTIME_EVENTS.environment, {
+      environment: 'staging',
+    });
+    fakeSocket.emitFromServer('disconnect', undefined);
+
+    expect(realtime.environmentName()).toBe('staging');
+  });
 });

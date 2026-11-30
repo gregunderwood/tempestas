@@ -3,6 +3,8 @@ import json
 import tempfile
 from types import SimpleNamespace
 
+import pytest
+
 from agent_version import read_agent_version
 from contract import HELLO_REQUEST_TOPIC, SERVER_STATUS_TOPIC, AlarmCode
 from ds18b20_probes import Ds18b20Probes
@@ -17,7 +19,7 @@ from fakes import (
     load_board,
 )
 from iso_time import format_iso
-from node_agent import NodeAgent
+from node_agent import NodeAgent, read_environment_name
 from node_updates import NodeUpdates
 from relay_lines import DRIVEN_LOW_LEVEL, RELEASED_LEVEL, ReleasedWhenHighLines
 from slots import SlotStore
@@ -44,7 +46,7 @@ def skip_sleep(milliseconds):
 
 
 class AgentUnderTest:
-    def __init__(self, clock=None, store=None, installer=None, running_version=None):
+    def __init__(self, clock=None, store=None, installer=None, running_version=None, settings=SETTINGS):
         self.clock = clock or FakeClock()
         running_version = running_version or read_agent_version()
         self.store = store or SlotStore(tempfile.mkdtemp())
@@ -66,7 +68,7 @@ class AgentUnderTest:
             self.store, self.installer, self.clock, log, lambda: self.resets.append(True), running_version
         )
         self.agent = NodeAgent(
-            SETTINGS, self.publisher, self.relay_lines, probes, self.clock, log, "boot-1", updates
+            settings, self.publisher, self.relay_lines, probes, self.clock, log, "boot-1", updates
         )
         self.agent.agent_version = running_version
 
@@ -140,7 +142,8 @@ def test_announces_online_hello_and_the_lines_on_connect():
     assert hello.payload["capabilities"]["hasRtc"] is False
     assert hello.payload["kind"] == "pico"
     assert hello.payload["agentName"] == "agent-micropython"
-    assert hello.payload["capabilities"]["contractMinor"] == 3
+    assert hello.payload["capabilities"]["contractMinor"] == 4
+    assert hello.payload["environment"] == "production"
     assert [(state.payload["pin"], state.payload["level"], state.is_retained) for state in states] == [
         (HEATER_PIN, RELEASED_LEVEL, True),
         (HEAT_TAPE_PIN, RELEASED_LEVEL, True),
@@ -363,3 +366,32 @@ def test_asks_to_hold_only_alarms_and_results_while_offline():
         if message.should_hold_while_offline
     }
     assert held_topics == {"gpio/result", "alarm"}
+
+
+def test_a_board_configured_before_environments_existed_says_hello_as_production():
+    assert read_environment_name(SimpleNamespace()) == "production"
+
+
+def in_environment(name):
+    return SimpleNamespace(**vars(SETTINGS), ENVIRONMENT=name)
+
+
+def test_a_board_in_a_virtual_environment_names_it_in_its_hello():
+    node = AgentUnderTest(settings=in_environment("staging"))
+    node.agent.announce()
+    assert node.publisher.on_topic("/hello")[0].payload["environment"] == "staging"
+
+
+# Every pin on a board is real, so a board misnamed even slightly fails safe rather than drive its relays.
+@pytest.mark.parametrize("name", ["staging", "prod", "Production"])
+def test_a_board_outside_production_drives_no_relay_and_reads_no_probe(name):
+    node = AgentUnderTest(settings=in_environment(name))
+    node.heartbeat()
+    node.command(DRIVEN_LOW_LEVEL)
+    node.agent.publish_readings()
+
+    assert node.levels() == [RELEASED_LEVEL, RELEASED_LEVEL]
+    [result] = node.publisher.on_topic("/gpio/result")
+    assert result.payload["ok"] is False
+    assert "virtual environment" in result.payload["lines"][0]["error"]
+    assert [message for message in node.publisher.messages if "/sample/" in message.topic] == []

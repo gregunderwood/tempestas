@@ -85,6 +85,12 @@ are held, and a live `online` re-sends the hello, as on the Linux agent. So does
 `server/hello-request` (1.3), which is how a follower server asks; a retained or empty one is
 ignored.
 
+Every `hello` carries `ENVIRONMENT` from `settings.py` (1.4), and a server refuses a node whose
+environment is not its own. A board whose `settings.py` predates it says `production`, since an
+update never replaces that file. Every pin and probe on a board is real, so a board set to any
+other name, valid or not, answers every `gpio/set` with a failed `gpio/result` naming the reason,
+drives nothing and publishes no readings, while its dead-man and failsafe work as ever. See [Safety](../Safety.md#only-production-reaches-real-equipment).
+
 Only a `gpio/set` drives a line. The Pico does not subscribe to `gpio/sync`, which the contract no
 longer has. A release from before that still subscribes and logs each sync it ignores, but nothing
 publishes there. It does need the broker to keep granting the subscription: a refused SUBACK makes

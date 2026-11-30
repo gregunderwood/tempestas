@@ -11,7 +11,7 @@ import {
   ArrangeMode,
   CardArrangement,
 } from './shared/arrange/card-arrangement';
-import type { SystemStatus } from '@tempestas/domain';
+import type { EnvironmentName, SystemStatus } from '@tempestas/domain';
 
 function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
   return {
@@ -37,11 +37,16 @@ const ROUTES: Route[] = [
   { path: 'zones', children: [] },
 ];
 
-function renderShell(status: SystemStatus | null, isConnected = true) {
+function renderShell(
+  status: SystemStatus | null,
+  isConnected = true,
+  environmentName: EnvironmentName | null = 'production',
+) {
   const realtime = {
     ...createFakeRealtime({
       connected: signal(isConnected),
       status: signal(status),
+      environmentName: signal(environmentName),
     }),
     connect: () => undefined,
   };
@@ -63,6 +68,8 @@ function renderShell(status: SystemStatus | null, isConnected = true) {
     menuButton: element.querySelector<HTMLButtonElement>('.temp-menu-button'),
     nav: element.querySelector<HTMLElement>('#temp-nav'),
     banner: () => element.querySelector<HTMLElement>('[role="alert"]'),
+    environmentBanner: () =>
+      element.querySelector<HTMLElement>('.temp-virtual-environment-banner'),
   };
 }
 
@@ -283,5 +290,43 @@ describe('App shell top bar arranging', () => {
     expect(
       element.querySelector('[aria-pressed]')?.getAttribute('aria-pressed'),
     ).toBe('true');
+  });
+});
+
+describe('App shell in a virtual environment', () => {
+  it('names the environment on every page, above the top bar', async () => {
+    const { fixture, element, environmentBanner } = renderShell(
+      statusOf(),
+      true,
+      'staging',
+    );
+
+    for (const url of ['/reports', '/zones']) {
+      await navigateTo(fixture, url);
+      expect(environmentBanner()?.textContent?.trim()).toBe(
+        'Virtual environment: staging · no real equipment',
+      );
+    }
+    expect(element.querySelector('.temp-content')?.firstElementChild).toBe(
+      environmentBanner(),
+    );
+  });
+
+  it('names whichever environment it is', () => {
+    const { environmentBanner } = renderShell(statusOf(), true, 'layout-trial');
+    expect(environmentBanner()?.textContent?.trim()).toBe(
+      'Virtual environment: layout-trial · no real equipment',
+    );
+  });
+
+  it('keeps saying so while the socket is down', () => {
+    const { environmentBanner } = renderShell(null, false, 'staging');
+    expect(environmentBanner()).not.toBeNull();
+  });
+
+  it('shows no banner in production, nor before the server has said which it is', () => {
+    expect(renderShell(statusOf()).environmentBanner()).toBeNull();
+    TestBed.resetTestingModule();
+    expect(renderShell(statusOf(), true, null).environmentBanner()).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import type { Device, DeviceRole } from '../devices/device.model';
+import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
 import type { Reading } from '../readings/reading.model';
 import type { RulesCycle } from '../rules/rules.model';
@@ -9,6 +10,7 @@ export const REALTIME_EVENTS = {
   systemStatus: 'system:status',
   rulesCycle: 'rules:cycle',
   nodeState: 'node:state',
+  environment: 'site:environment',
 } as const;
 
 export type RealtimeEvent =
@@ -30,6 +32,11 @@ export interface SystemStatus {
   sentAt: string;
 }
 
+/** Sent to every browser as it connects, so a virtual environment's pages can say which they are. */
+export interface EnvironmentNotice {
+  environment: EnvironmentName;
+}
+
 export type UnsentSystemStatus = Omit<SystemStatus, 'sentAt'>;
 
 export interface RealtimePayloads {
@@ -38,4 +45,5 @@ export interface RealtimePayloads {
   [REALTIME_EVENTS.systemStatus]: SystemStatus;
   [REALTIME_EVENTS.rulesCycle]: RulesCycle;
   [REALTIME_EVENTS.nodeState]: Node;
+  [REALTIME_EVENTS.environment]: EnvironmentNotice;
 }

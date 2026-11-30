@@ -21,6 +21,7 @@ import {
   parseJson,
   parseNodeTopic,
   readCommandIssuer,
+  readHelloEnvironment,
   verifyResult,
 } from './mqtt-codec';
 import type { PinCommand } from './hardware.service';
@@ -253,6 +254,17 @@ describe('decodeSample', () => {
       NOW,
     );
     expect(decoded).toMatchObject({ ok: true, value: { nodeSeq: null } });
+  });
+});
+
+describe('readHelloEnvironment', () => {
+  it('reads an agent from before contract 1.4, which sends none, as production', () => {
+    expect(readHelloEnvironment({})).toBe('production');
+  });
+
+  it('takes whatever the hello names, so an unknown one is never mistaken for this site', () => {
+    expect(readHelloEnvironment({ environment: 'staging' })).toBe('staging');
+    expect(readHelloEnvironment({ environment: null })).toBe('null');
   });
 });
 

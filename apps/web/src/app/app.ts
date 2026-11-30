@@ -19,6 +19,7 @@ import {
   RouterOutlet,
 } from '@angular/router';
 import { filter } from 'rxjs';
+import { isVirtualEnvironment, type EnvironmentName } from '@tempestas/domain';
 import { RealtimeService } from './core/realtime.service';
 import { PageHeading } from './core/page-heading';
 import { ArrangeMode } from './shared/arrange/card-arrangement';
@@ -28,6 +29,10 @@ interface NavLink {
   path: string;
   label: string;
   glyph: string;
+}
+
+export function describeVirtualEnvironment(name: EnvironmentName): string {
+  return `Virtual environment: ${name} · no real equipment`;
 }
 
 const NAV_LINKS: readonly NavLink[] = [
@@ -77,6 +82,15 @@ export class App implements OnInit {
   readonly status = this.realtime.status;
 
   readonly sensorStale = computed(() => this.status()?.sensorStale === true);
+  readonly environmentName = this.realtime.environmentName;
+  // Null until the server says, and no banner is better than a guessed one.
+  readonly virtualEnvironmentBanner = computed(() => {
+    const name = this.environmentName();
+    return name !== null && isVirtualEnvironment(name)
+      ? describeVirtualEnvironment(name)
+      : null;
+  });
+
   readonly staleRoles = computed(
     () => this.status()?.staleRoles.join(', ') ?? '',
   );

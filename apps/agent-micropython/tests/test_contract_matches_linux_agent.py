@@ -33,6 +33,11 @@ def test_minor_is_never_ahead_of_the_typescript_contract():
     assert int(typescript_minor.group(1)) >= micropython_contract.MQTT_CONTRACT_MINOR, "agent is ahead"
 
 
+# A board needs no name check: anything but production, valid or not, leaves its hardware alone.
+def test_production_is_named_the_same():
+    assert micropython_contract.PRODUCTION_ENVIRONMENT == linux_contract.PRODUCTION_ENVIRONMENT
+
+
 def test_qos_and_retain_match():
     assert micropython_contract.QOS == linux_contract.QOS
 

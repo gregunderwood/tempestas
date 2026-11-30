@@ -129,3 +129,20 @@ def test_heartbeat_names_the_accepted_version_in_the_same_field(source: str):
     typescript_fields = re.findall(r"^\s*(\w+)\??:", block.group(1), re.M)
 
     assert contract.HEARTBEAT_ACCEPTED_VERSION_FIELD in typescript_fields
+
+
+ENVIRONMENT_MODEL = TYPESCRIPT_CONTRACT.parent.parent / "environment/environment.model.ts"
+
+
+def test_environment_names_follow_the_same_rule():
+    source = ENVIRONMENT_MODEL.read_text()
+    production = re.search(r"PRODUCTION_ENVIRONMENT: EnvironmentName = '([^']+)'", source)
+    pattern = re.search(r"ENVIRONMENT_NAME_PATTERN = /(.+)/;", source)
+    assert production and production.group(1) == contract.PRODUCTION_ENVIRONMENT
+    assert pattern and pattern.group(1) == contract.ENVIRONMENT_NAME_PATTERN.pattern
+
+
+def test_hello_names_the_environment_in_the_same_field(source: str):
+    block = re.search(r"interface HelloPayload extends MqttEnvelope \{(.*?)\n\}", source, re.S)
+    assert block, "HelloPayload not found in the TypeScript contract"
+    assert "environment" in re.findall(r"^\s*(\w+)\??:", block.group(1), re.M)

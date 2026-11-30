@@ -115,7 +115,10 @@ interface MqttEnvelope {
 }
 ```
 
-- **`hello`** — `kind`, `agentName`, `agentVersion`, `capabilities`, `bootId`. The only channel that carries
+- **`hello`** — `kind`, `agentName`, `agentVersion`, `capabilities`, `bootId`, and from 1.4
+  `environment`, the name of the environment the node belongs to (absent means `production`). A
+  server refuses a node whose environment is not its own, readings and all; see
+  [Safety](../Safety.md#only-production-reaches-real-equipment). The only channel that carries
   capabilities, which is why an unknown slug can register from a `hello` but not from a status
   message. See [Nodes](Nodes.md).
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
@@ -383,6 +386,21 @@ What this means for anything speaking the contract:
 > `RC:16` is accepted, `RC:135` is Not authorized.
 
 Reload after an ACL edit with `sudo systemctl reload mosquitto`; a restart is not needed.
+
+### The environment marker
+
+`tempestas/v1/broker/environment` is not a node topic. A virtual environment's broker carries it
+retained, naming that environment, `{"schema":"brokerEnvironment/1","environment":"staging"}`. It
+is written by an identity only that broker has, `tempestas-<name>-broker`, and a virtual server
+will not start on a broker whose marker does not name its own environment. No production identity
+may write that topic, so a real broker can never carry a marker. Some may read it
+(`greenhouse-server` and `tempestas-observer` read `tempestas/v1/#`), so a virtual server given
+their copied credentials subscribes on a real broker and is refused when no marker arrives. Never
+grant `write` or `readwrite` on a pattern that covers it in `tempestas.acl`; a spec fails if one
+does. The grants live in
+[../../tools/sandbox/conf/virtual-environment.acl](../../tools/sandbox/conf/virtual-environment.acl),
+which the sandbox fills in with its name and appends to the production ACL; never copy them into
+`tempestas.acl`.
 
 ## When to update this file
 

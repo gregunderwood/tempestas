@@ -17,7 +17,7 @@ from paho.mqtt.enums import MQTTErrorCode
 from . import contract
 from . import gpio as gpio_backends
 from . import sensor as sensor_backends
-from .config import AgentConfig
+from .config import AgentConfig, refuse_real_hardware_in_a_virtual_environment
 from .ds18b20 import Ds18b20Sensors, Probe
 from .instants import parse_instant
 from .release_installer import ReleaseInstaller
@@ -225,6 +225,7 @@ class Agent:
             "agentVersion": self.agent_version,
             "bootId": self.boot_id,
             "capabilities": self.build_capabilities(),
+            "environment": self.config.environment,
         }
 
     def build_status_payload(self, state: str) -> dict:
@@ -855,6 +856,7 @@ def serialize_measurement(measurement: sensor_backends.Measurement) -> dict:
 
 def build_backends(config: AgentConfig, is_simulated: bool):
     """Wire the sensor and GPIO backends the configuration asks for."""
+    refuse_real_hardware_in_a_virtual_environment(config, is_simulated)
     world_client = WorldClient(config.world.url) if config.world.url else None
     gpio = _build_gpio(config, world_client, is_simulated)
     gpio.claim(config.gpio.lines, config.gpio.failsafe)

@@ -2,6 +2,8 @@
 
 node_id = "elantris"
 kind = "rpi"
+# Only "production" may drive real hardware; any other name is a virtual environment. See docs/Safety.md.
+environment = "production"
 
 # No heartbeat for this long and the node fails safe on its own; the night value is still open.
 deadman_s = 30.0

@@ -1,11 +1,12 @@
 import type { GpioLevel } from '../devices/device.model';
 import type { NodeCapabilities, NodeId, NodeKind } from '../nodes/node.model';
+import type { EnvironmentName } from '../environment/environment.model';
 
 export const MQTT_CONTRACT_VERSION = 'v1' as const;
 
 /** Semver for the contract: a major changes it, a minor only adds to it. Agents version as major.minor.patch. */
 export const MQTT_CONTRACT_MAJOR = 1;
-export const MQTT_CONTRACT_MINOR = 3;
+export const MQTT_CONTRACT_MINOR = 4;
 /** The contract that added `update`: a node on an older one never subscribes to it. */
 export const UPDATE_COMMAND_CONTRACT = { major: 1, minor: 1 } as const;
 export const MQTT_ROOT = `tempestas/${MQTT_CONTRACT_VERSION}` as const;
@@ -29,6 +30,15 @@ export const mqttTopics = {
   serverStatus: `${MQTT_ROOT}/server/status`,
   helloRequest: `${MQTT_ROOT}/server/hello-request`,
 } as const;
+
+/** Retained on a virtual environment's broker only, naming it; no production ACL lets anyone write it. Not a node topic. */
+export const BROKER_ENVIRONMENT_MARKER_TOPIC = `${MQTT_ROOT}/broker/environment`;
+export const BROKER_ENVIRONMENT_MARKER_SCHEMA = 'brokerEnvironment/1';
+
+export interface BrokerEnvironmentPayload {
+  schema: string;
+  environment: EnvironmentName;
+}
 
 /** "name/major": both sides reject an unknown major loudly rather than parse hopefully. */
 export const MQTT_SCHEMAS = {
@@ -70,6 +80,8 @@ export interface HelloPayload extends MqttEnvelope {
   capabilities: NodeCapabilities;
   /** Changes on every restart, so the server can detect a bounce. */
   bootId: string;
+  /** Added in 1.4; absent means production. A server refuses a node whose name is not its own. */
+  environment?: EnvironmentName;
 }
 
 export interface HeartbeatPayload extends MqttEnvelope {

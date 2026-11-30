@@ -10,15 +10,20 @@ import {
 } from '@tempestas/domain';
 import { firstValueFrom } from 'rxjs';
 import { FixedClock } from '../common/clock';
+import { EnvironmentSetting } from '../common/environment-setting';
 import {
   HEARTBEAT_INTERVAL_MS,
   MqttHardwareService,
 } from './mqtt-hardware.service';
-import type { UpdateOrder } from './hardware.service';
+import type { NodeAvailability, UpdateOrder } from './hardware.service';
 import {
   buildHelloPayload,
   FakeBrokerClient,
 } from './fake-broker-client.fixtures';
+import {
+  BrokerEnvironmentRefusedError,
+  type BrokerEnvironmentCheck,
+} from './broker-environment-check';
 
 vi.mock('mqtt', () => ({ connect: vi.fn() }));
 
@@ -429,5 +434,383 @@ describe('MqttHardwareService heartbeats', () => {
     const [heartbeat] = await sendHeartbeats();
 
     expect(heartbeat.agentVersion).toBe('1.2.0');
+  });
+});
+
+describe('MqttHardwareService in a virtual environment', () => {
+  let brokerClient: FakeBrokerClient;
+  let startedService: MqttHardwareService | undefined;
+
+  function createService(
+    environment: string,
+    checkBrokerEnvironment: BrokerEnvironmentCheck,
+  ): MqttHardwareService {
+    const config = new ConfigService({
+      CONTROLLER_ROLE: 'leader',
+      TEMPESTAS_ENVIRONMENT: environment,
+      MQTT_URL: 'mqtt://elantris:1883',
+      MQTT_USERNAME: 'tempestas-server',
+      MQTT_PASSWORD: 'staging-password',
+    });
+    const service = new MqttHardwareService(
+      config,
+      new FixedClock(NOW),
+      new EnvironmentSetting(config),
+      checkBrokerEnvironment,
+    );
+    startedService = service;
+    return service;
+  }
+
+  beforeEach(() => {
+    brokerClient = new FakeBrokerClient();
+    vi.mocked(connect).mockClear();
+    vi.mocked(connect).mockReturnValue(
+      brokerClient as unknown as ReturnType<typeof connect>,
+    );
+  });
+
+  afterEach(async () => {
+    await startedService?.onModuleDestroy();
+    startedService = undefined;
+  });
+
+  it('refuses to start on a broker not marked for its environment, before saying anything to it', async () => {
+    const service = createService('staging', async () => {
+      throw new BrokerEnvironmentRefusedError('no retained marker arrived');
+    });
+
+    await expect(service.onApplicationBootstrap()).rejects.toThrow(
+      /Refusing to start: this server is the virtual environment "staging", and mqtt:\/\/elantris:1883 is not its broker \(no retained marker arrived\)/,
+    );
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('connects, will and all, once the broker proves it carries its own name', async () => {
+    const checkBrokerEnvironment = vi.fn(async () => undefined);
+    const service = createService('staging', checkBrokerEnvironment);
+
+    await service.onApplicationBootstrap();
+
+    expect(checkBrokerEnvironment).toHaveBeenCalledWith(
+      'mqtt://elantris:1883',
+      {
+        clientId: expect.stringMatching(/^tempestas-server-/),
+        username: 'tempestas-server',
+        password: 'staging-password',
+      },
+      'staging',
+    );
+    expect(connect).toHaveBeenCalledWith(
+      'mqtt://elantris:1883',
+      expect.objectContaining({ will: expect.anything() }),
+    );
+  });
+
+  // Only the exact name production is real, so a real box misnamed `prod` is refused by its own broker.
+  it('checks the broker of a server misnamed prod, as of any virtual one', async () => {
+    const service = createService('prod', async () => {
+      throw new BrokerEnvironmentRefusedError('no retained marker arrived');
+    });
+
+    await expect(service.onApplicationBootstrap()).rejects.toThrow(
+      /virtual environment "prod"/,
+    );
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('never checks the broker of a real server, so production starts exactly as before', async () => {
+    const checkBrokerEnvironment = vi.fn(async () => undefined);
+    const service = createService('production', checkBrokerEnvironment);
+
+    await service.onApplicationBootstrap();
+
+    expect(checkBrokerEnvironment).not.toHaveBeenCalled();
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MqttHardwareService refusing a node from another environment', () => {
+  let brokerClient: FakeBrokerClient;
+  let service: MqttHardwareService;
+
+  function startService(environment: string): void {
+    const config = new ConfigService({
+      CONTROLLER_ROLE: 'leader',
+      TEMPESTAS_ENVIRONMENT: environment,
+    });
+    service = new MqttHardwareService(
+      config,
+      new FixedClock(NOW),
+      new EnvironmentSetting(config),
+      async () => undefined,
+    );
+    void service.onApplicationBootstrap();
+  }
+
+  function collectHellos(): string[] {
+    const accepted: string[] = [];
+    service.hello$.subscribe((hello) => accepted.push(hello.nodeId));
+    return accepted;
+  }
+
+  function collectSamples(): string[] {
+    const ingested: string[] = [];
+    service.samples$.subscribe((sample) => ingested.push(sample.nodeId));
+    return ingested;
+  }
+
+  function deliverSample(): void {
+    brokerClient.deliver(mqttTopics.sample('patji', 'air'), {
+      schema: MQTT_SCHEMAS.sample,
+      node: 'patji',
+      ts: NOW.toISOString(),
+      sensor: 'air',
+      measurements: {
+        co2Ppm: { value: null, valid: false, unit: 'ppm' },
+        tempC: { value: -12, valid: true, unit: 'C' },
+        humidityPct: { value: null, valid: false, unit: '%' },
+      },
+      sensorStatus: { ok: true, consecutiveFailures: 0, lastSuccessTs: null },
+    });
+  }
+
+  async function heartbeatTargets(): Promise<string[]> {
+    brokerClient.publish.mockClear();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS);
+    return brokerClient.publish.mock.calls.map(([topic]) => topic as string);
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    brokerClient = new FakeBrokerClient();
+    vi.mocked(connect).mockReturnValue(
+      brokerClient as unknown as ReturnType<typeof connect>,
+    );
+  });
+
+  async function connectToBroker(): Promise<void> {
+    await vi.advanceTimersByTimeAsync(0);
+    brokerClient.connectToBroker();
+    await vi.advanceTimersByTimeAsync(0);
+    brokerClient.acknowledgeSubscribe();
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  afterEach(async () => {
+    await service.onModuleDestroy();
+    vi.useRealTimers();
+  });
+
+  it("refuses a virtual environment's agent on a real server, and everything it sends after", async () => {
+    startService('production');
+    await connectToBroker();
+    const hellos = collectHellos();
+    const samples = collectSamples();
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'staging' }),
+    );
+    deliverSample();
+
+    expect(hellos).toEqual([]);
+    expect(samples).toEqual([]);
+    expect(await heartbeatTargets()).not.toContain(
+      mqttTopics.heartbeat('patji'),
+    );
+  });
+
+  it('forgets what a known node last said once it is refused, so its pins read unknown, not stale', async () => {
+    startService('production');
+    await connectToBroker();
+    brokerClient.deliver(
+      mqttTopics.hello('elantris'),
+      buildHelloPayload({ node: 'elantris' }),
+    );
+    brokerClient.deliver(mqttTopics.gpioState('elantris', 20), {
+      schema: MQTT_SCHEMAS.gpioState,
+      node: 'elantris',
+      ts: NOW.toISOString(),
+      pin: 20,
+      level: 1,
+      known: true,
+    });
+    const availability: NodeAvailability[] = [];
+    service.availability$.subscribe((change) => availability.push(change));
+
+    brokerClient.deliver(
+      mqttTopics.hello('elantris'),
+      buildHelloPayload({ node: 'elantris', environment: 'staging' }),
+    );
+
+    expect(service.lastPinReport('elantris', 20)).toBeNull();
+    expect(availability).toEqual([
+      { nodeId: 'elantris', online: false, at: NOW },
+    ]);
+  });
+
+  it('sends a refused node no command, so a virtual agent never takes orders from a real server', async () => {
+    startService('production');
+    await connectToBroker();
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'staging' }),
+    );
+
+    await expect(
+      service.setPin('patji', { pin: 20, level: 0 }),
+    ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherEnvironment });
+    await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
+      code: ApiErrorCode.NodeFromAnotherEnvironment,
+    });
+    expect(brokerClient.publishAsync).not.toHaveBeenCalledWith(
+      mqttTopics.gpioSet('patji'),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("takes the node back once it says hello as this server's environment", async () => {
+    startService('production');
+    await connectToBroker();
+    const hellos = collectHellos();
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'staging' }),
+    );
+
+    brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
+    const samples = collectSamples();
+    deliverSample();
+
+    expect(hellos).toEqual(['patji']);
+    expect(samples).toEqual(['patji']);
+  });
+
+  it('keeps the node refused when its next hello is one the server rejects', async () => {
+    startService('production');
+    await connectToBroker();
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'staging' }),
+    );
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ schema: 'not-a-hello' }),
+    );
+    const samples = collectSamples();
+    deliverSample();
+
+    expect(samples).toEqual([]);
+  });
+
+  it('accepts a hello with no environment on a real server, as every agent before contract 1.4 sends', async () => {
+    startService('production');
+    await connectToBroker();
+    const hellos = collectHellos();
+
+    brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
+
+    expect(hellos).toEqual(['patji']);
+  });
+
+  it("refuses a real agent's hello on a virtual server, so a virtual environment never commands a real node", async () => {
+    startService('staging');
+    await connectToBroker();
+    const hellos = collectHellos();
+
+    brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
+    brokerClient.deliver(
+      mqttTopics.hello('greenhouse'),
+      buildHelloPayload({ node: 'greenhouse', environment: 'staging' }),
+    );
+
+    expect(hellos).toEqual(['greenhouse']);
+    await expect(
+      service.setPin('patji', { pin: 20, level: 0 }),
+    ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherEnvironment });
+  });
+
+  it("refuses another virtual environment's node, not only production's", async () => {
+    startService('staging');
+    await connectToBroker();
+    const hellos = collectHellos();
+    const samples = collectSamples();
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'layout-trial' }),
+    );
+    deliverSample();
+
+    expect(hellos).toEqual([]);
+    expect(samples).toEqual([]);
+    await expect(
+      service.setPin('patji', { pin: 20, level: 0 }),
+    ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherEnvironment });
+  });
+
+  it('refuses a node whose hello names an environment that is not a name at all', async () => {
+    startService('production');
+    await connectToBroker();
+    const hellos = collectHellos();
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'Production' }),
+    );
+
+    expect(hellos).toEqual([]);
+  });
+
+  // A real agent pointed at a virtual broker is trusted by nothing until its hello names this environment.
+  it('neither heartbeats nor commands a node in a virtual environment before its hello names it', async () => {
+    startService('staging');
+    await connectToBroker();
+    brokerClient.deliver(mqttTopics.gpioState('patji', 20), {
+      schema: MQTT_SCHEMAS.gpioState,
+      node: 'patji',
+      ts: NOW.toISOString(),
+      pin: 20,
+      level: 1,
+      known: true,
+    });
+
+    expect(await heartbeatTargets()).not.toContain(
+      mqttTopics.heartbeat('patji'),
+    );
+    await expect(
+      service.setPin('patji', { pin: 20, level: 0 }),
+    ).rejects.toMatchObject({
+      code: ApiErrorCode.NodeFromAnotherEnvironment,
+      message: expect.stringContaining('has not yet said hello as "staging"'),
+    });
+    await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
+      code: ApiErrorCode.NodeFromAnotherEnvironment,
+    });
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'staging' }),
+    );
+
+    expect(await heartbeatTargets()).toContain(mqttTopics.heartbeat('patji'));
+  });
+
+  it('heartbeats a node in production before its hello, as agents that predate the hello request need', async () => {
+    startService('production');
+    await connectToBroker();
+    brokerClient.deliver(mqttTopics.gpioState('patji', 20), {
+      schema: MQTT_SCHEMAS.gpioState,
+      node: 'patji',
+      ts: NOW.toISOString(),
+      pin: 20,
+      level: 1,
+      known: true,
+    });
+
+    expect(await heartbeatTargets()).toContain(mqttTopics.heartbeat('patji'));
   });
 });

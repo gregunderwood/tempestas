@@ -2,6 +2,8 @@
 
 NODE_ID = "braize"
 NODE_KIND = "pico"
+# Any name but "production" is a virtual environment: the board then drives no relay and reads no probe.
+ENVIRONMENT = "production"
 # Which file in boards/ the deploy installs as board.py.
 BOARD = "pico_w"
 

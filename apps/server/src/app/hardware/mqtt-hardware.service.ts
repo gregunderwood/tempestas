@@ -24,6 +24,7 @@ import {
   type ControllerRole,
   resolveControllerRole,
 } from '../common/controller-role';
+import { EnvironmentSetting } from '../common/environment-setting';
 import {
   HardwareError,
   HardwareService,
@@ -53,12 +54,20 @@ import {
   parseJson,
   parseNodeTopic,
   readCommandIssuer,
+  readHelloEnvironment,
   toGpioLines,
   verifyResult,
   type CommandTopicKind,
   type Decoded,
 } from './mqtt-codec';
 import { isPinKeyOfNode, toPinKey } from './pin-key';
+import { rejectAfter } from './reject-after';
+import {
+  confirmBrokerEnvironment,
+  BrokerEnvironmentRefusedError,
+  type BrokerEnvironmentCheck,
+  type BrokerCredentials,
+} from './broker-environment-check';
 
 const COMMAND_TIMEOUT_MS = 5_000;
 // Outlives the ack timeout, yet short enough that a queued or replayed command is refused.
@@ -113,6 +122,8 @@ export class MqttHardwareService
   private readonly isOnlineByNode = new Map<NodeId, boolean>();
   private readonly knownNodes = new Set<NodeId>();
   private readonly acceptedAgentVersionByNode = new Map<NodeId, string>();
+  private readonly nodesFromAnotherEnvironment = new Set<NodeId>();
+  private readonly nodesHelloedFromThisEnvironment = new Set<NodeId>();
   private readonly lastActedAt = new Map<string, number>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private commandCount = 0;
@@ -126,6 +137,10 @@ export class MqttHardwareService
   constructor(
     private readonly config: ConfigService,
     private readonly clock: Clock,
+    private readonly environment: EnvironmentSetting = new EnvironmentSetting(
+      config,
+    ),
+    private readonly checkBrokerEnvironment: BrokerEnvironmentCheck = confirmBrokerEnvironment,
   ) {
     super();
     this.epoch = this.clock.now().getTime();
@@ -140,8 +155,9 @@ export class MqttHardwareService
   }
 
   // Not in the constructor: every onModuleInit, the registry's included, must subscribe first.
-  onApplicationBootstrap(): void {
+  async onApplicationBootstrap(): Promise<void> {
     const url = this.config.get<string>('MQTT_URL', DEFAULT_MQTT_URL);
+    if (this.environment.isVirtual) await this.refuseUnlessOwnBroker(url);
     const options = this.buildClientOptions();
     const client = connect(url, options);
     this.client = client;
@@ -163,11 +179,13 @@ export class MqttHardwareService
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
     this.refuseIfFollower('set a pin');
+    this.refuseUnlessFromThisEnvironment(nodeId);
     return this.dispatch(nodeId, [command]);
   }
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
     this.refuseIfFollower('update a node');
+    this.refuseUnlessFromThisEnvironment(nodeId);
     const client = this.requireConnectedClient();
     this.refuseIfKnownOffline(nodeId);
     const payload = buildUpdate(
@@ -202,19 +220,42 @@ export class MqttHardwareService
     this.acceptedAgentVersionByNode.set(hello.nodeId, hello.agentVersion);
   }
 
-  private buildClientOptions(): IClientOptions & { clientId: string } {
+  // Before the real connection, which carries the will: refused here, the server has said nothing to the broker.
+  private async refuseUnlessOwnBroker(url: string): Promise<void> {
+    const name = this.environment.name;
+    try {
+      await this.checkBrokerEnvironment(url, this.readClientIdentity(), name);
+    } catch (error: unknown) {
+      const refusal =
+        `Refusing to start: this server is the virtual environment "${name}", and ${url} is not its broker ` +
+        `(${describeError(error)}). A virtual environment must never reach real equipment; see docs/Safety.md.`;
+      this.logger.error(refusal);
+      throw new BrokerEnvironmentRefusedError(refusal);
+    }
+    this.logger.log(
+      `Virtual environment "${name}": ${url} carries its marker, so it is this environment's broker`,
+    );
+  }
+
+  private readClientIdentity(): BrokerCredentials {
     const username = this.config.get<string>('MQTT_USERNAME', '');
     const password = this.config.get<string>('MQTT_PASSWORD', '');
     return {
       clientId: `tempestas-server-${process.pid}`,
+      ...(username ? { username } : {}),
+      ...(password ? { password } : {}),
+    };
+  }
+
+  private buildClientOptions(): IClientOptions & { clientId: string } {
+    return {
+      ...this.readClientIdentity(),
       // A persistent session is a queue of commands waiting to replay on reconnect.
       clean: true,
       // Ours is the only subscribe, so its acknowledgement is a real SUBACK, not a library shortcut.
       resubscribe: false,
       reconnectPeriod: RECONNECT_PERIOD_MS,
       connectTimeout: CONNECT_TIMEOUT_MS,
-      ...(username ? { username } : {}),
-      ...(password ? { password } : {}),
       // Leader only: a follower crashing must not tell every node to fail safe.
       ...(this.isLeader ? { will: this.buildServerWill() } : {}),
     };
@@ -362,6 +403,28 @@ export class MqttHardwareService
     return acknowledgement;
   }
 
+  private refuseUnlessFromThisEnvironment(nodeId: NodeId): void {
+    if (this.nodesFromAnotherEnvironment.has(nodeId)) {
+      throw new HardwareError(
+        ApiErrorCode.NodeFromAnotherEnvironment,
+        `Node "${nodeId}" said hello from another environment than this server's "${this.environment.name}", so nothing is sent to it`,
+      );
+    }
+    if (this.mayCommand(nodeId)) return;
+    throw new HardwareError(
+      ApiErrorCode.NodeFromAnotherEnvironment,
+      `Node "${nodeId}" has not yet said hello as "${this.environment.name}", so this virtual environment sends it nothing`,
+    );
+  }
+
+  // Production keeps heartbeating a node known before its hello: holding back would fail every real node safe if the hello were lost.
+  private mayCommand(nodeId: NodeId): boolean {
+    return (
+      !this.environment.isVirtual ||
+      this.nodesHelloedFromThisEnvironment.has(nodeId)
+    );
+  }
+
   // Only a positive offline: a node not yet heard from is left to the ack timeout.
   private refuseIfKnownOffline(nodeId: NodeId): void {
     if (this.isOnlineByNode.get(nodeId) !== false) return;
@@ -437,6 +500,11 @@ export class MqttHardwareService
 
     const now = this.clock.now();
     const nodeId = parsed.nodeId;
+    if (parsed.kind === 'hello') {
+      this.recordEnvironmentOfHello(nodeId, json.value, now);
+    }
+    // Refused whole, readings too: a virtual environment's readings would drive production's rules, and the reverse.
+    if (this.nodesFromAnotherEnvironment.has(nodeId)) return;
     this.knownNodes.add(nodeId);
 
     switch (parsed.kind) {
@@ -465,6 +533,39 @@ export class MqttHardwareService
       case 'update-status':
         return this.receiveUpdateStatus(nodeId, json.value);
     }
+  }
+
+  private recordEnvironmentOfHello(
+    nodeId: NodeId,
+    raw: Record<string, unknown>,
+    now: Date,
+  ): void {
+    const nodeEnvironment = readHelloEnvironment(raw);
+    const serverEnvironment = this.environment.name;
+    if (nodeEnvironment === serverEnvironment) {
+      const isAcceptableHello = decodeHello(raw, nodeId, now).ok;
+      if (!isAcceptableHello) return;
+      this.nodesFromAnotherEnvironment.delete(nodeId);
+      this.nodesHelloedFromThisEnvironment.add(nodeId);
+      return;
+    }
+    if (this.nodesFromAnotherEnvironment.has(nodeId)) return;
+    this.nodesFromAnotherEnvironment.add(nodeId);
+    this.forgetRefusedNode(nodeId, now);
+    this.logger.error(
+      `Refused node "${nodeId}": its hello says environment "${nodeEnvironment}", and this server is "${serverEnvironment}". ` +
+        `Nothing from it is ingested, and no heartbeat or command is sent to it, until it says hello as "${serverEnvironment}".`,
+    );
+  }
+
+  // Its status and gpio/state are dropped from now on, so what it last said would otherwise stay live.
+  private forgetRefusedNode(nodeId: NodeId, now: Date): void {
+    this.knownNodes.delete(nodeId);
+    this.nodesHelloedFromThisEnvironment.delete(nodeId);
+    this.isOnlineByNode.delete(nodeId);
+    this.acceptedAgentVersionByNode.delete(nodeId);
+    this.forgetLastReports(nodeId);
+    this.availability.next({ nodeId, online: false, at: now });
   }
 
   private receiveHello(
@@ -720,6 +821,7 @@ export class MqttHardwareService
     const client = this.client;
     if (!client) return;
     for (const nodeId of this.knownNodes) {
+      if (!this.mayCommand(nodeId)) continue;
       client.publish(
         mqttTopics.heartbeat(nodeId),
         JSON.stringify(this.buildHeartbeat(nodeId)),
@@ -787,16 +889,4 @@ export class MqttHardwareService
     }
     return this.client;
   }
-}
-
-function rejectAfter<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  reason: string,
-): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((neverResolves, reject) => {
-    timer = setTimeout(() => reject(new Error(reason)), timeoutMs);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }

@@ -1,6 +1,8 @@
 # Sandbox greenhouse. Mirrors the far-end Pi 5 as verified 2026-09-10.
 node_id = "greenhouse"
 kind = "rpi"
+# up.sh writes in the sandbox's name; left as is, it is no name and the agent refuses to start.
+environment = "ENVIRONMENT_NAME"
 agent_version = "0.1.0"
 deadman_s = 30.0
 

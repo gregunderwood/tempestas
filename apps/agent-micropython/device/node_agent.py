@@ -19,6 +19,11 @@ TEMPERATURE_DECIMAL_PLACES = 2
 KNOWN_LEVELS = (0, 1)
 
 
+def read_environment_name(settings):
+    # An update never replaces settings.py, so a board set up before environments has no ENVIRONMENT.
+    return getattr(settings, "ENVIRONMENT", contract.PRODUCTION_ENVIRONMENT)
+
+
 class NodeAgent:
     def __init__(self, settings, publisher, relay_lines, probes, clock, log, boot_id, updates):
         self.settings = settings
@@ -29,6 +34,9 @@ class NodeAgent:
         self.log = log
         self.boot_id = boot_id
         self.node_id = settings.NODE_ID
+        self.environment = read_environment_name(settings)
+        # Every pin and probe on a board is real, so any name but production, valid or not, leaves them alone.
+        self.is_virtual_environment = contract.is_virtual_environment(self.environment)
         self.agent_version = read_agent_version()
         self.sequence_number = 0
         self.bound_controller = None
@@ -78,7 +86,7 @@ class NodeAgent:
             self.report_refusal(verdict)
             return
         command = json.loads(payload)
-        line_results = [self.apply_line(line) for line in command["lines"]]
+        line_results = [self.answer_line(line) for line in command["lines"]]
         self.send(
             "gpioResult",
             contract.build_gpio_result_topic(self.node_id),
@@ -90,6 +98,19 @@ class NodeAgent:
         return [
             line_result["pin"] for line_result in line_results if line_result["pin"] in self.relay_lines.lines
         ]
+
+    def answer_line(self, line):
+        if not self.is_virtual_environment:
+            return self.apply_line(line)
+        reason = "this board is in the virtual environment %r, and its pins are real" % self.environment
+        self.log("refused pin %d: %s" % (line["pin"], reason))
+        return {
+            "pin": line["pin"],
+            "requested": line["level"],
+            "readback": None,
+            "ok": False,
+            "error": reason,
+        }
 
     def apply_line(self, line):
         pin = line["pin"]
@@ -180,6 +201,8 @@ class NodeAgent:
         self.publish_alarm(alarm_code, CRITICAL_SEVERITY, message)
 
     def publish_readings(self):
+        if self.is_virtual_environment:
+            return
         for reading in self.probes.read_all():
             topic = contract.build_sample_topic(self.node_id, reading.sensor_id)
             self.send("sample", topic, self.build_sample_payload(reading))
@@ -244,6 +267,7 @@ class NodeAgent:
         payload["agentVersion"] = self.agent_version
         payload["bootId"] = self.boot_id
         payload["capabilities"] = self.describe_capabilities()
+        payload["environment"] = self.environment
         return payload
 
     def build_status_payload(self, state):

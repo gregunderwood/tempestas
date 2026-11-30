@@ -1,0 +1,6 @@
+
+# Appended to the production ACL by up.sh only, so no real broker carries these lines.
+pattern read tempestas/v1/broker/environment
+
+user MARKER_IDENTITY
+topic write tempestas/v1/broker/environment

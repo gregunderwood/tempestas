@@ -1,6 +1,8 @@
 import type { DataSource, Repository } from 'typeorm';
+import { ConfigService } from '@nestjs/config';
 import { DeviceRole, type RulesEvaluation } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
+import { EnvironmentSetting } from '../common/environment-setting';
 import type { NodesService } from '../nodes/nodes.service';
 import type { SensorReadingEntity } from '../readings/models';
 import type { RulesService } from '../rules/rules.service';
@@ -36,6 +38,7 @@ interface Setup {
   latestReadingPerSensor?: { slug: string; sensorId: string; latest: Date }[];
   divergences?: DivergenceLog;
   timezoneDisagreements?: TimezoneDisagreement[];
+  environment?: string;
 }
 
 function makeService(setup: Setup = {}) {
@@ -83,6 +86,9 @@ function makeService(setup: Setup = {}) {
     {
       findDisagreements: () => setup.timezoneDisagreements ?? [],
     } as unknown as TimezoneCheckService,
+    new EnvironmentSetting(
+      new ConfigService({ TEMPESTAS_ENVIRONMENT: setup.environment }),
+    ),
   );
 }
 
@@ -97,6 +103,20 @@ describe('HealthService', () => {
     });
     expect(report.readings.ageSeconds).toBe(0);
     expect(report.rules.ageSeconds).toBe(0);
+  });
+
+  it('says it is production unless configured with another name', async () => {
+    expect((await makeService().check()).environment).toBe('production');
+  });
+
+  it('names its virtual environment, with or without its database', async () => {
+    const staging = await makeService({ environment: 'staging' }).check();
+    const stagingWithoutDatabase = await makeService({
+      environment: 'staging',
+      isDatabaseUp: false,
+    }).check();
+    expect(staging.environment).toBe('staging');
+    expect(stagingWithoutDatabase.environment).toBe('staging');
   });
 
   it('is degraded when readings have stopped arriving', async () => {

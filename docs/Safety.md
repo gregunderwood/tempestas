@@ -380,6 +380,74 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
 4. **Keep the global throttler.** It protects against a runaway client loop, which is the failure
    that actually happens on a home LAN.
 
+## Only production reaches real equipment
+
+Every Tempestas site runs as a named **environment**: a server, a broker, a database and nodes.
+`production` is the real one, and the only name that may touch real equipment. Any other name is a
+**virtual environment**, running on the simulator: `staging` for a clone of production,
+`layout-trial` for rearranging, `pr-214` for one PR, `model-<site>` for another site. The sandbox
+([../tools/sandbox/README.md](../tools/sandbox/README.md)) brings one up on a laptop, named
+`sandbox` unless told otherwise. A virtual environment runs the real server, the real agents and
+the production ACL, which is what makes it worth trusting, and also why one wrong setting could
+point its rules at a real burner. So the separation is built in layers, each of which fails closed
+on its own:
+
+1. **Every process knows its name.** `TEMPESTAS_ENVIRONMENT` holds it: lowercase letters, digits
+   and hyphens, starting with a letter, at most 32 characters. Unset means `production`, so every
+   box configured before environments existed is unchanged. The server, the Linux agent
+   (`TEMPESTAS_ENVIRONMENT` or `environment` in `agent.toml`) and the MicroPython agent
+   (`ENVIRONMENT` in `settings.py`) all read it. The server and the Linux agent refuse an invalid
+   name at startup rather than guess. Real or virtual is decided from the name alone, with no
+   second flag that could disagree with it, so a real box misnamed `prod` is virtual and fails
+   safe: its server refuses its broker and its agent refuses its GPIO.
+2. **A virtual server starts only on its own broker.** Before its real connection, a virtual
+   server opens a separate probe with **no will and no publish**, subscribes to the retained
+   `tempestas/v1/broker/environment` marker, and exits unless the marker names **its own**
+   environment within 5 s. A `staging` server refuses a `layout-trial` broker as well as
+   production's. Only a virtual environment's broker carries a marker: the sandbox appends
+   [../tools/sandbox/conf/virtual-environment.acl](../tools/sandbox/conf/virtual-environment.acl)
+   to the production ACL, and the production ACL lets no identity write the topic, so it cannot be
+   forged onto a real broker. Some production identities may read it, so on a real broker the probe
+   is refused either by its subscription or by the timeout; `production-acl.spec.ts` fails if
+   `tempestas.acl` ever grants a write that covers the marker. The probe carries no will because a
+   virtual server's will on a real broker would tell every real node the server is gone. The check
+   runs once, at startup; a reconnect goes back to the same `MQTT_URL` without repeating it. A
+   production server makes no such check, so production starts exactly as before.
+3. **A server refuses a node from another environment.** Since contract 1.4 every `hello` names
+   its `environment`; an absent one is `production`, as every older agent is. A server that hears
+   a hello naming any environment but its own logs it at ERROR and refuses the node whole from
+   that hello on: no registration, no heartbeat, no command or update
+   (`NODE_FROM_ANOTHER_ENVIRONMENT`), and **none of its readings**, because a simulated cold snap
+   would otherwise switch a real heater. What the node said before is forgotten too: it is reported
+   offline and its pins become unknown, never left at their last level. It is taken back only by a
+   hello naming the server's own environment that the server accepts. Before a node's first hello
+   since the server started, its readings are ingested by either kind of server. A virtual server
+   sends such a node no heartbeat and no command until an accepted hello names its environment, so
+   a real agent pointed at a virtual broker is never bound or switched. A production server keeps
+   heartbeating and commanding a node it knows from its retained status, as before: heartbeats are
+   what keep real nodes out of failsafe, so holding them back for a hello that was lost (the
+   server's `online` publish failing, say) would fail every real node safe. Tightening that is a
+   change to production's heartbeat path, and is left for its own issue.
+4. **A virtual agent drives no hardware.** A Linux agent in a virtual environment refuses to start
+   with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
+   `--simulated`. Every pin and probe on a MicroPython board is real, so a board whose `ENVIRONMENT`
+   is anything but `production`, valid or not, answers every `gpio/set` with a failed
+   `gpio/result` naming the reason, drives nothing, and publishes no readings.
+5. **A virtual environment's credentials are never real ones.** `up.sh` generates a fresh password
+   for every identity on every run, prefixed with the environment's name, and keeps it in
+   `tools/sandbox/run/credentials/` (git-ignored, 0600). A copied sandbox config cannot
+   authenticate against a real broker, and a real one cannot against the sandbox's.
+6. **A virtual environment says which it is.** Every page of its web app carries a permanent
+   magenta banner naming it, "Virtual environment: staging · no real equipment", and every tab
+   title starts with the name, `staging · `. Production shows no banner. The browser learns the
+   name from the server over the socket; `GET /api/health` reports it too. See
+   [Web App](Web%20App.md#the-virtual-environment-banner).
+
+`tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a virtual
+environment. It runs the fake driver, so it has no broker or relay to protect, and screenshots of it
+should look like production. Set `TEMPESTAS_ENVIRONMENT=staging` (or any other name) in its
+environment to see the banner on purpose.
+
 ## The transition interaction
 
 During the side-by-side period the legacy Flask app runs the exhaust fan on its own thresholds while
@@ -415,3 +483,4 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - The dead-man timings are decided
 - A device's polarity or pin assignment changes
 - The auth posture changes, or the system stops being LAN-only
+- A way into a virtual environment, or out of one, is added or closed

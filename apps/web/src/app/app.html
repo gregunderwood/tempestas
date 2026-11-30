@@ -39,7 +39,16 @@
   <div class="temp-scrim" aria-hidden="true" (click)="closeMenu()"></div>
   }
 
-  <div class="temp-content">
+  <div
+    class="temp-content"
+    [class.temp-content-virtual-environment]="virtualEnvironmentBanner()"
+  >
+    @if (virtualEnvironmentBanner(); as banner) {
+    <div class="temp-virtual-environment-banner" role="status">
+      {{ banner }}
+    </div>
+    }
+
     <header class="temp-top-bar">
       <button
         #menuButton

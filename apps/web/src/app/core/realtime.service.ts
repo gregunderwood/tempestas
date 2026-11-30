@@ -7,6 +7,8 @@ import {
   type Node,
   type Reading,
   type RulesCycle,
+  type EnvironmentName,
+  type EnvironmentNotice,
   type SystemStatus,
 } from '@tempestas/domain';
 import {
@@ -42,6 +44,8 @@ export class RealtimeService implements OnDestroy {
   readonly nodePushes = signal<ReadonlyMap<string, PushedNode>>(new Map());
   readonly latestRulesCycle = signal<RulesCycle | null>(null);
   readonly serverClockOffsetMilliseconds = signal(0);
+  // Kept across a disconnect: a virtual environment does not stop being one while its socket is down.
+  readonly environmentName = signal<EnvironmentName | null>(null);
 
   private socket?: Socket;
   private hasConnectedBefore = false;
@@ -69,6 +73,9 @@ export class RealtimeService implements OnDestroy {
     );
     socket.on(REALTIME_EVENTS.rulesCycle, (cycle: RulesCycle) =>
       this.latestRulesCycle.set(cycle),
+    );
+    socket.on(REALTIME_EVENTS.environment, (notice: EnvironmentNotice) =>
+      this.environmentName.set(notice.environment),
     );
   }
 
