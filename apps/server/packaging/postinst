@@ -2,15 +2,18 @@
 set -e
 . /usr/share/debconf/confmodule
 
+ACTION="$1"
+PREVIOUS_VERSION="${2:-}"
 SERVICE_USER=tempestas
 CONFIG_DIRECTORY=/etc/tempestas
 SERVER_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/server.env
 STATE_DIRECTORY=/var/lib/tempestas
 APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
+STOPPED_BY_REMOVAL_MARKER=$STATE_DIRECTORY/server-stopped-by-removal
 BACKUP_DIRECTORY=/var/backups/tempestas
 DATABASE_NAME=tempestas
 DATABASE_USER=tempestas
-DATABASE_PASSWORD_PATTERN='^[A-Za-z0-9][A-Za-z0-9]*$'
+DATABASE_PASSWORD_PATTERN='^[A-Za-z0-9]+$'
 DEFAULT_PORT=7000
 NODE=/usr/lib/tempestas/node/bin/node
 SERVER_UNIT=tempestas-server.service
@@ -21,7 +24,6 @@ PACKAGED_UNITS="tempestas-server.service tempestas-migrate@show.service tempesta
 EXIT_MIGRATIONS_PENDING=3
 EXIT_IRREVERSIBLE_MIGRATIONS_PENDING=4
 EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED=5
-MANAGED_SETTINGS_PATTERN='^[[:space:]]*(CONTROLLER_ROLE|HARDWARE_DRIVER|MQTT_URL|MQTT_USERNAME|MQTT_PASSWORD|DATABASE_HOST|DATABASE_PORT|DATABASE_NAME|DATABASE_USER|DATABASE_PASSWORD)[[:space:]]*='
 
 say() {
   echo "$*" >&2
@@ -52,16 +54,25 @@ is_configured() {
 
 # dpkg-reconfigure runs postinst with `configure`, and says it is a reconfigure only through this variable.
 is_reconfiguring() {
-  [ "$1" = reconfigure ] || [ "${DEBCONF_RECONFIGURE:-}" = 1 ]
+  [ "$ACTION" = reconfigure ] || [ "${DEBCONF_RECONFIGURE:-}" = 1 ]
 }
 
 should_write_configuration() {
-  is_reconfiguring "$1" || ! is_configured
+  is_reconfiguring || ! is_configured
 }
 
 is_update_from_another_version() {
-  [ "$1" = configure ] && [ -n "$2" ] && ! is_reconfiguring "$1" &&
-    dpkg --compare-versions "$2" ne "$(dpkg-query --show --showformat='${Version}' tempestas-server)"
+  [ -n "$PREVIOUS_VERSION" ] && ! is_reconfiguring &&
+    dpkg --compare-versions "$PREVIOUS_VERSION" ne "$(dpkg-query --show --showformat='${Version}' tempestas-server)"
+}
+
+# A failed reconfigure leaves the package configured, a failed install leaves it for dpkg to finish.
+say_how_to_retry() {
+  if is_reconfiguring; then
+    say "Then run: sudo dpkg-reconfigure tempestas-server"
+  else
+    say "Then run: sudo dpkg --configure -a"
+  fi
 }
 
 has_broker_login() {
@@ -79,9 +90,10 @@ are_answers_plain() {
   is_plain_setting "$MQTT_URL" && is_plain_setting "$MQTT_USERNAME" && is_plain_setting "$MQTT_PASSWORD"
 }
 
-# As systemd reads it: spaces allowed around the name and the =, trailing ones dropped, the last assignment winning.
+# As systemd reads it: spaces around the name and the = allowed, trailing ones and enclosing quotes dropped, the last one winning.
 read_existing_setting() {
-  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null | sed 's/[[:space:]]*$//' | tail -n 1
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null |
+    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" | tail -n 1
 }
 
 reuse_or_generate_database_password() {
@@ -111,6 +123,26 @@ forget_broker_password() {
   db_set tempestas-server/broker-password ""
 }
 
+# Called at top level, where set -e holds: sh ignores it inside a function used as a condition.
+read_answers_or_stop() {
+  read_answers
+  forget_broker_password
+  if ! has_broker_login; then
+    if is_configured; then
+      say "A server needs a broker login, so nothing was changed; it keeps running with $SERVER_ENVIRONMENT_FILE as it was."
+    else
+      say "The server is installed but not started: it has no broker login yet. Give it one with: sudo dpkg-reconfigure tempestas-server"
+    fi
+    db_stop
+    exit 0
+  fi
+  if ! are_answers_plain; then
+    say "The broker URL, username and password may not contain spaces, quotes, backslashes or \$; nothing was configured."
+    say_how_to_retry
+    exit 1
+  fi
+}
+
 # postgresql.service is an umbrella that succeeds even when no cluster starts, so readiness is asked of Postgres itself.
 wait_for_postgres() {
   if is_systemd_running; then
@@ -119,8 +151,8 @@ wait_for_postgres() {
   waited_seconds=0
   until runuser -u postgres -- psql --quiet --no-psqlrc --command='SELECT 1' >/dev/null 2>&1; do
     if [ "$waited_seconds" -ge "$POSTGRES_WAIT_SECONDS" ]; then
-      say "Postgres is not accepting connections, so nothing was configured; see: systemctl status 'postgresql@*'"
-      say "Once it is: sudo dpkg --configure -a"
+      say "Postgres is not accepting connections, so nothing was configured; get it running: systemctl status 'postgresql@*'"
+      say_how_to_retry
       exit 1
     fi
     sleep 1
@@ -138,10 +170,18 @@ SELECT 'CREATE DATABASE $DATABASE_NAME OWNER $DATABASE_USER' WHERE NOT EXISTS (S
 SQL
 }
 
-# Anything added by hand, PORT and AGENT_RELEASES_URL among them, survives a reconfigure.
+write_managed_settings() {
+  printf '%s\n' "CONTROLLER_ROLE=$CONTROLLER_ROLE" "HARDWARE_DRIVER=mqtt"
+  printf '%s\n' "MQTT_URL=$MQTT_URL" "MQTT_USERNAME=$MQTT_USERNAME" "MQTT_PASSWORD=$MQTT_PASSWORD"
+  printf '%s\n' "DATABASE_HOST=127.0.0.1" "DATABASE_PORT=5432" "DATABASE_NAME=$DATABASE_NAME"
+  printf '%s\n' "DATABASE_USER=$DATABASE_USER" "DATABASE_PASSWORD=$DATABASE_PASSWORD"
+}
+
+# Every other line survives, PORT and AGENT_RELEASES_URL among them; the managed names come from what was just written.
 keep_unmanaged_settings() {
+  managed_names="$(cut -d= -f1 "$1" | paste -sd '|')"
   if is_configured; then
-    grep -vE "$MANAGED_SETTINGS_PATTERN" "$SERVER_ENVIRONMENT_FILE" || true
+    grep -vE "^[[:space:]]*($managed_names)[[:space:]]*=" "$SERVER_ENVIRONMENT_FILE" || true
   fi
 }
 
@@ -149,45 +189,11 @@ write_server_environment() {
   partial_file="$SERVER_ENVIRONMENT_FILE.partial"
   (
     umask 077
-    {
-      printf '%s\n' "CONTROLLER_ROLE=$CONTROLLER_ROLE" "HARDWARE_DRIVER=mqtt"
-      printf '%s\n' "MQTT_URL=$MQTT_URL" "MQTT_USERNAME=$MQTT_USERNAME" "MQTT_PASSWORD=$MQTT_PASSWORD"
-      printf '%s\n' "DATABASE_HOST=127.0.0.1" "DATABASE_PORT=5432" "DATABASE_NAME=$DATABASE_NAME"
-      printf '%s\n' "DATABASE_USER=$DATABASE_USER" "DATABASE_PASSWORD=$DATABASE_PASSWORD"
-      keep_unmanaged_settings
-    } >"$partial_file"
+    write_managed_settings >"$partial_file"
+    keep_unmanaged_settings "$partial_file" >>"$partial_file"
   )
   chown root:root "$partial_file"
   mv "$partial_file" "$SERVER_ENVIRONMENT_FILE"
-}
-
-# Top level rather than a function called in a condition, where sh would ignore set -e for every line in it.
-configure_server_or_stop() {
-  read_answers
-  forget_broker_password
-  if ! has_broker_login && is_configured; then
-    say "A server needs a broker login, so nothing was changed; it keeps running with $SERVER_ENVIRONMENT_FILE as it was."
-    db_stop
-    exit 0
-  fi
-  if ! has_broker_login; then
-    say "The server is installed but not started: it has no broker login yet. Give it one with: sudo dpkg-reconfigure tempestas-server"
-    db_stop
-    exit 0
-  fi
-  if ! are_answers_plain; then
-    say "The broker URL, username and password may not contain spaces, quotes, backslashes or $; nothing was configured."
-    say "Answer again with: sudo dpkg-reconfigure tempestas-server"
-    exit 1
-  fi
-}
-
-# Never over one already set aside, so a retried update cannot bury the older version's record under the newer.
-set_aside_previous_versions_record() {
-  set_aside_record="$STATE_DIRECTORY/applied-migrations-$1.json"
-  if [ -f "$APPLIED_MIGRATIONS_FILE" ] && [ ! -e "$set_aside_record" ]; then
-    mv "$APPLIED_MIGRATIONS_FILE" "$set_aside_record"
-  fi
 }
 
 # A hand-installed unit in /etc outranks the package's and runs some other release's code.
@@ -200,11 +206,35 @@ require_packaged_units() {
     case "$fragment_path" in
       "$PACKAGED_UNIT_DIRECTORY"/*) ;;
       *)
-        say "systemd runs $unit from $fragment_path, not from this package; remove that file, run 'sudo systemctl daemon-reload', then 'sudo dpkg --configure -a'."
+        say "systemd runs $unit from ${fragment_path:-nowhere}, not from this package; remove that file and run 'sudo systemctl daemon-reload'."
+        say_how_to_retry
         exit 1
         ;;
     esac
   done
+}
+
+# Never over one already set aside, so a retried update cannot bury the older version's record under the newer.
+set_aside_previous_versions_record() {
+  set_aside_record="$STATE_DIRECTORY/applied-migrations-$PREVIOUS_VERSION.json"
+  if [ -f "$APPLIED_MIGRATIONS_FILE" ] && [ ! -e "$set_aside_record" ]; then
+    mv "$APPLIED_MIGRATIONS_FILE" "$set_aside_record"
+  fi
+}
+
+# A show that never ran also exits 0 here, so only a run that finished counts as nothing pending.
+read_show_status() {
+  systemctl reset-failed tempestas-migrate@show.service 2>/dev/null || true
+  if systemctl start tempestas-migrate@show.service 2>/dev/null; then
+    echo 0
+    return
+  fi
+  show_status="$(systemctl show --property=ExecMainStatus --value tempestas-migrate@show.service)"
+  if [ "${show_status:-0}" = 0 ]; then
+    echo "not run"
+  else
+    echo "$show_status"
+  fi
 }
 
 run_migrations() {
@@ -213,21 +243,11 @@ run_migrations() {
   if systemctl start tempestas-migrate@run.service 2>/dev/null; then
     return
   fi
-  run_status="$(systemctl show --property=ExecMainStatus --value tempestas-migrate@run.service)"
-  if [ "$run_status" = "$EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED" ]; then
+  if [ "$(systemctl show --property=ExecMainStatus --value tempestas-migrate@run.service)" = "$EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED" ]; then
     say "The migrations were applied but not recorded, so revert-applied cannot undo them; revert by hand if you need to."
   fi
   say "The backup or the migration failed, and the server was not restarted; see: journalctl -u tempestas-backup.service -u tempestas-migrate@run.service -n 50"
   exit 1
-}
-
-read_show_status() {
-  if systemctl start tempestas-migrate@show.service 2>/dev/null; then
-    echo 0
-    return
-  fi
-  systemctl show --property=ExecMainStatus --value tempestas-migrate@show.service
-  systemctl reset-failed tempestas-migrate@show.service
 }
 
 # As a deploy does, but with no flag to allow an irreversible one: a human decides, and the server is left as it was.
@@ -243,25 +263,34 @@ migrate_if_pending() {
       exit 1
       ;;
     *)
-      say "Could not check the migrations (status $show_status); see: journalctl -u tempestas-migrate@show.service -n 20"
+      say "Could not check the migrations ($show_status); see: journalctl -u tempestas-migrate@show.service -n 20"
       exit 1
       ;;
   esac
+}
+
+was_stopped_by_removal() {
+  [ -e "$STOPPED_BY_REMOVAL_MARKER" ]
 }
 
 is_left_off_by_hand() {
   ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"
 }
 
-# Only a run that writes server.env enables the server, so an update never turns back on one someone turned off.
+# Only writing server.env or undoing a removal enables the server, so an update never turns on one someone turned off.
+should_enable_server() {
+  [ "$wrote_configuration" = yes ] || was_stopped_by_removal
+}
+
 should_start_server() {
-  [ "$wrote_configuration" = yes ] || ! is_left_off_by_hand
+  should_enable_server || ! is_left_off_by_hand
 }
 
 # Called at top level, so a failed enable or restart fails the install rather than reporting a role the server does not run.
 start_server() {
-  if [ "$wrote_configuration" = yes ]; then
+  if should_enable_server; then
     systemctl enable --quiet "$SERVER_UNIT"
+    rm -f "$STOPPED_BY_REMOVAL_MARKER"
   fi
   # A deliberate restart must not count against the start limit meant for crash loops.
   systemctl reset-failed "$SERVER_UNIT"
@@ -271,7 +300,8 @@ start_server() {
 # A warning, not a failure: the package is installed either way, and the journal says why.
 report_health() {
   port="$(read_existing_setting PORT)"
-  if HEALTH_URL="http://127.0.0.1:${port:-$DEFAULT_PORT}/api/health" WAIT_SECONDS="$HEALTH_WAIT_SECONDS" "$NODE" -e '
+  port="${port:-$DEFAULT_PORT}"
+  if HEALTH_URL="http://127.0.0.1:$port/api/health" WAIT_SECONDS="$HEALTH_WAIT_SECONDS" "$NODE" -e '
     const deadline = Date.now() + Number(process.env.WAIT_SECONDS) * 1000;
     async function isDatabaseHealthy() {
       try {
@@ -288,42 +318,53 @@ report_health() {
       process.exit(1);
     })();
   '; then
-    say "The server is up: http://$(hostname):${port:-$DEFAULT_PORT}/"
+    say "The server is up as $(read_existing_setting CONTROLLER_ROLE): http://$(hostname):$port/"
   else
     say "The server did not report a healthy database in ${HEALTH_WAIT_SECONDS}s; see: journalctl -u $SERVER_UNIT -n 50"
   fi
 }
 
-case "$1" in
-  configure | reconfigure)
-    create_service_user
-    create_directories
-    if is_systemd_running; then
-      systemctl daemon-reload
-      require_packaged_units
-    fi
-    wrote_configuration=no
-    if should_write_configuration "$1"; then
-      configure_server_or_stop
-      wait_for_postgres
-      create_database
-      write_server_environment
-      say "Configured as $CONTROLLER_ROLE, with $SERVER_ENVIRONMENT_FILE readable by root only"
-      wrote_configuration=yes
-    fi
-    # Services started below must not inherit debconf's pipe, or the install waits on them.
-    db_stop
-    if is_systemd_running; then
-      if is_update_from_another_version "$1" "$2"; then
-        set_aside_previous_versions_record "$2"
-      fi
-      migrate_if_pending
-      if should_start_server; then
-        start_server
-        report_health
-      else
-        say "$SERVER_UNIT is disabled and stopped, so it was left that way."
-      fi
-    fi
-    ;;
+configure_server() {
+  create_service_user
+  create_directories
+  if is_systemd_running; then
+    systemctl daemon-reload
+    require_packaged_units
+  fi
+  wrote_configuration=no
+  if should_write_configuration; then
+    read_answers_or_stop
+    wait_for_postgres
+    create_database
+    write_server_environment
+    wrote_configuration=yes
+  fi
+  # Services started below must not inherit debconf's pipe, or the install waits on them.
+  db_stop
+  if ! is_systemd_running; then
+    return
+  fi
+  if is_update_from_another_version; then
+    set_aside_previous_versions_record
+  fi
+  migrate_if_pending
+  if should_start_server; then
+    start_server
+    report_health
+  else
+    say "$SERVER_UNIT is disabled and stopped, so it was left that way."
+  fi
+}
+
+# A removal that is undone puts back the server its prerm stopped.
+restart_server_stopped_by_removal() {
+  db_stop
+  if is_systemd_running && was_stopped_by_removal; then
+    start_server
+  fi
+}
+
+case "$ACTION" in
+  configure | reconfigure) configure_server ;;
+  abort-remove) restart_server_stopped_by_removal ;;
 esac

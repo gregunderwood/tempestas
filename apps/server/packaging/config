@@ -4,14 +4,16 @@ set -e
 
 SERVER_ENVIRONMENT_FILE=/etc/tempestas/server.env
 DEBCONF_NOT_SHOWN=30
+ASK_ATTEMPTS=3
 
 is_update_of_a_configured_box() {
   [ "$1" = configure ] && [ "${DEBCONF_RECONFIGURE:-}" != 1 ] && [ -f "$SERVER_ENVIRONMENT_FILE" ]
 }
 
-# As systemd reads it: spaces allowed around the name and the =, trailing ones dropped, the last assignment winning.
+# As systemd reads it: spaces around the name and the = allowed, trailing ones and enclosing quotes dropped, the last one winning.
 read_existing_setting() {
-  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null | sed 's/[[:space:]]*$//' | tail -n 1
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null |
+    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" | tail -n 1
 }
 
 # dpkg-reconfigure offers what the box already runs, not what was answered at install.
@@ -29,20 +31,21 @@ is_plain_setting() {
   esac
 }
 
-# Asked again until plain; an answer nobody was shown is left for postinst to refuse.
+# Asked again a few times; an answer still unusable, or one nobody was shown, is left for postinst to refuse.
 ask_for_plain_answer() {
-  question="tempestas-server/$1"
-  while :; do
+  local asked_question="tempestas-server/$1" attempt=1 input_status
+  while [ "$attempt" -le "$ASK_ATTEMPTS" ]; do
     input_status=0
-    db_input high "$question" || input_status=$?
+    db_input high "$asked_question" || input_status=$?
     db_go || true
-    db_get "$question"
+    db_get "$asked_question"
     if is_plain_setting "$RET" || [ "$input_status" -eq "$DEBCONF_NOT_SHOWN" ]; then
       return
     fi
     db_input high tempestas-server/answer-not-plain || true
     db_go || true
-    db_fset "$question" seen false
+    db_fset "$asked_question" seen false
+    attempt=$((attempt + 1))
   done
 }
 

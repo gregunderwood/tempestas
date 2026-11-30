@@ -106,7 +106,6 @@ ANSWERS
 
   wait_for_systemd
   apt-get update -qq
-  cluster=""
 
   announce "Installing with nobody to answer, which installs Postgres and leaves the server unconfigured"
   apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "installing failed"
@@ -151,10 +150,12 @@ ANSWERS
   systemctl unmask --runtime --quiet tempestas-server
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "going back to following failed"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the server did not come back as a follower"
+  echo "PORT=\"7000\"" >>"$ENVIRONMENT_FILE"
   configured_checksum="$(checksum_settings)"
 
-  announce "Reinstalling, which asks nothing and changes nothing"
+  announce "Reinstalling, which asks nothing, changes nothing, and reads a quoted PORT as systemd does"
   apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling failed"
+  tail -n 3 "$STEP_LOG" | grep -q "The server is up" || fail "the health check did not find the server on a quoted PORT"
   test "$(checksum_settings)" = "$configured_checksum" || fail "reinstalling changed server.env"
   ! ls "$STATE_DIRECTORY"/applied-migrations-*.json 2>/dev/null || fail "reinstalling set the migration record aside"
 
@@ -217,11 +218,17 @@ ANSWERS
   dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring did not recover once Postgres was back"
   require_healthy
 
-  announce "Removing, which stops the server and keeps the settings; purging, which keeps the database"
+  announce "Removing, which stops the server and keeps the settings; installing again, which turns it back on"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing failed"
   ! systemctl is-active --quiet tempestas-server || fail "removing left the server running"
   test ! -e /usr/lib/tempestas/server || fail "removing left the code behind"
   test -f "$ENVIRONMENT_FILE" || fail "removing deleted server.env"
+  apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "installing after a removal failed"
+  systemctl is-enabled --quiet tempestas-server || fail "installing after a removal left the server disabled"
+  require_healthy
+
+  announce "Removing and purging, which keeps the database"
+  apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing failed"
   apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging failed"
   test ! -e "$ENVIRONMENT_FILE" || fail "purging kept server.env"
   runuser -u postgres -- psql --quiet --no-psqlrc --tuples-only --command="SELECT 1 FROM pg_database WHERE datname = '\''tempestas'\''" | grep -q 1 ||

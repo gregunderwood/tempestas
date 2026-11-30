@@ -1,7 +1,18 @@
 #!/bin/sh
 set -e
 
+SERVER_UNIT=tempestas-server.service
+STOPPED_BY_REMOVAL_MARKER=/var/lib/tempestas/server-stopped-by-removal
+
+# Marked, so installing again turns back on what the removal turned off, and only that.
+stop_server_for_removal() {
+  if systemctl is-enabled --quiet "$SERVER_UNIT"; then
+    touch "$STOPPED_BY_REMOVAL_MARKER"
+  fi
+  systemctl stop "$SERVER_UNIT" || true
+  systemctl disable --quiet "$SERVER_UNIT" || true
+}
+
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-  systemctl stop tempestas-server.service || true
-  systemctl disable tempestas-server.service >/dev/null || true
+  stop_server_for_removal
 fi

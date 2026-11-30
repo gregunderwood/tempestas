@@ -146,7 +146,7 @@ To change an answer later, run `sudo dpkg-reconfigure tempestas-server`. It offe
 `server.env` holds now, because that is what the box runs, and an empty password keeps the current
 one. It rewrites the settings it manages: the four answers, `HARDWARE_DRIVER=mqtt` and the
 `DATABASE_*` ones. Every other line, such as `PORT`, `AGENT_RELEASES_URL` or one added by hand, is
-kept as it is. It reads the file as systemd does, so a managed name with spaces around it or the
+kept as it is. It reads the file as systemd does, enclosing quotes included, so a managed name with spaces around it or the
 `=` is still replaced, never left behind to win. If the server cannot then be restarted, the
 reconfigure fails rather than report a role the running server does not have. Changing the role takes a broker login to match: a follower's is read-only, so a promoted box
 needs one that may command, and a demoted leader should lose its own.
@@ -201,7 +201,8 @@ sudo apt install --allow-downgrades ./tempestas-server_<older version>_arm64.deb
 Installing the older package without that revert starts old code on the newer schema, and nothing
 checks for it.
 
-`apt remove` keeps `server.env`. `apt purge` deletes it and the debconf answers. Neither touches
+`apt remove` stops and disables the server and keeps `server.env`; installing again turns the
+server back on if the removal was what turned it off. `apt purge` deletes it and the debconf answers. Neither touches
 the database or its backups, which hold the only copy of the history, nor `/var/lib/tempestas`,
 with its migration records and agent bundles, nor the `tempestas` user, which the agent package
 shares.
@@ -222,8 +223,9 @@ shares.
 - **debconf talks to the install script over its stdout.** A `db_get` inside `$(...)` captures the
   protocol instead of the answer, so the script calls it directly and reads `$RET`. It calls
   `db_stop` before starting any service, or the install waits on the service holding that pipe.
-- **The server check boots systemd in its container**, privileged and with the host's cgroups,
-  because the install's real work happens in units. It mounts the package under `/srv`: systemd
+- **The server check boots systemd in its container**, privileged and in a cgroup namespace of
+  its own, because the install's real work happens in units. In the host's namespace, systemd
+  never finishes booting on GitHub's runners. It mounts the package under `/srv`: systemd
   mounts a fresh `/tmp` at boot and hides anything mounted there.
 - **The agent's bench check runs no systemd.** Its containers prove the install, the user, the
   imports and the removal. They do not start the unit; a real box does.
