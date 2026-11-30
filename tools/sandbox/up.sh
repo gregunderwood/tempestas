@@ -5,7 +5,9 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 RUN="${TEMPESTAS_SANDBOX_RUN:-$HERE/run}"
-SPEED="${SPEED:-60}"          # sim minutes per real minute
+# Timers do not scale with the clock yet, so above 1x every reading goes stale; see README.md.
+SPEED="${SPEED:-1}"           # sim minutes per real minute
+START="${START:-}"            # the world's first moment, ISO; naive is Vancouver time; unset is now
 CO2="${CO2:-700}"
 TEMP="${TEMP:-18}"
 WITH_SERVERS="${WITH_SERVERS:-1}"
@@ -70,6 +72,8 @@ wait_until() {
 refuse_unless_virtual_environment_name
 # Every process the sandbox starts is in this virtual environment: a server checks its broker's marker for the name.
 export TEMPESTAS_ENVIRONMENT="$ENVIRONMENT_NAME"
+# The world's clock is this environment's clock: every server and agent follows it.
+export TEMPESTAS_CLOCK_URL="http://127.0.0.1:$SIM_PORT"
 
 mkdir -p "$RUN"
 : > "$RUN/pids"
@@ -101,7 +105,7 @@ publish_environment_marker
 
 echo "==> greenhouse simulator (speed ${SPEED}x)"
 ( cd "$ROOT/apps/sim" && uv run tempestas-sim \
-    --port "$SIM_PORT" --speed "$SPEED" --co2 "$CO2" --temp "$TEMP" \
+    --port "$SIM_PORT" --speed "$SPEED" --co2 "$CO2" --temp "$TEMP" ${START:+--start "$START"} \
 ) >"$RUN/sim.log" 2>&1 &
 SIM_PID=$!
 record_pid sim "$SIM_PID"
