@@ -391,6 +391,7 @@ def test_a_board_outside_production_drives_no_relay_and_reads_no_probe(name):
     node.agent.publish_readings()
 
     assert node.levels() == [RELEASED_LEVEL, RELEASED_LEVEL]
-    assert node.publisher.on_topic("/gpio/result") == []
+    [result] = node.publisher.on_topic("/gpio/result")
+    assert result.payload["ok"] is False
+    assert "virtual environment" in result.payload["lines"][0]["error"]
     assert [message for message in node.publisher.messages if "/sample/" in message.topic] == []
-    assert node.has_logged("this board is in the virtual environment")

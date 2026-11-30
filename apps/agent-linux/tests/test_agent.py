@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from tempestas_agent import contract
 from tempestas_agent import gpio as gpio_backends
 from tempestas_agent.agent import Agent, build_backends
-from tempestas_agent.config import AgentConfig, GpioConfig, ProbeConfig, SensorConfig
+from tempestas_agent.config import AgentConfig, ConfigError, GpioConfig, ProbeConfig, SensorConfig
 from tempestas_agent.sensor import (
     Measurement,
     Reading,
@@ -359,6 +361,17 @@ class TestBackendWiring:
         _, gpio = build_backends(config, is_simulated=False)
         assert isinstance(gpio, gpio_backends.LgpioBackend)
         assert claimed == [((5,), {5: 1})]
+
+    # Whoever builds the backends, a virtual environment never reaches the chip.
+    def test_a_virtual_environment_never_builds_real_backends(self):
+        config = AgentConfig(
+            node_id="bench",
+            environment="staging",
+            sensor=SensorConfig(kind="simulated"),
+            gpio=GpioConfig(lines=(5,), failsafe={5: 1}),
+        )
+        with pytest.raises(ConfigError, match="would drive real relays"):
+            build_backends(config, is_simulated=False)
 
 
 def _command(**overrides) -> bytes:

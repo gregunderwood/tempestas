@@ -141,6 +141,13 @@ def test_a_node_is_production_unless_told_otherwise(tmp_path):
     assert config.is_virtual_environment is False
 
 
+# Blank reads as production, as on the server.
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_environment_is_production(tmp_path, blank):
+    path = write_config(tmp_path, f'node_id = "bench"\nenvironment = "{blank}"\n')
+    assert load(path, environment={"TEMPESTAS_ENVIRONMENT": blank}).environment == "production"
+
+
 def test_the_environment_setting_names_the_environment_over_the_file(tmp_path):
     path = write_config(tmp_path, 'node_id = "bench"\nenvironment = "production"\n')
     config = load(path, environment={"TEMPESTAS_ENVIRONMENT": "staging"})

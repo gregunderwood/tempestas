@@ -138,7 +138,6 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
 
 
 def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simulated: bool) -> None:
-    """A virtual environment drives the shared world or a simulation, never a chip or a bus."""
     if not config.is_virtual_environment or is_simulated:
         return
     if config.has_gpio and not config.world.url:
@@ -153,12 +152,12 @@ def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simula
         )
 
 
-def _read_environment_name(document: dict, environment) -> str:
-    # Never guessed from a typo: a name read as another misplaces its refusal of real hardware.
-    configured = environment.get("TEMPESTAS_ENVIRONMENT") or document.get(
-        "environment", PRODUCTION_ENVIRONMENT
-    )
+def _read_environment_name(document: dict, process_environment) -> str:
+    configured = process_environment.get("TEMPESTAS_ENVIRONMENT") or document.get("environment", "")
     name = str(configured).strip()
+    if not name:
+        return PRODUCTION_ENVIRONMENT
+    # Never guessed from a typo, as the server does not guess either.
     if not is_environment_name(name):
         raise ConfigError(
             f'environment "{configured}" is not an environment name: use lowercase letters, digits '

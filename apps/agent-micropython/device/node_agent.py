@@ -81,15 +81,12 @@ class NodeAgent:
             self.updates.on_command(payload, is_retained, self.bound_controller, self.read_set_clock())
 
     def on_command(self, payload, is_retained):
-        if self.is_virtual_environment:
-            self.log("ignored a command: this board is in the virtual environment %r" % self.environment)
-            return
         verdict = judge_command(payload, is_retained, self.bound_controller, self.read_set_clock())
         if not verdict.is_accepted:
             self.report_refusal(verdict)
             return
         command = json.loads(payload)
-        line_results = [self.apply_line(line) for line in command["lines"]]
+        line_results = [self.answer_line(line) for line in command["lines"]]
         self.send(
             "gpioResult",
             contract.build_gpio_result_topic(self.node_id),
@@ -101,6 +98,19 @@ class NodeAgent:
         return [
             line_result["pin"] for line_result in line_results if line_result["pin"] in self.relay_lines.lines
         ]
+
+    def answer_line(self, line):
+        if not self.is_virtual_environment:
+            return self.apply_line(line)
+        reason = "this board is in the virtual environment %r, and its pins are real" % self.environment
+        self.log("refused pin %d: %s" % (line["pin"], reason))
+        return {
+            "pin": line["pin"],
+            "requested": line["level"],
+            "readback": None,
+            "ok": False,
+            "error": reason,
+        }
 
     def apply_line(self, line):
         pin = line["pin"]
