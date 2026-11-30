@@ -115,7 +115,9 @@ The deploy also bundles each agent, for the server to offer the nodes through th
 - **Only a clean `origin/main` deploy bundles the agents.** A `-dev` or `-dev-dirty` one skips them
   and says so: what a bundle holds also depends on `tools/lib/`, outside the agent's own directory.
 - **The files are the ones the agent's own deploy ships**, tracked in git, plus its stamped
-  `deployed_version.py`. A Pico's `settings.py` and `credentials.py` belong to that node and are
+  `deployed_version.py`. A Linux bundle also carries `requirements.txt`, the runtime requirements
+  the hand deploy builds the venv from, which a node checks before it installs
+  ([the venv](Linux%20Agent.md#the-venv)). A Pico's `settings.py` and `credentials.py` belong to that node and are
   never bundled. Where the hand deploy copies one board file to `board.py`, a bundle carries every
   board under `boards/`, and the node installs its own as `board.py`
   ([the update command](MQTT%20Contract.md#the-update-command)).

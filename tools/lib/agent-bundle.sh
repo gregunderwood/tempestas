@@ -71,10 +71,18 @@ copy_agent_files() {
     require_every_path_tracked "$app" "$file_list" "${wanted_paths[@]}" &&
     rsync -a --from0 --files-from="$file_list" "$source_dir/" "$files_dir/" &&
     mkdir -p "$(dirname "$files_dir/$stamp")" &&
-    printf 'AGENT_VERSION = "%s"\n' "$version" >"$files_dir/$stamp"
+    printf 'AGENT_VERSION = "%s"\n' "$version" >"$files_dir/$stamp" &&
+    write_runtime_requirements "$repository" "$app" "$files_dir"
   copy_status=$?
   rm -f "$file_list"
   return "$copy_status"
+}
+
+# A node checks these, not uv.lock, against its venv's record, so a dev-only dependency bump still installs.
+write_runtime_requirements() {
+  local repository="$1" app="$2" files_dir="$3"
+  [ "$app" = agent-linux ] || return 0
+  print_linux_agent_requirements "$repository/apps/agent-linux" >"$files_dir/$LINUX_AGENT_REQUIREMENTS"
 }
 
 # git ls-files skips a name it does not know, so a file renamed without updating its agent-files.sh would vanish unnoticed.

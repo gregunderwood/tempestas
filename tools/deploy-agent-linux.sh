@@ -8,8 +8,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AGENT="$HERE/apps/agent-linux"
 UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
 SETTLE_SECONDS=5
-# Kept beside the venv; a deploy rebuilds only when it changes.
-REQUIREMENTS_FILE=requirements.txt
 # Before 254, OnFailure= fires only at the start limit, not on each run.
 MINIMUM_SYSTEMD_VERSION=254
 SWITCH_LOCK=update-state/switch.lock
@@ -20,6 +18,9 @@ source "$HERE/tools/lib/console.sh"
 source "$HERE/apps/agent-linux/agent-files.sh"
 source "$HERE/tools/lib/remote-host.sh"
 
+# Kept beside the venv; a deploy rebuilds only when it changes.
+REQUIREMENTS_FILE="$LINUX_AGENT_REQUIREMENTS"
+
 HOSTS=("$@")
 [ "$#" -gt 0 ] || HOSTS=("${LINUX_HOSTS[@]}")
 
@@ -28,8 +29,7 @@ say "Gate"
 
 AGENT_VERSION="$("$HERE/tools/describe-agent-version.sh" "$AGENT")"
 REMOTE_RELEASE="$REMOTE_AGENT_HOME/releases/$AGENT_VERSION"
-# No gpio extra: hosts use the distro's lgpio, which armv6 cannot build.
-REQUIREMENTS="$(cd "$AGENT" && "$UV" export --frozen --no-dev --no-emit-project --no-hashes --quiet)"
+REQUIREMENTS="$(UV="$UV" print_linux_agent_requirements "$AGENT")"
 say "Deploying $AGENT_VERSION to ${HOSTS[*]}"
 
 # A warning, so a fix can still reach such a host.

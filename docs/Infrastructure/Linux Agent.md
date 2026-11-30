@@ -161,9 +161,19 @@ so the same `uv.lock` pins the hosts and the workstation. A rebuild happens besi
 which the running agent keeps using, and is swapped in only once pip has finished, together with
 the switch of `current` and just before the restart. On a Pi Zero it takes a few minutes.
 
-Every release shares the venv, so an update must not change it. A node refuses a bundle whose
-`uv.lock` differs from the running release's with `failed`: "its dependencies differ from this
-node's, so it needs tools/deploy-agent-linux.sh".
+Every release shares the venv, so an update must not change it. The deploy and the bundler both
+print the requirements with `print_linux_agent_requirements` in
+[agent-files.sh](../../apps/agent-linux/agent-files.sh), and a bundle carries them as
+`requirements.txt`. A node refuses a bundle whose `requirements.txt` differs, byte for byte, from
+`venv/requirements.txt` with `failed`: "its dependencies differ from this node's, so it needs
+tools/deploy-agent-linux.sh". It compares those rather than `uv.lock`, which also pins the dev
+tools, so bumping ruff or pytest still installs from the web.
+
+A venv with no `requirements.txt` refuses every update the same way, as nothing says what it was
+built from; one hand deploy writes the record. So does a bundle with no `requirements.txt`, from
+before the bundles carried one. A node still running an agent from before this check judges its
+next update by `uv.lock`, the old rule, so that one update needs a matching `uv.lock` or a hand
+deploy.
 
 ### The version a node reports
 
@@ -281,8 +291,8 @@ An accepted update runs on a worker thread, so samples and heartbeats carry on m
    `manifestSha256`. Then it downloads every listed file into `releases/.<version>`, a dot-name a
    crash leaves unfinished rather than half-installed. Each fetch has 120 s in all, so a server
    that trickles bytes cannot hold the update open forever.
-2. **`verifying`.** Every file's sha256 must match the manifest, and its `uv.lock` must match the
-   running release's (see [the venv](#the-venv)).
+2. **`verifying`.** Every file's sha256 must match the manifest, and its `requirements.txt` must
+   match the one the venv was built from (see [the venv](#the-venv)).
 3. **`installing`.** It renames the release into place, writes `pending.json`, then switches
    `current`. Pending is written first, so a crash between the two reads as a failed start, never
    as no update.
