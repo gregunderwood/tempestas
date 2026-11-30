@@ -19,7 +19,7 @@ import {
   RouterOutlet,
 } from '@angular/router';
 import { filter } from 'rxjs';
-import { isTwin } from '@tempestas/domain';
+import { isVirtualEnvironment, type EnvironmentName } from '@tempestas/domain';
 import { RealtimeService } from './core/realtime.service';
 import { PageHeading } from './core/page-heading';
 import { ArrangeMode } from './shared/arrange/card-arrangement';
@@ -31,7 +31,9 @@ interface NavLink {
   glyph: string;
 }
 
-export const TWIN_BANNER_TEXT = 'Sandbox: no real equipment';
+export function describeVirtualEnvironment(name: EnvironmentName): string {
+  return `Virtual environment: ${name} · no real equipment`;
+}
 
 const NAV_LINKS: readonly NavLink[] = [
   {
@@ -69,7 +71,6 @@ export class App implements OnInit {
   readonly arrangeMode = inject(ArrangeMode);
 
   readonly navLinks = NAV_LINKS;
-  readonly twinBannerText = TWIN_BANNER_TEXT;
   readonly heading = this.pageHeading.text;
 
   // A signal rather than CSS alone, so a closed menu's links leave the tab order.
@@ -81,7 +82,13 @@ export class App implements OnInit {
   readonly status = this.realtime.status;
 
   readonly sensorStale = computed(() => this.status()?.sensorStale === true);
-  readonly isTwin = computed(() => isTwin(this.realtime.siteEnvironment()));
+  readonly environmentName = this.realtime.environmentName;
+  readonly isVirtualEnvironment = computed(() =>
+    isVirtualEnvironment(this.environmentName()),
+  );
+  readonly virtualEnvironmentBanner = computed(() =>
+    describeVirtualEnvironment(this.environmentName() ?? ''),
+  );
 
   readonly staleRoles = computed(
     () => this.status()?.staleRoles.join(', ') ?? '',

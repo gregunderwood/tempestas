@@ -51,15 +51,13 @@ describe('apiErrorInterceptor', () => {
       .post('/api/devices/x/on', {})
       .subscribe({ error: (error) => (failed = error) });
 
-    controller
-      .expectOne('/api/devices/x/on')
-      .flush(
-        {
-          code: ApiErrorCode.DeviceCooldown,
-          message: 'CO2 Generator is within its minimum-off time',
-        },
-        { status: 409, statusText: 'Conflict' },
-      );
+    controller.expectOne('/api/devices/x/on').flush(
+      {
+        code: ApiErrorCode.DeviceCooldown,
+        message: 'CO2 Generator is within its minimum-off time',
+      },
+      { status: 409, statusText: 'Conflict' },
+    );
 
     expect(opened).toHaveLength(1);
     expect(opened[0].message).toBe(
@@ -120,15 +118,13 @@ describe('apiErrorInterceptor', () => {
       );
 
     http.post('/api/devices/y/on', {}).subscribe({ error: () => undefined });
-    controller
-      .expectOne('/api/devices/y/on')
-      .flush(
-        {
-          code: ApiErrorCode.HardwareUnreachable,
-          message: 'node did not acknowledge',
-        },
-        { status: 503, statusText: 'Service Unavailable' },
-      );
+    controller.expectOne('/api/devices/y/on').flush(
+      {
+        code: ApiErrorCode.HardwareUnreachable,
+        message: 'node did not acknowledge',
+      },
+      { status: 503, statusText: 'Service Unavailable' },
+    );
 
     const [expected, unexpected] = opened.map(
       (snack) => (snack.config as { duration: number }).duration,

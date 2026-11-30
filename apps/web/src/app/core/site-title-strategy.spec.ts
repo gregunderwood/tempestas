@@ -2,30 +2,33 @@ import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { Router, TitleStrategy, provideRouter } from '@angular/router';
-import { SiteEnvironment } from '@tempestas/domain';
+import type { EnvironmentName } from '@tempestas/domain';
 import { RealtimeService } from './realtime.service';
 import { SiteTitleStrategy, buildSiteTitle } from './site-title-strategy';
 
 describe('buildSiteTitle', () => {
-  it("leaves the real site's titles as they are", () => {
-    expect(buildSiteTitle('Zones - tempestas', false)).toBe(
+  it("leaves production's titles as they are, and those of a server not yet heard from", () => {
+    expect(buildSiteTitle('Zones - tempestas', 'production')).toBe(
       'Zones - tempestas',
     );
+    expect(buildSiteTitle('Zones - tempestas', null)).toBe('Zones - tempestas');
   });
 
-  it("marks every twin title, so a tab of one can't be mistaken for the real site", () => {
-    expect(buildSiteTitle('Zones - tempestas', true)).toBe(
-      'SANDBOX · Zones - tempestas',
+  it("starts every virtual environment's title with its name, so a tab of one can't pass for production", () => {
+    expect(buildSiteTitle('Zones - tempestas', 'staging')).toBe(
+      'staging · Zones - tempestas',
     );
-    expect(buildSiteTitle(undefined, true)).toBe('SANDBOX · tempestas');
+    expect(buildSiteTitle(undefined, 'layout-trial')).toBe(
+      'layout-trial · tempestas',
+    );
   });
 });
 
 describe('SiteTitleStrategy', () => {
-  const siteEnvironment = signal<SiteEnvironment | null>(null);
+  const environmentName = signal<EnvironmentName | null>(null);
 
   beforeEach(() => {
-    siteEnvironment.set(null);
+    environmentName.set(null);
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
@@ -33,21 +36,21 @@ describe('SiteTitleStrategy', () => {
           { path: 'zones', title: 'Zones - tempestas', children: [] },
         ]),
         { provide: TitleStrategy, useClass: SiteTitleStrategy },
-        { provide: RealtimeService, useValue: { siteEnvironment } },
+        { provide: RealtimeService, useValue: { environmentName } },
       ],
     });
   });
 
-  it('prefixes the route title once the server says it is a twin', async () => {
+  it('prefixes the route title once the server names a virtual environment', async () => {
     await TestBed.inject(Router).navigateByUrl('/zones');
     TestBed.tick();
     expect(TestBed.inject(Title).getTitle()).toBe('Zones - tempestas');
 
-    siteEnvironment.set(SiteEnvironment.Twin);
+    environmentName.set('staging');
     TestBed.tick();
 
     expect(TestBed.inject(Title).getTitle()).toBe(
-      'SANDBOX · Zones - tempestas',
+      'staging · Zones - tempestas',
     );
   });
 });

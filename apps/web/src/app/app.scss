@@ -81,7 +81,7 @@ $tap-target: 3rem;
 
 .temp-top-bar {
   position: sticky;
-  top: var(--temp-twin-banner-height, 0);
+  top: var(--temp-virtual-environment-banner-height, 0);
   z-index: 10;
   display: flex;
   align-items: center;
@@ -92,19 +92,19 @@ $tap-target: 3rem;
   border-bottom: 1px solid var(--mat-sys-outline-variant);
 }
 
-.temp-content-twin {
-  --temp-twin-banner-height: 2.25rem;
+.temp-content-virtual-environment {
+  --temp-virtual-environment-banner-height: 2.25rem;
 }
 
-// Magenta appears nowhere else in the app, so no screenshot or phone tab of a twin passes for the real site.
-.temp-twin-banner {
+// Magenta appears nowhere else in the app, so no screenshot of a virtual environment passes for production.
+.temp-virtual-environment-banner {
   position: sticky;
   top: 0;
   z-index: 11;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: var(--temp-twin-banner-height);
+  height: var(--temp-virtual-environment-banner-height);
   padding: 0 1rem;
   background: repeating-linear-gradient(
     -45deg,
@@ -116,6 +116,8 @@ $tap-target: 3rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .temp-top-bar-text {

@@ -39,9 +39,14 @@
   <div class="temp-scrim" aria-hidden="true" (click)="closeMenu()"></div>
   }
 
-  <div class="temp-content" [class.temp-content-twin]="isTwin()">
-    @if (isTwin()) {
-    <div class="temp-twin-banner" role="status">{{ twinBannerText }}</div>
+  <div
+    class="temp-content"
+    [class.temp-content-virtual-environment]="isVirtualEnvironment()"
+  >
+    @if (isVirtualEnvironment()) {
+    <div class="temp-virtual-environment-banner" role="status">
+      {{ virtualEnvironmentBanner() }}
+    </div>
     }
 
     <header class="temp-top-bar">

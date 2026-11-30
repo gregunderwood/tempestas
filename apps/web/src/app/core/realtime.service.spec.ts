@@ -1,6 +1,5 @@
 import {
   REALTIME_EVENTS,
-  SiteEnvironment,
   type Node,
   type SystemStatus,
 } from '@tempestas/domain';
@@ -109,13 +108,13 @@ describe('RealtimeService', () => {
   });
 
   it('learns from the server which environment it is, and remembers it while the socket is down', () => {
-    expect(realtime.siteEnvironment()).toBeNull();
+    expect(realtime.environmentName()).toBeNull();
 
-    fakeSocket.emitFromServer(REALTIME_EVENTS.siteEnvironment, {
-      environment: SiteEnvironment.Twin,
+    fakeSocket.emitFromServer(REALTIME_EVENTS.environment, {
+      environment: 'staging',
     });
     fakeSocket.emitFromServer('disconnect', undefined);
 
-    expect(realtime.siteEnvironment()).toBe(SiteEnvironment.Twin);
+    expect(realtime.environmentName()).toBe('staging');
   });
 });

@@ -11,7 +11,7 @@ import {
   ArrangeMode,
   CardArrangement,
 } from './shared/arrange/card-arrangement';
-import { SiteEnvironment, type SystemStatus } from '@tempestas/domain';
+import type { EnvironmentName, SystemStatus } from '@tempestas/domain';
 
 function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
   return {
@@ -40,13 +40,13 @@ const ROUTES: Route[] = [
 function renderShell(
   status: SystemStatus | null,
   isConnected = true,
-  siteEnvironment: SiteEnvironment | null = SiteEnvironment.Production,
+  environmentName: EnvironmentName | null = 'production',
 ) {
   const realtime = {
     ...createFakeRealtime({
       connected: signal(isConnected),
       status: signal(status),
-      siteEnvironment: signal(siteEnvironment),
+      environmentName: signal(environmentName),
     }),
     connect: () => undefined,
   };
@@ -68,7 +68,8 @@ function renderShell(
     menuButton: element.querySelector<HTMLButtonElement>('.temp-menu-button'),
     nav: element.querySelector<HTMLElement>('#temp-nav'),
     banner: () => element.querySelector<HTMLElement>('[role="alert"]'),
-    twinBanner: () => element.querySelector<HTMLElement>('.temp-twin-banner'),
+    environmentBanner: () =>
+      element.querySelector<HTMLElement>('.temp-virtual-environment-banner'),
   };
 }
 
@@ -292,33 +293,40 @@ describe('App shell top bar arranging', () => {
   });
 });
 
-describe('App shell as a twin', () => {
-  it('says it is a sandbox on every page, above the top bar', async () => {
-    const { fixture, element, twinBanner } = renderShell(
+describe('App shell in a virtual environment', () => {
+  it('names the environment on every page, above the top bar', async () => {
+    const { fixture, element, environmentBanner } = renderShell(
       statusOf(),
       true,
-      SiteEnvironment.Twin,
+      'staging',
     );
 
     for (const url of ['/reports', '/zones']) {
       await navigateTo(fixture, url);
-      expect(twinBanner()?.textContent?.trim()).toBe(
-        'Sandbox: no real equipment',
+      expect(environmentBanner()?.textContent?.trim()).toBe(
+        'Virtual environment: staging · no real equipment',
       );
     }
     expect(element.querySelector('.temp-content')?.firstElementChild).toBe(
-      twinBanner(),
+      environmentBanner(),
+    );
+  });
+
+  it('names whichever environment it is', () => {
+    const { environmentBanner } = renderShell(statusOf(), true, 'layout-trial');
+    expect(environmentBanner()?.textContent?.trim()).toBe(
+      'Virtual environment: layout-trial · no real equipment',
     );
   });
 
   it('keeps saying so while the socket is down', () => {
-    const { twinBanner } = renderShell(null, false, SiteEnvironment.Twin);
-    expect(twinBanner()).not.toBeNull();
+    const { environmentBanner } = renderShell(null, false, 'staging');
+    expect(environmentBanner()).not.toBeNull();
   });
 
-  it('shows no sandbox banner on the real site, nor before the server has said which it is', () => {
-    expect(renderShell(statusOf()).twinBanner()).toBeNull();
+  it('shows no banner in production, nor before the server has said which it is', () => {
+    expect(renderShell(statusOf()).environmentBanner()).toBeNull();
     TestBed.resetTestingModule();
-    expect(renderShell(statusOf(), true, null).twinBanner()).toBeNull();
+    expect(renderShell(statusOf(), true, null).environmentBanner()).toBeNull();
   });
 });

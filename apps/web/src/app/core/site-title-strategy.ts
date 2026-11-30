@@ -1,21 +1,23 @@
 import { Injectable, effect, inject, signal } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { TitleStrategy, type RouterStateSnapshot } from '@angular/router';
-import { isTwin } from '@tempestas/domain';
+import { isVirtualEnvironment, type EnvironmentName } from '@tempestas/domain';
 import { RealtimeService } from './realtime.service';
 
-export const TWIN_TITLE_PREFIX = 'SANDBOX · ';
+const TITLE_SEPARATOR = ' · ';
 const UNTITLED_PAGE = 'tempestas';
 
 export function buildSiteTitle(
   routeTitle: string | undefined,
-  isTwinSite: boolean,
+  environmentName: EnvironmentName | null,
 ): string {
   const title = routeTitle ?? UNTITLED_PAGE;
-  return isTwinSite ? `${TWIN_TITLE_PREFIX}${title}` : title;
+  return isVirtualEnvironment(environmentName)
+    ? `${environmentName}${TITLE_SEPARATOR}${title}`
+    : title;
 }
 
-// A twin's tab must not pass for the real site's, so every route title carries the prefix.
+// A virtual environment's tab must not pass for production's, so every route title starts with its name.
 @Injectable({ providedIn: 'root' })
 export class SiteTitleStrategy extends TitleStrategy {
   private readonly title = inject(Title);
@@ -26,10 +28,7 @@ export class SiteTitleStrategy extends TitleStrategy {
     super();
     effect(() =>
       this.title.setTitle(
-        buildSiteTitle(
-          this.routeTitle(),
-          isTwin(this.realtime.siteEnvironment()),
-        ),
+        buildSiteTitle(this.routeTitle(), this.realtime.environmentName()),
       ),
     );
   }
