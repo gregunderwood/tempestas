@@ -79,6 +79,7 @@
   "sites": {
     "$comment": "CO2 is a real mixing gradient, expressed as a FRACTION of the enrichment above outdoor so it vanishes when nothing is running. Temperature is mostly instrument - the canopy sensor has never had an offset set.",
     "entrance": {
+      "sensor": "elantris/scd4x-0",
       "co2_gradient_fraction": {
         "value": 0.104,
         "source": "paired-2026-09-10",
@@ -91,6 +92,7 @@
       }
     },
     "canopy": {
+      "sensor": "greenhouse/scd4x-0",
       "co2_gradient_fraction": {
         "value": -0.104,
         "source": "paired-2026-09-10",

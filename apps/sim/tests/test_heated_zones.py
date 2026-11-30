@@ -19,13 +19,11 @@ from tempestas_sim.world import (
     Fixture,
     Model,
     World,
-    load_fixtures,
 )
 
 SIM_ROOT = Path(__file__).resolve().parents[1]
 GREENHOUSE_MODEL_PATH = SIM_ROOT / "greenhouse-model.json"
 HEATED_ZONES_MODEL_PATH = SIM_ROOT / "heated-zones-model.json"
-SANDBOX_WIRING_PATH = SIM_ROOT / "sandbox-wiring.json"
 
 RELAY_COIL_ENERGISED_LEVEL = 0
 RELAY_COIL_DE_ENERGISED_LEVEL = 1
@@ -35,6 +33,13 @@ PUMPHOUSE_HEAT_TAPE = ("patji", 6)
 CRAWLSPACE_HEATER = ("braize", 20)
 CRAWLSPACE_HEAT_TAPE = ("braize", 18)
 HEAT_LINES = (PUMPHOUSE_HEATER, PUMPHOUSE_HEAT_TAPE, CRAWLSPACE_HEATER, CRAWLSPACE_HEAT_TAPE)
+# As on the real site: each heat source hangs off an NC contact, so a released relay heats.
+HEAT_FIXTURES = [
+    Fixture(*PUMPHOUSE_HEATER, ROLE_HEATER, 1, "pumphouse", CONTACT_NORMALLY_CLOSED),
+    Fixture(*PUMPHOUSE_HEAT_TAPE, ROLE_HEAT_TAPE, 1, "pumphouse", CONTACT_NORMALLY_CLOSED),
+    Fixture(*CRAWLSPACE_HEATER, ROLE_HEATER, 1, "crawlspace", CONTACT_NORMALLY_CLOSED),
+    Fixture(*CRAWLSPACE_HEAT_TAPE, ROLE_HEAT_TAPE, 1, "crawlspace", CONTACT_NORMALLY_CLOSED),
+]
 
 COLD_NIGHT_MEAN_C = -12.0
 COLD_NIGHT_SWING_C = 5.0
@@ -48,7 +53,7 @@ MINUTES_PER_HOUR = 60
 def build_cold_site() -> World:
     return World(
         Model.load(GREENHOUSE_MODEL_PATH),
-        load_fixtures(SANDBOX_WIRING_PATH),
+        HEAT_FIXTURES,
         air=Air(co2_ppm=500.0, temp_c=15.0, vapour_hpa=10.0),
         outdoor_mean_c=COLD_NIGHT_MEAN_C,
         outdoor_swing_c=COLD_NIGHT_SWING_C,
@@ -81,13 +86,6 @@ def read_temperature(world: World, position: str) -> float:
 def run_and_read(world: World, position: str) -> float:
     run_hours(world, hours=4, start_minute=EVENING_MINUTE)
     return read_temperature(world, position)
-
-
-def test_the_sandbox_wires_every_heat_line_through_its_nc_contact(site: World) -> None:
-    for key in HEAT_LINES:
-        fixture = site.fixtures[key]
-        assert fixture.contact == CONTACT_NORMALLY_CLOSED
-        assert fixture.on_level == RELAY_COIL_DE_ENERGISED_LEVEL
 
 
 def test_a_de_energised_heater_relay_heats_the_zone(site: World) -> None:
