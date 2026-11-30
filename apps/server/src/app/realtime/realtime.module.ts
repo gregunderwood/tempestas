@@ -1,11 +1,10 @@
 import { Global, Module } from '@nestjs/common';
-import { Clock, SystemClock } from '../common/clock';
 import { RealtimeGateway } from './realtime.gateway';
 
-// Global because ingest, devices and rules all publish to it, and it depends only on a clock.
+// Global because ingest, devices and rules all publish to it.
 @Global()
 @Module({
-  providers: [RealtimeGateway, { provide: Clock, useClass: SystemClock }],
+  providers: [RealtimeGateway],
   exports: [RealtimeGateway],
 })
 export class RealtimeModule {}

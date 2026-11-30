@@ -1,6 +1,6 @@
 import { Global, Module, type Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Clock, SystemClock } from '../common/clock';
+import { Clock } from '../common/clock';
 import { EnvironmentSetting } from '../common/environment-setting';
 import { FakeHardwareService } from './fake-hardware.service';
 import { HardwareService } from './hardware.service';
@@ -49,7 +49,7 @@ const hardwareProvider: Provider = {
 
 @Global()
 @Module({
-  providers: [{ provide: Clock, useClass: SystemClock }, hardwareProvider],
+  providers: [hardwareProvider],
   exports: [HardwareService],
 })
 export class HardwareModule {}
