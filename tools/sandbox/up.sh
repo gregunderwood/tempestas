@@ -130,7 +130,7 @@ done
 
 # The production ACL verbatim, plus the virtual environment's own lines, so a real broker never carries the marker grant.
 ACL="$RUN/tempestas.acl"
-cat "$ROOT/apps/broker/mosquitto/tempestas.acl" > "$ACL"
+cat "$PRODUCTION_ACL" > "$ACL"
 sed -e "s|MARKER_IDENTITY|$MARKER_IDENTITY|" "$HERE/conf/virtual-environment.acl" >> "$ACL"
 for NODE in "${NODES[@]}"; do append_virtual_node_acl "$NODE"; done
 sed -e "s|PWFILE|$PW|" -e "s|ACLFILE|$ACL|" \

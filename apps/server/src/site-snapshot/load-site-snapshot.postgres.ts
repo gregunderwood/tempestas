@@ -226,6 +226,20 @@ describe('loadSiteSnapshot on Postgres', () => {
     expect(await countReadingsLeft(database)).toBe(0);
   });
 
+  it('refuses rows of a table the end line leaves out, leaving none behind', async () => {
+    const database = createFreshDatabase();
+    const readingsLeftOut = withEndChanged((end) => {
+      const { sensor_readings: _leftOut, ...otherCounts } = end.rowCounts;
+      return [{ ...end, rowCounts: otherCounts }];
+    });
+
+    await expect(load(database, readingsLeftOut)).rejects.toThrow(
+      /do not add up/,
+    );
+
+    expect(await countReadingsLeft(database)).toBe(0);
+  });
+
   it('refuses a second header line, leaving no rows behind', async () => {
     const database = createFreshDatabase();
     await expect(load(database, withHeaderRepeatedBeforeEnd())).rejects.toThrow(

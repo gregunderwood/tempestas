@@ -223,12 +223,16 @@ function refuseMismatchedCounts(
   end: SiteSnapshotEnd,
   rowCounts: Record<string, number>,
 ): void {
-  const mismatched = Object.entries(end.rowCounts).filter(
-    ([table, count]) => (rowCounts[table] ?? 0) !== count,
+  const tables = new Set([
+    ...Object.keys(end.rowCounts),
+    ...Object.keys(rowCounts),
+  ]);
+  const mismatched = [...tables].filter(
+    (table) => (end.rowCounts[table] ?? 0) !== (rowCounts[table] ?? 0),
   );
   if (mismatched.length > 0) {
     throw new SnapshotLoadRefused(
-      `The snapshot's rows do not add up to its end line: ${JSON.stringify(Object.fromEntries(mismatched))} expected, ${JSON.stringify(rowCounts)} read.`,
+      `The snapshot's rows do not add up to its end line in ${mismatched.join(', ')}: ${JSON.stringify(end.rowCounts)} expected, ${JSON.stringify(rowCounts)} read.`,
     );
   }
 }
