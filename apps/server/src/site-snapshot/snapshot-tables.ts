@@ -4,7 +4,6 @@ export interface SnapshotTable {
   columns: readonly string[];
   /** A column deliberately not exported, with why: a secret, or something a twin must not have. */
   columnsLeftOut?: Readonly<Record<string, string>>;
-  /** Set on a history table: only rows at or after the window's start are read. */
   historyTimeColumn?: string;
 }
 
@@ -124,7 +123,6 @@ export function findUnclassifiedTables(
   return tableNames.filter((tableName) => !classified.has(tableName));
 }
 
-/** A column of an exported table that is neither exported nor left out: new since the lists were last reviewed. */
 export function findUnreviewedColumns(
   schemaColumns: readonly SchemaColumn[],
 ): SchemaColumn[] {

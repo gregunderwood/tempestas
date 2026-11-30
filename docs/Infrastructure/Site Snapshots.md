@@ -20,7 +20,7 @@ gitignored, and is never committed.
 ## Taking one
 
 ```bash
-scp elantris:/path/to/tempestas-<time>.dump snapshots/     # a backup tempestas-backup.service wrote
+ssh elantris sudo cat /var/backups/tempestas/tempestas-<time>.dump > snapshots/tempestas-<time>.dump
 tools/site-snapshot.sh snapshots/tempestas-<time>.dump elantris --server-version "$(ssh elantris cat <release>/product-version)"
 rm snapshots/tempestas-<time>.dump
 ```
@@ -32,7 +32,8 @@ record which release wrote it, so without it the header says `null`; a release's
 `backup-before-migrations` and `product-version` files pair the two up.
 
 The backups live in `/var/backups/tempestas`, mode 0700 and owned by `postgres`, so copying one
-needs sudo on the box. Delete the copy once the snapshot is written: unlike the snapshot, the dump
+needs sudo on the box; streaming it through `sudo cat` keeps it from ever sitting anywhere
+readable on the box. Delete the copy once the snapshot is written: unlike the snapshot, the dump
 holds every column of every table.
 
 ## Why from a backup and not the live server

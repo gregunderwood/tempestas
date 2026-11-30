@@ -57,7 +57,6 @@ interface PageRow {
   cursor_values: string[];
 }
 
-/** Header, then every row of every snapshot table, then an end line whose absence means a cut-short file. */
 export async function exportSiteSnapshot(
   source: DataSource,
   request: SiteSnapshotRequest,
@@ -86,8 +85,17 @@ export async function exportSiteSnapshot(
     await writeLines([JSON.stringify(end)]);
     return end;
   } finally {
-    await queryRunner.query('ROLLBACK');
+    await rollBackQuietly(queryRunner);
     await queryRunner.release();
+  }
+}
+
+// A rollback on a dropped connection throws too, and would hide the error that dropped it.
+async function rollBackQuietly(queryRunner: QueryRunner): Promise<void> {
+  try {
+    await queryRunner.query('ROLLBACK');
+  } catch {
+    return;
   }
 }
 
