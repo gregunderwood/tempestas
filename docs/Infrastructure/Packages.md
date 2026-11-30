@@ -143,18 +143,29 @@ one?** The default is to join, so an install with nobody to answer never makes a
 2. makes the broker's admin login once, kept only in `/etc/tempestas/broker-admin.options` as
    `0600 root`, which `mosquitto_ctrl -o` reads so the password never shows in a process list,
 3. makes a login for the leader server, `tempestas-server`, and one for the agent on this box,
-   named after the box, each with a role that allows what
-   [Safety](../Safety.md#authentication-is-an-interlock-not-security) says it may do and nothing else,
+   each with a role that allows what
+   [Safety](../Safety.md#authentication-is-an-interlock-not-security) says it may do. The leader
+   server's also reads every node topic, commands included, so it sees one sent by anyone else.
+   The agent's login is its node name: `TEMPESTAS_NODE_ID` from `agent.env`, else `node_id` from
+   `agent.toml`, else the host name. It must be lower-case letters, digits and `-`, and not
+   `tempestas-server` or `tempestas-admin`, or the install stops and says so,
 4. writes `server.env` as the leader on `mqtt://127.0.0.1:1883`, and `/etc/tempestas/agent.env`
    with the agent's node name and login, both `0600 root`, and restarts the agent if it is
    installed and its login changed.
 
-Every configure of a leader checks the broker's settings, roles and logins again, so a retry or an
-update finishes what an earlier run left undone. It restarts the broker only when its settings
-changed, and sets a password again only on a configure that wrote `server.env`, because setting one
-disconnects whoever holds it. An `agent.env` that points at another broker was set up by hand, and
-is left alone. Roles are only ever added to: Mosquitto 2.0's roles do not expand `%u`, so each node
-has its own, named `tempestas-node-<node>`.
+Every configure of a leader checks the broker's settings, roles and logins again, before it
+restarts the server, so a retry or an update finishes what an earlier run left undone. It restarts
+the broker only when its settings changed or the running broker does not accept the admin login,
+and sets a password only when it changed, because setting one disconnects whoever holds it. An
+`agent.env` that points at another broker was set up by hand, and is left alone. Roles are only
+ever added to: Mosquitto 2.0's roles do not expand `%u`, so each node has its own, named
+`tempestas-node-<node>`.
+
+The broker runs only beside a running leader. A server left off by hand, or removed, has its
+broker stopped and disabled too, and a configure that fails and puts back a follower's
+`server.env` stops the broker it started. A `tempestas.conf` without the install's first line was
+set up by hand, as elantris's is, and the install, the removal and the purge never touch that
+broker, its logins or `agent.env`.
 
 **Join an existing system** on every later box. It is always a follower, and asks for the
 system's broker URL and this server's broker username and password. It stops and disables this
@@ -255,8 +266,9 @@ whatever its role, because another box may have been promoted meanwhile and two 
 command; the install says to start it with `sudo systemctl enable --now tempestas-server`, after a
 `dpkg-reconfigure` if it should no longer lead. **`apt remove` is not a demotion**: to take a
 leader out of service, demote it first or purge it. `apt purge` deletes `server.env`, the debconf
-answers and the broker's settings, admin login and logins, so Mosquitto falls back to its own
-defaults. Neither touches the database
+answers and the admin login. When the broker is the install's, it also deletes its settings and
+logins and an `agent.env` that pointed at it, and stops and disables Mosquitto rather than leave
+it running on its anonymous defaults. Neither touches the database
 or its backups, which hold the only copy of the history, nor `/var/lib/tempestas`, with its
 migration records and agent bundles, nor the `tempestas` user, which the agent package shares.
 

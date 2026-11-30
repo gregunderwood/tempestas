@@ -138,6 +138,34 @@ ANSWERS
     ! grep -q " foreign$" "$seen" || fail "the node login published on another node topic"
     ! grep -q " command$" "$seen" || fail "the node login published a command"
   }
+  # What the agent subscribes to, each published by the server login, which must reach the node.
+  require_node_receives_its_commands() {
+    local node_id node_root server_password heard=/tmp/heard-by-the-node listener topic
+    node_id="$(read_agent_setting MQTT_USERNAME)"
+    node_root="tempestas/v1/node/$node_id"
+    server_password="$(read_setting MQTT_PASSWORD)"
+    local topics=("$node_root/gpio/set" "$node_root/control/heartbeat" "$node_root/update" tempestas/v1/server/status tempestas/v1/server/hello-request)
+    mosquitto_sub -h 127.0.0.1 -u "$node_id" -P "$(read_agent_setting MQTT_PASSWORD)" -q 1 \
+      -t "${topics[0]}" -t "${topics[1]}" -t "${topics[2]}" -t "${topics[3]}" -t "${topics[4]}" -v -W 4 >"$heard" 2>/dev/null &
+    listener=$!
+    sleep 1
+    for topic in "${topics[@]}"; do
+      mosquitto_pub -h 127.0.0.1 -u tempestas-server -P "$server_password" -q 1 -t "$topic" -m bench
+    done
+    wait "$listener" || true
+    for topic in "${topics[@]}"; do
+      grep -qx "$topic bench" "$heard" || fail "the node login did not receive $topic from the server login"
+    done
+  }
+  delete_node_login() {
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient "$(read_agent_setting MQTT_USERNAME)" >/dev/null 2>&1
+  }
+  # The settings file stays the same, so only a check of the running broker notices.
+  reset_broker_to_its_defaults() {
+    mv /etc/mosquitto/conf.d/tempestas.conf /tmp/tempestas.conf.ours
+    systemctl restart mosquitto
+    mv /tmp/tempestas.conf.ours /etc/mosquitto/conf.d/tempestas.conf
+  }
 
   # Ubuntu hosts confine /usr/sbin/mosquitto by path, even inside this privileged container, and deny the logins file.
   run_broker_outside_host_apparmor() {
@@ -192,6 +220,7 @@ ANSWERS
   ! grep -rq "$(read_setting MQTT_PASSWORD)" /var/lib/mosquitto || fail "the broker keeps a password in clear text"
   require_server_subscribed
   require_node_kept_to_its_own_topics
+  require_node_receives_its_commands
 
   announce "Reconfiguring the new system, which keeps its logins"
   leader_password="$(read_setting MQTT_PASSWORD)"
@@ -200,6 +229,30 @@ ANSWERS
   test "$(read_setting MQTT_PASSWORD)" = "$leader_password" || fail "reconfiguring changed the server login"
   test "$(sha256sum "$AGENT_ENVIRONMENT_FILE")" = "$agent_checksum" || fail "reconfiguring changed agent.env"
   require_server_subscribed
+  require_node_kept_to_its_own_topics
+
+  announce "Reinstalling a new system whose broker is back on its defaults without the node login, which repairs both"
+  delete_node_login
+  reset_broker_to_its_defaults
+  apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling the new system failed"
+  test "$(sha256sum "$AGENT_ENVIRONMENT_FILE")" = "$agent_checksum" || fail "reinstalling changed agent.env"
+  require_server_subscribed
+  require_node_kept_to_its_own_topics
+  require_node_receives_its_commands
+
+  announce "Leaving a broker set up by hand as it is, on a leader and when joining"
+  cp /etc/mosquitto/conf.d/tempestas.conf /tmp/tempestas.conf.ours
+  printf "listener 1883\nallow_anonymous true\n" >/etc/mosquitto/conf.d/tempestas.conf
+  hand_made_checksum="$(sha256sum /etc/mosquitto/conf.d/tempestas.conf)"
+  logins_checksum="$(sha256sum "$BROKER_LOGINS_FILE")"
+  apt-get install -y -qq --reinstall /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "reinstalling beside a hand-made broker failed"
+  test "$(sha256sum /etc/mosquitto/conf.d/tempestas.conf)" = "$hand_made_checksum" || fail "the install rewrote a hand-made broker"
+  test "$(sha256sum "$BROKER_LOGINS_FILE")" = "$logins_checksum" || fail "the install changed the logins beside a hand-made broker"
+  systemctl is-active --quiet mosquitto || fail "the install stopped a hand-made broker on a leader"
+  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "joining beside a hand-made broker failed"
+  systemctl is-active --quiet mosquitto || fail "joining stopped a hand-made broker"
+  cp /tmp/tempestas.conf.ours /etc/mosquitto/conf.d/tempestas.conf
+  reconfigure_at_prompts 2 || fail "starting the new system again failed"
   require_node_kept_to_its_own_topics
 
   announce "Joining at the prompts over a role line spaced by hand, where an unusable password is asked again"
@@ -309,9 +362,11 @@ ANSWERS
   announce "Removing a leader, which stays off when installed again until it is demoted"
   reconfigure_at_prompts 2 || fail "starting a new system before the removal failed"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing the leader failed"
+  require_broker_off "removing the leader"
   apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing over a removed leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "installing again brought a removed leader back"
   ! systemctl is-enabled --quiet tempestas-server || fail "installing again enabled a removed leader"
+  require_broker_off "installing over a removed leader"
   apt-get install --reinstall -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "reinstalling over a left-off leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "reinstalling brought a left-off leader back"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "demoting the removed leader failed"
@@ -323,6 +378,8 @@ ANSWERS
   test ! -e "$ENVIRONMENT_FILE" || fail "purging kept server.env"
   test ! -e "$BROKER_LOGINS_FILE" || fail "purging kept the broker logins"
   test ! -e /etc/mosquitto/conf.d/tempestas.conf || fail "purging kept the broker settings"
+  test ! -e "$AGENT_ENVIRONMENT_FILE" || fail "purging kept an agent login the broker no longer has"
+  require_broker_off "purging"
   runuser -u postgres -- psql --quiet --no-psqlrc --tuples-only --command="SELECT 1 FROM pg_database WHERE datname = '\''tempestas'\''" | grep -q 1 ||
     fail "purging dropped the database"
 

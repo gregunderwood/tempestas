@@ -371,7 +371,8 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    A box set up as a new system by the server package keeps these identities in Mosquitto's dynamic
    security plugin instead, made by
    [its postinst](../apps/server/packaging/postinst), which must stay in step with this table.
-   `tempestas-server` holds the role `tempestas-leader-server`. Each node holds its own
+   `tempestas-server` holds the role `tempestas-leader-server`, which also reads every node
+   topic, commands included, so it sees one published by anyone else. Each node holds its own
    `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
    `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A packaged box does not
    know its interface's name, so its listener is on every interface, with `allow_anonymous false`

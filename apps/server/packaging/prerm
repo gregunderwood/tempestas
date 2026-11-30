@@ -3,6 +3,9 @@ set -e
 
 SERVER_UNIT=tempestas-server.service
 FIRST_START_PENDING_MARKER=/var/lib/tempestas/server-first-start-pending
+BROKER_UNIT=mosquitto.service
+BROKER_SETTINGS_FILE=/etc/mosquitto/conf.d/tempestas.conf
+BROKER_SETTINGS_HEADER="# Written by tempestas-server's install, which rewrites it. Why each line: docs/Safety.md."
 
 # Disabled even offline, so installing again never starts a box that may no longer be the one to lead.
 stop_server_for_removal() {
@@ -17,7 +20,19 @@ abandon_first_start() {
   rm -f "$FIRST_START_PENDING_MARKER"
 }
 
+is_broker_ours() {
+  [ "$(head -n 1 "$BROKER_SETTINGS_FILE" 2>/dev/null)" = "$BROKER_SETTINGS_HEADER" ]
+}
+
+# The broker runs only beside a running leader; one set up by hand is never touched.
+stop_broker_for_removal() {
+  if is_broker_ours; then
+    systemctl disable --now --quiet "$BROKER_UNIT" 2>/dev/null || true
+  fi
+}
+
 if [ "$1" = remove ]; then
   abandon_first_start
   stop_server_for_removal
+  stop_broker_for_removal
 fi
