@@ -8,6 +8,25 @@ import { appRoutes } from './app.routes';
 import { RealtimeService } from './core/realtime.service';
 import { createFakeRealtime } from './testing/fake-realtime';
 
+// These specs check redirects; cold imports of the real report screens only cost time.
+vi.mock('./features/reports/reports-page', async () => {
+  const { StubRouteComponent } = await import('./testing/stub-route-component');
+  return { ReportsPage: StubRouteComponent };
+});
+
+vi.mock('./features/reports/report-tabs', async (importOriginal) => {
+  const { StubRouteComponent } = await import('./testing/stub-route-component');
+  const original =
+    await importOriginal<typeof import('./features/reports/report-tabs')>();
+  return {
+    ...original,
+    REPORT_TABS: original.REPORT_TABS.map((tab) => ({
+      ...tab,
+      loadComponent: () => Promise.resolve(StubRouteComponent),
+    })),
+  };
+});
+
 async function landingUrlFor(url: string): Promise<string> {
   TestBed.configureTestingModule({
     providers: [
