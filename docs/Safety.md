@@ -378,54 +378,66 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
 4. **Keep the global throttler.** It protects against a runaway client loop, which is the failure
    that actually happens on a home LAN.
 
-## A twin never reaches real equipment
+## Only production reaches real equipment
 
-A twin is a sandbox copy of a site ([../tools/sandbox/README.md](../tools/sandbox/README.md)). It
-runs the real server, the real agents and the production ACL, which is what makes it worth
-trusting, and also why one wrong environment variable could point its rules at a real burner. So
-the separation is built in layers, each of which fails closed on its own:
+Every Tempestas site runs as a named **environment**: a server, a broker, a database and nodes.
+`production` is the real one, and the only name that may touch real equipment. Any other name is a
+**virtual environment**, running on the simulator: `staging` for a clone of production,
+`layout-trial` for rearranging, `pr-214` for one PR, `model-<site>` for another site. The sandbox
+([../tools/sandbox/README.md](../tools/sandbox/README.md)) brings one up on a laptop, named
+`sandbox` unless told otherwise. A virtual environment runs the real server, the real agents and
+the production ACL, which is what makes it worth trusting, and also why one wrong setting could
+point its rules at a real burner. So the separation is built in layers, each of which fails closed
+on its own:
 
-1. **Every process knows which it is.** `TEMPESTAS_ENVIRONMENT` is `production` (the default, so
-   every box configured before twins existed is unchanged) or `twin`. The server, the Linux agent
+1. **Every process knows its name.** `TEMPESTAS_ENVIRONMENT` holds it: lowercase letters, digits
+   and hyphens, starting with a letter, at most 32 characters. Unset means `production`, so every
+   box configured before environments existed is unchanged. The server, the Linux agent
    (`TEMPESTAS_ENVIRONMENT` or `environment` in `agent.toml`) and the MicroPython agent
-   (`ENVIRONMENT` in `settings.py`) all read it. The server and the Linux agent refuse a value
-   that is neither at startup rather than read it as production, and a server refuses a node whose
-   hello names neither value.
-2. **A twin server refuses a broker it does not own.** Before its real connection, a twin server
-   opens a separate probe with **no will and no publish**, subscribes to the retained
-   `tempestas/v1/broker/environment` marker, and exits unless the marker says `twin` within 5 s.
-   Only a twin's broker carries it: the sandbox appends
-   [../tools/sandbox/conf/twin.acl](../tools/sandbox/conf/twin.acl) to the production ACL, and the
-   production ACL lets no identity write the topic, so it cannot be forged onto a real broker.
-   Some production identities may read it, so on a real broker the probe is refused either by its
-   subscription or by the timeout; `production-acl.spec.ts` fails if `tempestas.acl` ever grants a
-   write that covers the marker. The probe carries no will because a twin's will on a real broker
-   would tell every real node the server is gone. A real server makes no such check, so
-   production starts exactly as before.
-3. **A server refuses a node from the other side.** Since contract 1.4 every `hello` names its
-   `environment`; an absent one is `production`, as every older agent is. A real server that hears
-   a twin's hello, or a twin server a real one, logs it at ERROR and refuses the node whole from
-   that hello on: no registration, no heartbeat, no command or update (`NODE_FROM_ANOTHER_SITE`),
-   and **none of its readings**, because a twin's simulated cold snap would otherwise switch a real
-   heater. What the node said before is forgotten too: it is reported offline and its pins become
-   unknown, never left at their last level. The environment is judged only on a hello, so anything
-   a node sends before its first hello since the server started is ingested; gating on a hello
-   would lock out agents that predate the hello request. It is taken back only by a hello from the
-   server's own environment that the server accepts.
-4. **A twin agent drives no hardware.** A Linux agent configured as a twin refuses to start with
-   GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run `--simulated`.
-5. **Twin credentials are never real ones.** `up.sh` generates a fresh `twin-` password for every
-   identity on every run and keeps it in `tools/sandbox/run/credentials/` (git-ignored, 0600). A
-   copied twin config cannot authenticate against a real broker, and a real one cannot against a
-   twin's.
-6. **A twin says so.** Every page of a twin's web app carries a permanent magenta banner,
-   "Sandbox: no real equipment", and every tab title starts `SANDBOX ·`. The browser learns the
-   environment from the server over the socket; `GET /api/health` reports it too. See
-   [Web App](Web%20App.md#the-sandbox-banner).
+   (`ENVIRONMENT` in `settings.py`) all read it. The server and the Linux agent refuse an invalid
+   name at startup rather than guess. Real or virtual is decided from the name alone, with no
+   second flag that could disagree with it, so a real box misnamed `prod` is virtual and fails
+   safe: its server refuses its broker and its agent refuses its GPIO.
+2. **A virtual server starts only on its own broker.** Before its real connection, a virtual
+   server opens a separate probe with **no will and no publish**, subscribes to the retained
+   `tempestas/v1/broker/environment` marker, and exits unless the marker names **its own**
+   environment within 5 s. A `staging` server refuses a `layout-trial` broker as well as
+   production's. Only a virtual environment's broker carries a marker: the sandbox appends
+   [../tools/sandbox/conf/virtual-environment.acl](../tools/sandbox/conf/virtual-environment.acl)
+   to the production ACL, and the production ACL lets no identity write the topic, so it cannot be
+   forged onto a real broker. Some production identities may read it, so on a real broker the probe
+   is refused either by its subscription or by the timeout; `production-acl.spec.ts` fails if
+   `tempestas.acl` ever grants a write that covers the marker. The probe carries no will because a
+   virtual server's will on a real broker would tell every real node the server is gone. A
+   production server makes no such check, so production starts exactly as before.
+3. **A server refuses a node from another environment.** Since contract 1.4 every `hello` names
+   its `environment`; an absent one is `production`, as every older agent is. A server that hears
+   a hello naming any environment but its own logs it at ERROR and refuses the node whole from
+   that hello on: no registration, no heartbeat, no command or update
+   (`NODE_FROM_ANOTHER_ENVIRONMENT`), and **none of its readings**, because a simulated cold snap
+   would otherwise switch a real heater. What the node said before is forgotten too: it is reported
+   offline and its pins become unknown, never left at their last level. The environment is judged
+   only on a hello, so anything a node sends before its first hello since the server started is
+   ingested; gating on a hello would lock out agents that predate the hello request. It is taken
+   back only by a hello naming the server's own environment that the server accepts.
+4. **A virtual agent drives no hardware.** A Linux agent in a virtual environment refuses to start
+   with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
+   `--simulated`. Every pin and probe on a MicroPython board is real, so a board whose `ENVIRONMENT`
+   is anything but `production`, valid or not, ignores every `gpio/set` and publishes no readings.
+5. **A virtual environment's credentials are never real ones.** `up.sh` generates a fresh password
+   for every identity on every run, prefixed with the environment's name, and keeps it in
+   `tools/sandbox/run/credentials/` (git-ignored, 0600). A copied sandbox config cannot
+   authenticate against a real broker, and a real one cannot against the sandbox's.
+6. **A virtual environment says which it is.** Every page of its web app carries a permanent
+   magenta banner naming it, "Virtual environment: staging · no real equipment", and every tab
+   title starts with the name, `staging · `. Production shows no banner. The browser learns the
+   name from the server over the socket; `GET /api/health` reports it too. See
+   [Web App](Web%20App.md#the-virtual-environment-banner).
 
-`tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a twin. It runs
-the fake driver, so it has no broker or relay to protect, and screenshots of it should look like the
-real site. Set `TEMPESTAS_ENVIRONMENT=twin` in its environment to see the banner on purpose.
+`tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a virtual
+environment. It runs the fake driver, so it has no broker or relay to protect, and screenshots of it
+should look like production. Set `TEMPESTAS_ENVIRONMENT=staging` (or any other name) in its
+environment to see the banner on purpose.
 
 ## The transition interaction
 
@@ -462,4 +474,4 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - The dead-man timings are decided
 - A device's polarity or pin assignment changes
 - The auth posture changes, or the system stops being LAN-only
-- A way into a twin, or out of one, is added or closed
+- A way into a virtual environment, or out of one, is added or closed

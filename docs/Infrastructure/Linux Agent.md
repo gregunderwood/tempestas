@@ -38,10 +38,13 @@ uv run tempestas-agent --config /etc/tempestas/agent.toml
 uv run pytest -q && uv run ruff check .
 ```
 
-`environment` in the config file, or `TEMPESTAS_ENVIRONMENT` over it, is `production` (the
-default) or `twin`, and every `hello` carries it. A twin refuses to start with GPIO lines and no
-`world.url`, or with an `scd4x` or `ds18b20` sensor, unless run `--simulated`: a twin drives the
-shared world or a simulation, never a chip. See [Safety](../Safety.md#a-twin-never-reaches-real-equipment).
+`environment` in the config file, or `TEMPESTAS_ENVIRONMENT` over it, names the environment the
+node belongs to: `production` (the default) or a virtual one such as `staging`. Every `hello`
+carries it, and an invalid name stops the agent at startup. Any name but `production` refuses to
+start with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
+`--simulated`: a virtual environment drives the shared world or a simulation, never a chip. A real
+box misnamed `prod` therefore refuses its own relays. See
+[Safety](../Safety.md#only-production-reaches-real-equipment).
 
 Nx wires `lint`, `test`, `format` and `serve` through `nx:run-commands`, with
 `implicitDependencies: ["domain"]` so editing the contract invalidates the Python tests.
