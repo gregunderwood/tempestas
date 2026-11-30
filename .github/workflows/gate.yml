@@ -80,3 +80,27 @@ jobs:
 
       - name: Build the agent .deb and install it on bookworm and trixie
         run: tools/check-agent-deb.sh "$(tools/build-agent-deb.sh)"
+
+  server-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # Full history: the package carries the product version, which reads tags.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # The runner is x86, so the amd64 build is the one a container can run; the arm64 build differs only in Node.
+      - name: Build the server .deb for amd64, then set it up and serve it on trixie
+        run: tools/check-server-deb.sh "$(tools/build-server-deb.sh amd64)"
+
+      - name: Build the server .deb for arm64
+        run: tools/build-server-deb.sh arm64

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+SERVER_UNIT=tempestas-server.service
+FIRST_START_PENDING_MARKER=/var/lib/tempestas/server-first-start-pending
+
+# Disabled even offline, so installing again never starts a box that may no longer be the one to lead.
+stop_server_for_removal() {
+  if [ -d /run/systemd/system ]; then
+    systemctl stop "$SERVER_UNIT" || true
+  fi
+  systemctl disable --quiet "$SERVER_UNIT" 2>/dev/null || true
+}
+
+# A removal abandons the retry of a failed first install, so installing again cannot start a server nobody chose to.
+abandon_first_start() {
+  rm -f "$FIRST_START_PENDING_MARKER"
+}
+
+if [ "$1" = remove ]; then
+  abandon_first_start
+  stop_server_for_removal
+fi

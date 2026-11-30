@@ -1,0 +1,65 @@
+#!/bin/sh
+set -e
+. /usr/share/debconf/confmodule
+
+SERVER_ENVIRONMENT_FILE=/etc/tempestas/server.env
+DEBCONF_NOT_SHOWN=30
+ASK_ATTEMPTS=3
+
+is_update_of_a_configured_box() {
+  [ "$1" = configure ] && [ "${DEBCONF_RECONFIGURE:-}" != 1 ] && [ -f "$SERVER_ENVIRONMENT_FILE" ]
+}
+
+# As systemd reads it: spaces around the name and the = allowed, trailing ones and enclosing quotes dropped, the last one winning.
+read_existing_setting() {
+  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null |
+    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" | tail -n 1
+}
+
+# dpkg-reconfigure offers what the box already runs, not what was answered at install.
+offer_existing_setting() {
+  existing_value="$(read_existing_setting "$1")"
+  if [ -n "$existing_value" ]; then
+    db_set "$2" "$existing_value"
+  fi
+}
+
+# The same rule as postinst's: systemd would not pass such a value on as typed.
+is_plain_setting() {
+  case "$1" in
+    *[[:space:]\\\"\'\$]*) return 1 ;;
+  esac
+}
+
+# Asked again a few times; an answer still unusable, or one nobody was shown, is left for postinst to refuse.
+ask_for_plain_answer() {
+  local asked_question="tempestas-server/$1" attempt=1 input_status
+  while [ "$attempt" -le "$ASK_ATTEMPTS" ]; do
+    input_status=0
+    db_input high "$asked_question" || input_status=$?
+    db_go || true
+    db_get "$asked_question"
+    if is_plain_setting "$RET" || [ "$input_status" -eq "$DEBCONF_NOT_SHOWN" ]; then
+      return
+    fi
+    db_input high tempestas-server/answer-not-plain || true
+    db_go || true
+    db_fset "$asked_question" seen false
+    attempt=$((attempt + 1))
+  done
+}
+
+# Updates never ask: the answers are already in server.env, and `dpkg-reconfigure tempestas-server` changes them.
+if is_update_of_a_configured_box "$1"; then
+  exit 0
+fi
+
+offer_existing_setting CONTROLLER_ROLE tempestas-server/role
+offer_existing_setting MQTT_URL tempestas-server/broker-url
+offer_existing_setting MQTT_USERNAME tempestas-server/broker-username
+
+db_input high tempestas-server/role || true
+db_go || true
+for question in broker-url broker-username broker-password; do
+  ask_for_plain_answer "$question"
+done

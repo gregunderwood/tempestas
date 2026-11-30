@@ -1,0 +1,21 @@
+[Unit]
+Description=tempestas database backup
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+ExecStart=/usr/lib/tempestas/backup-database.sh
+StandardOutput=journal
+StandardError=journal
+
+ReadWritePaths=/var/backups/tempestas
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes
