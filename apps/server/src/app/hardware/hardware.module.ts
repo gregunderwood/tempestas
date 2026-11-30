@@ -2,7 +2,12 @@ import { Global, Module, type Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Clock } from '../common/clock';
 import { EnvironmentSetting } from '../common/environment-setting';
-import { FakeHardwareService } from './fake-hardware.service';
+import {
+  DEFAULT_FAKE_NODES,
+  DEFAULT_STARTING_CLIMATE,
+  DEFAULT_TICK_MS,
+  FakeHardwareService,
+} from './fake-hardware.service';
 import { HardwareService } from './hardware.service';
 import { MqttHardwareService } from './mqtt-hardware.service';
 
@@ -16,7 +21,16 @@ type DriverFactory = (
 
 // Neither driver starts here: both wait for onApplicationBootstrap, after the registry subscribes.
 const DRIVER_FACTORIES = new Map<string, DriverFactory>([
-  ['fake', () => new FakeHardwareService()],
+  [
+    'fake',
+    (_config, clock) =>
+      new FakeHardwareService(
+        DEFAULT_FAKE_NODES,
+        DEFAULT_TICK_MS,
+        DEFAULT_STARTING_CLIMATE,
+        clock,
+      ),
+  ],
   [
     'mqtt',
     (config, clock, environment) =>

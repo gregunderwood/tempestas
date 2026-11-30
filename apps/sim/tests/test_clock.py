@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from datetime import datetime, timedelta
@@ -69,3 +70,34 @@ def test_get_clock_answers_the_time_and_speed_followers_read(world_url: str) -> 
         body = json.loads(response.read())
     assert body["speed"] == 1.0
     assert datetime.fromisoformat(body["sim_time"]) >= HALF_PAST_ONE_BEFORE_THE_SPRING_CHANGE
+
+
+def post_clock(world_url: str, body: dict) -> int:
+    request = urllib.request.Request(
+        f"{world_url}/clock",
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def read_speed(world_url: str) -> float:
+    with urllib.request.urlopen(f"{world_url}/clock") as response:
+        return json.loads(response.read())["speed"]
+
+
+def test_a_refused_jump_leaves_the_speed_as_it_was(world_url: str) -> None:
+    assert post_clock(world_url, {"speed": 60, "jump_minutes": -5}) == 400
+    assert read_speed(world_url) == 1.0
+
+
+def test_a_refused_speed_leaves_the_time_unjumped() -> None:
+    clock = SimClock(HALF_PAST_ONE_BEFORE_THE_SPRING_CHANGE, monotonic=FakeMonotonic())
+    with pytest.raises(ValueError, match="speed must be positive"):
+        clock.adjust(speed=0, jump_minutes=60)
+    assert clock.now() == HALF_PAST_ONE_BEFORE_THE_SPRING_CHANGE

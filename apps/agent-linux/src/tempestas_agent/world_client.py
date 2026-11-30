@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -44,3 +45,5 @@ class WorldClient:
             raise WorldUnreachable(f"{method} {path} -> {error.code} {detail}") from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise WorldUnreachable(f"{method} {path} -> {error}") from error
+        except (ValueError, http.client.HTTPException) as error:
+            raise WorldUnreachable(f"{method} {path} -> garbled answer: {error!r}") from error

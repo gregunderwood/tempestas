@@ -21,7 +21,7 @@ from tempestas_agent.environment_clock import (
     read_system_time,
 )
 from tempestas_agent.sensor import SensorInfo, SimulatedSensor, SingleSensor
-from tempestas_agent.world_client import WorldUnreachable
+from tempestas_agent.world_client import WorldClient, WorldUnreachable
 
 WORLD_URL = "http://127.0.0.1:7100"
 WORLD_START = datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
@@ -164,6 +164,37 @@ class TestVirtualEnvironmentClock:
             assert wait_until(lambda: clock() >= WORLD_START + timedelta(days=30))
         finally:
             clock.stop_following()
+
+
+class GarbledResponse:
+    def __init__(self, garbled_answer: Exception) -> None:
+        self._garbled_answer = garbled_answer
+
+    def __enter__(self) -> GarbledResponse:
+        return self
+
+    def __exit__(self, *exception_details) -> None:
+        return None
+
+    def read(self) -> bytes:
+        if isinstance(self._garbled_answer, json.JSONDecodeError):
+            return b"<html>not the clock</html>"
+        raise self._garbled_answer
+
+
+class TestWorldClient:
+    @pytest.mark.parametrize(
+        "garbled_answer",
+        [json.JSONDecodeError("Expecting value", "<html>", 0), http.client.IncompleteRead(b"{")],
+        ids=lambda answer: type(answer).__name__,
+    )
+    def test_a_garbled_answer_reads_as_an_unreachable_world(self, monkeypatch, garbled_answer):
+        monkeypatch.setattr(
+            "urllib.request.urlopen",
+            lambda request, timeout: GarbledResponse(garbled_answer),
+        )
+        with pytest.raises(WorldUnreachable, match="garbled answer"):
+            WorldClient(WORLD_URL).read_clock()
 
 
 class TestParseWorldClockReading:
