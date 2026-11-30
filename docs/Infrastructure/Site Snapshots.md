@@ -1,0 +1,107 @@
+# Site Snapshots
+
+## What it is
+
+One file that holds what a real site runs: its zones with their `rules_config`, its nodes with
+their capabilities and admission state, its devices with pins, roles and polarity, and the last 14
+days of sensor readings and pin transitions. A twin starts from one, so it is built from the site
+rather than from hand-kept SQL and wiring files that drift.
+
+A snapshot holds real site data. It is written to `snapshots/` at the repo root, which is
+gitignored, and is never committed.
+
+## Key files
+
+- [../../tools/site-snapshot.sh](../../tools/site-snapshot.sh) — restores a backup into a throwaway Postgres and writes the snapshot
+- [../../apps/server/src/site-snapshot/snapshot-tables.ts](../../apps/server/src/site-snapshot/snapshot-tables.ts) — every table and column a snapshot reads, and every one it leaves out
+- [../../apps/server/src/site-snapshot/site-snapshot.ts](../../apps/server/src/site-snapshot/site-snapshot.ts) — the read-only export
+- [../../apps/server/src/site-snapshot/site-snapshot.postgres.ts](../../apps/server/src/site-snapshot/site-snapshot.postgres.ts) — the export and the secret-column check against real Postgres
+
+## Taking one
+
+```bash
+scp elantris:/path/to/tempestas-<time>.dump snapshots/     # a backup tempestas-backup.service wrote
+tools/site-snapshot.sh snapshots/tempestas-<time>.dump elantris --server-version "$(ssh elantris cat <release>/product-version)"
+rm snapshots/tempestas-<time>.dump
+```
+
+The script starts a `postgres:17` container on this machine, restores the dump with `--no-owner`,
+writes `snapshots/<box>-<UTC time>.jsonl.gz` and removes the container. It never connects to the
+box. `--days` changes the window (default 14). `--server-version` is optional: a backup does not
+record which release wrote it, so without it the header says `null`; a release's
+`backup-before-migrations` and `product-version` files pair the two up.
+
+The backups live in `/var/backups/tempestas`, mode 0700 and owned by `postgres`, so copying one
+needs sudo on the box. Delete the copy once the snapshot is written: unlike the snapshot, the dump
+holds every column of every table.
+
+## Why from a backup and not the live server
+
+- **It cannot slow the server.** All the reading, JSON building and compression happens on the
+  laptop. The only load on the box is the `pg_dump` that `tempestas-backup.service` already runs
+  before every migration, or one run by hand.
+- **No new endpoint.** A read-only export behind the write token would work without SSH, but it
+  would serialise half a million rows inside the process that runs the burner's rules, and it would
+  put the site's whole recent history one token away from the LAN.
+- **The cost:** it needs SSH and sudo on the box, and the snapshot is as old as the backup. There is
+  no backup timer yet, so the newest dump is the last deploy's unless one is taken by hand with
+  `sudo systemctl start tempestas-backup.service`.
+
+The window ends at the newest reading in the database, not at the time of export, so an older
+backup still gives a full 14 days.
+
+## The file
+
+Gzipped JSON Lines. The first line is a header, then one line per row, then an end line:
+
+```json
+{"kind":"header","schemaVersion":1,"sourceBox":"elantris","serverVersion":"0.4.0","schemaMigration":"AddStaleSensorPeriods1795905221325","takenAt":"…","historyDays":14,"historyFrom":"…","historyTo":"…"}
+{"kind":"row","table":"zones","row":{"id":"…","slug":"greenhouse","rules_config":{…},…}}
+{"kind":"end","rowCounts":{"zones":2,"nodes":3,"devices":3,"sensor_readings":483844,"pin_transitions":12096},"durationMs":19578}
+```
+
+- **`schemaVersion`** is the file format's version. A reader refuses one it does not know.
+- **`schemaMigration`** is the newest migration the source database had applied, which is the
+  shape of every `row`. Rows keep the database's own column names.
+- **The end line** is written last, so a file without one was cut short. The script also writes
+  to a `.partial` file and renames it only when the export finishes.
+- **Timestamps keep their microseconds**, as Postgres renders them, in UTC.
+
+Measured on a seeded database of 3 nodes and 4 probes, one sample per probe every 10 s for 20 days,
+and a relay change every 5 minutes on three lines: the 14-day window is 483,844 readings and 12,096
+transitions, **17.5 MB** gzipped (183 MB uncompressed), exported in 20 s. `xz -6` makes it 14.3 MB
+but takes 24 s more on its own, and Node ships no reader for it, so gzip stays.
+
+## What keeps secrets out
+
+- **Columns are listed, never `*`.** A column added to an exported table later is not exported
+  until someone adds it to [snapshot-tables.ts](../../apps/server/src/site-snapshot/snapshot-tables.ts).
+- **The spec reads the real schema.** It takes every column of every table from
+  `information_schema` after all migrations and fails when:
+  - a table is neither exported nor in `TABLES_LEFT_OUT`;
+  - a column of an exported table is neither exported nor in that table's `columnsLeftOut`;
+  - an exported column's name looks secret: a token, password, secret, credential, enrolment
+    code, key, salt or hash.
+
+  So a new secret column, such as enrolment codes, breaks the spec rather than leaking. It goes in
+  `columnsLeftOut` with the reason.
+
+- The database holds no secret today. The write token and broker credentials live in the server's
+  environment and the broker's password file, which a snapshot never reads.
+
+## How it reads
+
+- **One read-only transaction**, `REPEATABLE READ READ ONLY`, so every page agrees with the header
+  and nothing in it can write. It takes only `ACCESS SHARE` locks, which never block an insert.
+- **Keyset pages of 5,000 rows**, ordered by the time column and then `id`, each a range scan of
+  the time index. That bounds each query's rows and memory however long the history is, and each
+  statement has a 30 s timeout.
+- The same command can read any database named by the `DATABASE_*` settings. Pointing it at a live
+  one is safe in that it cannot write, but a migration waits behind its transaction, and ingest
+  waits behind the migration. The script does not offer that route.
+
+## When to update this file
+
+- A table or column is added to, or left out of, a snapshot
+- The file format changes (bump `SITE_SNAPSHOT_SCHEMA_VERSION` too)
+- The source of a snapshot changes, for example a backup timer or an export endpoint

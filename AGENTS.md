@@ -20,6 +20,7 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - Entities, schema decisions, queries → Read [./docs/Infrastructure/Database.md](./docs/Infrastructure/Database.md)
 - Reading queries, stats, time windows, retention → Read [./docs/Infrastructure/Readings.md](./docs/Infrastructure/Readings.md)
 - Socket events to the browser → Read [./docs/Infrastructure/Realtime.md](./docs/Infrastructure/Realtime.md)
+- Exporting a site snapshot for a twin, or a column that may hold a secret → Read [./docs/Infrastructure/Site Snapshots.md](./docs/Infrastructure/Site%20Snapshots.md)
 - A schema change → Read [./docs/Infrastructure/Migrations.md](./docs/Infrastructure/Migrations.md)
 - Deploying, releases, rolling back → Read [./docs/Infrastructure/Deploys.md](./docs/Infrastructure/Deploys.md)
 - Packages, `.deb`s, installing with apt → Read [./docs/Infrastructure/Packages.md](./docs/Infrastructure/Packages.md)

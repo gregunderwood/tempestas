@@ -52,6 +52,9 @@ config is [../apps/server/vitest.round-trip.config.ts](../apps/server/vitest.rou
 named so the workspace does not pick it up as part of `test`. It also runs any
 `src/**/*.postgres.ts` spec: raw SQL that a mocked repository would pass whatever it said, such
 as the reading-break walk in [reading-breaks.postgres.ts](../apps/server/src/app/readings/reading-breaks.postgres.ts).
+[site-snapshot.postgres.ts](../apps/server/src/site-snapshot/site-snapshot.postgres.ts) reads the
+migrated schema itself, so a new table or column fails it until it is marked exported or left out
+of a [site snapshot](Infrastructure/Site%20Snapshots.md).
 Each such spec creates its own database in the same container.
 
 Vitest globals are on: `describe`, `it`, `expect` and `vi` need no import.

@@ -41,6 +41,7 @@ the greenhouse for eight years.
 - [[Off-the-shelf devices]] — smart plugs and vendor sensors: the bridge, and what `off` decides
 - [[Readings]] — the query surface, window semantics, retention
 - [[Realtime]] — the socket.io contract to the browser
+- [[Site Snapshots]] — a site's config and recent history in one file, without secrets, for a twin
 
 ## See also
 
