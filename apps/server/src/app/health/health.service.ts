@@ -3,7 +3,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import {
   NodeStatus,
-  sensorKey,
+  buildSensorKey,
   type HealthReport,
   type RulesEvaluation,
 } from '@tempestas/domain';
@@ -64,7 +64,7 @@ export class HealthService {
     }
 
     const problems: string[] = [];
-    const counts = await this.nodes.counts();
+    const counts = await this.nodes.countNodes();
 
     const latestReadingAt = await this.findLatestReadingAt();
     const readingAge = latestReadingAt
@@ -155,7 +155,7 @@ export class HealthService {
 
     return rows
       .map((row) => ({
-        key: sensorKey({ nodeId: row.slug, sensorId: row.sensorId }),
+        key: buildSensorKey({ nodeId: row.slug, sensorId: row.sensorId }),
         ageSeconds: ageSeconds(new Date(row.latest), now),
       }))
       .filter((sensor) => sensor.ageSeconds > READINGS_STALE_AFTER_SECONDS)
@@ -165,7 +165,7 @@ export class HealthService {
   // Bounded because this log does not survive a restart; the journal's ERROR lines are the durable record.
   private describeRecentDivergences(now: Date): string[] {
     const recent = this.divergences
-      .since(secondsBefore(now, DIVERGENCE_WINDOW_SECONDS))
+      .findSince(secondsBefore(now, DIVERGENCE_WINDOW_SECONDS))
       .filter((divergence) => !divergence.isExplainedByReboot);
     if (recent.length === 0) {
       return [];

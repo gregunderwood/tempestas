@@ -27,7 +27,7 @@ export type FakeRealtime = Pick<
   | 'serverClockOffsetMilliseconds'
 >;
 
-export function fakeRealtime(
+export function createFakeRealtime(
   overrides: Partial<FakeRealtime> = {},
 ): FakeRealtime {
   return {

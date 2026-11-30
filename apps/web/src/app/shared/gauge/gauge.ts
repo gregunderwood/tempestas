@@ -7,7 +7,7 @@ import {
 import { DecimalPipe } from '@angular/common';
 import {
   GAUGE_METRICS,
-  gaugeColorFor,
+  pickGaugeColor,
   type GaugeMetricKey,
 } from '@tempestas/domain';
 
@@ -149,7 +149,7 @@ export class Gauge {
   });
 
   protected readonly color = computed(() => {
-    const band = gaugeColorFor(this.metric(), this.value());
+    const band = pickGaugeColor(this.metric(), this.value());
     return band === null ? null : `var(--temp-gauge-${band})`;
   });
 

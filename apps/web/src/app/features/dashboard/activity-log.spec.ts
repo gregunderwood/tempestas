@@ -4,7 +4,7 @@ import { of } from 'rxjs';
 import type { Device } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
-import { fakeRealtime, pushDevice } from '../../testing/fake-realtime';
+import { createFakeRealtime, pushDevice } from '../../testing/fake-realtime';
 import {
   NOW,
   cycleOf,
@@ -20,12 +20,15 @@ import {
 } from './activity-log';
 
 function startLog(knownDevices: Device[] = []) {
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   TestBed.configureTestingModule({
     providers: [
       provideZonelessChangeDetection(),
       { provide: RealtimeService, useValue: realtime },
-      { provide: ApiService, useValue: { devices: () => of(knownDevices) } },
+      {
+        provide: ApiService,
+        useValue: { fetchDevices: () => of(knownDevices) },
+      },
     ],
   });
   return { log: TestBed.inject(ActivityLog), realtime };

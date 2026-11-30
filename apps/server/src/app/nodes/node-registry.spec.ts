@@ -6,8 +6,8 @@ import {
 } from '@tempestas/domain';
 import {
   NODE_OFFLINE_AFTER_MS,
-  acceptsCommands,
-  acceptsSamples,
+  canAcceptCommands,
+  canAcceptSamples,
   findContractStanding,
   isNodeOnline,
   newNodeFromHello,
@@ -66,15 +66,15 @@ function registered(overrides: Partial<RegisteredNode> = {}): RegisteredNode {
 
 describe('the admission gate', () => {
   it('believes readings from an admitted node only', () => {
-    expect(acceptsSamples(NodeStatus.Admitted)).toBe(true);
-    expect(acceptsSamples(NodeStatus.Pending)).toBe(false);
-    expect(acceptsSamples(NodeStatus.Disabled)).toBe(false);
+    expect(canAcceptSamples(NodeStatus.Admitted)).toBe(true);
+    expect(canAcceptSamples(NodeStatus.Pending)).toBe(false);
+    expect(canAcceptSamples(NodeStatus.Disabled)).toBe(false);
   });
 
   it('commands an admitted node only', () => {
-    expect(acceptsCommands(NodeStatus.Admitted)).toBe(true);
-    expect(acceptsCommands(NodeStatus.Pending)).toBe(false);
-    expect(acceptsCommands(NodeStatus.Disabled)).toBe(false);
+    expect(canAcceptCommands(NodeStatus.Admitted)).toBe(true);
+    expect(canAcceptCommands(NodeStatus.Pending)).toBe(false);
+    expect(canAcceptCommands(NodeStatus.Disabled)).toBe(false);
   });
 });
 

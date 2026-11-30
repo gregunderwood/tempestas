@@ -65,7 +65,7 @@ export const GAUGE_METRICS: Record<GaugeMetricKey, GaugeMetric> = {
   },
 };
 
-export function gaugeColorFor(
+export function pickGaugeColor(
   metric: GaugeMetric,
   value: number | null,
 ): string | null {

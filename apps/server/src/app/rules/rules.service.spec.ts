@@ -141,7 +141,7 @@ function makeService(setup: Setup = {}) {
   const devices = { findByRole, turnOn, turnOff } as unknown as DevicesService;
 
   const nodes = {
-    counts: vi.fn().mockResolvedValue({ total: 2, online: 2, pending: 0 }),
+    countNodes: vi.fn().mockResolvedValue({ total: 2, online: 2, pending: 0 }),
   } as unknown as NodesService;
   const publishSystemStatus = vi.fn();
   const publishRulesCycle = vi.fn();
@@ -690,7 +690,7 @@ describe('publishing each rules cycle', () => {
   it('survives a database error on the timer, as follower or leader', async () => {
     for (const isLeader of [false, true]) {
       const { service, nodes } = makeService({ isLeader });
-      vi.mocked(nodes.counts).mockRejectedValueOnce(new Error('db gone'));
+      vi.mocked(nodes.countNodes).mockRejectedValueOnce(new Error('db gone'));
       await expect(service.tick()).resolves.toBeUndefined();
     }
   });
@@ -709,7 +709,7 @@ describe('publishing each rules cycle', () => {
     const { service, nodes, publishSystemStatus } = makeService({
       isLeader: false,
     });
-    vi.mocked(nodes.counts).mockRejectedValueOnce(new Error('db gone'));
+    vi.mocked(nodes.countNodes).mockRejectedValueOnce(new Error('db gone'));
     await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
     expect(publishSystemStatus).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(

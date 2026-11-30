@@ -10,7 +10,7 @@ import { of } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
-  fakeRealtime,
+  createFakeRealtime,
   pushDevice,
   pushNode,
 } from '../../testing/fake-realtime';
@@ -34,7 +34,7 @@ import { REPORTS_ROUTES } from './reports.routes';
 interface ReportsRouter {
   harness: RouterTestingHarness;
   reportsApi: FakeReportsApi;
-  realtime: ReturnType<typeof fakeRealtime>;
+  realtime: ReturnType<typeof createFakeRealtime>;
   visit(url: string): Promise<string>;
 }
 
@@ -42,7 +42,7 @@ async function openReportsRouter(
   answers: ReportAnswers = {},
 ): Promise<ReportsRouter> {
   const reportsApi = fakeReportsApi(answers);
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   TestBed.configureTestingModule({
     providers: [
       provideZonelessChangeDetection(),

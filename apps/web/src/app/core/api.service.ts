@@ -43,7 +43,7 @@ type QueryParameters =
 export class ApiService {
   private readonly http = inject(HttpClient);
 
-  nodes(options: RequestOptions = {}): Observable<Node[]> {
+  fetchNodes(options: RequestOptions = {}): Observable<Node[]> {
     return this.getFromApi<Node[]>('/nodes', options);
   }
 
@@ -63,7 +63,7 @@ export class ApiService {
     return this.postToApi<Node>(`/nodes/${id}/roll-back`, request);
   }
 
-  devices(options: RequestOptions = {}): Observable<Device[]> {
+  fetchDevices(options: RequestOptions = {}): Observable<Device[]> {
     return this.getFromApi<Device[]>('/devices', options);
   }
 
@@ -94,22 +94,22 @@ export class ApiService {
     });
   }
 
-  latestReadings(options: RequestOptions = {}): Observable<Reading[]> {
+  fetchLatestReadings(options: RequestOptions = {}): Observable<Reading[]> {
     return this.getFromApi<Reading[]>('/readings/latest', options);
   }
 
-  readings(
+  fetchReadings(
     query: ReadingsQuery = {},
     options: RequestOptions = {},
   ): Observable<Reading[]> {
     return this.getFromApi<Reading[]>('/readings', options, query);
   }
 
-  stats(query: ReadingsQuery = {}): Observable<ReadingStats> {
+  fetchStats(query: ReadingsQuery = {}): Observable<ReadingStats> {
     return this.getFromApi<ReadingStats>('/readings/stats', {}, query);
   }
 
-  dayNightStats(
+  fetchDayNightStats(
     query: ReadingsQuery = {},
     options: RequestOptions = {},
   ): Observable<DayNightStats> {
@@ -194,7 +194,7 @@ export class ApiService {
     ).pipe(map((body) => body.cycle));
   }
 
-  lastEvaluation(): Observable<RulesEvaluation[]> {
+  fetchLastEvaluation(): Observable<RulesEvaluation[]> {
     return this.getFromApi<RulesEvaluation[]>('/rules/last-evaluation');
   }
 

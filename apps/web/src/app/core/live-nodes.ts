@@ -43,7 +43,7 @@ function sortBySlug(nodes: Node[]): Node[] {
 export function injectLiveNodes(): LiveNodes {
   const api = inject(ApiService);
   const realtime = inject(RealtimeService);
-  const source = injectLiveSource((options) => api.nodes(options));
+  const source = injectLiveSource((options) => api.fetchNodes(options));
   return {
     nodes: computed(() =>
       applyNewerNodePushes(source.latest(), realtime.nodePushes()),

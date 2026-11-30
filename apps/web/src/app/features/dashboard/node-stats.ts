@@ -1,14 +1,14 @@
 import {
   GAUGE_METRICS,
-  gaugeColorFor,
-  sensorKey,
+  pickGaugeColor,
+  buildSensorKey,
   type Device,
   type MetricKey,
   type Node,
   type Reading,
 } from '@tempestas/domain';
 import { READING_QUIET_AFTER_SECONDS } from '../../shared/freshness';
-import { metricsFor } from '../../shared/metrics';
+import { listMetricsFor } from '../../shared/metrics';
 import { secondsSince } from '../../shared/time';
 import { formatDuration } from '../zones/zone-words';
 import type { PeriodStart } from './period-start';
@@ -83,7 +83,7 @@ function buildNodeStatCard(
     nodeId,
     title: node?.displayName ?? nodeId,
     metrics: readings.flatMap((reading) =>
-      metricsFor(reading, node).map((metric) =>
+      listMetricsFor(reading, node).map((metric) =>
         buildMetricStat(
           reading,
           metric,
@@ -111,14 +111,14 @@ function buildMetricStat(
   const startValue =
     periodStart?.readingsBySensor.get(reading.sensorId)?.[metricKey] ?? null;
   return {
-    key: `${sensorKey(reading)}:${metricKey}`,
+    key: `${buildSensorKey(reading)}:${metricKey}`,
     label: metric.label,
     sensorCaption: hasSeveralSensors ? reading.sensorId : null,
     value: value === null ? UNKNOWN_VALUE : value.toFixed(metric.decimals),
     unit: metric.unit,
     trend: describeTrend(value, startValue, metric.decimals, periodStart),
     rangePercent: value === null ? null : placeInRange(value, metric),
-    band: gaugeColorFor(metric, value),
+    band: pickGaugeColor(metric, value),
   };
 }
 

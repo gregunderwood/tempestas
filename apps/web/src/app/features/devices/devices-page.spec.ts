@@ -4,7 +4,7 @@ import { NEVER, of, throwError, type Observable } from 'rxjs';
 import type { Device } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
-import { fakeRealtime, pushDevice } from '../../testing/fake-realtime';
+import { createFakeRealtime, pushDevice } from '../../testing/fake-realtime';
 import { findButton } from '../../testing/find-button';
 import { device, heatTape } from '../zones/zone-fixtures';
 import { DevicesPage } from './devices-page';
@@ -20,7 +20,7 @@ interface RenderedDevicesPage {
 function renderDevicesPage(
   answers: Observable<Device[]>[],
 ): RenderedDevicesPage {
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   const switchedDeviceIds: string[] = [];
   let devicesRequests = 0;
   const recordSwitch = (deviceId: string): Observable<undefined> => {
@@ -34,7 +34,7 @@ function renderDevicesPage(
       {
         provide: ApiService,
         useValue: {
-          devices: () => {
+          fetchDevices: () => {
             devicesRequests += 1;
             return answers.shift() ?? NEVER;
           },

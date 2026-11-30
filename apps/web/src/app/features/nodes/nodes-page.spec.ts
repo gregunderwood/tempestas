@@ -6,7 +6,7 @@ import { NodeStatus, type Node } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
-  fakeRealtime,
+  createFakeRealtime,
   pushNode,
   type FakeRealtime,
 } from '../../testing/fake-realtime';
@@ -49,7 +49,7 @@ function recordNodeIdsInto(
 }
 
 function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
-  const realtime = fakeRealtime();
+  const realtime = createFakeRealtime();
   const admittedNodeIds: string[] = [];
   const disabledNodeIds: string[] = [];
   let nodesRequests = 0;
@@ -61,7 +61,7 @@ function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
       {
         provide: ApiService,
         useValue: {
-          nodes: () => {
+          fetchNodes: () => {
             nodesRequests += 1;
             return of(fetchedNodes);
           },
