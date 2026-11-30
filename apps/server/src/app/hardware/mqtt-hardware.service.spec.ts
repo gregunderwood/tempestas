@@ -10,11 +10,12 @@ import {
 } from '@tempestas/domain';
 import { firstValueFrom } from 'rxjs';
 import { FixedClock } from '../common/clock';
+import { SiteEnvironmentSetting } from '../common/site-environment';
 import {
   HEARTBEAT_INTERVAL_MS,
   MqttHardwareService,
 } from './mqtt-hardware.service';
-import type { UpdateOrder } from './hardware.service';
+import type { NodeAvailability, UpdateOrder } from './hardware.service';
 import {
   buildHelloPayload,
   FakeBrokerClient,
@@ -444,15 +445,17 @@ describe('MqttHardwareService as a twin', () => {
     environment: string,
     checkTwinBroker: TwinBrokerCheck,
   ): MqttHardwareService {
+    const config = new ConfigService({
+      CONTROLLER_ROLE: 'leader',
+      TEMPESTAS_ENVIRONMENT: environment,
+      MQTT_URL: 'mqtt://elantris:1883',
+      MQTT_USERNAME: 'tempestas-server',
+      MQTT_PASSWORD: 'twin-password',
+    });
     const service = new MqttHardwareService(
-      new ConfigService({
-        CONTROLLER_ROLE: 'leader',
-        TEMPESTAS_ENVIRONMENT: environment,
-        MQTT_URL: 'mqtt://elantris:1883',
-        MQTT_USERNAME: 'tempestas-server',
-        MQTT_PASSWORD: 'twin-password',
-      }),
+      config,
       new FixedClock(NOW),
+      new SiteEnvironmentSetting(config),
       checkTwinBroker,
     );
     startedService = service;
@@ -516,12 +519,14 @@ describe('MqttHardwareService refusing a node from another site', () => {
   let service: MqttHardwareService;
 
   function startService(environment: string): void {
+    const config = new ConfigService({
+      CONTROLLER_ROLE: 'leader',
+      TEMPESTAS_ENVIRONMENT: environment,
+    });
     service = new MqttHardwareService(
-      new ConfigService({
-        CONTROLLER_ROLE: 'leader',
-        TEMPESTAS_ENVIRONMENT: environment,
-      }),
+      config,
       new FixedClock(NOW),
+      new SiteEnvironmentSetting(config),
       async () => undefined,
     );
     void service.onApplicationBootstrap();
@@ -598,6 +603,35 @@ describe('MqttHardwareService refusing a node from another site', () => {
     expect(await heartbeatTargets()).not.toContain(
       mqttTopics.heartbeat('patji'),
     );
+  });
+
+  it('forgets what a known node last said once it is refused, so its pins read unknown, not stale', async () => {
+    startService('production');
+    await connectToBroker();
+    brokerClient.deliver(
+      mqttTopics.hello('elantris'),
+      buildHelloPayload({ node: 'elantris' }),
+    );
+    brokerClient.deliver(mqttTopics.gpioState('elantris', 20), {
+      schema: MQTT_SCHEMAS.gpioState,
+      node: 'elantris',
+      ts: NOW.toISOString(),
+      pin: 20,
+      level: 1,
+      known: true,
+    });
+    const availability: NodeAvailability[] = [];
+    service.availability$.subscribe((change) => availability.push(change));
+
+    brokerClient.deliver(
+      mqttTopics.hello('elantris'),
+      buildHelloPayload({ node: 'elantris', environment: 'twin' }),
+    );
+
+    expect(service.lastPinReport('elantris', 20)).toBeNull();
+    expect(availability).toEqual([
+      { nodeId: 'elantris', online: false, at: NOW },
+    ]);
   });
 
   it('sends a refused node no command, so a twin agent never takes orders from a real server', async () => {

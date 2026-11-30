@@ -15,6 +15,7 @@ import {
   mqttQos,
   mqttTopics,
   SiteEnvironment,
+  isTwin,
   type GpioResultPayload,
   type HeartbeatPayload,
   type NodeId,
@@ -25,7 +26,7 @@ import {
   type ControllerRole,
   resolveControllerRole,
 } from '../common/controller-role';
-import { readSiteEnvironment } from '../common/site-environment';
+import { SiteEnvironmentSetting } from '../common/site-environment';
 import {
   HardwareError,
   HardwareService,
@@ -138,6 +139,9 @@ export class MqttHardwareService
   constructor(
     private readonly config: ConfigService,
     private readonly clock: Clock,
+    siteEnvironment: SiteEnvironmentSetting = new SiteEnvironmentSetting(
+      config,
+    ),
     private readonly checkTwinBroker: TwinBrokerCheck = confirmTwinBroker,
   ) {
     super();
@@ -146,21 +150,17 @@ export class MqttHardwareService
       this.config.get<string>('CONTROLLER_ROLE'),
       true,
     );
-    this.environment = readSiteEnvironment(this.config);
+    this.environment = siteEnvironment.environment;
   }
 
   get isLeader(): boolean {
     return this.role === 'leader';
   }
 
-  private get isTwin(): boolean {
-    return this.environment === SiteEnvironment.Twin;
-  }
-
   // Not in the constructor: every onModuleInit, the registry's included, must subscribe first.
   async onApplicationBootstrap(): Promise<void> {
     const url = this.config.get<string>('MQTT_URL', DEFAULT_MQTT_URL);
-    if (this.isTwin) await this.refuseUnlessTwinBroker(url);
+    if (isTwin(this.environment)) await this.refuseUnlessTwinBroker(url);
     const options = this.buildClientOptions();
     const client = connect(url, options);
     this.client = client;
@@ -488,7 +488,8 @@ export class MqttHardwareService
 
     const now = this.clock.now();
     const nodeId = parsed.nodeId;
-    if (parsed.kind === 'hello') this.recordSiteOfHello(nodeId, json.value);
+    if (parsed.kind === 'hello')
+      this.recordSiteOfHello(nodeId, json.value, now);
     // Refused whole, readings too: a twin's readings would drive a real site's rules, and the reverse.
     if (this.nodesFromAnotherSite.has(nodeId)) return;
     this.knownNodes.add(nodeId);
@@ -524,18 +525,29 @@ export class MqttHardwareService
   private recordSiteOfHello(
     nodeId: NodeId,
     raw: Record<string, unknown>,
+    now: Date,
   ): void {
     const nodeEnvironment = readHelloEnvironment(raw);
     if (nodeEnvironment === this.environment) {
       this.nodesFromAnotherSite.delete(nodeId);
       return;
     }
+    if (this.nodesFromAnotherSite.has(nodeId)) return;
     this.nodesFromAnotherSite.add(nodeId);
-    this.knownNodes.delete(nodeId);
+    this.forgetRefusedNode(nodeId, now);
     this.logger.error(
       `Refused node "${nodeId}": its hello says environment "${nodeEnvironment}", and this server is ${this.environment}. ` +
         `Nothing from it is ingested, and no heartbeat or command is sent to it, until it says hello as ${this.environment}.`,
     );
+  }
+
+  // Its status and gpio/state are dropped from now on, so what it last said would otherwise stay live.
+  private forgetRefusedNode(nodeId: NodeId, now: Date): void {
+    this.knownNodes.delete(nodeId);
+    this.isOnlineByNode.delete(nodeId);
+    this.acceptedAgentVersionByNode.delete(nodeId);
+    this.forgetLastReports(nodeId);
+    this.availability.next({ nodeId, online: false, at: now });
   }
 
   private receiveHello(

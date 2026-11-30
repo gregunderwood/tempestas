@@ -400,10 +400,14 @@ the separation is built in layers, each of which fails closed on its own:
    is gone. A real server makes no such check, so production starts exactly as before.
 3. **A server refuses a node from the other side.** Since contract 1.4 every `hello` names its
    `environment`; an absent one is `production`, as every older agent is. A real server that hears
-   a twin's hello, or a twin server a real one, logs it at ERROR and refuses the node whole: no
-   registration, no heartbeat, no command or update (`NODE_FROM_ANOTHER_SITE`), and **none of its
-   readings**, because a twin's simulated cold snap would otherwise switch a real heater. It is
-   taken back only by a hello from the server's own environment.
+   a twin's hello, or a twin server a real one, logs it at ERROR and refuses the node whole from
+   that hello on: no registration, no heartbeat, no command or update (`NODE_FROM_ANOTHER_SITE`),
+   and **none of its readings**, because a twin's simulated cold snap would otherwise switch a real
+   heater. What the node said before is forgotten too: it is reported offline and its pins become
+   unknown, never left at their last level. The environment is judged only on a hello, so anything
+   a node sends before its first hello since the server started is ingested; gating on a hello
+   would lock out agents that predate the hello request. It is taken back only by a hello from the
+   server's own environment.
 4. **A twin agent drives no hardware.** A Linux agent configured as a twin refuses to start with
    GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run `--simulated`.
 5. **Twin credentials are never real ones.** `up.sh` generates a fresh `twin-` password for every

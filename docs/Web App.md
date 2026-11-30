@@ -103,8 +103,9 @@ every tab title with `SANDBOX ·` as well.
 
 Both are driven by `site:environment`, which the server sends each browser as it connects, and the
 value is kept through a disconnect. No banner shows until the server has said, and none on a real
-site. The PR screenshot stack is not a twin, so its shots carry no banner unless
-`TEMPESTAS_ENVIRONMENT=twin` is set for it. See
+site. A twin whose socket never connects therefore looks like the real site, but it shows no live
+data either, and `GET /api/health` still names its environment. The PR screenshot stack is not a
+twin, so its shots carry no banner unless `TEMPESTAS_ENVIRONMENT=twin` is set for it. See
 [Safety](Safety.md#a-twin-never-reaches-real-equipment).
 
 ## No icon font, and why
