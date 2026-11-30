@@ -174,7 +174,7 @@ A follower's broker login reads and never writes: make it on the leader, with a 
 `apt install` of a newer package asks nothing: once `server.env` exists, the answers are in it.
 It runs `tempestas-migrate@show`, as a deploy does. If migrations are pending it backs up and runs
 them, then restarts the server. Only a run that writes `server.env`, the first configure or a
-`dpkg-reconfigure`, or an install that follows a removal, enables the server, so a server someone disabled and stopped, or masked, stays
+`dpkg-reconfigure`, or an install that undoes the removal of a follower (see below), enables the server, so a server someone disabled and stopped, or masked, stays
 that way through an update; it is migrated but not started. Reconfiguring a disabled server turns
 it back on, and reconfiguring a masked one fails.
 

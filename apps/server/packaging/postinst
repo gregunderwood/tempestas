@@ -276,13 +276,17 @@ was_stopped_by_removal() {
 
 # Another box may have been promoted since, so a leader that was removed is never brought back by an install alone.
 is_removed_leader() {
-  was_stopped_by_removal && [ "$(read_existing_setting CONTROLLER_ROLE)" = leader ]
+  was_stopped_by_removal && [ "$(read_existing_setting CONTROLLER_ROLE)" != follower ]
+}
+
+should_leave_removed_leader_off() {
+  [ "$wrote_configuration" = no ] && is_removed_leader
 }
 
 leave_removed_leader_off() {
   rm -f "$STOPPED_BY_REMOVAL_MARKER"
   say "This box led before it was removed, so it was left off: another box may lead now."
-  say "Demote it with 'sudo dpkg-reconfigure tempestas-server', or if it should lead, 'sudo systemctl enable --now $SERVER_UNIT'."
+  say "Demote it, with a read-only broker login, using 'sudo dpkg-reconfigure tempestas-server', or if it should lead, 'sudo systemctl enable --now $SERVER_UNIT'."
 }
 
 is_left_off_by_hand() {
@@ -359,7 +363,7 @@ configure_server() {
     set_aside_previous_versions_record
   fi
   migrate_if_pending
-  if [ "$wrote_configuration" = no ] && is_removed_leader; then
+  if should_leave_removed_leader_off; then
     leave_removed_leader_off
   elif should_start_server; then
     start_server

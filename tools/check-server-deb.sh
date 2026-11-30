@@ -240,6 +240,10 @@ ANSWERS
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing the leader failed"
   apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing over a removed leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "installing again brought a removed leader back"
+  ! systemctl is-enabled --quiet tempestas-server || fail "installing again enabled a removed leader"
+  test ! -e "$STATE_DIRECTORY/server-stopped-by-removal" || fail "leaving a removed leader off kept the removal marker"
+  apt-get install --reinstall -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "reinstalling over a left-off leader failed"
+  ! systemctl is-active --quiet tempestas-server || fail "reinstalling brought a left-off leader back"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "demoting the removed leader failed"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the demoted box is not following"
 
