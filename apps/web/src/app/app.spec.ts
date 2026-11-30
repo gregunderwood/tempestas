@@ -11,7 +11,7 @@ import {
   ArrangeMode,
   CardArrangement,
 } from './shared/arrange/card-arrangement';
-import type { SystemStatus } from '@tempestas/domain';
+import { SiteEnvironment, type SystemStatus } from '@tempestas/domain';
 
 function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
   return {
@@ -37,11 +37,16 @@ const ROUTES: Route[] = [
   { path: 'zones', children: [] },
 ];
 
-function renderShell(status: SystemStatus | null, isConnected = true) {
+function renderShell(
+  status: SystemStatus | null,
+  isConnected = true,
+  siteEnvironment: SiteEnvironment | null = SiteEnvironment.Production,
+) {
   const realtime = {
     ...createFakeRealtime({
       connected: signal(isConnected),
       status: signal(status),
+      siteEnvironment: signal(siteEnvironment),
     }),
     connect: () => undefined,
   };
@@ -63,6 +68,7 @@ function renderShell(status: SystemStatus | null, isConnected = true) {
     menuButton: element.querySelector<HTMLButtonElement>('.temp-menu-button'),
     nav: element.querySelector<HTMLElement>('#temp-nav'),
     banner: () => element.querySelector<HTMLElement>('[role="alert"]'),
+    twinBanner: () => element.querySelector<HTMLElement>('.temp-twin-banner'),
   };
 }
 
@@ -283,5 +289,36 @@ describe('App shell top bar arranging', () => {
     expect(
       element.querySelector('[aria-pressed]')?.getAttribute('aria-pressed'),
     ).toBe('true');
+  });
+});
+
+describe('App shell as a twin', () => {
+  it('says it is a sandbox on every page, above the top bar', async () => {
+    const { fixture, element, twinBanner } = renderShell(
+      statusOf(),
+      true,
+      SiteEnvironment.Twin,
+    );
+
+    for (const url of ['/reports', '/zones']) {
+      await navigateTo(fixture, url);
+      expect(twinBanner()?.textContent?.trim()).toBe(
+        'Sandbox: no real equipment',
+      );
+    }
+    expect(element.querySelector('.temp-content')?.firstElementChild).toBe(
+      twinBanner(),
+    );
+  });
+
+  it('keeps saying so while the socket is down', () => {
+    const { twinBanner } = renderShell(null, false, SiteEnvironment.Twin);
+    expect(twinBanner()).not.toBeNull();
+  });
+
+  it('shows no sandbox banner on the real site, nor before the server has said which it is', () => {
+    expect(renderShell(statusOf()).twinBanner()).toBeNull();
+    TestBed.resetTestingModule();
+    expect(renderShell(statusOf(), true, null).twinBanner()).toBeNull();
   });
 });

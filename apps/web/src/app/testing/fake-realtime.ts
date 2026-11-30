@@ -4,6 +4,7 @@ import type {
   Node,
   Reading,
   RulesCycle,
+  SiteEnvironment,
   SystemStatus,
 } from '@tempestas/domain';
 import {
@@ -25,6 +26,7 @@ export type FakeRealtime = Pick<
   | 'nodePushes'
   | 'latestRulesCycle'
   | 'serverClockOffsetMilliseconds'
+  | 'siteEnvironment'
 >;
 
 export function createFakeRealtime(
@@ -40,6 +42,7 @@ export function createFakeRealtime(
     nodePushes: signal<ReadonlyMap<string, PushedNode>>(new Map()),
     latestRulesCycle: signal<RulesCycle | null>(null),
     serverClockOffsetMilliseconds: signal(0),
+    siteEnvironment: signal<SiteEnvironment | null>(null),
     ...overrides,
   };
 }

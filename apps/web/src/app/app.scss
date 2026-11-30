@@ -81,7 +81,7 @@ $tap-target: 3rem;
 
 .temp-top-bar {
   position: sticky;
-  top: 0;
+  top: var(--temp-twin-banner-height, 0);
   z-index: 10;
   display: flex;
   align-items: center;
@@ -90,6 +90,32 @@ $tap-target: 3rem;
   padding: 0.75rem 1.5rem;
   background: var(--mat-sys-surface);
   border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.temp-content-twin {
+  --temp-twin-banner-height: 2.25rem;
+}
+
+// Magenta appears nowhere else in the app, so no screenshot or phone tab of a twin passes for the real site.
+.temp-twin-banner {
+  position: sticky;
+  top: 0;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--temp-twin-banner-height);
+  padding: 0 1rem;
+  background: repeating-linear-gradient(
+    -45deg,
+    #a0006e 0 0.75rem,
+    #7c0055 0.75rem 1.5rem
+  );
+  color: #ffffff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .temp-top-bar-text {

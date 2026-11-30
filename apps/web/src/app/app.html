@@ -39,7 +39,11 @@
   <div class="temp-scrim" aria-hidden="true" (click)="closeMenu()"></div>
   }
 
-  <div class="temp-content">
+  <div class="temp-content" [class.temp-content-twin]="isTwin()">
+    @if (isTwin()) {
+    <div class="temp-twin-banner" role="status">{{ twinBannerText }}</div>
+    }
+
     <header class="temp-top-bar">
       <button
         #menuButton
