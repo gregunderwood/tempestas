@@ -135,7 +135,7 @@ read_answers_or_stop() {
   forget_broker_password
   if ! has_broker_login; then
     if is_configured; then
-      say "A server needs a broker login, so nothing was changed; it keeps running with $SERVER_ENVIRONMENT_FILE as it was."
+      say "A server needs a broker login, so nothing was changed."
     else
       say "The server is installed but not started: it has no broker login yet. Give it one with: sudo dpkg-reconfigure tempestas-server"
     fi
@@ -282,6 +282,7 @@ run_migrations() {
     say "The migrations were applied but not recorded, so revert-applied cannot undo them; revert by hand if you need to."
   fi
   say "The backup or the migration failed, and the server was not restarted; see: journalctl -u tempestas-backup.service -u tempestas-migrate@run.service -n 50"
+  say_how_to_retry
   exit 1
 }
 
@@ -300,6 +301,7 @@ migrate_if_pending() {
       ;;
     *)
       say "Could not check the migrations ($show_status); see: journalctl -u tempestas-migrate@show.service -n 20"
+      say_how_to_retry
       exit 1
       ;;
   esac
@@ -319,7 +321,7 @@ should_leave_removed_leader_off() {
 }
 
 leave_removed_leader_off() {
-  rm -f "$STOPPED_BY_REMOVAL_MARKER"
+  forget_start_markers
   say "This box was not a follower when it was removed, so it was left off: another box may lead now."
   say "Demote it, with a follower's broker login, using 'sudo dpkg-reconfigure tempestas-server', or if it should lead, 'sudo systemctl enable --now $SERVER_UNIT'."
 }
@@ -328,14 +330,18 @@ is_left_off_by_hand() {
   is_server_masked || { ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"; }
 }
 
-# Masking is a deliberate choice that outranks a retry.
 is_first_start_pending() {
-  [ -e "$FIRST_START_PENDING_MARKER" ] && ! is_server_masked
+  [ -e "$FIRST_START_PENDING_MARKER" ]
 }
 
-# Only writing server.env, undoing a removal or retrying a first start enables the server, so an update never turns on one someone turned off.
+# Masking is a deliberate choice that outranks a marker, though not an answer just given.
 should_enable_server() {
-  [ "$has_written_configuration" = yes ] || was_stopped_by_removal || is_first_start_pending
+  [ "$has_written_configuration" = yes ] || { ! is_server_masked && { was_stopped_by_removal || is_first_start_pending; }; }
+}
+
+# Each marker speaks for one configure only, so a later update cannot overrule what was done to the unit by hand since.
+forget_start_markers() {
+  rm -f "$STOPPED_BY_REMOVAL_MARKER" "$FIRST_START_PENDING_MARKER"
 }
 
 should_start_server() {
@@ -348,10 +354,11 @@ start_server() {
   systemctl reset-failed "$SERVER_UNIT" 2>/dev/null || true
   # Before the enable, so a restart that fails leaves the unit enabled or not as it was.
   systemctl restart "$SERVER_UNIT"
+  forget_previous_settings
   if should_enable_server; then
     systemctl enable --quiet "$SERVER_UNIT"
-    rm -f "$STOPPED_BY_REMOVAL_MARKER" "$FIRST_START_PENDING_MARKER"
   fi
+  forget_start_markers
 }
 
 # A warning, not a failure: the package is installed either way, and the journal says why.
@@ -396,12 +403,15 @@ configure_server() {
   if should_write_configuration; then
     wait_for_postgres
     create_database
-    write_server_environment
+    # Set first, so an interruption during the write still puts the previous file back.
     has_written_configuration=yes
+    write_server_environment
   fi
   # Services started below must not inherit debconf's pipe, or the install waits on them.
   db_stop
   if ! is_systemd_running; then
+    forget_start_markers
+    say "systemd is not running, so the server was neither started nor enabled; once it is, start it deliberately."
     return
   fi
   if is_update_from_another_version; then
@@ -412,9 +422,9 @@ configure_server() {
     leave_removed_leader_off
   elif should_start_server; then
     start_server
-    forget_previous_settings
     report_health
   else
+    forget_start_markers
     say "$SERVER_UNIT is disabled or masked, so it was left off."
   fi
 }

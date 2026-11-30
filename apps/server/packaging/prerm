@@ -5,13 +5,15 @@ SERVER_UNIT=tempestas-server.service
 STOPPED_BY_REMOVAL_MARKER=/var/lib/tempestas/server-stopped-by-removal
 FIRST_START_PENDING_MARKER=/var/lib/tempestas/server-first-start-pending
 
-# Marked, so installing again turns back on what the removal turned off, and only that.
+# Marked, so installing again turns back on what the removal turned off, and only that; enablement is read and changed even offline.
 stop_server_for_removal() {
-  if systemctl is-enabled --quiet "$SERVER_UNIT"; then
+  if systemctl is-enabled --quiet "$SERVER_UNIT" 2>/dev/null; then
     touch "$STOPPED_BY_REMOVAL_MARKER"
   fi
-  systemctl stop "$SERVER_UNIT" || true
-  systemctl disable --quiet "$SERVER_UNIT" || true
+  if [ -d /run/systemd/system ]; then
+    systemctl stop "$SERVER_UNIT" || true
+  fi
+  systemctl disable --quiet "$SERVER_UNIT" 2>/dev/null || true
 }
 
 # A removal abandons the retry of a failed first install, so installing again cannot start a server nobody chose to.
@@ -21,7 +23,5 @@ abandon_first_start() {
 
 if [ "$1" = remove ]; then
   abandon_first_start
-  if [ -d /run/systemd/system ]; then
-    stop_server_for_removal
-  fi
+  stop_server_for_removal
 fi

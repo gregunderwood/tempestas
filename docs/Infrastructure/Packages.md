@@ -184,8 +184,10 @@ It runs `tempestas-migrate@show`, as a deploy does. If migrations are pending it
 them, then restarts the server. Only a run that writes `server.env` (the first configure or a
 `dpkg-reconfigure`), the retry of a first install that failed after that write, an install that
 follows the removal of a follower, or a removal that dpkg undoes, enables the server (see below).
-So a server someone disabled and stopped, or masked, stays that way through an update; it is
-migrated but not restarted, even if a masked one is still running. Reconfiguring a disabled server
+A masked unit outranks the last three, and each counts for the next configure only: one that
+leaves the server off, or runs without systemd, uses it up. So a server someone disabled and
+stopped, or masked, stays that way through an update; it is migrated but not restarted, even if a
+masked one is still running. Reconfiguring a disabled server
 turns it back on, and reconfiguring a masked one fails.
 
 A pending migration that cannot be reverted stops the update before it migrates or restarts

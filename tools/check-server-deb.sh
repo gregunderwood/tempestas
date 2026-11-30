@@ -300,5 +300,21 @@ ANSWERS
   apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing after the abandoned first install failed"
   ! systemctl is-enabled --quiet tempestas-server || fail "installing again enabled an abandoned first install"
   ! systemctl is-active --quiet tempestas-server || fail "installing again started an abandoned first install as leader"
+
+  announce "Masking after a first install whose start failed, which stays off through a later update"
+  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging before the masked first install failed"
+  mkdir -p "$failing_start_directory"
+  printf "[Service]\nExecStartPre=/bin/false\n" >"$failing_start_directory/fail-to-start.conf"
+  systemctl daemon-reload
+  answer_in_advance leader mqtt://127.0.0.1:2 bench-leader bench-password
+  ! apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "a first install whose start failed reported success"
+  rm -r "$failing_start_directory"
+  systemctl mask --runtime --quiet tempestas-server
+  dpkg --configure -a >>"$STEP_LOG" 2>&1 || fail "finishing the install of a masked server failed"
+  test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "leaving a masked server off kept the first start pending"
+  systemctl unmask --runtime --quiet tempestas-server
+  apt-get install --reinstall -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "updating after the unmask failed"
+  ! systemctl is-enabled --quiet tempestas-server || fail "an update enabled a server left off while masked"
+  ! systemctl is-active --quiet tempestas-server || fail "an update started a server left off while masked"
 '
 echo "$(basename "$PACKAGE_FILE") installs, configures, updates, refuses, serves and removes cleanly on $DEBIAN_RELEASE" >&2
