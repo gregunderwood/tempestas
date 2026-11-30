@@ -284,5 +284,21 @@ ANSWERS
   systemctl is-enabled --quiet tempestas-server || fail "the retried first install left the server disabled"
   require_healthy
   test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "the first start left its marker behind"
+
+  announce "Removing after a first install whose start failed, which stays off when installed again"
+  apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing before the failed first install failed"
+  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging before the failed first install failed"
+  mkdir -p "$failing_start_directory"
+  printf "[Service]\nExecStartPre=/bin/false\n" >"$failing_start_directory/fail-to-start.conf"
+  systemctl daemon-reload
+  answer_in_advance leader mqtt://127.0.0.1:2 bench-leader bench-password
+  ! apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "a first install whose start failed reported success"
+  apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing after the failed first install failed"
+  test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "removing kept the first start pending"
+  rm -r "$failing_start_directory"
+  systemctl daemon-reload
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing after the abandoned first install failed"
+  ! systemctl is-enabled --quiet tempestas-server || fail "installing again enabled an abandoned first install"
+  ! systemctl is-active --quiet tempestas-server || fail "installing again started an abandoned first install as leader"
 '
 echo "$(basename "$PACKAGE_FILE") installs, configures, updates, refuses, serves and removes cleanly on $DEBIAN_RELEASE" >&2

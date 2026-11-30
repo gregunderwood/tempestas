@@ -152,10 +152,11 @@ with spaces around it or the `=` is still replaced, never left behind to win. If
 check or the restart then fails, or the run is interrupted, the reconfigure fails and puts the
 previous `server.env` back, so no new role waits for the server's next start. The server is
 restarted before it is enabled, so a failed restart leaves it enabled or not as it was, though it
-may now be stopped. A first install that fails after writing `server.env` keeps it, and
-`dpkg --configure -a` then starts and enables the server. Changing the role takes a broker login to match: a
-follower's commands nothing, so a promoted box needs one that may command, and a demoted leader should
-lose its own.
+may now be stopped. A first install that fails after writing `server.env` keeps it, and the next
+configure, normally `dpkg --configure -a`, starts and enables the server unless it is masked;
+`apt remove` abandons that retry. Changing the role takes a broker login to match: a follower's
+commands nothing, so a promoted box needs one that may command, and a demoted leader should lose
+its own.
 
 An install with nobody to answer, such as `DEBIAN_FRONTEND=noninteractive`, still succeeds. It
 leaves the server unstarted and says to run `dpkg-reconfigure`. To install unattended, give the
@@ -181,10 +182,11 @@ leader, with a block in
 `apt install` of a newer package asks nothing: once `server.env` exists, the answers are in it.
 It runs `tempestas-migrate@show`, as a deploy does. If migrations are pending it backs up and runs
 them, then restarts the server. Only a run that writes `server.env` (the first configure or a
-`dpkg-reconfigure`), an install that follows the removal of a follower, or a removal that dpkg
-undoes, enables the server (see below). So a server someone disabled and stopped, or masked, stays
-that way through an update; it is migrated but not restarted, even if a masked one is still
-running. Reconfiguring a disabled server turns it back on, and reconfiguring a masked one fails.
+`dpkg-reconfigure`), the retry of a first install that failed after that write, an install that
+follows the removal of a follower, or a removal that dpkg undoes, enables the server (see below).
+So a server someone disabled and stopped, or masked, stays that way through an update; it is
+migrated but not restarted, even if a masked one is still running. Reconfiguring a disabled server
+turns it back on, and reconfiguring a masked one fails.
 
 A pending migration that cannot be reverted stops the update before it migrates or restarts
 anything. The server process keeps running the old code it loaded, but the files on disk are

@@ -210,7 +210,7 @@ put_back_previous_settings_on_failure() {
   exit_status=$?
   if [ "$exit_status" -ne 0 ] && [ "$has_written_configuration" = yes ] && [ -f "$PREVIOUS_ENVIRONMENT_FILE" ]; then
     mv "$PREVIOUS_ENVIRONMENT_FILE" "$SERVER_ENVIRONMENT_FILE"
-    say "$SERVER_ENVIRONMENT_FILE was put back as it was, so none of the new answers take effect; see: systemctl status $SERVER_UNIT"
+    say "$SERVER_ENVIRONMENT_FILE was put back as it was, so none of the new answers take effect at the next start; see: systemctl status $SERVER_UNIT"
   fi
   forget_previous_settings
 }
@@ -328,11 +328,12 @@ is_left_off_by_hand() {
   is_server_masked || { ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"; }
 }
 
+# Masking is a deliberate choice that outranks a retry.
 is_first_start_pending() {
-  [ -e "$FIRST_START_PENDING_MARKER" ]
+  [ -e "$FIRST_START_PENDING_MARKER" ] && ! is_server_masked
 }
 
-# Only writing server.env or undoing a removal enables the server, so an update never turns on one someone turned off.
+# Only writing server.env, undoing a removal or retrying a first start enables the server, so an update never turns on one someone turned off.
 should_enable_server() {
   [ "$has_written_configuration" = yes ] || was_stopped_by_removal || is_first_start_pending
 }
@@ -342,10 +343,10 @@ should_start_server() {
 }
 
 # Never called as a condition, so a failed enable or restart fails the install rather than reporting a role the server does not run.
-# Restarted before it is enabled, so a restart that fails leaves the unit enabled or not as it was.
 start_server() {
   # A deliberate restart must not count against the start limit meant for crash loops.
   systemctl reset-failed "$SERVER_UNIT" 2>/dev/null || true
+  # Before the enable, so a restart that fails leaves the unit enabled or not as it was.
   systemctl restart "$SERVER_UNIT"
   if should_enable_server; then
     systemctl enable --quiet "$SERVER_UNIT"
