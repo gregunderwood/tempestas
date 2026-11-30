@@ -182,13 +182,12 @@ leader, with a block in
 `apt install` of a newer package asks nothing: once `server.env` exists, the answers are in it.
 It runs `tempestas-migrate@show`, as a deploy does. If migrations are pending it backs up and runs
 them, then restarts the server. Only a run that writes `server.env` (the first configure or a
-`dpkg-reconfigure`), the retry of a first install that failed after that write, an install that
-follows the removal of a follower, or a removal that dpkg undoes, enables the server (see below).
-A masked unit outranks the last three, and each counts for the next configure only: one that
+`dpkg-reconfigure`), or the retry of a first install that failed after that write, enables the
+server. A masked unit outranks the retry, which counts for the next configure only: one that
 leaves the server off, or runs without systemd, uses it up. So a server someone disabled and
 stopped, or masked, stays that way through an update; it is migrated but not restarted, even if a
-masked one is still running. Reconfiguring a disabled server
-turns it back on, and reconfiguring a masked one fails.
+masked one is still running. Reconfiguring a disabled server turns it back on, and reconfiguring a
+masked one fails.
 
 A pending migration that cannot be reverted stops the update before it migrates or restarts
 anything. The server process keeps running the old code it loaded, but the files on disk are
@@ -213,12 +212,11 @@ sudo apt install --allow-downgrades ./tempestas-server_<older version>_arm64.deb
 Installing the older package without that revert starts old code on the newer schema, and nothing
 checks for it.
 
-`apt remove` stops and disables the server and keeps `server.env`. Installing again turns a
-follower back on if the removal was what turned it off. A leader stays off: another box may have
-been promoted meanwhile, and two leaders would both command. The install says how to demote it
-with `dpkg-reconfigure` or start it deliberately. Any role other than `follower` counts as a
-leader here. **`apt remove` is not a demotion**: to take a leader out of service, demote it first
-or purge it. `apt purge` deletes `server.env` and the debconf answers. Neither touches the database
+`apt remove` stops and disables the server and keeps `server.env`. Installing again leaves it off,
+whatever its role, because another box may have been promoted meanwhile and two leaders would both
+command; the install says to start it with `sudo systemctl enable --now tempestas-server`, after a
+`dpkg-reconfigure` if it should no longer lead. **`apt remove` is not a demotion**: to take a
+leader out of service, demote it first or purge it. `apt purge` deletes `server.env` and the debconf answers. Neither touches the database
 or its backups, which hold the only copy of the history, nor `/var/lib/tempestas`, with its
 migration records and agent bundles, nor the `tempestas` user, which the agent package shares.
 

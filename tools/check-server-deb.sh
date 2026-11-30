@@ -221,42 +221,25 @@ ANSWERS
   dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring did not recover once Postgres was back"
   require_healthy
 
-  announce "Removing a follower, which stops it and keeps the settings; installing again, which turns it back on"
+  announce "Removing a follower, which stops it and keeps the settings; installing again, which leaves it off"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing failed"
   ! systemctl is-active --quiet tempestas-server || fail "removing left the server running"
   test ! -e /usr/lib/tempestas/server || fail "removing left the code behind"
   test -f "$ENVIRONMENT_FILE" || fail "removing deleted server.env"
-  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing after a removal failed"
-  systemctl is-enabled --quiet tempestas-server || fail "installing after a removal left the follower disabled"
-  require_healthy
-
-  announce "Undoing a removal of a follower, which starts it again"
-  /var/lib/dpkg/info/tempestas-server.prerm remove >>"$STEP_LOG" 2>&1 || fail "prerm failed on a removal"
-  ! systemctl is-active --quiet tempestas-server || fail "prerm left the server running on a removal"
-  /var/lib/dpkg/info/tempestas-server.postinst abort-remove >>"$STEP_LOG" 2>&1 || fail "undoing the removal failed"
-  systemctl is-active --quiet tempestas-server || fail "undoing the removal left the server off"
-  systemctl is-enabled --quiet tempestas-server || fail "undoing the removal left the server disabled"
-
-  announce "Removing a server disabled by hand, which stays off when installed again"
-  systemctl disable --now --quiet tempestas-server
-  apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing a disabled server failed"
-  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing over a disabled server failed"
-  ! systemctl is-enabled --quiet tempestas-server || fail "installing again enabled a server disabled by hand"
-  ! systemctl is-active --quiet tempestas-server || fail "installing again started a server disabled by hand"
+  install_output="$(apt-get install -y -qq "$newest_package" 2>&1)" || fail "installing after a removal failed"
+  echo "$install_output" >>"$STEP_LOG"
+  ! systemctl is-enabled --quiet tempestas-server || fail "installing after a removal enabled the server"
+  ! systemctl is-active --quiet tempestas-server || fail "installing after a removal started the server"
+  grep -q "systemctl enable --now" <<<"$install_output" || fail "installing after a removal did not say how to start the server"
   systemctl enable --now --quiet tempestas-server
+  require_healthy
 
   announce "Removing a leader, which stays off when installed again until it is demoted"
   reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "" || fail "promoting before the removal failed"
-  sed -i "s/^CONTROLLER_ROLE=leader\$/CONTROLLER_ROLE=Leader/" "$ENVIRONMENT_FILE"
-  systemctl reset-failed tempestas-server
-  systemctl restart tempestas-server
-  require_healthy
-  test "$(read_running_setting CONTROLLER_ROLE)" = Leader || fail "the hand-capitalised role did not reach the server"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing the leader failed"
   apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing over a removed leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "installing again brought a removed leader back"
   ! systemctl is-enabled --quiet tempestas-server || fail "installing again enabled a removed leader"
-  test ! -e "$STATE_DIRECTORY/server-stopped-by-removal" || fail "leaving a removed leader off kept the removal marker"
   apt-get install --reinstall -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "reinstalling over a left-off leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "reinstalling brought a left-off leader back"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "demoting the removed leader failed"

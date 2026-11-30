@@ -4,7 +4,7 @@ set -e
 # A purge forgets the configuration and the answers; the database and its backups stay, as the only copy of the history.
 if [ "$1" = purge ]; then
   rm -f /etc/tempestas/server.env /etc/tempestas/server.env.previous /etc/tempestas/server.env.partial
-  rm -f /var/lib/tempestas/server-stopped-by-removal /var/lib/tempestas/server-first-start-pending
+  rm -f /var/lib/tempestas/server-first-start-pending
   if [ -e /usr/share/debconf/confmodule ]; then
     . /usr/share/debconf/confmodule
     db_purge

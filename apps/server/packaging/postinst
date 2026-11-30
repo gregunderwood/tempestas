@@ -11,7 +11,6 @@ SERVER_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/server.env
 PREVIOUS_ENVIRONMENT_FILE=$SERVER_ENVIRONMENT_FILE.previous
 STATE_DIRECTORY=/var/lib/tempestas
 APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
-STOPPED_BY_REMOVAL_MARKER=$STATE_DIRECTORY/server-stopped-by-removal
 FIRST_START_PENDING_MARKER=$STATE_DIRECTORY/server-first-start-pending
 BACKUP_DIRECTORY=/var/backups/tempestas
 DATABASE_NAME=tempestas
@@ -307,25 +306,6 @@ migrate_if_pending() {
   esac
 }
 
-was_stopped_by_removal() {
-  [ -e "$STOPPED_BY_REMOVAL_MARKER" ]
-}
-
-# Another box may have been promoted since, so a leader that was removed is never brought back by an install alone.
-is_removed_leader() {
-  was_stopped_by_removal && [ "$(read_existing_setting CONTROLLER_ROLE)" != follower ]
-}
-
-should_leave_removed_leader_off() {
-  [ "$has_written_configuration" = no ] && is_removed_leader
-}
-
-leave_removed_leader_off() {
-  forget_start_markers
-  say "This box was not a follower when it was removed, so it was left off: another box may lead now."
-  say "Demote it, with a follower's broker login, using 'sudo dpkg-reconfigure tempestas-server', or if it should lead, 'sudo systemctl enable --now $SERVER_UNIT'."
-}
-
 is_left_off_by_hand() {
   is_server_masked || { ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"; }
 }
@@ -334,14 +314,14 @@ is_first_start_pending() {
   [ -e "$FIRST_START_PENDING_MARKER" ]
 }
 
-# Masking is a deliberate choice that outranks a marker, though not an answer just given.
+# Masking is a deliberate choice that outranks a pending first start, though not an answer just given.
 should_enable_server() {
-  [ "$has_written_configuration" = yes ] || { ! is_server_masked && { was_stopped_by_removal || is_first_start_pending; }; }
+  [ "$has_written_configuration" = yes ] || { ! is_server_masked && is_first_start_pending; }
 }
 
-# Each marker speaks for one configure only, so a later update cannot overrule what was done to the unit by hand since.
-forget_start_markers() {
-  rm -f "$STOPPED_BY_REMOVAL_MARKER" "$FIRST_START_PENDING_MARKER"
+# The marker speaks for one configure only, so a later update cannot overrule what was done to the unit by hand since.
+forget_first_start() {
+  rm -f "$FIRST_START_PENDING_MARKER"
 }
 
 should_start_server() {
@@ -358,7 +338,7 @@ start_server() {
   if should_enable_server; then
     systemctl enable --quiet "$SERVER_UNIT"
   fi
-  forget_start_markers
+  forget_first_start
 }
 
 # A warning, not a failure: the package is installed either way, and the journal says why.
@@ -410,30 +390,20 @@ configure_server() {
   # Services started below must not inherit debconf's pipe, or the install waits on them.
   db_stop
   if ! is_systemd_running; then
-    forget_start_markers
-    say "systemd is not running, so the server was neither started nor enabled; once it is, start it deliberately."
+    forget_first_start
+    say "systemd is not running, so this run neither started nor enabled the server."
     return
   fi
   if is_update_from_another_version; then
     set_aside_previous_versions_record
   fi
   migrate_if_pending
-  if should_leave_removed_leader_off; then
-    leave_removed_leader_off
-  elif should_start_server; then
+  if should_start_server; then
     start_server
     report_health
   else
-    forget_start_markers
-    say "$SERVER_UNIT is disabled or masked, so it was left off."
-  fi
-}
-
-# A removal that is undone puts back the server its prerm stopped.
-restart_server_stopped_by_removal() {
-  db_stop
-  if is_systemd_running && was_stopped_by_removal; then
-    start_server
+    forget_first_start
+    say "$SERVER_UNIT is disabled or masked, so it was left off. To start it: sudo systemctl enable --now $SERVER_UNIT"
   fi
 }
 
@@ -442,5 +412,4 @@ trap put_back_previous_settings_on_failure EXIT
 trap 'exit 1' INT TERM HUP
 case "$ACTION" in
   configure | reconfigure) configure_server ;;
-  abort-remove) restart_server_stopped_by_removal ;;
 esac
