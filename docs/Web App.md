@@ -93,6 +93,20 @@ which the server caches and replays on connect so a browser opening mid-cycle se
 Treat it as a required part of the feature. A change that makes it easier to miss is a safety
 change, not a styling one.
 
+## The sandbox banner
+
+A twin runs the real app, so its pages look exactly like the real site's. Every page of one
+therefore carries a permanent banner at the top of the content column, **"Sandbox: no real
+equipment"**, sticky above the top bar, in magenta stripes: a colour the real app uses nowhere, so
+a screenshot or a phone tab of a twin cannot pass for the real site. A `SiteTitleStrategy` starts
+every tab title with `SANDBOX ·` as well.
+
+Both are driven by `site:environment`, which the server sends each browser as it connects, and the
+value is kept through a disconnect. No banner shows until the server has said, and none on a real
+site. The PR screenshot stack is not a twin, so its shots carry no banner unless
+`TEMPESTAS_ENVIRONMENT=twin` is set for it. See
+[Safety](Safety.md#a-twin-never-reaches-real-equipment).
+
 ## No icon font, and why
 
 **`mat-icon` is not used anywhere, and adding it back is a regression.** Angular Material renders an

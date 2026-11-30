@@ -1,0 +1,8 @@
+
+# Twin only, appended to the production ACL by up.sh: no real broker carries these lines.
+# Any twin client may read the marker a twin server checks for before it connects for real.
+pattern read tempestas/v1/broker/environment
+
+# Writes the marker as the broker comes up; it has no password on any real broker.
+user tempestas-twin-broker
+topic write tempestas/v1/broker/environment

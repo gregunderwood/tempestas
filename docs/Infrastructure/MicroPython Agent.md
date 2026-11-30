@@ -85,6 +85,11 @@ are held, and a live `online` re-sends the hello, as on the Linux agent. So does
 `server/hello-request` (1.3), which is how a follower server asks; a retained or empty one is
 ignored.
 
+Every `hello` carries `ENVIRONMENT` from `settings.py` (1.4). A board whose `settings.py` predates
+it says `production`, since an update never replaces that file; a twin running this code under the
+Unix port sets `"twin"`, and a real server then refuses it. See
+[Safety](../Safety.md#a-twin-never-reaches-real-equipment).
+
 Only a `gpio/set` drives a line. The Pico does not subscribe to `gpio/sync`, which the contract no
 longer has. A release from before that still subscribes and logs each sync it ignores, but nothing
 publishes there. It does need the broker to keep granting the subscription: a refused SUBACK makes

@@ -28,9 +28,33 @@ refusals - and it cannot express the thing that matters most here: elantris's
 burner changing what greenhouse's canopy sensor reads. The world is therefore a
 separate service both agents talk to.
 
-**The production ACL file, not a copy.** `up.sh` points mosquitto at
-`apps/broker/mosquitto/tempestas.acl`. A sandbox with looser rules would not
+**The production ACL file, not a copy.** `up.sh` builds the broker's ACL from
+`apps/broker/mosquitto/tempestas.acl` verbatim, with only
+[conf/twin.acl](conf/twin.acl) appended. A sandbox with looser rules would not
 have caught the silent QoS-0 denial that bit us on the real broker.
+
+## It is a twin, and cannot reach a real site
+
+Everything `up.sh` starts runs with `TEMPESTAS_ENVIRONMENT=twin`, and both
+agent configs say `environment = "twin"`. The layers, and why each fails closed,
+are in [docs/Safety.md](../../docs/Safety.md#a-twin-never-reaches-real-equipment);
+in the sandbox they look like this:
+
+- **The twin marker.** Once mosquitto is up, `up.sh` publishes the retained
+  `tempestas/v1/broker/environment` marker as `tempestas-twin-broker`, an
+  identity only `twin.acl` grants. Each server checks for it before it connects
+  for real, and exits otherwise, so a twin server pointed at elantris's broker
+  never starts.
+- **Twin passwords.** Each identity gets a fresh `twin-` password on every run,
+  in `run/credentials/<identity>` (0600, git-ignored, never printed). A config
+  copied out of the sandbox cannot log in to a real broker. `ctl.py` reads its
+  password from there too.
+- **Refused hellos.** Every agent's hello says `twin`, so a real server refuses
+  the node whole, readings included; the twin servers equally refuse a real one.
+- **No hardware.** A twin agent with relays and no `world.url`, or with a real
+  sensor kind, refuses to start.
+- **The banner.** Both web apps show "Sandbox: no real equipment" on every page,
+  and every tab title starts `SANDBOX ·`.
 
 **Two Postgres instances, not two schemas.** Per-box databases are the design.
 Sharing one would make takeover look easier than it is - and note that the same
@@ -87,7 +111,7 @@ WITH_SERVERS=0 tools/sandbox/up.sh   # agents + world only
 curl -X POST localhost:7100/clock -d '{"speed":600}'
 curl -X POST localhost:7100/clock -d '{"jump_minutes":420}'   # jump to a boundary
 
-# Drive a node directly, without a server:
+# Drive a node directly, without a server, with the twin password up.sh wrote:
 uv run python tools/sandbox/ctl.py elantris --pin 5 --level 0
 ```
 

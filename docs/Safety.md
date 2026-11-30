@@ -378,6 +378,52 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
 4. **Keep the global throttler.** It protects against a runaway client loop, which is the failure
    that actually happens on a home LAN.
 
+## A twin never reaches real equipment
+
+A twin is a sandbox copy of a site ([../tools/sandbox/README.md](../tools/sandbox/README.md)). It
+runs the real server, the real agents and the production ACL, which is what makes it worth
+trusting, and also why one wrong environment variable could point its rules at a real burner. So
+the separation is built in layers, each of which fails closed on its own:
+
+1. **Every process knows which it is.** `TEMPESTAS_ENVIRONMENT` is `production` (the default, so
+   every box configured before twins existed is unchanged) or `twin`. The server, the Linux agent
+   (`TEMPESTAS_ENVIRONMENT` or `environment` in `agent.toml`) and the MicroPython agent
+   (`ENVIRONMENT` in `settings.py`) all read it, and a value that is neither is refused at
+   startup rather than read as production.
+2. **A twin server refuses a broker it does not own.** Before its real connection, a twin server
+   opens a separate probe with **no will and no publish**, subscribes to the retained
+   `tempestas/v1/broker/environment` marker, and exits unless the marker says `twin` within 5 s.
+   Only a twin's broker carries it: the sandbox appends
+   [../tools/sandbox/conf/twin.acl](../tools/sandbox/conf/twin.acl) to the production ACL, and the
+   production ACL grants nobody the topic, so it cannot be forged onto a real broker. The probe
+   carries no will because a twin's will on a real broker would tell every real node the server
+   is gone. A real server makes no such check, so production starts exactly as before.
+3. **A server refuses a node from the other side.** Since contract 1.4 every `hello` names its
+   `environment`; an absent one is `production`, as every older agent is. A real server that hears
+   a twin's hello, or a twin server a real one, logs it at ERROR and refuses the node whole: no
+   registration, no heartbeat, no command or update (`NODE_FROM_ANOTHER_SITE`), and **none of its
+   readings**, because a twin's simulated cold snap would otherwise switch a real heater. It is
+   taken back only by a hello from the server's own environment.
+4. **A twin agent drives no hardware.** A Linux agent configured as a twin refuses to start with
+   GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run `--simulated`.
+5. **Twin credentials are never real ones.** `up.sh` generates a fresh `twin-` password for every
+   identity on every run and keeps it in `tools/sandbox/run/credentials/` (git-ignored, 0600). A
+   copied twin config cannot authenticate against a real broker, and a real one cannot against a
+   twin's.
+6. **A twin says so.** Every page of a twin's web app carries a permanent magenta banner,
+   "Sandbox: no real equipment", and every tab title starts `SANDBOX ·`. The browser learns the
+   environment from the server over the socket; `GET /api/health` reports it too. See
+   [Web App](Web%20App.md#the-sandbox-banner).
+
+`tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a twin. It runs
+the fake driver, so it has no broker or relay to protect, and screenshots of it should look like the
+real site. Set `TEMPESTAS_ENVIRONMENT=twin` in its environment to see the banner on purpose.
+
+Proved against two local Docker brokers (never a real host): a twin server exits when given a
+real-style broker with either its copied real credentials or its own twin ones, and starts on the
+twin's; a real server refuses a twin agent's hello and registers nothing; a twin agent with relays
+and no world refuses to start.
+
 ## The transition interaction
 
 During the side-by-side period the legacy Flask app runs the exhaust fan on its own thresholds while
@@ -413,3 +459,4 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - The dead-man timings are decided
 - A device's polarity or pin assignment changes
 - The auth posture changes, or the system stops being LAN-only
+- A way into a twin, or out of one, is added or closed

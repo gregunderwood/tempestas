@@ -10,10 +10,32 @@ CO2="${CO2:-700}"
 TEMP="${TEMP:-18}"
 WITH_SERVERS="${WITH_SERVERS:-1}"
 SIM_PORT=7100
+BROKER_URL=mqtt://127.0.0.1:1883
+MARKER_TOPIC=tempestas/v1/broker/environment
+MARKER_IDENTITY=tempestas-twin-broker
+BROKER_IDENTITIES=(tempestas-server elantris greenhouse tempestas-observer "$MARKER_IDENTITY")
+# Every process the sandbox starts is a twin: a real server refuses its nodes, and it refuses a real broker.
+export TEMPESTAS_ENVIRONMENT=twin
 
 is_with_servers() { [[ "$WITH_SERVERS" == "1" ]]; }
 cleanup_note() { echo "  (stop everything with $HERE/down.sh)"; }
 record_pid() { echo "$1 $2" >> "$RUN/pids"; }
+read_password() { cat "$RUN/credentials/$1"; }
+
+# Fresh and prefixed on every run, so no twin password is ever a real one and none is ever committed.
+generate_twin_password() { echo "twin-$(openssl rand -hex 16)"; }
+
+# Retained, and persistence is off, so it lives exactly as long as this broker does.
+publish_twin_marker() {
+  for _ in $(seq 1 40); do
+    mosquitto_pub -L "$BROKER_URL/$MARKER_TOPIC" -u "$MARKER_IDENTITY" \
+      -P "$(read_password "$MARKER_IDENTITY")" -q 1 -r \
+      -m '{"schema":"brokerEnvironment/1","environment":"twin"}' >/dev/null 2>&1 && return 0
+    sleep 0.25
+  done
+  echo "could not publish the twin marker, so both servers would refuse this broker; see $RUN/mosquitto.log"
+  exit 1
+}
 
 # wait_until <attempts> <seconds between> <command...>
 wait_until() {
@@ -32,20 +54,26 @@ mkdir -p "$RUN"
 rm -f "$RUN"/*.lock
 
 PW="$RUN/passwd"
-rm -f "$PW"
-mosquitto_passwd -c -b "$PW" tempestas-server   sandbox >/dev/null 2>&1
-mosquitto_passwd    -b "$PW" elantris           sandbox >/dev/null 2>&1
-mosquitto_passwd    -b "$PW" greenhouse         sandbox >/dev/null 2>&1
-mosquitto_passwd    -b "$PW" tempestas-observer sandbox >/dev/null 2>&1
-chmod 600 "$PW"
+rm -rf "$PW" "$RUN/credentials"
+mkdir -m 700 "$RUN/credentials"
+( umask 077; : > "$PW" )
+for IDENTITY in "${BROKER_IDENTITIES[@]}"; do
+  ( umask 077; generate_twin_password > "$RUN/credentials/$IDENTITY" )
+  mosquitto_passwd -b "$PW" "$IDENTITY" "$(read_password "$IDENTITY")" >/dev/null 2>&1
+done
 
-ACL="$ROOT/apps/broker/mosquitto/tempestas.acl"
+# The production ACL verbatim, plus the twin's own lines, so a real broker never carries the marker grant.
+ACL="$RUN/tempestas.acl"
+cat "$ROOT/apps/broker/mosquitto/tempestas.acl" "$HERE/conf/twin.acl" > "$ACL"
 sed -e "s|PWFILE|$PW|" -e "s|ACLFILE|$ACL|" \
   "$HERE/conf/mosquitto.conf" > "$RUN/mosquitto.conf"
 
 echo "==> mosquitto"
 mosquitto -c "$RUN/mosquitto.conf" >"$RUN/mosquitto.log" 2>&1 &
 record_pid mosquitto $!
+
+echo "==> twin marker"
+publish_twin_marker
 
 echo "==> greenhouse simulator (speed ${SPEED}x)"
 ( cd "$ROOT/apps/sim" && uv run tempestas-sim \
@@ -103,8 +131,8 @@ if is_with_servers; then
       DATABASE_HOST=127.0.0.1 DATABASE_PORT="$PGPORT"
       DATABASE_USER=tempestas DATABASE_PASSWORD=sandbox DATABASE_NAME=tempestas
       HARDWARE_DRIVER=mqtt CONTROLLER_ROLE="$ROLE"
-      MQTT_URL=mqtt://127.0.0.1:1883
-      MQTT_USERNAME=tempestas-server MQTT_PASSWORD=sandbox
+      MQTT_URL="$BROKER_URL"
+      MQTT_USERNAME=tempestas-server MQTT_PASSWORD="$(read_password tempestas-server)"
       TEMPESTAS_TZ=America/Vancouver
     )
     env "${SERVER_ENV[@]}" node "$APP/server/main.js" migrate:run \
@@ -127,7 +155,7 @@ fi
 for NODE in elantris greenhouse; do
   echo "==> agent $NODE"
   ( cd "$ROOT/apps/agent-linux" && \
-    MQTT_USERNAME="$NODE" MQTT_PASSWORD=sandbox \
+    MQTT_USERNAME="$NODE" MQTT_PASSWORD="$(read_password "$NODE")" \
     uv run tempestas-agent --config "$HERE/conf/agent-$NODE.toml" \
       --lock-file "$RUN/agent-$NODE.lock" \
   ) >"$RUN/agent-$NODE.log" 2>&1 &
@@ -138,7 +166,7 @@ sleep 3
 echo
 echo "sandbox up:"
 echo "  world     http://127.0.0.1:$SIM_PORT/world"
-echo "  broker    mqtt://127.0.0.1:1883  (pw 'sandbox' for every identity)"
+echo "  broker    $BROKER_URL  (each identity's twin password is in $RUN/credentials/)"
 if is_with_servers; then
   echo "  leader    http://127.0.0.1:7010  (elantris,   postgres :5442)"
   echo "  follower  http://127.0.0.1:7011  (greenhouse, postgres :5443)"

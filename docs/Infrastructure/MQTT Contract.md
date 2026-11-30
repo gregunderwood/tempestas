@@ -115,7 +115,10 @@ interface MqttEnvelope {
 }
 ```
 
-- **`hello`** — `kind`, `agentName`, `agentVersion`, `capabilities`, `bootId`. The only channel that carries
+- **`hello`** — `kind`, `agentName`, `agentVersion`, `capabilities`, `bootId`, and from 1.4
+  `environment` (`production` or `twin`; absent means `production`). A server refuses a node whose
+  environment is not its own, readings and all; see
+  [Safety](../Safety.md#a-twin-never-reaches-real-equipment). The only channel that carries
   capabilities, which is why an unknown slug can register from a `hello` but not from a status
   message. See [Nodes](Nodes.md).
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
@@ -383,6 +386,16 @@ What this means for anything speaking the contract:
 > `RC:16` is accepted, `RC:135` is Not authorized.
 
 Reload after an ACL edit with `sudo systemctl reload mosquitto`; a restart is not needed.
+
+### The twin marker
+
+`tempestas/v1/broker/environment` is not a node topic. A twin's broker carries it retained,
+`{"schema":"brokerEnvironment/1","environment":"twin"}`, written by the twin-only
+`tempestas-twin-broker` identity, and a twin server will not start on a broker without it. The
+production ACL grants nobody that topic, read or write, so a real broker can neither carry it nor
+let a twin server subscribe to it. The grants live in
+[../../tools/sandbox/conf/twin.acl](../../tools/sandbox/conf/twin.acl), which the sandbox appends to
+the production ACL; never copy them into `tempestas.acl`.
 
 ## When to update this file
 

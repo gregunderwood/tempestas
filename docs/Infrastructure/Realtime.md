@@ -15,13 +15,14 @@ needs both, which is the whole reason for socket.io here.
 
 ## The events
 
-| Event            | Payload        | Emitted when                                              |
-| ---------------- | -------------- | --------------------------------------------------------- |
-| `reading:latest` | `Reading`      | a sample is **persisted** — roughly every 10 s per node   |
-| `device:state`   | `Device`       | a relay write succeeded, or a device was added or edited  |
-| `node:state`     | `Node`         | a node is **saved**, or its derived `online` flips        |
-| `system:status`  | `SystemStatus` | once per rules evaluation cycle, and at a follower's boot |
-| `rules:cycle`    | `RulesCycle`   | once per rules evaluation cycle, on the leader only       |
+| Event              | Payload                 | Emitted when                                              |
+| ------------------ | ----------------------- | --------------------------------------------------------- |
+| `reading:latest`   | `Reading`               | a sample is **persisted** — roughly every 10 s per node   |
+| `device:state`     | `Device`                | a relay write succeeded, or a device was added or edited  |
+| `node:state`       | `Node`                  | a node is **saved**, or its derived `online` flips        |
+| `system:status`    | `SystemStatus`          | once per rules evaluation cycle, and at a follower's boot |
+| `rules:cycle`      | `RulesCycle`            | once per rules evaluation cycle, on the leader only       |
+| `site:environment` | `SiteEnvironmentNotice` | to each browser as it connects                            |
 
 `REALTIME_EVENTS` and `RealtimePayloads` in `@tempestas/domain` are the contract; a client that
 imports them cannot mis-type a handler.
@@ -64,7 +65,8 @@ The timing is the interesting part, and it is the same discipline as everywhere 
 
 ## Replay on connect
 
-A new client immediately receives the last `reading:latest` **per sensor**, the last
+A new client first receives `site:environment`, which says whether this server is a twin, so a
+twin's sandbox banner is up before anything else renders. It then receives the last `reading:latest` **per sensor**, the last
 `system:status` and the last `rules:cycle`, so a browser opening mid-cycle renders straight
 away instead of showing an empty dashboard for ten seconds.
 

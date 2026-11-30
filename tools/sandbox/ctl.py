@@ -12,6 +12,7 @@ import sys
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import paho.mqtt.client as mqtt
 
@@ -21,6 +22,8 @@ COMMAND_LIFETIME_SECONDS = 30
 BIND_SETTLE_SECONDS = 0.5
 DELIVERY_SETTLE_SECONDS = 1.0
 USAGE_ERROR = 2
+# up.sh generates a twin password per identity and run, so this tool can never hold a real one.
+CREDENTIALS_DIR = Path(__file__).resolve().parent / "run" / "credentials"
 
 
 def now_iso(offset_seconds: float = 0.0) -> str:
@@ -38,14 +41,18 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=1883)
     parser.add_argument("--user", default="tempestas-server")
-    parser.add_argument("--password", default="sandbox")
+    parser.add_argument("--password", help="default: the twin password up.sh wrote for --user")
     parser.add_argument("--heartbeat-only", action="store_true")
     return parser.parse_args()
 
 
+def read_twin_password(user: str) -> str:
+    return (CREDENTIALS_DIR / user).read_text().strip()
+
+
 def connect(arguments: argparse.Namespace) -> mqtt.Client:
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"ctl-{uuid.uuid4().hex[:8]}")
-    client.username_pw_set(arguments.user, arguments.password)
+    client.username_pw_set(arguments.user, arguments.password or read_twin_password(arguments.user))
     client.connect(arguments.host, arguments.port, keepalive=30)
     client.loop_start()
     return client
