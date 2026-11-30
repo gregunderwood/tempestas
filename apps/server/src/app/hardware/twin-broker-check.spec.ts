@@ -118,13 +118,13 @@ describe('confirmTwinBroker', () => {
     expect(broker.end).toHaveBeenCalled();
   });
 
-  it('refuses a real broker, whose ACL grants nobody the marker', async () => {
+  it('refuses a real broker that refuses the marker subscription', async () => {
     broker.grantedQos = SUBSCRIBE_FAILURE;
     const checking = confirmTwinBroker('mqtt://elantris', CREDENTIALS);
     broker.accept();
 
     await expect(checking).rejects.toThrow(
-      `the broker refused a subscription to ${TWIN_BROKER_MARKER_TOPIC}, which only a twin's broker grants`,
+      `the broker refused a subscription to ${TWIN_BROKER_MARKER_TOPIC}, so it is not a twin's broker`,
     );
     expect(broker.end).toHaveBeenCalled();
   });

@@ -395,9 +395,12 @@ the separation is built in layers, each of which fails closed on its own:
    `tempestas/v1/broker/environment` marker, and exits unless the marker says `twin` within 5 s.
    Only a twin's broker carries it: the sandbox appends
    [../tools/sandbox/conf/twin.acl](../tools/sandbox/conf/twin.acl) to the production ACL, and the
-   production ACL grants nobody the topic, so it cannot be forged onto a real broker. The probe
-   carries no will because a twin's will on a real broker would tell every real node the server
-   is gone. A real server makes no such check, so production starts exactly as before.
+   production ACL lets no identity write the topic, so it cannot be forged onto a real broker.
+   Some production identities may read it, so on a real broker the probe is refused either by its
+   subscription or by the timeout; `production-acl.spec.ts` fails if `tempestas.acl` ever grants a
+   write that covers the marker. The probe carries no will because a twin's will on a real broker
+   would tell every real node the server is gone. A real server makes no such check, so
+   production starts exactly as before.
 3. **A server refuses a node from the other side.** Since contract 1.4 every `hello` names its
    `environment`; an absent one is `production`, as every older agent is. A real server that hears
    a twin's hello, or a twin server a real one, logs it at ERROR and refuses the node whole from

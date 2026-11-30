@@ -391,9 +391,12 @@ Reload after an ACL edit with `sudo systemctl reload mosquitto`; a restart is no
 
 `tempestas/v1/broker/environment` is not a node topic. A twin's broker carries it retained,
 `{"schema":"brokerEnvironment/1","environment":"twin"}`, written by the twin-only
-`tempestas-twin-broker` identity, and a twin server will not start on a broker without it. The
-production ACL grants nobody that topic, read or write, so a real broker can neither carry it nor
-let a twin server subscribe to it. The grants live in
+`tempestas-twin-broker` identity, and a twin server will not start on a broker without it. No
+production identity may write that topic, so a real broker can never carry the marker. Some may
+read it (`greenhouse-server` and `tempestas-observer` read `tempestas/v1/#`), so a twin given
+their copied credentials subscribes on a real broker and is refused when no marker arrives. Never
+grant `write` or `readwrite` on a pattern that covers it in `tempestas.acl`; a spec fails if one
+does. The grants live in
 [../../tools/sandbox/conf/twin.acl](../../tools/sandbox/conf/twin.acl), which the sandbox appends to
 the production ACL; never copy them into `tempestas.acl`.
 

@@ -103,7 +103,7 @@ function readMarker(client: MqttClient): Promise<MarkerVerdict> {
   });
 }
 
-// No real broker's ACL grants the marker, so there the subscribe comes back as a failure.
+// A real broker may refuse this subscribe; where it grants it, no marker arrives because no real identity may write one.
 async function subscribeToMarker(client: MqttClient): Promise<void> {
   const grants = await client.subscribeAsync(
     TWIN_BROKER_MARKER_TOPIC,
@@ -111,7 +111,7 @@ async function subscribeToMarker(client: MqttClient): Promise<void> {
   );
   if (grants.some((grant) => grant.qos === SUBSCRIBE_FAILURE_QOS)) {
     throw new Error(
-      `the broker refused a subscription to ${TWIN_BROKER_MARKER_TOPIC}, which only a twin's broker grants`,
+      `the broker refused a subscription to ${TWIN_BROKER_MARKER_TOPIC}, so it is not a twin's broker`,
     );
   }
 }
