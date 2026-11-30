@@ -483,5 +483,23 @@ ANSWERS
   test ! -e /etc/mosquitto/conf.d/tempestas.conf || fail "a refused new system wrote broker settings"
   test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a refused new system changed the role"
   systemctl is-active --quiet mosquitto || fail "a refused new system stopped a broker configured by hand"
+
+  announce "Installing a first box as a new system, unattended, which brings up its broker and logins"
+  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging before the first box failed"
+  rm -f /etc/mosquitto/conf.d/home-automation.conf "$AGENT_ENVIRONMENT_FILE"
+  systemctl restart mosquitto
+  answer_in_advance new
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing the first box as a new system failed"
+  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "the first box does not lead"
+  test "$(read_setting MQTT_URL)" = "$LOCAL_BROKER_URL" || fail "the first box does not use its own broker"
+  systemctl is-enabled --quiet tempestas-server || fail "the first box left its server disabled"
+  systemctl is-active --quiet mosquitto || fail "the first box broker is not running"
+  systemctl is-enabled --quiet mosquitto || fail "the first box broker is not enabled"
+  test "$(stat -c "%a %U" "$AGENT_ENVIRONMENT_FILE")" = "600 root" || fail "the first box agent.env is not 0600 root"
+  test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "the first box left its first start pending"
+  require_healthy
+  require_server_subscribed
+  require_node_kept_to_its_own_topics
+  require_node_receives_its_commands
 '
 echo "$(basename "$PACKAGE_FILE") installs, configures, updates, refuses, serves and removes cleanly on $DEBIAN_RELEASE" >&2

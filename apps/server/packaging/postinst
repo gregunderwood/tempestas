@@ -151,9 +151,14 @@ use_new_system_settings() {
     MQTT_PASSWORD="$(read_existing_setting MQTT_PASSWORD)"
     return
   fi
-  MQTT_URL=$LOCAL_BROKER_URL
   MQTT_USERNAME=$SERVER_BROKER_USERNAME
-  MQTT_PASSWORD="$(reuse_or_generate_password "$SERVER_ENVIRONMENT_FILE" MQTT_PASSWORD)"
+  # A password from another system's broker must not also open this one.
+  if [ "$(read_existing_setting MQTT_URL)" = "$LOCAL_BROKER_URL" ]; then
+    MQTT_PASSWORD="$(reuse_or_generate_password "$SERVER_ENVIRONMENT_FILE" MQTT_PASSWORD)"
+  else
+    MQTT_PASSWORD="$(generate_password)"
+  fi
+  MQTT_URL=$LOCAL_BROKER_URL
 }
 
 # debconf talks over stdout, so db_get runs directly and never inside $(...).
@@ -574,7 +579,8 @@ start_broker() {
   systemctl enable --quiet "$BROKER_UNIT"
   has_started_broker=yes
   if [ -e "$BROKER_RESTART_PENDING_MARKER" ] || ! does_broker_accept_admin; then
-    systemctl restart "$BROKER_UNIT"
+    systemctl restart "$BROKER_UNIT" ||
+      fail_broker_step "The broker did not start; see: journalctl -u $BROKER_UNIT -n 50"
   fi
   rm -f "$BROKER_RESTART_PENDING_MARKER"
 }

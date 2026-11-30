@@ -83,8 +83,26 @@ sudoedit /etc/tempestas/agent.env         # MQTT_USERNAME and MQTT_PASSWORD, mod
 sudo systemctl restart tempestas-agent
 ```
 
-The broker account and its ACL are made on the leader, as
-[Provisioning](Provisioning.md) describes. On a box started as a new system, `agent.env` already
+On a broker set up by hand, the broker account and its ACL are made on the leader, as
+[Provisioning](Provisioning.md) describes. A new system's broker reads no password or ACL file, so
+on it, until "Add box" makes join codes (#219), make the node's login on the leader with its own
+role, granting what the install grants this box's agent:
+
+```bash
+admin='-o /etc/tempestas/broker-admin.options dynsec'
+node=<node>
+sudo mosquitto_ctrl $admin createClient $node
+sudo mosquitto_ctrl $admin createRole tempestas-node-$node
+for topic in hello status 'sensor/+/sample' gpio/result 'gpio/state/+' alarm update/status; do
+  sudo mosquitto_ctrl $admin addRoleACL tempestas-node-$node publishClientSend "tempestas/v1/node/$node/$topic" allow
+done
+for topic in node/$node/gpio/set node/$node/control/heartbeat node/$node/update server/status server/hello-request; do
+  sudo mosquitto_ctrl $admin addRoleACL tempestas-node-$node subscribeLiteral "tempestas/v1/$topic" allow
+done
+sudo mosquitto_ctrl $admin addClientRole $node tempestas-node-$node
+```
+
+On a box started as a new system, `agent.env` already
 holds the agent's login, made by the server's install, and its `TEMPESTAS_NODE_ID` wins over
 `agent.toml`'s `node_id`: write only `agent.toml` there.
 
