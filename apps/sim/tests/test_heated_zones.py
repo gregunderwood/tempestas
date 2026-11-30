@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -93,12 +94,12 @@ def test_a_de_energised_heater_relay_heats_the_zone(site: World) -> None:
     set_heat_lines(site, RELAY_COIL_ENERGISED_LEVEL)
     site.set_level(*PUMPHOUSE_HEATER, RELAY_COIL_DE_ENERGISED_LEVEL)
 
-    assert site.is_energised(ROLE_HEATER, zone="pumphouse") is True
+    assert site.is_role_running(ROLE_HEATER, zone="pumphouse") is True
     de_energised_relay_temp_c = run_and_read(site, "pumphouse-air-1")
 
     energised_relay_world = build_cold_site()
     set_heat_lines(energised_relay_world, RELAY_COIL_ENERGISED_LEVEL)
-    assert energised_relay_world.is_energised(ROLE_HEATER, zone="pumphouse") is False
+    assert energised_relay_world.is_role_running(ROLE_HEATER, zone="pumphouse") is False
     energised_relay_temp_c = run_and_read(energised_relay_world, "pumphouse-air-1")
 
     assert de_energised_relay_temp_c > energised_relay_temp_c + 1.0
@@ -106,8 +107,17 @@ def test_a_de_energised_heater_relay_heats_the_zone(site: World) -> None:
 
 def test_a_line_nobody_wrote_is_unknown_and_its_heater_still_runs(site: World) -> None:
     assert site.levels[PUMPHOUSE_HEATER] is None
-    assert site.is_energised(ROLE_HEATER, zone="pumphouse") is True
-    assert site.is_energised(ROLE_HEAT_TAPE, zone="crawlspace") is True
+    assert site.is_role_running(ROLE_HEATER, zone="pumphouse") is True
+    assert site.is_role_running(ROLE_HEAT_TAPE, zone="crawlspace") is True
+
+    unwritten_temp_c = run_and_read(site, "pumphouse-air-1")
+
+    energised_relay_world = build_cold_site()
+    set_heat_lines(energised_relay_world, RELAY_COIL_ENERGISED_LEVEL)
+    energised_relay_temp_c = run_and_read(energised_relay_world, "pumphouse-air-1")
+
+    assert all(site.levels[key] is None for key in HEAT_LINES)
+    assert unwritten_temp_c > energised_relay_temp_c + 1.0
 
 
 def test_an_nc_load_and_an_no_load_disagree_about_an_unwritten_line() -> None:
@@ -175,13 +185,29 @@ def test_the_world_snapshot_shows_each_heated_zone() -> None:
         line for line in snapshot["lines"] if (line["node_id"], line["pin"]) == PUMPHOUSE_HEATER
     )
     assert patji_heater["level"] is None
-    assert patji_heater["energised"] is True
+    assert patji_heater["running"] is True
 
 
 def test_a_fixture_in_a_zone_the_world_does_not_model_is_refused() -> None:
     stray_heater = Fixture("patji", 5, ROLE_HEATER, on_level=1, zone="woodshed")
     with pytest.raises(ValueError, match="woodshed"):
         World(Model.load(GREENHOUSE_MODEL_PATH), [stray_heater])
+
+
+def test_a_heater_in_a_zone_that_does_not_model_it_is_refused() -> None:
+    heated_zones = load_heated_zones(HEATED_ZONES_MODEL_PATH)
+    pumphouse = heated_zones["pumphouse"]
+    heated_zones["pumphouse"] = replace(
+        pumphouse,
+        heat_source_deg_c_per_minute={
+            role: rate
+            for role, rate in pumphouse.heat_source_deg_c_per_minute.items()
+            if role != ROLE_HEATER
+        },
+    )
+    heater = Fixture("patji", 5, ROLE_HEATER, on_level=1, zone="pumphouse")
+    with pytest.raises(ValueError, match="do not model them"):
+        World(Model.load(GREENHOUSE_MODEL_PATH), [heater], heated_zones=heated_zones)
 
 
 def list_measured_entries(section: dict) -> list[dict]:

@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .heated_zones import HeatedZone, Probe, ProbeReading
+from .heated_zones import HEAT_SOURCE_ROLES, HeatedZone, Probe, ProbeReading
 from .measured import is_comment_key, read_measured_value
 
 ROLE_CO2 = "co2_generator"
@@ -71,12 +71,12 @@ class Fixture:
         return (self.node_id, self.pin)
 
     @property
-    def runs_at_rest(self) -> bool:
+    def is_running_at_rest(self) -> bool:
         return self.contact == CONTACT_NORMALLY_CLOSED
 
     def is_running(self, level: int | None) -> bool:
         if level is None:
-            return self.runs_at_rest
+            return self.is_running_at_rest
         return level == self.on_level
 
 
@@ -210,8 +210,7 @@ class World:
             raise ValueError(f"level must be 0 or 1, not {level!r}")
         self.levels[key] = level
 
-    def is_energised(self, role: str, zone: str = GREENHOUSE_ZONE) -> bool:
-        """Whether any load of this role in this zone is running, whatever the relay coil does."""
+    def is_role_running(self, role: str, zone: str = GREENHOUSE_ZONE) -> bool:
         return any(
             self.is_line_running(key)
             for key, fixture in self.fixtures.items()
@@ -242,8 +241,8 @@ class World:
 
     def _step_once(self, step_minutes: float, minute_of_day: float) -> None:
         outdoor_c = self.calculate_outdoor_temp_c(minute_of_day)
-        is_burner_on = self.is_energised(ROLE_CO2)
-        is_fan_on = self.is_energised(ROLE_FAN)
+        is_burner_on = self.is_role_running(ROLE_CO2)
+        is_fan_on = self.is_role_running(ROLE_FAN)
 
         self._step_co2(step_minutes, is_burner_on, is_fan_on)
         self._step_temperature(step_minutes, outdoor_c, is_burner_on, is_fan_on)
@@ -279,9 +278,9 @@ class World:
         )
         if is_burner_on:
             self.air.temp_c += model.burner_deg_c_per_minute * step_minutes
-        if self.is_energised(ROLE_HPS):
+        if self.is_role_running(ROLE_HPS):
             self.air.temp_c += model.hps_deg_c_per_minute * step_minutes
-        if self.is_energised(ROLE_MH):
+        if self.is_role_running(ROLE_MH):
             self.air.temp_c += model.mh_deg_c_per_minute * step_minutes
         if is_fan_on:
             self.air.temp_c += (
@@ -341,3 +340,21 @@ def reject_fixtures_outside_known_zones(
     stray_fixtures = [fixture for fixture in fixtures if fixture.zone not in known_zones]
     if stray_fixtures:
         raise ValueError(f"fixtures wired to zones the world does not model: {stray_fixtures}")
+    unmodelled_heat_sources = [
+        fixture
+        for fixture in fixtures
+        if is_heat_source(fixture) and not is_heat_source_modelled(fixture, heated_zones)
+    ]
+    if unmodelled_heat_sources:
+        raise ValueError(
+            f"heat sources wired to zones that do not model them: {unmodelled_heat_sources}"
+        )
+
+
+def is_heat_source(fixture: Fixture) -> bool:
+    return fixture.role in HEAT_SOURCE_ROLES
+
+
+def is_heat_source_modelled(fixture: Fixture, heated_zones: dict[str, HeatedZone]) -> bool:
+    zone = heated_zones.get(fixture.zone)
+    return zone is not None and fixture.role in zone.heat_source_deg_c_per_minute

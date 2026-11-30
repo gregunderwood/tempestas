@@ -81,7 +81,7 @@ class Simulation:
                         "zone": fixture.zone,
                         "contact": fixture.contact,
                         "level": world.levels[key],
-                        "energised": world.is_line_running(key),
+                        "running": world.is_line_running(key),
                     }
                     for key, fixture in sorted(world.fixtures.items())
                 ],
