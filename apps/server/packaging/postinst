@@ -217,6 +217,13 @@ read_answers_or_stop() {
     db_stop
     exit 0
   fi
+  if ! is_new_system_chosen && [ "$MQTT_URL" = "$LOCAL_BROKER_URL" ]; then
+    say "A box that joins follows another box's broker; its own, at $LOCAL_BROKER_URL, runs only while it leads. Nothing was changed."
+    say "Give the leader's broker URL with: sudo dpkg-reconfigure tempestas-server"
+    db_fset tempestas-server/broker-url seen false
+    db_stop
+    exit 0
+  fi
   if ! are_answers_plain; then
     say "The broker URL, username and password may not contain spaces, quotes, backslashes or \$; nothing was configured."
     say_how_to_retry
@@ -300,7 +307,7 @@ put_back_previous_settings_on_failure() {
   if [ "$exit_status" -ne 0 ] && [ "$has_written_configuration" = yes ] && [ -f "$PREVIOUS_ENVIRONMENT_FILE" ]; then
     mv "$PREVIOUS_ENVIRONMENT_FILE" "$SERVER_ENVIRONMENT_FILE"
     say "$SERVER_ENVIRONMENT_FILE was put back as it was, so none of the new answers take effect at the next start; see: systemctl status $SERVER_UNIT"
-    if [ "${has_started_broker:-no}" = yes ] && ! runs_system_broker; then
+    if [ "${has_started_broker:-no}" = yes ] && { ! runs_system_broker || ! systemctl is-active --quiet "$SERVER_UNIT"; }; then
       keep_broker_off || true
     fi
   fi
@@ -480,7 +487,7 @@ is_broker_ours() {
 }
 
 say_broker_left_alone() {
-  say "$BROKER_SETTINGS_FILE was not written by this install, so the broker and this box's agent were left as they are."
+  say "This box's broker was set up by hand, so it and this box's agent were left as they are."
 }
 
 fail_broker_step() {
@@ -709,7 +716,7 @@ is_local_agent_managed_here() {
 read_local_node_id() {
   node_id="$(read_setting_from "$AGENT_ENVIRONMENT_FILE" TEMPESTAS_NODE_ID)"
   node_id="${node_id:-$(read_node_id_from_agent_config)}"
-  printf '%s\n' "${node_id:-$(hostname -s)}"
+  printf '%s\n' "${node_id:-$(hostname -s | tr '[:upper:]' '[:lower:]')}"
 }
 
 # A node's name is its broker login, so it may not be one of the logins the system itself holds.
@@ -797,6 +804,10 @@ restart_local_agent_if_changed() {
   fi
 }
 
+was_leading_with_system_broker() {
+  [ "${had_system_broker:-no}" = yes ]
+}
+
 # A masked server can still be running, and its broker must stay up under it.
 leave_server_off() {
   if systemctl is-active --quiet "$SERVER_UNIT"; then
@@ -818,6 +829,9 @@ say_how_to_start_left_off_server() {
 configure_server() {
   create_service_user
   create_directories
+  if runs_system_broker; then
+    had_system_broker=yes
+  fi
   if should_write_configuration; then
     read_answers_or_stop
   else
@@ -852,11 +866,13 @@ configure_server() {
   fi
   if runs_system_broker; then
     set_up_system_broker
+  elif ! was_leading_with_system_broker; then
+    keep_broker_off
   fi
   start_server
   report_health
   # Only after the restart, so a failed demotion leaves the leader with its broker.
-  if ! runs_system_broker; then
+  if ! runs_system_broker && was_leading_with_system_broker; then
     keep_broker_off
   fi
   restart_local_agent_if_changed

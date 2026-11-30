@@ -200,7 +200,8 @@ it is.
 
 **Join an existing system** on every later box. It is always a follower, and asks for the
 system's broker URL and this server's broker username and password. It stops and disables this
-box's broker. Until "Add box" makes join codes (#219), make the follower's login on the leader.
+box's broker once the server follows. A join to this box's own broker, `mqtt://127.0.0.1:1883`,
+changes nothing and asks for the URL again, since that broker runs only while the box leads. Until "Add box" makes join codes (#219), make the follower's login on the leader.
 The role is made once per system, so for a later follower skip the `createRole` and `addRoleACL`
 lines:
 
