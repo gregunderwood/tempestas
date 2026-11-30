@@ -4,10 +4,11 @@ set -e
 
 ACTION="$1"
 PREVIOUS_VERSION="${2:-}"
-wrote_configuration=no
+has_written_configuration=no
 SERVICE_USER=tempestas
 CONFIG_DIRECTORY=/etc/tempestas
 SERVER_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/server.env
+PREVIOUS_ENVIRONMENT_FILE=$SERVER_ENVIRONMENT_FILE.previous
 STATE_DIRECTORY=/var/lib/tempestas
 APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
 STOPPED_BY_REMOVAL_MARKER=$STATE_DIRECTORY/server-stopped-by-removal
@@ -186,8 +187,25 @@ keep_unmanaged_settings() {
   fi
 }
 
+keep_previous_settings() {
+  if is_configured; then
+    cp -p "$SERVER_ENVIRONMENT_FILE" "$PREVIOUS_ENVIRONMENT_FILE"
+  fi
+}
+
+# A run that fails after writing must not leave new answers waiting for the server's next start.
+put_back_previous_settings_on_failure() {
+  exit_status=$?
+  if [ "$exit_status" -ne 0 ] && [ "$has_written_configuration" = yes ] && [ -f "$PREVIOUS_ENVIRONMENT_FILE" ]; then
+    mv "$PREVIOUS_ENVIRONMENT_FILE" "$SERVER_ENVIRONMENT_FILE"
+    say "$SERVER_ENVIRONMENT_FILE was put back as it was, so none of the new answers take effect."
+  fi
+  rm -f "$PREVIOUS_ENVIRONMENT_FILE"
+}
+
 write_server_environment() {
   partial_file="$SERVER_ENVIRONMENT_FILE.partial"
+  keep_previous_settings
   (
     umask 077
     write_managed_settings >"$partial_file"
@@ -198,9 +216,13 @@ write_server_environment() {
 }
 
 # A hand-installed unit in /etc outranks the package's and runs some other release's code.
+is_server_masked() {
+  [ "$(systemctl show --property=LoadState --value "$SERVER_UNIT")" = masked ]
+}
+
 require_packaged_units() {
   for unit in $PACKAGED_UNITS; do
-    if [ "$unit" = "$SERVER_UNIT" ] && [ "$(systemctl show --property=LoadState --value "$unit")" = masked ]; then
+    if [ "$unit" = "$SERVER_UNIT" ] && is_server_masked; then
       continue
     fi
     fragment_path="$(systemctl show --property=FragmentPath --value "$unit")"
@@ -260,7 +282,8 @@ migrate_if_pending() {
     "$EXIT_IRREVERSIBLE_MIGRATIONS_PENDING")
       say "A pending migration cannot be reverted; see: journalctl -u tempestas-migrate@show.service -n 20"
       say "The running server was not restarted, but its next restart runs this version on the old schema."
-      say "Once you mean it: sudo systemctl start tempestas-migrate@run.service && sudo dpkg --configure -a"
+      say "Once you mean it: sudo systemctl start tempestas-migrate@run.service"
+      say_how_to_retry
       exit 1
       ;;
     *)
@@ -280,22 +303,22 @@ is_removed_leader() {
 }
 
 should_leave_removed_leader_off() {
-  [ "$wrote_configuration" = no ] && is_removed_leader
+  [ "$has_written_configuration" = no ] && is_removed_leader
 }
 
 leave_removed_leader_off() {
   rm -f "$STOPPED_BY_REMOVAL_MARKER"
-  say "This box led before it was removed, so it was left off: another box may lead now."
-  say "Demote it, with a read-only broker login, using 'sudo dpkg-reconfigure tempestas-server', or if it should lead, 'sudo systemctl enable --now $SERVER_UNIT'."
+  say "This box was not a follower when it was removed, so it was left off: another box may lead now."
+  say "Demote it, with a follower's broker login, using 'sudo dpkg-reconfigure tempestas-server', or if it should lead, 'sudo systemctl enable --now $SERVER_UNIT'."
 }
 
 is_left_off_by_hand() {
-  ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"
+  is_server_masked || { ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"; }
 }
 
 # Only writing server.env or undoing a removal enables the server, so an update never turns on one someone turned off.
 should_enable_server() {
-  [ "$wrote_configuration" = yes ] || was_stopped_by_removal
+  [ "$has_written_configuration" = yes ] || was_stopped_by_removal
 }
 
 should_start_server() {
@@ -343,16 +366,20 @@ report_health() {
 configure_server() {
   create_service_user
   create_directories
+  if should_write_configuration; then
+    read_answers_or_stop
+  else
+    forget_broker_password
+  fi
   if is_systemd_running; then
     systemctl daemon-reload
     require_packaged_units
   fi
   if should_write_configuration; then
-    read_answers_or_stop
     wait_for_postgres
     create_database
     write_server_environment
-    wrote_configuration=yes
+    has_written_configuration=yes
   fi
   # Services started below must not inherit debconf's pipe, or the install waits on them.
   db_stop
@@ -369,7 +396,7 @@ configure_server() {
     start_server
     report_health
   else
-    say "$SERVER_UNIT is disabled, so it was left off."
+    say "$SERVER_UNIT is disabled or masked, so it was left off."
   fi
 }
 
@@ -381,6 +408,7 @@ restart_server_stopped_by_removal() {
   fi
 }
 
+trap put_back_previous_settings_on_failure EXIT
 case "$ACTION" in
   configure | reconfigure) configure_server ;;
   abort-remove) restart_server_stopped_by_removal ;;

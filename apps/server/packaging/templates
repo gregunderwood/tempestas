@@ -15,8 +15,8 @@ Description: Broker URL:
 Template: tempestas-server/broker-username
 Type: string
 Description: Broker username for this server:
- Made on the leader's broker, with an ACL block that is read-only for a
- follower. Left empty, the server is installed but not started.
+ Made on the leader's broker, with an ACL block that commands nothing for
+ a follower. Left empty, the server is installed but not started.
 
 Template: tempestas-server/broker-password
 Type: password

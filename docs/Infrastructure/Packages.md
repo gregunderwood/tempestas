@@ -140,16 +140,19 @@ URL, and this server's broker username and password. Then, with no more input, i
 3. backs up and migrates, starts the server, and waits for `/api/health` to report `"db":true`.
 
 The broker URL, username and password may not contain spaces, quotes, backslashes or `$`, because
-systemd's `EnvironmentFile` would not pass them on as typed. debconf asks again when one does, up to three times, and the install then refuses it.
+systemd's `EnvironmentFile` would not pass them on as typed. debconf asks again when one does, up
+to three times, and the install then refuses it.
 
 To change an answer later, run `sudo dpkg-reconfigure tempestas-server`. It offers what
 `server.env` holds now, because that is what the box runs, and an empty password keeps the current
 one. It rewrites the settings it manages: the four answers, `HARDWARE_DRIVER=mqtt` and the
 `DATABASE_*` ones. Every other line, such as `PORT`, `AGENT_RELEASES_URL` or one added by hand, is
-kept as it is. It reads the file as systemd does, enclosing quotes included, so a managed name with spaces around it or the
-`=` is still replaced, never left behind to win. If the server cannot then be restarted, the
-reconfigure fails rather than report a role the running server does not have. Changing the role takes a broker login to match: a follower's is read-only, so a promoted box
-needs one that may command, and a demoted leader should lose its own.
+kept as it is. It reads the file as systemd does, enclosing quotes included, so a managed name
+with spaces around it or the `=` is still replaced, never left behind to win. If the migration
+check or the restart then fails, the reconfigure fails and puts the previous `server.env` back, so
+no new role waits for the server's next start. Changing the role takes a broker login to match: a
+follower's commands nothing, so a promoted box needs one that may command, and a demoted leader should
+lose its own.
 
 An install with nobody to answer, such as `DEBIAN_FRONTEND=noninteractive`, still succeeds. It
 leaves the server unstarted and says to run `dpkg-reconfigure`. To install unattended, give the
@@ -165,7 +168,8 @@ tempestas-server tempestas-server/broker-password password <password>
 ANSWERS
 ```
 
-A follower's broker login reads and never writes: make it on the leader, with a read-only block in
+A follower's broker login reads everything and writes only the hello request: make it on the
+leader, with a block in
 [../../apps/broker/mosquitto/tempestas.acl](../../apps/broker/mosquitto/tempestas.acl) like
 `taldain-server`'s.
 
@@ -173,16 +177,17 @@ A follower's broker login reads and never writes: make it on the leader, with a 
 
 `apt install` of a newer package asks nothing: once `server.env` exists, the answers are in it.
 It runs `tempestas-migrate@show`, as a deploy does. If migrations are pending it backs up and runs
-them, then restarts the server. Only a run that writes `server.env`, the first configure or a
-`dpkg-reconfigure`, or an install that undoes the removal of a follower (see below), enables the server, so a server someone disabled and stopped, or masked, stays
-that way through an update; it is migrated but not started. Reconfiguring a disabled server turns
-it back on, and reconfiguring a masked one fails.
+them, then restarts the server. Only a run that writes `server.env` (the first configure or a
+`dpkg-reconfigure`), an install that follows the removal of a follower, or a removal that dpkg
+undoes, enables the server (see below). So a server someone disabled and stopped, or masked, stays
+that way through an update; it is migrated but not restarted, even if a masked one is still
+running. Reconfiguring a disabled server turns it back on, and reconfiguring a masked one fails.
 
 A pending migration that cannot be reverted stops the update before it migrates or restarts
 anything. The server process keeps running the old code it loaded, but the files on disk are
 already the new version's, so its next restart, crash or reboot starts the new code on the old
 schema. Decide soon: start `tempestas-migrate@run.service` deliberately, then finish with
-`sudo dpkg --configure -a`.
+`sudo dpkg --configure -a`, or run `dpkg-reconfigure` again if that was what stopped.
 
 Each update records the migrations it applied in `/var/lib/tempestas/applied-migrations.json`. A
 change of version first moves the previous record aside, as `applied-migrations-<old version>.json`,
@@ -204,11 +209,11 @@ checks for it.
 `apt remove` stops and disables the server and keeps `server.env`. Installing again turns a
 follower back on if the removal was what turned it off. A leader stays off: another box may have
 been promoted meanwhile, and two leaders would both command. The install says how to demote it
-with `dpkg-reconfigure` or start it deliberately. **`apt remove` is not a demotion**: to take a
-leader out of service, demote it first or purge it. `apt purge` deletes it and the debconf answers. Neither touches
-the database or its backups, which hold the only copy of the history, nor `/var/lib/tempestas`,
-with its migration records and agent bundles, nor the `tempestas` user, which the agent package
-shares.
+with `dpkg-reconfigure` or start it deliberately. Any role other than `follower` counts as a
+leader here. **`apt remove` is not a demotion**: to take a leader out of service, demote it first
+or purge it. `apt purge` deletes `server.env` and the debconf answers. Neither touches the database
+or its backups, which hold the only copy of the history, nor `/var/lib/tempestas`, with its
+migration records and agent bundles, nor the `tempestas` user, which the agent package shares.
 
 ## Pitfalls
 

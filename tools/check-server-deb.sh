@@ -147,6 +147,7 @@ ANSWERS
   systemctl mask --runtime --quiet tempestas-server
   ! reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "" || fail "the promotion reported success without a restart"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the masked server changed role"
+  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "the failed promotion left leader in server.env"
   systemctl unmask --runtime --quiet tempestas-server
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "going back to following failed"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the server did not come back as a follower"
@@ -227,6 +228,13 @@ ANSWERS
   systemctl is-enabled --quiet tempestas-server || fail "installing after a removal left the follower disabled"
   require_healthy
 
+  announce "Undoing a removal of a follower, which starts it again"
+  /var/lib/dpkg/info/tempestas-server.prerm remove >>"$STEP_LOG" 2>&1 || fail "prerm failed on a removal"
+  ! systemctl is-active --quiet tempestas-server || fail "prerm left the server running on a removal"
+  /var/lib/dpkg/info/tempestas-server.postinst abort-remove >>"$STEP_LOG" 2>&1 || fail "undoing the removal failed"
+  systemctl is-active --quiet tempestas-server || fail "undoing the removal left the server off"
+  systemctl is-enabled --quiet tempestas-server || fail "undoing the removal left the server disabled"
+
   announce "Removing a server disabled by hand, which stays off when installed again"
   systemctl disable --now --quiet tempestas-server
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing a disabled server failed"
@@ -237,6 +245,11 @@ ANSWERS
 
   announce "Removing a leader, which stays off when installed again until it is demoted"
   reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "" || fail "promoting before the removal failed"
+  sed -i "s/^CONTROLLER_ROLE=leader\$/CONTROLLER_ROLE=Leader/" "$ENVIRONMENT_FILE"
+  systemctl reset-failed tempestas-server
+  systemctl restart tempestas-server
+  require_healthy
+  test "$(read_running_setting CONTROLLER_ROLE)" = Leader || fail "the hand-capitalised role did not reach the server"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing the leader failed"
   apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing over a removed leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "installing again brought a removed leader back"
