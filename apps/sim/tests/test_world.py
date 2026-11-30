@@ -52,17 +52,17 @@ def test_polarity_is_per_fixture_not_per_board(world: World) -> None:
     for node, pin in [("greenhouse", 21), ("greenhouse", 20), ("greenhouse", 26)]:
         world.set_level(node, pin, 0)
 
-    assert world.is_energised(ROLE_HPS) is True
-    assert world.is_energised(ROLE_FAN) is True
-    assert world.is_energised(ROLE_MH) is False, "BCM 26 is active-HIGH; LOW is off"
+    assert world.is_role_running(ROLE_HPS) is True
+    assert world.is_role_running(ROLE_FAN) is True
+    assert world.is_role_running(ROLE_MH) is False, "BCM 26 is active-HIGH; LOW is off"
 
     world.set_level("greenhouse", 26, 1)
-    assert world.is_energised(ROLE_MH) is True
+    assert world.is_role_running(ROLE_MH) is True
 
 
 def test_a_line_nobody_wrote_is_unknown_not_off(world: World) -> None:
     assert world.levels[BURNER] is None
-    assert world.is_energised(ROLE_CO2) is False
+    assert world.is_role_running(ROLE_CO2) is False
 
 
 def test_dark_and_spare_channels_drive_nothing(world: World) -> None:

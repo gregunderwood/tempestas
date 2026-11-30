@@ -139,6 +139,20 @@ describe('migrate:run', () => {
     expect(readNames(appliedMigrationsFile)).toEqual(['AddA1']);
   });
 
+  it('records where the APPLIED_MIGRATIONS_FILE setting says', async () => {
+    const appliedMigrationsFile = makeAppliedMigrationsFile();
+    database.appliedByRun = [{ name: 'AddB2' }];
+    const settings = new Map([
+      ['APPLIED_MIGRATIONS_FILE', appliedMigrationsFile],
+    ]);
+
+    await runMigrationCommand('run', {
+      readSetting: (name) => settings.get(name),
+    });
+
+    expect(readNames(appliedMigrationsFile)).toEqual(['AddB2']);
+  });
+
   it('lists a migration once when a hand revert and a run apply it again', async () => {
     const appliedMigrationsFile = makeAppliedMigrationsFile(['AddA1', 'AddB2']);
     database.appliedByRun = [{ name: 'AddB2' }];

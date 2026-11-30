@@ -1,0 +1,31 @@
+Template: tempestas-server/role
+Type: select
+Choices: follower, leader
+Default: follower
+Description: Role of this server:
+ Only one box may lead. The leader runs the rules and commands the relays; a
+ follower records everything and commands nothing.
+
+Template: tempestas-server/broker-url
+Type: string
+Default: mqtt://127.0.0.1:1883
+Description: Broker URL:
+ The MQTT broker every box connects to, such as mqtt://192.168.2.70:1883.
+
+Template: tempestas-server/broker-username
+Type: string
+Description: Broker username for this server:
+ Made on the leader's broker, with an ACL block that commands nothing for
+ a follower. Left empty, the server is installed but not started.
+
+Template: tempestas-server/broker-password
+Type: password
+Description: Broker password for this server:
+ It is kept only in /etc/tempestas/server.env. Left empty, the password
+ already set is kept.
+
+Template: tempestas-server/answer-not-plain
+Type: error
+Description: That answer cannot be used
+ The broker URL, username and password may not contain spaces, quotes,
+ backslashes or $: the server's settings file would not pass them on as typed.
