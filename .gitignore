@@ -63,3 +63,6 @@ tools/sandbox/run/
 
 # Nested git worktrees; Nx project discovery also relies on this to skip their duplicate projects.
 .claude/worktrees/
+
+# Site snapshots hold real site data; never commit one.
+/snapshots/
