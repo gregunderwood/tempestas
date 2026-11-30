@@ -29,7 +29,7 @@ say "Gate"
 
 AGENT_VERSION="$("$HERE/tools/describe-agent-version.sh" "$AGENT")"
 REMOTE_RELEASE="$REMOTE_AGENT_HOME/releases/$AGENT_VERSION"
-REQUIREMENTS="$(UV="$UV" print_linux_agent_requirements "$AGENT")"
+REQUIREMENTS="$(print_linux_agent_requirements "$AGENT")"
 say "Deploying $AGENT_VERSION to ${HOSTS[*]}"
 
 # A warning, so a fix can still reach such a host.

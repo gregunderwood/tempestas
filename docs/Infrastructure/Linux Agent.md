@@ -170,10 +170,10 @@ tools/deploy-agent-linux.sh". It compares those rather than `uv.lock`, which als
 tools, so bumping ruff or pytest still installs from the web.
 
 A venv with no `requirements.txt` refuses every update the same way, as nothing says what it was
-built from; one hand deploy writes the record. So does a bundle with no `requirements.txt`, from
-before the bundles carried one. A node still running an agent from before this check judges its
-next update by `uv.lock`, the old rule, so that one update needs a matching `uv.lock` or a hand
-deploy.
+built from; one hand deploy writes the record. A bundle with no `requirements.txt`, from before
+the bundles carried one, is refused too, with "the bundle has no requirements.txt". A node still
+running an agent from before this check judges its next update by `uv.lock`, the old rule, so that
+one update needs a matching `uv.lock` or a hand deploy.
 
 ### The version a node reports
 
