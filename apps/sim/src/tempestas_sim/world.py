@@ -1,4 +1,4 @@
-"""The greenhouse as one pure object that every agent acts on; see tools/sandbox/README.md."""
+"""The site as one pure object that every agent acts on; see tools/sandbox/README.md."""
 
 from __future__ import annotations
 
@@ -7,11 +7,20 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .heated_zones import HeatedZone, Probe, ProbeReading
+from .measured import is_comment_key, read_measured_value
+
 ROLE_CO2 = "co2_generator"
 ROLE_FAN = "exhaust_fan"
 ROLE_HPS = "hps_lights"
 ROLE_MH = "mh_light"
 ROLE_NONE = "none"
+
+GREENHOUSE_ZONE = "greenhouse"
+
+CONTACT_NORMALLY_OPEN = "NO"
+CONTACT_NORMALLY_CLOSED = "NC"
+CONTACTS = (CONTACT_NORMALLY_OPEN, CONTACT_NORMALLY_CLOSED)
 
 VALID_LEVELS = (0, 1)
 
@@ -33,6 +42,7 @@ MINIMUM_VAPOUR_HPA = 1.0
 DEFAULT_START_ENRICHMENT_PPM = 100
 DEFAULT_START_TEMP_C = 15.0
 DEFAULT_START_VAPOUR_HPA = 12.0
+DEFAULT_HEATED_ZONE_START_C = 8.0
 
 
 def saturation_pressure(temp_c: float) -> float:
@@ -48,10 +58,41 @@ class Fixture:
     pin: int
     role: str
     on_level: int
+    zone: str = GREENHOUSE_ZONE
+    # Which relay contact the load hangs off decides what it does while nobody drives the line.
+    contact: str = CONTACT_NORMALLY_OPEN
+
+    def __post_init__(self) -> None:
+        if self.contact not in CONTACTS:
+            raise ValueError(f"contact must be one of {CONTACTS}, not {self.contact!r}")
 
     @property
     def key(self) -> tuple[str, int]:
         return (self.node_id, self.pin)
+
+    @property
+    def runs_at_rest(self) -> bool:
+        return self.contact == CONTACT_NORMALLY_CLOSED
+
+    def is_running(self, level: int | None) -> bool:
+        if level is None:
+            return self.runs_at_rest
+        return level == self.on_level
+
+
+def load_fixtures(path: str | Path) -> list[Fixture]:
+    wiring = json.loads(Path(path).read_text())
+    return [
+        Fixture(
+            node_id=fixture["node_id"],
+            pin=int(fixture["pin"]),
+            role=fixture["role"],
+            on_level=int(fixture["on_level"]),
+            zone=fixture.get("zone", GREENHOUSE_ZONE),
+            contact=fixture.get("contact", CONTACT_NORMALLY_OPEN),
+        )
+        for fixture in wiring["fixtures"]
+    ]
 
 
 @dataclass(frozen=True)
@@ -67,16 +108,6 @@ class Air:
     temp_c: float
     # Vapour pressure rather than RH, so sites at different temperatures report different RH.
     vapour_hpa: float
-
-
-def read_measured_value(section: dict, *path: str) -> float:
-    for key in path:
-        section = section[key]
-    return float(section["value"])
-
-
-def is_comment_key(name: str) -> bool:
-    return name.startswith("$")
 
 
 @dataclass
@@ -146,9 +177,19 @@ class World:
         air: Air | None = None,
         outdoor_mean_c: float = 12.0,
         outdoor_swing_c: float = 7.0,
+        heated_zones: dict[str, HeatedZone] | None = None,
+        heated_zone_start_c: float = DEFAULT_HEATED_ZONE_START_C,
     ) -> None:
         self.model = model
+        self.heated_zones = heated_zones or {}
+        reject_fixtures_outside_known_zones(fixtures, self.heated_zones)
         self.fixtures = {fixture.key: fixture for fixture in fixtures}
+        self.heated_zone_temps_c = {name: heated_zone_start_c for name in self.heated_zones}
+        self.probes = {
+            position: probe
+            for zone in self.heated_zones.values()
+            for position, probe in zone.probes.items()
+        }
         self.air = air or Air(
             co2_ppm=model.outdoor_co2_ppm + DEFAULT_START_ENRICHMENT_PPM,
             temp_c=DEFAULT_START_TEMP_C,
@@ -169,16 +210,23 @@ class World:
             raise ValueError(f"level must be 0 or 1, not {level!r}")
         self.levels[key] = level
 
-    def is_energised(self, role: str) -> bool:
+    def is_energised(self, role: str, zone: str = GREENHOUSE_ZONE) -> bool:
+        """Whether any load of this role in this zone is running, whatever the relay coil does."""
         return any(
-            self._is_fixture_energised(key, fixture)
+            self.is_line_running(key)
             for key, fixture in self.fixtures.items()
-            if fixture.role == role
+            if fixture.role == role and fixture.zone == zone
         )
 
-    def _is_fixture_energised(self, key: tuple[str, int], fixture: Fixture) -> bool:
-        level = self.levels.get(key)
-        return level is not None and level == fixture.on_level
+    def is_line_running(self, key: tuple[str, int]) -> bool:
+        return self.fixtures[key].is_running(self.levels.get(key))
+
+    def list_running_roles(self, zone: str) -> set[str]:
+        return {
+            fixture.role
+            for key, fixture in self.fixtures.items()
+            if fixture.zone == zone and self.is_line_running(key)
+        }
 
     def calculate_outdoor_temp_c(self, minute_of_day: float) -> float:
         phase = ((minute_of_day - COLDEST_MINUTE_OF_DAY) / MINUTES_PER_DAY) * 2.0 * math.pi
@@ -200,6 +248,7 @@ class World:
         self._step_co2(step_minutes, is_burner_on, is_fan_on)
         self._step_temperature(step_minutes, outdoor_c, is_burner_on, is_fan_on)
         self._step_moisture(step_minutes, is_fan_on)
+        self._step_heated_zones(step_minutes, outdoor_c)
 
     def _step_co2(self, step_minutes: float, is_burner_on: bool, is_fan_on: bool) -> None:
         model = self.model
@@ -250,7 +299,28 @@ class World:
         ceiling = saturation_pressure(self.air.temp_c)
         self.air.vapour_hpa = max(MINIMUM_VAPOUR_HPA, min(ceiling, self.air.vapour_hpa))
 
-    def read(self, position: str) -> SiteReading:
+    def _step_heated_zones(self, step_minutes: float, outdoor_c: float) -> None:
+        for name, zone in self.heated_zones.items():
+            self.heated_zone_temps_c[name] = zone.calculate_next_temp_c(
+                self.heated_zone_temps_c[name],
+                outdoor_c,
+                self.list_running_roles(name),
+                step_minutes,
+            )
+
+    def knows_position(self, position: str) -> bool:
+        return position in self.model.sites or position in self.probes
+
+    def read(self, position: str) -> SiteReading | ProbeReading:
+        if position in self.probes:
+            return self._read_probe(self.probes[position])
+        return self._read_site(position)
+
+    def _read_probe(self, probe: Probe) -> ProbeReading:
+        temp_c = self.heated_zone_temps_c[probe.zone] + probe.temp_offset_c
+        return ProbeReading(temperature_c=round(temp_c, 2))
+
+    def _read_site(self, position: str) -> SiteReading:
         site = self.model.sites[position]
         temp_c = self.air.temp_c + site.temp_offset_c
         # Scaled by enrichment, not a flat offset, so no site reads below outdoor air at rest.
@@ -262,3 +332,12 @@ class World:
             temperature_c=round(temp_c, 2),
             humidity_pct=round(max(0.0, min(100.0, humidity_pct)), 2),
         )
+
+
+def reject_fixtures_outside_known_zones(
+    fixtures: list[Fixture], heated_zones: dict[str, HeatedZone]
+) -> None:
+    known_zones = {GREENHOUSE_ZONE, *heated_zones}
+    stray_fixtures = [fixture for fixture in fixtures if fixture.zone not in known_zones]
+    if stray_fixtures:
+        raise ValueError(f"fixtures wired to zones the world does not model: {stray_fixtures}")

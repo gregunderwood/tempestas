@@ -63,6 +63,14 @@ dependencies, so it runs anywhere an agent does.
 - **Humidity is carried as vapour pressure, not RH.** Two sensors in one air at
   different indicated temperatures must report different RH; the paired sample
   read 64.9% and 52.4% RH at 16.08 and 16.48 hPa.
+- **The pumphouse and the crawlspace are their own air.** Each loses heat toward a
+  blend of outdoors and its sheltered side (ground, or the house above), from the
+  same day/night curve as the greenhouse, so a cold night is cold everywhere at
+  once. Their DS18B20 probes report temperature only. The heaters and heat tape
+  hang off **NC contacts**, so a released relay heats, and a line nobody has
+  written heats too: the relay is at rest, and its level is still reported as
+  unknown. patji and braize are wired in `apps/sim/sandbox-wiring.json`, but no
+  agent drives them in the sandbox yet; the world's own tests do.
 - **Sim time runs faster than real time** so day/night segments and DST
   boundaries are reachable in a test. A single advance is capped at four hours,
   so a laptop waking from sleep does not integrate the night in one step.
@@ -105,3 +113,7 @@ segment. The failure looks exactly like a server-side routing regression.
 `known_gaps` section. The big one: duty cycle is 29% simulated against 44%
 measured. The period is right; the split is not. Fan and lights constants are
 estimates - neither has ever run under tempestas.
+
+Every constant in `apps/sim/heated-zones-model.json` is an estimate too, each
+awaiting a fit: the pumphouse from patji's recorded history once a site snapshot
+can carry it to the sim, the crawlspace once braize has recorded a winter.

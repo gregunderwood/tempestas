@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import ParseResult, parse_qs, urlparse
@@ -42,12 +43,9 @@ class Simulation:
     def read_site(self, position: str) -> dict:
         with self._lock:
             self._advance_locked()
-            reading = self.world.read(position)
             return {
                 "position": position,
-                "co2_ppm": reading.co2_ppm,
-                "temperature_c": reading.temperature_c,
-                "humidity_pct": reading.humidity_pct,
+                **asdict(self.world.read(position)),
                 "sim_time": self.clock.now().isoformat(),
             }
 
@@ -80,15 +78,18 @@ class Simulation:
                         "pin": fixture.pin,
                         "role": fixture.role,
                         "on_level": fixture.on_level,
+                        "zone": fixture.zone,
+                        "contact": fixture.contact,
                         "level": world.levels[key],
-                        "energised": world.levels[key] is not None
-                        and world.levels[key] == fixture.on_level,
+                        "energised": world.is_line_running(key),
                     }
                     for key, fixture in sorted(world.fixtures.items())
                 ],
-                "sites": {
-                    position: self.world.read(position).__dict__ for position in world.model.sites
+                "sites": {position: asdict(world.read(position)) for position in world.model.sites},
+                "heated_zones": {
+                    name: round(temp_c, 2) for name, temp_c in world.heated_zone_temps_c.items()
                 },
+                "probes": {position: asdict(world.read(position)) for position in world.probes},
             }
 
     def describe_clock(self) -> dict:
@@ -134,7 +135,7 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
         def _get_sensor(self, url: ParseResult) -> None:
             query = parse_qs(url.query)
             position = (query.get("position") or [""])[0]
-            if position not in simulation.world.model.sites:
+            if not simulation.world.knows_position(position):
                 return self._send(404, {"error": f"no site {position!r}"})
             self._send(200, simulation.read_site(position))
 
