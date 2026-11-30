@@ -13,7 +13,7 @@ url = "mqtt://127.0.0.1:1883"
 # Credentials come from MQTT_USERNAME / MQTT_PASSWORD in /etc/tempestas/agent.env, never here.
 
 [sensor]
-kind = "scd4x"          # none (the default) | scd4x | simulated | world | ds18b20
+kind = "scd4x"          # scd4x | simulated | world | ds18b20; drop [sensor] for no sensor
 sensor_id = "scd4x-0"
 bus = 1
 address = 0x62
