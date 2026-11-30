@@ -204,6 +204,7 @@ def test_a_real_agent_misnamed_prod_refuses_its_gpio(tmp_path):
 def test_a_virtual_agent_refuses_a_real_sensor(tmp_path):
     body = (
         'node_id = "bench"\nenvironment = "layout-trial"\n[world]\nurl = "http://127.0.0.1:7100"\n'
+        '[sensor]\nkind = "scd4x"\n'
     )
     config = load(write_config(tmp_path, body), environment={})
     with pytest.raises(ConfigError, match='sensor.kind = "scd4x" reads real hardware'):

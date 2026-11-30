@@ -46,7 +46,7 @@ def main() -> int:
     faulthandler.enable()
 
     try:
-        config = load(arguments.config)
+        config = load(find_config_file(arguments.config))
         refuse_real_hardware_in_a_virtual_environment(config, is_simulated=arguments.simulated)
     except ConfigError as error:
         log.error("refusing to start: %s", error)
@@ -89,7 +89,7 @@ def main() -> int:
 
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="tempestas-agent")
-    parser.add_argument("--config", help="path to agent.toml")
+    parser.add_argument("--config", help="path to agent.toml; a missing file starts the agent bare")
     parser.add_argument(
         "--simulated",
         action="store_true",
@@ -102,6 +102,14 @@ def parse_arguments() -> argparse.Namespace:
         help="advisory lock path (default /run/tempestas/agent-<node>.lock)",
     )
     return parser.parse_args()
+
+
+def find_config_file(path: str | None) -> str | None:
+    """The settings file, or None when a bare install has not been given one yet."""
+    if path is None or os.path.exists(path):
+        return path
+    log.info("no settings file at %s: starting bare, from the environment alone", path)
+    return None
 
 
 def configure_logging(level: str) -> None:

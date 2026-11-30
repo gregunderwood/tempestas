@@ -16,7 +16,9 @@ DEFAULT_MQTT_PORT = 1883
 URL_SCHEME_SEPARATOR = "://"
 # An MQTT topic segment, narrower than MQTT allows so it also reads well in a log line.
 SENSOR_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
-SENSOR_KINDS = ("scd4x", "simulated", "world", "ds18b20")
+# A bare install has no sensor until one is named.
+NO_SENSOR_KIND = "none"
+SENSOR_KINDS = (NO_SENSOR_KIND, "scd4x", "simulated", "world", "ds18b20")
 HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
@@ -57,7 +59,7 @@ class ProbeConfig:
 
 @dataclass(frozen=True)
 class SensorConfig:
-    kind: str = "scd4x"
+    kind: str = NO_SENSOR_KIND
     sensor_id: str = "scd4x-0"
     bus: int = 1
     address: int = 0x62

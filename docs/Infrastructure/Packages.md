@@ -52,9 +52,10 @@ board has them. It creates `/etc/tempestas` (`0750 root:tempestas`) only if it i
 a leader's already holds `server.env` with its own owner and mode. It then enables and restarts the
 unit.
 
-- **The package never writes `agent.toml`.** Claiming relay lines stays a human edit. The unit has
-  `ConditionPathExists` on both `agent.toml` and `agent.env`, so until both exist it is skipped, not
-  failed, and the install still succeeds.
+- **The package never writes `agent.toml`, and the agent starts bare without one.** Its name and
+  broker login come from `agent.env`; it announces no sensor and claims no relay line. Naming the
+  sensor and claiming lines stay human decisions. The unit has `ConditionPathExists` on `agent.env`
+  only, so until the box has a login it is skipped, not failed, and the install still succeeds.
 - **One package for every Pi.** It is `Architecture: all`, because paho-mqtt and smbus2 are pure
   Python and ride inside it, and the build fails if a vendored file is compiled. Bundling them is
   deliberate: bookworm's `python3-paho-mqtt` is 1.6, too old for the agent's 2.1, and trixie's
@@ -74,13 +75,18 @@ scp dist/packages/tempestas-agent_*_all.deb <host>:
 ssh <host> sudo apt install ./tempestas-agent_*_all.deb
 ```
 
-Then, on the box, write the config from the example and the broker credentials, and start it:
+Then, on the box, write its name and broker login, and start it. It runs bare:
+
+```bash
+sudoedit /etc/tempestas/agent.env         # TEMPESTAS_NODE_ID, MQTT_URL, MQTT_USERNAME, MQTT_PASSWORD; mode 0600 root
+sudo systemctl restart tempestas-agent
+```
+
+To give it a sensor or relay lines, write `agent.toml` from the example and restart it again:
 
 ```bash
 sudo install -m 0640 -o root -g tempestas /usr/share/doc/tempestas-agent/agent.example.toml /etc/tempestas/agent.toml
-sudoedit /etc/tempestas/agent.toml        # node_id, broker URL, sensor; no lines until a human claims them
-sudoedit /etc/tempestas/agent.env         # MQTT_USERNAME and MQTT_PASSWORD, mode 0600 root
-sudo systemctl restart tempestas-agent
+sudoedit /etc/tempestas/agent.toml        # the sensor; no lines until a human claims them
 ```
 
 On a broker set up by hand, the broker account and its ACL are made on the leader, as
@@ -102,9 +108,9 @@ done
 sudo mosquitto_ctrl $admin addClientRole $node tempestas-node-$node
 ```
 
-On a box started as a new system, `agent.env` already
-holds the agent's login, made by the server's install, and its `TEMPESTAS_NODE_ID` wins over
-`agent.toml`'s `node_id`: write only `agent.toml` there.
+On a box started as a new system, `agent.env` already holds the agent's login, made by the
+server's install, so the agent runs bare with no further step. Its `TEMPESTAS_NODE_ID` wins over
+`agent.toml`'s `node_id`: write `agent.toml` there only to name the sensor or claim lines.
 
 ### The server
 

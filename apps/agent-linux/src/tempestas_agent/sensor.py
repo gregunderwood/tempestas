@@ -110,6 +110,25 @@ class SensorSet(Protocol):
     def describe(self) -> str: ...
 
 
+class NoSensors:
+    """The sensor set of a node that has not been told what it has."""
+
+    def start(self) -> None:
+        pass
+
+    def sensors(self) -> list[SensorInfo]:
+        return []
+
+    def read_all(self) -> list[tuple[str, Reading]]:
+        return []
+
+    def stop(self) -> None:
+        pass
+
+    def describe(self) -> str:
+        return "no sensor configured"
+
+
 class SingleSensor:
     """Presents a one-reading backend (SCD4x, simulated, world) as a sensor set."""
 

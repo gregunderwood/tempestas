@@ -67,7 +67,8 @@ Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas
 Description: tempestas node agent
  Reads a node's sensors and drives its relay lines for a tempestas server,
- over MQTT. It claims no relay line until /etc/tempestas/agent.toml names one.
+ over MQTT. It starts bare, with no sensor and no relay line, until it is told
+ what the node has.
 CONTROL
   for script in "${MAINTAINER_SCRIPTS[@]}"; do
     install -m 0755 "$PACKAGING_DIRECTORY/$script" "$package_root/DEBIAN/$script"

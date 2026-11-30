@@ -33,10 +33,15 @@ commit rather than becoming a two-repo dance that will eventually be done wrong 
 ```bash
 cd apps/agent-linux
 uv sync --group dev
-uv run tempestas-agent --simulated                      # no hardware at all
+TEMPESTAS_NODE_ID=bench uv run tempestas-agent --simulated   # bare: no sensor, no pin
+TEMPESTAS_NODE_ID=bench TEMPESTAS_SENSOR_KIND=simulated uv run tempestas-agent --simulated
 uv run tempestas-agent --config /etc/tempestas/agent.toml
 uv run pytest -q && uv run ruff check .
 ```
+
+A missing config file starts the agent bare, from its environment alone: `TEMPESTAS_NODE_ID`
+and the `MQTT_*` settings. `sensor.kind` defaults to `none`, so a node announces a sensor only
+once one is named, and without `[gpio]` lines it claims no pin.
 
 `environment` in the config file, or `TEMPESTAS_ENVIRONMENT` over it, names the environment the
 node belongs to: `production` (the default) or a virtual one such as `staging`. Every `hello`

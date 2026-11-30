@@ -6,8 +6,7 @@ Description=tempestas node agent
 Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md
 After=network-online.target mosquitto.service
 Wants=network-online.target
-# Skipped, not failed, until a human writes the config: claiming relay pins is never the package's call.
-ConditionPathExists=/etc/tempestas/agent.toml
+# Skipped, not failed, until the box has a broker login. Without agent.toml it runs bare, claiming no pin.
 ConditionPathExists=/etc/tempestas/agent.env
 
 # In [Unit], not [Service]: under [Service] systemd ignores them with "Unknown key".
