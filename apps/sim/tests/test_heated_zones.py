@@ -1,4 +1,4 @@
-"""The zones that fail on: get the polarity wrong and a simulation passes what real hardware fails."""
+"""The zones that fail on: get the polarity wrong and a simulation passes what hardware fails."""
 
 from __future__ import annotations
 
