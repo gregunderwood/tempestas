@@ -112,18 +112,18 @@ class AgentConfig:
 
 def load(path: str | Path | None = None, environment: dict[str, str] | None = None) -> AgentConfig:
     """Load from TOML then apply environment overrides."""
-    environment = os.environ if environment is None else environment
+    process_environment = os.environ if environment is None else environment
     document = tomllib.loads(Path(path).read_text()) if path is not None else {}
 
-    node_id = _read_node_id(document, environment)
-    mqtt = _read_mqtt(document.get("mqtt", {}), environment)
-    sensor = _read_sensor(document.get("sensor", {}), environment)
+    node_id = _read_node_id(document, process_environment)
+    mqtt = _read_mqtt(document.get("mqtt", {}), process_environment)
+    sensor = _read_sensor(document.get("sensor", {}), process_environment)
     _validate_sensor(sensor)
-    world = _read_world(document.get("world", {}), environment)
+    world = _read_world(document.get("world", {}), process_environment)
     if sensor.kind == "world" and not world.url:
         raise ConfigError('sensor.kind = "world" needs world.url (or TEMPESTAS_WORLD_URL)')
     gpio = _read_gpio(document.get("gpio", {}))
-    environment_name = _read_environment_name(document, environment)
+    environment_name = _read_environment_name(document, process_environment)
 
     return AgentConfig(
         node_id=node_id,
@@ -153,14 +153,15 @@ def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simula
 
 
 def _read_environment_name(document: dict, process_environment) -> str:
-    configured = process_environment.get("TEMPESTAS_ENVIRONMENT") or document.get("environment", "")
-    name = str(configured).strip()
+    # Stripped before choosing, so a blank setting never hides the file's name.
+    setting = process_environment.get("TEMPESTAS_ENVIRONMENT", "").strip()
+    name = setting or str(document.get("environment", "")).strip()
     if not name:
         return PRODUCTION_ENVIRONMENT
     # Never guessed from a typo, as the server does not guess either.
     if not is_environment_name(name):
         raise ConfigError(
-            f'environment "{configured}" is not an environment name: use lowercase letters, digits '
+            f'environment "{name}" is not an environment name: use lowercase letters, digits '
             "and hyphens, starting with a letter, at most 32 characters"
         )
     return name

@@ -148,6 +148,16 @@ def test_a_blank_environment_is_production(tmp_path, blank):
     assert load(path, environment={"TEMPESTAS_ENVIRONMENT": blank}).environment == "production"
 
 
+# A blank setting must never turn a virtual agent with real lines into a production one.
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_setting_leaves_the_file_name_in_charge(tmp_path, blank):
+    path = write_config(tmp_path, virtual_with_relays())
+    config = load(path, environment={"TEMPESTAS_ENVIRONMENT": blank})
+    assert config.environment == "staging"
+    with pytest.raises(ConfigError, match="would drive real relays"):
+        refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)
+
+
 def test_the_environment_setting_names_the_environment_over_the_file(tmp_path):
     path = write_config(tmp_path, 'node_id = "bench"\nenvironment = "production"\n')
     config = load(path, environment={"TEMPESTAS_ENVIRONMENT": "staging"})
