@@ -873,6 +873,8 @@ def _build_sensor_set(
     config: AgentConfig, world_client: WorldClient | None, gpio, is_simulated: bool
 ):
     sensor_config = config.sensor
+    if world_client is not None and config.world.sensors is not None:
+        return sensor_backends.WorldSensors(world_client, config.world.sensors)
     if sensor_config.kind == "ds18b20" and not is_simulated:
         return Ds18b20Sensors(
             tuple(Probe(probe.rom, probe.sensor_id) for probe in sensor_config.probes),
