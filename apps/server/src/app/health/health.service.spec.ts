@@ -1,12 +1,8 @@
 import type { DataSource, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
-import {
-  DeviceRole,
-  SiteEnvironment,
-  type RulesEvaluation,
-} from '@tempestas/domain';
+import { DeviceRole, type RulesEvaluation } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
-import { SiteEnvironmentSetting } from '../common/site-environment';
+import { EnvironmentSetting } from '../common/environment-setting';
 import type { NodesService } from '../nodes/nodes.service';
 import type { SensorReadingEntity } from '../readings/models';
 import type { RulesService } from '../rules/rules.service';
@@ -42,7 +38,7 @@ interface Setup {
   latestReadingPerSensor?: { slug: string; sensorId: string; latest: Date }[];
   divergences?: DivergenceLog;
   timezoneDisagreements?: TimezoneDisagreement[];
-  environment?: SiteEnvironment;
+  environment?: string;
 }
 
 function makeService(setup: Setup = {}) {
@@ -90,7 +86,7 @@ function makeService(setup: Setup = {}) {
     {
       findDisagreements: () => setup.timezoneDisagreements ?? [],
     } as unknown as TimezoneCheckService,
-    new SiteEnvironmentSetting(
+    new EnvironmentSetting(
       new ConfigService({ TEMPESTAS_ENVIRONMENT: setup.environment }),
     ),
   );
@@ -109,22 +105,18 @@ describe('HealthService', () => {
     expect(report.rules.ageSeconds).toBe(0);
   });
 
-  it('says it is production unless configured as a twin', async () => {
-    expect((await makeService().check()).environment).toBe(
-      SiteEnvironment.Production,
-    );
+  it('says it is production unless configured with another name', async () => {
+    expect((await makeService().check()).environment).toBe('production');
   });
 
-  it('says it is a twin, with or without its database', async () => {
-    const twin = await makeService({
-      environment: SiteEnvironment.Twin,
-    }).check();
-    const twinWithoutDatabase = await makeService({
-      environment: SiteEnvironment.Twin,
+  it('names its virtual environment, with or without its database', async () => {
+    const staging = await makeService({ environment: 'staging' }).check();
+    const stagingWithoutDatabase = await makeService({
+      environment: 'staging',
       isDatabaseUp: false,
     }).check();
-    expect(twin.environment).toBe(SiteEnvironment.Twin);
-    expect(twinWithoutDatabase.environment).toBe(SiteEnvironment.Twin);
+    expect(staging.environment).toBe('staging');
+    expect(stagingWithoutDatabase.environment).toBe('staging');
   });
 
   it('is degraded when readings have stopped arriving', async () => {

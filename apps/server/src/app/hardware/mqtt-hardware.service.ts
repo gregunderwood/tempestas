@@ -14,8 +14,6 @@ import {
   MQTT_SCHEMAS,
   mqttQos,
   mqttTopics,
-  SiteEnvironment,
-  isTwin,
   type GpioResultPayload,
   type HeartbeatPayload,
   type NodeId,
@@ -26,7 +24,7 @@ import {
   type ControllerRole,
   resolveControllerRole,
 } from '../common/controller-role';
-import { SiteEnvironmentSetting } from '../common/site-environment';
+import { EnvironmentSetting } from '../common/environment-setting';
 import {
   HardwareError,
   HardwareService,
@@ -65,11 +63,11 @@ import {
 import { isPinKeyOfNode, toPinKey } from './pin-key';
 import { rejectAfter } from './reject-after';
 import {
-  confirmTwinBroker,
-  TwinBrokerRefusedError,
-  type TwinBrokerCheck,
-  type TwinBrokerCredentials,
-} from './twin-broker-check';
+  confirmBrokerEnvironment,
+  BrokerEnvironmentRefusedError,
+  type BrokerEnvironmentCheck,
+  type BrokerCredentials,
+} from './broker-environment-check';
 
 const COMMAND_TIMEOUT_MS = 5_000;
 // Outlives the ack timeout, yet short enough that a queued or replayed command is refused.
@@ -124,7 +122,7 @@ export class MqttHardwareService
   private readonly isOnlineByNode = new Map<NodeId, boolean>();
   private readonly knownNodes = new Set<NodeId>();
   private readonly acceptedAgentVersionByNode = new Map<NodeId, string>();
-  private readonly nodesFromAnotherSite = new Set<NodeId>();
+  private readonly nodesFromAnotherEnvironment = new Set<NodeId>();
   private readonly lastActedAt = new Map<string, number>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private commandCount = 0;
@@ -134,15 +132,14 @@ export class MqttHardwareService
   private readonly epoch: number;
   // A follower ingests everything, commands nothing, and neither heartbeats nor publishes the server status.
   private readonly role: ControllerRole;
-  private readonly environment: SiteEnvironment;
 
   constructor(
     private readonly config: ConfigService,
     private readonly clock: Clock,
-    siteEnvironment: SiteEnvironmentSetting = new SiteEnvironmentSetting(
+    private readonly environment: EnvironmentSetting = new EnvironmentSetting(
       config,
     ),
-    private readonly checkTwinBroker: TwinBrokerCheck = confirmTwinBroker,
+    private readonly checkBrokerEnvironment: BrokerEnvironmentCheck = confirmBrokerEnvironment,
   ) {
     super();
     this.epoch = this.clock.now().getTime();
@@ -150,7 +147,6 @@ export class MqttHardwareService
       this.config.get<string>('CONTROLLER_ROLE'),
       true,
     );
-    this.environment = siteEnvironment.environment;
   }
 
   get isLeader(): boolean {
@@ -160,7 +156,7 @@ export class MqttHardwareService
   // Not in the constructor: every onModuleInit, the registry's included, must subscribe first.
   async onApplicationBootstrap(): Promise<void> {
     const url = this.config.get<string>('MQTT_URL', DEFAULT_MQTT_URL);
-    if (isTwin(this.environment)) await this.refuseUnlessTwinBroker(url);
+    if (this.environment.isVirtual) await this.refuseUnlessOwnBroker(url);
     const options = this.buildClientOptions();
     const client = connect(url, options);
     this.client = client;
@@ -182,13 +178,13 @@ export class MqttHardwareService
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
     this.refuseIfFollower('set a pin');
-    this.refuseIfFromAnotherSite(nodeId);
+    this.refuseIfFromAnotherEnvironment(nodeId);
     return this.dispatch(nodeId, [command]);
   }
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
     this.refuseIfFollower('update a node');
-    this.refuseIfFromAnotherSite(nodeId);
+    this.refuseIfFromAnotherEnvironment(nodeId);
     const client = this.requireConnectedClient();
     this.refuseIfKnownOffline(nodeId);
     const payload = buildUpdate(
@@ -223,23 +219,24 @@ export class MqttHardwareService
     this.acceptedAgentVersionByNode.set(hello.nodeId, hello.agentVersion);
   }
 
-  // Before the real connection, which carries the will: refused here, the twin has said nothing to the broker.
-  private async refuseUnlessTwinBroker(url: string): Promise<void> {
+  // Before the real connection, which carries the will: refused here, the server has said nothing to the broker.
+  private async refuseUnlessOwnBroker(url: string): Promise<void> {
+    const name = this.environment.name;
     try {
-      await this.checkTwinBroker(url, this.readClientIdentity());
+      await this.checkBrokerEnvironment(url, this.readClientIdentity(), name);
     } catch (error: unknown) {
       const refusal =
-        `Refusing to start: this server is a twin, and ${url} is not a twin's broker ` +
-        `(${describeError(error)}). A twin must never reach a real site's relays; see docs/Safety.md.`;
+        `Refusing to start: this server is the virtual environment "${name}", and ${url} is not its broker ` +
+        `(${describeError(error)}). A virtual environment must never reach real equipment; see docs/Safety.md.`;
       this.logger.error(refusal);
-      throw new TwinBrokerRefusedError(refusal);
+      throw new BrokerEnvironmentRefusedError(refusal);
     }
     this.logger.log(
-      `Twin: ${url} carries the twin marker, so it is a twin's broker`,
+      `Virtual environment "${name}": ${url} carries its marker, so it is this environment's broker`,
     );
   }
 
-  private readClientIdentity(): TwinBrokerCredentials {
+  private readClientIdentity(): BrokerCredentials {
     const username = this.config.get<string>('MQTT_USERNAME', '');
     const password = this.config.get<string>('MQTT_PASSWORD', '');
     return {
@@ -405,11 +402,11 @@ export class MqttHardwareService
     return acknowledgement;
   }
 
-  private refuseIfFromAnotherSite(nodeId: NodeId): void {
-    if (!this.nodesFromAnotherSite.has(nodeId)) return;
+  private refuseIfFromAnotherEnvironment(nodeId: NodeId): void {
+    if (!this.nodesFromAnotherEnvironment.has(nodeId)) return;
     throw new HardwareError(
-      ApiErrorCode.NodeFromAnotherSite,
-      `Node "${nodeId}" said hello from another environment than this ${this.environment} server, so nothing is sent to it`,
+      ApiErrorCode.NodeFromAnotherEnvironment,
+      `Node "${nodeId}" said hello from another environment than this server's "${this.environment.name}", so nothing is sent to it`,
     );
   }
 
@@ -489,9 +486,9 @@ export class MqttHardwareService
     const now = this.clock.now();
     const nodeId = parsed.nodeId;
     if (parsed.kind === 'hello')
-      this.recordSiteOfHello(nodeId, json.value, now);
-    // Refused whole, readings too: a twin's readings would drive a real site's rules, and the reverse.
-    if (this.nodesFromAnotherSite.has(nodeId)) return;
+      this.recordEnvironmentOfHello(nodeId, json.value, now);
+    // Refused whole, readings too: a virtual environment's readings would drive production's rules, and the reverse.
+    if (this.nodesFromAnotherEnvironment.has(nodeId)) return;
     this.knownNodes.add(nodeId);
 
     switch (parsed.kind) {
@@ -522,23 +519,24 @@ export class MqttHardwareService
     }
   }
 
-  private recordSiteOfHello(
+  private recordEnvironmentOfHello(
     nodeId: NodeId,
     raw: Record<string, unknown>,
     now: Date,
   ): void {
     const nodeEnvironment = readHelloEnvironment(raw);
-    if (nodeEnvironment === this.environment) {
+    const serverEnvironment = this.environment.name;
+    if (nodeEnvironment === serverEnvironment) {
       const isAcceptableHello = decodeHello(raw, nodeId, now).ok;
-      if (isAcceptableHello) this.nodesFromAnotherSite.delete(nodeId);
+      if (isAcceptableHello) this.nodesFromAnotherEnvironment.delete(nodeId);
       return;
     }
-    if (this.nodesFromAnotherSite.has(nodeId)) return;
-    this.nodesFromAnotherSite.add(nodeId);
+    if (this.nodesFromAnotherEnvironment.has(nodeId)) return;
+    this.nodesFromAnotherEnvironment.add(nodeId);
     this.forgetRefusedNode(nodeId, now);
     this.logger.error(
-      `Refused node "${nodeId}": its hello says environment "${nodeEnvironment}", and this server is ${this.environment}. ` +
-        `Nothing from it is ingested, and no heartbeat or command is sent to it, until it says hello as ${this.environment}.`,
+      `Refused node "${nodeId}": its hello says environment "${nodeEnvironment}", and this server is "${serverEnvironment}". ` +
+        `Nothing from it is ingested, and no heartbeat or command is sent to it, until it says hello as "${serverEnvironment}".`,
     );
   }
 

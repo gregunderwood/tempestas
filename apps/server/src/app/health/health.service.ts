@@ -6,11 +6,11 @@ import {
   buildSensorKey,
   type HealthReport,
   type RulesEvaluation,
-  type SiteEnvironment,
+  type EnvironmentName,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { DivergenceLog } from '../common/divergence-log';
-import { SiteEnvironmentSetting } from '../common/site-environment';
+import { EnvironmentSetting } from '../common/environment-setting';
 import { MILLISECONDS_PER_SECOND, SECONDS_PER_DAY } from '../common/time-units';
 import { NodesService } from '../nodes/nodes.service';
 import {
@@ -55,7 +55,7 @@ export class HealthService {
     private readonly clock: Clock,
     private readonly divergences: DivergenceLog,
     private readonly timezones: TimezoneCheckService,
-    private readonly siteEnvironment: SiteEnvironmentSetting,
+    private readonly environment: EnvironmentSetting,
   ) {}
 
   async check(): Promise<HealthReport> {
@@ -63,7 +63,7 @@ export class HealthService {
 
     // Without the database, report what is knowable rather than a 500.
     if (!(await this.isDatabaseReachable())) {
-      return unreachableDatabaseReport(this.siteEnvironment.environment);
+      return unreachableDatabaseReport(this.environment.name);
     }
 
     const problems: string[] = [];
@@ -106,7 +106,7 @@ export class HealthService {
     return {
       status: problems.some(isDegrading) ? 'degraded' : 'ok',
       db: true,
-      environment: this.siteEnvironment.environment,
+      environment: this.environment.name,
       releaseId: RELEASE_ID,
       productVersion: PRODUCT_VERSION,
       uptimeSeconds: Math.round(process.uptime()),
@@ -183,7 +183,7 @@ export class HealthService {
   }
 }
 
-function unreachableDatabaseReport(environment: SiteEnvironment): HealthReport {
+function unreachableDatabaseReport(environment: EnvironmentName): HealthReport {
   return {
     status: 'degraded',
     db: false,

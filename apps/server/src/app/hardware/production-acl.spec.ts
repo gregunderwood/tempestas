@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { TWIN_BROKER_MARKER_TOPIC } from '@tempestas/domain';
+import { BROKER_ENVIRONMENT_MARKER_TOPIC } from '@tempestas/domain';
 
 const PRODUCTION_ACL = resolve(
   __dirname,
   '../../../../broker/mosquitto/tempestas.acl',
 );
-const TWIN_ACL = resolve(
+const VIRTUAL_ENVIRONMENT_ACL = resolve(
   __dirname,
-  '../../../../../tools/sandbox/conf/twin.acl',
+  '../../../../../tools/sandbox/conf/virtual-environment.acl',
 );
 const WRITING_ACCESSES = new Set(['write', 'readwrite']);
 const SUBSTITUTED_LEVEL = /%[uc]/;
@@ -54,19 +54,19 @@ function findMarkerWriters(aclPath: string): string[] {
   return readGrants(aclPath)
     .filter((grant) => WRITING_ACCESSES.has(grant.access))
     .filter((grant) =>
-      doesPatternCover(grant.topicPattern, TWIN_BROKER_MARKER_TOPIC),
+      doesPatternCover(grant.topicPattern, BROKER_ENVIRONMENT_MARKER_TOPIC),
     )
     .map((grant) => grant.line);
 }
 
 describe('the production broker ACL', () => {
-  it('lets no identity write the twin marker, so a real broker can never carry one', () => {
+  it('lets no identity write the environment marker, so a real broker can never carry one', () => {
     expect(findMarkerWriters(PRODUCTION_ACL)).toEqual([]);
   });
 
-  it('is checked by a matcher that finds the twin broker writing its marker', () => {
-    expect(findMarkerWriters(TWIN_ACL)).toEqual([
-      `topic write ${TWIN_BROKER_MARKER_TOPIC}`,
+  it("is checked by a matcher that finds a virtual environment's broker writing its marker", () => {
+    expect(findMarkerWriters(VIRTUAL_ENVIRONMENT_ACL)).toEqual([
+      `topic write ${BROKER_ENVIRONMENT_MARKER_TOPIC}`,
     ]);
   });
 
@@ -78,8 +78,8 @@ describe('the production broker ACL', () => {
     ['tempestas/v1/broker/environment/extra', false],
     ['tempestas/v1/node/+/status', false],
   ])('judges whether %s covers the marker', (topicPattern, isCovered) => {
-    expect(doesPatternCover(topicPattern, TWIN_BROKER_MARKER_TOPIC)).toBe(
-      isCovered,
-    );
+    expect(
+      doesPatternCover(topicPattern, BROKER_ENVIRONMENT_MARKER_TOPIC),
+    ).toBe(isCovered);
   });
 });

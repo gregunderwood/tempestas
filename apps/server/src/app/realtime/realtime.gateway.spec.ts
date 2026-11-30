@@ -1,7 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import {
   REALTIME_EVENTS,
-  SiteEnvironment,
   type Device,
   type Node,
   type Reading,
@@ -9,7 +8,7 @@ import {
   type UnsentSystemStatus,
 } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
-import { SiteEnvironmentSetting } from '../common/site-environment';
+import { EnvironmentSetting } from '../common/environment-setting';
 import { RealtimeGateway } from './realtime.gateway';
 
 const PUBLISHED_AT = new Date('2026-01-10T12:00:01.000Z');
@@ -43,11 +42,11 @@ const STATUS: UnsentSystemStatus = {
 
 function createGateway(
   clock = new FixedClock(PUBLISHED_AT),
-  environment = SiteEnvironment.Production,
+  environment = 'production',
 ): RealtimeGateway {
   return new RealtimeGateway(
     clock,
-    new SiteEnvironmentSetting(
+    new EnvironmentSetting(
       new ConfigService({ TEMPESTAS_ENVIRONMENT: environment }),
     ),
   );
@@ -69,7 +68,7 @@ function fakeClient() {
 function replayedEvents(client: ReturnType<typeof fakeClient>): unknown[][] {
   const calls = (client.emit as unknown as { mock: { calls: unknown[][] } })
     .mock.calls;
-  return calls.filter((call) => call[0] !== REALTIME_EVENTS.siteEnvironment);
+  return calls.filter((call) => call[0] !== REALTIME_EVENTS.environment);
 }
 
 describe('RealtimeGateway', () => {
@@ -136,8 +135,8 @@ describe('RealtimeGateway', () => {
     expect(replayedEvents(client)).toEqual([]);
   });
 
-  // A twin's every page carries the sandbox banner, from the first paint after the socket connects.
-  it.each([SiteEnvironment.Twin, SiteEnvironment.Production])(
+  // A virtual environment's every page names it, from the first paint after the socket connects.
+  it.each(['staging', 'production'])(
     'tells every connecting browser which environment it is talking to (%s)',
     (environment) => {
       const gateway = createGateway(new FixedClock(PUBLISHED_AT), environment);
@@ -145,10 +144,9 @@ describe('RealtimeGateway', () => {
 
       gateway.handleConnection(client);
 
-      expect(client.emit).toHaveBeenCalledWith(
-        REALTIME_EVENTS.siteEnvironment,
-        { environment },
-      );
+      expect(client.emit).toHaveBeenCalledWith(REALTIME_EVENTS.environment, {
+        environment,
+      });
     },
   );
 

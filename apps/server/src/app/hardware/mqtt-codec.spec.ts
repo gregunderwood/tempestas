@@ -263,7 +263,6 @@ describe('readHelloEnvironment', () => {
   });
 
   it('takes whatever the hello names, so an unknown one is never mistaken for this site', () => {
-    expect(readHelloEnvironment({ environment: 'twin' })).toBe('twin');
     expect(readHelloEnvironment({ environment: 'staging' })).toBe('staging');
     expect(readHelloEnvironment({ environment: null })).toBe('null');
   });

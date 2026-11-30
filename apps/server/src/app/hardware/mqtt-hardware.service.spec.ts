@@ -10,7 +10,7 @@ import {
 } from '@tempestas/domain';
 import { firstValueFrom } from 'rxjs';
 import { FixedClock } from '../common/clock';
-import { SiteEnvironmentSetting } from '../common/site-environment';
+import { EnvironmentSetting } from '../common/environment-setting';
 import {
   HEARTBEAT_INTERVAL_MS,
   MqttHardwareService,
@@ -21,9 +21,9 @@ import {
   FakeBrokerClient,
 } from './fake-broker-client.fixtures';
 import {
-  TwinBrokerRefusedError,
-  type TwinBrokerCheck,
-} from './twin-broker-check';
+  BrokerEnvironmentRefusedError,
+  type BrokerEnvironmentCheck,
+} from './broker-environment-check';
 
 vi.mock('mqtt', () => ({ connect: vi.fn() }));
 
@@ -437,26 +437,26 @@ describe('MqttHardwareService heartbeats', () => {
   });
 });
 
-describe('MqttHardwareService as a twin', () => {
+describe('MqttHardwareService in a virtual environment', () => {
   let brokerClient: FakeBrokerClient;
   let startedService: MqttHardwareService | undefined;
 
   function createService(
     environment: string,
-    checkTwinBroker: TwinBrokerCheck,
+    checkBrokerEnvironment: BrokerEnvironmentCheck,
   ): MqttHardwareService {
     const config = new ConfigService({
       CONTROLLER_ROLE: 'leader',
       TEMPESTAS_ENVIRONMENT: environment,
       MQTT_URL: 'mqtt://elantris:1883',
       MQTT_USERNAME: 'tempestas-server',
-      MQTT_PASSWORD: 'twin-password',
+      MQTT_PASSWORD: 'staging-password',
     });
     const service = new MqttHardwareService(
       config,
       new FixedClock(NOW),
-      new SiteEnvironmentSetting(config),
-      checkTwinBroker,
+      new EnvironmentSetting(config),
+      checkBrokerEnvironment,
     );
     startedService = service;
     return service;
@@ -475,46 +475,62 @@ describe('MqttHardwareService as a twin', () => {
     startedService = undefined;
   });
 
-  it("refuses to start on a broker that is not a twin's, before saying anything to it", async () => {
-    const service = createService('twin', async () => {
-      throw new TwinBrokerRefusedError('no retained marker arrived');
+  it('refuses to start on a broker not marked for its environment, before saying anything to it', async () => {
+    const service = createService('staging', async () => {
+      throw new BrokerEnvironmentRefusedError('no retained marker arrived');
     });
 
     await expect(service.onApplicationBootstrap()).rejects.toThrow(
-      /Refusing to start: this server is a twin, and mqtt:\/\/elantris:1883 is not a twin's broker \(no retained marker arrived\)/,
+      /Refusing to start: this server is the virtual environment "staging", and mqtt:\/\/elantris:1883 is not its broker \(no retained marker arrived\)/,
     );
     expect(connect).not.toHaveBeenCalled();
   });
 
-  it("connects, will and all, once the broker proves it is a twin's", async () => {
-    const checkTwinBroker = vi.fn(async () => undefined);
-    const service = createService('twin', checkTwinBroker);
+  it('connects, will and all, once the broker proves it carries its own name', async () => {
+    const checkBrokerEnvironment = vi.fn(async () => undefined);
+    const service = createService('staging', checkBrokerEnvironment);
 
     await service.onApplicationBootstrap();
 
-    expect(checkTwinBroker).toHaveBeenCalledWith('mqtt://elantris:1883', {
-      clientId: expect.stringMatching(/^tempestas-server-/),
-      username: 'tempestas-server',
-      password: 'twin-password',
-    });
+    expect(checkBrokerEnvironment).toHaveBeenCalledWith(
+      'mqtt://elantris:1883',
+      {
+        clientId: expect.stringMatching(/^tempestas-server-/),
+        username: 'tempestas-server',
+        password: 'staging-password',
+      },
+      'staging',
+    );
     expect(connect).toHaveBeenCalledWith(
       'mqtt://elantris:1883',
       expect.objectContaining({ will: expect.anything() }),
     );
   });
 
+  // Only the exact name production is real, so a real box misnamed `prod` is refused by its own broker.
+  it('checks the broker of a server misnamed prod, as of any virtual one', async () => {
+    const service = createService('prod', async () => {
+      throw new BrokerEnvironmentRefusedError('no retained marker arrived');
+    });
+
+    await expect(service.onApplicationBootstrap()).rejects.toThrow(
+      /virtual environment "prod"/,
+    );
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it('never checks the broker of a real server, so production starts exactly as before', async () => {
-    const checkTwinBroker = vi.fn(async () => undefined);
-    const service = createService('production', checkTwinBroker);
+    const checkBrokerEnvironment = vi.fn(async () => undefined);
+    const service = createService('production', checkBrokerEnvironment);
 
     await service.onApplicationBootstrap();
 
-    expect(checkTwinBroker).not.toHaveBeenCalled();
+    expect(checkBrokerEnvironment).not.toHaveBeenCalled();
     expect(connect).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('MqttHardwareService refusing a node from another site', () => {
+describe('MqttHardwareService refusing a node from another environment', () => {
   let brokerClient: FakeBrokerClient;
   let service: MqttHardwareService;
 
@@ -526,7 +542,7 @@ describe('MqttHardwareService refusing a node from another site', () => {
     service = new MqttHardwareService(
       config,
       new FixedClock(NOW),
-      new SiteEnvironmentSetting(config),
+      new EnvironmentSetting(config),
       async () => undefined,
     );
     void service.onApplicationBootstrap();
@@ -586,7 +602,7 @@ describe('MqttHardwareService refusing a node from another site', () => {
     vi.useRealTimers();
   });
 
-  it("refuses a twin agent's hello on a real server, and everything it sends after", async () => {
+  it("refuses a virtual environment's agent on a real server, and everything it sends after", async () => {
     startService('production');
     await connectToBroker();
     const hellos = collectHellos();
@@ -594,7 +610,7 @@ describe('MqttHardwareService refusing a node from another site', () => {
 
     brokerClient.deliver(
       mqttTopics.hello('patji'),
-      buildHelloPayload({ environment: 'twin' }),
+      buildHelloPayload({ environment: 'staging' }),
     );
     deliverSample();
 
@@ -625,7 +641,7 @@ describe('MqttHardwareService refusing a node from another site', () => {
 
     brokerClient.deliver(
       mqttTopics.hello('elantris'),
-      buildHelloPayload({ node: 'elantris', environment: 'twin' }),
+      buildHelloPayload({ node: 'elantris', environment: 'staging' }),
     );
 
     expect(service.lastPinReport('elantris', 20)).toBeNull();
@@ -634,19 +650,19 @@ describe('MqttHardwareService refusing a node from another site', () => {
     ]);
   });
 
-  it('sends a refused node no command, so a twin agent never takes orders from a real server', async () => {
+  it('sends a refused node no command, so a virtual agent never takes orders from a real server', async () => {
     startService('production');
     await connectToBroker();
     brokerClient.deliver(
       mqttTopics.hello('patji'),
-      buildHelloPayload({ environment: 'twin' }),
+      buildHelloPayload({ environment: 'staging' }),
     );
 
     await expect(
       service.setPin('patji', { pin: 20, level: 0 }),
-    ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherSite });
+    ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherEnvironment });
     await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
-      code: ApiErrorCode.NodeFromAnotherSite,
+      code: ApiErrorCode.NodeFromAnotherEnvironment,
     });
     expect(brokerClient.publishAsync).not.toHaveBeenCalledWith(
       mqttTopics.gpioSet('patji'),
@@ -655,13 +671,13 @@ describe('MqttHardwareService refusing a node from another site', () => {
     );
   });
 
-  it('takes the node back once it says hello as this site', async () => {
+  it("takes the node back once it says hello as this server's environment", async () => {
     startService('production');
     await connectToBroker();
     const hellos = collectHellos();
     brokerClient.deliver(
       mqttTopics.hello('patji'),
-      buildHelloPayload({ environment: 'twin' }),
+      buildHelloPayload({ environment: 'staging' }),
     );
 
     brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
@@ -677,7 +693,7 @@ describe('MqttHardwareService refusing a node from another site', () => {
     await connectToBroker();
     brokerClient.deliver(
       mqttTopics.hello('patji'),
-      buildHelloPayload({ environment: 'twin' }),
+      buildHelloPayload({ environment: 'staging' }),
     );
 
     brokerClient.deliver(
@@ -700,20 +716,51 @@ describe('MqttHardwareService refusing a node from another site', () => {
     expect(hellos).toEqual(['patji']);
   });
 
-  it("refuses a real agent's hello on a twin server, so a twin never commands a real node", async () => {
-    startService('twin');
+  it("refuses a real agent's hello on a virtual server, so a virtual environment never commands a real node", async () => {
+    startService('staging');
     await connectToBroker();
     const hellos = collectHellos();
 
     brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
     brokerClient.deliver(
       mqttTopics.hello('greenhouse'),
-      buildHelloPayload({ node: 'greenhouse', environment: 'twin' }),
+      buildHelloPayload({ node: 'greenhouse', environment: 'staging' }),
     );
 
     expect(hellos).toEqual(['greenhouse']);
     await expect(
       service.setPin('patji', { pin: 20, level: 0 }),
-    ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherSite });
+    ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherEnvironment });
+  });
+  it("refuses another virtual environment's node, not only production's", async () => {
+    startService('staging');
+    await connectToBroker();
+    const hellos = collectHellos();
+    const samples = collectSamples();
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'layout-trial' }),
+    );
+    deliverSample();
+
+    expect(hellos).toEqual([]);
+    expect(samples).toEqual([]);
+    await expect(
+      service.setPin('patji', { pin: 20, level: 0 }),
+    ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherEnvironment });
+  });
+
+  it('refuses a node whose hello names an environment that is not a name at all', async () => {
+    startService('production');
+    await connectToBroker();
+    const hellos = collectHellos();
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'Production' }),
+    );
+
+    expect(hellos).toEqual([]);
   });
 });

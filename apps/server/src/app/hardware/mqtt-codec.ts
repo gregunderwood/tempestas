@@ -1,8 +1,8 @@
 import {
-  DEFAULT_SITE_ENVIRONMENT,
   MQTT_CONTRACT_MAJOR,
   MQTT_ROOT,
   MQTT_SCHEMAS,
+  PRODUCTION_ENVIRONMENT,
   readSchemaMajor,
   isUpdateStatusPayload,
   type AlarmPayload,
@@ -227,11 +227,11 @@ export function decodeHello(
   };
 }
 
-/** Absent is production, as every agent before contract 1.4 is; anything present is taken as written. */
+/** Absent is production, as every agent before contract 1.4 is; anything present is compared as written. */
 export function readHelloEnvironment(raw: Record<string, unknown>): string {
   const environment = raw['environment'];
   return environment === undefined
-    ? DEFAULT_SITE_ENVIRONMENT
+    ? PRODUCTION_ENVIRONMENT
     : String(environment);
 }
 

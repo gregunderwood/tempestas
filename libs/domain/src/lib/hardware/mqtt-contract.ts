@@ -1,6 +1,6 @@
 import type { GpioLevel } from '../devices/device.model';
 import type { NodeCapabilities, NodeId, NodeKind } from '../nodes/node.model';
-import type { SiteEnvironment } from '../environment/site-environment.model';
+import type { EnvironmentName } from '../environment/environment.model';
 
 export const MQTT_CONTRACT_VERSION = 'v1' as const;
 
@@ -31,13 +31,13 @@ export const mqttTopics = {
   helloRequest: `${MQTT_ROOT}/server/hello-request`,
 } as const;
 
-/** Retained on a twin's broker only, and no real broker's ACL lets anyone write it. Not a node topic. */
-export const TWIN_BROKER_MARKER_TOPIC = `${MQTT_ROOT}/broker/environment`;
-export const TWIN_BROKER_MARKER_SCHEMA = 'brokerEnvironment/1';
+/** Retained on a virtual environment's broker only, naming it; no production ACL lets anyone write it. Not a node topic. */
+export const BROKER_ENVIRONMENT_MARKER_TOPIC = `${MQTT_ROOT}/broker/environment`;
+export const BROKER_ENVIRONMENT_MARKER_SCHEMA = 'brokerEnvironment/1';
 
 export interface BrokerEnvironmentPayload {
   schema: string;
-  environment: SiteEnvironment;
+  environment: EnvironmentName;
 }
 
 /** "name/major": both sides reject an unknown major loudly rather than parse hopefully. */
@@ -80,8 +80,8 @@ export interface HelloPayload extends MqttEnvelope {
   capabilities: NodeCapabilities;
   /** Changes on every restart, so the server can detect a bounce. */
   bootId: string;
-  /** Added in 1.4; absent means production. A server refuses a node from another environment. */
-  environment?: SiteEnvironment;
+  /** Added in 1.4; absent means production. A server refuses a node whose name is not its own. */
+  environment?: EnvironmentName;
 }
 
 export interface HeartbeatPayload extends MqttEnvelope {
