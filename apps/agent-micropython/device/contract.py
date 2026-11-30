@@ -19,9 +19,17 @@ SCHEMAS = {
 
 SUPPORTED_MAJOR = 1
 # May trail the TypeScript minor, never lead it; the minor says what this agent accepts.
-MQTT_CONTRACT_MINOR = 3
+MQTT_CONTRACT_MINOR = 4
 # Added in 1.2, so a heartbeat without it comes from an older server.
 HEARTBEAT_ACCEPTED_VERSION_FIELD = "agentVersion"
+
+
+class SiteEnvironment:
+    PRODUCTION = "production"
+    TWIN = "twin"
+
+
+SITE_ENVIRONMENTS = (SiteEnvironment.PRODUCTION, SiteEnvironment.TWIN)
 
 
 def build_node_root(node_id):

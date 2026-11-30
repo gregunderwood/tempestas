@@ -17,7 +17,7 @@ import paho.mqtt.client as mqtt
 
 from . import contract
 from .agent import Agent, build_backends
-from .config import AgentConfig, ConfigError, load
+from .config import AgentConfig, ConfigError, load, refuse_real_hardware_in_a_twin
 from .release_layout import ReleaseLayout
 from .runtime import AlreadyRunning, SingleInstance, sd_notify
 
@@ -47,6 +47,7 @@ def main() -> int:
 
     try:
         config = load(arguments.config)
+        refuse_real_hardware_in_a_twin(config, is_simulated=arguments.simulated)
     except ConfigError as error:
         log.error("refusing to start: %s", error)
         return EXIT_BAD_CONFIG

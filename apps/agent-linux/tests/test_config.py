@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tempestas_agent.config import ConfigError, load
+from tempestas_agent.config import ConfigError, load, refuse_real_hardware_in_a_twin
 
 
 def write_config(tmp_path, body: str):
@@ -133,3 +133,58 @@ class TestProbes:
     def test_duplicates_are_refused(self, tmp_path, old, new, field):
         with pytest.raises(ConfigError, match=f"repeats a {field}"):
             load(write_config(tmp_path, PROBES.replace(old, new)), environment={})
+
+
+def test_a_node_is_production_unless_told_otherwise(tmp_path):
+    config = load(write_config(tmp_path, 'node_id = "bench"\n'), environment={})
+    assert config.environment == "production"
+    assert config.is_twin is False
+
+
+def test_the_environment_setting_names_a_twin_over_the_file(tmp_path):
+    path = write_config(tmp_path, 'node_id = "bench"\nenvironment = "production"\n')
+    config = load(path, environment={"TEMPESTAS_ENVIRONMENT": "Twin"})
+    assert config.environment == "twin"
+    assert config.is_twin is True
+
+
+# A misspelt twin read as production would lose the refusal of real hardware below.
+def test_an_unknown_environment_is_refused(tmp_path):
+    path = write_config(tmp_path, 'node_id = "bench"\nenvironment = "twinn"\n')
+    with pytest.raises(ConfigError, match='environment must be "production" or "twin"'):
+        load(path, environment={})
+
+
+TWIN_WITH_RELAYS = (
+    'node_id = "bench"\nenvironment = "twin"\n[gpio]\nlines = [5]\n[gpio.failsafe]\n5 = 1\n'
+)
+
+
+def test_a_twin_refuses_relays_it_would_drive_through_a_real_chip(tmp_path):
+    config = load(write_config(tmp_path, TWIN_WITH_RELAYS + '[sensor]\nkind = "simulated"\n'), {})
+    with pytest.raises(ConfigError, match="would drive real relays"):
+        refuse_real_hardware_in_a_twin(config, is_simulated=False)
+
+
+def test_a_twin_refuses_a_real_sensor(tmp_path):
+    body = 'node_id = "bench"\nenvironment = "twin"\n[world]\nurl = "http://127.0.0.1:7100"\n'
+    config = load(write_config(tmp_path, body), environment={})
+    with pytest.raises(ConfigError, match='sensor.kind = "scd4x" reads real hardware'):
+        refuse_real_hardware_in_a_twin(config, is_simulated=False)
+
+
+def test_a_twin_on_the_shared_world_starts(tmp_path):
+    body = TWIN_WITH_RELAYS + '[world]\nurl = "http://127.0.0.1:7100"\n[sensor]\nkind = "world"\n'
+    config = load(write_config(tmp_path, body), environment={})
+    refuse_real_hardware_in_a_twin(config, is_simulated=False)
+
+
+def test_a_simulated_twin_starts_whatever_its_file_says(tmp_path):
+    config = load(write_config(tmp_path, TWIN_WITH_RELAYS), environment={})
+    refuse_real_hardware_in_a_twin(config, is_simulated=True)
+
+
+def test_a_real_node_keeps_its_real_hardware(tmp_path):
+    body = TWIN_WITH_RELAYS.replace('environment = "twin"\n', "")
+    config = load(write_config(tmp_path, body), environment={})
+    refuse_real_hardware_in_a_twin(config, is_simulated=False)

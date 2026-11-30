@@ -129,3 +129,21 @@ def test_heartbeat_names_the_accepted_version_in_the_same_field(source: str):
     typescript_fields = re.findall(r"^\s*(\w+)\??:", block.group(1), re.M)
 
     assert contract.HEARTBEAT_ACCEPTED_VERSION_FIELD in typescript_fields
+
+
+def test_every_site_environment_matches():
+    source = (
+        TYPESCRIPT_CONTRACT.parent.parent / "environment/site-environment.model.ts"
+    ).read_text()
+    block = re.search(r"export enum SiteEnvironment \{(.*?)\}", source, re.S)
+    assert block, "SiteEnvironment not found in the TypeScript domain"
+    typescript_environments = set(re.findall(r"=\s*'([^']+)'", block.group(1)))
+
+    assert typescript_environments, "parsed no environments"
+    assert set(contract.SITE_ENVIRONMENTS) == typescript_environments
+
+
+def test_hello_names_the_environment_in_the_same_field(source: str):
+    block = re.search(r"interface HelloPayload extends MqttEnvelope \{(.*?)\n\}", source, re.S)
+    assert block, "HelloPayload not found in the TypeScript contract"
+    assert "environment" in re.findall(r"^\s*(\w+)\??:", block.group(1), re.M)

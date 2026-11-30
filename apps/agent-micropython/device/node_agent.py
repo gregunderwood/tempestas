@@ -19,6 +19,11 @@ TEMPERATURE_DECIMAL_PLACES = 2
 KNOWN_LEVELS = (0, 1)
 
 
+def read_site_environment(settings):
+    # An update never replaces settings.py, so a board configured before twins existed has no ENVIRONMENT.
+    return getattr(settings, "ENVIRONMENT", contract.SiteEnvironment.PRODUCTION)
+
+
 class NodeAgent:
     def __init__(self, settings, publisher, relay_lines, probes, clock, log, boot_id, updates):
         self.settings = settings
@@ -244,6 +249,7 @@ class NodeAgent:
         payload["agentVersion"] = self.agent_version
         payload["bootId"] = self.boot_id
         payload["capabilities"] = self.describe_capabilities()
+        payload["environment"] = read_site_environment(self.settings)
         return payload
 
     def build_status_payload(self, state):

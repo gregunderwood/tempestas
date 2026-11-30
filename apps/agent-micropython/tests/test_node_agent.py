@@ -17,7 +17,7 @@ from fakes import (
     load_board,
 )
 from iso_time import format_iso
-from node_agent import NodeAgent
+from node_agent import NodeAgent, read_site_environment
 from node_updates import NodeUpdates
 from relay_lines import DRIVEN_LOW_LEVEL, RELEASED_LEVEL, ReleasedWhenHighLines
 from slots import SlotStore
@@ -140,7 +140,8 @@ def test_announces_online_hello_and_the_lines_on_connect():
     assert hello.payload["capabilities"]["hasRtc"] is False
     assert hello.payload["kind"] == "pico"
     assert hello.payload["agentName"] == "agent-micropython"
-    assert hello.payload["capabilities"]["contractMinor"] == 3
+    assert hello.payload["capabilities"]["contractMinor"] == 4
+    assert hello.payload["environment"] == "production"
     assert [(state.payload["pin"], state.payload["level"], state.is_retained) for state in states] == [
         (HEATER_PIN, RELEASED_LEVEL, True),
         (HEAT_TAPE_PIN, RELEASED_LEVEL, True),
@@ -363,3 +364,11 @@ def test_asks_to_hold_only_alarms_and_results_while_offline():
         if message.should_hold_while_offline
     }
     assert held_topics == {"gpio/result", "alarm"}
+
+
+def test_a_board_configured_before_twins_existed_says_hello_as_production():
+    assert read_site_environment(SimpleNamespace()) == "production"
+
+
+def test_a_twin_board_says_hello_as_a_twin():
+    assert read_site_environment(SimpleNamespace(ENVIRONMENT="twin")) == "twin"

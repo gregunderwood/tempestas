@@ -33,6 +33,10 @@ def test_minor_is_never_ahead_of_the_typescript_contract():
     assert int(typescript_minor.group(1)) >= micropython_contract.MQTT_CONTRACT_MINOR, "agent is ahead"
 
 
+def test_site_environments_match():
+    assert micropython_contract.SITE_ENVIRONMENTS == linux_contract.SITE_ENVIRONMENTS
+
+
 def test_qos_and_retain_match():
     assert micropython_contract.QOS == linux_contract.QOS
 

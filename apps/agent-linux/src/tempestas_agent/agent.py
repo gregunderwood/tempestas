@@ -225,6 +225,7 @@ class Agent:
             "agentVersion": self.agent_version,
             "bootId": self.boot_id,
             "capabilities": self.build_capabilities(),
+            "environment": self.config.environment,
         }
 
     def build_status_payload(self, state: str) -> dict:
