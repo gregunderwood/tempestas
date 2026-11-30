@@ -218,14 +218,30 @@ ANSWERS
   dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "configuring did not recover once Postgres was back"
   require_healthy
 
-  announce "Removing, which stops the server and keeps the settings; installing again, which turns it back on"
+  announce "Removing a follower, which stops it and keeps the settings; installing again, which turns it back on"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing failed"
   ! systemctl is-active --quiet tempestas-server || fail "removing left the server running"
   test ! -e /usr/lib/tempestas/server || fail "removing left the code behind"
   test -f "$ENVIRONMENT_FILE" || fail "removing deleted server.env"
-  apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "installing after a removal failed"
-  systemctl is-enabled --quiet tempestas-server || fail "installing after a removal left the server disabled"
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing after a removal failed"
+  systemctl is-enabled --quiet tempestas-server || fail "installing after a removal left the follower disabled"
   require_healthy
+
+  announce "Removing a server disabled by hand, which stays off when installed again"
+  systemctl disable --now --quiet tempestas-server
+  apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing a disabled server failed"
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing over a disabled server failed"
+  ! systemctl is-enabled --quiet tempestas-server || fail "installing again enabled a server disabled by hand"
+  ! systemctl is-active --quiet tempestas-server || fail "installing again started a server disabled by hand"
+  systemctl enable --now --quiet tempestas-server
+
+  announce "Removing a leader, which stays off when installed again until it is demoted"
+  reconfigure_at_prompts 2 mqtt://127.0.0.1:2 bench-leader "" || fail "promoting before the removal failed"
+  apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing the leader failed"
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing over a removed leader failed"
+  ! systemctl is-active --quiet tempestas-server || fail "installing again brought a removed leader back"
+  reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "demoting the removed leader failed"
+  test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the demoted box is not following"
 
   announce "Removing and purging, which keeps the database"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing failed"

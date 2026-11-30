@@ -4,6 +4,7 @@ set -e
 
 ACTION="$1"
 PREVIOUS_VERSION="${2:-}"
+wrote_configuration=no
 SERVICE_USER=tempestas
 CONFIG_DIRECTORY=/etc/tempestas
 SERVER_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/server.env
@@ -123,7 +124,7 @@ forget_broker_password() {
   db_set tempestas-server/broker-password ""
 }
 
-# Called at top level, where set -e holds: sh ignores it inside a function used as a condition.
+# Never called as a condition, where sh would ignore set -e for every line in it.
 read_answers_or_stop() {
   read_answers
   forget_broker_password
@@ -273,6 +274,17 @@ was_stopped_by_removal() {
   [ -e "$STOPPED_BY_REMOVAL_MARKER" ]
 }
 
+# Another box may have been promoted since, so a leader that was removed is never brought back by an install alone.
+is_removed_leader() {
+  was_stopped_by_removal && [ "$(read_existing_setting CONTROLLER_ROLE)" = leader ]
+}
+
+leave_removed_leader_off() {
+  rm -f "$STOPPED_BY_REMOVAL_MARKER"
+  say "This box led before it was removed, so it was left off: another box may lead now."
+  say "Demote it with 'sudo dpkg-reconfigure tempestas-server', or if it should lead, 'sudo systemctl enable --now $SERVER_UNIT'."
+}
+
 is_left_off_by_hand() {
   ! systemctl is-enabled --quiet "$SERVER_UNIT" && ! systemctl is-active --quiet "$SERVER_UNIT"
 }
@@ -286,7 +298,7 @@ should_start_server() {
   should_enable_server || ! is_left_off_by_hand
 }
 
-# Called at top level, so a failed enable or restart fails the install rather than reporting a role the server does not run.
+# Never called as a condition, so a failed enable or restart fails the install rather than reporting a role the server does not run.
 start_server() {
   if should_enable_server; then
     systemctl enable --quiet "$SERVER_UNIT"
@@ -331,7 +343,6 @@ configure_server() {
     systemctl daemon-reload
     require_packaged_units
   fi
-  wrote_configuration=no
   if should_write_configuration; then
     read_answers_or_stop
     wait_for_postgres
@@ -348,11 +359,13 @@ configure_server() {
     set_aside_previous_versions_record
   fi
   migrate_if_pending
-  if should_start_server; then
+  if [ "$wrote_configuration" = no ] && is_removed_leader; then
+    leave_removed_leader_off
+  elif should_start_server; then
     start_server
     report_health
   else
-    say "$SERVER_UNIT is disabled and stopped, so it was left that way."
+    say "$SERVER_UNIT is disabled, so it was left off."
   fi
 }
 
