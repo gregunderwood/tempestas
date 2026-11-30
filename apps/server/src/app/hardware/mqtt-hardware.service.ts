@@ -123,6 +123,7 @@ export class MqttHardwareService
   private readonly knownNodes = new Set<NodeId>();
   private readonly acceptedAgentVersionByNode = new Map<NodeId, string>();
   private readonly nodesFromAnotherEnvironment = new Set<NodeId>();
+  private readonly nodesHelloedFromThisEnvironment = new Set<NodeId>();
   private readonly lastActedAt = new Map<string, number>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private commandCount = 0;
@@ -178,13 +179,13 @@ export class MqttHardwareService
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
     this.refuseIfFollower('set a pin');
-    this.refuseIfFromAnotherEnvironment(nodeId);
+    this.refuseUnlessFromThisEnvironment(nodeId);
     return this.dispatch(nodeId, [command]);
   }
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
     this.refuseIfFollower('update a node');
-    this.refuseIfFromAnotherEnvironment(nodeId);
+    this.refuseUnlessFromThisEnvironment(nodeId);
     const client = this.requireConnectedClient();
     this.refuseIfKnownOffline(nodeId);
     const payload = buildUpdate(
@@ -402,11 +403,25 @@ export class MqttHardwareService
     return acknowledgement;
   }
 
-  private refuseIfFromAnotherEnvironment(nodeId: NodeId): void {
-    if (!this.nodesFromAnotherEnvironment.has(nodeId)) return;
+  private refuseUnlessFromThisEnvironment(nodeId: NodeId): void {
+    if (this.nodesFromAnotherEnvironment.has(nodeId)) {
+      throw new HardwareError(
+        ApiErrorCode.NodeFromAnotherEnvironment,
+        `Node "${nodeId}" said hello from another environment than this server's "${this.environment.name}", so nothing is sent to it`,
+      );
+    }
+    if (this.mayCommand(nodeId)) return;
     throw new HardwareError(
       ApiErrorCode.NodeFromAnotherEnvironment,
-      `Node "${nodeId}" said hello from another environment than this server's "${this.environment.name}", so nothing is sent to it`,
+      `Node "${nodeId}" has not yet said hello as "${this.environment.name}", so this virtual environment sends it nothing`,
+    );
+  }
+
+  // Production keeps trusting a node before its hello, as agents that predate the hello request need.
+  private mayCommand(nodeId: NodeId): boolean {
+    return (
+      !this.environment.isVirtual ||
+      this.nodesHelloedFromThisEnvironment.has(nodeId)
     );
   }
 
@@ -528,7 +543,9 @@ export class MqttHardwareService
     const serverEnvironment = this.environment.name;
     if (nodeEnvironment === serverEnvironment) {
       const isAcceptableHello = decodeHello(raw, nodeId, now).ok;
-      if (isAcceptableHello) this.nodesFromAnotherEnvironment.delete(nodeId);
+      if (!isAcceptableHello) return;
+      this.nodesFromAnotherEnvironment.delete(nodeId);
+      this.nodesHelloedFromThisEnvironment.add(nodeId);
       return;
     }
     if (this.nodesFromAnotherEnvironment.has(nodeId)) return;
@@ -543,6 +560,7 @@ export class MqttHardwareService
   // Its status and gpio/state are dropped from now on, so what it last said would otherwise stay live.
   private forgetRefusedNode(nodeId: NodeId, now: Date): void {
     this.knownNodes.delete(nodeId);
+    this.nodesHelloedFromThisEnvironment.delete(nodeId);
     this.isOnlineByNode.delete(nodeId);
     this.acceptedAgentVersionByNode.delete(nodeId);
     this.forgetLastReports(nodeId);
@@ -802,6 +820,7 @@ export class MqttHardwareService
     const client = this.client;
     if (!client) return;
     for (const nodeId of this.knownNodes) {
+      if (!this.mayCommand(nodeId)) continue;
       client.publish(
         mqttTopics.heartbeat(nodeId),
         JSON.stringify(this.buildHeartbeat(nodeId)),

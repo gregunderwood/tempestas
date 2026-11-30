@@ -48,5 +48,8 @@ const [, , command] = process.argv;
 if (command?.startsWith(MIGRATION_COMMAND_PREFIX)) {
   runMigrationAndExit(command);
 } else {
-  bootstrap();
+  bootstrap().catch((error: unknown) => {
+    Logger.error(`Server failed to start: ${String(error)}`);
+    process.exit(EXIT_FAILURE);
+  });
 }

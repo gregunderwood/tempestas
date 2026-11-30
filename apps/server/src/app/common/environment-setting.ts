@@ -11,7 +11,7 @@ export const ENVIRONMENT_SETTING = 'TEMPESTAS_ENVIRONMENT';
 
 export class EnvironmentNameError extends Error {}
 
-// Never guessed from a typo: a name read as another skips the broker check that keeps it off real relays.
+// Never guessed from a typo: a misread name would skip or misdirect the broker check.
 export function resolveEnvironmentName(
   configuredName: string | undefined,
 ): EnvironmentName {

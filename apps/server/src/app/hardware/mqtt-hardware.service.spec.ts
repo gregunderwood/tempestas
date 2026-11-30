@@ -732,6 +732,7 @@ describe('MqttHardwareService refusing a node from another environment', () => {
       service.setPin('patji', { pin: 20, level: 0 }),
     ).rejects.toMatchObject({ code: ApiErrorCode.NodeFromAnotherEnvironment });
   });
+
   it("refuses another virtual environment's node, not only production's", async () => {
     startService('staging');
     await connectToBroker();
@@ -762,5 +763,51 @@ describe('MqttHardwareService refusing a node from another environment', () => {
     );
 
     expect(hellos).toEqual([]);
+  });
+
+  // A real agent pointed at a virtual broker is trusted by nothing until its hello names this environment.
+  it('neither heartbeats nor commands a node in a virtual environment before its hello names it', async () => {
+    startService('staging');
+    await connectToBroker();
+    brokerClient.deliver(mqttTopics.gpioState('patji', 20), {
+      schema: MQTT_SCHEMAS.gpioState,
+      node: 'patji',
+      ts: NOW.toISOString(),
+      pin: 20,
+      level: 1,
+      known: true,
+    });
+
+    expect(await heartbeatTargets()).not.toContain(
+      mqttTopics.heartbeat('patji'),
+    );
+    await expect(
+      service.setPin('patji', { pin: 20, level: 0 }),
+    ).rejects.toMatchObject({
+      code: ApiErrorCode.NodeFromAnotherEnvironment,
+      message: expect.stringContaining('has not yet said hello as "staging"'),
+    });
+
+    brokerClient.deliver(
+      mqttTopics.hello('patji'),
+      buildHelloPayload({ environment: 'staging' }),
+    );
+
+    expect(await heartbeatTargets()).toContain(mqttTopics.heartbeat('patji'));
+  });
+
+  it('heartbeats a node in production before its hello, as agents that predate the hello request need', async () => {
+    startService('production');
+    await connectToBroker();
+    brokerClient.deliver(mqttTopics.gpioState('patji', 20), {
+      schema: MQTT_SCHEMAS.gpioState,
+      node: 'patji',
+      ts: NOW.toISOString(),
+      pin: 20,
+      level: 1,
+      known: true,
+    });
+
+    expect(await heartbeatTargets()).toContain(mqttTopics.heartbeat('patji'));
   });
 });

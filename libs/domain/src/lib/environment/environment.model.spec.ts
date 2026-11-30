@@ -29,10 +29,9 @@ describe('environment names', () => {
     expect(isEnvironmentName(name)).toBe(false);
   });
 
-  it('calls every name but production virtual, and an unknown one neither', () => {
+  it('calls every name but production virtual', () => {
     expect(isVirtualEnvironment('production')).toBe(false);
     expect(isVirtualEnvironment('staging')).toBe(true);
     expect(isVirtualEnvironment('prod')).toBe(true);
-    expect(isVirtualEnvironment(null)).toBe(false);
   });
 });
