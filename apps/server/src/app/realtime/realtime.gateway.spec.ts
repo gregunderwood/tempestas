@@ -1,5 +1,7 @@
+import { ConfigService } from '@nestjs/config';
 import {
   REALTIME_EVENTS,
+  SiteEnvironment,
   type Device,
   type Node,
   type Reading,
@@ -7,6 +9,7 @@ import {
   type UnsentSystemStatus,
 } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
+import { SiteEnvironmentSetting } from '../common/site-environment';
 import { RealtimeGateway } from './realtime.gateway';
 
 const PUBLISHED_AT = new Date('2026-01-10T12:00:01.000Z');
@@ -38,8 +41,16 @@ const STATUS: UnsentSystemStatus = {
   lastEvaluationAt: '2026-01-10T12:00:00.000Z',
 };
 
-function createGateway(clock = new FixedClock(PUBLISHED_AT)): RealtimeGateway {
-  return new RealtimeGateway(clock);
+function createGateway(
+  clock = new FixedClock(PUBLISHED_AT),
+  environment = SiteEnvironment.Production,
+): RealtimeGateway {
+  return new RealtimeGateway(
+    clock,
+    new SiteEnvironmentSetting(
+      new ConfigService({ TEMPESTAS_ENVIRONMENT: environment }),
+    ),
+  );
 }
 
 function attach(gateway: RealtimeGateway) {
@@ -53,6 +64,12 @@ function fakeClient() {
   return { emit: vi.fn() } as unknown as Parameters<
     RealtimeGateway['handleConnection']
   >[0];
+}
+
+function replayedEvents(client: ReturnType<typeof fakeClient>): unknown[][] {
+  const calls = (client.emit as unknown as { mock: { calls: unknown[][] } })
+    .mock.calls;
+  return calls.filter((call) => call[0] !== REALTIME_EVENTS.siteEnvironment);
 }
 
 describe('RealtimeGateway', () => {
@@ -85,8 +102,7 @@ describe('RealtimeGateway', () => {
     const client = fakeClient();
     gateway.handleConnection(client);
 
-    const events = (client.emit as unknown as { mock: { calls: unknown[][] } })
-      .mock.calls;
+    const events = replayedEvents(client);
     expect(events).toHaveLength(3); // two nodes, newest each, plus the status
     expect(events[0][1]).toMatchObject({ nodeId: 'elantris', temperature: 21 });
     expect(events[2][0]).toBe(REALTIME_EVENTS.systemStatus);
@@ -102,8 +118,7 @@ describe('RealtimeGateway', () => {
     const client = fakeClient();
     gateway.handleConnection(client);
 
-    const events = (client.emit as unknown as { mock: { calls: unknown[][] } })
-      .mock.calls;
+    const events = replayedEvents(client);
     expect(events.map((event) => (event[1] as Reading).sensorId)).toEqual([
       'air',
       'pipes',
@@ -118,8 +133,24 @@ describe('RealtimeGateway', () => {
 
     const client = fakeClient();
     gateway.handleConnection(client);
-    expect(client.emit).not.toHaveBeenCalled();
+    expect(replayedEvents(client)).toEqual([]);
   });
+
+  // A twin's every page carries the sandbox banner, from the first paint after the socket connects.
+  it.each([SiteEnvironment.Twin, SiteEnvironment.Production])(
+    'tells every connecting browser which environment it is talking to (%s)',
+    (environment) => {
+      const gateway = createGateway(new FixedClock(PUBLISHED_AT), environment);
+      const client = fakeClient();
+
+      gateway.handleConnection(client);
+
+      expect(client.emit).toHaveBeenCalledWith(
+        REALTIME_EVENTS.siteEnvironment,
+        { environment },
+      );
+    },
+  );
 
   it('stamps a published status with the server clock as it is sent', () => {
     const gateway = createGateway();

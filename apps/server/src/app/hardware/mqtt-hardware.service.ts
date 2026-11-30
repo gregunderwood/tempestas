@@ -14,6 +14,7 @@ import {
   MQTT_SCHEMAS,
   mqttQos,
   mqttTopics,
+  SiteEnvironment,
   type GpioResultPayload,
   type HeartbeatPayload,
   type NodeId,
@@ -24,6 +25,7 @@ import {
   type ControllerRole,
   resolveControllerRole,
 } from '../common/controller-role';
+import { readSiteEnvironment } from '../common/site-environment';
 import {
   HardwareError,
   HardwareService,
@@ -53,12 +55,20 @@ import {
   parseJson,
   parseNodeTopic,
   readCommandIssuer,
+  readHelloEnvironment,
   toGpioLines,
   verifyResult,
   type CommandTopicKind,
   type Decoded,
 } from './mqtt-codec';
 import { isPinKeyOfNode, toPinKey } from './pin-key';
+import { rejectAfter } from './reject-after';
+import {
+  confirmTwinBroker,
+  TwinBrokerRefusedError,
+  type TwinBrokerCheck,
+  type TwinBrokerCredentials,
+} from './twin-broker-check';
 
 const COMMAND_TIMEOUT_MS = 5_000;
 // Outlives the ack timeout, yet short enough that a queued or replayed command is refused.
@@ -113,6 +123,7 @@ export class MqttHardwareService
   private readonly isOnlineByNode = new Map<NodeId, boolean>();
   private readonly knownNodes = new Set<NodeId>();
   private readonly acceptedAgentVersionByNode = new Map<NodeId, string>();
+  private readonly nodesFromAnotherSite = new Set<NodeId>();
   private readonly lastActedAt = new Map<string, number>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private commandCount = 0;
@@ -122,10 +133,12 @@ export class MqttHardwareService
   private readonly epoch: number;
   // A follower ingests everything, commands nothing, and neither heartbeats nor publishes the server status.
   private readonly role: ControllerRole;
+  private readonly environment: SiteEnvironment;
 
   constructor(
     private readonly config: ConfigService,
     private readonly clock: Clock,
+    private readonly checkTwinBroker: TwinBrokerCheck = confirmTwinBroker,
   ) {
     super();
     this.epoch = this.clock.now().getTime();
@@ -133,15 +146,21 @@ export class MqttHardwareService
       this.config.get<string>('CONTROLLER_ROLE'),
       true,
     );
+    this.environment = readSiteEnvironment(this.config);
   }
 
   get isLeader(): boolean {
     return this.role === 'leader';
   }
 
+  private get isTwin(): boolean {
+    return this.environment === SiteEnvironment.Twin;
+  }
+
   // Not in the constructor: every onModuleInit, the registry's included, must subscribe first.
-  onApplicationBootstrap(): void {
+  async onApplicationBootstrap(): Promise<void> {
     const url = this.config.get<string>('MQTT_URL', DEFAULT_MQTT_URL);
+    if (this.isTwin) await this.refuseUnlessTwinBroker(url);
     const options = this.buildClientOptions();
     const client = connect(url, options);
     this.client = client;
@@ -163,11 +182,13 @@ export class MqttHardwareService
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
     this.refuseIfFollower('set a pin');
+    this.refuseIfFromAnotherSite(nodeId);
     return this.dispatch(nodeId, [command]);
   }
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
     this.refuseIfFollower('update a node');
+    this.refuseIfFromAnotherSite(nodeId);
     const client = this.requireConnectedClient();
     this.refuseIfKnownOffline(nodeId);
     const payload = buildUpdate(
@@ -202,19 +223,41 @@ export class MqttHardwareService
     this.acceptedAgentVersionByNode.set(hello.nodeId, hello.agentVersion);
   }
 
-  private buildClientOptions(): IClientOptions & { clientId: string } {
+  // Before the real connection, which carries the will: refused here, the twin has said nothing to the broker.
+  private async refuseUnlessTwinBroker(url: string): Promise<void> {
+    try {
+      await this.checkTwinBroker(url, this.readClientIdentity());
+    } catch (error: unknown) {
+      const refusal =
+        `Refusing to start: this server is a twin, and ${url} is not a twin's broker ` +
+        `(${describeError(error)}). A twin must never reach a real site's relays; see docs/Safety.md.`;
+      this.logger.error(refusal);
+      throw new TwinBrokerRefusedError(refusal);
+    }
+    this.logger.log(
+      `Twin: ${url} carries the twin marker, so it is a twin's broker`,
+    );
+  }
+
+  private readClientIdentity(): TwinBrokerCredentials {
     const username = this.config.get<string>('MQTT_USERNAME', '');
     const password = this.config.get<string>('MQTT_PASSWORD', '');
     return {
       clientId: `tempestas-server-${process.pid}`,
+      ...(username ? { username } : {}),
+      ...(password ? { password } : {}),
+    };
+  }
+
+  private buildClientOptions(): IClientOptions & { clientId: string } {
+    return {
+      ...this.readClientIdentity(),
       // A persistent session is a queue of commands waiting to replay on reconnect.
       clean: true,
       // Ours is the only subscribe, so its acknowledgement is a real SUBACK, not a library shortcut.
       resubscribe: false,
       reconnectPeriod: RECONNECT_PERIOD_MS,
       connectTimeout: CONNECT_TIMEOUT_MS,
-      ...(username ? { username } : {}),
-      ...(password ? { password } : {}),
       // Leader only: a follower crashing must not tell every node to fail safe.
       ...(this.isLeader ? { will: this.buildServerWill() } : {}),
     };
@@ -362,6 +405,14 @@ export class MqttHardwareService
     return acknowledgement;
   }
 
+  private refuseIfFromAnotherSite(nodeId: NodeId): void {
+    if (!this.nodesFromAnotherSite.has(nodeId)) return;
+    throw new HardwareError(
+      ApiErrorCode.NodeFromAnotherSite,
+      `Node "${nodeId}" said hello from another environment than this ${this.environment} server, so nothing is sent to it`,
+    );
+  }
+
   // Only a positive offline: a node not yet heard from is left to the ack timeout.
   private refuseIfKnownOffline(nodeId: NodeId): void {
     if (this.isOnlineByNode.get(nodeId) !== false) return;
@@ -437,6 +488,9 @@ export class MqttHardwareService
 
     const now = this.clock.now();
     const nodeId = parsed.nodeId;
+    if (parsed.kind === 'hello') this.recordSiteOfHello(nodeId, json.value);
+    // Refused whole, readings too: a twin's readings would drive a real site's rules, and the reverse.
+    if (this.nodesFromAnotherSite.has(nodeId)) return;
     this.knownNodes.add(nodeId);
 
     switch (parsed.kind) {
@@ -465,6 +519,23 @@ export class MqttHardwareService
       case 'update-status':
         return this.receiveUpdateStatus(nodeId, json.value);
     }
+  }
+
+  private recordSiteOfHello(
+    nodeId: NodeId,
+    raw: Record<string, unknown>,
+  ): void {
+    const nodeEnvironment = readHelloEnvironment(raw);
+    if (nodeEnvironment === this.environment) {
+      this.nodesFromAnotherSite.delete(nodeId);
+      return;
+    }
+    this.nodesFromAnotherSite.add(nodeId);
+    this.knownNodes.delete(nodeId);
+    this.logger.error(
+      `Refused node "${nodeId}": its hello says environment "${nodeEnvironment}", and this server is ${this.environment}. ` +
+        `Nothing from it is ingested, and no heartbeat or command is sent to it, until it says hello as ${this.environment}.`,
+    );
   }
 
   private receiveHello(
@@ -787,16 +858,4 @@ export class MqttHardwareService
     }
     return this.client;
   }
-}
-
-function rejectAfter<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  reason: string,
-): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((neverResolves, reject) => {
-    timer = setTimeout(() => reject(new Error(reason)), timeoutMs);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }

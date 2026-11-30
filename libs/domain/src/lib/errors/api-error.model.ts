@@ -12,6 +12,8 @@ export enum ApiErrorCode {
   HardwareUnreachable = 'HARDWARE_UNREACHABLE',
   /** Not a fault: the operator is on a follower, and the fix is to promote it. */
   ControllerIsFollower = 'CONTROLLER_IS_FOLLOWER',
+  /** The node said hello as a twin to a real server, or the reverse, so nothing is sent to it. */
+  NodeFromAnotherSite = 'NODE_FROM_ANOTHER_SITE',
   /** The server has no address to give nodes for its release bundles. */
   UpdatesNotConfigured = 'UPDATES_NOT_CONFIGURED',
   UpdateNotAvailable = 'UPDATE_NOT_AVAILABLE',

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SITE_ENVIRONMENT,
   MQTT_CONTRACT_MAJOR,
   MQTT_ROOT,
   MQTT_SCHEMAS,
@@ -224,6 +225,14 @@ export function decodeHello(
       receivedAt,
     },
   };
+}
+
+/** Absent is production, as every agent before contract 1.4 is; anything present is taken as written. */
+export function readHelloEnvironment(raw: Record<string, unknown>): string {
+  const environment = raw['environment'];
+  return environment === undefined
+    ? DEFAULT_SITE_ENVIRONMENT
+    : String(environment);
 }
 
 export function decodeStatus(

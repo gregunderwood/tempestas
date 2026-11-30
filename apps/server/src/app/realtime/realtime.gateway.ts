@@ -19,6 +19,7 @@ import {
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import { LAN_ORIGINS } from '../common/lan-origins';
+import { SiteEnvironmentSetting } from '../common/site-environment';
 
 @WebSocketGateway({ cors: { origin: LAN_ORIGINS } })
 export class RealtimeGateway
@@ -35,7 +36,10 @@ export class RealtimeGateway
   private latestRulesCycle: RulesCycle | null = null;
   private connectedClientCount = 0;
 
-  constructor(private readonly clock: Clock) {}
+  constructor(
+    private readonly clock: Clock,
+    private readonly siteEnvironment: SiteEnvironmentSetting,
+  ) {}
 
   handleConnection(client: Socket): void {
     this.connectedClientCount += 1;
@@ -84,6 +88,9 @@ export class RealtimeGateway
   }
 
   private replayCurrentPicture(client: Socket): void {
+    client.emit(REALTIME_EVENTS.siteEnvironment, {
+      environment: this.siteEnvironment.environment,
+    });
     for (const reading of this.lastReadingBySensor.values()) {
       client.emit(REALTIME_EVENTS.readingLatest, reading);
     }

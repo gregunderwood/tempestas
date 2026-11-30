@@ -1,6 +1,12 @@
 import type { DataSource, Repository } from 'typeorm';
-import { DeviceRole, type RulesEvaluation } from '@tempestas/domain';
+import { ConfigService } from '@nestjs/config';
+import {
+  DeviceRole,
+  SiteEnvironment,
+  type RulesEvaluation,
+} from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
+import { SiteEnvironmentSetting } from '../common/site-environment';
 import type { NodesService } from '../nodes/nodes.service';
 import type { SensorReadingEntity } from '../readings/models';
 import type { RulesService } from '../rules/rules.service';
@@ -36,6 +42,7 @@ interface Setup {
   latestReadingPerSensor?: { slug: string; sensorId: string; latest: Date }[];
   divergences?: DivergenceLog;
   timezoneDisagreements?: TimezoneDisagreement[];
+  environment?: SiteEnvironment;
 }
 
 function makeService(setup: Setup = {}) {
@@ -83,6 +90,9 @@ function makeService(setup: Setup = {}) {
     {
       findDisagreements: () => setup.timezoneDisagreements ?? [],
     } as unknown as TimezoneCheckService,
+    new SiteEnvironmentSetting(
+      new ConfigService({ TEMPESTAS_ENVIRONMENT: setup.environment }),
+    ),
   );
 }
 
@@ -97,6 +107,24 @@ describe('HealthService', () => {
     });
     expect(report.readings.ageSeconds).toBe(0);
     expect(report.rules.ageSeconds).toBe(0);
+  });
+
+  it('says it is production unless configured as a twin', async () => {
+    expect((await makeService().check()).environment).toBe(
+      SiteEnvironment.Production,
+    );
+  });
+
+  it('says it is a twin, with or without its database', async () => {
+    const twin = await makeService({
+      environment: SiteEnvironment.Twin,
+    }).check();
+    const twinWithoutDatabase = await makeService({
+      environment: SiteEnvironment.Twin,
+      isDatabaseUp: false,
+    }).check();
+    expect(twin.environment).toBe(SiteEnvironment.Twin);
+    expect(twinWithoutDatabase.environment).toBe(SiteEnvironment.Twin);
   });
 
   it('is degraded when readings have stopped arriving', async () => {
