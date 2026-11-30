@@ -350,6 +350,13 @@ class Agent:
             self.config.deadman_s,
         )
 
+    def on_hello_request(self, payload: bytes, is_retained: bool) -> None:
+        # A retained request is the broker's replay on our connect, already answered by announce.
+        if is_retained or not payload:
+            return
+        log.info("a server asked for a hello - saying hello again")
+        self.say_hello()
+
     def say_hello(self) -> None:
         topic = contract.build_hello_topic(self.config.node_id)
         delivery = self.publish("hello", topic, self.build_hello_payload())

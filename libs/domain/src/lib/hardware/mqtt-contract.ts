@@ -5,7 +5,7 @@ export const MQTT_CONTRACT_VERSION = 'v1' as const;
 
 /** Semver for the contract: a major changes it, a minor only adds to it. Agents version as major.minor.patch. */
 export const MQTT_CONTRACT_MAJOR = 1;
-export const MQTT_CONTRACT_MINOR = 2;
+export const MQTT_CONTRACT_MINOR = 3;
 /** The contract that added `update`: a node on an older one never subscribes to it. */
 export const UPDATE_COMMAND_CONTRACT = { major: 1, minor: 1 } as const;
 export const MQTT_ROOT = `tempestas/${MQTT_CONTRACT_VERSION}` as const;
@@ -28,6 +28,7 @@ export const mqttTopics = {
   updateStatus: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/update/status`,
   allNodes: `${MQTT_ROOT}/node/+/#`,
   serverStatus: `${MQTT_ROOT}/server/status`,
+  helloRequest: `${MQTT_ROOT}/server/hello-request`,
 } as const;
 
 /** "name/major": both sides reject an unknown major loudly rather than parse hopefully. */
@@ -43,6 +44,7 @@ export const MQTT_SCHEMAS = {
   alarm: 'alarm/1',
   update: 'update/1',
   updateStatus: 'updateStatus/1',
+  helloRequest: 'helloRequest/1',
 } as const;
 
 /** `"sample/2"` -> `2`. Null when the value is not a schema string at all. */
@@ -77,6 +79,11 @@ export interface HeartbeatPayload extends MqttEnvelope {
   epoch: number;
   /** Added in 1.2, so an update's health gate passes only once the server took the new release's hello. */
   agentVersion: string | null;
+}
+
+/** Added in 1.3: any server may ask every node for a hello without speaking on `server/status`. */
+export interface HelloRequestPayload extends MqttEnvelope {
+  requestedBy: string;
 }
 
 export type AvailabilityState = 'online' | 'offline';
@@ -235,4 +242,6 @@ export const mqttQos = {
   update: { qos: 1, retain: false },
   updateStatus: { qos: 1, retain: false },
   serverStatus: { qos: 1, retain: true },
+  /** Never retained: a replayed request would only repeat the hello every connect already sends. */
+  helloRequest: { qos: 1, retain: false },
 } as const;

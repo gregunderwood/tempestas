@@ -75,6 +75,20 @@ def test_every_topic_builder_matches(source: str):
         assert rendered == python_topic, f"{name} drifted"
 
 
+def test_every_server_topic_matches(source: str):
+    block = re.search(r"mqttTopics = \{(.*?)\} as const;", source, re.S)
+    assert block, "mqttTopics not found"
+    cases = {
+        "serverStatus": contract.SERVER_STATUS_TOPIC,
+        "helloRequest": contract.HELLO_REQUEST_TOPIC,
+    }
+
+    for name, python_topic in cases.items():
+        match = re.search(rf"\b{name}: `([^`]+)`", block.group(1))
+        assert match, f"no topic {name} in the TypeScript contract"
+        assert match.group(1).replace("${MQTT_ROOT}", contract.MQTT_ROOT) == python_topic
+
+
 def test_qos_and_retain_match(source: str):
     block = re.search(r"mqttQos = \{(.*?)\} as const;", source, re.S)
     assert block, "mqttQos not found"
