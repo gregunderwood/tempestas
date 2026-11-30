@@ -31,6 +31,14 @@ is_plain_setting() {
   esac
 }
 
+# A box that leads runs the system's broker, as one started new does.
+offer_existing_system() {
+  case "$(read_existing_setting CONTROLLER_ROLE)" in
+    leader) db_set tempestas-server/system new ;;
+    follower) db_set tempestas-server/system join ;;
+  esac
+}
+
 # Asked again a few times; an answer still unusable, or one nobody was shown, is left for postinst to refuse.
 ask_for_plain_answer() {
   local asked_question="tempestas-server/$1" attempt=1 input_status
@@ -54,12 +62,15 @@ if is_update_of_a_configured_box "$1"; then
   exit 0
 fi
 
-offer_existing_setting CONTROLLER_ROLE tempestas-server/role
+offer_existing_system
 offer_existing_setting MQTT_URL tempestas-server/broker-url
 offer_existing_setting MQTT_USERNAME tempestas-server/broker-username
 
-db_input high tempestas-server/role || true
+db_input high tempestas-server/system || true
 db_go || true
-for question in broker-url broker-username broker-password; do
-  ask_for_plain_answer "$question"
-done
+db_get tempestas-server/system
+if [ "$RET" = join ]; then
+  for question in broker-url broker-username broker-password; do
+    ask_for_plain_answer "$question"
+  done
+fi

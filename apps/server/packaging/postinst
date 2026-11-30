@@ -15,7 +15,6 @@ FIRST_START_PENDING_MARKER=$STATE_DIRECTORY/server-first-start-pending
 BACKUP_DIRECTORY=/var/backups/tempestas
 DATABASE_NAME=tempestas
 DATABASE_USER=tempestas
-DATABASE_PASSWORD_PATTERN='^[A-Za-z0-9]+$'
 DEFAULT_PORT=7000
 NODE=/usr/lib/tempestas/node/bin/node
 SERVER_UNIT=tempestas-server.service
@@ -26,6 +25,20 @@ PACKAGED_UNITS="tempestas-server.service tempestas-migrate@show.service tempesta
 EXIT_MIGRATIONS_PENDING=3
 EXIT_IRREVERSIBLE_MIGRATIONS_PENDING=4
 EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED=5
+GENERATED_PASSWORD_PATTERN='^[A-Za-z0-9]+$'
+LOCAL_BROKER_URL=mqtt://127.0.0.1:1883
+MQTT_ROOT=tempestas/v1
+BROKER_UNIT=mosquitto.service
+BROKER_SETTINGS_FILE=/etc/mosquitto/conf.d/tempestas.conf
+BROKER_LOGINS_FILE=/var/lib/mosquitto/dynamic-security.json
+BROKER_ADMIN_OPTIONS_FILE=$CONFIG_DIRECTORY/broker-admin.options
+BROKER_ADMIN_USERNAME=tempestas-admin
+BROKER_WAIT_SECONDS=30
+SERVER_BROKER_USERNAME=tempestas-server
+LEADER_SERVER_ROLE=tempestas-leader-server
+NODE_ROLE_PREFIX=tempestas-node-
+AGENT_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/agent.env
+AGENT_UNIT=tempestas-agent.service
 
 say() {
   echo "$*" >&2
@@ -96,31 +109,60 @@ are_answers_plain() {
 }
 
 # As systemd reads it: spaces around the name and the = allowed, trailing ones and enclosing quotes dropped, the last one winning.
-read_existing_setting() {
-  sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$SERVER_ENVIRONMENT_FILE" 2>/dev/null |
+read_setting_from() {
+  sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null |
     sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" | tail -n 1
 }
 
-reuse_or_generate_database_password() {
-  existing_password="$(read_existing_setting DATABASE_PASSWORD)"
-  if printf '%s\n' "$existing_password" | grep -qE "$DATABASE_PASSWORD_PATTERN"; then
+read_existing_setting() {
+  read_setting_from "$SERVER_ENVIRONMENT_FILE" "$1"
+}
+
+generate_password() {
+  head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32
+}
+
+reuse_or_generate_password() {
+  existing_password="$(read_setting_from "$1" "$2")"
+  if printf '%s\n' "$existing_password" | grep -qE "$GENERATED_PASSWORD_PATTERN"; then
     printf '%s\n' "$existing_password"
   else
-    head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32
+    generate_password
   fi
 }
 
+is_new_system_chosen() {
+  [ "$SYSTEM_CHOICE" = new ]
+}
+
+# The first box leads on its own broker, with logins this install makes.
+use_new_system_settings() {
+  CONTROLLER_ROLE=leader
+  MQTT_URL=$LOCAL_BROKER_URL
+  MQTT_USERNAME=$SERVER_BROKER_USERNAME
+  MQTT_PASSWORD="$(reuse_or_generate_password "$SERVER_ENVIRONMENT_FILE" MQTT_PASSWORD)"
+}
+
 # debconf talks over stdout, so db_get runs directly and never inside $(...).
-read_answers() {
-  db_get tempestas-server/role
-  CONTROLLER_ROLE="$RET"
+read_join_answers() {
+  CONTROLLER_ROLE=follower
   db_get tempestas-server/broker-url
   MQTT_URL="$RET"
   db_get tempestas-server/broker-username
   MQTT_USERNAME="$RET"
   db_get tempestas-server/broker-password
   MQTT_PASSWORD="${RET:-$(read_existing_setting MQTT_PASSWORD)}"
-  DATABASE_PASSWORD="$(reuse_or_generate_database_password)"
+}
+
+read_answers() {
+  db_get tempestas-server/system
+  SYSTEM_CHOICE="$RET"
+  if is_new_system_chosen; then
+    use_new_system_settings
+  else
+    read_join_answers
+  fi
+  DATABASE_PASSWORD="$(reuse_or_generate_password "$SERVER_ENVIRONMENT_FILE" DATABASE_PASSWORD)"
 }
 
 # The broker password then lives in server.env alone, not also in debconf's database.
@@ -132,11 +174,20 @@ forget_broker_password() {
 read_answers_or_stop() {
   read_answers
   forget_broker_password
+  if is_new_system_chosen && ! is_systemd_running; then
+    say "A new system starts its own broker, which needs systemd running, so nothing was configured."
+    say "Once it is: sudo dpkg-reconfigure tempestas-server"
+    db_stop
+    exit 0
+  fi
   if ! has_broker_login; then
     if is_configured; then
       say "A server needs a broker login, so nothing was changed."
     else
       say "The server is installed but not started: it has no broker login yet. Give it one with: sudo dpkg-reconfigure tempestas-server"
+      if is_systemd_running; then
+        keep_broker_off
+      fi
     fi
     db_stop
     exit 0
@@ -185,9 +236,23 @@ write_managed_settings() {
 # Every other line survives, PORT and AGENT_RELEASES_URL among them; the managed names come from what was just written.
 keep_unmanaged_settings() {
   managed_names="$(cut -d= -f1 "$1" | paste -sd '|')"
-  if is_configured; then
-    grep -vE "^[[:space:]]*($managed_names)[[:space:]]*=" "$SERVER_ENVIRONMENT_FILE" || true
+  if [ -f "$2" ]; then
+    grep -vE "^[[:space:]]*($managed_names)[[:space:]]*=" "$2" || true
   fi
+}
+
+# Root-only, and swapped in whole, so no reader ever sees half a file.
+replace_settings_file() {
+  settings_file="$1"
+  write_managed="$2"
+  partial_file="$settings_file.partial"
+  (
+    umask 077
+    "$write_managed" >"$partial_file"
+    keep_unmanaged_settings "$partial_file" "$settings_file" >>"$partial_file"
+  )
+  chown root:root "$partial_file"
+  mv "$partial_file" "$settings_file"
 }
 
 # A retry after a first install that failed must still start the server it wrote settings for.
@@ -215,15 +280,8 @@ put_back_previous_settings_on_failure() {
 }
 
 write_server_environment() {
-  partial_file="$SERVER_ENVIRONMENT_FILE.partial"
   keep_previous_settings_or_mark_first_start
-  (
-    umask 077
-    write_managed_settings >"$partial_file"
-    keep_unmanaged_settings "$partial_file" >>"$partial_file"
-  )
-  chown root:root "$partial_file"
-  mv "$partial_file" "$SERVER_ENVIRONMENT_FILE"
+  replace_settings_file "$SERVER_ENVIRONMENT_FILE" write_managed_settings
 }
 
 # A hand-installed unit in /etc outranks the package's and runs some other release's code.
@@ -368,6 +426,252 @@ report_health() {
   fi
 }
 
+runs_system_broker() {
+  [ "$(read_existing_setting CONTROLLER_ROLE)" = leader ] && [ "$(read_existing_setting MQTT_URL)" = "$LOCAL_BROKER_URL" ]
+}
+
+find_dynamic_security_plugin() {
+  dpkg -L mosquitto | grep '/mosquitto_dynamic_security\.so$' | head -n 1
+}
+
+write_broker_settings() {
+  cat <<SETTINGS
+# Written by tempestas-server's install, which rewrites it. Why each line: docs/Safety.md.
+allow_anonymous false
+listener 1883
+plugin $1
+plugin_opt_config_file $BROKER_LOGINS_FILE
+persistent_client_expiration 1h
+max_queued_messages 100
+SETTINGS
+}
+
+# Sets has_changed_broker_settings, as a running broker reads its settings only when it starts.
+update_broker_settings() {
+  plugin="$(find_dynamic_security_plugin)"
+  if [ -z "$plugin" ]; then
+    say "The mosquitto package has no dynamic security plugin, so the broker cannot keep its logins."
+    exit 1
+  fi
+  write_broker_settings "$plugin" >"$BROKER_SETTINGS_FILE.partial"
+  if cmp -s "$BROKER_SETTINGS_FILE.partial" "$BROKER_SETTINGS_FILE"; then
+    rm "$BROKER_SETTINGS_FILE.partial"
+    return
+  fi
+  mv "$BROKER_SETTINGS_FILE.partial" "$BROKER_SETTINGS_FILE"
+  has_changed_broker_settings=yes
+}
+
+write_broker_admin_options() {
+  (
+    umask 077
+    printf '%s\n' "-h 127.0.0.1" "-u $BROKER_ADMIN_USERNAME" "-P $1" >"$BROKER_ADMIN_OPTIONS_FILE"
+  )
+  chown root:root "$BROKER_ADMIN_OPTIONS_FILE"
+}
+
+# The admin password is kept only in a root-only options file, so it never shows in a process list.
+create_broker_logins_once() {
+  if [ -f "$BROKER_LOGINS_FILE" ]; then
+    if [ ! -f "$BROKER_ADMIN_OPTIONS_FILE" ]; then
+      say "$BROKER_LOGINS_FILE has no admin login in $BROKER_ADMIN_OPTIONS_FILE, so this install cannot manage it."
+      say "Move it aside to start the broker's logins afresh, then run: sudo dpkg --configure -a"
+      exit 1
+    fi
+    return
+  fi
+  admin_password="$(generate_password)"
+  write_broker_admin_options "$admin_password"
+  printf '%s\n%s\n' "$admin_password" "$admin_password" |
+    mosquitto_ctrl dynsec init "$BROKER_LOGINS_FILE" "$BROKER_ADMIN_USERNAME" >/dev/null
+  chown mosquitto:mosquitto "$BROKER_LOGINS_FILE"
+  chmod 0600 "$BROKER_LOGINS_FILE"
+  has_changed_broker_settings=yes
+}
+
+start_broker() {
+  systemctl enable --quiet "$BROKER_UNIT"
+  if [ "${has_changed_broker_settings:-no}" = yes ]; then
+    systemctl restart "$BROKER_UNIT"
+  else
+    systemctl start "$BROKER_UNIT"
+  fi
+}
+
+# mosquitto_ctrl exits 0 even when the broker refuses, so its output is what says whether it worked.
+read_broker_answer() {
+  mosquitto_ctrl -o "$BROKER_ADMIN_OPTIONS_FILE" dynsec "$@" 2>&1 || echo "Error: mosquitto_ctrl failed"
+}
+
+is_refusal() {
+  case "$1" in
+    *rror*) return 0 ;;
+  esac
+  return 1
+}
+
+run_broker_command() {
+  broker_answer="$(read_broker_answer "$@")"
+  if is_refusal "$broker_answer"; then
+    say "The broker refused $1 $2: $(printf '%s\n' "$broker_answer" | grep -i error)"
+    exit 1
+  fi
+}
+
+does_broker_accept_admin() {
+  ! is_refusal "$(read_broker_answer getDefaultACLAccess </dev/null)"
+}
+
+wait_for_broker() {
+  waited_seconds=0
+  until does_broker_accept_admin; do
+    if [ "$waited_seconds" -ge "$BROKER_WAIT_SECONDS" ]; then
+      say "The broker did not accept its admin login in ${BROKER_WAIT_SECONDS}s; see: journalctl -u $BROKER_UNIT -n 50"
+      exit 1
+    fi
+    sleep 1
+    waited_seconds=$((waited_seconds + 1))
+  done
+}
+
+has_broker_role() {
+  ! is_refusal "$(read_broker_answer getRole "$1" </dev/null)"
+}
+
+has_broker_client() {
+  ! is_refusal "$(read_broker_answer getClient "$1" </dev/null)"
+}
+
+does_client_hold_role() {
+  read_broker_answer getClient "$1" </dev/null | grep -q "[[:space:]]$2 (priority"
+}
+
+# Only ever adds: a permission dropped from a role here must also be removed from the boxes that have it.
+grant_permission() {
+  broker_answer="$(read_broker_answer addRoleACL "$1" "$2" "$3" allow </dev/null)"
+  case "$broker_answer" in
+    *"already exists"*) return ;;
+  esac
+  if is_refusal "$broker_answer"; then
+    say "The broker refused $2 $3 for $1: $(printf '%s\n' "$broker_answer" | grep -i error)"
+    exit 1
+  fi
+}
+
+# Reads "<kind> <topic>" lines; Mosquitto 2.0's roles do not expand %u, so a node's role names its own topics.
+define_role() {
+  role="$1"
+  if ! has_broker_role "$role"; then
+    run_broker_command createRole "$role" </dev/null
+  fi
+  while read -r permission_kind topic; do
+    grant_permission "$role" "$permission_kind" "$topic"
+  done
+}
+
+list_leader_server_permissions() {
+  cat <<PERMISSIONS
+publishClientSend $MQTT_ROOT/server/status
+publishClientSend $MQTT_ROOT/server/hello-request
+publishClientSend $MQTT_ROOT/node/+/gpio/set
+publishClientSend $MQTT_ROOT/node/+/control/heartbeat
+publishClientSend $MQTT_ROOT/node/+/update
+subscribePattern $MQTT_ROOT/node/+/#
+PERMISSIONS
+}
+
+# A node writes only its own subtree and never a command; server/status lets it fail safe on the server's will.
+list_node_permissions() {
+  node_root="$MQTT_ROOT/node/$1"
+  cat <<PERMISSIONS
+publishClientSend $node_root/hello
+publishClientSend $node_root/status
+publishClientSend $node_root/sensor/+/sample
+publishClientSend $node_root/gpio/result
+publishClientSend $node_root/gpio/state/+
+publishClientSend $node_root/alarm
+publishClientSend $node_root/update/status
+subscribeLiteral $node_root/gpio/set
+subscribeLiteral $node_root/control/heartbeat
+subscribeLiteral $node_root/update
+subscribeLiteral $MQTT_ROOT/server/status
+subscribeLiteral $MQTT_ROOT/server/hello-request
+PERMISSIONS
+}
+
+# A password is set again only on a configure that wrote settings, as setting one disconnects whoever holds it.
+make_login() {
+  username="$1"
+  password="$2"
+  role="$3"
+  if ! has_broker_client "$username"; then
+    printf '%s\n%s\n' "$password" "$password" | run_broker_command createClient "$username"
+  elif [ "$has_written_configuration" = yes ]; then
+    printf '%s\n%s\n' "$password" "$password" | run_broker_command setClientPassword "$username"
+  fi
+  if ! does_client_hold_role "$username" "$role"; then
+    run_broker_command addClientRole "$username" "$role" </dev/null
+  fi
+}
+
+# An agent.env pointing at another broker was set up by hand, and stays as it is.
+is_local_agent_managed_here() {
+  [ ! -f "$AGENT_ENVIRONMENT_FILE" ] ||
+    [ "$(read_setting_from "$AGENT_ENVIRONMENT_FILE" MQTT_URL)" = "$LOCAL_BROKER_URL" ]
+}
+
+read_local_node_id() {
+  existing_node_id="$(read_setting_from "$AGENT_ENVIRONMENT_FILE" TEMPESTAS_NODE_ID)"
+  printf '%s\n' "${existing_node_id:-$(hostname -s)}"
+}
+
+write_managed_agent_settings() {
+  printf '%s\n' "TEMPESTAS_NODE_ID=$LOCAL_NODE_ID" "MQTT_URL=$LOCAL_BROKER_URL"
+  printf '%s\n' "MQTT_USERNAME=$LOCAL_NODE_ID" "MQTT_PASSWORD=$LOCAL_NODE_PASSWORD"
+}
+
+# Sets has_changed_agent_settings, so the agent restarts only when its login changed.
+make_local_agent_login() {
+  if ! is_local_agent_managed_here; then
+    say "$AGENT_ENVIRONMENT_FILE points at another broker, so this box's agent was left as it is."
+    return
+  fi
+  LOCAL_NODE_ID="$(read_local_node_id)"
+  LOCAL_NODE_PASSWORD="$(reuse_or_generate_password "$AGENT_ENVIRONMENT_FILE" MQTT_PASSWORD)"
+  list_node_permissions "$LOCAL_NODE_ID" | define_role "$NODE_ROLE_PREFIX$LOCAL_NODE_ID"
+  make_login "$LOCAL_NODE_ID" "$LOCAL_NODE_PASSWORD" "$NODE_ROLE_PREFIX$LOCAL_NODE_ID"
+  previous_agent_settings="$(cat "$AGENT_ENVIRONMENT_FILE" 2>/dev/null || true)"
+  replace_settings_file "$AGENT_ENVIRONMENT_FILE" write_managed_agent_settings
+  if [ "$(cat "$AGENT_ENVIRONMENT_FILE")" != "$previous_agent_settings" ]; then
+    has_changed_agent_settings=yes
+  fi
+}
+
+# Checked on every configure, so a retry or an update repairs what an earlier run left unfinished.
+set_up_system_broker() {
+  update_broker_settings
+  create_broker_logins_once
+  start_broker
+  wait_for_broker
+  list_leader_server_permissions | define_role "$LEADER_SERVER_ROLE"
+  make_login "$(read_existing_setting MQTT_USERNAME)" "$(read_existing_setting MQTT_PASSWORD)" "$LEADER_SERVER_ROLE"
+  make_local_agent_login
+}
+
+# Installed on every server box, ready for a promotion, but run only by the leader.
+keep_broker_off() {
+  if systemctl is-enabled --quiet "$BROKER_UNIT" || systemctl is-active --quiet "$BROKER_UNIT"; then
+    systemctl disable --now --quiet "$BROKER_UNIT"
+    say "This box's broker was stopped: only the system's leader runs one."
+  fi
+}
+
+restart_local_agent_if_changed() {
+  if [ "${has_changed_agent_settings:-no}" = yes ] && systemctl is-enabled --quiet "$AGENT_UNIT" 2>/dev/null; then
+    systemctl restart "$AGENT_UNIT"
+  fi
+}
+
 configure_server() {
   create_service_user
   create_directories
@@ -405,6 +709,12 @@ configure_server() {
     forget_first_start
     say "$SERVER_UNIT is disabled or masked, so it was left off. To start it: sudo systemctl enable --now $SERVER_UNIT"
   fi
+  if runs_system_broker; then
+    set_up_system_broker
+  else
+    keep_broker_off
+  fi
+  restart_local_agent_if_changed
 }
 
 trap put_back_previous_settings_on_failure EXIT

@@ -111,7 +111,8 @@ against a checksum pinned in the build script, and a mismatch fails the build.
 /usr/lib/systemd/system/tempestas-server.service, tempestas-migrate@.service, tempestas-backup.service
 ```
 
-It depends on `postgresql (>= 17)`, so apt installs Postgres with it. The units run as the
+It depends on `postgresql (>= 17)` and `mosquitto`, so apt installs Postgres and the broker with it.
+The broker is on every server box, ready for a promotion, but runs only on the leader. The units run as the
 `tempestas` user, in `/var/lib/tempestas`, which holds the agent bundles the leader serves and the
 record of applied migrations. Backups go to `/var/backups/tempestas`, as they do on elantris.
 
@@ -131,13 +132,48 @@ scp dist/packages/tempestas-server_*_arm64.deb <host>:
 ssh -t <host> sudo apt install ./tempestas-server_*_arm64.deb
 ```
 
-The install asks four questions, through debconf: the role (`follower` or `leader`), the broker
-URL, and this server's broker username and password. Then, with no more input, it:
+The install asks one question first, through debconf: **start a new system, or join an existing
+one?** The default is to join, so an install with nobody to answer never makes a leader.
 
-1. creates the `tempestas` database and its role, with a generated password,
-2. writes `/etc/tempestas/server.env` as `0600 root`, and clears the broker password from debconf's
+**Start a new system** on the first box only. It asks nothing more, and:
+
+1. configures Mosquitto in `/etc/mosquitto/conf.d/tempestas.conf`: `allow_anonymous false`, a
+   listener on port 1883 on every interface, and the dynamic security plugin, which keeps the
+   broker's logins in `/var/lib/mosquitto/dynamic-security.json` as salted hashes,
+2. makes the broker's admin login once, kept only in `/etc/tempestas/broker-admin.options` as
+   `0600 root`, which `mosquitto_ctrl -o` reads so the password never shows in a process list,
+3. makes a login for the leader server, `tempestas-server`, and one for the agent on this box,
+   named after the box, each with a role that allows what
+   [Safety](../Safety.md#authentication-is-an-interlock-not-security) says it may do and nothing else,
+4. writes `server.env` as the leader on `mqtt://127.0.0.1:1883`, and `/etc/tempestas/agent.env`
+   with the agent's node name and login, both `0600 root`, and restarts the agent if it is
+   installed and its login changed.
+
+Every configure of a leader checks the broker's settings, roles and logins again, so a retry or an
+update finishes what an earlier run left undone. It restarts the broker only when its settings
+changed, and sets a password again only on a configure that wrote `server.env`, because setting one
+disconnects whoever holds it. An `agent.env` that points at another broker was set up by hand, and
+is left alone. Roles are only ever added to: Mosquitto 2.0's roles do not expand `%u`, so each node
+has its own, named `tempestas-node-<node>`.
+
+**Join an existing system** on every later box. It is always a follower, and asks for the
+system's broker URL and this server's broker username and password. It stops and disables this
+box's broker. Until "Add box" makes join codes (#219), make the follower's login on the leader:
+
+```bash
+sudo mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createClient <host>-server
+sudo mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createRole tempestas-follower-server
+sudo mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec addRoleACL tempestas-follower-server subscribePattern 'tempestas/v1/#' allow
+sudo mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec addRoleACL tempestas-follower-server publishClientSend tempestas/v1/server/hello-request allow
+sudo mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec addClientRole <host>-server tempestas-follower-server
+```
+
+Then, with no more input, both:
+
+1. create the `tempestas` database and its role, with a generated password,
+2. write `/etc/tempestas/server.env` as `0600 root`, and clear the broker password from debconf's
    database, so it is kept in one place,
-3. backs up and migrates, starts the server, and waits for `/api/health` to report `"db":true`.
+3. back up and migrate, start the server, and wait for `/api/health` to report `"db":true`.
 
 The broker URL, username and password may not contain spaces, quotes, backslashes or `$`, because
 systemd's `EnvironmentFile` would not pass them on as typed. debconf asks again when one does, up
@@ -145,37 +181,39 @@ to three times, and the install then refuses it.
 
 To change an answer later, run `sudo dpkg-reconfigure tempestas-server`. It offers what
 `server.env` holds now, because that is what the box runs, and an empty password keeps the current
-one. It rewrites the settings it manages: the four answers, `HARDWARE_DRIVER=mqtt` and the
-`DATABASE_*` ones. Every other line, such as `PORT`, `AGENT_RELEASES_URL` or one added by hand, is
-kept as it is. It reads the file as systemd does, enclosing quotes included, so a managed name
-with spaces around it or the `=` is still replaced, never left behind to win. If the migration
-check or the restart then fails, or the run is interrupted, the reconfigure fails and puts the
-previous `server.env` back, so no new role waits for the server's next start. The server is
-restarted before it is enabled, so a failed restart leaves it enabled or not as it was, though it
-may now be stopped. A first install that fails after writing `server.env` keeps it, and the next
-configure, normally `dpkg --configure -a`, starts and enables the server unless it is masked;
-`apt remove` abandons that retry. Changing the role takes a broker login to match: a follower's
-commands nothing, so a promoted box needs one that may command, and a demoted leader should lose
-its own.
+one. It rewrites the settings it manages: `CONTROLLER_ROLE`, the `MQTT_*` ones,
+`HARDWARE_DRIVER=mqtt` and the `DATABASE_*` ones. Every other line, such as `PORT`,
+`AGENT_RELEASES_URL` or one added by hand, is kept as it is. It reads the file as systemd does,
+enclosing quotes included, so a managed name with spaces around it or the `=` is still replaced,
+never left behind to win. If the migration check or the restart then fails, or the run is
+interrupted, the reconfigure fails and puts the previous `server.env` back, so no new role waits
+for the server's next start. The server is restarted before it is enabled, so a failed restart
+leaves it enabled or not as it was, though it may now be stopped. A first install that fails after
+writing `server.env` keeps it, and the next configure, normally `dpkg --configure -a`, starts and
+enables the server unless it is masked; `apt remove` abandons that retry. A new system needs
+systemd running, to start its broker; without it the install writes nothing and says to reconfigure.
 
 An install with nobody to answer, such as `DEBIAN_FRONTEND=noninteractive`, still succeeds. It
-leaves the server unstarted and says to run `dpkg-reconfigure`. To install unattended, give the
-answers first. They apply only to a box with no `server.env` yet; on a configured box,
-`server.env` wins.
+joins with no login, so it leaves the server unstarted and says to run `dpkg-reconfigure`. To
+install unattended, give the answers first. They apply only to a box with no `server.env` yet; on
+a configured box, `server.env` wins.
 
 ```bash
 sudo debconf-set-selections <<'ANSWERS'
-tempestas-server tempestas-server/role select follower
-tempestas-server tempestas-server/broker-url string mqtt://192.168.2.70:1883
+tempestas-server tempestas-server/system select new
+ANSWERS
+```
+
+or, to join:
+
+```bash
+sudo debconf-set-selections <<'ANSWERS'
+tempestas-server tempestas-server/system select join
+tempestas-server tempestas-server/broker-url string mqtt://192.168.2.50:1883
 tempestas-server tempestas-server/broker-username string <host>-server
 tempestas-server tempestas-server/broker-password password <password>
 ANSWERS
 ```
-
-A follower's broker login reads everything and writes only the hello request: make it on the
-leader, with a block in
-[../../apps/broker/mosquitto/tempestas.acl](../../apps/broker/mosquitto/tempestas.acl) like
-`taldain-server`'s.
 
 #### Updating it
 
@@ -216,7 +254,9 @@ checks for it.
 whatever its role, because another box may have been promoted meanwhile and two leaders would both
 command; the install says to start it with `sudo systemctl enable --now tempestas-server`, after a
 `dpkg-reconfigure` if it should no longer lead. **`apt remove` is not a demotion**: to take a
-leader out of service, demote it first or purge it. `apt purge` deletes `server.env` and the debconf answers. Neither touches the database
+leader out of service, demote it first or purge it. `apt purge` deletes `server.env`, the debconf
+answers and the broker's settings, admin login and logins, so Mosquitto falls back to its own
+defaults. Neither touches the database
 or its backups, which hold the only copy of the history, nor `/var/lib/tempestas`, with its
 migration records and agent bundles, nor the `tempestas` user, which the agent package shares.
 
@@ -240,6 +280,14 @@ migration records and agent bundles, nor the `tempestas` user, which the agent p
   its own, because the install's real work happens in units. In the host's namespace, systemd
   never finishes booting on GitHub's runners. It mounts the package under `/srv`: systemd
   mounts a fresh `/tmp` at boot and hides anything mounted there.
+- **Ubuntu confines `/usr/sbin/mosquitto` with an AppArmor profile, and Debian does not.** The
+  profile, from Ubuntu's `apparmor` package, lets the broker read its config and `mosquitto.db`
+  only, so it denies the dynamic security file and the admin login is refused. It reaches into the
+  privileged bench container too, so the server check runs a copy of the binary from
+  `/usr/local/sbin`. Raspberry Pi OS runs no AppArmor (taldain's kernel has only `capability`),
+  and trixie's `apparmor` ships no such profile. A new system on an Ubuntu host would need
+  `/var/lib/mosquitto/dynamic-security.json rw,` and the same for `.new` in
+  `/etc/apparmor.d/local/mosquitto`.
 - **The agent's bench check runs no systemd.** Its containers prove the install, the user, the
   imports and the removal. They do not start the unit; a real box does.
 - **`gpio` and `i2c` are in the unit's `SupplementaryGroups`.** A box without those groups cannot

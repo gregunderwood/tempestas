@@ -5,6 +5,11 @@ set -e
 if [ "$1" = purge ]; then
   rm -f /etc/tempestas/server.env /etc/tempestas/server.env.previous /etc/tempestas/server.env.partial
   rm -f /var/lib/tempestas/server-first-start-pending
+  rm -f /etc/mosquitto/conf.d/tempestas.conf /etc/mosquitto/conf.d/tempestas.conf.partial
+  rm -f /etc/tempestas/broker-admin.options /var/lib/mosquitto/dynamic-security.json
+  if [ -d /run/systemd/system ]; then
+    systemctl try-restart mosquitto.service || true
+  fi
   if [ -e /usr/share/debconf/confmodule ]; then
     . /usr/share/debconf/confmodule
     db_purge

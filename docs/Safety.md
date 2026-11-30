@@ -368,6 +368,15 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    | `taldain`            | **only its own** subtree, never a command    | its heartbeat, update, server/status and hello-request | Sensor-only, so it has no gpio topics either way                               |
    | `tempestas-observer` | **nothing**                                  | the whole tree                                         | The node credential cannot read its own samples, so a logger cannot borrow it  |
 
+   A box set up as a new system by the server package keeps these identities in Mosquitto's dynamic
+   security plugin instead, made by
+   [its postinst](../apps/server/packaging/postinst), which must stay in step with this table.
+   `tempestas-server` holds the role `tempestas-leader-server`. Each node holds its own
+   `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
+   `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A packaged box does not
+   know its interface's name, so its listener is on every interface, with `allow_anonymous false`
+   still ahead of it.
+
    Authentication says who a client is; only the ACL says whose relays it may command. Both halves
    were verified against the live broker with QoS-1 publishes, since **a denied QoS-0 publish is
    silent** and looks exactly like success — check for `PUBACK RC:135`, do not infer from no error.
