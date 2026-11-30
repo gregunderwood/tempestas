@@ -1,0 +1,195 @@
+import { join } from 'node:path';
+import { inject } from 'vitest';
+import { DataSource } from 'typeorm';
+import { FixedClock } from '../app/common/clock';
+import { postgresConnectionOptions } from '../app/common/postgres-connection';
+import { runAsSuperuser } from '../migrations/round-trip/throwaway-postgres';
+import {
+  ALL_MIGRATIONS,
+  SnapshotLoadRefused,
+  loadSiteSnapshot,
+  type SiteSnapshotLoadResult,
+} from './load-site-snapshot';
+import type { SiteSnapshotLine } from './site-snapshot';
+import { readSnapshotLines } from './snapshot-lines';
+
+const throwawayPostgres = inject('throwawayPostgres');
+const SAMPLE_SNAPSHOT = join(
+  __dirname,
+  '../../../../tools/sandbox/sample-site.jsonl.gz',
+);
+const LOADED_AT = new Date('2026-12-01T09:30:00.000Z');
+const SAMPLE_HISTORY_TO = new Date('2026-11-28T20:00:00Z');
+const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+const OLDER_SCHEMA_MIGRATION = 'AddNodeUpdates1795546658688';
+const MIGRATION_AFTER_THE_OLDER_SCHEMA = 'AddStaleSensorPeriods1795905221325';
+const VIRTUAL_ENVIRONMENT = 'sandbox';
+
+let databaseCount = 0;
+
+function createFreshDatabase(): string {
+  databaseCount += 1;
+  const database = `snapshot_load_${databaseCount}`;
+  runAsSuperuser(
+    throwawayPostgres.containerId,
+    `CREATE DATABASE ${database} OWNER ${throwawayPostgres.username}`,
+  );
+  return database;
+}
+
+function settingsFor(database: string) {
+  return (name: string): string | undefined =>
+    ({
+      DATABASE_HOST: '127.0.0.1',
+      DATABASE_PORT: String(throwawayPostgres.port),
+      DATABASE_USER: throwawayPostgres.username,
+      DATABASE_PASSWORD: throwawayPostgres.password,
+      DATABASE_NAME: database,
+    })[name];
+}
+
+async function load(
+  database: string,
+  lines: AsyncIterable<SiteSnapshotLine> = readSnapshotLines(SAMPLE_SNAPSHOT),
+  environment = VIRTUAL_ENVIRONMENT,
+): Promise<SiteSnapshotLoadResult> {
+  return loadSiteSnapshot(lines, {
+    environment,
+    readSetting: settingsFor(database),
+    clock: new FixedClock(LOADED_AT),
+  });
+}
+
+async function query<Row>(database: string, sql: string): Promise<Row[]> {
+  const source = await new DataSource(
+    postgresConnectionOptions(settingsFor(database)),
+  ).initialize();
+  try {
+    return await source.query(sql);
+  } finally {
+    await source.destroy();
+  }
+}
+
+async function* withHeaderChanged(
+  change: (line: SiteSnapshotLine) => SiteSnapshotLine,
+): AsyncGenerator<SiteSnapshotLine> {
+  for await (const line of readSnapshotLines(SAMPLE_SNAPSHOT)) {
+    yield line.kind === 'header' ? change(line) : line;
+  }
+}
+
+async function* withoutEndLine(): AsyncGenerator<SiteSnapshotLine> {
+  for await (const line of readSnapshotLines(SAMPLE_SNAPSHOT)) {
+    if (line.kind !== 'end') {
+      yield line;
+    }
+  }
+}
+
+describe('loadSiteSnapshot on Postgres', () => {
+  it('loads every row of the sample site into a fresh database', async () => {
+    const database = createFreshDatabase();
+
+    const result = await load(database);
+
+    const [counts] = await query<Record<string, string>>(
+      database,
+      `SELECT (SELECT count(*) FROM zones) AS zones, (SELECT count(*) FROM nodes) AS nodes,
+              (SELECT count(*) FROM devices) AS devices,
+              (SELECT count(*) FROM sensor_readings) AS sensor_readings,
+              (SELECT count(*) FROM pin_transitions) AS pin_transitions`,
+    );
+    expect(
+      Object.fromEntries(
+        Object.entries(counts).map(([table, count]) => [table, Number(count)]),
+      ),
+    ).toEqual(result.rowCounts);
+    expect(result.rowCounts['sensor_readings']).toBeGreaterThan(0);
+  });
+
+  it('keeps nodes admitted, so no hello has to be caught, but offline until their agents speak', async () => {
+    const database = createFreshDatabase();
+    await load(database);
+
+    const nodes = await query<{ status: string; online: boolean }>(
+      database,
+      'SELECT status, online FROM nodes',
+    );
+
+    expect(nodes.every((node) => node.status === 'admitted')).toBe(true);
+    expect(nodes.every((node) => !node.online)).toBe(true);
+  });
+
+  it('moves the history so its newest reading is now and its window the last 14 days', async () => {
+    const database = createFreshDatabase();
+
+    const result = await load(database);
+
+    const [window] = await query<{ newest: Date; oldest: Date }>(
+      database,
+      'SELECT max(created_at) AS newest, min(created_at) AS oldest FROM sensor_readings',
+    );
+    expect(result.shiftedByMs).toBe(
+      LOADED_AT.getTime() - SAMPLE_HISTORY_TO.getTime(),
+    );
+    expect(window.newest.toISOString()).toBe(LOADED_AT.toISOString());
+    expect(LOADED_AT.getTime() - window.oldest.getTime()).toBeLessThan(
+      FOURTEEN_DAYS_MS,
+    );
+  });
+
+  it('migrates a snapshot from an older server forward, as a deploy would', async () => {
+    const database = createFreshDatabase();
+
+    const result = await load(
+      database,
+      withHeaderChanged((header) => ({
+        ...header,
+        schemaMigration: OLDER_SCHEMA_MIGRATION,
+      })),
+    );
+
+    expect(result.migratedForward).toContain(MIGRATION_AFTER_THE_OLDER_SCHEMA);
+    const applied = await query<{ name: string }>(
+      database,
+      'SELECT name FROM migrations',
+    );
+    expect(applied).toHaveLength(ALL_MIGRATIONS.length);
+  });
+
+  it('leaves no rows behind from a snapshot cut short', async () => {
+    const database = createFreshDatabase();
+
+    await expect(load(database, withoutEndLine())).rejects.toThrow(
+      SnapshotLoadRefused,
+    );
+
+    const [{ count }] = await query<{ count: string }>(
+      database,
+      'SELECT count(*) FROM sensor_readings',
+    );
+    expect(Number(count)).toBe(0);
+  });
+
+  it('refuses a database that already holds a site', async () => {
+    const database = createFreshDatabase();
+    await load(database);
+
+    await expect(load(database)).rejects.toThrow(/fresh one/);
+  });
+
+  it('refuses to load into production before it touches the database', async () => {
+    const database = createFreshDatabase();
+
+    await expect(
+      load(database, readSnapshotLines(SAMPLE_SNAPSHOT), 'production'),
+    ).rejects.toThrow(SnapshotLoadRefused);
+
+    const tables = await query<{ table_name: string }>(
+      database,
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`,
+    );
+    expect(tables).toEqual([]);
+  });
+});
