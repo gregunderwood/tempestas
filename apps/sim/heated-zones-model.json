@@ -1,0 +1,115 @@
+{
+  "$comment": [
+    "Constants for the zones kept above freezing by a heater and heat tape. Each zone is its own",
+    "air, losing heat toward a blend of outdoors and whatever its sheltered side faces, and gaining",
+    "a fixed rate from each heat source that is running. Every value carries its provenance, as in",
+    "greenhouse-model.json, and every value here is still an ESTIMATE: see known_gaps.",
+    "",
+    "Sources:",
+    "  estimate            a documented guess from the hardware docs, not fitted from any data",
+    "",
+    "Refitting: with a zone's probe history, its relay transitions and outdoor temperature, fit",
+    "heat_loss_per_minute and the surroundings from a stretch with every source off, then each",
+    "heat source's rate from a stretch with only it running. Change value and source together."
+  ],
+  "zones": {
+    "pumphouse": {
+      "heat_loss_per_minute": {
+        "value": 0.003,
+        "source": "estimate",
+        "note": "A time constant of about 5.5 h for a small insulated shed. Awaits a fit from patji's recorded history"
+      },
+      "outdoor_share": {
+        "value": 0.8,
+        "source": "estimate",
+        "note": "Walls and roof face outdoors; the slab faces the ground"
+      },
+      "sheltered_side_temp_c": {
+        "value": 4.0,
+        "source": "estimate",
+        "note": "Ground below the frost line"
+      },
+      "heat_sources": {
+        "heater": {
+          "value": 0.06,
+          "source": "estimate",
+          "note": "Space heater through the JQX-62F contactor; wattage not recorded. Holds about +20 C over the surroundings with the tape"
+        },
+        "heat_tape": {
+          "value": 0.008,
+          "source": "estimate",
+          "note": "Heats the pipes, modelled as heating the zone's air; kept under 600 W on the Songle contact"
+        }
+      },
+      "probes": {
+        "pumphouse-pipes": {
+          "temp_offset_c": {
+            "value": 0.0,
+            "source": "estimate",
+            "note": "patji's probe on the coldest pipe"
+          }
+        },
+        "pumphouse-air-1": {
+          "temp_offset_c": {
+            "value": 0.0,
+            "source": "estimate",
+            "note": "patji's first air probe"
+          }
+        },
+        "pumphouse-air-2": {
+          "temp_offset_c": {
+            "value": 0.0,
+            "source": "estimate",
+            "note": "patji's second air probe"
+          }
+        }
+      }
+    },
+    "crawlspace": {
+      "heat_loss_per_minute": {
+        "value": 0.003,
+        "source": "estimate",
+        "note": "Awaits a fit once braize has run long enough to record a winter night with the heater off"
+      },
+      "outdoor_share": {
+        "value": 0.5,
+        "source": "estimate",
+        "note": "Vents and perimeter face outdoors; the floor above faces the heated house"
+      },
+      "sheltered_side_temp_c": {
+        "value": 10.0,
+        "source": "estimate",
+        "note": "Between the house above and the ground below"
+      },
+      "heat_sources": {
+        "heater": {
+          "value": 0.04,
+          "source": "estimate",
+          "note": "About 750 W on low, through a contactor"
+        },
+        "heat_tape": {
+          "value": 0.005,
+          "source": "estimate",
+          "note": "Heats the pipes, modelled as heating the zone's air"
+        }
+      },
+      "probes": {
+        "crawlspace-air": {
+          "temp_offset_c": {
+            "value": 0.0,
+            "source": "estimate",
+            "note": "braize's one probe, 28-3ce1d4436ee8"
+          }
+        }
+      }
+    }
+  },
+  "known_gaps": {
+    "$comment": "Where the model is knowingly wrong, so nobody tunes a rule against a guess.",
+    "all_estimated": "Every constant in this file is an estimate. The pumphouse awaits a fit from patji's recorded history, which needs a site snapshot to reach the sim; the crawlspace awaits braize recording a winter. Do not tune a setpoint against these numbers.",
+    "one_air_per_zone": "Each zone is one well-mixed air. The pipe probe and the air probes read the same temperature, so the coldest-probe rule cannot be exercised by a gradient yet; the heat tape warms the whole air rather than the pipe it is wrapped on.",
+    "probe_offsets": "Every probe offset is 0. No paired reading against a reference thermometer has been taken for any of them.",
+    "constant_heat_rates": "A heat source adds a fixed rate whatever the temperature difference, and a heater's own built-in thermostat is not modelled.",
+    "outdoor": "The zones share the greenhouse's sine day/night curve, so a cold night is cold everywhere at once, but it is not real weather and has no wind."
+  }
+}

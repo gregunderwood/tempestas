@@ -165,3 +165,13 @@ hour and temperature so like can be compared with like across several days.
 burner off and let it draw down under light.** A couple of hours is enough. That
 is the same sealed run already planned for the humidity question — one run
 answers both.
+
+## The heated zones
+
+`heated-zones-model.json` has no fit yet: every value is a documented estimate,
+with a `known_gaps` entry saying so. Each zone is one first-order air, so a fit
+needs three things from the same night: the zone's probe history, its relay
+transitions, and outdoor temperature. A stretch with every heat source off
+gives `heat_loss_per_minute` and the surroundings; a stretch with one source
+running gives that source's rate. Write the result with its `source`, as for
+the greenhouse.

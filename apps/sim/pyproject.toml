@@ -1,7 +1,7 @@
 [project]
 name = "tempestas-sim"
 version = "0.1.0"
-description = "One greenhouse, shared by every agent in the sandbox."
+description = "The site's air - the greenhouse and its heated zones - shared by every agent in the sandbox."
 requires-python = ">=3.11"
 license = "BUSL-1.1"
 # Dependency-free so the sandbox runs anywhere the agent does, without a wheel to build.
