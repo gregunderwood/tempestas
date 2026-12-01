@@ -78,6 +78,7 @@ describe('parseNodeTopic', () => {
     ['tempestas/v1/node/elantris/alarm', 'alarm'],
     ['tempestas/v1/node/elantris/update', 'update'],
     ['tempestas/v1/node/elantris/update/status', 'update-status'],
+    ['tempestas/v1/node/elantris/config', 'node-config'],
   ])('parses %s as %s', (topic, kind) => {
     expect(parseNodeTopic(topic)).toEqual({ nodeId: 'elantris', kind });
   });
@@ -628,9 +629,10 @@ describe('decodeUpdateStatus', () => {
 });
 
 describe('the command topics', () => {
-  it('include the update command alongside gpio', () => {
+  it('include the update and config commands alongside gpio', () => {
     expect(isCommandTopicKind('gpio-set')).toBe(true);
     expect(isCommandTopicKind('update')).toBe(true);
+    expect(isCommandTopicKind('node-config')).toBe(true);
     expect(isCommandTopicKind('alarm')).toBe(false);
     expect(isCommandTopicKind('unknown')).toBe(false);
   });
@@ -640,5 +642,6 @@ describe('the command topics', () => {
 
     expect(readCommandIssuer('gpio-set', command)).toBe('laptop');
     expect(readCommandIssuer('update', command)).toBe('laptop');
+    expect(readCommandIssuer('node-config', command)).toBe('laptop');
   });
 });

@@ -132,11 +132,15 @@ ANSWERS
     sleep 1
     mosquitto_pub -h 127.0.0.1 -u "$node_id" -P "$node_password" -t tempestas/v1/node/someone-else/hello -m foreign
     mosquitto_pub -h 127.0.0.1 -u "$node_id" -P "$node_password" -t "tempestas/v1/node/$node_id/gpio/set" -m command
+    mosquitto_pub -h 127.0.0.1 -u "$node_id" -P "$node_password" -t "tempestas/v1/node/$node_id/config" -m settings
+    mosquitto_pub -h 127.0.0.1 -u "$node_id" -P "$node_password" -t "tempestas/v1/node/$node_id/config/result" -m answer
     mosquitto_pub -h 127.0.0.1 -u "$node_id" -P "$node_password" -t "tempestas/v1/node/$node_id/hello" -m own
     wait "$listener" || true
     grep -q " own$" "$seen" || fail "the node login could not publish its own hello"
     ! grep -q " foreign$" "$seen" || fail "the node login published on another node topic"
     ! grep -q " command$" "$seen" || fail "the node login published a command"
+    ! grep -q " settings$" "$seen" || fail "the node login published its own settings"
+    grep -q " answer$" "$seen" || fail "the node login could not answer its settings"
   }
   # What the agent subscribes to, each published by the server login, which must reach the node.
   require_node_receives_its_commands() {
@@ -144,9 +148,13 @@ ANSWERS
     node_id="$(read_agent_setting MQTT_USERNAME)"
     node_root="tempestas/v1/node/$node_id"
     server_password="$(read_setting MQTT_PASSWORD)"
-    local topics=("$node_root/gpio/set" "$node_root/control/heartbeat" "$node_root/update" tempestas/v1/server/status tempestas/v1/server/hello-request)
+    local topics=("$node_root/gpio/set" "$node_root/control/heartbeat" "$node_root/update" "$node_root/config" tempestas/v1/server/status tempestas/v1/server/hello-request)
+    local topic_options=()
+    for topic in "${topics[@]}"; do
+      topic_options+=(-t "$topic")
+    done
     mosquitto_sub -h 127.0.0.1 -u "$node_id" -P "$(read_agent_setting MQTT_PASSWORD)" -q 1 \
-      -t "${topics[0]}" -t "${topics[1]}" -t "${topics[2]}" -t "${topics[3]}" -t "${topics[4]}" -v -W 4 >"$heard" 2>/dev/null &
+      "${topic_options[@]}" -v -W 4 >"$heard" 2>/dev/null &
     listener=$!
     sleep 1
     for topic in "${topics[@]}"; do

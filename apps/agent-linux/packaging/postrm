@@ -4,3 +4,9 @@ set -e
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || true
 fi
+
+# The leader's saved settings for this node go with a purge, never with a plain remove.
+if [ "$1" = purge ]; then
+  rm -rf /var/lib/tempestas/agent
+  rmdir /var/lib/tempestas 2>/dev/null || true
+fi

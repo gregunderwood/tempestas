@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # tools/check-agent-deb.sh <tempestas-agent .deb>
-# Installs the package in clean bookworm and trixie containers, checks its user, unit and imports, starts it bare, then removes it.
+# Installs the package in clean bookworm and trixie containers, checks its user, unit and imports,
+# starts it bare, takes settings from a stand-in leader and boots from them, then removes it;
+# then runs the unit under systemd on trixie through the same settings.
 
 set -euo pipefail
 
@@ -10,50 +12,186 @@ DEBIAN_RELEASES=(bookworm trixie)
 check_in_container() {
   local debian_release="$1"
   echo "Checking $(basename "$PACKAGE_FILE") on Debian $debian_release" >&2
-  docker run --rm --volume "$PACKAGE_FILE:/tmp/tempestas-agent.deb:ro" "debian:$debian_release" bash -euo pipefail -c '
-    export DEBIAN_FRONTEND=noninteractive
-    export PYTHONPATH=/usr/lib/tempestas/agent:/usr/lib/tempestas/agent/vendor
-    apt-get update -qq
-    apt-get install -y -qq /tmp/tempestas-agent.deb >/dev/null
-    getent passwd tempestas >/dev/null
-    test -f /usr/lib/systemd/system/tempestas-agent.service
-    test -d /etc/tempestas
-    test ! -e /etc/tempestas/agent.toml
-    cd /
-    python3 -c "
+  docker run --rm --interactive --volume "$PACKAGE_FILE:/tmp/tempestas-agent.deb:ro" "debian:$debian_release" \
+    bash -euo pipefail -s <<'IN_CONTAINER'
+export DEBIAN_FRONTEND=noninteractive
+export PYTHONPATH=/usr/lib/tempestas/agent:/usr/lib/tempestas/agent/vendor
+SAVED_SETTINGS=/var/lib/tempestas/agent/node-config.json
+NODE_ROOT=tempestas/v1/node/bench
+LEADER=bench-leader
+
+apt-get update -qq
+apt-get install -y -qq /tmp/tempestas-agent.deb mosquitto mosquitto-clients >/dev/null
+getent passwd tempestas >/dev/null
+test -f /usr/lib/systemd/system/tempestas-agent.service
+test -d /etc/tempestas
+test ! -e /etc/tempestas/agent.toml
+cd /
+python3 -c "
 import sys
 import paho.mqtt.client, smbus2
 from tempestas_agent import agent
 from tempestas_agent.version import is_installed_from_a_package, read_agent_version
 assert is_installed_from_a_package()
-print(\"  Python\", sys.version.split()[0], \"imports the agent, which reports\", read_agent_version())
+print('  Python', sys.version.split()[0], 'imports the agent, which reports', read_agent_version())
 "
-    python3 -m tempestas_agent --help >/dev/null
-    run_agent_as_its_user() {
-      local run_status=0
-      TEMPESTAS_NODE_ID=bench MQTT_URL=mqtt://127.0.0.1:1 timeout -s INT 5 \
-        runuser -u tempestas -- python3 -m tempestas_agent --config-if-present /etc/tempestas/agent.toml \
-        --lock-file /tmp/agent.lock >/tmp/agent.log 2>&1 || run_status=$?
-      echo "$run_status"
-    }
-    test "$(run_agent_as_its_user)" = 124 || { cat /tmp/agent.log; exit 1; }
-    grep -q "starting bare" /tmp/agent.log
-    grep -q "sensor=no sensor configured" /tmp/agent.log
-    grep -q "cannot drive a pin at all" /tmp/agent.log
-    echo "  With no agent.toml the agent starts bare, with no sensor and no pin"
-    install -m 0600 /dev/null /etc/tempestas/agent.toml
-    run_status="$(run_agent_as_its_user)"
-    test "$run_status" = 2 || { cat /tmp/agent.log; exit 1; }
-    grep -q "refusing to start: cannot read the settings file" /tmp/agent.log
-    if grep -q "starting bare" /tmp/agent.log; then cat /tmp/agent.log; exit 1; fi
-    rm /etc/tempestas/agent.toml
-    echo "  An agent.toml it cannot read stops it rather than starting it bare"
-    apt-get remove -y -qq tempestas-agent >/dev/null
-    test ! -e /usr/lib/tempestas/agent
-  '
+python3 -m tempestas_agent --help >/dev/null
+
+fail_with_log() {
+  echo "$1" >&2
+  cat /tmp/agent.log >&2
+  exit 1
+}
+
+# As the unit runs it, but in the foreground: these containers have no systemd.
+run_agent_as_its_user() {
+  local seconds="$1" broker_url="$2"
+  shift 2
+  local run_status=0
+  TEMPESTAS_NODE_ID=bench MQTT_URL="$broker_url" timeout -s INT "$seconds" \
+    runuser -u tempestas -- python3 -m tempestas_agent --config-if-present /etc/tempestas/agent.toml \
+    --saved-config "$SAVED_SETTINGS" --lock-file /tmp/agent.lock "$@" >/tmp/agent.log 2>&1 || run_status=$?
+  echo "$run_status"
+}
+
+install -d -o tempestas -g tempestas -m 0750 /var/lib/tempestas/agent
+test "$(run_agent_as_its_user 5 mqtt://127.0.0.1:1)" = 124 || fail_with_log "the bare agent did not keep running"
+grep -q "starting bare" /tmp/agent.log
+grep -q "sensor=no sensor configured" /tmp/agent.log
+grep -q "cannot drive a pin at all" /tmp/agent.log
+echo "  With no agent.toml the agent starts bare, with no sensor and no pin"
+
+install -m 0600 /dev/null /etc/tempestas/agent.toml
+run_status="$(run_agent_as_its_user 5 mqtt://127.0.0.1:1)"
+test "$run_status" = 2 || fail_with_log "an unreadable agent.toml did not stop the agent"
+grep -q "refusing to start: cannot read the settings file" /tmp/agent.log
+if grep -q "starting bare" /tmp/agent.log; then fail_with_log "an unreadable agent.toml started it bare"; fi
+rm /etc/tempestas/agent.toml
+echo "  An agent.toml it cannot read stops it rather than starting it bare"
+
+mosquitto >/tmp/mosquitto.log 2>&1 &
+broker=$!
+sleep 1
+mosquitto_sub -t "$NODE_ROOT/hello" -C 1 -W 20 >/tmp/hello.json &
+hello_listener=$!
+agent_status_file=/tmp/agent-status
+(run_agent_as_its_user 30 mqtt://127.0.0.1:1883 --simulated >"$agent_status_file") &
+agent_runner=$!
+wait "$hello_listener" || fail_with_log "the bare agent sent no hello"
+mosquitto_pub -t "$NODE_ROOT/control/heartbeat" -q 0 \
+  -m "{\"schema\":\"heartbeat/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"controller\":\"$LEADER\",\"epoch\":1,\"agentVersion\":null}"
+sleep 1
+mosquitto_sub -t "$NODE_ROOT/config/result" -C 1 -W 20 >/tmp/config-result.json &
+result_listener=$!
+sleep 1
+mosquitto_pub -t "$NODE_ROOT/config" -q 1 \
+  -m "{\"schema\":\"nodeConfig/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"id\":\"bench-config\",\"issuedBy\":\"$LEADER\",\"expiresAt\":\"$(date -u -d '+1 minute' +%FT%TZ)\",\"revision\":1,\"sensor\":{\"kind\":\"none\"},\"lines\":[{\"pin\":16,\"failsafe\":1},{\"pin\":20,\"failsafe\":0}]}"
+wait "$result_listener" || fail_with_log "the agent did not answer the configuration"
+wait "$agent_runner"
+grep -q '"accepted": true' /tmp/config-result.json || fail_with_log "the configuration was refused: $(cat /tmp/config-result.json)"
+test "$(cat "$agent_status_file")" = 75 || fail_with_log "the agent did not restart to apply it"
+test "$(stat -c '%U %a' "$SAVED_SETTINGS")" = "tempestas 640"
+echo "  It accepts settings from the bound leader, saves them as its own user and restarts"
+
+kill "$broker"
+wait "$broker" || true
+test "$(run_agent_as_its_user 5 mqtt://127.0.0.1:1 --simulated)" = 124 || fail_with_log "the agent did not start from its saved settings"
+grep -q "starting from the leader's settings saved in $SAVED_SETTINGS" /tmp/agent.log
+grep -q "gpio=simulated gpio (2 lines)" /tmp/agent.log
+echo "  With no broker it starts from the saved settings, claiming their lines"
+
+apt-get remove -y -qq tempestas-agent >/dev/null
+test ! -e /usr/lib/tempestas/agent
+test -e "$SAVED_SETTINGS"
+apt-get purge -y -qq tempestas-agent >/dev/null
+test ! -e /var/lib/tempestas/agent
+echo "  A remove keeps the saved settings and a purge removes them"
+IN_CONTAINER
+}
+
+SYSTEMD_RELEASE=trixie
+SYSTEMD_IMAGE="tempestas-check-systemd:$SYSTEMD_RELEASE"
+SYSTEMD_CONTAINER="tempestas-agent-check-$$"
+
+remove_systemd_container() {
+  docker rm --force "$SYSTEMD_CONTAINER" >/dev/null 2>&1 || true
+}
+
+# The unit as systemd runs it: its state directory under ProtectSystem=strict, and its restart into new settings.
+check_under_systemd() {
+  echo "Checking $(basename "$PACKAGE_FILE") on Debian $SYSTEMD_RELEASE under systemd" >&2
+  docker build --quiet --tag "$SYSTEMD_IMAGE" - >/dev/null <<DOCKERFILE
+FROM debian:$SYSTEMD_RELEASE
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
+CMD ["/lib/systemd/systemd"]
+DOCKERFILE
+  trap remove_systemd_container EXIT
+  docker run --detach --name "$SYSTEMD_CONTAINER" --privileged --cgroupns=private \
+    --tmpfs /run --tmpfs /run/lock \
+    --volume "$PACKAGE_FILE:/srv/tempestas-agent.deb:ro" "$SYSTEMD_IMAGE" >/dev/null
+  docker exec --interactive "$SYSTEMD_CONTAINER" bash -euo pipefail -s <<'UNDER_SYSTEMD'
+export DEBIAN_FRONTEND=noninteractive
+SAVED_SETTINGS=/var/lib/tempestas/agent/node-config.json
+NODE_ROOT=tempestas/v1/node/bench
+LEADER=bench-leader
+
+fail() {
+  echo "FAILED: $1" >&2
+  journalctl --unit tempestas-agent --no-pager | tail -n 30 >&2
+  exit 1
+}
+wait_until() {
+  local seconds="$1"
+  shift
+  for _ in $(seq "$seconds"); do
+    if "$@"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+is_system_up() {
+  case "$(systemctl is-system-running 2>/dev/null)" in running | degraded) return 0 ;; esac
+  return 1
+}
+is_agent_active() { systemctl is-active --quiet tempestas-agent; }
+has_restarted_into_saved_settings() {
+  journalctl --unit tempestas-agent --no-pager | grep -q "starting from the leader's settings saved in $SAVED_SETTINGS"
+}
+
+wait_until 90 is_system_up || fail "systemd did not finish booting"
+apt-get update -qq
+apt-get install -y -qq mosquitto /srv/tempestas-agent.deb >/dev/null
+# The image's policy-rc.d keeps an install from starting services.
+systemctl start mosquitto
+# A virtual environment, so a simulated sensor is a setting the agent will take.
+printf '%s\n' TEMPESTAS_NODE_ID=bench MQTT_URL=mqtt://127.0.0.1:1883 TEMPESTAS_ENVIRONMENT=bench-trial >/etc/tempestas/agent.env
+chmod 0600 /etc/tempestas/agent.env
+mosquitto_sub -t "$NODE_ROOT/hello" -C 1 -W 30 >/tmp/hello.json &
+hello_listener=$!
+sleep 1
+systemctl restart tempestas-agent
+wait_until 20 is_agent_active || fail "the bare agent did not start under systemd"
+test "$(stat -c '%U %a' /var/lib/tempestas/agent)" = "tempestas 750" || fail "the unit did not make its state directory"
+wait "$hello_listener" || fail "the agent under systemd sent no hello"
+mosquitto_pub -t "$NODE_ROOT/control/heartbeat" -q 0 \
+  -m "{\"schema\":\"heartbeat/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"controller\":\"$LEADER\",\"epoch\":1,\"agentVersion\":null}"
+sleep 1
+mosquitto_sub -t "$NODE_ROOT/config/result" -C 1 -W 20 >/tmp/config-result.json &
+result_listener=$!
+sleep 1
+mosquitto_pub -t "$NODE_ROOT/config" -q 1 \
+  -m "{\"schema\":\"nodeConfig/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"id\":\"bench-config\",\"issuedBy\":\"$LEADER\",\"expiresAt\":\"$(date -u -d '+1 minute' +%FT%TZ)\",\"revision\":1,\"sensor\":{\"kind\":\"simulated\"},\"lines\":[]}"
+wait "$result_listener" || fail "the agent did not answer the configuration"
+grep -q '"accepted": true' /tmp/config-result.json || fail "the configuration was refused: $(cat /tmp/config-result.json)"
+wait_until 30 has_restarted_into_saved_settings || fail "systemd did not restart the agent into its saved settings"
+wait_until 20 is_agent_active || fail "the agent did not stay up on its saved settings"
+test "$(stat -c '%U %a' "$SAVED_SETTINGS")" = "tempestas 640" || fail "the saved settings have the wrong owner or mode"
+echo "  Under systemd it saves settings in its state directory and restarts into them"
+UNDER_SYSTEMD
 }
 
 for debian_release in "${DEBIAN_RELEASES[@]}"; do
   check_in_container "$debian_release"
 done
-echo "$(basename "$PACKAGE_FILE") installs, imports and removes cleanly on ${DEBIAN_RELEASES[*]}" >&2
+check_under_systemd
+echo "$(basename "$PACKAGE_FILE") installs, takes settings, boots from them and removes cleanly on ${DEBIAN_RELEASES[*]}" >&2
