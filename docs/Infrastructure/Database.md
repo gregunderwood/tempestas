@@ -49,6 +49,20 @@ it carries, whether it has an RTC. Nothing in the server may branch on `kind`.
 query. `boot_id` changes on every restart of a node's agent, persisted so a bounce is detectable
 across a restart of the _server_ too.
 
+`sensor_settings` (jsonb) is the sensor the leader sends the node, checked against the agent's own
+limits before it is saved. `takes_config` says whether the node takes settings from the leader.
+`config_revision` and `config_id` are the revision and command id of the leader's configuration
+its hello last named, both null when it runs none. `config_id` is what ties the node to a row of
+`node_configurations`, since each database numbers its own revisions. `settings_problem` is its
+last `SETTINGS_NOT_APPLIED`. See [Nodes](Nodes.md#configuring-a-node-from-the-web).
+
+### `node_configurations`
+
+Every configuration sent to a node, keyed by the command's `id`: the revision, the sensor and lines
+sent, and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
+`no-answer`) with when it was sent and answered. `UNIQUE (node_id, revision)`, and it cascades
+with its node. Kept whole, never pruned: a node gains a row only when a person confirms a send.
+
 ### `devices`
 
 A relay-controlled thing. **Note what is not here: there is no `is_on` column.** On/off is derived
@@ -61,6 +75,9 @@ from `on_at > off_at`, and the anti-short-cycle interlock from `off_at + on_dela
 - **No unique constraint on `role`.** Roles repeat, and all devices sharing one get the same
   decision, each still filtered by its own `rules_enabled`.
 - `on_level` is a per-device column, not a constant: four relays are active-LOW, one active-HIGH.
+- `on_when_cut_off` is whether the load runs while its node is cut off from the leader, nullable
+  on purpose with no default: a person chooses it. It is stored as on or off, not as a level, so
+  editing `on_level` keeps the load's choice; the line's failsafe level follows from both.
 - `input_btu_per_hour` is the burner's nameplate gas input, nullable: null means it burns no
   propane, or the rating is not known yet. Only the propane estimate in
   [Reports](Reports.md#propane-used) reads it, never the rules.

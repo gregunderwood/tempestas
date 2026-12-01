@@ -114,7 +114,7 @@ file (ESPHome has native MQTT and built-in SCD4x support) rather than a code cha
 GET    /api/nodes                       # includes deviceCount, latestReadingAt, availableUpdate, updateSummary and configuration
 GET    /api/nodes/:id
 PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings — nothing else
-POST   /api/nodes/:id/admit             # optional { zoneId, displayName, location }
+POST   /api/nodes/:id/admit             # optional { zoneId, displayName, location, sensorSettings }
 POST   /api/nodes/:id/disable
 POST   /api/nodes/:id/update            # { version }: sends the node its availableUpdate
 POST   /api/nodes/:id/roll-back         # { version }: sends the node updateSummary.rollBackVersion
@@ -206,13 +206,14 @@ line is claimed without a name:
   revision for that node, above both the last one sent and the one the node reports, the sensor
   and lines sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
   refused pin) from the node's `config/result`, or `no-answer` after 60 s, which a late answer
-  still replaces. A result is matched by `id` and by the node it came from. Saved before it is
+  still replaces. A result is matched by `id`, by its revision and by the node it came from. Saved before it is
   published, so a claim the node takes is always recorded. A send the broker does not confirm is
   kept as `no-answer` with that reason, since a publish that timed out may still reach the node,
   and its revision is never reused.
 - **`configuration.isUpToDate`** is true once the node's hello names one of this server's sends by
   its `configId`, every device has a failsafe choice, and the devices and sensor still match that
-  send. A device edit makes it false again. Each database numbers its own sends, so after a
+  send. Adding or removing a device, changing a device's pin, `onLevel` or cut-off choice, or
+  changing `sensorSettings` makes it false again; a rename does not. Each database numbers its own sends, so after a
   failover and back the node may run another leader's send under the same revision; the `id` tells
   them apart, and a send whose answer was lost still counts once the node names it.
 - **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Only a hello

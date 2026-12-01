@@ -943,7 +943,7 @@ export class MqttHardwareService
     if (!client.connected) {
       throw new HardwareError(
         ApiErrorCode.HardwareUnreachable,
-        `Not connected to the broker (${MQTT_ROOT}), so the update was not sent`,
+        `Not connected to the broker (${MQTT_ROOT}), so nothing was sent`,
       );
     }
     return client;

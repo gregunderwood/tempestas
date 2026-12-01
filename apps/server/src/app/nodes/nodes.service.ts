@@ -328,20 +328,22 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   }
 
   // Only a pending node: deleting cascades its readings, and `disable` is the reject that keeps them.
-  async remove(id: string): Promise<void> {
-    const node = await this.findOneEntity(id);
-    if (node.status !== NodeStatus.Pending) {
-      throw new ConflictException({
-        code: ApiErrorCode.NodeNotDeletable,
-        message: `Node "${node.slug}" is ${node.status}; only a pending node may be deleted. Disable it instead.`,
-        details: { status: node.status },
-      });
-    }
-    await this.nodes.remove(node);
-    this.publishedLiveness.delete(id);
-    this.logger.warn(
-      `Pending node "${node.slug}" deleted; it will return as pending if it says hello again`,
-    );
+  remove(id: string): Promise<void> {
+    return this.runInTurn(async () => {
+      const node = await this.findOneEntity(id);
+      if (node.status !== NodeStatus.Pending) {
+        throw new ConflictException({
+          code: ApiErrorCode.NodeNotDeletable,
+          message: `Node "${node.slug}" is ${node.status}; only a pending node may be deleted. Disable it instead.`,
+          details: { status: node.status },
+        });
+      }
+      await this.nodes.remove(node);
+      this.publishedLiveness.delete(id);
+      this.logger.warn(
+        `Pending node "${node.slug}" deleted; it will return as pending if it says hello again`,
+      );
+    });
   }
 
   // A save writes back every field it loaded, so an edit between a hello's load and save would undo it.
@@ -355,10 +357,9 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private enqueue(task: () => Promise<void>): Promise<void> {
-    this.queue = this.queue.then(task).catch((error: unknown) => {
+    return this.runInTurn(task).catch((error: unknown) => {
       this.logger.error(`Registry task failed: ${describeError(error)}`);
     });
-    return this.queue;
   }
 
   private async registerPendingNode(

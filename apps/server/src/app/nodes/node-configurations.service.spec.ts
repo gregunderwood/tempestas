@@ -352,7 +352,9 @@ describe('NodeConfigurationsService.send', () => {
     expect(sendRows[0]).toMatchObject({
       revision: 1,
       outcome: NodeConfigurationOutcome.NoAnswer,
-      reason: expect.stringMatching(/broker did not confirm it/),
+      reason: expect.stringMatching(
+        /not confirmed sent: .*did not acknowledge/,
+      ),
     });
 
     await answer();
@@ -454,6 +456,15 @@ describe('NodeConfigurationsService results', () => {
 
     await answer();
     expect(sendRows[0].outcome).toBe(NodeConfigurationOutcome.Accepted);
+  });
+
+  it('ignores an answer naming the right command but another revision', async () => {
+    const { service, sendRows, answer } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+
+    await answer({ revision: 7 });
+
+    expect(sendRows[0].outcome).toBe(NodeConfigurationOutcome.Sent);
   });
 
   it('keeps a first answer when the same one arrives again', async () => {

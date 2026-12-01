@@ -192,7 +192,7 @@ export function markUnconfirmed(
   error: unknown,
 ): void {
   send.outcome = NodeConfigurationOutcome.NoAnswer;
-  send.reason = `the broker did not confirm it: ${describeError(error)}`;
+  send.reason = `not confirmed sent: ${describeError(error)}`;
 }
 
 /** The node runs the send it names by id, so never another leader's same-numbered one, and nothing has changed since. */
