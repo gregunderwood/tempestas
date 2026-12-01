@@ -1,5 +1,10 @@
 import { parseArgs } from 'node:util';
-import { SystemClock } from '../app/common/clock';
+import { isEnvironmentName, isVirtualEnvironment } from '@tempestas/domain';
+import { type Clock, SystemClock } from '../app/common/clock';
+import {
+  CLOCK_URL_SETTING,
+  createEnvironmentClock,
+} from '../app/common/environment-clock';
 import { ENVIRONMENT_SETTING } from '../app/common/environment-setting';
 import { readProcessEnvironment } from '../app/common/postgres-connection';
 import { SnapshotLoadRefused, loadSiteSnapshot } from './load-site-snapshot';
@@ -29,6 +34,22 @@ function readSnapshotPath(commandLine: string[]): string | null {
   }
 }
 
+// History must end at the world's now, or a sandbox started at START shows a gap or a future.
+async function readThisEnvironmentsClock(
+  configuredEnvironment: string | undefined,
+): Promise<Clock> {
+  const environment = configuredEnvironment?.trim();
+  const isVirtual =
+    isEnvironmentName(environment) && isVirtualEnvironment(environment);
+  if (!isVirtual) {
+    return new SystemClock();
+  }
+  return createEnvironmentClock(
+    environment,
+    readProcessEnvironment(CLOCK_URL_SETTING),
+  );
+}
+
 async function main(): Promise<number> {
   const snapshotPath = readSnapshotPath(process.argv.slice(2));
   if (!snapshotPath) {
@@ -36,10 +57,11 @@ async function main(): Promise<number> {
     return EXIT_USAGE;
   }
   try {
+    const environment = readProcessEnvironment(ENVIRONMENT_SETTING);
     const result = await loadSiteSnapshot(readSnapshotLines(snapshotPath), {
-      environment: readProcessEnvironment(ENVIRONMENT_SETTING),
+      environment,
       readSetting: readProcessEnvironment,
-      clock: new SystemClock(),
+      clock: await readThisEnvironmentsClock(environment),
     });
     console.log(
       `Loaded ${result.header.sourceBox}'s snapshot, ${JSON.stringify(result.rowCounts)}, ` +

@@ -119,9 +119,10 @@ dependencies, so it runs anywhere an agent does.
   hang off **NC contacts**, so a released relay heats, and a line nobody has
   written heats too: the relay is at rest, and its level is still reported as
   unknown.
-- **Sim time runs faster than real time** so day/night segments and DST
-  boundaries are reachable in a test. A single advance is capped at four hours,
-  so a laptop waking from sleep does not integrate the night in one step.
+- **Sim time is the environment's time.** See
+  [One clock for the whole environment](#one-clock-for-the-whole-environment).
+  A single advance is capped at four hours, so a laptop waking from sleep does
+  not integrate the night in one step.
 
 ## What it proves today
 
@@ -137,10 +138,40 @@ dependencies, so it runs anywhere an agent does.
   heartbeat, and registers no server LWT - while still ingesting every reading
   into its own database.
 
+## One clock for the whole environment
+
+The world's clock is the sandbox's clock. `up.sh` exports
+`TEMPESTAS_CLOCK_URL=http://127.0.0.1:7100`, so both servers and both agents
+follow the world's `GET /clock`: a reading, the rule that judges it and the
+command it causes all carry the same time, and the rules' daylight window and
+DST follow the world rather than the laptop. Each process polls every 5 s, so a
+jump reaches everything within about that long. A production server or agent
+refuses to start with the setting; see
+[docs/Safety.md](../../docs/Safety.md#only-production-reaches-real-equipment).
+
+- **Start anywhere.** `START=2026-11-01T01:30 tools/sandbox/up.sh` starts the
+  world, and everything following it, at that moment (Vancouver time when no
+  offset is given).
+- **Jump forward, never back.** `POST /clock {"jump_minutes": 420}` moves the
+  whole environment on. The world refuses a negative jump, because every clock
+  following it would have to run backwards.
+- **A jump looks like an outage, on purpose.** Jump an hour and every reading
+  is suddenly an hour old: sensors go stale, stale holds trip and nodes may
+  show offline until their next sample and heartbeat, exactly as after a real
+  outage of that length. For up to 5 s after a jump, a server that has seen it
+  and an agent that has not (or the reverse) disagree, so a command can be
+  refused as expired. Neither is a bug.
+- **1x for now.** The clocks follow the world's speed, but every interval and
+  timeout (sampling, heartbeats, the rules tick, stale windows) still runs in
+  real seconds. Above 1x, a 10 s sample is minutes of world time apart, so
+  every reading goes stale and nodes drop offline. Scaling those timers with
+  the clock is its own step; until then `SPEED` defaults to 1.
+
 ## Knobs
 
 ```bash
-SPEED=120 tools/sandbox/up.sh        # sim minutes per real minute (default 60)
+SPEED=60 tools/sandbox/up.sh         # sim minutes per real minute (default 1; see above)
+START=2026-03-08T01:30 tools/sandbox/up.sh   # start the whole environment at that moment
 CO2=1450 TEMP=24 tools/sandbox/up.sh # starting air, instead of the last reading
 WITH_SERVERS=0 tools/sandbox/up.sh   # agents + world only
 tools/sandbox/up.sh --from snapshots/elantris-<time>.jsonl.gz   # another site

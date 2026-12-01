@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -22,6 +23,9 @@ class WorldClient:
     def read_site(self, position: str) -> dict:
         return self._request("GET", f"/sensor?position={position}")
 
+    def read_clock(self) -> dict:
+        return self._request("GET", "/clock")
+
     def set_level(self, node_id: str, pin: int, level: int) -> None:
         self._request("POST", "/relay", {"node_id": node_id, "pin": pin, "level": level})
 
@@ -41,3 +45,5 @@ class WorldClient:
             raise WorldUnreachable(f"{method} {path} -> {error.code} {detail}") from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             raise WorldUnreachable(f"{method} {path} -> {error}") from error
+        except (ValueError, http.client.HTTPException) as error:
+            raise WorldUnreachable(f"{method} {path} -> garbled answer: {error!r}") from error

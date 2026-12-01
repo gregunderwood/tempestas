@@ -81,7 +81,18 @@ describe('ReadingsIngestService', () => {
       co2: 812,
       // bigint column: a string, or Postgres gets a float for a large seq.
       nodeSeq: '7',
+      createdAt: NOW,
     });
+  });
+
+  it("stamps a reading with the server's clock, so a virtual environment's readings carry its time", async () => {
+    const { service, values } = makeService(ADMITTED);
+    await service.ingest(
+      sample({ receivedAt: new Date('2020-01-01T00:00:00Z') }),
+    );
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ createdAt: NOW }),
+    );
   });
 
   it('discards a sample from a pending node without writing anything', async () => {

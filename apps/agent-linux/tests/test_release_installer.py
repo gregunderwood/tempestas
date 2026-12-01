@@ -80,8 +80,17 @@ def test_refuses_a_file_that_does_not_match_the_manifest_and_leaves_nothing_behi
     assert_unchanged(layout)
 
 
-def test_refuses_a_bundle_whose_dependencies_differ_from_the_nodes(tmp_path):
-    layout = make_layout(tmp_path, lock=b"version = 0\n")
+def test_installs_a_bundle_whose_only_change_is_a_dev_only_dependency(tmp_path):
+    layout = make_layout(tmp_path)
+    files = {**BUNDLE_FILES, "uv.lock": b"version = 1\n# ruff bumped\n"}
+
+    install(layout, FakeServer(files=files))
+
+    assert layout.read_current_release() == NEW_RELEASE
+
+
+def test_refuses_a_bundle_whose_runtime_requirements_differ_from_the_venvs(tmp_path):
+    layout = make_layout(tmp_path, venv_requirements=b"paho-mqtt==2.0.0\n")
 
     with pytest.raises(UpdateFailed, match="needs tools/deploy-agent-linux.sh"):
         install(layout, FakeServer())
@@ -89,11 +98,20 @@ def test_refuses_a_bundle_whose_dependencies_differ_from_the_nodes(tmp_path):
     assert_unchanged(layout)
 
 
-def test_refuses_a_bundle_with_no_dependency_lock(tmp_path):
-    layout = make_layout(tmp_path)
-    files = {path: content for path, content in BUNDLE_FILES.items() if path != "uv.lock"}
+def test_refuses_any_bundle_when_the_venv_has_no_record_of_its_requirements(tmp_path):
+    layout = make_layout(tmp_path, venv_requirements=None)
 
-    with pytest.raises(UpdateFailed, match="has no uv.lock"):
+    with pytest.raises(UpdateFailed, match="needs tools/deploy-agent-linux.sh"):
+        install(layout, FakeServer())
+
+    assert_unchanged(layout)
+
+
+def test_refuses_a_bundle_with_no_runtime_requirements(tmp_path):
+    layout = make_layout(tmp_path)
+    files = {path: content for path, content in BUNDLE_FILES.items() if path != "requirements.txt"}
+
+    with pytest.raises(UpdateFailed, match="has no requirements.txt"):
         install(layout, FakeServer(files=files))
 
     assert_unchanged(layout)

@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AgentReleasesModule } from '../agent-releases/agent-releases.module';
-import { Clock, SystemClock } from '../common/clock';
 import { DeviceEntity } from '../devices/models';
 import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
@@ -22,11 +21,7 @@ import { NodeUpdatesService } from './node-updates.service';
     ]),
   ],
   controllers: [NodesController],
-  providers: [
-    NodesService,
-    NodeUpdatesService,
-    { provide: Clock, useClass: SystemClock },
-  ],
+  providers: [NodesService, NodeUpdatesService],
   exports: [NodesService],
 })
 export class NodesModule {}

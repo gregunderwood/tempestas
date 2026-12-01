@@ -124,7 +124,8 @@ snapshot came from: a snapshot carries no environment, and the loader refuses `p
   after the end, a table a snapshot never exports or a column the schema lacks. The rows go in one
   transaction.
 - **History moves to now.** Every timestamp shifts by the same amount, so the newest reading lands
-  on the moment of loading and the reports show the snapshot's 14 days. The shift is not whole
+  on the moment of loading by the environment's clock (the world's, so a sandbox with `START` set
+  ends its history at that moment) and the reports show the snapshot's 14 days. The shift is not whole
   days, so history moves to a different time of day while daylight windows and light schedules
   stay put. A snapshot loaded soon after it was taken barely moves; an older one shows burner runs
   and day-night swings out of step with the daylight window.

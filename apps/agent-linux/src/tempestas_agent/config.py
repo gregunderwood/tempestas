@@ -17,7 +17,9 @@ DEFAULT_MQTT_PORT = 1883
 URL_SCHEME_SEPARATOR = "://"
 # An MQTT topic segment, narrower than MQTT allows so it also reads well in a log line.
 SENSOR_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
-SENSOR_KINDS = ("scd4x", "simulated", "world", "ds18b20")
+# A bare install has no sensor until one is named.
+NO_SENSOR_KIND = "none"
+SENSOR_KINDS = (NO_SENSOR_KIND, "scd4x", "simulated", "world", "ds18b20")
 HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
 METRICS = ("temperature", "humidity", "co2")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
@@ -59,7 +61,7 @@ class ProbeConfig:
 
 @dataclass(frozen=True)
 class SensorConfig:
-    kind: str = "scd4x"
+    kind: str = NO_SENSOR_KIND
     sensor_id: str = "scd4x-0"
     bus: int = 1
     address: int = 0x62
@@ -104,6 +106,8 @@ class AgentConfig:
     world: WorldConfig = field(default_factory=WorldConfig)
     deadman_s: float = 30.0
     environment: str = PRODUCTION_ENVIRONMENT
+    # The world whose clock a virtual environment follows; unset means the host's clock.
+    clock_url: str | None = None
 
     @property
     def has_gpio(self) -> bool:
@@ -117,11 +121,11 @@ class AgentConfig:
 def load(path: str | Path | None = None, environment: dict[str, str] | None = None) -> AgentConfig:
     """Load from TOML then apply environment overrides."""
     process_environment = os.environ if environment is None else environment
-    document = tomllib.loads(Path(path).read_text()) if path is not None else {}
+    document = _read_document(path) if path is not None else {}
 
     node_id = _read_node_id(document, process_environment)
     mqtt = _read_mqtt(document.get("mqtt", {}), process_environment)
-    sensor = _read_sensor(document.get("sensor", {}), process_environment)
+    sensor = _read_sensor(document.get("sensor"), process_environment)
     _validate_sensor(sensor)
     world = _read_world(document.get("world", {}), process_environment)
     if sensor.kind == "world" and not world.url:
@@ -132,6 +136,8 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         )
     gpio = _read_gpio(document.get("gpio", {}))
     environment_name = _read_environment_name(document, process_environment)
+    clock_url = _read_clock_url(document.get("clock", {}), process_environment)
+    refuse_a_virtual_clock_in_production(environment_name, clock_url)
 
     return AgentConfig(
         node_id=node_id,
@@ -142,6 +148,7 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         world=world,
         deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
         environment=environment_name,
+        clock_url=clock_url,
     )
 
 
@@ -158,6 +165,20 @@ def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simula
             f'this agent is in the virtual environment "{config.environment}", and '
             f'sensor.kind = "{config.sensor.kind}" reads real hardware: use "world" or "simulated"'
         )
+
+
+def refuse_a_virtual_clock_in_production(environment_name: str, clock_url: str | None) -> None:
+    # Command lifetimes are safety code; a clock that can jump must never reach a real relay.
+    if clock_url and not is_virtual_environment(environment_name):
+        raise ConfigError(
+            f'clock.url is set, and environment "{environment_name}" is real: '
+            "a production agent follows only its own clock"
+        )
+
+
+def _read_clock_url(section: dict, process_environment) -> str | None:
+    setting = process_environment.get("TEMPESTAS_CLOCK_URL", "").strip()
+    return setting or str(section.get("url", "")).strip() or None
 
 
 def _read_environment_name(document: dict, process_environment) -> str:
@@ -202,12 +223,22 @@ def _read_mqtt(section: dict, environment) -> MqttConfig:
     )
 
 
-def _read_sensor(section: dict, environment) -> SensorConfig:
+def _read_document(path: str | Path) -> dict:
+    try:
+        return tomllib.loads(Path(path).read_text())
+    except OSError as error:
+        raise ConfigError(f"cannot read the settings file {path}: {error}") from error
+
+
+def _read_sensor(section: dict | None, environment) -> SensorConfig:
+    kind = environment.get("TEMPESTAS_SENSOR_KIND") or _read_named_sensor_kind(section)
+    section = section or {}
+
     def read(key: str, convert: Callable = lambda value: value):
         return _read_setting(section, SensorConfig, key, convert)
 
     return SensorConfig(
-        kind=environment.get("TEMPESTAS_SENSOR_KIND") or read("kind"),
+        kind=kind,
         sensor_id=read("sensor_id"),
         bus=read("bus", int),
         address=read("address", int),
@@ -222,6 +253,14 @@ def _read_sensor(section: dict, environment) -> SensorConfig:
         w1_root=read("w1_root"),
         temperature_max_change_c_per_min=read("temperature_max_change_c_per_min", float),
     )
+
+
+def _read_named_sensor_kind(section: dict | None) -> str:
+    if section is None:
+        return NO_SENSOR_KIND
+    if "kind" not in section:
+        raise ConfigError('[sensor] needs a kind: it no longer defaults to "scd4x"')
+    return section["kind"]
 
 
 def _validate_sensor(sensor: SensorConfig) -> None:

@@ -58,7 +58,7 @@ def test_an_unknown_sensor_kind_is_refused(tmp_path):
 
 def test_a_pointlessly_fast_sample_interval_is_refused(tmp_path):
     # The SCD4x produces a reading every 5 s; asking faster returns the same one.
-    body = 'node_id = "bench"\n[sensor]\nsample_interval_s = 1\n'
+    body = 'node_id = "bench"\n[sensor]\nkind = "scd4x"\nsample_interval_s = 1\n'
     with pytest.raises(ConfigError, match="sample_interval_s"):
         load(write_config(tmp_path, body), environment={})
 
@@ -204,6 +204,7 @@ def test_a_real_agent_misnamed_prod_refuses_its_gpio(tmp_path):
 def test_a_virtual_agent_refuses_a_real_sensor(tmp_path):
     body = (
         'node_id = "bench"\nenvironment = "layout-trial"\n[world]\nurl = "http://127.0.0.1:7100"\n'
+        '[sensor]\nkind = "scd4x"\n'
     )
     config = load(write_config(tmp_path, body), environment={})
     with pytest.raises(ConfigError, match='sensor.kind = "scd4x" reads real hardware'):
@@ -292,3 +293,36 @@ def test_a_repeated_world_sensor_is_refused(tmp_path):
     )
     with pytest.raises(ConfigError, match="repeats"):
         load(write_config(tmp_path, body), environment={})
+
+
+def test_a_virtual_agent_reads_the_worlds_clock_url_from_its_file(tmp_path):
+    body = 'node_id = "bench"\nenvironment = "sandbox"\n[clock]\nurl = "http://127.0.0.1:7100"\n'
+    assert load(write_config(tmp_path, body), environment={}).clock_url == "http://127.0.0.1:7100"
+
+
+def test_the_clock_setting_names_the_world_over_the_file(tmp_path):
+    body = 'node_id = "bench"\nenvironment = "sandbox"\n[clock]\nurl = "http://file:7100"\n'
+    config = load(write_config(tmp_path, body), {"TEMPESTAS_CLOCK_URL": "http://env:7100"})
+    assert config.clock_url == "http://env:7100"
+
+
+def test_no_clock_url_means_the_hosts_clock(tmp_path):
+    config = load(write_config(tmp_path, 'node_id = "bench"\n'), {"TEMPESTAS_CLOCK_URL": " "})
+    assert config.clock_url is None
+
+
+# Command lifetimes and the dead-man are safety code; a clock that can jump never reaches a relay.
+@pytest.mark.parametrize(
+    ("file_body", "process_environment"),
+    [
+        ('node_id = "bench"\n[clock]\nurl = "http://127.0.0.1:7100"\n', {}),
+        ('node_id = "bench"\n', {"TEMPESTAS_CLOCK_URL": "http://127.0.0.1:7100"}),
+        (
+            'node_id = "bench"\nenvironment = "production"\n',
+            {"TEMPESTAS_CLOCK_URL": "http://127.0.0.1:7100"},
+        ),
+    ],
+)
+def test_a_production_agent_refuses_a_virtual_clock(tmp_path, file_body, process_environment):
+    with pytest.raises(ConfigError, match="a production agent follows only its own clock"):
+        load(write_config(tmp_path, file_body), environment=process_environment)

@@ -368,6 +368,16 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    | `taldain`            | **only its own** subtree, never a command    | its heartbeat, update, server/status and hello-request | Sensor-only, so it has no gpio topics either way                               |
    | `tempestas-observer` | **nothing**                                  | the whole tree                                         | The node credential cannot read its own samples, so a logger cannot borrow it  |
 
+   A box set up as a new system by the server package keeps these identities in Mosquitto's dynamic
+   security plugin instead, made by
+   [its postinst](../apps/server/packaging/postinst), which must stay in step with this table.
+   `tempestas-server` holds the role `tempestas-leader-server`, which also reads every node
+   topic, commands included, so it sees one published by anyone else. Each node holds its own
+   `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
+   `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A packaged box does not
+   know its interface's name, so its listener is on every interface, with `allow_anonymous false`
+   still ahead of it.
+
    Authentication says who a client is; only the ACL says whose relays it may command. Both halves
    were verified against the live broker with QoS-1 publishes, since **a denied QoS-0 publish is
    silent** and looks exactly like success — check for `PUBACK RC:135`, do not infer from no error.
@@ -442,7 +452,19 @@ on its own:
    title starts with the name, `staging · `. Production shows no banner. The browser learns the
    name from the server over the socket; `GET /api/health` reports it too. See
    [Web App](Web%20App.md#the-virtual-environment-banner).
-7. **A copy of a real site is still virtual.** A virtual environment built from a
+7. **A virtual clock never reaches production.** A virtual environment runs on its world's clock,
+   so it can start at 2 am or the eve of a DST change and jump forward. `TEMPESTAS_CLOCK_URL` (the
+   world's base URL; `clock.url` in `agent.toml` too) makes a server or Linux agent follow it. A
+   server or agent whose environment is `production`, set or unset, **refuses to start** with that
+   setting, before it ever reads the world, because command lifetimes, heartbeat timeouts and stale
+   windows are judged by that clock. Refusing rather than ignoring matches an invalid name: a real
+   box carrying a sandbox's setting is misconfigured and should say so at its deploy. A virtual
+   server or agent that cannot read the world's clock at startup refuses to start too, rather than
+   run on the host's time beside processes that follow the world. Once started, each polls the
+   world's `GET /clock` every 5 s, carries on from its last reading while the world is away, and
+   never lets its time run backwards; the world refuses a backward jump for the same reason. See
+   [the sandbox's clock](../tools/sandbox/README.md#one-clock-for-the-whole-environment).
+8. **A copy of a real site is still virtual.** A virtual environment built from a
    [site snapshot](Infrastructure/Site%20Snapshots.md#loading-one-into-a-virtual-environment) has
    the site's node slugs, pins and devices, but no environment of the site's: a snapshot carries
    none. The loader refuses unless `TEMPESTAS_ENVIRONMENT` names a virtual environment, and the

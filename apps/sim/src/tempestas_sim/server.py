@@ -96,6 +96,10 @@ class Simulation:
         return {"sim_time": self.clock.now().isoformat(), "speed": self.clock.speed}
 
 
+def read_optional_number(payload: dict, field: str) -> float | None:
+    return float(payload[field]) if field in payload else None
+
+
 def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler]:
     class SimulationRequestHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -117,6 +121,7 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
                 "/health": self._get_health,
                 "/world": self._get_world,
                 "/sensor": self._get_sensor,
+                "/clock": self._get_clock,
             }
             try:
                 route = routes.get(url.path)
@@ -131,6 +136,9 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
 
         def _get_world(self, _url: ParseResult) -> None:
             self._send(200, simulation.take_snapshot())
+
+        def _get_clock(self, _url: ParseResult) -> None:
+            self._send(200, simulation.describe_clock())
 
         def _get_sensor(self, url: ParseResult) -> None:
             query = parse_qs(url.query)
@@ -169,10 +177,10 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
             self._send(200, applied_level)
 
         def _post_clock(self, payload: dict) -> None:
-            if "speed" in payload:
-                simulation.clock.set_speed(float(payload["speed"]))
-            if "jump_minutes" in payload:
-                simulation.clock.jump(float(payload["jump_minutes"]))
+            simulation.clock.adjust(
+                speed=read_optional_number(payload, "speed"),
+                jump_minutes=read_optional_number(payload, "jump_minutes"),
+            )
             self._send(200, simulation.describe_clock())
 
     return SimulationRequestHandler

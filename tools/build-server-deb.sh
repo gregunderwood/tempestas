@@ -126,14 +126,14 @@ Version: $debian_version
 Architecture: $ARCHITECTURE
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
-Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), passwd, debconf (>= 0.5) | debconf-2.0
+Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), mosquitto, passwd, debconf (>= 0.5) | debconf-2.0
 Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas
 Description: tempestas server and web app
  The controller: the API, the rules engine and the web app, with the Node
- runtime it needs. The install asks whether it leads or follows, and for its
- broker login; updates ask nothing.
+ runtime it needs. The install starts a new system, with its broker and
+ logins, or joins an existing one as a follower; updates ask nothing.
 CONTROL
   for script in "${MAINTAINER_SCRIPTS[@]}"; do
     install -m 0755 "$PACKAGING_DIRECTORY/$script" "$package_root/DEBIAN/$script"
