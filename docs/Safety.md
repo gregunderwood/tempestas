@@ -204,7 +204,7 @@ the leader's login can do, so the node holds these lines itself:
   agent restarts into it, and a reboot with the server down claims the saved lines at their
   failsafe levels at once, as `agent.toml`'s would be. What decides a restart is whether the
   settings differ from those it runs, not the revision. It refuses a change within 75 s of the
-  last restart into the leader's settings, timed by the process's own clock, because systemd stops
+  last restart into the leader's settings, even ones it could not apply, timed by the process's own clock, because systemd stops
   restarting a unit after five starts in 300 s. Saved settings that cannot run never crash-loop it:
   lines it cannot claim leave it bare, a sensor that will not start leaves the lines claimed and
   supervised with no readings, and either way it stays connected and raises `SETTINGS_NOT_APPLIED`
@@ -408,17 +408,17 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    that also **allows anonymous connections**. Adding a listener to reach the LAN silently inherits
    that. `allow_anonymous false` has to land in the same change, not afterwards.
 
-   | Identity             | May publish                                  | May read                                                       | Why                                                                            |
-   | -------------------- | -------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-   | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry                                         | The only legitimate publisher of a command                                     |
-   | `greenhouse-server`  | **only** the hello request                   | the whole tree                                                 | The follower's server; promoting it takes a credential change, not just config |
-   | `taldain-server`     | **only** the hello request                   | the whole tree                                                 | The same, for taldain's packaged follower                                      |
-   | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status, server/hello-request          | A node that could command itself makes the controller's ownership meaningless  |
-   | `greenhouse`         | the same, for its own subtree                | the same                                                       | Provisioned as a node; one node cannot speak for another                       |
-   | `patji`              | the same, for its own subtree                | the same                                                       | The pumphouse node, whose relays fail on                                       |
-   | `braize`             | the same, for its own subtree                | the same                                                       | The crawlspace Pico; its password is in plain text on the board                |
-   | `taldain`            | **only its own** subtree, never a command    | its heartbeat, update, config, server/status and hello-request | Sensor-only for now; its configuration from the leader will claim its lines    |
-   | `tempestas-observer` | **nothing**                                  | the whole tree                                                 | The node credential cannot read its own samples, so a logger cannot borrow it  |
+   | Identity             | May publish                                  | May read                                              | Why                                                                            |
+   | -------------------- | -------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
+   | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry                                | The only legitimate publisher of a command                                     |
+   | `greenhouse-server`  | **only** the hello request                   | the whole tree                                        | The follower's server; promoting it takes a credential change, not just config |
+   | `taldain-server`     | **only** the hello request                   | the whole tree                                        | The same, for taldain's packaged follower                                      |
+   | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status, server/hello-request | A node that could command itself makes the controller's ownership meaningless  |
+   | `greenhouse`         | the same, for its own subtree                | the same                                              | Provisioned as a node; one node cannot speak for another                       |
+   | `patji`              | the same, for its own subtree                | the same                                              | The pumphouse node, whose relays fail on                                       |
+   | `braize`             | the same, for its own subtree                | the same                                              | The crawlspace Pico; its password is in plain text on the board                |
+   | `taldain`            | **only its own** subtree, never a command    | its own commands, server/status and hello-request     | The greenhouse Pi 5; the leader sends it its sensor and lines                  |
+   | `tempestas-observer` | **nothing**                                  | the whole tree                                        | The node credential cannot read its own samples, so a logger cannot borrow it  |
 
    A box set up as a new system by the server package keeps these identities in Mosquitto's dynamic
    security plugin instead, made by

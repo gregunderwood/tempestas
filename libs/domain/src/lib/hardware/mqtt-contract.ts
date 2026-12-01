@@ -89,7 +89,7 @@ export interface HelloPayload extends MqttEnvelope {
   bootId: string;
   /** Added in 1.4; absent means production. A server refuses a node whose name is not its own. */
   environment?: EnvironmentName;
-  /** Added in 1.5: the revision of the configuration the leader sent, or null when it runs from agent.toml or bare. */
+  /** Added in 1.5: the revision of the configuration the leader sent, or null when it runs from agent.toml, bare, or saved settings it could not apply (raised as SETTINGS_NOT_APPLIED). */
   configRevision?: number | null;
 }
 

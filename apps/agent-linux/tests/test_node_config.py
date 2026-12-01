@@ -277,9 +277,15 @@ class TestSaving:
 
 
 def make_agent(
-    tmp_path, config: AgentConfig = BARE_CONFIG, has_saved_settings_path=True, clock=None
+    tmp_path,
+    config: AgentConfig = BARE_CONFIG,
+    has_saved_settings_path=True,
+    clock=None,
+    has_started_from_saved_settings: bool | None = None,
 ):
     saved_settings_path = str(tmp_path / "node-config.json") if has_saved_settings_path else None
+    if has_started_from_saved_settings is None:
+        has_started_from_saved_settings = config.config_revision is not None
     agent = Agent(
         config,
         FakeClient(),
@@ -287,6 +293,7 @@ def make_agent(
         gpio_backends.NoGpio(),
         clock=clock or FakeClock(),
         saved_settings_path=saved_settings_path,
+        has_started_from_saved_settings=has_started_from_saved_settings,
         read_reserved_pins=lambda sensor_kind: I2C_RESERVED,
         find_header_chip_label=lambda: PI_4_HEADER_CHIP,
     )
@@ -359,6 +366,13 @@ class TestAgent:
         agent = make_agent(tmp_path)
         deliver(agent, build_config_body())
         assert results_published(agent)[0]["accepted"] is True
+
+    def test_empty_settings_on_a_pi_5_need_no_restart_from_bare(self, tmp_path):
+        agent = make_agent(tmp_path)
+        agent._find_header_chip_label = lambda: PI_5_HEADER_CHIP
+        deliver(agent, build_config_body(sensor={"kind": "none"}, lines=[]))
+        assert results_published(agent)[0]["accepted"] is True
+        assert not agent.restart_requested.is_set()
 
     def test_a_node_run_from_agent_toml_refuses_the_leader(self, tmp_path):
         agent = make_agent(tmp_path, has_saved_settings_path=False)
@@ -475,6 +489,18 @@ class TestSettingsThatCannotRun:
         config = load(hand_written, environment={})
         with pytest.raises(gpio_backends.GpioUnavailable):
             start_backends(config, ConfigSource(str(hand_written), None), True)
+
+    # A fallback clears the revision, and the same failing settings must not restart it at will.
+    def test_a_node_that_fell_back_still_waits_before_restarting(self, tmp_path):
+        clock = FakeClock()
+        fell_back = AgentConfig(node_id="bench", config_revision=None)
+        agent = make_agent(tmp_path, fell_back, clock=clock, has_started_from_saved_settings=True)
+        deliver(agent, build_config_body())
+        assert results_published(agent)[0]["accepted"] is False
+        assert not agent.restart_requested.is_set()
+        clock.advance(75)
+        deliver(agent, build_config_body())
+        assert agent.restart_requested.is_set()
 
     def test_the_leader_hears_why_the_saved_settings_were_not_applied(self, tmp_path):
         agent = make_agent(tmp_path)

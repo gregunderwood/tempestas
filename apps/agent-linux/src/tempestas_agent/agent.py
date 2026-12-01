@@ -183,17 +183,19 @@ class Agent:
         layout: ReleaseLayout | None = None,
         installer: ReleaseInstaller | None = None,
         saved_settings_path: str | None = None,
+        has_started_from_saved_settings: bool = False,
         is_simulated: bool = False,
         read_reserved_pins=board.read_reserved_pins,
         find_header_chip_label=gpio_backends.find_header_chip_label,
     ):
         self.config = config
-        # None while agent.toml configures this node: the leader's settings are then refused.
+        # None under agent.toml or without --saved-config: the leader's settings are then refused.
         self.saved_settings_path = saved_settings_path
         self.is_simulated = is_simulated
         self._read_reserved_pins = read_reserved_pins
         self._find_header_chip_label = find_header_chip_label
-        self.has_started_from_saved_settings = config.config_revision is not None
+        # Told, not read from the revision: a start-up fallback clears that but must keep the limit.
+        self.has_started_from_saved_settings = has_started_from_saved_settings
         self._started_at = clock()
         # Why the saved settings could not all be applied at start, raised as an alarm on connect.
         self.settings_problem: str | None = None

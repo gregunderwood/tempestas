@@ -133,15 +133,20 @@ def is_number_of_type(value, number_types: tuple[type, ...]) -> bool:
 def build_settings_document(body: dict, revision: int, header_chip_label: str | None) -> dict:
     """The contract's camelCase settings as the agent.toml-shaped document the agent loads."""
     gpio_section = build_gpio_section(body.get("lines"))
-    if gpio_section["lines"] and header_chip_label is None:
-        raise SettingsRefused("this board has no 40-pin header GPIO chip the agent knows")
-    if header_chip_label is not None:
-        gpio_section["chip_label"] = header_chip_label
+    if gpio_section["lines"]:
+        gpio_section["chip_label"] = require_header_chip_label(header_chip_label)
     return {
         "config_revision": revision,
         "sensor": build_sensor_section(body.get("sensor")),
         "gpio": gpio_section,
     }
+
+
+def require_header_chip_label(header_chip_label: str | None) -> str:
+    # With no lines the default label is kept, so empty settings match a bare agent's.
+    if header_chip_label is None:
+        raise SettingsRefused("this board has no 40-pin header GPIO chip the agent knows")
+    return header_chip_label
 
 
 def build_sensor_section(sensor) -> dict:

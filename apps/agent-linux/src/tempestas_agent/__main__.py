@@ -79,6 +79,7 @@ def main() -> int:
         gpio=gpio,
         layout=ReleaseLayout.from_environment(),
         saved_settings_path=config_source.saved_settings_path,
+        has_started_from_saved_settings=config_source.is_from_saved_settings,
         is_simulated=arguments.simulated,
     )
     agent.settings_problem = started.settings_problem
@@ -189,7 +190,9 @@ def claim_lines_or_start_bare(
     return StartedBackends(bare_config, sensor, gpio, problem)
 
 
-def start_sensor_or_go_without(started: StartedBackends, config_source: ConfigSource):
+def start_sensor_or_go_without(
+    started: StartedBackends, config_source: ConfigSource
+) -> StartedBackends:
     try:
         # Started before describing: the serial and applied offset are only known once it has run.
         started.sensor.start()
