@@ -289,3 +289,20 @@ def test_says_whether_a_message_reached_the_broker(runtime):
     assert not runtime.publisher.publish("topic", "{}", False, 1, False)
     runtime.publisher.client = FakeClient()
     assert runtime.publisher.publish("topic", "{}", False, 1, False)
+
+
+@pytest.mark.parametrize(
+    ("machine_module", "is_wired"),
+    [
+        (types.SimpleNamespace(IS_WIRED_TO_A_WORLD=True), True),
+        (types.SimpleNamespace(), False),
+        (types.SimpleNamespace(IS_WIRED_TO_A_WORLD=1), False),
+        (types.SimpleNamespace(IS_WIRED_TO_A_WORLD="yes"), False),
+    ],
+)
+def test_is_wired_to_a_world_only_when_the_machine_module_says_exactly_true(
+    runtime, monkeypatch, machine_module, is_wired
+):
+    monkeypatch.setattr(runtime.module, "machine", machine_module)
+
+    assert runtime.module.is_wired_to_a_world() is is_wired

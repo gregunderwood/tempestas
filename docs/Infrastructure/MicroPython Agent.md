@@ -40,6 +40,7 @@ so a dead node leaves them **on**, the same as patji in the [Pumphouse](../Pumph
 - [../../apps/agent-micropython/device/node_updates.py](../../apps/agent-micropython/device/node_updates.py) — an update from command to outcome: [update_guard.py](../../apps/agent-micropython/device/update_guard.py) judges it, [slot_installer.py](../../apps/agent-micropython/device/slot_installer.py) fills the other slot over [http_fetch.py](../../apps/agent-micropython/device/http_fetch.py), and [update_gate.py](../../apps/agent-micropython/device/update_gate.py) decides whether the new slot stays
 - [../../apps/agent-micropython/device/settings.py](../../apps/agent-micropython/device/settings.py) — node id, board, broker, pins, probes, failsafe levels
 - [../../tools/deploy-agent-micropython.sh](../../tools/deploy-agent-micropython.sh) — copy it onto the board over USB
+- [../../apps/agent-micropython/virtual/](../../apps/agent-micropython/virtual/) — the same code under the MicroPython Unix port, in a virtual environment; never deployed
 
 ## The board
 
@@ -213,6 +214,67 @@ CPython is more forgiving than MicroPython. Before deploying, check that every f
 cd apps/agent-micropython/device
 for file in *.py; do uv tool run --from mpy-cross mpy-cross -o /tmp/check.mpy "$file"; done
 ```
+
+## In a virtual environment
+
+A virtual environment runs a MicroPython node as its real device code under the **MicroPython Unix
+port**, the same version as the board's firmware (1.21.0), with single-precision floats as the
+RP2040 build has, so the 32-bit float and whole-second pitfalls below bite there too. CPython tests
+cannot show those. `tools/sandbox/up.sh` starts every `pico` node of the snapshot this way, through
+[`virtual/run-virtual-node.sh`](../../apps/agent-micropython/virtual/run-virtual-node.sh).
+
+- **Built, never committed.** [`virtual/Dockerfile`](../../apps/agent-micropython/virtual/Dockerfile)
+  builds the port from the `v1.21.0` tag, checked against its commit. The first run builds the
+  `tempestas-micropython-unix:1.21.0` image, which takes a minute or two; each boot is a fresh
+  container on the host network.
+- **The flash is a directory.** [`virtual/stage-flash.sh`](../../apps/agent-micropython/virtual/stage-flash.sh)
+  lays it out from `agent-files.sh` exactly as a USB deploy does: the agent in slot `a` with
+  `boards/pico_w.py` as `board.py` and a version stamp, the bootloader and the node's settings at
+  the root, and `slots.json`. `tests/test_virtual_board.py` checks every file is byte-for-byte the
+  one in `device/`, and that nothing else is there. The process mounts that directory as `/`, so
+  slots, updates and rollbacks run on it as on flash.
+- **Stand-ins only for what the chip has**, in [`virtual/stand_ins/`](../../apps/agent-micropython/virtual/stand_ins/),
+  ahead of the flash on the module path and never deployed. No stand-in shares a name with a device
+  module, which the same test checks.
+  - `machine`: `Pin` writes the world's relay lines and keeps the SIO registers, so the real
+    `pico_w.py` reads them back. `reset()` ends the process. `WDT` cannot be stopped, and a feed
+    missed for its timeout ends the process as a reset; so does the bootloader's one-shot `Timer`.
+  - `onewire` and `ds18x20`: each probe has a made-up ROM, pinned in the generated `settings.py`,
+    and reads its position in the world.
+  - `network`: a `WLAN` that is connected, until a scenario creates `wifi-dropped` in the node's
+    wiring directory.
+  - `time` and `ntptime`: the clock reads 1970 at power-on, as the Pico's does, until `ntptime`
+    sets it from the world's clock. It then follows the world every 5 s and runs at 1x between, so a
+    world faster than 1x is not followed yet. `time()` returns whole seconds, as on the board.
+  - `rp2`: BOOTSEL is never pressed.
+- **Its own settings.** [`virtual/write_virtual_node.py`](../../apps/agent-micropython/virtual/write_virtual_node.py)
+  writes `settings.py`, `credentials.py` (the run's own broker password, 0600) and the stand-ins'
+  wiring from the node's sandbox agent config. It refuses `production` and any node that is not a
+  `pico`.
+- **A reset is a restart.** The stand-ins end the process with exit code 75 for `machine.reset()`,
+  a missed watchdog feed or the pending-slot timer, and the supervisor powers the board on again.
+  Any other exit is what leaves a board at its REPL, so the supervisor stops there.
+- **An update from the Nodes page.** [`virtual/stage-release.sh`](../../apps/agent-micropython/virtual/stage-release.sh)
+  bundles the checkout's device code with the deploy's own bundler, one patch past what the board
+  runs, so the server offers it whether the board runs a release or a `-dev` build. `up.sh` stages it
+  where each sandbox server looks for `agent-releases/`, with `AGENT_RELEASES_URL` set to that
+  server.
+- **Roughly the board's memory.** The heap is 384 KB: the Pico W's is about 190 KB, and every
+  object on the 64-bit Unix build is about twice the size.
+- **It drives the world only in a virtual environment.** The stand-in `machine` sets
+  `IS_WIRED_TO_A_WORLD`, which no firmware has. The agent drives pins and publishes readings only
+  when that agrees with its environment: real pins only in `production`, the world's only outside
+  it. See [Safety](../Safety.md#only-production-reaches-real-equipment).
+
+What it has shown: the node announces, samples its probe from the world, claims at failsafe, takes
+a zone rule's commands with readback through `pico_w.py`, trips its dead-man, installs an update
+into slot `b` from a bundle built by the deploy's own bundler, keeps a healthy one through its gate,
+and rolls a crashing one back after 3 boots with the outcome sent.
+
+**Pitfall.** MicroPython 1.21's `VfsPosix` builds both paths of a `rename` in one buffer, so with a
+root directory it renames the new path onto itself and `slots.json` never changes.
+`power_on.py` mounts the flash through a small wrapper that renames by host path. A Unix-port test
+writes `slots.json` through that mount and checks the host file changed.
 
 ## Installing
 

@@ -16,6 +16,8 @@ MARKER_PUBLISH_ATTEMPTS=40
 MARKER_PUBLISH_PAUSE_SECONDS=0.25
 MARKER_TOPIC=tempestas/v1/broker/environment
 PRODUCTION_ACL="$ROOT/apps/broker/mosquitto/tempestas.acl"
+VIRTUAL_BOARD="$ROOT/apps/agent-micropython/virtual/run-virtual-node.sh"
+STAGE_MICROPYTHON_RELEASE="$ROOT/apps/agent-micropython/virtual/stage-release.sh"
 
 is_with_servers() { [[ "$WITH_SERVERS" == "1" ]]; }
 cleanup_note() { echo "  (stop everything with $HERE/down.sh --name $ENVIRONMENT_NAME)"; }
@@ -90,6 +92,17 @@ write_agent_configs() {
       --world-url "http://127.0.0.1:$SIM_PORT" --out "$AGENTS" ) || {
     echo "could not plan the agents from $SNAPSHOT"; exit 1; }
   mapfile -t NODES < "$AGENTS/nodes"
+}
+
+# A MicroPython node runs its real device code under the Unix port, powered on again after every reset.
+is_micropython_node() { grep -qx 'kind = "pico"' "$AGENTS/agent-$1.toml"; }
+
+has_micropython_node() {
+  local node
+  for node in "${NODES[@]}"; do
+    is_micropython_node "$node" && return 0
+  done
+  return 1
 }
 
 is_in_production_acl() { grep -qx "topic write tempestas/v1/node/$1/hello" "$PRODUCTION_ACL"; }
@@ -217,6 +230,11 @@ if is_with_servers; then
   cp -R "$ROOT/dist/apps/web/browser/." "$APP/web/"
   ( cd "$APP/server" && npm ci --omit=dev --no-audit --no-fund ) >>"$RUN/build.log" 2>&1 || {
     echo "npm ci failed; see $RUN/build.log"; exit 1; }
+  # Where a server looks for agent-releases/, as the units run from ~/tempestas, so the Nodes page can update a board.
+  if has_micropython_node; then
+    "$STAGE_MICROPYTHON_RELEASE" "$APP/agent-releases" >>"$RUN/build.log" 2>&1 || {
+      echo "could not stage a MicroPython agent release; see $RUN/build.log"; exit 1; }
+  fi
 
   for pair in "elantris $LEADER_DATABASE_PORT $LEADER_PORT leader" \
               "greenhouse $FOLLOWER_DATABASE_PORT $FOLLOWER_PORT follower"; do
@@ -229,6 +247,7 @@ if is_with_servers; then
       MQTT_URL="$BROKER_URL"
       MQTT_USERNAME=tempestas-server MQTT_PASSWORD="$(read_password tempestas-server)"
       TEMPESTAS_TZ=America/Vancouver
+      AGENT_RELEASES_URL="http://127.0.0.1:$HTTP"
     )
     # Each box knows the same site, as each real box would from its own database.
     echo "==> site snapshot into $NODE's database"
@@ -239,7 +258,7 @@ if is_with_servers; then
           echo "migrations failed for $NODE; see $RUN/migrate-$NODE.log"; exit 1; }
 
     echo "==> server $NODE ($ROLE, :$HTTP)"
-    env "${SERVER_ENV[@]}" node "$APP/server/main.js" >"$RUN/server-$NODE.log" 2>&1 &
+    ( cd "$APP" && exec env "${SERVER_ENV[@]}" node "$APP/server/main.js" ) >"$RUN/server-$NODE.log" 2>&1 &
     record_pid "server-$NODE" $!
   done
 
@@ -254,6 +273,12 @@ fi
 
 for NODE in "${NODES[@]}"; do
   echo "==> agent $NODE"
+  if is_micropython_node "$NODE"; then
+    "$VIRTUAL_BOARD" "$AGENTS/agent-$NODE.toml" "$RUN/credentials/$NODE" "$RUN/boards/$NODE" \
+      >"$RUN/agent-$NODE.log" 2>&1 &
+    record_pid "agent-$NODE" $!
+    continue
+  fi
   ( cd "$ROOT/apps/agent-linux" && \
     MQTT_USERNAME="$NODE" MQTT_PASSWORD="$(read_password "$NODE")" \
     uv run tempestas-agent --config "$AGENTS/agent-$NODE.toml" \

@@ -15,6 +15,10 @@ if [[ -f "$RUN/pids" ]]; then
   done < "$RUN/pids"
 fi
 
+for BOARD in $(docker ps -aq --filter "label=tempestas.virtual-board=$ENVIRONMENT_NAME" 2>/dev/null); do
+  docker rm -f "$BOARD" >/dev/null 2>&1 && echo "stopped virtual board $BOARD"
+done
+
 # A process orphaned by a crash is missing from the pid file; only this environment's run directory names it.
 pkill -f -- "$RUN/" 2>/dev/null && echo "swept strays from $RUN/"
 

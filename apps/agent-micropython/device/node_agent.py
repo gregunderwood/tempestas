@@ -25,7 +25,18 @@ def read_environment_name(settings):
 
 
 class NodeAgent:
-    def __init__(self, settings, publisher, relay_lines, probes, clock, log, boot_id, updates):
+    def __init__(
+        self,
+        settings,
+        publisher,
+        relay_lines,
+        probes,
+        clock,
+        log,
+        boot_id,
+        updates,
+        is_wired_to_a_world=False,
+    ):
         self.settings = settings
         self.publisher = publisher
         self.relay_lines = relay_lines
@@ -35,8 +46,9 @@ class NodeAgent:
         self.boot_id = boot_id
         self.node_id = settings.NODE_ID
         self.environment = read_environment_name(settings)
-        # Every pin and probe on a board is real, so any name but production, valid or not, leaves them alone.
         self.is_virtual_environment = contract.is_virtual_environment(self.environment)
+        # Real pins only in production and a world's only outside it, so a misnamed board drives nothing.
+        self.is_wired_for_its_environment = self.is_virtual_environment == is_wired_to_a_world
         self.agent_version = read_agent_version()
         self.sequence_number = 0
         self.bound_controller = None
@@ -100,9 +112,9 @@ class NodeAgent:
         ]
 
     def answer_line(self, line):
-        if not self.is_virtual_environment:
+        if self.is_wired_for_its_environment:
             return self.apply_line(line)
-        reason = "this board is in the virtual environment %r, and its pins are real" % self.environment
+        reason = self.describe_wiring_refusal()
         self.log("refused pin %d: %s" % (line["pin"], reason))
         return {
             "pin": line["pin"],
@@ -111,6 +123,11 @@ class NodeAgent:
             "ok": False,
             "error": reason,
         }
+
+    def describe_wiring_refusal(self):
+        if self.is_virtual_environment:
+            return "this board is in the virtual environment %r, and its pins are real" % self.environment
+        return "this board is wired to a simulated world, and production drives only real pins"
 
     def apply_line(self, line):
         pin = line["pin"]
@@ -201,7 +218,7 @@ class NodeAgent:
         self.publish_alarm(alarm_code, CRITICAL_SEVERITY, message)
 
     def publish_readings(self):
-        if self.is_virtual_environment:
+        if not self.is_wired_for_its_environment:
             return
         for reading in self.probes.read_all():
             topic = contract.build_sample_topic(self.node_id, reading.sensor_id)

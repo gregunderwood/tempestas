@@ -265,6 +265,11 @@ def build_probes():
     return Ds18b20Probes(ds18x20.DS18X20(bus), settings.PROBES, time.sleep_ms, log)
 
 
+def is_wired_to_a_world():
+    # Only the Unix port's stand-in machine module sets it; no board's firmware has the name.
+    return getattr(machine, "IS_WIRED_TO_A_WORLD", False) is True
+
+
 def build_boot_id():
     return "boot-" + binascii.hexlify(os.urandom(BOOT_ID_BYTES)).decode()
 
@@ -291,7 +296,9 @@ def run():
     clock = TicksClock()
     publisher = BrokerPublisher()
     updates = build_updates(watchdog, clock)
-    agent = NodeAgent(settings, publisher, relay_lines, probes, clock, log, build_boot_id(), updates)
+    agent = NodeAgent(
+        settings, publisher, relay_lines, probes, clock, log, build_boot_id(), updates, is_wired_to_a_world()
+    )
     connection = Connection(watchdog, clock, agent, publisher)
     run_forever(watchdog, clock, agent, connection)
 
