@@ -134,6 +134,14 @@ def test_a_site_gap_longer_than_the_stale_limit_but_under_three_intervals_reads_
     assert recording.read_at(before_gap[-1].recorded_at + timedelta(minutes=20)) is None
 
 
+def test_a_single_reading_has_no_usual_interval_so_reads_only_at_its_own_moment() -> None:
+    recording = Recording(record_every_ten_minutes(build_utc_time(2), 1))
+
+    assert recording.gap_after == timedelta(0)
+    assert recording.read_at(build_utc_time(2)).recorded_at == build_utc_time(2)
+    assert recording.read_at(build_utc_time(2, 1)) is None
+
+
 def test_after_the_recording_ends_every_sensor_is_a_gap() -> None:
     assert (
         Recording(record_every_ten_minutes(build_utc_time(2), 3)).read_at(build_utc_time(5)) is None

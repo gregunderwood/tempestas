@@ -56,7 +56,8 @@ have done last Tuesday night?". `up.sh --replay` answers the second.
 - **Relays still switch and are recorded.** The leader's rules judge the recorded
   readings and command the agents as usual, and its `pin_transitions` record what they
   did. `uv run tempestas-compare-transitions <snapshot>`, in `apps/sim`, lists that
-  night's virtual transitions next to the ones the site recorded.
+  night's virtual transitions next to the ones the site recorded. Each line's first
+  virtual state, at the night's start, is the leader starting up, not a rule deciding.
 - **Open loop, and said so.** Recorded readings do not answer the virtual relays. Every
   page carries "Replay: readings are recorded, not simulated" under the environment
   banner, so nobody reads a recovery curve as caused by a virtual heater: `up.sh` sets

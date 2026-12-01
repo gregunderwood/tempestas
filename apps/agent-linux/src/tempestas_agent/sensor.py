@@ -615,7 +615,6 @@ class WorldSensors:
             site = self._client.read_site(placement.position)
         except WorldUnreachable as error:
             return _unreachable_reading(error)
-        # A gap in a replayed recording is a sensor that said nothing, so nothing is published.
         if site.get("is_gap"):
             return None
         # A metric the real sensor never had stays unmeasured, whatever the world could say.
