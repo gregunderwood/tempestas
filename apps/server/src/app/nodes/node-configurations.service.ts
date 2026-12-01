@@ -35,7 +35,7 @@ import {
   buildConfigurationLines,
   buildIntendedConfiguration,
   findSendRefusal,
-  isNewsAbout,
+  isAwaitedAnswer,
   isSameConfiguration,
   isUnanswered,
   isUpToDate,
@@ -107,8 +107,8 @@ export class NodeConfigurationsService
         revision: nextRevision(await this.findLastRevision(node)),
         ...intended,
       };
-      await this.publish(node, order);
-      await this.recordSent(node, order);
+      const send = await this.recordSent(node, order);
+      await this.publishOrForget(node, order, send);
       this.logger.warn(
         `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind} (${order.id})`,
       );
@@ -134,7 +134,6 @@ export class NodeConfigurationsService
     return new Map(
       candidates.map(({ node, isOnline }) => {
         const lines = buildConfigurationLines(devicesByNode.get(node.id) ?? []);
-        const intended = buildIntendedConfiguration(node, lines);
         const history = histories.get(node.id);
         const runningSend =
           node.configRevision === null
@@ -153,7 +152,7 @@ export class NodeConfigurationsService
           lastSend: history?.lastSend
             ? toNodeConfigurationSend(history.lastSend)
             : null,
-          isUpToDate: isUpToDate(node, runningSend, intended),
+          isUpToDate: isUpToDate(node, lines, runningSend),
         };
         return [node.id, summary];
       }),
@@ -186,48 +185,44 @@ export class NodeConfigurationsService
     return buildIntendedConfiguration(node, lines);
   }
 
-  private async publish(
+  // Saved before it is published, so a claim the node takes is never one nobody recorded.
+  private recordSent(
     node: NodeEntity,
     order: NodeConfigOrder,
+  ): Promise<NodeConfigurationEntity> {
+    return this.sends.save(
+      this.sends.create({
+        id: order.id,
+        nodeId: node.id,
+        revision: order.revision,
+        sensor: order.sensor,
+        lines: order.lines,
+        outcome: NodeConfigurationOutcome.Sent,
+        reason: null,
+        refusedPins: [],
+        sentAt: this.clock.now(),
+        answeredAt: null,
+      }),
+    );
+  }
+
+  // A send the broker never took reached no node, so it leaves nothing in the history.
+  private async publishOrForget(
+    node: NodeEntity,
+    order: NodeConfigOrder,
+    send: NodeConfigurationEntity,
   ): Promise<void> {
     try {
       await this.hardware.sendNodeConfig(node.slug, order);
     } catch (error: unknown) {
+      await this.sends.remove(send);
       throw translateHardwareError(error);
-    }
-  }
-
-  // Published before it is saved: the queue holds the node's answer until the save is done.
-  private async recordSent(
-    node: NodeEntity,
-    order: NodeConfigOrder,
-  ): Promise<void> {
-    try {
-      await this.sends.save(
-        this.sends.create({
-          id: order.id,
-          nodeId: node.id,
-          revision: order.revision,
-          sensor: order.sensor,
-          lines: order.lines,
-          outcome: NodeConfigurationOutcome.Sent,
-          reason: null,
-          refusedPins: [],
-          sentAt: this.clock.now(),
-          answeredAt: null,
-        }),
-      );
-    } catch (error: unknown) {
-      this.logger.error(
-        `Sent "${node.slug}" configuration ${order.id} (revision ${order.revision}), but could not record it: ${describeError(error)}`,
-      );
-      throw error;
     }
   }
 
   private async recordResult(result: NodeConfigResultReport): Promise<void> {
     const send = await this.findSendFrom(result);
-    if (!send || !isNewsAbout(send, result)) return;
+    if (!send || !isAwaitedAnswer(send, result)) return;
     applyResult(send, result, this.clock.now());
     await this.sends.save(send);
     this.logResult(result);

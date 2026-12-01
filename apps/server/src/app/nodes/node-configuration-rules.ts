@@ -13,7 +13,7 @@ import type { DeviceEntity } from '../devices/models';
 import type { NodeConfigResultReport } from '../hardware/hardware.service';
 import type { NodeConfigurationEntity, NodeEntity } from './models';
 
-/** Long enough for the broker, a node's judgement and its answer; the command itself expires at 30 s. */
+/** Longer than the command's own expiry, so a node that judged it in time has answered. */
 export const NODE_CONFIGURATION_ANSWER_TIMEOUT_MS = 60_000;
 
 export interface SendConditions {
@@ -89,9 +89,22 @@ export function isSameConfiguration(
   );
 }
 
-// Keys sorted, so two settings that differ only in the order they were written compare equal.
 function describeSensor(sensor: NodeConfigSensor): string {
-  return JSON.stringify(sensor, Object.keys(sensor).sort());
+  return JSON.stringify(sortKeysDeeply(sensor));
+}
+
+// Keys sorted at every depth, so settings that differ only in the order they were written compare equal.
+function sortKeysDeeply(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeysDeeply);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [
+        key,
+        sortKeysDeeply((value as Record<string, unknown>)[key]),
+      ]),
+  );
 }
 
 function describeLines(lines: NodeConfigLine[]): string {
@@ -107,7 +120,7 @@ export function nextRevision(lastRevision: number | null): number {
 }
 
 /** A later answer still replaces "no answer"; a second answer to the same send is a repeat. */
-export function isNewsAbout(
+export function isAwaitedAnswer(
   send: NodeConfigurationEntity,
   result: NodeConfigResultReport,
 ): boolean {
@@ -149,12 +162,16 @@ export function markUnanswered(send: NodeConfigurationEntity): void {
 /** The node runs what it was last sent, and nothing has changed since. */
 export function isUpToDate(
   node: NodeEntity,
+  lines: NodeConfigurationLine[],
   runningSend: NodeConfigurationEntity | null,
-  intended: NodeConfigurationRequest,
 ): boolean {
   if (!runningSend || node.configRevision !== runningSend.revision)
     return false;
-  return isSameConfiguration(intended, runningSend);
+  if (lines.some((line) => line.failsafe === null)) return false;
+  return isSameConfiguration(
+    buildIntendedConfiguration(node, lines),
+    runningSend,
+  );
 }
 
 export function toNodeConfigurationSend(

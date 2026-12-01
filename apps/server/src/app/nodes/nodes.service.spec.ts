@@ -252,6 +252,20 @@ describe('NodesService hello ingest', () => {
     });
   });
 
+  // Its other hellos (to a follower, after the leader returns) carry no alarm, so they must not hide one.
+  it('keeps a settings problem through a hello from a node still on its fallback', async () => {
+    const { service, rows } = makeService([
+      node({ settingsProblem: "could not claim the saved settings' lines" }),
+    ]);
+    await service.handleHello(
+      hello({ configRevision: null, takesConfig: true }),
+    );
+
+    expect(rows[0].settingsProblem).toBe(
+      "could not claim the saved settings' lines",
+    );
+  });
+
   it('stores the revision a node runs and whether it takes settings, and clears its settings problem', async () => {
     const { service, rows } = makeService([
       node({ settingsProblem: "could not claim the saved settings' lines" }),
@@ -266,7 +280,7 @@ describe('NodesService hello ingest', () => {
   });
 
   // The node raises it after every hello while its saved settings still cannot run.
-  it("records a node's settings problem until its next hello", async () => {
+  it("records a node's settings problem", async () => {
     const { service, rows } = makeService([node()]);
     await service.recordSettingsProblem({
       nodeId: 'elantris',

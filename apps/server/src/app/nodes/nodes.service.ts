@@ -153,7 +153,6 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
         this.enqueue(() => this.republishAll()),
       ),
     );
-    // Queued behind the hello it follows, which clears the problem the alarm then raises again.
     this.subscriptions.add(
       this.hardware.settingsProblems$.subscribe((problem) =>
         this.enqueue(() => this.recordSettingsProblem(problem)),

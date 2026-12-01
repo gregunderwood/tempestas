@@ -198,11 +198,13 @@ line is claimed without a name:
   revision for that node, the sensor and lines sent, and the outcome: `sent`, then `accepted` or
   `refused` (with the reason and each refused pin) from the node's `config/result`, or `no-answer`
   after 60 s, which a late answer still replaces. A result is matched by `id` and by the node it
-  came from. Published first and saved once the broker has it, as an update is.
+  came from. Saved before it is published, so a claim the node takes is always recorded, and
+  removed again if the broker never takes it.
 - **`configuration.isUpToDate`** is true once the node's hello reports the revision of an accepted
   send and the devices and sensor still match it. A device edit makes it false again.
-- **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Every hello
-  clears it, and a node still unable to apply its saved settings raises it again straight after.
+- **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Only a hello
+  that reports a revision clears it: the node says hello with none while it runs on a fallback,
+  including the hellos that carry no alarm, to a follower or after the leader returns.
 
 Each change republishes that node over `node:state`, and so does any device added, edited or
 removed on it.

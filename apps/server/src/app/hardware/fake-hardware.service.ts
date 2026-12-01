@@ -250,7 +250,7 @@ export class FakeHardwareService
   // Answered as the Linux agent does: accepted, then a restart into it, then a hello with its revision.
   async sendNodeConfig(nodeId: NodeId, order: NodeConfigOrder): Promise<void> {
     const node = this.requireNode(nodeId);
-    this.scheduleAfterUpdateSteps(1, () => {
+    this.scheduleAfterSteps(1, () => {
       this.nodeConfigResults.next({
         nodeId,
         id: order.id,
@@ -318,18 +318,18 @@ export class FakeHardwareService
 
   private playUpdateThrough(node: FakeNodeSpec, order: UpdateOrder): void {
     STATES_BEFORE_RESTART.forEach((state, step) =>
-      this.scheduleAfterUpdateSteps(step + 1, () =>
+      this.scheduleAfterSteps(step + 1, () =>
         this.reportUpdate(node.nodeId, order.id, state),
       ),
     );
-    this.scheduleAfterUpdateSteps(STATES_BEFORE_RESTART.length + 1, () => {
+    this.scheduleAfterSteps(STATES_BEFORE_RESTART.length + 1, () => {
       this.agentVersionByNode.set(node.nodeId, order.version);
       this.hello.next(this.helloFor(node));
       this.reportUpdate(node.nodeId, order.id, UpdateState.Healthy);
     });
   }
 
-  private scheduleAfterUpdateSteps(steps: number, action: () => void): void {
+  private scheduleAfterSteps(steps: number, action: () => void): void {
     const updateTimer = setTimeout(() => {
       this.updateTimers.delete(updateTimer);
       action();

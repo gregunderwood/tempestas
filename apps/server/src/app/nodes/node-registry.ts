@@ -53,8 +53,8 @@ export interface HelloPatch {
   bootId: string;
   configRevision: number | null;
   takesConfig: boolean;
-  /** Cleared by every hello; a node still unable to apply its settings raises it again after. */
-  settingsProblem: null;
+  /** Cleared only by a hello naming a revision: a node still on its fallback says hello with none. */
+  settingsProblem?: null;
   online: boolean;
   lastSeenAt: Date;
 }
@@ -125,7 +125,7 @@ export function patchFromHello(
       bootId: hello.bootId,
       configRevision: hello.configRevision,
       takesConfig: hello.takesConfig,
-      settingsProblem: null,
+      ...(hello.configRevision === null ? {} : { settingsProblem: null }),
       online: true,
       lastSeenAt: hello.receivedAt,
     },

@@ -106,12 +106,24 @@ export const MAX_TEMPERATURE_OFFSET_C = 20;
 export const LOWEST_ALTITUDE_M = -500;
 export const HIGHEST_ALTITUDE_M = 9000;
 const SENSOR_ID = /^[A-Za-z0-9_.-]+$/;
+const SENSOR_FIELDS = [
+  'kind',
+  'sensorId',
+  'sampleIntervalS',
+  'temperatureOffsetC',
+  'altitudeM',
+  'probes',
+];
+const NUMBER_FIELDS = ['sampleIntervalS', 'temperatureOffsetC', 'altitudeM'];
+const PROBE_FIELDS = ['rom', 'sensorId'];
 const DS18B20_ROM = /^28-[0-9a-f]{12}$/;
 
 /** The agent's own limits, so a setting it would refuse is refused before it is saved. */
 export function describeSensorSettingsProblem(
   sensor: NodeConfigSensor,
 ): string | null {
+  const shapeProblem = describeShapeProblem(sensor);
+  if (shapeProblem) return shapeProblem;
   if (!SETTABLE_SENSOR_KINDS.includes(sensor.kind)) {
     return `sensor kind must be one of ${SETTABLE_SENSOR_KINDS.join(', ')}`;
   }
@@ -148,6 +160,52 @@ export function describeSensorSettingsProblem(
     return `altitudeM must be a whole number from ${LOWEST_ALTITUDE_M} to ${HIGHEST_ALTITUDE_M} m`;
   }
   return describeProbesProblem(sensor);
+}
+
+// The body arrives as JSON, so its types are checked here rather than trusted.
+function describeShapeProblem(sensor: unknown): string | null {
+  if (!isPlainObject(sensor)) return 'sensor settings must be an object';
+  const unknownField = findUnknownField(sensor, SENSOR_FIELDS);
+  if (unknownField) return `sensor has an unknown field: ${unknownField}`;
+  if (
+    sensor['sensorId'] !== undefined &&
+    typeof sensor['sensorId'] !== 'string'
+  ) {
+    return 'sensorId must be text';
+  }
+  const badNumber = NUMBER_FIELDS.find(
+    (field) => sensor[field] !== undefined && typeof sensor[field] !== 'number',
+  );
+  if (badNumber) return `${badNumber} must be a number`;
+  return describeProbeShapeProblem(sensor['probes']);
+}
+
+function describeProbeShapeProblem(probes: unknown): string | null {
+  if (probes === undefined) return null;
+  if (!Array.isArray(probes)) return 'probes must be a list';
+  for (const probe of probes) {
+    if (!isPlainObject(probe)) return 'each probe must be an object';
+    const unknownField = findUnknownField(probe, PROBE_FIELDS);
+    if (unknownField) return `probe has an unknown field: ${unknownField}`;
+    if (
+      typeof probe['rom'] !== 'string' ||
+      typeof probe['sensorId'] !== 'string'
+    ) {
+      return 'each probe needs a rom and a sensorId as text';
+    }
+  }
+  return null;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function findUnknownField(
+  value: Record<string, unknown>,
+  knownFields: readonly string[],
+): string | undefined {
+  return Object.keys(value).find((field) => !knownFields.includes(field));
 }
 
 function describeProbesProblem(sensor: NodeConfigSensor): string | null {

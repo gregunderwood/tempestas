@@ -106,6 +106,13 @@ function makeService({
       else sendRows[index] = row;
       return row;
     }),
+    remove: vi.fn(async (row: NodeConfigurationEntity) => {
+      sendRows.splice(
+        sendRows.findIndex((stored) => stored.id === row.id),
+        1,
+      );
+      return row;
+    }),
     find: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
       sendRows
         .filter((row) => matches(row, where))
@@ -288,14 +295,58 @@ describe('NodeConfigurationsService.send', () => {
     expect(sendRows).toHaveLength(0);
   });
 
-  it('records nothing when the broker never takes it', async () => {
+  it('records the send before publishing it, and forgets it when the broker never takes it', async () => {
     const { service, sendNodeConfig, sendRows } = makeService();
-    sendNodeConfig.mockRejectedValueOnce(
-      new HardwareError(ApiErrorCode.HardwareUnreachable, 'broker down'),
-    );
+    const rowsWhilePublishing: number[] = [];
+    sendNodeConfig.mockImplementationOnce(async () => {
+      rowsWhilePublishing.push(sendRows.length);
+      throw new HardwareError(ApiErrorCode.HardwareUnreachable, 'broker down');
+    });
 
     await expect(service.send('taldain-uuid', CONFIRMED)).rejects.toThrow();
+    expect(rowsWhilePublishing).toEqual([1]);
     expect(sendRows).toHaveLength(0);
+  });
+
+  it('refuses a confirmation whose probes differ from what would be sent', async () => {
+    const probes = [{ rom: '28-0123456789ab', sensorId: 'pipe' }];
+    const { service, sendNodeConfig } = makeService({
+      nodes: [taldain({ sensorSettings: { kind: 'ds18b20', probes } })],
+      devices: [],
+    });
+
+    await expectConflict(
+      service.send('taldain-uuid', {
+        sensor: {
+          kind: 'ds18b20',
+          probes: [{ rom: '28-0123456789ab', sensorId: 'tank' }],
+        },
+        lines: [],
+      }),
+      ApiErrorCode.ConfigurationChanged,
+    );
+    expect(sendNodeConfig).not.toHaveBeenCalled();
+  });
+
+  it('sends a heater that stays on when cut off at its on level', async () => {
+    const heater = device({
+      id: 'heater-uuid',
+      name: 'Heat Tape',
+      gpio: 5,
+      onLevel: 1,
+      isOnWhenCutOff: true,
+    });
+    const { service, sendNodeConfig } = makeService({ devices: [heater] });
+
+    await service.send('taldain-uuid', {
+      sensor: SENSOR,
+      lines: [{ pin: 5, failsafe: 1 }],
+    });
+
+    expect(sendNodeConfig).toHaveBeenCalledWith(
+      'taldain',
+      expect.objectContaining({ lines: [{ pin: 5, failsafe: 1 }] }),
+    );
   });
 });
 
@@ -405,6 +456,28 @@ describe('NodeConfigurationsService.summarize', () => {
     ).get('taldain-uuid');
 
     expect(summary?.isUpToDate).toBe(false);
+  });
+
+  it('is not up to date while a device has no failsafe choice, even if the rest matches', async () => {
+    const undecided = device({
+      id: 'light-uuid',
+      name: 'Grow Light',
+      gpio: 21,
+      isOnWhenCutOff: null,
+    });
+    const devices = [device()];
+    const { service, answer, nodes } = makeService({ devices });
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer();
+    nodes[0].configRevision = 1;
+    devices.push(undecided);
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary?.isUpToDate).toBe(false);
+    expect(summary?.cannotSendBecause).toMatch(/Grow Light/);
   });
 
   it("says why it cannot send, and shows the node's own settings problem", async () => {

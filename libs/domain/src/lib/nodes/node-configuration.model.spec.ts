@@ -68,6 +68,25 @@ describe('describeSensorSettingsProblem', () => {
       { kind: 'scd4x', probes: [{ rom: '28-0123456789ab', sensorId: 'pipe' }] },
       /only read/,
     ],
+    [{ kind: 'scd4x', colour: 'red' }, /unknown field: colour/],
+    [{ kind: 'scd4x', sensorId: 7 }, /sensorId must be text/],
+    [
+      { kind: 'scd4x', sampleIntervalS: '10' },
+      /sampleIntervalS must be a number/,
+    ],
+    [{ kind: 'ds18b20', probes: 'pipe' }, /probes must be a list/],
+    [{ kind: 'ds18b20', probes: ['pipe'] }, /each probe must be an object/],
+    [
+      {
+        kind: 'ds18b20',
+        probes: [{ rom: '28-0123456789ab', sensorId: 'pipe', depth: 2 }],
+      },
+      /unknown field: depth/,
+    ],
+    [
+      { kind: 'ds18b20', probes: [{ rom: '28-0123456789ab' }] },
+      /rom and a sensorId/,
+    ],
   ])('refuses %j, as the agent would', (sensor, problem) => {
     expect(
       describeSensorSettingsProblem(
