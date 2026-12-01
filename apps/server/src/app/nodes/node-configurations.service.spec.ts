@@ -225,6 +225,20 @@ describe('NodeConfigurationsService.send', () => {
     expect(sendRows.map((row) => row.revision)).toEqual([1, 2]);
   });
 
+  it('counts up from the revision the node runs when another leader sent it', async () => {
+    const { service, sendRows, nodes } = makeService({
+      nodes: [taldain({ configRevision: 4 })],
+    });
+
+    await service.send('taldain-uuid', CONFIRMED);
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(sendRows[0].revision).toBe(5);
+    expect(summary?.isUpToDate).toBe(false);
+  });
+
   it("refuses what the person did not see, so another browser's edit is never sent unseen", async () => {
     const { service, sendNodeConfig } = makeService();
 
@@ -264,7 +278,7 @@ describe('NodeConfigurationsService.send', () => {
     [
       'a node run from agent.toml',
       { nodes: [taldain({ takesConfig: false })] },
-      /agent.toml/,
+      /configured on the node itself/,
     ],
     [
       'an offline node',

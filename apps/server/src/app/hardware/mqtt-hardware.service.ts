@@ -80,12 +80,6 @@ const COMMAND_TTL_MS = 15_000;
 const UPDATE_COMMAND_TTL_MS = 30_000;
 const NODE_CONFIG_COMMAND_TTL_MS = 30_000;
 const COMMAND_PUBLISH_TIMEOUT_MS = 5_000;
-
-interface OwnedCommand {
-  topic: string;
-  payload: object;
-  qos: (typeof mqttQos)[keyof typeof mqttQos];
-}
 /** The node's dead-man counts these. Missing them is what makes it fail safe. */
 export const HEARTBEAT_INTERVAL_MS = 5_000;
 const WARN_THROTTLE_MS = 5 * 60 * 1000;
@@ -97,6 +91,12 @@ const SUBSCRIBE_OPTIONS = { qos: 1 } as const;
 const CLEAR_RETAINED_OPTIONS = { qos: 1, retain: true } as const;
 const UNKNOWN_SENSOR_ID = 'unknown';
 const UNPARSED_PIN = -1;
+
+interface OwnedCommand {
+  topic: string;
+  payload: object;
+  qos: (typeof mqttQos)[keyof typeof mqttQos];
+}
 
 interface PendingCommand {
   nodeId: NodeId;

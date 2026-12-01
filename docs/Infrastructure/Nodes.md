@@ -114,9 +114,9 @@ file (ESPHome has native MQTT and built-in SCD4x support) rather than a code cha
 GET    /api/nodes                       # includes deviceCount, latestReadingAt, availableUpdate, updateSummary and configuration
 GET    /api/nodes/:id
 PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings — nothing else
-POST   /api/nodes/:id/admit      # optional { zoneId, displayName, location }
+POST   /api/nodes/:id/admit             # optional { zoneId, displayName, location }
 POST   /api/nodes/:id/disable
-POST   /api/nodes/:id/update     # { version }: sends the node its availableUpdate
+POST   /api/nodes/:id/update            # { version }: sends the node its availableUpdate
 POST   /api/nodes/:id/roll-back         # { version }: sends the node updateSummary.rollBackVersion
 POST   /api/nodes/:id/configuration     # { sensor, lines }: sends the node its configuration
 GET    /api/nodes/:id/configurations    # every configuration sent, newest first
@@ -197,7 +197,7 @@ line is claimed without a name:
   device on it has a failsafe choice; otherwise `409 CONFIGURATION_NOT_SENDABLE`, naming the
   reason. `configuration.cannotSendBecause` says it before anyone presses the button.
 - **Every send is a row in `node_configurations`**, keyed by the command's `id`, with the next
-  revision for that node, the sensor and lines sent, and the outcome: `sent`, then `accepted` or
+  revision for that node, above both the last one sent and the one the node reports, the sensor and lines sent, and the outcome: `sent`, then `accepted` or
   `refused` (with the reason and each refused pin) from the node's `config/result`, or `no-answer`
   after 60 s, which a late answer still replaces. A result is matched by `id` and by the node it
   came from. Saved before it is published, so a claim the node takes is always recorded. A send
@@ -208,9 +208,8 @@ line is claimed without a name:
   send. A device edit makes it false again.
 - **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Only a hello
   that reports a revision, or one from a restarted agent (a new `bootId`), clears it. The node
-  says hello with no revision while it runs on a fallback, including the hellos that carry no
-  alarm, to a follower or after the leader returns; a restarted agent whose settings still cannot
-  run raises the alarm again straight after its hello.
+  says hello with no revision while it runs on a fallback, and raises the alarm again straight
+  after every hello, so a leader that was away when the node connected still hears it.
 
 Each change republishes that node over `node:state`, and so does any device added, edited or
 removed on it.

@@ -398,6 +398,8 @@ class Agent:
         if not has_left_this_node(delivery):
             return
         self.last_hello_at = self._clock()
+        # The alarm is not retained, and a hello from a restart clears the leader's copy of it.
+        self.report_settings_problem()
         # Read once: the main loop may drop the gate meanwhile.
         gate = self.update_gate
         if gate is not None:

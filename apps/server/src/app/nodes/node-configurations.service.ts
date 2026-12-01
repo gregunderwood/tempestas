@@ -105,7 +105,10 @@ export class NodeConfigurationsService
       requireConfirmedConfiguration(node, intended, confirmed);
       const order: NodeConfigOrder = {
         id: randomUUID(),
-        revision: nextRevision(await this.findLastRevision(node)),
+        revision: nextRevision(
+          await this.findLastRevision(node),
+          node.configRevision,
+        ),
         ...intended,
       };
       const send = await this.recordSent(node, order);

@@ -557,14 +557,29 @@ class TestSettingsThatCannotRun:
         deliver(agent, build_config_body())
         assert agent.restart_requested.is_set()
 
-    def test_the_leader_hears_why_the_saved_settings_were_not_applied(self, tmp_path):
+    # A leader that was away when the node connected hears it with the next hello it asks for.
+    @pytest.mark.parametrize(
+        "ask_for_hello",
+        [
+            lambda agent: agent.say_hello(),
+            lambda agent: agent.on_server_status(b'{"state": "online"}', is_retained=False),
+            lambda agent: agent.on_hello_request(b'{"from": "follower"}', is_retained=False),
+        ],
+        ids=["on connect", "when the leader returns", "when a server asks"],
+    )
+    def test_the_leader_hears_why_the_saved_settings_were_not_applied(
+        self, tmp_path, ask_for_hello
+    ):
         agent = make_agent(tmp_path)
         agent.settings_problem = "could not claim the saved settings' lines"
-        agent.report_settings_problem()
-        (alarm,) = [
-            payload for topic, payload, _, _ in agent.client.published if topic.endswith("/alarm")
+        ask_for_hello(agent)
+        hello_and_alarm = [
+            (topic.rsplit("/", 1)[-1], payload)
+            for topic, payload, _, _ in agent.client.published
+            if topic.endswith(("/hello", "/alarm"))
         ]
-        assert alarm["code"] == contract.AlarmCode.SETTINGS_NOT_APPLIED
+        assert [kind for kind, _ in hello_and_alarm] == ["hello", "alarm"]
+        assert hello_and_alarm[1][1]["code"] == contract.AlarmCode.SETTINGS_NOT_APPLIED
 
     def test_a_revision_in_agent_toml_is_ignored(self, tmp_path):
         hand_written = tmp_path / "agent.toml"

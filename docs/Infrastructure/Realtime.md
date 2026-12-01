@@ -15,14 +15,14 @@ needs both, which is the whole reason for socket.io here.
 
 ## The events
 
-| Event              | Payload             | Emitted when                                              |
-| ------------------ | ------------------- | --------------------------------------------------------- |
-| `reading:latest`   | `Reading`           | a sample is **persisted** — roughly every 10 s per node   |
-| `device:state`     | `Device`            | a relay write succeeded, or a device was added or edited  |
-| `node:state`       | `Node`              | a node is **saved**, or its derived `online` flips        |
-| `system:status`    | `SystemStatus`      | once per rules evaluation cycle, and at a follower's boot |
-| `rules:cycle`      | `RulesCycle`        | once per rules evaluation cycle, on the leader only       |
-| `site:environment` | `EnvironmentNotice` | to each browser as it connects                            |
+| Event              | Payload             | Emitted when                                                                                                          |
+| ------------------ | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `reading:latest`   | `Reading`           | a sample is **persisted** — roughly every 10 s per node                                                               |
+| `device:state`     | `Device`            | a relay write succeeded, or a device was added or edited                                                              |
+| `node:state`       | `Node`              | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
+| `system:status`    | `SystemStatus`      | once per rules evaluation cycle, and at a follower's boot                                                             |
+| `rules:cycle`      | `RulesCycle`        | once per rules evaluation cycle, on the leader only                                                                   |
+| `site:environment` | `EnvironmentNotice` | to each browser as it connects                                                                                        |
 
 `REALTIME_EVENTS` and `RealtimePayloads` in `@tempestas/domain` are the contract; a client that
 imports them cannot mis-type a handler.

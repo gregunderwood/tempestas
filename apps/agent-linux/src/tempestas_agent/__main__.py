@@ -323,7 +323,6 @@ def announce(agent: Agent) -> None:
         "status", contract.build_status_topic(node_id), agent.build_status_payload("online")
     )
     agent.say_hello()
-    agent.report_settings_problem()
     # Retained, so a restarting controller would otherwise read the level from before our restart.
     agent.publish_gpio_state(agent.config.gpio.lines)
     agent.report_settled_update()

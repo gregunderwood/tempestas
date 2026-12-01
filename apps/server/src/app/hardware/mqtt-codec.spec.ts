@@ -694,7 +694,7 @@ describe('decodeNodeConfigResult', () => {
   });
 
   it('reads an acceptance with no refused pins as an empty list', () => {
-    const { refusedPins: _left, reason: _out, ...accepted } = result;
+    const { refusedPins: _refusedPins, reason: _reason, ...accepted } = result;
     expect(
       decodeNodeConfigResult({ ...accepted, accepted: true }),
     ).toMatchObject({ ok: true, value: { accepted: true, refusedPins: [] } });

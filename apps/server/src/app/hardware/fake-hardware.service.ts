@@ -147,7 +147,7 @@ export class FakeHardwareService
   private readonly settingsProblems = new Subject<SettingsProblemReport>();
   private readonly appliedConfigByNode = new Map<NodeId, NodeConfigOrder>();
   private readonly agentVersionByNode = new Map<NodeId, string>();
-  private readonly updateTimers = new Set<NodeJS.Timeout>();
+  private readonly scheduledTimers = new Set<NodeJS.Timeout>();
   private readonly levelByPin = new Map<string, number>();
   private readonly lastReports = new Map<string, PinStateReport>();
   private readonly sequenceByNode = new Map<NodeId, number>();
@@ -210,8 +210,9 @@ export class FakeHardwareService
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    for (const updateTimer of this.updateTimers) clearTimeout(updateTimer);
-    this.updateTimers.clear();
+    for (const scheduledTimer of this.scheduledTimers)
+      clearTimeout(scheduledTimer);
+    this.scheduledTimers.clear();
   }
 
   /** Lets tests drive an arbitrary node announcing itself, including unknown ones. */
@@ -247,7 +248,7 @@ export class FakeHardwareService
     this.playUpdateThrough(this.requireNode(nodeId), order);
   }
 
-  // Answered as the Linux agent does: accepted, then a restart into it, then a hello with its revision.
+  // Answered with the Linux agent's messages: accepted, then a hello with its revision. Its restart, dropping each line to failsafe, is not played.
   async sendNodeConfig(nodeId: NodeId, order: NodeConfigOrder): Promise<void> {
     const node = this.requireNode(nodeId);
     this.scheduleAfterSteps(1, () => {
@@ -330,11 +331,11 @@ export class FakeHardwareService
   }
 
   private scheduleAfterSteps(steps: number, action: () => void): void {
-    const updateTimer = setTimeout(() => {
-      this.updateTimers.delete(updateTimer);
+    const scheduledTimer = setTimeout(() => {
+      this.scheduledTimers.delete(scheduledTimer);
       action();
     }, steps * UPDATE_STEP_MS);
-    this.updateTimers.add(updateTimer);
+    this.scheduledTimers.add(scheduledTimer);
   }
 
   private reportUpdate(nodeId: NodeId, id: string, state: UpdateState): void {

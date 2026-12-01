@@ -30,7 +30,7 @@ import type { NodeEntity } from './models';
 import type { NodeUpdatesService } from './node-updates.service';
 import type { NodeConfigurationsService } from './node-configurations.service';
 import type { DevicesService } from '../devices/devices.service';
-import { EMPTY } from 'rxjs';
+import { EMPTY, Subject } from 'rxjs';
 import { AgentReleasesService } from '../agent-releases/agent-releases.service';
 import {
   makeAgentReleasesRoot,
@@ -113,6 +113,8 @@ interface ServiceCollaborators {
   clock?: Clock;
   agentReleases?: AgentReleasesService;
   hardware?: HardwareService;
+  nodeConfigurations?: NodeConfigurationsService;
+  devices?: DevicesService;
 }
 
 function makeService(
@@ -122,6 +124,8 @@ function makeService(
     clock = new SystemClock(),
     agentReleases = new AgentReleasesService(NO_AGENT_RELEASES_DIRECTORY),
     hardware,
+    nodeConfigurations = nodeConfigurationsWithNoHistory,
+    devices = devicesWithNoChanges,
   }: ServiceCollaborators = {},
 ) {
   const rows = [...initial];
@@ -197,8 +201,8 @@ function makeService(
     clock,
     agentReleases,
     nodeUpdatesWithNoHistory,
-    nodeConfigurationsWithNoHistory,
-    devicesWithNoChanges,
+    nodeConfigurations,
+    devices,
   );
   return {
     service,
@@ -613,6 +617,44 @@ describe('NodesService admission lifecycle', () => {
     );
     expect(rows).toHaveLength(1);
   });
+});
+
+describe('NodesService republishing a node whose configuration changed', () => {
+  const quietHardware = {
+    hello$: EMPTY,
+    availability$: EMPTY,
+    settingsProblems$: EMPTY,
+  } as unknown as HardwareService;
+
+  it.each(['a device edit', 'a configuration send or answer'])(
+    'republishes the node after %s',
+    async (source) => {
+      const deviceChanges = new Subject<string>();
+      const configurationChanges = new Subject<string>();
+      const { service, publishNodeState } = makeService([node()], [], {
+        hardware: quietHardware,
+        devices: {
+          nodeChanges$: deviceChanges,
+        } as unknown as DevicesService,
+        nodeConfigurations: {
+          ...nodeConfigurationsWithNoHistory,
+          changes$: configurationChanges,
+        } as unknown as NodeConfigurationsService,
+      });
+      service.onModuleInit();
+
+      const changes =
+        source === 'a device edit' ? deviceChanges : configurationChanges;
+      changes.next('node-uuid');
+
+      await vi.waitFor(() =>
+        expect(publishNodeState).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'node-uuid' }),
+        ),
+      );
+      service.onModuleDestroy();
+    },
+  );
 });
 
 describe('NodesService node:state fan-out', () => {

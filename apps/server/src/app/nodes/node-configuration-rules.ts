@@ -69,7 +69,7 @@ export function findSendRefusal(
     return `"${node.slug}" is not admitted.`;
   }
   if (!node.takesConfig) {
-    return `"${node.slug}" takes no settings from the leader: agent.toml configures it, or its agent is too old.`;
+    return `"${node.slug}" takes no settings from the leader: it is configured on the node itself, or its agent cannot take them.`;
   }
   if (!conditions.isOnline) return `"${node.slug}" is offline.`;
   const undecided = lines.filter((line) => line.failsafe === null);
@@ -116,8 +116,12 @@ function describeLines(lines: NodeConfigLine[]): string {
   );
 }
 
-export function nextRevision(lastRevision: number | null): number {
-  return (lastRevision ?? 0) + 1;
+// Above what the node runs too: another leader's database, a promoted follower's or a rebuilt one, may have sent it.
+export function nextRevision(
+  lastSentRevision: number | null,
+  runningRevision: number | null,
+): number {
+  return Math.max(lastSentRevision ?? 0, runningRevision ?? 0) + 1;
 }
 
 /** A later answer still replaces "no answer"; a second answer to the same send is a repeat. */

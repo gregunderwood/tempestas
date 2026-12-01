@@ -209,7 +209,7 @@ the leader's login can do, so the node holds these lines itself:
   that cannot run never crash-loop it at start: settings it cannot read, such as a newer agent's
   after a rollback, and lines it cannot claim leave it bare, a sensor that will not start leaves
   the lines claimed and supervised with no readings, and in every case it stays connected and
-  raises `SETTINGS_NOT_APPLIED` with the reason at every connect.
+  raises `SETTINGS_NOT_APPLIED` with the reason after every hello.
 - **Every change drops every line to failsafe.** Applying a change restarts the agent, so each
   claimed line passes through its failsafe level, not only those the change touches. As after a
   node reboot, a device whose `rulesEnabled` is off stays there: adding a fan line turns off a

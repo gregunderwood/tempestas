@@ -650,6 +650,21 @@ describe('DevicesService remapping a relay', () => {
   });
 });
 
+describe('DevicesService node changes', () => {
+  it.each<[string, (service: DevicesService) => Promise<unknown>]>([
+    ['an edit', (service) => service.setRulesEnabled('dev-1', false)],
+    ['a removal', (service) => service.remove('dev-1')],
+  ])("names the device's node after %s", async (_change, change) => {
+    const { service } = makeService(burner());
+    const changedNodes: string[] = [];
+    service.nodeChanges$.subscribe((nodeId) => changedNodes.push(nodeId));
+
+    await change(service);
+
+    expect(changedNodes).toEqual(['elantris']);
+  });
+});
+
 describe('DevicesService realtime fan-out', () => {
   // Only after the hardware acknowledged and the row saved.
   it('publishes the new state once a write succeeds', async () => {
