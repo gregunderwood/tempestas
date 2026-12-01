@@ -445,8 +445,9 @@ on its own:
    `gpio/result` naming the reason, drives nothing, and publishes no readings.
 5. **A virtual environment's credentials are never real ones.** `up.sh` generates a fresh password
    for every identity on every run, prefixed with the environment's name, and keeps it in
-   `tools/sandbox/run/credentials/` (git-ignored, 0600). A copied sandbox config cannot
-   authenticate against a real broker, and a real one cannot against the sandbox's.
+   `tools/sandbox/run/<name>/credentials/` (git-ignored, 0600). A copied sandbox config cannot
+   authenticate against a real broker, a real one cannot against the sandbox's, and one virtual
+   environment's cannot against another's running beside it.
 6. **A virtual environment says which it is.** Every page of its web app carries a permanent
    magenta banner naming it, "Virtual environment: staging · no real equipment", and every tab
    title starts with the name, `staging · `. Production shows no banner. The browser learns the

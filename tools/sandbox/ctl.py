@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import uuid
@@ -22,8 +23,9 @@ COMMAND_LIFETIME_SECONDS = 30
 BIND_SETTLE_SECONDS = 0.5
 DELIVERY_SETTLE_SECONDS = 1.0
 USAGE_ERROR = 2
+DEFAULT_ENVIRONMENT = "sandbox"
 # up.sh generates a password per identity and run, so this tool can never hold a real one.
-CREDENTIALS_DIR = Path(__file__).resolve().parent / "run" / "credentials"
+RUNS_DIR = Path(__file__).resolve().parent / "run"
 
 
 def now_iso(offset_seconds: float = 0.0) -> str:
@@ -38,22 +40,35 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--level", type=int, action="append", default=[])
     parser.add_argument("--controller", default="sandbox-ctl")
     parser.add_argument("--epoch", type=int, default=1)
+    parser.add_argument(
+        "--environment",
+        default=os.environ.get("TEMPESTAS_ENVIRONMENT", DEFAULT_ENVIRONMENT),
+        help="the virtual environment whose broker and passwords to use",
+    )
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=1883)
+    parser.add_argument("--port", type=int, help="default: the broker port up.sh recorded")
     parser.add_argument("--user", default="tempestas-server")
     parser.add_argument("--password", help="default: the password up.sh wrote for --user")
     parser.add_argument("--heartbeat-only", action="store_true")
     return parser.parse_args()
 
 
-def read_sandbox_password(user: str) -> str:
-    return (CREDENTIALS_DIR / user).read_text().strip()
+def read_sandbox_password(environment: str, user: str) -> str:
+    return (RUNS_DIR / environment / "credentials" / user).read_text().strip()
+
+
+def read_recorded_broker_port(environment: str) -> int:
+    state = (RUNS_DIR / environment / "environment.state").read_text()
+    recorded = dict(line.split("=", 1) for line in state.splitlines() if "=" in line)
+    return int(recorded["BROKER_PORT"])
 
 
 def connect(arguments: argparse.Namespace) -> mqtt.Client:
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"ctl-{uuid.uuid4().hex[:8]}")
-    client.username_pw_set(arguments.user, arguments.password or read_sandbox_password(arguments.user))
-    client.connect(arguments.host, arguments.port, keepalive=30)
+    password = arguments.password or read_sandbox_password(arguments.environment, arguments.user)
+    port = arguments.port or read_recorded_broker_port(arguments.environment)
+    client.username_pw_set(arguments.user, password)
+    client.connect(arguments.host, port, keepalive=30)
     client.loop_start()
     return client
 

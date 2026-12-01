@@ -8,7 +8,9 @@
       "executor": "nx:run-commands",
       "cache": true,
       "inputs": ["default"],
-      "options": { "command": "node --test tools/lib/*.test.mjs" }
+      "options": {
+        "command": "node --test tools/lib/*.test.mjs tools/sandbox/*.test.mjs"
+      }
     }
   }
 }

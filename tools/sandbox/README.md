@@ -7,6 +7,7 @@ built from a [site snapshot](../../docs/Infrastructure/Site%20Snapshots.md).
 ```bash
 tools/sandbox/up.sh                                # the made-up sample site
 tools/sandbox/up.sh --from snapshots/<box>-<time>.jsonl.gz   # a real site
+tools/sandbox/status.sh                            # what is up, and where
 tools/sandbox/down.sh
 ```
 
@@ -16,14 +17,49 @@ tools/sandbox/down.sh
 | API      | http://127.0.0.1:7010 | http://127.0.0.1:7011 |
 | Postgres | `:5442`               | `:5443`               |
 
-Shared world at http://127.0.0.1:7100/world. Ports avoid the everyday dev stack
-(`tempestas-db` on 5433, the dev server on 7000).
+Shared world at http://127.0.0.1:7100/world, broker on `:1883`. These are the
+default `sandbox`'s ports; another name gets its own, as
+[Several side by side](#several-side-by-side) says. Ports avoid the everyday dev
+stack (`tempestas-db` on 5433, the dev server on 7000).
+
+## Several side by side
+
+Every script takes `--name <environment>` (or `TEMPESTAS_ENVIRONMENT`), and
+defaults to `sandbox`:
+
+```bash
+tools/sandbox/up.sh --name staging
+tools/sandbox/up.sh --name layout-trial --from snapshots/<box>-<time>.jsonl.gz
+tools/sandbox/status.sh                  # every environment that is up, and its ports
+tools/sandbox/status.sh --name staging
+tools/sandbox/down.sh --name layout-trial   # staging keeps running
+```
+
+Everything an environment owns is keyed by its name, so two share nothing but
+the machine: its run directory `run/<name>/` (agents, passwords, logs, pids),
+its broker and marker, its world, its two Postgres containers
+`tempestas-<name>-elantris` and `tempestas-<name>-greenhouse`, and its ports.
+
+- **Ports come from a slot**, recorded in `run/<name>/environment.state`, which
+  `status.sh` and `ctl.py` read. `sandbox` always has slot 0, the ports above.
+  Any other name takes the lowest free slot from 1 to 8 and keeps it until it is
+  taken down; slot _n_ adds _n_ to the broker port and 100 × _n_ to the rest, so
+  `staging` on slot 1 is broker `:1884`, world `:7200`, servers `:7110`/`:7111`
+  and Postgres `:5542`/`:5543`. No slot touches 4200, 4230, 7000 or 7030, the dev
+  and e2e stacks' ports. `up.sh` refuses to start while any of its ports is
+  taken.
+- **Its own passwords and marker** mean a server pointed at another
+  environment's broker cannot log in, and with that environment's password
+  still refuses the marker naming the other.
+- **`down.sh` stops only its own**: the processes in its pid file, strays whose
+  command line names its run directory or world port, and its own containers.
+  It removes its passwords and its slot, and leaves its logs.
 
 ## Built from a site snapshot
 
 `up.sh` loads the snapshot into a fresh database for each box, migrated forward to
 this checkout, with its history moved so the newest reading is now. It writes an
-agent config per node into `run/agents/`, with the node's slug, kind, pins and
+agent config per node into `run/<name>/agents/`, with the node's slug, kind, pins and
 sensors, and wires the world from the snapshot's devices and sensors, starting from
 each zone's last reading. Nodes arrive admitted, as on the site, so nothing waits on
 a `hello`. How each step works, and what it refuses, is in
@@ -54,7 +90,7 @@ have caught the silent QoS-0 denial that bit us on the real broker.
 
 The sandbox is a virtual environment named `sandbox`: everything `up.sh` starts
 runs with `TEMPESTAS_ENVIRONMENT=sandbox`. Give it another name with
-`TEMPESTAS_ENVIRONMENT=layout-trial tools/sandbox/up.sh`; `up.sh` refuses
+`tools/sandbox/up.sh --name layout-trial`; every script refuses
 `production` and anything that is not a valid name. The layers, and why each
 fails closed, are in
 [docs/Safety.md](../../docs/Safety.md#only-production-reaches-real-equipment);
@@ -67,10 +103,10 @@ in the sandbox they look like this, all following the name:
   for real, and exits otherwise, so a sandbox server pointed at elantris's
   broker, or at another virtual environment's, never starts.
 - **Its own passwords.** Each identity gets a fresh `<name>-` password on every
-  run, in `run/credentials/<identity>` (0600, git-ignored, never printed). A
+  run, in `run/<name>/credentials/<identity>` (0600, git-ignored, never printed). A
   config copied out of the sandbox cannot log in to a real broker. `ctl.py`
   reads its password from there too.
-- **Refused hellos.** Each agent's config in `run/agents/` is written with the
+- **Refused hellos.** Each agent's config in `run/<name>/agents/` is written with the
   name filled in, and never for `production`, so every hello names it and a real
   server refuses the node whole, readings included; the sandbox's servers equally
   refuse a real one.
@@ -141,7 +177,7 @@ dependencies, so it runs anywhere an agent does.
 ## One clock for the whole environment
 
 The world's clock is the sandbox's clock. `up.sh` exports
-`TEMPESTAS_CLOCK_URL=http://127.0.0.1:7100`, so both servers and both agents
+`TEMPESTAS_CLOCK_URL` at its own world (`http://127.0.0.1:7100` for `sandbox`), so both servers and both agents
 follow the world's `GET /clock`: a reading, the rule that judges it and the
 command it causes all carry the same time, and the rules' daylight window and
 DST follow the world rather than the laptop. Each process polls every 5 s, so a
@@ -175,13 +211,14 @@ START=2026-03-08T01:30 tools/sandbox/up.sh   # start the whole environment at th
 CO2=1450 TEMP=24 tools/sandbox/up.sh # starting air, instead of the last reading
 WITH_SERVERS=0 tools/sandbox/up.sh   # agents + world only
 tools/sandbox/up.sh --from snapshots/elantris-<time>.jsonl.gz   # another site
-TEMPESTAS_ENVIRONMENT=layout-trial tools/sandbox/up.sh   # another name (default sandbox)
+tools/sandbox/up.sh --name layout-trial   # another name (default sandbox), beside any other
 
 curl -X POST localhost:7100/clock -d '{"speed":600}'
 curl -X POST localhost:7100/clock -d '{"jump_minutes":420}'   # jump to a boundary
 
-# Drive a node directly, without a server, with the password up.sh wrote:
+# Drive a node directly, without a server, with the password and broker port up.sh wrote:
 uv run python tools/sandbox/ctl.py north-pi --pin 5 --level 0
+uv run python tools/sandbox/ctl.py north-pi --environment staging --pin 5 --level 0
 ```
 
 ## Do not move the run directory under a dotfile
