@@ -29,6 +29,12 @@ each zone's last reading. Nodes arrive admitted, as on the site, so nothing wait
 a `hello`. How each step works, and what it refuses, is in
 [Site Snapshots](../../docs/Infrastructure/Site%20Snapshots.md#loading-one-into-a-virtual-environment).
 
+A `pico` node, such as braize, runs its real device code under the MicroPython Unix
+port instead of a Linux agent, in a container that is powered on again after every
+reset; see
+[MicroPython Agent](../../docs/Infrastructure/MicroPython%20Agent.md#in-a-virtual-environment).
+The first run builds its image. The sample site has no `pico` node.
+
 Without `--from` it uses [sample-site.jsonl.gz](sample-site.jsonl.gz), a made-up
 site with no real data in it: a greenhouse with `north-pi` (the burner, BCM 5) and
 `south-pi` (lights, fan, a spare channel and the active-HIGH BCM 26), and a

@@ -442,7 +442,11 @@ on its own:
    with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
    `--simulated`. Every pin and probe on a MicroPython board is real, so a board whose `ENVIRONMENT`
    is anything but `production`, valid or not, answers every `gpio/set` with a failed
-   `gpio/result` naming the reason, drives nothing, and publishes no readings.
+   `gpio/result` naming the reason, drives nothing, and publishes no readings. The same code under
+   the MicroPython Unix port, wired to the world by stand-in modules that are never deployed, drives
+   and reads only outside `production`: its stand-in `machine` says so with a name no firmware has,
+   and a world-wired node named `production` refuses as a real board named otherwise does. See
+   [MicroPython Agent](Infrastructure/MicroPython%20Agent.md#in-a-virtual-environment).
 5. **A virtual environment's credentials are never real ones.** `up.sh` generates a fresh password
    for every identity on every run, prefixed with the environment's name, and keeps it in
    `tools/sandbox/run/credentials/` (git-ignored, 0600). A copied sandbox config cannot

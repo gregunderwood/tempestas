@@ -46,7 +46,15 @@ def skip_sleep(milliseconds):
 
 
 class AgentUnderTest:
-    def __init__(self, clock=None, store=None, installer=None, running_version=None, settings=SETTINGS):
+    def __init__(
+        self,
+        clock=None,
+        store=None,
+        installer=None,
+        running_version=None,
+        settings=SETTINGS,
+        is_wired_to_a_world=False,
+    ):
         self.clock = clock or FakeClock()
         running_version = running_version or read_agent_version()
         self.store = store or SlotStore(tempfile.mkdtemp())
@@ -68,7 +76,15 @@ class AgentUnderTest:
             self.store, self.installer, self.clock, log, lambda: self.resets.append(True), running_version
         )
         self.agent = NodeAgent(
-            settings, self.publisher, self.relay_lines, probes, self.clock, log, "boot-1", updates
+            settings,
+            self.publisher,
+            self.relay_lines,
+            probes,
+            self.clock,
+            log,
+            "boot-1",
+            updates,
+            is_wired_to_a_world,
         )
         self.agent.agent_version = running_version
 
@@ -394,4 +410,30 @@ def test_a_board_outside_production_drives_no_relay_and_reads_no_probe(name):
     [result] = node.publisher.on_topic("/gpio/result")
     assert result.payload["ok"] is False
     assert "virtual environment" in result.payload["lines"][0]["error"]
-    assert [message for message in node.publisher.messages if "/sample/" in message.topic] == []
+    assert node.publisher.on_topic("/sensor/air/sample") == []
+
+
+def test_a_board_wired_to_a_world_in_a_virtual_environment_drives_its_lines_and_reads_its_probes():
+    node = AgentUnderTest(settings=in_environment("sandbox"), is_wired_to_a_world=True)
+    node.heartbeat()
+    node.command(DRIVEN_LOW_LEVEL)
+    node.agent.publish_readings()
+
+    assert node.levels() == [DRIVEN_LOW_LEVEL, RELEASED_LEVEL]
+    [result] = node.publisher.on_topic("/gpio/result")
+    assert result.payload["ok"] is True
+    assert node.publisher.on_topic("/sensor/air/sample") != []
+
+
+# A world's readings reaching production's rules would switch a real heater on a simulated cold snap.
+def test_a_board_wired_to_a_world_but_named_production_drives_nothing_and_reads_nothing():
+    node = AgentUnderTest(is_wired_to_a_world=True)
+    node.heartbeat()
+    node.command(DRIVEN_LOW_LEVEL)
+    node.agent.publish_readings()
+
+    assert node.levels() == [RELEASED_LEVEL, RELEASED_LEVEL]
+    [result] = node.publisher.on_topic("/gpio/result")
+    assert result.payload["ok"] is False
+    assert "simulated world" in result.payload["lines"][0]["error"]
+    assert node.publisher.on_topic("/sensor/air/sample") == []

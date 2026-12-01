@@ -12,8 +12,11 @@ done < "$RUN/pids"
 : > "$RUN/pids"
 
 # A process orphaned by a crash is missing from the pid file, and the next up.sh would run against it.
-for PAT in "tempestas-sim" "tempestas-agent" "sandbox/run/app/server/main.js"; do
+for PAT in "tempestas-sim" "tempestas-agent" "sandbox/run/app/server/main.js" "virtual/run-virtual-node.sh"; do
   pkill -f "$PAT" 2>/dev/null && echo "swept stray $PAT"
+done
+for BOARD in $(docker ps -aq --filter label=tempestas.virtual-board 2>/dev/null); do
+  docker rm -f "$BOARD" >/dev/null 2>&1 && echo "stopped virtual board $BOARD"
 done
 
 for NAME in tempestas-sandbox-elantris tempestas-sandbox-greenhouse; do

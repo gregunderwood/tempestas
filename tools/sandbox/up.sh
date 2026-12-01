@@ -23,6 +23,7 @@ ENVIRONMENT_NAME="${TEMPESTAS_ENVIRONMENT:-$DEFAULT_ENVIRONMENT_NAME}"
 MARKER_IDENTITY="tempestas-$ENVIRONMENT_NAME-broker"
 AGENTS="$RUN/agents"
 PRODUCTION_ACL="$ROOT/apps/broker/mosquitto/tempestas.acl"
+VIRTUAL_BOARD="$ROOT/apps/agent-micropython/virtual/run-virtual-node.sh"
 
 is_with_servers() { [[ "$WITH_SERVERS" == "1" ]]; }
 cleanup_note() { echo "  (stop everything with $HERE/down.sh)"; }
@@ -81,6 +82,9 @@ write_agent_configs() {
     echo "could not plan the agents from $SNAPSHOT"; exit 1; }
   mapfile -t NODES < "$AGENTS/nodes"
 }
+
+# A MicroPython node runs its real device code under the Unix port, powered on again after every reset.
+is_micropython_node() { grep -qx 'kind = "pico"' "$AGENTS/agent-$1.toml"; }
 
 is_in_production_acl() { grep -qx "topic write tempestas/v1/node/$1/hello" "$PRODUCTION_ACL"; }
 
@@ -230,6 +234,12 @@ fi
 
 for NODE in "${NODES[@]}"; do
   echo "==> agent $NODE"
+  if is_micropython_node "$NODE"; then
+    "$VIRTUAL_BOARD" "$AGENTS/agent-$NODE.toml" "$RUN/credentials/$NODE" "$RUN/boards/$NODE" \
+      >"$RUN/agent-$NODE.log" 2>&1 &
+    record_pid "agent-$NODE" $!
+    continue
+  fi
   ( cd "$ROOT/apps/agent-linux" && \
     MQTT_USERNAME="$NODE" MQTT_PASSWORD="$(read_password "$NODE")" \
     uv run tempestas-agent --config "$AGENTS/agent-$NODE.toml" \
