@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, tzinfo
 from itertools import pairwise
@@ -13,8 +14,8 @@ from statistics import median
 from .site_snapshot import SiteSnapshot, SnapshotError, iter_snapshot_lines
 
 RECORDED_READINGS_TABLE = "sensor_readings"
-# A reading stands until this many of its sensor's usual intervals pass, then replay calls it a gap.
-GAP_AFTER_USUAL_INTERVALS = 3
+# One usual interval plus jitter room: any longer and a short site gap never trips a stale hold.
+GAP_AFTER_USUAL_INTERVALS = 1.5
 NIGHT_STARTS_AT = time(18, 0)
 NIGHT_ENDS_AT = time(8, 0)
 
@@ -98,26 +99,68 @@ def find_coldest_night(
     snapshot: SiteSnapshot, recordings: dict[str, Recording], local_zone: tzinfo
 ) -> Night:
     """The whole night in the snapshot's history that holds its lowest recorded temperature."""
-    history_from = datetime.fromisoformat(snapshot.header["historyFrom"])
-    history_to = datetime.fromisoformat(snapshot.header["historyTo"])
+    history_from, history_to = read_history_window(snapshot)
     coldest: Night | None = None
-    for position, recording in recordings.items():
-        for reading in recording.readings:
-            if reading.temperature_c is None:
-                continue
-            night_start = find_night_start(reading.recorded_at, local_zone)
-            if night_start is None or not is_within(night_start, history_from, history_to):
-                continue
-            if is_colder(reading, night_start, coldest):
-                coldest = Night(
-                    start=night_start,
-                    end=find_night_end(night_start),
-                    coldest_c=reading.temperature_c,
-                    coldest_position=position,
-                )
+    for position, reading in iter_temperature_readings(recordings):
+        night_start = find_night_start(reading.recorded_at, local_zone)
+        if night_start is None or not is_within(night_start, history_from, history_to):
+            continue
+        if is_colder(reading, night_start, coldest):
+            coldest = build_night(night_start, reading, position)
     if coldest is None:
         raise SnapshotError("the snapshot records no temperature in any whole night to replay")
     return coldest
+
+
+def find_night_holding(
+    moment: datetime,
+    snapshot: SiteSnapshot,
+    recordings: dict[str, Recording],
+    local_zone: tzinfo,
+) -> Night:
+    """The whole night in the snapshot's history that a chosen start falls in."""
+    history_from, history_to = read_history_window(snapshot)
+    night_start = find_night_start(moment, local_zone)
+    if night_start is None or not is_within(night_start, history_from, history_to):
+        raise SnapshotError(
+            f"start {moment.isoformat()} is in no whole night (18:00 to 08:00) between"
+            f" {history_from.isoformat()} and {history_to.isoformat()}"
+        )
+    night_end = find_night_end(night_start)
+    coldest: Night | None = None
+    for position, reading in iter_temperature_readings(recordings):
+        if night_start <= reading.recorded_at < night_end and is_colder(
+            reading, night_start, coldest
+        ):
+            coldest = build_night(night_start, reading, position)
+    if coldest is None:
+        raise SnapshotError(f"the snapshot records no temperature in the night of {night_start}")
+    return coldest
+
+
+def read_history_window(snapshot: SiteSnapshot) -> tuple[datetime, datetime]:
+    return (
+        datetime.fromisoformat(snapshot.header["historyFrom"]),
+        datetime.fromisoformat(snapshot.header["historyTo"]),
+    )
+
+
+def iter_temperature_readings(
+    recordings: dict[str, Recording],
+) -> Iterator[tuple[str, RecordedReading]]:
+    for position, recording in recordings.items():
+        for reading in recording.readings:
+            if reading.temperature_c is not None:
+                yield position, reading
+
+
+def build_night(night_start: datetime, coldest_reading: RecordedReading, position: str) -> Night:
+    return Night(
+        start=night_start,
+        end=find_night_end(night_start),
+        coldest_c=coldest_reading.temperature_c,
+        coldest_position=position,
+    )
 
 
 def find_night_start(moment: datetime, local_zone: tzinfo) -> datetime | None:

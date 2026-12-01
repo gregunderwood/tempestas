@@ -547,6 +547,8 @@ class WorldSensor:
             site = self._client.read_site(self._position)
         except WorldUnreachable as error:
             return _unreachable_reading(error)
+        if site.get("is_gap"):
+            return None
 
         temperature_c = float(site["temperature_c"])
         if self._offset_c is not None:

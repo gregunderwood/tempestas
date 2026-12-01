@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from datetime import datetime
 from pathlib import Path
 
 from .clock import SimClock
 from .environment_plan import EnvironmentPlan, plan_environment
 from .heated_zones import load_heated_zones
-from .replay import Replay, find_coldest_night, read_recordings
+from .replay import Replay, find_coldest_night, find_night_holding, read_recordings
 from .server import LOCAL_TZ, Simulation, create_server
-from .site_snapshot import SiteSnapshot, read_site_snapshot
+from .site_snapshot import SiteSnapshot, SnapshotError, read_site_snapshot
 from .world import DEFAULT_HEATED_ZONE_START_C, Air, Model, World
 
 SIM_ROOT = Path(__file__).resolve().parents[2]
@@ -19,6 +20,7 @@ DEFAULT_PORT = 7100
 CLI_START_VAPOUR_HPA = 14.0
 DEFAULT_START_CO2_PPM = 700.0
 DEFAULT_START_TEMP_C = 18.0
+EXIT_REFUSED = 2
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -32,7 +34,9 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument("--speed", type=float, default=1.0, help="sim minutes per real minute")
     parser.add_argument(
-        "--start", default=None, help="ISO start time, local tz if naive; replay: its coldest night"
+        "--start",
+        default=None,
+        help="ISO start time, local tz if naive; replay: the night holding it, else the coldest",
     )
     parser.add_argument(
         "--replay",
@@ -49,11 +53,17 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def resolve_start(start_text: str | None, replay: Replay | None) -> datetime:
+def parse_start(start_text: str | None) -> datetime | None:
     if not start_text:
-        return replay.night.start if replay else datetime.now(tz=LOCAL_TZ)
+        return None
     parsed = datetime.fromisoformat(start_text)
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=LOCAL_TZ)
+
+
+def resolve_start(chosen_start: datetime | None, replay: Replay | None) -> datetime:
+    if chosen_start:
+        return chosen_start
+    return replay.night.start if replay else datetime.now(tz=LOCAL_TZ)
 
 
 def build_world(
@@ -78,11 +88,16 @@ def build_world(
 
 
 def build_replay(
-    arguments: argparse.Namespace, snapshot: SiteSnapshot, plan: EnvironmentPlan
+    arguments: argparse.Namespace,
+    snapshot: SiteSnapshot,
+    plan: EnvironmentPlan,
+    chosen_start: datetime | None,
 ) -> Replay | None:
     if not arguments.replay:
         return None
     recordings = read_recordings(arguments.snapshot, plan.positions_by_recorded_sensor)
+    if chosen_start:
+        return Replay(recordings, find_night_holding(chosen_start, snapshot, recordings, LOCAL_TZ))
     return Replay(recordings, find_coldest_night(snapshot, recordings, LOCAL_TZ))
 
 
@@ -114,8 +129,8 @@ def print_banner(
         night = replay.night
         print(
             "  replay: readings are recorded, not simulated;"
-            f" coldest night {night.start.isoformat()} to {night.end.isoformat()},"
-            f" {night.coldest_c} C at {night.coldest_position}"
+            f" night {night.start.isoformat()} to {night.end.isoformat()},"
+            f" coldest {night.coldest_c} C at {night.coldest_position}"
         )
     for _key, fixture in sorted(world.fixtures.items()):
         print(
@@ -128,8 +143,13 @@ def main() -> int:
     arguments = parse_arguments()
     snapshot = read_site_snapshot(arguments.snapshot)
     world, plan = build_world(arguments, snapshot)
-    replay = build_replay(arguments, snapshot, plan)
-    start = resolve_start(arguments.start, replay)
+    chosen_start = parse_start(arguments.start)
+    try:
+        replay = build_replay(arguments, snapshot, plan, chosen_start)
+    except SnapshotError as error:
+        print(f"cannot replay {arguments.snapshot}: {error}", file=sys.stderr)
+        return EXIT_REFUSED
+    start = resolve_start(chosen_start, replay)
     simulation = Simulation(world, SimClock(start, speed=arguments.speed), replay)
     server = create_server(simulation, arguments.host, arguments.port)
 

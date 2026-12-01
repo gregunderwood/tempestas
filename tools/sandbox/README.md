@@ -48,7 +48,9 @@ have done last Tuesday night?". `up.sh --replay` answers the second.
   world serves, for each sensor, the newest reading recorded at or before the clock's
   now. `START` defaults to 18:00 on the **coldest night** in the snapshot: the whole
   night, 18:00 to 08:00 Vancouver time and inside its history, that holds its lowest
-  recorded temperature from any sensor, the earliest on a tie. So the replayed readings
+  recorded temperature from any sensor, the earliest on a tie. Set `START` and the
+  replay is the whole night that holds it instead; a `START` outside every whole night
+  in the history is refused. So the replayed readings
   carry their original timestamps, the daylight window and DST are the night's own, and
   a clock jump moves through the recording like any other time.
 - **Relays still switch and are recorded.** The leader's rules judge the recorded
@@ -59,11 +61,13 @@ have done last Tuesday night?". `up.sh --replay` answers the second.
   page carries "Replay: readings are recorded, not simulated" under the environment
   banner, so nobody reads a recovery curve as caused by a virtual heater: `up.sh` sets
   `TEMPESTAS_REPLAY=1` for the servers, which a production server refuses.
-- **A gap stays a gap.** A recorded reading stands for three of its sensor's usual
-  intervals (the median between its readings), then the world answers `is_gap` and the
-  agent publishes nothing for that sensor, as the real one said nothing. So the stale
-  holds trip where they tripped on the site, and a replay never invents values the site
-  did not record. Past the end of the recording, every sensor is a gap.
+- **A gap stays a gap.** A recorded reading stands for one and a half of its sensor's
+  usual intervals (the median between its readings), then the world answers `is_gap` and
+  the agent publishes nothing for that sensor, as the real one said nothing. The agent
+  republishes a standing reading stamped with the world's now, so a stale hold trips up
+  to one and a half intervals later than it did on the site, and a site gap shorter than
+  that never trips one at all. A replay never invents values the site did not record.
+  Past the end of the recording, every sensor is a gap.
 - **History before the night.** The loader moves history so its newest reading lands
   on `START`, as for any sandbox, so the reports before the replayed night show the
   snapshot's 14 days shifted back, not the days before that night.

@@ -58,7 +58,7 @@ publish_environment_marker() {
 
 usage() {
   echo "usage: $0 [--from <site snapshot>] [--replay]   (default: the made-up sample site, $SAMPLE_SNAPSHOT)"
-  echo "  --replay  sensors report the snapshot's recorded readings, from its coldest night unless START is set"
+  echo "  --replay  sensors report the snapshot's recorded readings, from its coldest night, or the night holding START"
   exit 2
 }
 

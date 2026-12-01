@@ -142,3 +142,7 @@ def test_world_sensors_report_an_unreachable_world_as_invalid() -> None:
 def test_a_gap_in_a_replayed_recording_publishes_nothing_for_that_sensor() -> None:
     client = FakeClient(site={"is_gap": True})
     assert WorldSensors(client, (PIPES, CANOPY)).read_all() == []
+
+
+def test_a_single_world_sensor_publishes_nothing_in_a_gap() -> None:
+    assert WorldSensor(FakeClient(site={"is_gap": True}), PIPES.position).read() is None
