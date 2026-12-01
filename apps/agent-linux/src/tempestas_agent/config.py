@@ -16,7 +16,9 @@ DEFAULT_MQTT_PORT = 1883
 URL_SCHEME_SEPARATOR = "://"
 # An MQTT topic segment, narrower than MQTT allows so it also reads well in a log line.
 SENSOR_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
-SENSOR_KINDS = ("scd4x", "simulated", "world", "ds18b20")
+# A bare install has no sensor until one is named.
+NO_SENSOR_KIND = "none"
+SENSOR_KINDS = (NO_SENSOR_KIND, "scd4x", "simulated", "world", "ds18b20")
 HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
@@ -57,7 +59,7 @@ class ProbeConfig:
 
 @dataclass(frozen=True)
 class SensorConfig:
-    kind: str = "scd4x"
+    kind: str = NO_SENSOR_KIND
     sensor_id: str = "scd4x-0"
     bus: int = 1
     address: int = 0x62
@@ -113,11 +115,11 @@ class AgentConfig:
 def load(path: str | Path | None = None, environment: dict[str, str] | None = None) -> AgentConfig:
     """Load from TOML then apply environment overrides."""
     process_environment = os.environ if environment is None else environment
-    document = tomllib.loads(Path(path).read_text()) if path is not None else {}
+    document = _read_document(path) if path is not None else {}
 
     node_id = _read_node_id(document, process_environment)
     mqtt = _read_mqtt(document.get("mqtt", {}), process_environment)
-    sensor = _read_sensor(document.get("sensor", {}), process_environment)
+    sensor = _read_sensor(document.get("sensor"), process_environment)
     _validate_sensor(sensor)
     world = _read_world(document.get("world", {}), process_environment)
     if sensor.kind == "world" and not world.url:
@@ -194,12 +196,22 @@ def _read_mqtt(section: dict, environment) -> MqttConfig:
     )
 
 
-def _read_sensor(section: dict, environment) -> SensorConfig:
+def _read_document(path: str | Path) -> dict:
+    try:
+        return tomllib.loads(Path(path).read_text())
+    except OSError as error:
+        raise ConfigError(f"cannot read the settings file {path}: {error}") from error
+
+
+def _read_sensor(section: dict | None, environment) -> SensorConfig:
+    kind = environment.get("TEMPESTAS_SENSOR_KIND") or _read_named_sensor_kind(section)
+    section = section or {}
+
     def read(key: str, convert: Callable = lambda value: value):
         return _read_setting(section, SensorConfig, key, convert)
 
     return SensorConfig(
-        kind=environment.get("TEMPESTAS_SENSOR_KIND") or read("kind"),
+        kind=kind,
         sensor_id=read("sensor_id"),
         bus=read("bus", int),
         address=read("address", int),
@@ -214,6 +226,14 @@ def _read_sensor(section: dict, environment) -> SensorConfig:
         w1_root=read("w1_root"),
         temperature_max_change_c_per_min=read("temperature_max_change_c_per_min", float),
     )
+
+
+def _read_named_sensor_kind(section: dict | None) -> str:
+    if section is None:
+        return NO_SENSOR_KIND
+    if "kind" not in section:
+        raise ConfigError('[sensor] needs a kind: it no longer defaults to "scd4x"')
+    return section["kind"]
 
 
 def _validate_sensor(sensor: SensorConfig) -> None:

@@ -23,7 +23,7 @@
     "serve": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run tempestas-agent --simulated",
+        "command": "TEMPESTAS_NODE_ID=bench TEMPESTAS_SENSOR_KIND=simulated uv run tempestas-agent --simulated",
         "cwd": "apps/agent-linux"
       }
     },

@@ -17,7 +17,7 @@ from paho.mqtt.enums import MQTTErrorCode
 from . import contract
 from . import gpio as gpio_backends
 from . import sensor as sensor_backends
-from .config import AgentConfig, refuse_real_hardware_in_a_virtual_environment
+from .config import NO_SENSOR_KIND, AgentConfig, refuse_real_hardware_in_a_virtual_environment
 from .ds18b20 import Ds18b20Sensors, Probe
 from .instants import parse_instant
 from .release_installer import ReleaseInstaller
@@ -873,6 +873,8 @@ def _build_sensor_set(
     config: AgentConfig, world_client: WorldClient | None, gpio, is_simulated: bool
 ):
     sensor_config = config.sensor
+    if sensor_config.kind == NO_SENSOR_KIND:
+        return sensor_backends.NoSensors()
     if sensor_config.kind == "ds18b20" and not is_simulated:
         return Ds18b20Sensors(
             tuple(Probe(probe.rom, probe.sensor_id) for probe in sensor_config.probes),

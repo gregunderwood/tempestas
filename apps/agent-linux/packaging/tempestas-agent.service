@@ -6,8 +6,7 @@ Description=tempestas node agent
 Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md
 After=network-online.target mosquitto.service
 Wants=network-online.target
-# Skipped, not failed, until a human writes the config: claiming relay pins is never the package's call.
-ConditionPathExists=/etc/tempestas/agent.toml
+# Skipped, not failed, until the box has a broker login. Without agent.toml it runs bare, claiming no pin.
 ConditionPathExists=/etc/tempestas/agent.env
 
 # In [Unit], not [Service]: under [Service] systemd ignores them with "Unknown key".
@@ -22,7 +21,7 @@ Group=tempestas
 SupplementaryGroups=i2c gpio
 
 # The system interpreter, so the distro's compiled lgpio is importable; the pure-Python dependencies ride in vendor/.
-ExecStart=/usr/bin/python3 -m tempestas_agent --config /etc/tempestas/agent.toml
+ExecStart=/usr/bin/python3 -m tempestas_agent --config-if-present /etc/tempestas/agent.toml
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/usr/lib/tempestas/agent:/usr/lib/tempestas/agent/vendor
