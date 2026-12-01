@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import {
-  NodeStatus,
   buildSensorKey,
   type HealthReport,
+  type QuietSensor,
   type RulesEvaluation,
   type EnvironmentName,
 } from '@tempestas/domain';
@@ -19,14 +19,17 @@ import {
   readReleaseFile,
 } from '../common/release-files';
 import { SensorReadingEntity } from '../readings/models';
-import { rememberSensorsSince } from '../readings/sensor-memory';
+import {
+  READINGS_STALE_AFTER_SECONDS,
+  findQuietSensors,
+  secondsSince,
+} from '../readings/quiet-sensors';
 import { RulesService } from '../rules/rules.service';
 import { collectStaleRoles } from '../rules/stale-roles';
 import { describeTimezoneDisagreement } from './timezone-agreement';
 import { TimezoneCheckService } from './timezone-check.service';
 
-// "Up" is not the question: no fresh readings, or no fresh evaluation, is a greenhouse running open-loop.
-export const READINGS_STALE_AFTER_SECONDS = 120;
+// No fresh evaluation is a greenhouse running open-loop, just as no fresh reading is.
 export const EVALUATION_STALE_AFTER_SECONDS = 60;
 
 // Read once: a release's code never changes under a running server.
@@ -38,11 +41,6 @@ const DIVERGENCE_WINDOW_SECONDS = SECONDS_PER_DAY;
 
 // A pending node is the admission gate working, so it is told but does not degrade the verdict.
 const AWAITING_ADMISSION = 'awaiting admission';
-
-interface QuietSensor {
-  key: string;
-  ageSeconds: number;
-}
 
 @Injectable()
 export class HealthService {
@@ -71,19 +69,17 @@ export class HealthService {
 
     const latestReadingAt = await this.findLatestReadingAt();
     const readingAge = latestReadingAt
-      ? ageSeconds(latestReadingAt, now)
+      ? secondsSince(latestReadingAt, now)
       : null;
     problems.push(...describeReadingAge(readingAge));
 
-    for (const sensor of await this.findQuietSensors(now)) {
-      problems.push(
-        `sensor ${sensor.key} has not reported for ${sensor.ageSeconds}s`,
-      );
+    for (const sensor of await findQuietSensors(this.readings, now)) {
+      problems.push(describeQuietSensor(sensor, now));
     }
 
     const evaluations = this.rules.findLastEvaluations();
     const evaluatedAt = newestEvaluatedAt(evaluations);
-    const evaluationAge = evaluatedAt ? ageSeconds(evaluatedAt, now) : null;
+    const evaluationAge = evaluatedAt ? secondsSince(evaluatedAt, now) : null;
     problems.push(...describeEvaluationAge(evaluationAge));
 
     for (const [slug, reason] of this.rules.findFailingZones()) {
@@ -91,9 +87,7 @@ export class HealthService {
     }
 
     const staleRoles = collectStaleRoles(evaluations);
-    if (staleRoles.length > 0) {
-      problems.push(`stale sensors for: ${staleRoles.join(', ')}`);
-    }
+    problems.push(...describeStaleZones(evaluations));
     if (counts.pending > 0) {
       problems.push(`${counts.pending} node(s) ${AWAITING_ADMISSION}`);
     }
@@ -139,31 +133,6 @@ export class HealthService {
       .select('MAX(reading.createdAt)', 'latest')
       .getRawOne<{ latest: Date | string | null }>();
     return latestReading?.latest ? new Date(latestReading.latest) : null;
-  }
-
-  // A probe dying beside a working one is invisible elsewhere: `min` simply carries on without it.
-  private async findQuietSensors(now: Date): Promise<QuietSensor[]> {
-    const rows = await this.readings
-      .createQueryBuilder('reading')
-      .innerJoin('reading.node', 'node')
-      .select('node.slug', 'slug')
-      .addSelect('reading.sensorId', 'sensorId')
-      .addSelect('MAX(reading.createdAt)', 'latest')
-      .where('reading.createdAt > :since', {
-        since: rememberSensorsSince(now),
-      })
-      .andWhere('node.status = :status', { status: NodeStatus.Admitted })
-      .groupBy('node.slug')
-      .addGroupBy('reading.sensorId')
-      .getRawMany<{ slug: string; sensorId: string; latest: Date | string }>();
-
-    return rows
-      .map((row) => ({
-        key: buildSensorKey({ nodeId: row.slug, sensorId: row.sensorId }),
-        ageSeconds: ageSeconds(new Date(row.latest), now),
-      }))
-      .filter((sensor) => sensor.ageSeconds > READINGS_STALE_AFTER_SECONDS)
-      .sort((first, second) => first.key.localeCompare(second.key));
   }
 
   // Bounded because this log does not survive a restart; the journal's ERROR lines are the durable record.
@@ -230,9 +199,17 @@ function secondsBefore(now: Date, seconds: number): Date {
   return new Date(now.getTime() - seconds * MILLISECONDS_PER_SECOND);
 }
 
-function ageSeconds(instant: Date, now: Date): number {
-  return Math.max(
-    0,
-    Math.round((now.getTime() - instant.getTime()) / MILLISECONDS_PER_SECOND),
-  );
+function describeQuietSensor(sensor: QuietSensor, now: Date): string {
+  const age = secondsSince(new Date(sensor.lastReadingAt), now);
+  return `sensor ${buildSensorKey(sensor)} has not reported for ${age}s`;
+}
+
+// Per zone, because two zones can each have a heater and the role alone does not say which.
+function describeStaleZones(evaluations: RulesEvaluation[]): string[] {
+  return evaluations
+    .filter((evaluation) => evaluation.staleRoles.length > 0)
+    .map(
+      (evaluation) =>
+        `stale sensors in zone "${evaluation.zoneSlug}" for: ${evaluation.staleRoles.join(', ')}`,
+    );
 }

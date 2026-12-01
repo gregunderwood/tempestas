@@ -18,6 +18,8 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     at: '2026-01-10T12:00:00.000Z',
     sensorStale: false,
     staleRoles: [],
+    quietSensors: [],
+    staleControls: [],
     nodesOnline: 2,
     nodesTotal: 2,
     nodesPending: 0,
@@ -43,10 +45,11 @@ function renderShell(
   environmentName: EnvironmentName | null = 'production',
   isReplay = false,
 ) {
+  const statusSignal = signal(status);
   const realtime = {
     ...createFakeRealtime({
       connected: signal(isConnected),
-      status: signal(status),
+      status: statusSignal,
       environmentName: signal(environmentName),
       isReplay: signal(isReplay),
     }),
@@ -67,6 +70,7 @@ function renderShell(
   return {
     fixture,
     element,
+    statusSignal,
     menuButton: element.querySelector<HTMLButtonElement>('.temp-menu-button'),
     nav: element.querySelector<HTMLElement>('#temp-nav'),
     banner: () => element.querySelector<HTMLElement>('[role="alert"]'),
@@ -152,18 +156,58 @@ describe('App shell', () => {
 
 // Holding last state is only sound if this alarm is visible, so its absence is a safety defect.
 describe('App shell stale-sensor banner', () => {
-  const staleStatus = statusOf({
+  const pumphouseOut = statusOf({
+    at: '2026-01-10T12:14:00.000Z',
     sensorStale: true,
-    staleRoles: ['co2_generator'] as never,
+    staleRoles: ['heater'] as never,
+    quietSensors: [
+      {
+        nodeId: 'patji',
+        sensorId: 'pipes',
+        lastReadingAt: '2026-01-10T12:00:00.000Z',
+      },
+    ],
+    staleControls: [
+      {
+        zoneSlug: 'pumphouse',
+        zoneName: 'Pumphouse',
+        role: 'heater' as never,
+        desired: 'on',
+        devices: [{ deviceId: 'heater-1', deviceName: 'Heater' }],
+      },
+    ],
   });
 
-  it('is raised when the server says sensors are stale', () => {
-    const { banner } = renderShell(staleStatus);
-    expect(banner()?.textContent).toContain('holding its last state');
-    expect(banner()?.textContent).toContain('co2_generator');
+  beforeEach(() => localStorage.clear());
+
+  function hideButton(banner: HTMLElement | null) {
+    return banner?.querySelector<HTMLButtonElement>('button') ?? null;
+  }
+
+  it('names each quiet sensor and what each affected device is doing', () => {
+    const text = renderShell(pumphouseOut).banner()?.textContent ?? '';
+    expect(text).toContain('patji/pipes');
+    expect(text).toContain('14 min');
+    expect(text).toContain(
+      'Pumphouse has no fresh readings, so: Heater turned ON',
+    );
   });
 
-  it('is absent when nothing is stale', () => {
+  it('links each quiet sensor to its node', () => {
+    const link = renderShell(pumphouseOut).banner()?.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('/nodes/patji');
+  });
+
+  it('is raised for a quiet sensor even while the rules have others to go on', () => {
+    const oneProbeOut = statusOf({
+      quietSensors: pumphouseOut.quietSensors,
+    });
+    const text = renderShell(oneProbeOut).banner()?.textContent ?? '';
+    expect(text).toContain('patji/pipes');
+    expect(text).toContain('other sensors to go on');
+  });
+
+  it('is absent when nothing is quiet', () => {
     expect(renderShell(statusOf()).banner()).toBeNull();
   });
 
@@ -172,26 +216,75 @@ describe('App shell stale-sensor banner', () => {
   });
 
   it('sits full width above the page, never inside the nav the narrow layout hides', () => {
-    const { element, nav, banner } = renderShell(staleStatus);
-    const content = element.querySelector('.temp-content');
-    expect(banner()?.parentElement).toBe(content);
+    const { element, nav, banner } = renderShell(pumphouseOut);
+    const host = banner()?.closest('temp-quiet-sensor-banner');
+    expect(host?.parentElement).toBe(element.querySelector('.temp-content'));
     expect(nav?.contains(banner())).toBe(false);
-    expect(banner()?.nextElementSibling?.tagName).toBe('MAIN');
+    expect(host?.nextElementSibling?.tagName).toBe('MAIN');
   });
 
   it('stays in place while the narrow layout has its menu open', () => {
-    const { fixture, menuButton, nav, banner } = renderShell(staleStatus);
+    const { fixture, menuButton, nav, banner } = renderShell(pumphouseOut);
     menuButton?.click();
     fixture.detectChanges();
     expect(nav?.classList.contains('temp-rail-open')).toBe(true);
-    expect(banner()?.parentElement?.classList).toContain('temp-content');
-    expect(banner()?.nextElementSibling?.tagName).toBe('MAIN');
+    const host = banner()?.closest('temp-quiet-sensor-banner');
+    expect(host?.parentElement?.classList).toContain('temp-content');
+    expect(host?.nextElementSibling?.tagName).toBe('MAIN');
   });
 
-  it('offers no way to dismiss it', () => {
-    expect(
-      renderShell(staleStatus).banner()?.querySelector('button'),
-    ).toBeNull();
+  it('hides down to one line that is still on the page', () => {
+    const { fixture, banner } = renderShell(pumphouseOut);
+    hideButton(banner())?.click();
+    fixture.detectChanges();
+
+    expect(banner()?.textContent).toContain(
+      '1 sensor quiet · Pumphouse: Heater turned ON',
+    );
+    expect(banner()?.querySelector('ul')).toBeNull();
+    expect(hideButton(banner())?.textContent?.trim()).toBe('Show');
+  });
+
+  it('opens again when another sensor goes quiet', () => {
+    const { fixture, banner, statusSignal } = renderShell(pumphouseOut);
+    hideButton(banner())?.click();
+    fixture.detectChanges();
+
+    statusSignal.set({
+      ...pumphouseOut,
+      quietSensors: [
+        ...pumphouseOut.quietSensors,
+        {
+          nodeId: 'patji',
+          sensorId: 'air-1',
+          lastReadingAt: '2026-01-10T12:10:00.000Z',
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    expect(banner()?.querySelector('ul')?.textContent).toContain('patji/air-1');
+  });
+
+  it('stays hidden across a reload while the news is the same', () => {
+    const first = renderShell(pumphouseOut);
+    hideButton(first.banner())?.click();
+    TestBed.resetTestingModule();
+
+    const { banner } = renderShell({
+      ...pumphouseOut,
+      at: '2026-01-10T12:20:00.000Z',
+    });
+    expect(hideButton(banner())?.textContent?.trim()).toBe('Show');
+  });
+
+  it('opens again on Show', () => {
+    const { fixture, banner } = renderShell(pumphouseOut);
+    hideButton(banner())?.click();
+    fixture.detectChanges();
+    hideButton(banner())?.click();
+    fixture.detectChanges();
+    expect(banner()?.querySelector('ul')).not.toBeNull();
   });
 });
 

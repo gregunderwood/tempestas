@@ -26,6 +26,7 @@ import {
 // 20:04Z is 12:04 PST, inside the 06:30-18:30 day window.
 const NOW = new Date('2026-01-10T20:04:00Z');
 const OBSERVED = new Date('2026-01-10T20:03:30Z');
+const QUIET_SINCE = new Date('2026-01-10T19:50:00Z');
 
 function rulesConfig(
   overrides: Partial<ZoneRulesConfig> = {},
@@ -97,6 +98,7 @@ interface Setup {
     co2: number | null;
     observedAt: Date;
   }[];
+  latestReadingsBySensor?: { slug: string; sensorId: string; latest: Date }[];
   devicesByRole?: Partial<Record<DeviceRole, DeviceEntity[]>>;
   turnOn?: ReturnType<typeof vi.fn>;
   turnOff?: ReturnType<typeof vi.fn>;
@@ -130,9 +132,20 @@ function makeService(setup: Setup = {}) {
   ]) {
     queryBuilder[method] = () => queryBuilder;
   }
-  queryBuilder['getRawMany'] = async () => samples;
+  // Only the quiet-sensor query groups, which is how this one builder answers both.
+  let isGrouped = false;
+  queryBuilder['groupBy'] = () => {
+    isGrouped = true;
+    return queryBuilder;
+  };
+  queryBuilder['addGroupBy'] = () => queryBuilder;
+  queryBuilder['getRawMany'] = async () =>
+    isGrouped ? (setup.latestReadingsBySensor ?? []) : samples;
   const readings = {
-    createQueryBuilder: () => queryBuilder,
+    createQueryBuilder: () => {
+      isGrouped = false;
+      return queryBuilder;
+    },
   } as unknown as Repository<SensorReadingEntity>;
 
   const turnOn = setup.turnOn ?? vi.fn().mockResolvedValue(undefined);
@@ -589,12 +602,67 @@ describe('system status fan-out', () => {
       at: NOW.toISOString(),
       sensorStale: false,
       staleRoles: [],
+      quietSensors: [],
+      staleControls: [],
       nodesOnline: 2,
       nodesTotal: 2,
       nodesPending: 0,
       isLeading: true,
       lastEvaluationAt: NOW.toISOString(),
     });
+  });
+
+  it('names each quiet sensor with its last reading, even while the rules have others', async () => {
+    const { service, publishSystemStatus } = makeService({
+      latestReadingsBySensor: [
+        { slug: 'patji', sensorId: 'pipes', latest: QUIET_SINCE },
+        { slug: 'patji', sensorId: 'air-1', latest: OBSERVED },
+      ],
+    });
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sensorStale: false,
+        quietSensors: [
+          {
+            nodeId: 'patji',
+            sensorId: 'pipes',
+            lastReadingAt: QUIET_SINCE.toISOString(),
+          },
+        ],
+      }),
+    );
+  });
+
+  // The role alone cannot say which zone's heater, nor what the policy did to it.
+  it('says what each zone is doing on its stale policy, device by device', async () => {
+    const { service, publishSystemStatus } = makeService({
+      samples: [
+        {
+          slug: 'elantris',
+          temperature: 20,
+          co2: 800,
+          observedAt: new Date('2026-01-10T19:00:00Z'),
+        },
+      ],
+      devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
+    });
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staleControls: [
+          {
+            zoneSlug: 'greenhouse',
+            zoneName: 'Greenhouse',
+            role: DeviceRole.Co2Generator,
+            desired: 'noop',
+            devices: [{ deviceId: device().id, deviceName: device().name }],
+          },
+        ],
+      }),
+    );
   });
 
   it('raises sensorStale so the dashboard can raise its banner', async () => {

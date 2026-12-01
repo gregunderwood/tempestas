@@ -2,7 +2,7 @@ import type { Device, DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
 import type { Reading } from '../readings/reading.model';
-import type { RulesCycle } from '../rules/rules.model';
+import type { DesiredState, RulesCycle } from '../rules/rules.model';
 
 export const REALTIME_EVENTS = {
   readingLatest: 'reading:latest',
@@ -16,11 +16,35 @@ export const REALTIME_EVENTS = {
 export type RealtimeEvent =
   (typeof REALTIME_EVENTS)[keyof typeof REALTIME_EVENTS];
 
+/** A sensor on an admitted node that has stopped reporting, while it is still remembered. */
+export interface QuietSensor {
+  nodeId: string;
+  sensorId: string;
+  lastReadingAt: string;
+}
+
+export interface StaleControlDevice {
+  deviceId: string;
+  deviceName: string;
+}
+
+/** A role a zone is running on its stale policy rather than its rule. */
+export interface StaleControl {
+  zoneSlug: string;
+  zoneName: string;
+  role: DeviceRole;
+  /** `noop` is the hold policy: each device keeps whatever state it was in. */
+  desired: DesiredState;
+  devices: StaleControlDevice[];
+}
+
 /** Feeds the stale banner, which the safety design relies on a human noticing. */
 export interface SystemStatus {
   at: string;
   sensorStale: boolean;
   staleRoles: DeviceRole[];
+  quietSensors: QuietSensor[];
+  staleControls: StaleControl[];
   nodesOnline: number;
   nodesTotal: number;
   /** Announced, waiting for a human to admit them. */

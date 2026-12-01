@@ -203,6 +203,18 @@ describe('HealthService', () => {
     expect(report.rules.staleRoles).toEqual([DeviceRole.Co2Generator]);
   });
 
+  // Two zones can each have a heater, so the role alone does not say which one lost its readings.
+  it('names the zone whose roles are stale', async () => {
+    const report = await makeService({
+      evaluations: [
+        evaluation({ zoneSlug: 'pumphouse', staleRoles: [DeviceRole.Heater] }),
+      ],
+    }).check();
+    expect(report.problems).toContainEqual(
+      'stale sensors in zone "pumphouse" for: heater',
+    );
+  });
+
   it('reports a pending node without calling the system degraded', async () => {
     const report = await makeService({
       counts: { total: 3, online: 3, pending: 1 },

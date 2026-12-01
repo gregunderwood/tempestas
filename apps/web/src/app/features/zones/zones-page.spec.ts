@@ -132,6 +132,8 @@ function statusWhile(isLeading: boolean): SystemStatus {
     at: NOW.toISOString(),
     sensorStale: false,
     staleRoles: [],
+    quietSensors: [],
+    staleControls: [],
     nodesOnline: 1,
     nodesTotal: 1,
     nodesPending: 0,

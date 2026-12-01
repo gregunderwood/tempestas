@@ -103,6 +103,8 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     at: NOW.toISOString(),
     sensorStale: false,
     staleRoles: [],
+    quietSensors: [],
+    staleControls: [],
     nodesOnline: 2,
     nodesTotal: 3,
     nodesPending: 0,

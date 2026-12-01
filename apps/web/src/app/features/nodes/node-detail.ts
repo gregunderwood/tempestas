@@ -23,7 +23,6 @@ import { MatCardModule } from '@angular/material/card';
 import { RouterLink } from '@angular/router';
 import {
   GAUGE_METRICS,
-  buildSensorKey,
   type GaugeMetricKey,
   type DayNightStats,
   type Device,
@@ -33,16 +32,18 @@ import {
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { PageHeading } from '../../core/page-heading';
+import { RealtimeService } from '../../core/realtime.service';
 import { injectLiveDevices } from '../../core/live-devices';
 import { injectLiveNodes } from '../../core/live-nodes';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveReadings } from '../../core/live-readings';
 import { Gauge } from '../../shared/gauge/gauge';
-import { listMetricsFor, listNodeMetrics } from '../../shared/metrics';
+import { listNodeMetrics } from '../../shared/metrics';
 import { RelayStatePipe } from '../../shared/relay-state';
 import { LONGEST_TIMEOUT_MILLISECONDS } from '../../shared/time';
 import { isHeldOffByInterlock } from '../devices/device-hold';
 import { NodeUpdateCard, type UpdateConfirmation } from './node-update-card';
+import { buildNodeSensors, countQuietSensors } from './node-sensors';
 
 interface SentUpdate {
   nodeId: string;
@@ -122,22 +123,40 @@ function describeNodeHeading(slug: string, node: Node | null) {
     <mat-card appearance="outlined">
       <mat-card-header><mat-card-title>Now</mat-card-title></mat-card-header>
       <mat-card-content>
+        @if (quietSensorCount() > 0) {
+          <p class="quiet-callout" role="status">
+            <span aria-hidden="true">&#9888;</span>
+            {{ quietSensorCount() }} of {{ sensors().length }}
+            {{ sensors().length === 1 ? 'sensor' : 'sensors' }} not reporting.
+          </p>
+        }
         @for (sensor of sensors(); track sensor.key) {
-          <section class="sensor">
+          <section class="sensor" [class.sensor--quiet]="sensor.isQuiet">
             @if (sensors().length > 1) {
-              <h3 class="sensor__name">{{ sensor.reading.sensorId }}</h3>
+              <h3 class="sensor__name">{{ sensor.sensorId }}</h3>
             }
-            <div class="gauges">
-              @for (metric of sensor.metrics; track metric) {
-                <temp-gauge
-                  [metricKey]="metric"
-                  [value]="sensor.reading[metric]"
-                />
+            @if (sensor.isQuiet) {
+              <p class="sensor__quiet">
+                @if (sensor.reading; as lastReading) {
+                  Not reporting since
+                  {{ lastReading.createdAt | date: 'medium' }}
+                } @else {
+                  Not reporting: no reading in the last day
+                }
+              </p>
+            }
+            @if (sensor.reading; as reading) {
+              <div class="gauges">
+                @for (metric of sensor.metrics; track metric) {
+                  <temp-gauge [metricKey]="metric" [value]="reading[metric]" />
+                }
+              </div>
+              @if (!sensor.isQuiet) {
+                <p class="sub taken">
+                  Taken {{ reading.createdAt | date: 'medium' }}
+                </p>
               }
-            </div>
-            <p class="sub taken">
-              Taken {{ sensor.reading.createdAt | date: 'medium' }}
-            </p>
+            }
           </section>
         } @empty {
           <p>No readings from this node.</p>
@@ -309,6 +328,27 @@ function describeNodeHeading(slug: string, node: Node | null) {
       font-size: 0.95rem;
       font-weight: 500;
     }
+    .quiet-callout {
+      margin: 0 0 1rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: 0.5rem;
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+      font-weight: 500;
+    }
+    .sensor--quiet .sensor__name,
+    .sensor__quiet {
+      color: var(--mat-sys-error);
+    }
+    .sensor__quiet {
+      margin: 0 0 0.5rem;
+      font-weight: 500;
+    }
+    /* The last value stays readable, but cannot pass for a current one. */
+    .sensor--quiet .gauges {
+      opacity: 0.45;
+      filter: grayscale(1);
+    }
     .relays {
       list-style: none;
       margin: 0;
@@ -439,6 +479,7 @@ export class NodeDetail {
   private boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   private newestReadingInStatsMilliseconds = Number.POSITIVE_INFINITY;
 
+  private readonly realtime = inject(RealtimeService);
   private readonly liveReadings = injectLiveReadings().readings;
   private readonly allDevices = injectLiveDevices().devices;
   private readonly liveNodes = injectLiveNodes();
@@ -451,20 +492,25 @@ export class NodeDetail {
     () => this.nodes().find((node) => node.slug === this.slug()) ?? null,
   );
 
-  protected readonly sensors = computed(() => {
-    const node = this.node();
-    return this.liveReadings()
-      .filter((reading) => reading.nodeId === this.slug())
-      .map((reading) => ({
-        key: buildSensorKey(reading),
-        reading,
-        metrics: listMetricsFor(reading, node),
-      }))
-      .sort((first, second) => first.key.localeCompare(second.key));
-  });
+  protected readonly sensors = computed(() =>
+    buildNodeSensors(
+      this.slug(),
+      this.node(),
+      this.liveReadings(),
+      this.realtime.status()?.quietSensors ?? [],
+    ),
+  );
+
+  protected readonly quietSensorCount = computed(() =>
+    countQuietSensors(this.sensors()),
+  );
 
   private readonly newestReadingAt = computed(() =>
-    findNewestReadingAt(this.sensors().map((sensor) => sensor.reading)),
+    findNewestReadingAt(
+      this.sensors().flatMap((sensor) =>
+        sensor.reading ? [sensor.reading] : [],
+      ),
+    ),
   );
 
   protected readonly devices = computed<Device[]>(() =>

@@ -336,22 +336,3 @@ $virtual-environment-text: #ffffff;
   background: none;
   border: 2px solid currentColor;
 }
-
-// Deliberately loud and not dismissible: this alarm is what makes holding last state safe.
-.temp-banner {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 1rem 1.5rem;
-  background: var(--mat-sys-error-container);
-  color: var(--mat-sys-on-error-container);
-  border-bottom: 4px solid var(--mat-sys-error);
-  font-size: 1rem;
-  line-height: 1.4;
-}
-
-.temp-banner-mark {
-  font-size: 1.6rem;
-  line-height: 1;
-  flex: 0 0 auto;
-}

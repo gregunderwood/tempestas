@@ -24,6 +24,7 @@ import { RealtimeService } from './core/realtime.service';
 import { PageHeading } from './core/page-heading';
 import { ArrangeMode } from './shared/arrange/card-arrangement';
 import { ActivityLog } from './features/dashboard/activity-log';
+import { QuietSensorBanner } from './shared/quiet-sensors/quiet-sensor-banner';
 
 interface NavLink {
   path: string;
@@ -60,7 +61,13 @@ const NAV_LINKS: readonly NavLink[] = [
 
 @Component({
   selector: 'temp-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgTemplateOutlet],
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    NgTemplateOutlet,
+    QuietSensorBanner,
+  ],
   templateUrl: './app.html',
   styleUrl: './app.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -83,7 +90,6 @@ export class App implements OnInit {
   readonly connected = this.realtime.connected;
   readonly status = this.realtime.status;
 
-  readonly sensorStale = computed(() => this.status()?.sensorStale === true);
   readonly environmentName = this.realtime.environmentName;
   // Null until the server says, and no banner is better than a guessed one.
   readonly virtualEnvironmentBanner = computed(() => {
@@ -97,10 +103,6 @@ export class App implements OnInit {
     this.virtualEnvironmentBanner() && this.realtime.isReplay()
       ? REPLAY_NOTICE
       : null,
-  );
-
-  readonly staleRoles = computed(
-    () => this.status()?.staleRoles.join(', ') ?? '',
   );
 
   constructor() {

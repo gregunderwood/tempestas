@@ -84,11 +84,28 @@ Layer 1 of the safety design holds last state when readings stop — it does not
 (which can freeze the greenhouse) and does not force heat on (which can cook it). [Safety](Safety.md)
 is explicit that this is _"only sound if the alarm is actually visible"_.
 
-**This banner is that alarm.** It lives in the shell rather than on a screen, it is not dismissible,
-and it names the affected roles. It sits in the content column, full width, under the top bar and
-above the page, so it is never inside the drawer that a narrow screen hides. `app.spec.ts` checks
-that placement with the menu open and closed. It is driven by `sensorStale` on the `system:status` socket event,
-which the server caches and replays on connect so a browser opening mid-cycle sees it immediately.
+**This banner is that alarm.** It lives in the shell rather than on a screen
+([quiet-sensor-banner.ts](../apps/web/src/app/shared/quiet-sensors/quiet-sensor-banner.ts)). It
+names each quiet sensor as `node/sensor`, linked to its node, with when it last reported. For each
+zone on its stale policy it says what each device is doing: "Pumphouse has no fresh readings, so:
+Heater turned ON". A sensor that is quiet while the rules still have others to go on raises it too,
+because a dying probe beside a working one is otherwise invisible.
+
+It sits in the content column, full width, under the top bar and above the page, so it is never
+inside the drawer that a narrow screen hides. `app.spec.ts` checks that placement with the menu
+open and closed. It is driven by `quietSensors` and `staleControls` on the `system:status` socket
+event, which the server caches and replays on connect so a browser opening mid-cycle sees it
+immediately.
+
+**Hide collapses it; nothing removes it.** Hidden, it is one line on every page: "3 sensors quiet ·
+Pumphouse: Heater turned ON, Heat tape turned ON", with a Show button. The hidden state is kept in
+the browser against a signature of what the banner says, so it opens again by itself when another
+sensor goes quiet or a device starts doing something else. The elapsed time is not part of the
+signature, so the banner does not reopen just because a minute has passed.
+
+The node page says the same from the node's side: a callout with how many of its sensors are not
+reporting, and each quiet sensor marked, its last value greyed out. A sensor the node declares in
+its hello but that has nothing in the last day is listed as not reporting rather than dropped.
 
 Treat it as a required part of the feature. A change that makes it easier to miss is a safety
 change, not a styling one.

@@ -56,7 +56,11 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   30 s publishes a node whose deadline has passed. The sweep reads only that memory, so a quiet
   greenhouse costs no queries.
 - **`system:status` is one event per cycle, not per zone.** `staleRoles` is the union across zones,
-  because a quiet sensor anywhere is worth surfacing everywhere.
+  because a quiet sensor anywhere is worth surfacing everywhere. `quietSensors` names each admitted
+  node's sensor that has not reported for two minutes (and is remembered, so within a day), with its
+  last reading. `staleControls` says, per zone and role, what the stale policy is doing to which
+  devices; a role with no device is left out. A follower sends `quietSensors` but no `staleControls`,
+  since it evaluates nothing.
 - **`rules:cycle` is the whole cycle in one message**: every zone's evaluation (inputs,
   decisions, what each device did) plus `failingZones`, the zones the engine refused and why. One
   message so a screen never shows two zones from different ticks, and so a zone that is not being

@@ -65,6 +65,8 @@ export function buildSystemStatus(now: Date): SystemStatus {
     at: now.toISOString(),
     sensorStale: false,
     staleRoles: [],
+    quietSensors: [],
+    staleControls: [],
     nodesOnline: 1,
     nodesTotal: 1,
     nodesPending: 0,
