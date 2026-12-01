@@ -158,12 +158,12 @@ interface MqttEnvelope {
 - **`config/result`** (1.5) — the command's `id` and `revision`, `accepted`, and when refused a
   `reason` and `refusedPins: [{ pin, reason }]`. From 1.5 `hello` also carries `configRevision`,
   the revision the node runs, or `null` when it runs from `agent.toml`, bare, or on saved settings
-  it could not wholly apply, which it raises as `SETTINGS_NOT_APPLIED`. It carries `takesConfig`
+  it could not wholly apply, which it raises as `SETTINGS_NOT_APPLIED` straight after every hello. It carries `takesConfig`
   too, true when the node takes its settings from the leader, so the leader offers its pins only to
   a node that will claim them.
 - **`server/hello-request`** (1.3) — `requestedBy`, the asking server's controller id, for whoever
-  watches the bus. Every node answers a live one with its `hello`, and nothing else: no line moves,
-  no binding changes. A follower publishes it once its subscribe is acknowledged, on every connect,
+  watches the bus. Every node answers a live one with its `hello`, followed only by
+  `SETTINGS_NOT_APPLIED` while it runs on a fallback: no line moves, no binding changes. A follower publishes it once its subscribe is acknowledged, on every connect,
   because it may not speak on `server/status`. The leader never needs it: its `online` already
   draws the hellos. A node ignores a retained one, which is the broker's replay on its own connect
   and already answered by its announce, and an empty one. There is no rate limit: only a server

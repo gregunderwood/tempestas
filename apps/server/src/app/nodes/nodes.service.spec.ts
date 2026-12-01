@@ -256,7 +256,7 @@ describe('NodesService hello ingest', () => {
     });
   });
 
-  // Its other hellos (to a follower, after the leader returns) carry no alarm, so they must not hide one.
+  // A node on its fallback says hello with no revision; the alarm after it is what keeps the problem.
   it('keeps a settings problem through a hello from a node still on its fallback', async () => {
     const { service, rows } = makeService([
       node({ settingsProblem: "could not claim the saved settings' lines" }),

@@ -149,10 +149,11 @@ export class NodeConfigurationsService
           settingsProblem: node.settingsProblem,
           sensor: readSensorSettings(node),
           lines,
-          cannotSendBecause: findSendRefusal(node, lines, {
-            isLeader: this.hardware.isLeader,
-            isOnline,
-          }),
+          cannotSendBecause:
+            findSendRefusal(node, lines, {
+              isLeader: this.hardware.isLeader,
+              isOnline,
+            })?.message ?? null,
           lastSend: history?.lastSend
             ? toNodeConfigurationSend(history.lastSend)
             : null,
@@ -180,12 +181,7 @@ export class NodeConfigurationsService
       isLeader: this.hardware.isLeader,
       isOnline: await isNodeOnlineNow(node, this.readings, this.clock.now()),
     });
-    if (refusal) {
-      throw new ConflictException({
-        code: ApiErrorCode.ConfigurationNotSendable,
-        message: refusal,
-      });
-    }
+    if (refusal) throw new ConflictException(refusal);
     return buildIntendedConfiguration(node, lines);
   }
 

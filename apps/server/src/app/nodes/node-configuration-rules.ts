@@ -1,4 +1,5 @@
 import {
+  ApiErrorCode,
   NO_SENSOR,
   NodeConfigurationOutcome,
   NodeStatus,
@@ -16,6 +17,11 @@ import type { NodeConfigurationEntity, NodeEntity } from './models';
 
 /** Longer than the command's own expiry, so a node that judged it in time has answered. */
 export const NODE_CONFIGURATION_ANSWER_TIMEOUT_MS = 60_000;
+
+export interface SendRefusal {
+  code: ApiErrorCode;
+  message: string;
+}
 
 export interface SendConditions {
   isLeader: boolean;
@@ -61,21 +67,38 @@ export function findSendRefusal(
   node: NodeEntity,
   lines: NodeConfigurationLine[],
   conditions: SendConditions,
-): string | null {
+): SendRefusal | null {
   if (!conditions.isLeader) {
-    return 'This server is a follower; only the leader configures nodes.';
+    return {
+      code: ApiErrorCode.ControllerIsFollower,
+      message: 'This server is a follower; only the leader configures nodes.',
+    };
   }
   if (node.status !== NodeStatus.Admitted) {
-    return `"${node.slug}" is not admitted.`;
+    return {
+      code: ApiErrorCode.NodeNotAdmitted,
+      message: `"${node.slug}" is not admitted.`,
+    };
   }
   if (!node.takesConfig) {
-    return `"${node.slug}" takes no settings from the leader: it is configured on the node itself, or its agent cannot take them.`;
+    return {
+      code: ApiErrorCode.ConfigurationNotSendable,
+      message: `"${node.slug}" takes no settings from the leader: it is configured on the node itself, or its agent cannot take them.`,
+    };
   }
-  if (!conditions.isOnline) return `"${node.slug}" is offline.`;
+  if (!conditions.isOnline) {
+    return {
+      code: ApiErrorCode.NodeOffline,
+      message: `"${node.slug}" is offline.`,
+    };
+  }
   const undecided = lines.filter((line) => line.failsafe === null);
   if (undecided.length > 0) {
     const names = undecided.map((line) => line.deviceName).join(', ');
-    return `Choose what each of these does while the node is cut off: ${names}.`;
+    return {
+      code: ApiErrorCode.ConfigurationNotSendable,
+      message: `Choose what each of these does while the node is cut off: ${names}.`,
+    };
   }
   return null;
 }
@@ -172,7 +195,7 @@ export function markUnconfirmed(
   send.reason = `the broker did not confirm it: ${describeError(error)}`;
 }
 
-/** The node runs the revision it reports, which it did not refuse, and nothing has changed since. */
+/** The node runs the revision it reports, which it accepted, and nothing has changed since. */
 export function isUpToDate(
   node: NodeEntity,
   lines: NodeConfigurationLine[],
@@ -180,7 +203,8 @@ export function isUpToDate(
 ): boolean {
   if (!runningSend || node.configRevision !== runningSend.revision)
     return false;
-  if (runningSend.outcome === NodeConfigurationOutcome.Refused) return false;
+  // Revisions are numbered per database, so one the node never accepted may name another leader's settings.
+  if (runningSend.outcome !== NodeConfigurationOutcome.Accepted) return false;
   if (lines.some((line) => line.failsafe === null)) return false;
   return isSameConfiguration(
     buildIntendedConfiguration(node, lines),

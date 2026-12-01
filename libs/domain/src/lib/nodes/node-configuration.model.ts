@@ -54,7 +54,7 @@ export interface NodeConfigurationSummary {
   /** Why the configuration cannot be sent now; null when it can. */
   cannotSendBecause: string | null;
   lastSend: NodeConfigurationSend | null;
-  /** The node runs the revision it reports, which it did not refuse, and nothing has changed since. */
+  /** The node runs the revision it reports, which it accepted, and nothing has changed since. */
   isUpToDate: boolean;
 }
 

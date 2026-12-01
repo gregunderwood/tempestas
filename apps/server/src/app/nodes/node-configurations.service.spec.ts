@@ -268,34 +268,43 @@ describe('NodeConfigurationsService.send', () => {
     expect(sendNodeConfig).toHaveBeenCalled();
   });
 
-  it.each<[string, Scenario, RegExp]>([
-    ['a follower', { isLeader: false }, /follower/],
+  it.each<[string, Scenario, ApiErrorCode, RegExp]>([
+    [
+      'a follower',
+      { isLeader: false },
+      ApiErrorCode.ControllerIsFollower,
+      /follower/,
+    ],
     [
       'a pending node',
       { nodes: [taldain({ status: NodeStatus.Pending })] },
+      ApiErrorCode.NodeNotAdmitted,
       /not admitted/,
     ],
     [
       'a node run from agent.toml',
       { nodes: [taldain({ takesConfig: false })] },
+      ApiErrorCode.ConfigurationNotSendable,
       /configured on the node itself/,
     ],
     [
       'an offline node',
       { nodes: [taldain({ online: false })], hasRecentReading: false },
+      ApiErrorCode.NodeOffline,
       /offline/,
     ],
     [
       'a device with no failsafe choice',
       { devices: [device({ isOnWhenCutOff: null })] },
+      ApiErrorCode.ConfigurationNotSendable,
       /Exhaust Fan/,
     ],
-  ])('refuses to send from %s', async (_case, scenario, message) => {
+  ])('refuses to send from %s', async (_case, scenario, code, message) => {
     const { service, sendNodeConfig, sendRows } = makeService(scenario);
 
     await expectConflict(
       service.send('taldain-uuid', CONFIRMED),
-      ApiErrorCode.ConfigurationNotSendable,
+      code,
       message,
     );
     expect(sendNodeConfig).not.toHaveBeenCalled();
@@ -508,6 +517,21 @@ describe('NodeConfigurationsService.summarize', () => {
 
     expect(summary?.isUpToDate).toBe(false);
     expect(summary?.cannotSendBecause).toMatch(/Grow Light/);
+  });
+
+  // Another leader, numbering its own sends, may have sent the node a revision 2 of its own.
+  it('is not up to date on a revision this server never heard the node accept', async () => {
+    const { service, clock, nodes } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    clock.advanceSeconds(NODE_CONFIGURATION_ANSWER_TIMEOUT_MS / 1000);
+    await service.sweepUnansweredSends();
+    nodes[0].configRevision = 1;
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary?.isUpToDate).toBe(false);
   });
 
   it('is not up to date when the node reports a revision it refused', async () => {
