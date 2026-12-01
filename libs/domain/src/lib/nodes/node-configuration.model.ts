@@ -1,0 +1,169 @@
+import type { GpioLevel } from '../devices/device.model';
+import type {
+  NodeConfigLine,
+  NodeConfigSensor,
+  RefusedPin,
+} from '../hardware/mqtt-contract';
+
+/** BCM 0 and 1 carry the HAT ID EEPROM; 28 and up are not on the 40-pin header. */
+export const LOWEST_HEADER_PIN = 2;
+export const HIGHEST_HEADER_PIN = 27;
+
+export const NO_SENSOR: NodeConfigSensor = { kind: 'none' };
+
+export enum NodeConfigurationOutcome {
+  Sent = 'sent',
+  Accepted = 'accepted',
+  Refused = 'refused',
+  /** The server stopped waiting. An answer that arrives later still replaces it. */
+  NoAnswer = 'no-answer',
+}
+
+/** One device's line as the node's configuration would claim it. */
+export interface NodeConfigurationLine {
+  deviceId: string;
+  deviceName: string;
+  pin: number;
+  onLevel: GpioLevel;
+  isOnWhenCutOff: boolean | null;
+  /** The level the node holds the line at while cut off; null until a person chooses. */
+  failsafe: GpioLevel | null;
+}
+
+export interface NodeConfigurationSend {
+  id: string;
+  revision: number;
+  sensor: NodeConfigSensor;
+  lines: NodeConfigLine[];
+  outcome: NodeConfigurationOutcome;
+  reason: string | null;
+  refusedPins: RefusedPin[];
+  sentAt: string;
+  answeredAt: string | null;
+}
+
+export interface NodeConfigurationSummary {
+  /** False for a node run from agent.toml or by an agent that predates taking settings. */
+  takesConfig: boolean;
+  /** The revision the node's hello last reported; null when it runs none of the leader's. */
+  runningRevision: number | null;
+  /** Why the node could not apply its saved settings at start, as it last reported. */
+  settingsProblem: string | null;
+  sensor: NodeConfigSensor;
+  lines: NodeConfigurationLine[];
+  /** Why the configuration cannot be sent now; null when it can. */
+  cannotSendBecause: string | null;
+  lastSend: NodeConfigurationSend | null;
+  /** The node runs the last accepted send, and nothing has changed since. */
+  isUpToDate: boolean;
+}
+
+/** The sensor and lines the operator confirmed, so the server never sends one they did not see. */
+export interface NodeConfigurationRequest {
+  sensor: NodeConfigSensor;
+  lines: NodeConfigLine[];
+}
+
+export const NO_CONFIGURATION_SUMMARY: NodeConfigurationSummary = {
+  takesConfig: false,
+  runningRevision: null,
+  settingsProblem: null,
+  sensor: NO_SENSOR,
+  lines: [],
+  cannotSendBecause: null,
+  lastSend: null,
+  isUpToDate: false,
+};
+
+export function isHeaderPin(pin: number): boolean {
+  return (
+    Number.isInteger(pin) &&
+    pin >= LOWEST_HEADER_PIN &&
+    pin <= HIGHEST_HEADER_PIN
+  );
+}
+
+/** The level the line rests at while cut off, from whether the load should run then. */
+export function findFailsafeLevel(
+  onLevel: GpioLevel,
+  isOnWhenCutOff: boolean | null,
+): GpioLevel | null {
+  if (isOnWhenCutOff === null) return null;
+  if (isOnWhenCutOff) return onLevel;
+  return onLevel === 1 ? 0 : 1;
+}
+
+export const SETTABLE_SENSOR_KINDS: readonly NodeConfigSensor['kind'][] = [
+  'none',
+  'scd4x',
+  'ds18b20',
+  'simulated',
+];
+/** The agent's main loop ticks at the sample interval, and checks its dead-man on that tick. */
+export const MIN_SAMPLE_INTERVAL_S = 5;
+export const MAX_SAMPLE_INTERVAL_S = 15;
+export const MAX_TEMPERATURE_OFFSET_C = 20;
+export const LOWEST_ALTITUDE_M = -500;
+export const HIGHEST_ALTITUDE_M = 9000;
+const SENSOR_ID = /^[A-Za-z0-9_.-]+$/;
+const DS18B20_ROM = /^28-[0-9a-f]{12}$/;
+
+/** The agent's own limits, so a setting it would refuse is refused before it is saved. */
+export function describeSensorSettingsProblem(
+  sensor: NodeConfigSensor,
+): string | null {
+  if (!SETTABLE_SENSOR_KINDS.includes(sensor.kind)) {
+    return `sensor kind must be one of ${SETTABLE_SENSOR_KINDS.join(', ')}`;
+  }
+  if (sensor.sensorId !== undefined && !SENSOR_ID.test(sensor.sensorId)) {
+    return 'sensorId must be letters, digits, "_", "." or "-"';
+  }
+  if (
+    sensor.sampleIntervalS !== undefined &&
+    !isBetween(
+      sensor.sampleIntervalS,
+      MIN_SAMPLE_INTERVAL_S,
+      MAX_SAMPLE_INTERVAL_S,
+    )
+  ) {
+    return `sampleIntervalS must be from ${MIN_SAMPLE_INTERVAL_S} to ${MAX_SAMPLE_INTERVAL_S} s`;
+  }
+  if (
+    sensor.temperatureOffsetC !== undefined &&
+    !isBetween(
+      sensor.temperatureOffsetC,
+      -MAX_TEMPERATURE_OFFSET_C,
+      MAX_TEMPERATURE_OFFSET_C,
+    )
+  ) {
+    return `temperatureOffsetC must be within ${MAX_TEMPERATURE_OFFSET_C} °C of zero`;
+  }
+  if (
+    sensor.altitudeM !== undefined &&
+    !(
+      Number.isInteger(sensor.altitudeM) &&
+      isBetween(sensor.altitudeM, LOWEST_ALTITUDE_M, HIGHEST_ALTITUDE_M)
+    )
+  ) {
+    return `altitudeM must be a whole number from ${LOWEST_ALTITUDE_M} to ${HIGHEST_ALTITUDE_M} m`;
+  }
+  return describeProbesProblem(sensor);
+}
+
+function describeProbesProblem(sensor: NodeConfigSensor): string | null {
+  const probes = sensor.probes ?? [];
+  if (sensor.kind !== 'ds18b20') {
+    return probes.length > 0 ? 'probes are only read for a DS18B20' : null;
+  }
+  if (probes.length === 0) return 'a DS18B20 needs at least one probe';
+  const badProbe = probes.find(
+    (probe) => !DS18B20_ROM.test(probe.rom) || !SENSOR_ID.test(probe.sensorId),
+  );
+  return badProbe
+    ? `probe ${badProbe.rom} needs a rom such as 28-0123456789ab and a sensorId`
+    : null;
+}
+
+function isBetween(value: number, lowest: number, highest: number): boolean {
+  return Number.isFinite(value) && value >= lowest && value <= highest;
+}

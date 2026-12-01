@@ -6,22 +6,30 @@ import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
 import { NodesController } from './nodes.controller';
 import { NodesService } from './nodes.service';
-import { NodeEntity, NodeUpdateEntity } from './models';
+import {
+  NodeConfigurationEntity,
+  NodeEntity,
+  NodeUpdateEntity,
+} from './models';
 import { NodeUpdatesService } from './node-updates.service';
+import { NodeConfigurationsService } from './node-configurations.service';
+import { DevicesModule } from '../devices/devices.module';
 
 @Module({
   imports: [
     AgentReleasesModule,
+    DevicesModule,
     TypeOrmModule.forFeature([
       NodeEntity,
       NodeUpdateEntity,
+      NodeConfigurationEntity,
       DeviceEntity,
       SensorReadingEntity,
       ZoneEntity,
     ]),
   ],
   controllers: [NodesController],
-  providers: [NodesService, NodeUpdatesService],
+  providers: [NodesService, NodeUpdatesService, NodeConfigurationsService],
   exports: [NodesService],
 })
 export class NodesModule {}

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -9,20 +10,24 @@ import {
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Subscription } from 'rxjs';
+import { Subscription, merge } from 'rxjs';
 import {
   ApiErrorCode,
   describeAgent,
+  describeSensorSettingsProblem,
   NodeStatus,
+  NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
   type Node,
   type NodeCapabilities,
+  type NodeConfigSensor,
   type NodeId,
 } from '@tempestas/domain';
 import {
   HardwareService,
   type NodeAvailability,
   type NodeHello,
+  type SettingsProblemReport,
 } from '../hardware/hardware.service';
 import { AgentReleasesService } from '../agent-releases/agent-releases.service';
 import { Clock } from '../common/clock';
@@ -33,6 +38,8 @@ import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
 import { NodeEntity } from './models';
 import { NodeUpdatesService } from './node-updates.service';
+import { NodeConfigurationsService } from './node-configurations.service';
+import { DevicesService } from '../devices/devices.service';
 import type { NodeOperatorFieldsDto } from './dto/node-operator-fields.dto';
 import type { AdmitNodeDto } from './dto/admit-node.dto';
 import type { UpdateNodeDto } from './dto/update-node.dto';
@@ -126,6 +133,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly clock: Clock,
     private readonly agentReleases: AgentReleasesService,
     private readonly nodeUpdates: NodeUpdatesService,
+    private readonly nodeConfigurations: NodeConfigurationsService,
+    private readonly devicesService: DevicesService,
   ) {}
 
   onModuleInit(): void {
@@ -143,6 +152,18 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       this.nodeUpdates.changes$.subscribe(() =>
         this.enqueue(() => this.republishAll()),
       ),
+    );
+    // Queued behind the hello it follows, which clears the problem the alarm then raises again.
+    this.subscriptions.add(
+      this.hardware.settingsProblems$.subscribe((problem) =>
+        this.enqueue(() => this.recordSettingsProblem(problem)),
+      ),
+    );
+    this.subscriptions.add(
+      merge(
+        this.nodeConfigurations.changes$,
+        this.devicesService.nodeChanges$,
+      ).subscribe((nodeId) => this.enqueue(() => this.republishNode(nodeId))),
     );
   }
 
@@ -174,6 +195,14 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       });
     }
     await this.publishNodeState(existing);
+  }
+
+  async recordSettingsProblem(problem: SettingsProblemReport): Promise<void> {
+    const node = await this.nodes.findOne({ where: { slug: problem.nodeId } });
+    if (!node) return;
+    node.settingsProblem = problem.message;
+    await this.nodes.save(node);
+    await this.publishNodeState(node);
   }
 
   async handleAvailability(availability: NodeAvailability): Promise<void> {
@@ -442,6 +471,9 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     }
     if (fields.displayName !== undefined) node.displayName = fields.displayName;
     if (fields.location !== undefined) node.location = fields.location;
+    if (fields.sensorSettings !== undefined) {
+      node.sensorSettings = requireSettableSensor(fields.sensorSettings);
+    }
   }
 
   private async findZoneId(zoneId: string): Promise<string> {
@@ -474,6 +506,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       ),
     }));
     const updateSummaries = await this.nodeUpdates.summarize(candidates);
+    const configurationSummaries =
+      await this.nodeConfigurations.summarize(candidates);
 
     return candidates.map(({ node, isOnline }) => {
       const latestReadingAt = latestReadings.get(node.id) ?? null;
@@ -491,6 +525,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
         contractStanding: findContractStanding(node.capabilities),
         availableUpdate: this.agentReleases.findAvailableUpdate(node),
         updateSummary: updateSummaries.get(node.id) ?? NO_UPDATE_SUMMARY,
+        configuration:
+          configurationSummaries.get(node.id) ?? NO_CONFIGURATION_SUMMARY,
         capabilities: node.capabilities,
         zoneId: node.zoneId,
         deviceCount: deviceCounts.get(node.id) ?? 0,
@@ -551,6 +587,20 @@ function toHelloFacts(hello: NodeHello): HelloFacts {
     agentVersion: hello.agentVersion,
     capabilities: hello.capabilities,
     bootId: hello.bootId,
+    configRevision: hello.configRevision,
+    takesConfig: hello.takesConfig,
     receivedAt: hello.receivedAt,
   };
+}
+
+function requireSettableSensor(
+  sensor: NodeConfigSensor | null,
+): NodeConfigSensor | null {
+  if (sensor === null) return null;
+  const problem = describeSensorSettingsProblem(sensor);
+  if (problem === null) return sensor;
+  throw new BadRequestException({
+    code: ApiErrorCode.ValidationFailed,
+    message: problem,
+  });
 }

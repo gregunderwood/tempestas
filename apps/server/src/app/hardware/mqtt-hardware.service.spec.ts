@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { connect } from 'mqtt';
 import {
   AgentApp,
+  AlarmCode,
   ApiErrorCode,
   MQTT_SCHEMAS,
   mqttQos,
@@ -15,7 +16,11 @@ import {
   HEARTBEAT_INTERVAL_MS,
   MqttHardwareService,
 } from './mqtt-hardware.service';
-import type { NodeAvailability, UpdateOrder } from './hardware.service';
+import type {
+  NodeAvailability,
+  NodeConfigOrder,
+  UpdateOrder,
+} from './hardware.service';
 import {
   buildHelloPayload,
   FakeBrokerClient,
@@ -339,6 +344,108 @@ describe('MqttHardwareService updates', () => {
       id: ORDER.id,
       state: UpdateState.Installing,
       reason: null,
+    });
+    await service.onModuleDestroy();
+  });
+});
+
+const CONFIG_ORDER: NodeConfigOrder = {
+  id: '6c1b0f5e-1d1a-4c55-9a3e-2f1d7e0b9a01',
+  revision: 2,
+  sensor: { kind: 'scd4x', sampleIntervalS: 10 },
+  lines: [{ pin: 20, failsafe: 1 }],
+};
+
+describe('MqttHardwareService node configuration', () => {
+  let brokerClient: FakeBrokerClient;
+
+  function startService(role: string): MqttHardwareService {
+    const service = new MqttHardwareService(
+      new ConfigService({ CONTROLLER_ROLE: role }),
+      new FixedClock(NOW),
+    );
+    service.onApplicationBootstrap();
+    return service;
+  }
+
+  beforeEach(() => {
+    brokerClient = new FakeBrokerClient();
+    vi.mocked(connect).mockReturnValue(
+      brokerClient as unknown as ReturnType<typeof connect>,
+    );
+  });
+
+  it('publishes the configuration on the node topic, never retained', async () => {
+    const service = startService('leader');
+    brokerClient.connected = true;
+
+    await service.sendNodeConfig('taldain', CONFIG_ORDER);
+
+    const [topic, body, options] = brokerClient.publishAsync.mock
+      .calls[0] as unknown as [string, string, unknown];
+    expect(topic).toBe(mqttTopics.nodeConfig('taldain'));
+    expect(options).toEqual(mqttQos.nodeConfig);
+    expect(JSON.parse(body)).toMatchObject({
+      schema: MQTT_SCHEMAS.nodeConfig,
+      id: CONFIG_ORDER.id,
+      revision: 2,
+      lines: [{ pin: 20, failsafe: 1 }],
+    });
+    await service.onModuleDestroy();
+  });
+
+  it('refuses to configure a node from a follower', async () => {
+    const service = startService('follower');
+
+    await expect(
+      service.sendNodeConfig('taldain', CONFIG_ORDER),
+    ).rejects.toMatchObject({ code: ApiErrorCode.ControllerIsFollower });
+    expect(brokerClient.publishAsync).not.toHaveBeenCalled();
+    await service.onModuleDestroy();
+  });
+
+  it('passes on what a node answers', async () => {
+    const service = startService('leader');
+    const answered = firstValueFrom(service.nodeConfigResults$);
+
+    brokerClient.deliver(mqttTopics.nodeConfigResult('taldain'), {
+      schema: MQTT_SCHEMAS.nodeConfigResult,
+      node: 'taldain',
+      ts: NOW.toISOString(),
+      id: CONFIG_ORDER.id,
+      revision: 2,
+      accepted: false,
+      reason: 'it names pins this node will not claim',
+      refusedPins: [{ pin: 20, reason: 'BCM 20: busy' }],
+    });
+
+    await expect(answered).resolves.toEqual({
+      nodeId: 'taldain',
+      id: CONFIG_ORDER.id,
+      revision: 2,
+      accepted: false,
+      reason: 'it names pins this node will not claim',
+      refusedPins: [{ pin: 20, reason: 'BCM 20: busy' }],
+    });
+    await service.onModuleDestroy();
+  });
+
+  it('passes on a node that could not apply its saved settings', async () => {
+    const service = startService('leader');
+    const reported = firstValueFrom(service.settingsProblems$);
+
+    brokerClient.deliver(mqttTopics.alarm('taldain'), {
+      schema: MQTT_SCHEMAS.alarm,
+      node: 'taldain',
+      ts: NOW.toISOString(),
+      code: AlarmCode.SettingsNotApplied,
+      severity: 'critical',
+      message: "could not claim the saved settings' lines, so it started bare",
+    });
+
+    await expect(reported).resolves.toEqual({
+      nodeId: 'taldain',
+      message: "could not claim the saved settings' lines, so it started bare",
     });
     await service.onModuleDestroy();
   });

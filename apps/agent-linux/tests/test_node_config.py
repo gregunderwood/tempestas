@@ -418,6 +418,12 @@ class TestAgent:
         agent = make_agent(tmp_path, AgentConfig(node_id="bench", config_revision=4))
         assert agent.build_hello_payload()["configRevision"] == 4
 
+    # The leader offers the node's pins only to a node that will take them.
+    def test_hello_says_whether_it_takes_settings_from_the_leader(self, tmp_path):
+        assert make_agent(tmp_path).build_hello_payload()["takesConfig"] is True
+        from_agent_toml = make_agent(tmp_path, has_saved_settings_path=False)
+        assert from_agent_toml.build_hello_payload()["takesConfig"] is False
+
     def test_subscribes_to_its_own_config_topic(self):
         assert (contract.build_node_config_topic("bench"), 1) in build_subscriptions("bench")
 

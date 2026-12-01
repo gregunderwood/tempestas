@@ -1,3 +1,5 @@
+import type { NodeConfigurationSummary } from './node-configuration.model';
+import type { NodeConfigSensor } from '../hardware/mqtt-contract';
 import type { NodeUpdateSummary } from './node-update.model';
 
 /** The node's slug. Immutable after admission: it is the MQTT topic segment. */
@@ -76,6 +78,7 @@ export interface Node {
   /** The newest released version this node could be updated to from the web, or null. */
   availableUpdate: string | null;
   updateSummary: NodeUpdateSummary;
+  configuration: NodeConfigurationSummary;
   capabilities: NodeCapabilities;
   zoneId: string | null;
   deviceCount: number;
@@ -87,6 +90,8 @@ interface HumanOwnedNodeFields {
   zoneId?: string;
   displayName?: string;
   location?: string | null;
+  /** What the node reads, sent with its lines when its configuration is next sent. */
+  sensorSettings?: NodeConfigSensor | null;
 }
 
 export type AdmitNodePayload = HumanOwnedNodeFields;

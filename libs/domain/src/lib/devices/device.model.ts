@@ -28,6 +28,8 @@ export interface Device {
   offAt: string | null;
   /** Per device, because the existing relays mix active-high and active-low. */
   onLevel: GpioLevel;
+  /** Whether the load runs while the node is cut off from the leader; null until a person chooses. */
+  isOnWhenCutOff: boolean | null;
   rulesEnabled: boolean;
   role: DeviceRole | null;
   /** The burner's nameplate gas input; null when it burns no propane or the rating is not known yet. */
@@ -48,6 +50,7 @@ export interface CreateDevicePayload {
   gpio: number;
   onDelayDuration: number;
   onLevel: GpioLevel;
+  isOnWhenCutOff?: boolean | null;
   rulesEnabled?: boolean;
   role?: DeviceRole | null;
   inputBtuPerHour?: number | null;

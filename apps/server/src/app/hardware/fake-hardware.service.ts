@@ -22,6 +22,9 @@ import {
   type PinCommand,
   type PinStateReport,
   type SensorSample,
+  type NodeConfigOrder,
+  type NodeConfigResultReport,
+  type SettingsProblemReport,
   type UpdateOrder,
   type UpdateStatusReport,
 } from './hardware.service';
@@ -97,8 +100,11 @@ const MAGNUS_OFFSET_DEG_C = 243.12;
 
 export interface FakeNodeSpec {
   nodeId: NodeId;
+  /** The lines it claims until the leader sends it others. */
   pins: number[];
   sensorId: string | null;
+  /** Takes its settings from the leader, as a Linux agent with no agent.toml does. */
+  takesConfig?: boolean;
 }
 
 export interface FakeStartingClimate {
@@ -117,6 +123,7 @@ export const DEFAULT_FAKE_NODES: FakeNodeSpec[] = [
     nodeId: SIM_PI_NODE_ID,
     pins: [BURNER_PIN, FAN_PIN, SPARE_RELAY_PIN],
     sensorId: 'scd4x-0',
+    takesConfig: true,
   },
   // Sensor-only, no GPIO: proves the multi-node path and the capability model.
   { nodeId: SIM_ESP32_NODE_ID, pins: [], sensorId: 'scd4x-1' },
@@ -136,6 +143,9 @@ export class FakeHardwareService
   private readonly hello = new Subject<NodeHello>();
   private readonly pinStates = new Subject<PinStateReport>();
   private readonly updateStatuses = new Subject<UpdateStatusReport>();
+  private readonly nodeConfigResults = new Subject<NodeConfigResultReport>();
+  private readonly settingsProblems = new Subject<SettingsProblemReport>();
+  private readonly appliedConfigByNode = new Map<NodeId, NodeConfigOrder>();
   private readonly agentVersionByNode = new Map<NodeId, string>();
   private readonly updateTimers = new Set<NodeJS.Timeout>();
   private readonly levelByPin = new Map<string, number>();
@@ -171,6 +181,10 @@ export class FakeHardwareService
     this.pinStates.asObservable();
   readonly updateStatuses$: Observable<UpdateStatusReport> =
     this.updateStatuses.asObservable();
+  readonly nodeConfigResults$: Observable<NodeConfigResultReport> =
+    this.nodeConfigResults.asObservable();
+  readonly settingsProblems$: Observable<SettingsProblemReport> =
+    this.settingsProblems.asObservable();
 
   // `hello` is not retained, so announcing before every onModuleInit has subscribed would be lost.
   onApplicationBootstrap(): void {
@@ -233,6 +247,26 @@ export class FakeHardwareService
     this.playUpdateThrough(this.requireNode(nodeId), order);
   }
 
+  // Answered as the Linux agent does: accepted, then a restart into it, then a hello with its revision.
+  async sendNodeConfig(nodeId: NodeId, order: NodeConfigOrder): Promise<void> {
+    const node = this.requireNode(nodeId);
+    this.scheduleAfterUpdateSteps(1, () => {
+      this.nodeConfigResults.next({
+        nodeId,
+        id: order.id,
+        revision: order.revision,
+        accepted: node.takesConfig === true,
+        reason: node.takesConfig
+          ? null
+          : 'this node takes no settings from the leader',
+        refusedPins: [],
+      });
+      if (!node.takesConfig) return;
+      this.appliedConfigByNode.set(nodeId, order);
+      this.hello.next(this.helloFor(node));
+    });
+  }
+
   // The simulated agents never wait on a heartbeat, so there is nothing to record.
   recordAcceptedHello(): void {
     return;
@@ -261,7 +295,7 @@ export class FakeHardwareService
   // Typed failures, so an ordinary condition in local dev is never an opaque 500.
   private requireExposedPin(nodeId: NodeId, pin: number): FakeNodeSpec {
     const node = this.requireNode(nodeId);
-    if (!node.pins.includes(pin)) {
+    if (!this.listExposedPins(node).includes(pin)) {
       throw new HardwareError(
         ApiErrorCode.PinNotAvailable,
         `Node ${nodeId} does not expose pin ${pin}`,
@@ -307,6 +341,13 @@ export class FakeHardwareService
     this.updateStatuses.next({ nodeId, id, state, reason: null });
   }
 
+  private listExposedPins(spec: FakeNodeSpec): number[] {
+    const appliedConfig = this.appliedConfigByNode.get(spec.nodeId);
+    return appliedConfig
+      ? appliedConfig.lines.map((line) => line.pin)
+      : spec.pins;
+  }
+
   private helloFor(spec: FakeNodeSpec): NodeHello {
     const isEsp32 = spec.nodeId === SIM_ESP32_NODE_ID;
     const capabilities: NodeCapabilities = {
@@ -314,8 +355,8 @@ export class FakeHardwareService
       contractMinor: isEsp32
         ? SIM_MICROPYTHON_CONTRACT_MINOR
         : MQTT_CONTRACT_MINOR,
-      ...(spec.pins.length
-        ? { gpio: { pins: spec.pins, supportsReadback: true } }
+      ...(this.listExposedPins(spec).length
+        ? { gpio: { pins: this.listExposedPins(spec), supportsReadback: true } }
         : {}),
       sensors: spec.sensorId
         ? [
@@ -338,6 +379,9 @@ export class FakeHardwareService
         (isEsp32 ? SIM_MICROPYTHON_AGENT_VERSION : SIM_LINUX_AGENT_VERSION),
       capabilities,
       bootId: `sim-${Date.now()}`,
+      configRevision:
+        this.appliedConfigByNode.get(spec.nodeId)?.revision ?? null,
+      takesConfig: spec.takesConfig === true,
       receivedAt: this.clock.now(),
     };
   }

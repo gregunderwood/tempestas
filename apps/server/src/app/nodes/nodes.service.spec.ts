@@ -5,6 +5,7 @@ import { FixedClock, SystemClock, type Clock } from '../common/clock';
 import type { Repository } from 'typeorm';
 import {
   AgentApp,
+  ApiErrorCode,
   mqttTopics,
   NodeKind,
   NodeStatus,
@@ -27,6 +28,8 @@ import { NodesService, ONLINE_SWEEP_INTERVAL_MS } from './nodes.service';
 import { NODE_OFFLINE_AFTER_MS } from './node-registry';
 import type { NodeEntity } from './models';
 import type { NodeUpdatesService } from './node-updates.service';
+import type { NodeConfigurationsService } from './node-configurations.service';
+import type { DevicesService } from '../devices/devices.service';
 import { EMPTY } from 'rxjs';
 import { AgentReleasesService } from '../agent-releases/agent-releases.service';
 import {
@@ -42,6 +45,15 @@ const nodeUpdatesWithNoHistory = {
   changes$: EMPTY,
   summarize: async () => new Map(),
 } as unknown as NodeUpdatesService;
+
+const nodeConfigurationsWithNoHistory = {
+  changes$: EMPTY,
+  summarize: async () => new Map(),
+} as unknown as NodeConfigurationsService;
+
+const devicesWithNoChanges = {
+  nodeChanges$: EMPTY,
+} as unknown as DevicesService;
 
 const AT = new Date('2026-01-10T12:00:00Z');
 
@@ -67,6 +79,8 @@ function hello(overrides: Partial<NodeHello> = {}): NodeHello {
     agentVersion: '1.0.0',
     capabilities: CAPABILITIES,
     bootId: 'boot-1',
+    configRevision: null,
+    takesConfig: false,
     receivedAt: AT,
     ...overrides,
   };
@@ -183,6 +197,8 @@ function makeService(
     clock,
     agentReleases,
     nodeUpdatesWithNoHistory,
+    nodeConfigurationsWithNoHistory,
+    devicesWithNoChanges,
   );
   return {
     service,
@@ -234,6 +250,32 @@ describe('NodesService hello ingest', () => {
       online: true,
       lastSeenAt: AT,
     });
+  });
+
+  it('stores the revision a node runs and whether it takes settings, and clears its settings problem', async () => {
+    const { service, rows } = makeService([
+      node({ settingsProblem: "could not claim the saved settings' lines" }),
+    ]);
+    await service.handleHello(hello({ configRevision: 3, takesConfig: true }));
+
+    expect(rows[0]).toMatchObject({
+      configRevision: 3,
+      takesConfig: true,
+      settingsProblem: null,
+    });
+  });
+
+  // The node raises it after every hello while its saved settings still cannot run.
+  it("records a node's settings problem until its next hello", async () => {
+    const { service, rows } = makeService([node()]);
+    await service.recordSettingsProblem({
+      nodeId: 'elantris',
+      message: "could not start the saved settings' sensor",
+    });
+
+    expect(rows[0].settingsProblem).toBe(
+      "could not start the saved settings' sensor",
+    );
   });
 
   it('tells the hardware a hello was accepted only once it is stored', async () => {
@@ -439,6 +481,43 @@ describe('NodesService.resolveForSample', () => {
       accepted: false,
       reason: 'unknown-node',
     });
+  });
+});
+
+describe('NodesService sensor settings', () => {
+  it('stores settings the agent would take', async () => {
+    const { service, rows } = makeService([node()]);
+    const sensorSettings = { kind: 'scd4x' as const, sampleIntervalS: 10 };
+
+    await service.update('node-uuid', { sensorSettings });
+
+    expect(rows[0].sensorSettings).toEqual(sensorSettings);
+  });
+
+  it('refuses settings the agent would refuse, before they are saved', async () => {
+    const { service, rows } = makeService([node()]);
+
+    await expect(
+      service.update('node-uuid', {
+        sensorSettings: { kind: 'scd4x', sampleIntervalS: 60 },
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        code: ApiErrorCode.ValidationFailed,
+        message: expect.stringMatching(/sampleIntervalS/),
+      },
+    });
+    expect(rows[0].sensorSettings).toBeUndefined();
+  });
+
+  it('clears them to no sensor', async () => {
+    const { service, rows } = makeService([
+      node({ sensorSettings: { kind: 'scd4x' } }),
+    ]);
+
+    await service.update('node-uuid', { sensorSettings: null });
+
+    expect(rows[0].sensorSettings).toBeNull();
   });
 });
 

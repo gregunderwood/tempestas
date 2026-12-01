@@ -4,8 +4,11 @@ import type {
   ApiErrorCode,
   GpioLevel,
   NodeCapabilities,
+  NodeConfigLine,
+  NodeConfigSensor,
   NodeId,
   NodeKind,
+  RefusedPin,
   UpdateState,
 } from '@tempestas/domain';
 
@@ -43,6 +46,10 @@ export interface NodeHello {
   capabilities: NodeCapabilities;
   /** Changes on every node restart, so a bounce is detectable. */
   bootId: string;
+  /** The revision of the leader's configuration it runs; null for none. */
+  configRevision: number | null;
+  /** False for a node run from agent.toml, or an agent too old to say. */
+  takesConfig: boolean;
   receivedAt: Date;
 }
 
@@ -78,6 +85,28 @@ export interface UpdateOrder {
   manifestSha256: string;
 }
 
+export interface NodeConfigOrder {
+  id: string;
+  revision: number;
+  sensor: NodeConfigSensor;
+  lines: NodeConfigLine[];
+}
+
+export interface NodeConfigResultReport {
+  nodeId: NodeId;
+  id: string;
+  revision: number;
+  accepted: boolean;
+  reason: string | null;
+  refusedPins: RefusedPin[];
+}
+
+/** A node's SETTINGS_NOT_APPLIED: its saved settings could not all run at start. */
+export interface SettingsProblemReport {
+  nodeId: NodeId;
+  message: string;
+}
+
 export interface UpdateStatusReport {
   nodeId: NodeId;
   id: string;
@@ -96,6 +125,12 @@ export abstract class HardwareService {
   /** Resolves once the broker has the command. Progress arrives on `updateStatuses$`. */
   abstract sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void>;
 
+  /** Resolves once the broker has the command. The node's answer arrives on `nodeConfigResults$`. */
+  abstract sendNodeConfig(
+    nodeId: NodeId,
+    order: NodeConfigOrder,
+  ): Promise<void>;
+
   /** Called once the hello is stored, so heartbeats name a version only the registry has taken. */
   abstract recordAcceptedHello(hello: NodeHello): void;
 
@@ -103,6 +138,8 @@ export abstract class HardwareService {
   abstract readonly availability$: Observable<NodeAvailability>;
   abstract readonly hello$: Observable<NodeHello>;
   abstract readonly updateStatuses$: Observable<UpdateStatusReport>;
+  abstract readonly nodeConfigResults$: Observable<NodeConfigResultReport>;
+  abstract readonly settingsProblems$: Observable<SettingsProblemReport>;
 
   /** Every line-state report, including the dead-man and failsafe changes nobody asked for. */
   abstract readonly pinStates$: Observable<PinStateReport>;

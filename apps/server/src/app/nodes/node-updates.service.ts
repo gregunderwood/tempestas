@@ -32,7 +32,7 @@ import {
 import { translateHardwareError } from '../hardware/hardware-http-error';
 import { SensorReadingEntity } from '../readings/models';
 import { NodeEntity, NodeUpdateEntity } from './models';
-import { isNodeOnline } from './node-registry';
+import { isNodeOnlineNow } from './node-liveness';
 import {
   applyUpdateStatus,
   findRollBackVersion,
@@ -326,20 +326,8 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  // The page's own `online`, so a node it shows as offline is never sent an update.
-  private async isOnline(node: NodeEntity): Promise<boolean> {
-    const latestReading = await this.readings.findOne({
-      where: { nodeId: node.id },
-      order: { createdAt: 'DESC' },
-    });
-    return isNodeOnline(
-      {
-        online: node.online,
-        lastSeenAt: node.lastSeenAt,
-        latestReadingAt: latestReading?.createdAt ?? null,
-      },
-      this.clock.now(),
-    );
+  private isOnline(node: NodeEntity): Promise<boolean> {
+    return isNodeOnlineNow(node, this.readings, this.clock.now());
   }
 
   // Every row, newest first: a node has one per update, so this stays small.

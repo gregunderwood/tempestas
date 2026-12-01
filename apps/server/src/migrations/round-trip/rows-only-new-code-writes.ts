@@ -1,6 +1,7 @@
 import {
   AddCo2DeadBand1789087500000,
   AddDeviceInputBtuPerHour1795488489699,
+  AddNodeConfigurations1796083200000,
   AddNodeUpdates1795546658688,
   AddHeatingRoles1794976900000,
   AddNodeAgentName1795330000000,
@@ -222,6 +223,41 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               'co2_generator',
               'hold',
               '2026-11-28T02:00:00Z',
+            ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddNodeConfigurations1796083200000.name,
+      {
+        statements: [
+          {
+            sql: `UPDATE devices SET on_when_cut_off = $1 WHERE id = $2`,
+            parameters: [false, DEVICE_ID],
+          },
+          {
+            sql: `UPDATE nodes SET sensor_settings = $1, takes_config = $2, config_revision = $3, settings_problem = $4 WHERE id = $5`,
+            parameters: [
+              { kind: 'scd4x', sampleIntervalS: 10 },
+              true,
+              2,
+              "could not claim the saved settings' lines, so it started bare",
+              NODE_ID,
+            ],
+          },
+          {
+            sql: `INSERT INTO node_configurations (id, node_id, revision, sensor, lines, outcome, refused_pins, sent_at)
+                    VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7)`,
+            parameters: [
+              NODE_ID,
+              2,
+              { kind: 'none' },
+              '[]',
+              'sent',
+              '[]',
+              '2026-12-01T12:05:00Z',
             ],
           },
         ],

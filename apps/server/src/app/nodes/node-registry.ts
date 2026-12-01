@@ -14,6 +14,8 @@ export interface HelloFacts {
   agentVersion: string;
   capabilities: NodeCapabilities;
   bootId: string;
+  configRevision: number | null;
+  takesConfig: boolean;
   receivedAt: Date;
 }
 
@@ -36,6 +38,8 @@ export interface NewNodeFields {
   agentVersion: string;
   capabilities: NodeCapabilities;
   bootId: string;
+  configRevision: number | null;
+  takesConfig: boolean;
   online: boolean;
   lastSeenAt: Date;
 }
@@ -47,6 +51,10 @@ export interface HelloPatch {
   agentVersion: string;
   capabilities: NodeCapabilities;
   bootId: string;
+  configRevision: number | null;
+  takesConfig: boolean;
+  /** Cleared by every hello; a node still unable to apply its settings raises it again after. */
+  settingsProblem: null;
   online: boolean;
   lastSeenAt: Date;
 }
@@ -97,6 +105,8 @@ export function newNodeFromHello(hello: HelloFacts): NewNodeFields {
     agentVersion: hello.agentVersion,
     capabilities: hello.capabilities,
     bootId: hello.bootId,
+    configRevision: hello.configRevision,
+    takesConfig: hello.takesConfig,
     online: true,
     lastSeenAt: hello.receivedAt,
   };
@@ -113,6 +123,9 @@ export function patchFromHello(
       agentVersion: hello.agentVersion,
       capabilities: hello.capabilities,
       bootId: hello.bootId,
+      configRevision: hello.configRevision,
+      takesConfig: hello.takesConfig,
+      settingsProblem: null,
       online: true,
       lastSeenAt: hello.receivedAt,
     },

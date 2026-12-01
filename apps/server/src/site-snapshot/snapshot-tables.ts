@@ -35,6 +35,10 @@ export const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       'online',
       'last_seen_at',
       'zone_id',
+      'sensor_settings',
+      'takes_config',
+      'config_revision',
+      'settings_problem',
       'created_at',
       'updated_at',
     ],
@@ -52,6 +56,7 @@ export const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       'on_at',
       'off_at',
       'on_level',
+      'on_when_cut_off',
       'rules_enabled',
       'role',
       'input_btu_per_hour',
@@ -99,6 +104,8 @@ export const TABLES_LEFT_OUT: Readonly<Record<string, string>> = {
   migrations: 'bookkeeping; the newest name is the header’s schemaMigration',
   node_updates:
     'agent update history, which a virtual environment never replays',
+  node_configurations:
+    'what was sent to real nodes, which a virtual environment never replays',
   stale_sensor_periods:
     'derived by the rules, which a virtual environment runs itself',
 };

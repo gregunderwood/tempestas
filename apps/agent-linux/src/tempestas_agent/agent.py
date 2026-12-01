@@ -259,6 +259,7 @@ class Agent:
             "capabilities": self.build_capabilities(),
             "environment": self.config.environment,
             "configRevision": self.config.config_revision,
+            "takesConfig": self.saved_settings_path is not None,
         }
 
     def build_status_payload(self, state: str) -> dict:

@@ -8,11 +8,13 @@ import {
 import {
   buildGpioSet,
   buildHelloRequest,
+  buildNodeConfig,
   buildStatus,
   buildUpdate,
   decodeAlarm,
   decodeGpioState,
   decodeHello,
+  decodeNodeConfigResult,
   decodeResult,
   decodeSample,
   decodeStatus,
@@ -78,6 +80,7 @@ describe('parseNodeTopic', () => {
     ['tempestas/v1/node/elantris/alarm', 'alarm'],
     ['tempestas/v1/node/elantris/update', 'update'],
     ['tempestas/v1/node/elantris/update/status', 'update-status'],
+    ['tempestas/v1/node/elantris/config/result', 'node-config-result'],
     ['tempestas/v1/node/elantris/config', 'node-config'],
   ])('parses %s as %s', (topic, kind) => {
     expect(parseNodeTopic(topic)).toEqual({ nodeId: 'elantris', kind });
@@ -278,6 +281,27 @@ describe('decodeHello', () => {
         bootId: 'boot-1',
         kind: NodeKind.RaspberryPi,
       },
+    });
+  });
+
+  it('carries the revision it runs and whether it takes settings from the leader', () => {
+    expect(
+      decodeHello(
+        helloPayload({ configRevision: 3, takesConfig: true }),
+        'elantris',
+        NOW,
+      ),
+    ).toMatchObject({ value: { configRevision: 3, takesConfig: true } });
+  });
+
+  // Agents before contract 1.5 say neither, and a node that does not say it takes settings is never offered them.
+  it.each([
+    [{}],
+    [{ configRevision: null, takesConfig: false }],
+    [{ configRevision: 0, takesConfig: 'yes' }],
+  ])('reads no revision and no settings from %j', (fields) => {
+    expect(decodeHello(helloPayload(fields), 'elantris', NOW)).toMatchObject({
+      value: { configRevision: null, takesConfig: false },
     });
   });
 
@@ -544,6 +568,31 @@ describe('builders', () => {
     });
   });
 
+  it('builds a configuration that expires and names this server as its issuer', () => {
+    const payload = buildNodeConfig(
+      { nodeId: 'taldain', now: NOW },
+      'nestjs-1',
+      {
+        id: 'config-1',
+        revision: 4,
+        sensor: { kind: 'scd4x', sampleIntervalS: 10 },
+        lines: [{ pin: 20, failsafe: 1 }],
+      },
+      30_000,
+    );
+    expect(payload).toEqual({
+      schema: MQTT_SCHEMAS.nodeConfig,
+      node: 'taldain',
+      ts: NOW.toISOString(),
+      id: 'config-1',
+      issuedBy: 'nestjs-1',
+      expiresAt: '2026-01-10T12:00:30.000Z',
+      revision: 4,
+      sensor: { kind: 'scd4x', sampleIntervalS: 10 },
+      lines: [{ pin: 20, failsafe: 1 }],
+    });
+  });
+
   it('builds the server status the LWT uses', () => {
     expect(buildStatus('server', 'offline', NOW)).toEqual({
       schema: MQTT_SCHEMAS.status,
@@ -625,6 +674,42 @@ describe('decodeUpdateStatus', () => {
     expect(
       decodeUpdateStatus({ ...status, schema: 'updateStatus/2' }),
     ).toMatchObject({ ok: false });
+  });
+});
+
+describe('decodeNodeConfigResult', () => {
+  const result = {
+    schema: MQTT_SCHEMAS.nodeConfigResult,
+    node: 'taldain',
+    ts: '2026-01-10T12:00:00Z',
+    id: 'config-1',
+    revision: 4,
+    accepted: false,
+    reason: 'it names pins this node will not claim',
+    refusedPins: [{ pin: 3, reason: 'BCM 3: it carries the I2C bus' }],
+  };
+
+  it('accepts a refusal naming each refused pin', () => {
+    expect(decodeNodeConfigResult(result)).toEqual({ ok: true, value: result });
+  });
+
+  it('reads an acceptance with no refused pins as an empty list', () => {
+    const { refusedPins: _left, reason: _out, ...accepted } = result;
+    expect(
+      decodeNodeConfigResult({ ...accepted, accepted: true }),
+    ).toMatchObject({ ok: true, value: { accepted: true, refusedPins: [] } });
+  });
+
+  it.each([
+    [{ id: undefined }],
+    [{ revision: 0 }],
+    [{ accepted: 'no' }],
+    [{ refusedPins: [{ pin: 'three' }] }],
+    [{ schema: 'nodeConfigResult/2' }],
+  ])('refuses %j', (fields) => {
+    expect(decodeNodeConfigResult({ ...result, ...fields })).toMatchObject({
+      ok: false,
+    });
   });
 });
 

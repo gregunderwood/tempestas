@@ -319,6 +319,56 @@ describe('DevicesService.create', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  // A node that takes its settings from the leader claims the pins its devices name.
+  it('takes any header pin on a node that takes its settings from the leader', async () => {
+    const takesConfig = { ...NODE, takesConfig: true } as NodeEntity;
+    const { service, mocks } = makeService(burner(), undefined, takesConfig);
+    await service.create({
+      nodeId: 'elantris',
+      name: 'Heater',
+      gpio: 17,
+      onDelayDuration: 0,
+      onLevel: 0,
+      isOnWhenCutOff: true,
+    });
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ gpio: 17, isOnWhenCutOff: true }),
+    );
+  });
+
+  it.each([1, 28])(
+    'still refuses BCM %i, off the header, on such a node',
+    async (pin) => {
+      const takesConfig = { ...NODE, takesConfig: true } as NodeEntity;
+      const { service } = makeService(burner(), undefined, takesConfig);
+      await expect(
+        service.create({
+          nodeId: 'elantris',
+          name: 'Nope',
+          gpio: pin,
+          onDelayDuration: 0,
+          onLevel: 0,
+        }),
+      ).rejects.toMatchObject({
+        response: { code: ApiErrorCode.PinNotAvailable },
+      });
+    },
+  );
+
+  it('leaves the failsafe choice unmade until a person makes it', async () => {
+    const { service, mocks } = makeService(burner());
+    await service.create({
+      nodeId: 'elantris',
+      name: 'Extra',
+      gpio: 12,
+      onDelayDuration: 0,
+      onLevel: 0,
+    });
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ isOnWhenCutOff: null }),
+    );
+  });
+
   // patji's relays were released (loads ON) while the new rows said off.
   describe('starts from what the node last reported', () => {
     const extraRelay = {

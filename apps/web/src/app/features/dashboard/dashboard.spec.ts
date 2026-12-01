@@ -15,6 +15,7 @@ import {
   type ReadingsQuery,
   type RulesCycle,
   type SystemStatus,
+  NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
@@ -82,6 +83,7 @@ function node(slug: string, sensors: Record<string, MetricKey[]>): Node {
     contractStanding: 'current',
     availableUpdate: null,
     updateSummary: NO_UPDATE_SUMMARY,
+    configuration: NO_CONFIGURATION_SUMMARY,
     capabilities: {
       contractVersion: 1,
       hasRtc: true,

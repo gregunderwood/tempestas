@@ -1,0 +1,439 @@
+import { Logger } from '@nestjs/common';
+import { Subject } from 'rxjs';
+import { FindOperator, type Repository } from 'typeorm';
+import {
+  ApiErrorCode,
+  NodeConfigurationOutcome,
+  NodeStatus,
+  type NodeConfigurationRequest,
+} from '@tempestas/domain';
+import { FixedClock } from '../common/clock';
+import type { DeviceEntity } from '../devices/models';
+import {
+  HardwareError,
+  type HardwareService,
+  type NodeConfigResultReport,
+} from '../hardware/hardware.service';
+import type { SensorReadingEntity } from '../readings/models';
+import type { NodeConfigurationEntity, NodeEntity } from './models';
+import { NODE_CONFIGURATION_ANSWER_TIMEOUT_MS } from './node-configuration-rules';
+import { NodeConfigurationsService } from './node-configurations.service';
+
+const NOW = new Date('2026-12-01T12:00:00Z');
+const SENSOR = { kind: 'scd4x' as const, sampleIntervalS: 10 };
+
+function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
+  return {
+    id: 'taldain-uuid',
+    slug: 'taldain',
+    status: NodeStatus.Admitted,
+    online: true,
+    lastSeenAt: NOW,
+    takesConfig: true,
+    configRevision: null,
+    settingsProblem: null,
+    sensorSettings: SENSOR,
+    ...overrides,
+  } as NodeEntity;
+}
+
+function device(overrides: Partial<DeviceEntity> = {}): DeviceEntity {
+  return {
+    id: 'fan-uuid',
+    nodeId: 'taldain-uuid',
+    name: 'Exhaust Fan',
+    gpio: 20,
+    onLevel: 0,
+    isOnWhenCutOff: false,
+    ...overrides,
+  } as DeviceEntity;
+}
+
+// The fan is active-low and off when cut off, so its line rests high.
+const CONFIRMED: NodeConfigurationRequest = {
+  sensor: SENSOR,
+  lines: [{ pin: 20, failsafe: 1 }],
+};
+
+function matches(
+  row: NodeConfigurationEntity,
+  where: Record<string, unknown>,
+): boolean {
+  return Object.entries(where).every(([field, value]) => {
+    const stored = row[field as keyof NodeConfigurationEntity];
+    return value instanceof FindOperator
+      ? (value.value as unknown[]).includes(stored)
+      : stored === value;
+  });
+}
+
+function byRevisionNewestFirst(
+  first: NodeConfigurationEntity,
+  second: NodeConfigurationEntity,
+): number {
+  return second.revision - first.revision;
+}
+
+interface Scenario {
+  nodes?: NodeEntity[];
+  devices?: DeviceEntity[];
+  isLeader?: boolean;
+  hasRecentReading?: boolean;
+}
+
+function makeService({
+  nodes = [taldain()],
+  devices = [device()],
+  isLeader = true,
+  hasRecentReading = true,
+}: Scenario = {}) {
+  const sendRows: NodeConfigurationEntity[] = [];
+  const withNode = (row: NodeConfigurationEntity) => ({
+    ...row,
+    node: nodes.find((node) => node.id === row.nodeId) as NodeEntity,
+  });
+  const nodeRepository = {
+    findOne: vi.fn(
+      async ({ where }: { where: { id: string } }) =>
+        nodes.find((node) => node.id === where.id) ?? null,
+    ),
+  } as unknown as Repository<NodeEntity>;
+  const sendRepository = {
+    create: (fields: NodeConfigurationEntity) => ({ ...fields }),
+    save: vi.fn(async (row: NodeConfigurationEntity) => {
+      const index = sendRows.findIndex((stored) => stored.id === row.id);
+      if (index === -1) sendRows.push(row);
+      else sendRows[index] = row;
+      return row;
+    }),
+    find: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+      sendRows
+        .filter((row) => matches(row, where))
+        .sort(byRevisionNewestFirst)
+        .map(withNode),
+    ),
+    findOne: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+      const [found] = sendRows
+        .filter((row) => matches(row, where))
+        .sort(byRevisionNewestFirst);
+      return found ? withNode(found) : null;
+    }),
+  } as unknown as Repository<NodeConfigurationEntity>;
+  const deviceRepository = {
+    find: vi.fn(async ({ where }: { where: { nodeId: unknown } }) =>
+      devices.filter((candidate) =>
+        where.nodeId instanceof FindOperator
+          ? (where.nodeId.value as unknown[]).includes(candidate.nodeId)
+          : candidate.nodeId === where.nodeId,
+      ),
+    ),
+  } as unknown as Repository<DeviceEntity>;
+  const clock = new FixedClock(NOW);
+  const readingRepository = {
+    findOne: async () => (hasRecentReading ? { createdAt: clock.now() } : null),
+  } as unknown as Repository<SensorReadingEntity>;
+
+  const results = new Subject<NodeConfigResultReport>();
+  const sendNodeConfig = vi.fn(async () => undefined);
+  const hardware = {
+    isLeader,
+    sendNodeConfig,
+    nodeConfigResults$: results.asObservable(),
+  } as unknown as HardwareService;
+
+  const service = new NodeConfigurationsService(
+    nodeRepository,
+    sendRepository,
+    deviceRepository,
+    readingRepository,
+    hardware,
+    clock,
+  );
+  service.onModuleInit();
+  const changes = vi.fn();
+  service.changes$.subscribe(changes);
+
+  async function answer(overrides: Partial<NodeConfigResultReport> = {}) {
+    const [sent] = sendRows;
+    results.next({
+      nodeId: 'taldain',
+      id: sent.id,
+      revision: sent.revision,
+      accepted: true,
+      reason: null,
+      refusedPins: [],
+      ...overrides,
+    });
+    await settle();
+  }
+
+  return { service, sendRows, sendNodeConfig, clock, changes, answer, nodes };
+}
+
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function expectConflict(
+  attempt: Promise<unknown>,
+  code: ApiErrorCode,
+  message?: RegExp,
+): Promise<void> {
+  await expect(attempt).rejects.toMatchObject({
+    response: {
+      code,
+      ...(message ? { message: expect.stringMatching(message) } : {}),
+    },
+  });
+}
+
+beforeEach(() => {
+  vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+});
+
+describe('NodeConfigurationsService.send', () => {
+  it('sends the sensor and each device line at its failsafe level, and records it sent', async () => {
+    const { service, sendRows, sendNodeConfig, changes } = makeService();
+
+    await service.send('taldain-uuid', CONFIRMED);
+
+    expect(sendNodeConfig).toHaveBeenCalledWith('taldain', {
+      id: sendRows[0].id,
+      revision: 1,
+      sensor: SENSOR,
+      lines: [{ pin: 20, failsafe: 1 }],
+    });
+    expect(sendRows[0]).toMatchObject({
+      nodeId: 'taldain-uuid',
+      revision: 1,
+      outcome: NodeConfigurationOutcome.Sent,
+      refusedPins: [],
+      sentAt: NOW,
+      answeredAt: null,
+    });
+    expect(changes).toHaveBeenCalledWith('taldain-uuid');
+  });
+
+  it('counts revisions up from the last one sent to that node', async () => {
+    const { service, sendRows, answer } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer({ accepted: false, reason: 'no' });
+
+    await service.send('taldain-uuid', CONFIRMED);
+
+    expect(sendRows.map((row) => row.revision)).toEqual([1, 2]);
+  });
+
+  it("refuses what the person did not see, so another browser's edit is never sent unseen", async () => {
+    const { service, sendNodeConfig } = makeService();
+
+    await expectConflict(
+      service.send('taldain-uuid', {
+        sensor: SENSOR,
+        lines: [{ pin: 20, failsafe: 0 }],
+      }),
+      ApiErrorCode.ConfigurationChanged,
+    );
+    expect(sendNodeConfig).not.toHaveBeenCalled();
+  });
+
+  it('treats the same settings written in another order as the same', async () => {
+    const { service, sendNodeConfig } = makeService({
+      devices: [device(), device({ id: 'co2-uuid', name: 'CO2', gpio: 16 })],
+    });
+
+    await service.send('taldain-uuid', {
+      sensor: { sampleIntervalS: 10, kind: 'scd4x' },
+      lines: [
+        { pin: 20, failsafe: 1 },
+        { pin: 16, failsafe: 1 },
+      ],
+    });
+
+    expect(sendNodeConfig).toHaveBeenCalled();
+  });
+
+  it.each<[string, Scenario, RegExp]>([
+    ['a follower', { isLeader: false }, /follower/],
+    [
+      'a pending node',
+      { nodes: [taldain({ status: NodeStatus.Pending })] },
+      /not admitted/,
+    ],
+    [
+      'a node run from agent.toml',
+      { nodes: [taldain({ takesConfig: false })] },
+      /agent.toml/,
+    ],
+    [
+      'an offline node',
+      { nodes: [taldain({ online: false })], hasRecentReading: false },
+      /offline/,
+    ],
+    [
+      'a device with no failsafe choice',
+      { devices: [device({ isOnWhenCutOff: null })] },
+      /Exhaust Fan/,
+    ],
+  ])('refuses to send from %s', async (_case, scenario, message) => {
+    const { service, sendNodeConfig, sendRows } = makeService(scenario);
+
+    await expectConflict(
+      service.send('taldain-uuid', CONFIRMED),
+      ApiErrorCode.ConfigurationNotSendable,
+      message,
+    );
+    expect(sendNodeConfig).not.toHaveBeenCalled();
+    expect(sendRows).toHaveLength(0);
+  });
+
+  it('records nothing when the broker never takes it', async () => {
+    const { service, sendNodeConfig, sendRows } = makeService();
+    sendNodeConfig.mockRejectedValueOnce(
+      new HardwareError(ApiErrorCode.HardwareUnreachable, 'broker down'),
+    );
+
+    await expect(service.send('taldain-uuid', CONFIRMED)).rejects.toThrow();
+    expect(sendRows).toHaveLength(0);
+  });
+});
+
+describe('NodeConfigurationsService results', () => {
+  it('records an acceptance', async () => {
+    const { service, sendRows, answer } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+
+    await answer();
+
+    expect(sendRows[0]).toMatchObject({
+      outcome: NodeConfigurationOutcome.Accepted,
+      answeredAt: NOW,
+    });
+  });
+
+  it('records a refusal with its reason and each refused pin', async () => {
+    const { service, sendRows, answer } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    const refusedPins = [{ pin: 20, reason: 'BCM 20: busy' }];
+
+    await answer({
+      accepted: false,
+      reason: 'it names pins this node will not claim',
+      refusedPins,
+    });
+
+    expect(sendRows[0]).toMatchObject({
+      outcome: NodeConfigurationOutcome.Refused,
+      reason: 'it names pins this node will not claim',
+      refusedPins,
+    });
+  });
+
+  it('ignores an answer from another node, which cannot speak for this one', async () => {
+    const { service, sendRows, answer } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+
+    await answer({ nodeId: 'patji' });
+
+    expect(sendRows[0].outcome).toBe(NodeConfigurationOutcome.Sent);
+  });
+
+  it('marks a send unanswered after the timeout, and takes a late answer after that', async () => {
+    const { service, sendRows, clock, answer } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+
+    clock.advanceSeconds(NODE_CONFIGURATION_ANSWER_TIMEOUT_MS / 1000);
+    await service.sweepUnansweredSends();
+    expect(sendRows[0].outcome).toBe(NodeConfigurationOutcome.NoAnswer);
+
+    await answer();
+    expect(sendRows[0].outcome).toBe(NodeConfigurationOutcome.Accepted);
+  });
+
+  it('keeps a first answer when the same one arrives again', async () => {
+    const { service, sendRows, answer } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer();
+
+    await answer({ accepted: false, reason: 'a repeat' });
+
+    expect(sendRows[0].outcome).toBe(NodeConfigurationOutcome.Accepted);
+  });
+});
+
+describe('NodeConfigurationsService.summarize', () => {
+  it('is up to date once the node runs the accepted revision and nothing changed since', async () => {
+    const { service, answer, nodes } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer();
+    nodes[0].configRevision = 1;
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary).toMatchObject({
+      takesConfig: true,
+      runningRevision: 1,
+      cannotSendBecause: null,
+      isUpToDate: true,
+      lastSend: { revision: 1, outcome: NodeConfigurationOutcome.Accepted },
+    });
+    expect(summary?.lines).toEqual([
+      {
+        deviceId: 'fan-uuid',
+        deviceName: 'Exhaust Fan',
+        pin: 20,
+        onLevel: 0,
+        isOnWhenCutOff: false,
+        failsafe: 1,
+      },
+    ]);
+  });
+
+  it('is not up to date once a device changed after the node took its settings', async () => {
+    const fan = device();
+    const { service, answer, nodes } = makeService({ devices: [fan] });
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer();
+    nodes[0].configRevision = 1;
+    fan.isOnWhenCutOff = true;
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary?.isUpToDate).toBe(false);
+  });
+
+  it("says why it cannot send, and shows the node's own settings problem", async () => {
+    const node = taldain({
+      settingsProblem: "could not claim the saved settings' lines",
+    });
+    const { service } = makeService({ nodes: [node] });
+
+    const summary = (await service.summarize([{ node, isOnline: false }])).get(
+      'taldain-uuid',
+    );
+
+    expect(summary?.cannotSendBecause).toMatch(/offline/);
+    expect(summary?.settingsProblem).toMatch(/could not claim/);
+  });
+});
+
+describe('NodeConfigurationsService.findHistory', () => {
+  it('lists every send, newest first', async () => {
+    const { service, answer } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer();
+    await service.send('taldain-uuid', CONFIRMED);
+
+    const history = await service.findHistory('taldain-uuid');
+
+    expect(history.map((send) => [send.revision, send.outcome])).toEqual([
+      [2, NodeConfigurationOutcome.Sent],
+      [1, NodeConfigurationOutcome.Accepted],
+    ]);
+  });
+});

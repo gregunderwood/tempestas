@@ -1,5 +1,9 @@
 import { DeviceEntity, PinTransitionEntity } from './devices/models';
-import { NodeEntity, NodeUpdateEntity } from './nodes/models';
+import {
+  NodeConfigurationEntity,
+  NodeEntity,
+  NodeUpdateEntity,
+} from './nodes/models';
 import { SensorReadingEntity } from './readings/models';
 import { StaleSensorPeriodEntity } from './rules/models';
 import { ZoneEntity } from './zones/models';
@@ -9,6 +13,7 @@ export const ENTITIES = [
   ZoneEntity,
   NodeEntity,
   NodeUpdateEntity,
+  NodeConfigurationEntity,
   DeviceEntity,
   PinTransitionEntity,
   SensorReadingEntity,

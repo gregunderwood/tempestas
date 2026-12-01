@@ -223,9 +223,13 @@ it, but the pad keeps its last level until the board restarts, and then takes it
 default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
 `gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
 
-The confirmation, showing the hazard of an active-low line and recording the act on the node's
-history, belongs to the leader's web app, which is the only thing that publishes `config`. Until
-it does, nothing sends one.
+Only the leader server publishes `config`, and only for `POST /api/nodes/:id/configuration`,
+which names the sensor and lines the operator confirmed and is refused if the server would now
+send anything else. Each line comes from a device, whose failsafe choice has no default, and every
+send is kept with the node's answer in `node_configurations`; see
+[Configuring a node from the web](Infrastructure/Nodes.md#configuring-a-node-from-the-web). The
+confirmation itself, showing the hazard of an active-low line and the restart that drops every
+line to failsafe, belongs to the leader's web app.
 
 ## The boot-window hazard
 
