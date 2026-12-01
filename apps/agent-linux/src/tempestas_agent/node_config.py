@@ -196,13 +196,17 @@ def build_gpio_section(lines) -> dict:
         refuse_unknown_fields("line", line, LINE_FIELDS)
         if not is_number_of_type(line.get("pin"), (int,)):
             raise SettingsRefused(f"line pin {json.dumps(line.get('pin'))} is not a whole number")
-        if line.get("failsafe") not in GPIO_LEVELS or isinstance(line.get("failsafe"), bool):
+        if not is_gpio_level(line.get("failsafe")):
             # No default: a heater or a fan failing on or off is the person's choice.
             raise SettingsRefused(f"BCM {line['pin']} needs a failsafe level of 0 or 1")
     return {
         "lines": [line["pin"] for line in lines],
         "failsafe": {str(line["pin"]): line["failsafe"] for line in lines},
     }
+
+
+def is_gpio_level(value) -> bool:
+    return is_number_of_type(value, (int,)) and value in GPIO_LEVELS
 
 
 def refuse_unknown_fields(name: str, value: dict, known_fields: set[str]) -> None:

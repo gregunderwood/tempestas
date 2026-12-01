@@ -516,6 +516,8 @@ class Agent:
         if not self._save_or_refuse(verdict):
             return
         self.config = replace(self.config, config_revision=verdict.revision)
+        # The leader now asks for what it runs, so the start-up problem is settled.
+        self.settings_problem = None
         self.publish_node_config_result(verdict)
         self.say_hello()
 

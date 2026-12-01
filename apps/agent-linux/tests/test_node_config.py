@@ -19,6 +19,7 @@ from tempestas_agent.__main__ import (
     ConfigSource,
     build_subscriptions,
     choose_config_source,
+    load_or_start_bare,
     start_backends,
 )
 from tempestas_agent.agent import Agent, build_backends
@@ -118,7 +119,13 @@ class TestJudging:
 
     # A heater or a fan failing on or off is the person's choice, never a default.
     @pytest.mark.parametrize(
-        "line", [{"pin": 16}, {"pin": 16, "failsafe": True}, {"pin": 16, "failsafe": 2}]
+        "line",
+        [
+            {"pin": 16},
+            {"pin": 16, "failsafe": True},
+            {"pin": 16, "failsafe": 2},
+            {"pin": 16, "failsafe": 1.0},
+        ],
     )
     def test_a_line_needs_a_chosen_failsafe_level(self, line):
         verdict = judge(build_config_body(lines=[line]))
@@ -155,6 +162,12 @@ class TestJudging:
     def test_refuses_fields_it_does_not_know(self):
         lines = [{"pin": 16, "failsafe": 0, "activeLow": True}]
         assert "activeLow" in judge(build_config_body(lines=lines)).reason
+
+    @pytest.mark.parametrize("field", ["sampleIntervalS", "altitudeM", "temperatureOffsetC"])
+    def test_answers_a_number_too_large_to_hold(self, field):
+        verdict = judge(build_config_body(sensor={"kind": "scd4x", field: 10**400}))
+        assert verdict.answer == ANSWER_RESULT
+        assert not verdict.is_accepted
 
     def test_refuses_a_number_that_is_not_one(self):
         verdict = judge(build_config_body(sensor={"kind": "scd4x", "sampleIntervalS": "fast"}))
@@ -479,6 +492,30 @@ class TestSettingsThatCannotRun:
         assert started.config.has_gpio is True
         assert started.sensor.sensors() == []
         assert "sensor" in started.settings_problem
+
+    def test_saved_settings_it_cannot_read_start_it_bare(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("TEMPESTAS_NODE_ID", "bench")
+        saved_file = tmp_path / "node-config.json"
+        saved_file.write_text(json.dumps({"config_revision": 3, "sensor": {"kind": "sht4x"}}))
+        config, problem = load_or_start_bare(ConfigSource(str(saved_file), str(saved_file)))
+        assert config.has_gpio is False
+        assert config.config_revision is None
+        assert "could not read the saved settings" in problem
+
+    def test_an_agent_toml_it_cannot_read_still_stops_it(self, tmp_path):
+        hand_written = tmp_path / "agent.toml"
+        hand_written.write_text('node_id = "bench"\n[sensor]\nkind = "sht4x"\n')
+        with pytest.raises(ConfigError):
+            load_or_start_bare(ConfigSource(str(hand_written), None))
+
+    def test_a_recorded_revision_settles_the_start_up_problem(self, tmp_path):
+        agent = make_agent(tmp_path, has_started_from_saved_settings=True)
+        agent.settings_problem = "could not claim the saved settings' lines"
+        deliver(agent, build_config_body(sensor={"kind": "none"}, lines=[]))
+        assert agent.settings_problem is None
+        agent.client.published.clear()
+        agent.report_settings_problem()
+        assert agent.client.published == []
 
     def test_agent_toml_settings_that_cannot_run_still_stop_it(self, tmp_path, monkeypatch):
         hand_written = tmp_path / "agent.toml"

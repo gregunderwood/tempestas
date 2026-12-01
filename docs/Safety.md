@@ -206,8 +206,8 @@ the leader's login can do, so the node holds these lines itself:
   settings differ from those it runs, not the revision. It refuses a change within 75 s of the
   last restart into the leader's settings, even ones it could not apply, timed by the process's own clock, because systemd stops
   restarting a unit after five starts in 300 s. Saved settings that cannot run never crash-loop it:
-  lines it cannot claim leave it bare, a sensor that will not start leaves the lines claimed and
-  supervised with no readings, and either way it stays connected and raises `SETTINGS_NOT_APPLIED`
+  settings it cannot read, such as a newer agent's after a rollback, and lines it cannot claim leave it bare, a sensor that will not start leaves the lines claimed and
+  supervised with no readings, and in every case it stays connected and raises `SETTINGS_NOT_APPLIED`
   with the reason at every connect.
 - **Lines go to this board's header chip.** The leader names pins, not chips; the agent finds the
   chip behind the 40-pin header (`pinctrl-rp1` on a Pi 5, `pinctrl-bcm2711` on a Pi 4,

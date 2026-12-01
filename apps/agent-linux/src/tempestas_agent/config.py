@@ -198,7 +198,11 @@ def _read_environment_name(document: dict, process_environment) -> str:
 
 
 def _read_setting(section: dict, defaults: type, key: str, convert: Callable = lambda value: value):
-    return convert(section.get(key, getattr(defaults, key)))
+    value = section.get(key, getattr(defaults, key))
+    try:
+        return convert(value)
+    except OverflowError as error:
+        raise ConfigError(f"{key} is too large to be a number") from error
 
 
 def _read_node_id(document: dict, environment) -> str:
@@ -321,8 +325,11 @@ def _validate_sensor(sensor: SensorConfig) -> None:
 
 
 def is_finite_between(value, lowest: float, highest: float) -> bool:
-    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
-    return is_number and math.isfinite(value) and lowest <= value <= highest
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    # math.isfinite overflows on a huge int, and every int is finite.
+    is_finite = isinstance(value, int) or math.isfinite(value)
+    return is_finite and lowest <= value <= highest
 
 
 def _read_world(section: dict, environment) -> WorldConfig:

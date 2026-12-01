@@ -56,7 +56,7 @@ def main() -> int:
 
     try:
         config_source = choose_config_source(arguments)
-        config = load(config_source.path_to_load)
+        config, unreadable_settings_problem = load_or_start_bare(config_source)
         refuse_real_hardware_in_a_virtual_environment(config, is_simulated=arguments.simulated)
     except ConfigError as error:
         log.error("refusing to start: %s", error)
@@ -82,7 +82,7 @@ def main() -> int:
         has_started_from_saved_settings=config_source.is_from_saved_settings,
         is_simulated=arguments.simulated,
     )
-    agent.settings_problem = started.settings_problem
+    agent.settings_problem = unreadable_settings_problem or started.settings_problem
     agent.settle_update()
     # Before connecting, so it never removes this run's own download.
     agent.remove_unfinished_downloads()
@@ -155,6 +155,19 @@ def choose_config_source(arguments: argparse.Namespace) -> ConfigSource:
         return ConfigSource(saved_settings_file, saved_settings_file)
     log.warning("no settings file: starting bare, with no sensor and no pin")
     return ConfigSource(None, arguments.saved_config)
+
+
+def load_or_start_bare(config_source: ConfigSource) -> tuple[AgentConfig, str | None]:
+    """Saved settings it cannot read, say a newer agent's before a rollback, start it bare."""
+    try:
+        return load(config_source.path_to_load), None
+    # Whatever a damaged or newer file raises: the alternative is a node nobody can reach.
+    except Exception as error:
+        if not config_source.is_from_saved_settings:
+            raise
+        problem = f"could not read the saved settings, so it started bare: {error}"
+    log.error(problem)
+    return load(None), problem
 
 
 @dataclass(frozen=True)
