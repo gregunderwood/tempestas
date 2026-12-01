@@ -8,7 +8,7 @@ import os
 import pytest
 
 from tempestas_agent import gpio as gpio_backends
-from tempestas_agent.__main__ import choose_config_file, find_optional_config_file
+from tempestas_agent.__main__ import choose_config_source, find_optional_config_file
 from tempestas_agent.agent import Agent, build_backends
 from tempestas_agent.config import NO_SENSOR_KIND, ConfigError, load
 from tempestas_agent.sensor import NoSensors
@@ -52,8 +52,8 @@ def test_a_settings_file_the_agent_cannot_reach_is_refused(tmp_path):
 # A hand-deployed unit names its file with --config: a lost one must still stop the agent.
 def test_a_named_settings_file_is_never_dropped(tmp_path):
     missing_file = str(tmp_path / "agent.toml")
-    arguments = argparse.Namespace(config=missing_file, config_if_present=None)
-    assert choose_config_file(arguments) == missing_file
+    arguments = argparse.Namespace(config=missing_file, config_if_present=None, saved_config=None)
+    assert choose_config_source(arguments).path_to_load == missing_file
 
 
 @pytest.mark.parametrize("sensor_table", ["[sensor]\n", '[sensor]\nkind = ""\n'])

@@ -170,6 +170,36 @@ node. Neither layer is optional once something other than a Pi is on the network
 
 Full lifecycle in [Infrastructure/Nodes.md](Infrastructure/Nodes.md).
 
+## Who may claim a pin
+
+Claiming a line decides what a load does whenever nobody drives it: during every restart, every
+cut-off from the server, and every boot until the agent runs. It used to take a human edit of
+`agent.toml`, a root-owned file on the box, so a compromised server or broker login could drive
+only lines a person had already claimed there.
+
+The rule is now: **claiming a line, or changing its failsafe level, is a confirmed, logged act on
+the leader.** The leader sends the node its whole configuration on `config`
+([the config command](Infrastructure/MQTT%20Contract.md#the-config-command)). That widens what
+the leader's login can do, so the node holds these lines itself:
+
+- **Only the bound controller.** A configuration whose `issuedBy` is not the controller that
+  heartbeats at the node is refused with `CONTROLLER_CONFLICT`, as are retained and expired ones,
+  and none is taken before a controller is bound. Only the leader server's broker role may publish
+  `config`; a node's role may only read its own.
+- **No pin it should not touch.** The agent refuses a pin off the 40-pin header (BCM 2–27), BCM 2
+  and 3 while I2C is on, the 1-wire pin while 1-wire is on, and a pin named twice, and names each
+  one in its answer.
+- **No line without a chosen failsafe level.** There is no default, because a heater or exhaust fan
+  failing on or off is a real choice in winter.
+- **`agent.toml` wins.** A box configured by hand refuses every configuration from the leader.
+- **Applied whole, kept locally.** An accepted configuration is saved before the agent restarts
+  into it, and a reboot with the server down claims the saved lines at their failsafe levels at
+  once, as `agent.toml`'s would be.
+
+The confirmation, showing the hazard of an active-low line and recording the act on the node's
+history, belongs to the leader's web app, which is the only thing that publishes `config`. Until
+it does, nothing sends one.
+
 ## The boot-window hazard
 
 ⚠ **This is the most dangerous property of the physical build and it is not yet mitigated.**
@@ -372,7 +402,8 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    security plugin instead, made by
    [its postinst](../apps/server/packaging/postinst), which must stay in step with this table.
    `tempestas-server` holds the role `tempestas-leader-server`, which also reads every node
-   topic, commands included, so it sees one published by anyone else. Each node holds its own
+   topic, commands included, so it sees one published by anyone else. It is the only role that may
+   publish `config`, which claims pins; see [Who may claim a pin](#who-may-claim-a-pin). Each node holds its own
    `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
    `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A packaged box does not
    know its interface's name, so its listener is on every interface, with `allow_anonymous false`
@@ -494,3 +525,4 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - A device's polarity or pin assignment changes
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
+- What a node refuses in a configuration from the leader changes

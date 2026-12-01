@@ -8,18 +8,19 @@ import threading
 import time
 import uuid
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from paho.mqtt.enums import MQTTErrorCode
 
-from . import contract
+from . import board, contract
 from . import gpio as gpio_backends
 from . import sensor as sensor_backends
 from .config import NO_SENSOR_KIND, AgentConfig, refuse_real_hardware_in_a_virtual_environment
 from .ds18b20 import Ds18b20Sensors, Probe
 from .instants import parse_instant
+from .node_config import ANSWER_RESULT, NodeConfigVerdict, judge_node_config, save_settings
 from .release_installer import ReleaseInstaller
 from .release_layout import ReleaseLayout, UpdateOutcome
 from .update_command import ANSWER_ALARM, ANSWER_FAILED_STATUS, UpdateVerdict, judge_update_command
@@ -168,8 +169,15 @@ class Agent:
         clock=time.monotonic,
         layout: ReleaseLayout | None = None,
         installer: ReleaseInstaller | None = None,
+        saved_settings_path: str | None = None,
+        is_simulated: bool = False,
+        read_reserved_pins=board.read_reserved_pins,
     ):
         self.config = config
+        # None while agent.toml configures this node: the leader's settings are then refused.
+        self.saved_settings_path = saved_settings_path
+        self.is_simulated = is_simulated
+        self._read_reserved_pins = read_reserved_pins
         self.client = client
         self.sensor = sensor
         self.gpio = gpio
@@ -226,6 +234,7 @@ class Agent:
             "bootId": self.boot_id,
             "capabilities": self.build_capabilities(),
             "environment": self.config.environment,
+            "configRevision": self.config.config_revision,
         }
 
     def build_status_payload(self, state: str) -> dict:
@@ -449,6 +458,69 @@ class Agent:
                 self._installing_command_id = None
                 self._update_in_progress.release()
             self._report_install(verdict.command_id, contract.UpdateState.FAILED, str(error))
+
+    def on_node_config(self, payload: bytes, is_retained: bool) -> None:
+        verdict = judge_node_config(
+            payload,
+            is_retained=is_retained,
+            bound_controller=self.bound_controller,
+            is_configured_by_hand=self.saved_settings_path is None,
+            current_config=self.config,
+            is_simulated=self.is_simulated,
+            reserved_pins=self._read_reserved_pins(),
+            now=datetime.now(UTC),
+        )
+        if not verdict.is_accepted:
+            self._report_node_config_refusal(verdict)
+            return
+        if verdict.revision == self.config.config_revision:
+            # A redelivery of what it already runs: confirm it without restarting.
+            self.publish_node_config_result(verdict)
+            return
+        try:
+            save_settings(self.saved_settings_path, verdict.document)
+        except OSError as error:
+            self._report_node_config_refusal(
+                replace(
+                    verdict,
+                    is_accepted=False,
+                    answer=ANSWER_RESULT,
+                    reason=f"could not save it: {error}",
+                )
+            )
+            return
+        log.warning(
+            "saved configuration revision %s from the leader; restarting to apply it",
+            verdict.revision,
+        )
+        self.publish_node_config_result(verdict)
+        self.request_restart()
+
+    def _report_node_config_refusal(self, verdict: NodeConfigVerdict) -> None:
+        log.warning("refused a configuration: %s", verdict.reason)
+        if verdict.answer == ANSWER_ALARM:
+            self.publish_alarm(
+                verdict.alarm, SEVERITY_CRITICAL, f"refused a configuration: {verdict.reason}"
+            )
+        elif verdict.answer == ANSWER_RESULT:
+            self.publish_node_config_result(verdict)
+
+    def publish_node_config_result(self, verdict: NodeConfigVerdict):
+        payload = {
+            **self._envelope("nodeConfigResult"),
+            "id": verdict.command_id,
+            "revision": verdict.revision,
+            "accepted": verdict.is_accepted,
+        }
+        if verdict.reason is not None:
+            payload["reason"] = verdict.reason
+        if verdict.refused_pins:
+            payload["refusedPins"] = verdict.refused_pins
+        return self.publish(
+            "nodeConfigResult",
+            contract.build_node_config_result_topic(self.config.node_id),
+            payload,
+        )
 
     def remove_unfinished_downloads(self) -> None:
         if self.layout is None:

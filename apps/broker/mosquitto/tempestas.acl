@@ -12,6 +12,7 @@ topic write tempestas/v1/node/+/gpio/set
 topic write tempestas/v1/node/+/gpio/sync
 topic write tempestas/v1/node/+/control/heartbeat
 topic write tempestas/v1/node/+/update
+topic write tempestas/v1/node/+/config
 topic read tempestas/v1/node/+/hello
 topic read tempestas/v1/node/+/status
 topic read tempestas/v1/node/+/sensor/+/sample
@@ -19,6 +20,7 @@ topic read tempestas/v1/node/+/gpio/result
 topic read tempestas/v1/node/+/gpio/state/+
 topic read tempestas/v1/node/+/alarm
 topic read tempestas/v1/node/+/update/status
+topic read tempestas/v1/node/+/config/result
 
 # Nodes write only their own subtree, never gpio/set or update; server/status lets them fail safe on its will.
 # A block per node, not a `pattern`: a pattern gives every user, server and observer included, a node subtree.

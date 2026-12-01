@@ -53,9 +53,12 @@ a leader's already holds `server.env` with its own owner and mode. It then enabl
 unit.
 
 - **The package never writes `agent.toml`, and the agent starts bare without one.** Its name and
-  broker login come from `agent.env`; it announces no sensor and claims no relay line. Naming the
-  sensor and claiming lines stay human decisions. An `agent.toml` the agent cannot read stops it
-  rather than starting it bare. The unit has `ConditionPathExists` on `agent.env` only, so until
+  broker login come from `agent.env`; it announces no sensor and claims no relay line until the
+  leader sends its configuration, which it saves in `/var/lib/tempestas/agent/node-config.json`
+  (the unit's state directory) and boots from from then on. See
+  [Who may claim a pin](../Safety.md#who-may-claim-a-pin). An `agent.toml` wins over it, and one
+  the agent cannot read stops it rather than starting it bare. A purge removes the saved
+  configuration; a remove keeps it. The unit has `ConditionPathExists` on `agent.env` only, so until
   the box has a login it is skipped, not failed, and the install still succeeds.
 - **One package for every Pi.** It is `Architecture: all`, because paho-mqtt and smbus2 are pure
   Python and ride inside it, and the build fails if a vendored file is compiled. Bundling them is
@@ -83,7 +86,8 @@ sudoedit /etc/tempestas/agent.env         # TEMPESTAS_NODE_ID, MQTT_URL, MQTT_US
 sudo systemctl restart tempestas-agent
 ```
 
-To give it a sensor or relay lines, write `agent.toml` from the example and restart it again:
+To configure a box by hand instead, write `agent.toml` from the example and restart it again. It
+then refuses every configuration from the leader:
 
 ```bash
 sudo install -m 0640 -o root -g tempestas /usr/share/doc/tempestas-agent/agent.example.toml /etc/tempestas/agent.toml
@@ -101,10 +105,10 @@ admin='-o /etc/tempestas/broker-admin.options dynsec'
 node=<node>
 sudo mosquitto_ctrl $admin createClient $node
 sudo mosquitto_ctrl $admin createRole tempestas-node-$node
-for topic in hello status 'sensor/+/sample' gpio/result 'gpio/state/+' alarm update/status; do
+for topic in hello status 'sensor/+/sample' gpio/result 'gpio/state/+' alarm update/status config/result; do
   sudo mosquitto_ctrl $admin addRoleACL tempestas-node-$node publishClientSend "tempestas/v1/node/$node/$topic" allow
 done
-for topic in node/$node/gpio/set node/$node/control/heartbeat node/$node/update server/status server/hello-request; do
+for topic in node/$node/gpio/set node/$node/control/heartbeat node/$node/update node/$node/config server/status server/hello-request; do
   sudo mosquitto_ctrl $admin addRoleACL tempestas-node-$node subscribeLiteral "tempestas/v1/$topic" allow
 done
 sudo mosquitto_ctrl $admin addClientRole $node tempestas-node-$node

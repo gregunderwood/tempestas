@@ -1,7 +1,8 @@
-"""Agent configuration: a TOML file, with environment overrides."""
+"""Agent configuration: a TOML file or the leader's saved settings, with environment overrides."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tomllib
@@ -20,6 +21,8 @@ SENSOR_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 NO_SENSOR_KIND = "none"
 SENSOR_KINDS = (NO_SENSOR_KIND, "scd4x", "simulated", "world", "ds18b20")
 HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
+# The leader's settings are saved as JSON; anything else is agent.toml.
+SAVED_SETTINGS_SUFFIX = ".json"
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
 
@@ -102,6 +105,8 @@ class AgentConfig:
     world: WorldConfig = field(default_factory=WorldConfig)
     deadman_s: float = 30.0
     environment: str = PRODUCTION_ENVIRONMENT
+    # Set only when the settings came from the leader; agent.toml and a bare start have none.
+    config_revision: int | None = None
 
     @property
     def has_gpio(self) -> bool:
@@ -136,7 +141,15 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         world=world,
         deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
         environment=environment_name,
+        config_revision=document.get("config_revision"),
     )
+
+
+def read_node_settings(document: dict) -> tuple[SensorConfig, GpioConfig]:
+    """The sensor and lines a settings document names, checked exactly as agent.toml's are."""
+    sensor = _read_sensor(document.get("sensor"), {})
+    _validate_sensor(sensor)
+    return sensor, _read_gpio(document.get("gpio", {}))
 
 
 def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simulated: bool) -> None:
@@ -198,9 +211,22 @@ def _read_mqtt(section: dict, environment) -> MqttConfig:
 
 def _read_document(path: str | Path) -> dict:
     try:
-        return tomllib.loads(Path(path).read_text())
+        text = Path(path).read_text()
     except OSError as error:
         raise ConfigError(f"cannot read the settings file {path}: {error}") from error
+    if Path(path).suffix == SAVED_SETTINGS_SUFFIX:
+        return _parse_saved_settings(path, text)
+    return tomllib.loads(text)
+
+
+def _parse_saved_settings(path: str | Path, text: str) -> dict:
+    try:
+        document = json.loads(text)
+    except ValueError as error:
+        raise ConfigError(f"the saved settings in {path} are not JSON: {error}") from error
+    if not isinstance(document, dict):
+        raise ConfigError(f"the saved settings in {path} are not a JSON object")
+    return document
 
 
 def _read_sensor(section: dict | None, environment) -> SensorConfig:

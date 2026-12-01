@@ -6,9 +6,11 @@ export const MQTT_CONTRACT_VERSION = 'v1' as const;
 
 /** Semver for the contract: a major changes it, a minor only adds to it. Agents version as major.minor.patch. */
 export const MQTT_CONTRACT_MAJOR = 1;
-export const MQTT_CONTRACT_MINOR = 4;
+export const MQTT_CONTRACT_MINOR = 5;
 /** The contract that added `update`: a node on an older one never subscribes to it. */
 export const UPDATE_COMMAND_CONTRACT = { major: 1, minor: 1 } as const;
+/** The contract that added `config`: a node on an older one never subscribes to it. */
+export const NODE_CONFIG_CONTRACT = { major: 1, minor: 5 } as const;
 export const MQTT_ROOT = `tempestas/${MQTT_CONTRACT_VERSION}` as const;
 
 export const mqttTopics = {
@@ -26,6 +28,9 @@ export const mqttTopics = {
   alarm: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/alarm`,
   update: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/update`,
   updateStatus: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/update/status`,
+  nodeConfig: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/config`,
+  nodeConfigResult: (nodeId: NodeId) =>
+    `${MQTT_ROOT}/node/${nodeId}/config/result`,
   allNodes: `${MQTT_ROOT}/node/+/#`,
   serverStatus: `${MQTT_ROOT}/server/status`,
   helloRequest: `${MQTT_ROOT}/server/hello-request`,
@@ -53,6 +58,8 @@ export const MQTT_SCHEMAS = {
   update: 'update/1',
   updateStatus: 'updateStatus/1',
   helloRequest: 'helloRequest/1',
+  nodeConfig: 'nodeConfig/1',
+  nodeConfigResult: 'nodeConfigResult/1',
 } as const;
 
 /** `"sample/2"` -> `2`. Null when the value is not a schema string at all. */
@@ -82,6 +89,8 @@ export interface HelloPayload extends MqttEnvelope {
   bootId: string;
   /** Added in 1.4; absent means production. A server refuses a node whose name is not its own. */
   environment?: EnvironmentName;
+  /** Added in 1.5: the revision of the configuration the leader sent, or null when it runs from agent.toml or bare. */
+  configRevision?: number | null;
 }
 
 export interface HeartbeatPayload extends MqttEnvelope {
@@ -203,6 +212,54 @@ export interface UpdateStatusPayload extends MqttEnvelope {
   reason?: string;
 }
 
+/** Added in contract 1.5. One line the node claims, and the level it holds whenever nobody drives it. */
+export interface NodeConfigLine {
+  pin: number;
+  failsafe: GpioLevel;
+}
+
+export interface NodeConfigProbe {
+  rom: string;
+  sensorId: string;
+}
+
+/** What the node reads. Omitted fields keep the agent's defaults. */
+export interface NodeConfigSensor {
+  kind: 'none' | 'scd4x' | 'ds18b20' | 'simulated';
+  sensorId?: string;
+  sampleIntervalS?: number;
+  temperatureOffsetC?: number;
+  altitudeM?: number;
+  probes?: NodeConfigProbe[];
+}
+
+/** Added in contract 1.5: the node's whole configuration, replacing the last. Owned, expiring and never retained. */
+export interface NodeConfigPayload extends MqttEnvelope {
+  id: string;
+  issuedBy: string;
+  /** Rejected as COMMAND_EXPIRED after this instant. */
+  expiresAt: string;
+  /** Rises with each configuration the leader sends; the node reports the one it runs in its hello. */
+  revision: number;
+  sensor: NodeConfigSensor;
+  lines: NodeConfigLine[];
+}
+
+export interface RefusedPin {
+  pin: number;
+  reason: string;
+}
+
+/** Added in contract 1.5: the node's answer to one `config`, keyed by the command's `id`. */
+export interface NodeConfigResultPayload extends MqttEnvelope {
+  id: string;
+  revision: number;
+  accepted: boolean;
+  /** Why it was refused, when it was. */
+  reason?: string;
+  refusedPins?: RefusedPin[];
+}
+
 export enum AlarmCode {
   ReadbackMismatch = 'READBACK_MISMATCH',
   GpioChipLost = 'GPIO_CHIP_LOST',
@@ -241,6 +298,8 @@ export const mqttQos = {
   alarm: { qos: 1, retain: false },
   update: { qos: 1, retain: false },
   updateStatus: { qos: 1, retain: false },
+  nodeConfig: { qos: 1, retain: false },
+  nodeConfigResult: { qos: 1, retain: false },
   serverStatus: { qos: 1, retain: true },
   /** Never retained: a replayed request would only repeat the hello every connect already sends. */
   helloRequest: { qos: 1, retain: false },

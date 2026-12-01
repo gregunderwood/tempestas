@@ -12,6 +12,7 @@ import signal
 import sys
 import threading
 import time
+from dataclasses import dataclass
 
 import paho.mqtt.client as mqtt
 
@@ -46,7 +47,8 @@ def main() -> int:
     faulthandler.enable()
 
     try:
-        config = load(choose_config_file(arguments))
+        config_source = choose_config_source(arguments)
+        config = load(config_source.path_to_load)
         refuse_real_hardware_in_a_virtual_environment(config, is_simulated=arguments.simulated)
     except ConfigError as error:
         log.error("refusing to start: %s", error)
@@ -62,7 +64,13 @@ def main() -> int:
 
     sensor, gpio = build_backends(config, is_simulated=arguments.simulated)
     agent = Agent(
-        config, client=None, sensor=sensor, gpio=gpio, layout=ReleaseLayout.from_environment()
+        config,
+        client=None,
+        sensor=sensor,
+        gpio=gpio,
+        layout=ReleaseLayout.from_environment(),
+        saved_settings_path=config_source.saved_settings_path,
+        is_simulated=arguments.simulated,
     )
     agent.settle_update()
     # Before connecting, so it never removes this run's own download.
@@ -96,6 +104,10 @@ def parse_arguments() -> argparse.Namespace:
         help="path to agent.toml for a packaged install; while it is missing the agent starts bare",
     )
     parser.add_argument(
+        "--saved-config",
+        help="where the leader's settings are saved; read when agent.toml is missing",
+    )
+    parser.add_argument(
         "--simulated",
         action="store_true",
         help="fake sensor and GPIO; needs no hardware and touches no chip",
@@ -109,18 +121,35 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def choose_config_file(arguments: argparse.Namespace) -> str | None:
-    if arguments.config_if_present is None:
-        return arguments.config
-    return find_optional_config_file(arguments.config_if_present)
+@dataclass(frozen=True)
+class ConfigSource:
+    path_to_load: str | None
+    # None when agent.toml configures the node, so the leader's settings are refused.
+    saved_settings_path: str | None
 
 
-def find_optional_config_file(path: str) -> str | None:
+def choose_config_source(arguments: argparse.Namespace) -> ConfigSource:
+    """agent.toml wins, then the leader's saved settings, then a bare start."""
+    if arguments.config is not None:
+        return ConfigSource(arguments.config, None)
+    hand_written_file = find_optional_config_file(arguments.config_if_present)
+    if hand_written_file is not None:
+        return ConfigSource(hand_written_file, None)
+    saved_settings_file = find_optional_config_file(arguments.saved_config)
+    if saved_settings_file is not None:
+        log.info("starting from the leader's settings saved in %s", saved_settings_file)
+        return ConfigSource(saved_settings_file, saved_settings_file)
+    log.warning("no settings file: starting bare, with no sensor and no pin")
+    return ConfigSource(None, arguments.saved_config)
+
+
+def find_optional_config_file(path: str | None) -> str | None:
     """The settings file, or None only when it does not exist: an unreadable one is an error."""
+    if path is None:
+        return None
     try:
         os.stat(path)
     except FileNotFoundError:
-        log.warning("no settings file at %s: starting bare, with no sensor and no pin", path)
         return None
     except OSError as error:
         raise ConfigError(f"cannot read the settings file {path}: {error}") from error
@@ -157,6 +186,7 @@ def build_subscriptions(node_id: str) -> list[tuple[str, int]]:
         (contract.build_gpio_set_topic(node_id), contract.QOS["gpioSet"][0]),
         (contract.build_heartbeat_topic(node_id), contract.QOS["heartbeat"][0]),
         (contract.build_update_topic(node_id), contract.QOS["update"][0]),
+        (contract.build_node_config_topic(node_id), contract.QOS["nodeConfig"][0]),
         (contract.SERVER_STATUS_TOPIC, contract.QOS["serverStatus"][0]),
         (contract.HELLO_REQUEST_TOPIC, contract.QOS["helloRequest"][0]),
     ]
@@ -170,6 +200,7 @@ def wire(agent: Agent, client: mqtt.Client) -> None:
         contract.HELLO_REQUEST_TOPIC: handle_hello_request,
         contract.build_gpio_set_topic(config.node_id): handle_gpio_set,
         contract.build_update_topic(config.node_id): handle_update,
+        contract.build_node_config_topic(config.node_id): handle_node_config,
     }
 
     def on_connect(_client, _userdata, _flags, reason_code, _properties=None):
@@ -224,6 +255,10 @@ def handle_gpio_set(agent: Agent, message) -> None:
 
 def handle_update(agent: Agent, message) -> None:
     agent.on_update(message.payload, is_retained=bool(message.retain))
+
+
+def handle_node_config(agent: Agent, message) -> None:
+    agent.on_node_config(message.payload, is_retained=bool(message.retain))
 
 
 def handle_server_status(agent: Agent, message) -> None:
