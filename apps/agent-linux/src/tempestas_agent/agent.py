@@ -55,9 +55,9 @@ log = logging.getLogger("tempestas.agent")
 BOOT_ID_HEX_LENGTH = 12
 MILLISECONDS_PER_SECOND = 1000
 SEVERITY_CRITICAL = "critical"
+SEVERITY_INFO = "info"
 # systemd gives up after 5 starts in 300 s, and each applied change is one of them.
 MIN_SECONDS_BETWEEN_APPLIED_SETTINGS = 75
-SEVERITY_INFO = "info"
 SCD4X_METRICS = ("temperature", "humidity", "co2")
 SERVER_ONLINE = "online"
 SERVER_OFFLINE = "offline"

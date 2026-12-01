@@ -14,8 +14,10 @@ I2C_DEVICE = "/dev/i2c-1"
 ONE_WIRE_DEVICES = "/sys/bus/w1/devices"
 ONE_WIRE_MASTER_PREFIX = "w1_bus_master"
 BOOT_CONFIG_FILES = ("/boot/firmware/config.txt", "/boot/config.txt")
-ONE_WIRE_OVERLAY = re.compile(r"^\s*dtoverlay\s*=\s*w1-gpio\b(?P<parameters>[^#]*)", re.MULTILINE)
-GPIO_PIN_PARAMETER = re.compile(r",\s*gpiopin\s*=\s*(?P<pin>\d+)")
+ONE_WIRE_OVERLAY = re.compile(r"^\s*dtoverlay\s*=\s*w1-gpio\b(?P<parameters>[^#]*)")
+ANY_OVERLAY = re.compile(r"^\s*dtoverlay\s*=")
+OVERLAY_PARAMETERS = re.compile(r"^\s*dtparam\s*=(?P<parameters>[^#]*)")
+GPIO_PIN_PARAMETER = re.compile(r"(?:^|,)\s*gpiopin\s*=\s*(?P<pin>\d+)")
 SENSORS_ON_I2C = ("scd4x",)
 SENSORS_ON_ONE_WIRE = ("ds18b20",)
 I2C_REASON = "it carries the I2C bus"
@@ -56,11 +58,34 @@ def read_one_wire_pin(boot_config_files: tuple[str, ...]) -> int:
             boot_config = Path(boot_config_file).read_text()
         except OSError:
             continue
-        overlay = ONE_WIRE_OVERLAY.search(boot_config)
+        pin = find_one_wire_pin(boot_config.splitlines())
+        if pin is not None:
+            return pin
+    return DEFAULT_ONE_WIRE_PIN
+
+
+def find_one_wire_pin(boot_config_lines: list[str]) -> int | None:
+    """The first w1-gpio overlay's pin, given on its own line or a dtparam line after it."""
+    for index, line in enumerate(boot_config_lines):
+        overlay = ONE_WIRE_OVERLAY.match(line)
         if overlay is None:
             continue
         pin = GPIO_PIN_PARAMETER.search(overlay.group("parameters"))
-        return int(pin.group("pin")) if pin else DEFAULT_ONE_WIRE_PIN
+        if pin is not None:
+            return int(pin.group("pin"))
+        return read_following_gpio_pin(boot_config_lines[index + 1 :])
+    return None
+
+
+def read_following_gpio_pin(following_lines: list[str]) -> int:
+    # A dtparam sets the overlay loaded last, until the next dtoverlay line.
+    for line in following_lines:
+        if ANY_OVERLAY.match(line):
+            break
+        parameters = OVERLAY_PARAMETERS.match(line)
+        pin = GPIO_PIN_PARAMETER.search(parameters.group("parameters")) if parameters else None
+        if pin is not None:
+            return int(pin.group("pin"))
     return DEFAULT_ONE_WIRE_PIN
 
 

@@ -191,8 +191,8 @@ the leader's login can do, so the node holds these lines itself:
 - **No pin it should not touch.** The agent refuses a pin off the 40-pin header (BCM 2–27), BCM 2
   and 3 while I2C is on or the sensor is an SCD4x, the 1-wire pin while 1-wire is on or the sensor
   is a DS18B20, and a pin named twice, and names each one in its answer. It reads the 1-wire pin
-  from the first `dtoverlay=w1-gpio` in `config.txt`, not its includes or filters, and knows
-  nothing of SPI or UART pins.
+  from the first `dtoverlay=w1-gpio` in `config.txt`, or a `dtparam=gpiopin=` line after it, not
+  its includes or filters, and knows nothing of SPI or UART pins.
 - **No line without a chosen failsafe level.** There is no default, because a heater or exhaust fan
   failing on or off is a real choice in winter.
 - **No setting that weakens the node's own guards.** The sample interval is the main loop's tick,
@@ -200,23 +200,28 @@ the leader's login can do, so the node holds these lines itself:
   and finite; a simulated sensor is refused on a production node, whose rules would act on its
   invented readings. `agent.toml` is held to the same limits.
 - **`agent.toml` wins.** A box configured by hand refuses every configuration from the leader.
-- **Applied whole, kept locally, never in a loop.** An accepted configuration is saved before the
-  agent restarts into it, and a reboot with the server down claims the saved lines at their
-  failsafe levels at once, as `agent.toml`'s would be. What decides a restart is whether the
+- **Applied whole, kept locally, never in a loop at start.** An accepted configuration is saved
+  before the agent restarts into it, and a reboot with the server down claims the saved lines at
+  their failsafe levels at once, as `agent.toml`'s would be. What decides a restart is whether the
   settings differ from those it runs, not the revision. It refuses a change within 75 s of the
-  last restart into the leader's settings, even ones it could not apply, timed by the process's own clock, because systemd stops
-  restarting a unit after five starts in 300 s. Saved settings that cannot run never crash-loop it:
-  settings it cannot read, such as a newer agent's after a rollback, and lines it cannot claim leave it bare, a sensor that will not start leaves the lines claimed and
-  supervised with no readings, and in every case it stays connected and raises `SETTINGS_NOT_APPLIED`
-  with the reason at every connect.
+  last restart into the leader's settings, even ones it could not apply, timed by the process's
+  own clock, because systemd stops restarting a unit after five starts in 300 s. Saved settings
+  that cannot run never crash-loop it at start: settings it cannot read, such as a newer agent's
+  after a rollback, and lines it cannot claim leave it bare, a sensor that will not start leaves
+  the lines claimed and supervised with no readings, and in every case it stays connected and
+  raises `SETTINGS_NOT_APPLIED` with the reason at every connect.
+- **Every change drops every line to failsafe.** Applying a change restarts the agent, so each
+  claimed line passes through its failsafe level, not only those the change touches. As after a
+  node reboot, a device whose `rulesEnabled` is off stays there: adding a fan line turns off a
+  heater run by hand whose failsafe is 0. The leader's confirmation has to say so.
 - **Lines go to this board's header chip.** The leader names pins, not chips; the agent finds the
   chip behind the 40-pin header (`pinctrl-rp1` on a Pi 5, `pinctrl-bcm2711` on a Pi 4,
   `pinctrl-bcm2835` on a Pi 3 or Zero) and refuses lines on a board where it finds none.
 
 Removing a line from a node's configuration does not make its load safe. The agent stops driving
 it, but the pad keeps its last level until the board restarts, and then takes its power-on
-default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware `gpio=` line in
-`config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
+default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
+`gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
 
 The confirmation, showing the hazard of an active-low line and recording the act on the node's
 history, belongs to the leader's web app, which is the only thing that publishes `config`. Until

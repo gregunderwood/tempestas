@@ -271,6 +271,18 @@ class TestBoard:
         assert read_one_wire_pin((str(boot_config),)) == 4
         assert read_one_wire_pin((str(tmp_path / "missing.txt"),)) == 4
 
+    def test_reads_a_one_wire_pin_set_on_its_own_line(self, tmp_path):
+        boot_config = tmp_path / "config.txt"
+        boot_config.write_text(
+            "dtoverlay=w1-gpio\ndtparam=gpiopin=17\ndtoverlay=gpio-fan\ndtparam=gpiopin=18\n"
+        )
+        assert read_one_wire_pin((str(boot_config),)) == 17
+
+    def test_a_pin_set_for_a_later_overlay_is_not_the_one_wire_pin(self, tmp_path):
+        boot_config = tmp_path / "config.txt"
+        boot_config.write_text("dtoverlay=w1-gpio\ndtoverlay=gpio-fan\ndtparam=gpiopin=18\n")
+        assert read_one_wire_pin((str(boot_config),)) == 4
+
 
 class TestSaving:
     def test_saved_settings_load_as_the_lines_and_sensor_sent(self, tmp_path):
