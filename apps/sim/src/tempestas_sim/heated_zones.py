@@ -19,6 +19,8 @@ class Probe:
     position: str
     zone: str
     temp_offset_c: float
+    # The real probe this position stands for, as `<node>/<sensor>`, so a snapshot finds it.
+    sensor: str | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,7 @@ def read_heated_zone(name: str, zone_section: dict) -> HeatedZone:
                 position=position,
                 zone=name,
                 temp_offset_c=read_measured_value(probe_section, "temp_offset_c"),
+                sensor=probe_section.get("sensor"),
             )
             for position, probe_section in list_named_sections(zone_section["probes"]).items()
         },

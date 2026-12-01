@@ -12,6 +12,7 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
 tempestas-sim = "tempestas_sim.__main__:main"
+tempestas-agent-configs = "tempestas_sim.agent_configs:main"
 
 [build-system]
 requires = ["hatchling"]

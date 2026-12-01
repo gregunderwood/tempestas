@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .contract import PRODUCTION_ENVIRONMENT, is_environment_name, is_virtual_environment
 from .ds18b20 import ROM_PATTERN, W1_ROOT
+from .sensor import WorldSensorPlacement
 
 DEFAULT_MQTT_PORT = 1883
 URL_SCHEME_SEPARATOR = "://"
@@ -20,6 +21,7 @@ SENSOR_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 NO_SENSOR_KIND = "none"
 SENSOR_KINDS = (NO_SENSOR_KIND, "scd4x", "simulated", "world", "ds18b20")
 HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
+METRICS = ("temperature", "humidity", "co2")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
 
@@ -90,6 +92,8 @@ class WorldConfig:
 
     url: str | None = None
     position: str = "entrance"
+    # None means the one sensor at `position`; a list, even empty, names every sensor the node has.
+    sensors: tuple[WorldSensorPlacement, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +130,10 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
     world = _read_world(document.get("world", {}), process_environment)
     if sensor.kind == "world" and not world.url:
         raise ConfigError('sensor.kind = "world" needs world.url (or TEMPESTAS_WORLD_URL)')
+    if world.sensors is not None and sensor.kind != "world":
+        raise ConfigError(
+            f'world.sensors is only read for sensor.kind "world", not "{sensor.kind}"'
+        )
     gpio = _read_gpio(document.get("gpio", {}))
     environment_name = _read_environment_name(document, process_environment)
     clock_url = _read_clock_url(document.get("clock", {}), process_environment)
@@ -281,6 +289,44 @@ def _read_world(section: dict, environment) -> WorldConfig:
         url=environment.get("TEMPESTAS_WORLD_URL") or section.get("url"),
         position=environment.get("TEMPESTAS_WORLD_POSITION")
         or _read_setting(section, WorldConfig, "position"),
+        sensors=_parse_world_sensors(section["sensors"]) if "sensors" in section else None,
+    )
+
+
+def _parse_world_sensors(entries) -> tuple[WorldSensorPlacement, ...]:
+    if not isinstance(entries, list):
+        raise ConfigError("world.sensors must be a list of tables")
+    sensors = tuple(_parse_world_sensor(index, entry) for index, entry in enumerate(entries))
+    sensor_ids = [sensor.sensor_id for sensor in sensors]
+    repeated = sorted({sensor_id for sensor_id in sensor_ids if sensor_ids.count(sensor_id) > 1})
+    if repeated:
+        raise ConfigError(f"world.sensors repeats a sensor_id: {repeated}")
+    return sensors
+
+
+def _parse_world_sensor(index: int, entry) -> WorldSensorPlacement:
+    if not isinstance(entry, dict):
+        raise ConfigError(f"world.sensors[{index}] must be a table")
+    sensor_id = str(entry.get("sensor_id", "")).strip()
+    position = str(entry.get("position", "")).strip()
+    metrics = tuple(str(metric) for metric in entry.get("metrics", ()))
+    if not SENSOR_ID_PATTERN.match(sensor_id):
+        raise ConfigError(
+            f'world.sensors[{index}].sensor_id "{sensor_id}" must be letters, digits, '
+            '"_", "." or "-"'
+        )
+    if not position:
+        raise ConfigError(f"world.sensors[{index}] needs the position it reads in the world")
+    unknown_metrics = sorted(set(metrics) - set(METRICS))
+    if not metrics or unknown_metrics:
+        raise ConfigError(
+            f"world.sensors[{index}].metrics must list some of {list(METRICS)}, not {list(metrics)}"
+        )
+    return WorldSensorPlacement(
+        sensor_id=sensor_id,
+        kind=str(entry.get("kind", "world")),
+        position=position,
+        metrics=metrics,
     )
 
 

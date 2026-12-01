@@ -566,6 +566,70 @@ class WorldSensor:
         return f"world sensor at {self._position}"
 
 
+NOT_MEASURED = "NOT_MEASURED"
+
+
+@dataclass(frozen=True)
+class WorldSensorPlacement:
+    """One sensor of a node simulated from a site snapshot, read at its own place in the world."""
+
+    sensor_id: str
+    kind: str
+    position: str
+    metrics: tuple[str, ...]
+
+
+class WorldSensors:
+    """Every sensor of a node simulated from a site snapshot, each at its own place in the world."""
+
+    def __init__(self, client, placements: tuple[WorldSensorPlacement, ...]) -> None:
+        self._client = client
+        self._placements = placements
+
+    def start(self) -> None:
+        return None
+
+    def sensors(self) -> list[SensorInfo]:
+        return [
+            SensorInfo(placement.sensor_id, placement.kind, placement.metrics)
+            for placement in self._placements
+        ]
+
+    def read_all(self) -> list[tuple[str, Reading]]:
+        return [(placement.sensor_id, self._read(placement)) for placement in self._placements]
+
+    def stop(self) -> None:
+        return None
+
+    def describe(self) -> str:
+        positions = ", ".join(
+            f"{placement.sensor_id}@{placement.position}" for placement in self._placements
+        )
+        return f"world sensors [{positions}]"
+
+    def _read(self, placement: WorldSensorPlacement) -> Reading:
+        try:
+            site = self._client.read_site(placement.position)
+        except WorldUnreachable as error:
+            return _unreachable_reading(error)
+        # A metric the real sensor never had stays unmeasured, whatever the world could say.
+        return Reading(
+            co2_ppm=_measure(site, placement.metrics, "co2", "co2_ppm", UNIT_PPM),
+            temperature_c=_measure(
+                site, placement.metrics, "temperature", "temperature_c", UNIT_CELSIUS
+            ),
+            humidity_pct=_measure(
+                site, placement.metrics, "humidity", "humidity_pct", UNIT_PERCENT
+            ),
+        )
+
+
+def _measure(site: dict, metrics: tuple[str, ...], metric: str, key: str, unit: str) -> Measurement:
+    if metric not in metrics or site.get(key) is None:
+        return invalid(unit, NOT_MEASURED)
+    return Measurement(value=float(site[key]), valid=True, unit=unit)
+
+
 def _unreachable_reading(error: WorldUnreachable) -> Reading:
     return Reading(
         co2_ppm=invalid(UNIT_PPM, f"world unreachable: {error}"),

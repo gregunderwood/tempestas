@@ -80,26 +80,13 @@ class Fixture:
         return level == self.on_level
 
 
-def load_fixtures(path: str | Path) -> list[Fixture]:
-    wiring = json.loads(Path(path).read_text())
-    return [
-        Fixture(
-            node_id=fixture["node_id"],
-            pin=int(fixture["pin"]),
-            role=fixture["role"],
-            on_level=int(fixture["on_level"]),
-            zone=fixture.get("zone", GREENHOUSE_ZONE),
-            contact=fixture.get("contact", CONTACT_NORMALLY_OPEN),
-        )
-        for fixture in wiring["fixtures"]
-    ]
-
-
 @dataclass(frozen=True)
 class Site:
     position: str
     co2_gradient_fraction: float
     temp_offset_c: float
+    # The real sensor this site was measured on, as `<node>/<sensor>`, so a snapshot finds it.
+    sensor: str | None = None
 
 
 @dataclass
@@ -132,6 +119,7 @@ class Model:
                 position=name,
                 co2_gradient_fraction=read_measured_value(site_section, "co2_gradient_fraction"),
                 temp_offset_c=read_measured_value(site_section, "temp_offset_c"),
+                sensor=site_section.get("sensor"),
             )
             for name, site_section in model_file["sites"].items()
             if not is_comment_key(name)

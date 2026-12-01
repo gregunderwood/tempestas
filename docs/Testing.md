@@ -55,6 +55,9 @@ as the reading-break walk in [reading-breaks.postgres.ts](../apps/server/src/app
 [site-snapshot.postgres.ts](../apps/server/src/site-snapshot/site-snapshot.postgres.ts) reads the
 migrated schema itself, so a new table or column fails it until it is marked exported or left out
 of a [site snapshot](Infrastructure/Site%20Snapshots.md).
+[load-site-snapshot.postgres.ts](../apps/server/src/site-snapshot/load-site-snapshot.postgres.ts)
+loads the committed sample site into a fresh database, including one taken at an older migration,
+which it migrates forward.
 Each such spec creates its own database in the same container.
 
 Vitest globals are on: `describe`, `it`, `expect` and `vi` need no import.
@@ -119,6 +122,23 @@ tools/e2e-stack.sh --spec apps/web-e2e/src/stack/node-update.cy.ts --headed
   reads a `--spec` path from the directory you run the script in, so from the repo root it starts
   with `apps/web-e2e/`.
 - **It is not in the gate**, for the same reasons as the smoke test, and it needs Docker.
+
+### A virtual environment from a site snapshot
+
+The sandbox ([../tools/sandbox/README.md](../tools/sandbox/README.md)) runs the real server, the
+real agents and the real broker ACL against a simulated world, built from a site snapshot:
+
+```bash
+tools/sandbox/up.sh                                  # the made-up sample site
+tools/sandbox/up.sh --from snapshots/elantris-….jsonl.gz   # a real site, never committed
+```
+
+Use it to see a change against a site's own zones, nodes, devices and last 14 days, and its rules
+switching simulated relays, before it reaches the site. It is not in the gate: it needs Docker,
+Mosquitto and a few minutes to build. What the gate does check is each piece on its own: the loader
+against Postgres, the world and agent configs planned from a snapshot
+([../apps/sim/tests/test_environment_from_snapshot.py](../apps/sim/tests/test_environment_from_snapshot.py)),
+and the agent reading its sensors from the world.
 
 ### Screenshots on a PR
 
@@ -439,4 +459,5 @@ And `mosquitto_pub -r` of a `gpio/set` **must** be dropped and alarmed.
   stores images
 - `tools/seed-runtime-history.mjs` or `tools/seed-reading-history.mjs` changes which databases it
   accepts or what history it writes
+- `tools/sandbox/up.sh --from` changes what it loads or how it builds the world and agents
 - A porting landmine or boundary case is discovered that future work must not undo

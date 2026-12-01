@@ -54,6 +54,12 @@ start with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor
 box misnamed `prod` therefore refuses its own relays. See
 [Safety](../Safety.md#only-production-reaches-real-equipment).
 
+With `sensor.kind = "world"`, the agent reads one SCD4x-like sensor at `world.position`, or, when
+`world.sensors` is set, every sensor it lists, each a table of `sensor_id`, `kind`, `position` and
+`metrics`. That is how a sandbox built from a [site snapshot](Site%20Snapshots.md) gives each node
+the sensors its real one announces, such as a pumphouse's temperature-only probes. A metric a
+sensor does not list is published as `NOT_MEASURED`, whatever the world could report there.
+
 `clock.url` in the config file, or `TEMPESTAS_CLOCK_URL` over it, names the world whose clock a
 virtual environment's agent follows: message timestamps and command and update expiry then read
 the world's time, as its server does. A `production` agent refuses to start with it set, and a
