@@ -190,6 +190,10 @@ line is claimed without a name:
   own fields, types and limits there, including repeated probes. The server cannot see whether the
   agent runs `--simulated`, so a `simulated` sensor on a real node, or a real one in a virtual
   environment, is saved and then refused by the node, and that refusal is recorded.
+- **Every device on the node becomes a line, whatever `enabledRoles` says.** Role ownership
+  decides what the rules engine drives, not which pins a node claims: once sent, a device whose
+  role tempestas does not own has its pin claimed and held at its failsafe level. Keep a device
+  row for a relay another system still drives off a node until that system has let it go.
 - **`POST /api/nodes/:id/configuration` names what the operator confirmed.** If the server would
   now send something else, changed through another browser or a device edit, it is refused with
   `409 CONFIGURATION_CHANGED`. The same settings written in another order count as the same.
@@ -202,10 +206,10 @@ line is claimed without a name:
   revision for that node, above both the last one sent and the one the node reports, the sensor
   and lines sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
   refused pin) from the node's `config/result`, or `no-answer` after 60 s, which a late answer
-  still replaces. A result is matched by `id` and by the node it
-  came from. Saved before it is published, so a claim the node takes is always recorded. A send
-  the broker does not confirm is kept as `no-answer` with that reason, since a publish that timed
-  out may still reach the node, and its revision is never reused.
+  still replaces. A result is matched by `id` and by the node it came from. Saved before it is
+  published, so a claim the node takes is always recorded. A send the broker does not confirm is
+  kept as `no-answer` with that reason, since a publish that timed out may still reach the node,
+  and its revision is never reused.
 - **`configuration.isUpToDate`** is true once the node's hello names one of this server's sends by
   its `configId`, every device has a failsafe choice, and the devices and sensor still match that
   send. A device edit makes it false again. Each database numbers its own sends, so after a

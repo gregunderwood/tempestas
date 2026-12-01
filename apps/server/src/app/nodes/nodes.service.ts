@@ -318,11 +318,13 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async update(id: string, changes: UpdateNodeDto): Promise<Node> {
-    const node = await this.findOneEntity(id);
-    await this.applyOperatorFields(node, changes);
-    await this.nodes.save(node);
-    return this.publishNodeState(node);
+  update(id: string, changes: UpdateNodeDto): Promise<Node> {
+    return this.runInTurn(async () => {
+      const node = await this.findOneEntity(id);
+      await this.applyOperatorFields(node, changes);
+      await this.nodes.save(node);
+      return this.publishNodeState(node);
+    });
   }
 
   // Only a pending node: deleting cascades its readings, and `disable` is the reject that keeps them.
@@ -340,6 +342,16 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     this.logger.warn(
       `Pending node "${node.slug}" deleted; it will return as pending if it says hello again`,
     );
+  }
+
+  // A save writes back every field it loaded, so an edit between a hello's load and save would undo it.
+  private runInTurn<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 
   private enqueue(task: () => Promise<void>): Promise<void> {
@@ -406,7 +418,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async moveToStatus(
+  private moveToStatus(
     id: string,
     targetStatus: NodeStatus,
     describeTransition: (
@@ -415,15 +427,17 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     ) => string,
     applyFields?: (node: NodeEntity) => Promise<void>,
   ): Promise<Node> {
-    const node = await this.findOneEntity(id);
-    const previousStatus = node.status;
-    await applyFields?.(node);
-    node.status = targetStatus;
-    await this.nodes.save(node);
-    if (previousStatus !== targetStatus) {
-      this.logger.warn(describeTransition(node, previousStatus));
-    }
-    return this.publishNodeState(node);
+    return this.runInTurn(async () => {
+      const node = await this.findOneEntity(id);
+      const previousStatus = node.status;
+      await applyFields?.(node);
+      node.status = targetStatus;
+      await this.nodes.save(node);
+      if (previousStatus !== targetStatus) {
+        this.logger.warn(describeTransition(node, previousStatus));
+      }
+      return this.publishNodeState(node);
+    });
   }
 
   private async publishNodeState(entity: NodeEntity): Promise<Node> {

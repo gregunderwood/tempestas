@@ -623,6 +623,50 @@ describe('NodesService admission lifecycle', () => {
   });
 });
 
+describe('NodesService edits alongside hellos', () => {
+  it.each<[string, (service: NodesService) => Promise<unknown>]>([
+    [
+      'an edit',
+      (service) => service.update('node-uuid', { displayName: 'Bench' }),
+    ],
+    ['a disable', (service) => service.disable('node-uuid')],
+  ])(
+    'waits for a hello being stored before %s, so it never writes back what the hello replaced',
+    async (_change, change) => {
+      const hellos = new Subject<NodeHello>();
+      const { service, nodeRepository } = makeService([node()], [], {
+        hardware: {
+          hello$: hellos,
+          availability$: EMPTY,
+          settingsProblems$: EMPTY,
+          recordAcceptedHello: vi.fn(),
+        } as unknown as HardwareService,
+      });
+      service.onModuleInit();
+      let storeHello = (): void => undefined;
+      vi.mocked(nodeRepository.save).mockImplementationOnce(
+        async (row) =>
+          new Promise((resolve) => {
+            storeHello = () => resolve(row as NodeEntity);
+          }),
+      );
+
+      hellos.next(hello({ configRevision: 2, configId: 'config-2' }));
+      await vi.waitFor(() => expect(nodeRepository.save).toHaveBeenCalled());
+      const pendingChange = change(service);
+      await new Promise((resolve) => setImmediate(resolve));
+      const loadsBeforeTheHelloIsStored = vi.mocked(nodeRepository.findOne).mock
+        .calls.length;
+      storeHello();
+      await pendingChange;
+
+      expect(loadsBeforeTheHelloIsStored).toBe(1);
+      expect(nodeRepository.findOne).toHaveBeenCalledTimes(2);
+      service.onModuleDestroy();
+    },
+  );
+});
+
 describe('NodesService republishing a node whose configuration changed', () => {
   const quietHardware = {
     hello$: EMPTY,

@@ -522,6 +522,7 @@ class TestSettingsThatCannotRun:
         assert started.config.has_gpio is True
         assert started.sensor.sensors() == []
         assert "sensor" in started.settings_problem
+        assert (started.config.config_revision, started.config.config_id) == (None, None)
 
     def test_saved_settings_it_cannot_read_start_it_bare(self, tmp_path, monkeypatch):
         monkeypatch.setenv("TEMPESTAS_NODE_ID", "bench")
@@ -593,10 +594,11 @@ class TestSettingsThatCannotRun:
         assert [kind for kind, _ in hello_and_alarm] == ["hello", "alarm"]
         assert hello_and_alarm[1][1]["code"] == contract.AlarmCode.SETTINGS_NOT_APPLIED
 
-    def test_a_revision_in_agent_toml_is_ignored(self, tmp_path):
+    def test_a_revision_or_id_in_agent_toml_is_ignored(self, tmp_path):
         hand_written = tmp_path / "agent.toml"
-        hand_written.write_text('node_id = "bench"\nconfig_revision = 9\n')
-        assert load(hand_written, environment={}).config_revision is None
+        hand_written.write_text('node_id = "bench"\nconfig_revision = 9\nconfig_id = "config-9"\n')
+        config = load(hand_written, environment={})
+        assert (config.config_revision, config.config_id) == (None, None)
 
     @pytest.mark.parametrize("revision", [0, "3", True])
     def test_saved_settings_with_a_bad_revision_are_refused(self, tmp_path, revision):

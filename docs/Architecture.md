@@ -75,7 +75,9 @@ unchanged: a non-developer needing to author a rule. See [Rules and Climate](Rul
    must not behave identically on a system that runs a heater in winter.
 2. Devices get re-entered by hand before cutover. With inference, creating a `lights` row would
    immediately start driving relays the legacy app is also driving. With explicit ownership,
-   creating the row is safe and the cutover is one flag.
+   creating the row is safe for the rules engine and the cutover is one flag. Sending a node its
+   configuration is the exception: it claims every device's pin on that node, owned role or not,
+   so a row for a relay another system drives stays off a node the leader configures.
 3. It is auditable and reversible — one field with an update trail, not an emergent property.
 
 Both no-ops (role not owned; role owned but no devices) are first-class, carry distinct `reason`

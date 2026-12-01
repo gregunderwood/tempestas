@@ -199,7 +199,7 @@ class Agent:
         # Told, not read from the revision: a start-up fallback clears that but must keep the limit.
         self.has_started_from_saved_settings = has_started_from_saved_settings
         self._started_at = clock()
-        # Why the saved settings could not all be applied at start, raised as an alarm on connect.
+        # Why the saved settings could not all be applied at start, raised after every hello.
         self.settings_problem: str | None = None
         self.client = client
         self.sensor = sensor
