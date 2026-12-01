@@ -4,7 +4,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-RUN="${TEMPESTAS_SANDBOX_RUN:-$HERE/run}"
+source "$HERE/environment.sh"
 # Timers do not scale with the clock yet, so above 1x every reading goes stale; see README.md.
 SPEED="${SPEED:-1}"           # sim minutes per real minute
 START="${START:-}"            # the world's first moment, ISO; naive is Vancouver time; unset is now
@@ -12,33 +12,15 @@ CO2="${CO2:-}"                # unset: the world starts from the snapshot's last
 TEMP="${TEMP:-}"
 WITH_SERVERS="${WITH_SERVERS:-1}"
 SAMPLE_SNAPSHOT="$HERE/sample-site.jsonl.gz"
-SIM_PORT=7100
 MARKER_PUBLISH_ATTEMPTS=40
 MARKER_PUBLISH_PAUSE_SECONDS=0.25
-BROKER_URL=mqtt://127.0.0.1:1883
 MARKER_TOPIC=tempestas/v1/broker/environment
-DEFAULT_ENVIRONMENT_NAME=sandbox
-ENVIRONMENT_NAME_PATTERN='^[a-z][a-z0-9-]{0,31}$'
-ENVIRONMENT_NAME="${TEMPESTAS_ENVIRONMENT:-$DEFAULT_ENVIRONMENT_NAME}"
-MARKER_IDENTITY="tempestas-$ENVIRONMENT_NAME-broker"
-AGENTS="$RUN/agents"
 PRODUCTION_ACL="$ROOT/apps/broker/mosquitto/tempestas.acl"
 
 is_with_servers() { [[ "$WITH_SERVERS" == "1" ]]; }
-cleanup_note() { echo "  (stop everything with $HERE/down.sh)"; }
+cleanup_note() { echo "  (stop everything with $HERE/down.sh --name $ENVIRONMENT_NAME)"; }
 record_pid() { echo "$1 $2" >> "$RUN/pids"; }
 read_password() { cat "$RUN/credentials/$1"; }
-
-is_virtual_environment_name() {
-  [[ "$1" =~ $ENVIRONMENT_NAME_PATTERN && "$1" != production ]]
-}
-
-refuse_unless_virtual_environment_name() {
-  is_virtual_environment_name "$ENVIRONMENT_NAME" && return 0
-  echo "TEMPESTAS_ENVIRONMENT=\"$ENVIRONMENT_NAME\" cannot name a sandbox: use lowercase letters, digits"
-  echo "and hyphens, starting with a letter, at most 32 characters, and never production."
-  exit 2
-}
 
 # Fresh and prefixed on every run, so no sandbox password is ever a real one and none is ever committed.
 generate_password() { echo "$ENVIRONMENT_NAME-$(openssl rand -hex 16)"; }
@@ -57,12 +39,30 @@ publish_environment_marker() {
 }
 
 usage() {
-  echo "usage: $0 [--from <site snapshot>] [--replay]   (default: the made-up sample site, $SAMPLE_SNAPSHOT)"
+  echo "usage: $0 [--name <environment>] [--from <site snapshot>] [--replay]"
+  echo "  (default: $DEFAULT_ENVIRONMENT_NAME, from the made-up sample site, $SAMPLE_SNAPSHOT)"
   echo "  --replay  sensors report the snapshot's recorded readings, from its coldest night, or the night holding START"
   exit 2
 }
 
 is_replay() { [[ "$TEMPESTAS_REPLAY" == "1" ]]; }
+
+claim_ports() {
+  claim_and_record_slot || {
+    echo "every slot is taken: take a virtual environment down first (see $HERE/status.sh)"; exit 1; }
+  BROKER_URL="mqtt://127.0.0.1:$BROKER_PORT"
+}
+
+# Another environment, or this one left running, would answer on these ports instead.
+refuse_unless_ports_are_free() {
+  local port
+  for port in "$@"; do
+    is_port_listening "$port" || continue
+    echo "port $port, which $ENVIRONMENT_NAME uses, is already taken. If $ENVIRONMENT_NAME is still up,"
+    echo "take it down with $HERE/down.sh --name $ENVIRONMENT_NAME; otherwise see what holds it: lsof -ti tcp:$port"
+    exit 1
+  done
+}
 
 describe_replayed_night() {
   curl -sf "localhost:$SIM_PORT/world" | python3 -c \
@@ -117,8 +117,16 @@ wait_until() {
   return 0
 }
 
-read_snapshot_argument "$@"
-refuse_unless_virtual_environment_name
+read_environment_name "$@"
+read_snapshot_argument "${REMAINING_ARGUMENTS[@]}"
+MARKER_IDENTITY="tempestas-$ENVIRONMENT_NAME-broker"
+AGENTS="$RUN/agents"
+claim_ports
+# Checked before anything is removed, so a run that refuses leaves a running environment whole.
+refuse_unless_ports_are_free $(service_ports)
+# With its broker, world and servers all gone, any container left on this run directory is a stale one of ours.
+if is_with_servers; then remove_own_database_containers; fi
+refuse_unless_ports_are_free $(database_ports)
 # Every process the sandbox starts is in this virtual environment: a server checks its broker's marker for the name.
 export TEMPESTAS_ENVIRONMENT="$ENVIRONMENT_NAME"
 # The world's clock is this environment's clock: every server and agent follows it.
@@ -126,7 +134,6 @@ export TEMPESTAS_CLOCK_URL="http://127.0.0.1:$SIM_PORT"
 # Each server tells its browsers when the readings are a recording, not the world's answer to its relays.
 export TEMPESTAS_REPLAY
 
-mkdir -p "$RUN"
 : > "$RUN/pids"
 # A lock left by a killed agent blocks the next run, and fails quietly enough to look like something else.
 rm -f "$RUN"/*.lock
@@ -149,7 +156,7 @@ ACL="$RUN/tempestas.acl"
 cat "$PRODUCTION_ACL" > "$ACL"
 sed -e "s|MARKER_IDENTITY|$MARKER_IDENTITY|" "$HERE/conf/virtual-environment.acl" >> "$ACL"
 for NODE in "${NODES[@]}"; do append_virtual_node_acl "$NODE"; done
-sed -e "s|PWFILE|$PW|" -e "s|ACLFILE|$ACL|" \
+sed -e "s|PWFILE|$PW|" -e "s|ACLFILE|$ACL|" -e "s|BROKER_PORT|$BROKER_PORT|" \
   "$HERE/conf/mosquitto.conf" > "$RUN/mosquitto.conf"
 
 echo "==> mosquitto"
@@ -162,8 +169,11 @@ publish_environment_marker
 REPLAY_FLAG=()
 is_replay && REPLAY_FLAG=(--replay)
 echo "==> greenhouse simulator (speed ${SPEED}x${REPLAY_FLAG:+, replaying recorded readings})"
+# Read through the run directory, so down.sh can find an orphaned sim by its command line.
+WORLD_SNAPSHOT="$RUN/world-$(basename "$SNAPSHOT")"
+ln -sfn "$SNAPSHOT" "$WORLD_SNAPSHOT"
 ( cd "$ROOT/apps/sim" && uv run tempestas-sim \
-    --port "$SIM_PORT" --speed "$SPEED" --snapshot "$SNAPSHOT" "${REPLAY_FLAG[@]}" \
+    --port "$SIM_PORT" --speed "$SPEED" --snapshot "$WORLD_SNAPSHOT" "${REPLAY_FLAG[@]}" \
     ${CO2:+--co2 "$CO2"} ${TEMP:+--temp "$TEMP"} ${START:+--start "$START"} \
 ) >"$RUN/sim.log" 2>&1 &
 SIM_PID=$!
@@ -180,21 +190,20 @@ fi
 curl -sf "localhost:$SIM_PORT/health" >/dev/null || { echo "sim did not start; see $RUN/sim.log"; exit 1; }
 
 if is_with_servers; then
-  for pair in "elantris 5442" "greenhouse 5443"; do
+  # Fresh every run, removed above: the snapshot loads only into an empty database.
+  for pair in "elantris $LEADER_DATABASE_PORT" "greenhouse $FOLLOWER_DATABASE_PORT"; do
     set -- $pair; NODE=$1; PGPORT=$2
-    NAME="tempestas-sandbox-$NODE"
-    # Fresh every run: the snapshot loads only into an empty database.
-    docker rm -f "$NAME" >/dev/null 2>&1 || true
+    NAME="$(database_container_of "$NODE")"
     echo "==> postgres $NODE (:$PGPORT)"
     # Same major as elantris, and published for linux/arm/v7 so the greenhouse Pi can match it.
-    docker run -d --rm --name "$NAME" \
+    docker run -d --rm --name "$NAME" --label "$(database_container_label)" \
       -e POSTGRES_PASSWORD=sandbox -e POSTGRES_USER=tempestas -e POSTGRES_DB=tempestas \
       -p "$PGPORT:5432" postgres:17 >/dev/null
   done
 
   echo "==> waiting for postgres"
   for NODE in elantris greenhouse; do
-    wait_until 60 0.5 docker exec "tempestas-sandbox-$NODE" pg_isready -U tempestas
+    wait_until 60 0.5 docker exec "$(database_container_of "$NODE")" pg_isready -U tempestas
   done
 
   echo "==> building server + web once, then running the pair twice"
@@ -209,7 +218,8 @@ if is_with_servers; then
   ( cd "$APP/server" && npm ci --omit=dev --no-audit --no-fund ) >>"$RUN/build.log" 2>&1 || {
     echo "npm ci failed; see $RUN/build.log"; exit 1; }
 
-  for pair in "elantris 5442 7010 leader" "greenhouse 5443 7011 follower"; do
+  for pair in "elantris $LEADER_DATABASE_PORT $LEADER_PORT leader" \
+              "greenhouse $FOLLOWER_DATABASE_PORT $FOLLOWER_PORT follower"; do
     set -- $pair; NODE=$1; PGPORT=$2; HTTP=$3; ROLE=$4
     SERVER_ENV=(
       NODE_ENV=production PORT="$HTTP"
@@ -235,7 +245,7 @@ if is_with_servers; then
 
   # Agents start last: `hello` is not retained, so a server subscribing late never sees them.
   echo "==> waiting for the servers to subscribe"
-  for HTTP in 7010 7011; do
+  for HTTP in "$LEADER_PORT" "$FOLLOWER_PORT"; do
     wait_until 60 0.5 curl -sf "http://127.0.0.1:$HTTP/api/nodes"
   done
   # The API answering means Nest is up; the MQTT subscribe completes just after.
@@ -263,8 +273,8 @@ if is_replay; then
 fi
 echo "  broker    $BROKER_URL  (each identity's password is in $RUN/credentials/)"
 if is_with_servers; then
-  echo "  leader    http://127.0.0.1:7010  (elantris,   postgres :5442)"
-  echo "  follower  http://127.0.0.1:7011  (greenhouse, postgres :5443)"
+  echo "  leader    http://127.0.0.1:$LEADER_PORT  (elantris,   postgres :$LEADER_DATABASE_PORT)"
+  echo "  follower  http://127.0.0.1:$FOLLOWER_PORT  (greenhouse, postgres :$FOLLOWER_DATABASE_PORT)"
 fi
 echo "  logs      $RUN/"
 cleanup_note

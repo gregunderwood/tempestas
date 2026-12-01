@@ -19,6 +19,8 @@ VALID_LEVELS = (0, 1)
 _GPIO_GET_CHIPINFO_IOCTL = 0x8044B401
 _CHIPINFO = struct.Struct("32s32sI")
 _GPIOCHIP_PREFIX = "/dev/gpiochip"
+# The header's chip on a Pi 5, a Pi 4, and a Pi 3 or Zero.
+HEADER_CHIP_LABELS = ("pinctrl-rp1", "pinctrl-bcm2711", "pinctrl-bcm2835")
 
 # Held by another userspace consumer; kernel drivers such as I2C on BCM 2 and 3 still read 0.
 _LINE_IN_USE = 1
@@ -133,7 +135,7 @@ def read_chip_label(path: str) -> str:
     return decode_chipinfo(bytes(reply))[1]
 
 
-def resolve_chip(label: str) -> int:
+def read_chip_numbers_by_label() -> dict[str, int]:
     # By label, never number: /dev/gpiochip4 is a symlink on a Pi 4 and a real chip on a Pi 5.
     found: dict[str, int] = {}
     for path in sorted(glob.glob(f"{_GPIOCHIP_PREFIX}*")):
@@ -143,6 +145,17 @@ def resolve_chip(label: str) -> int:
             found[read_chip_label(path)] = int(path.removeprefix(_GPIOCHIP_PREFIX))
         except (OSError, ValueError) as error:
             log.warning("could not read chip info from %s: %s", path, error)
+    return found
+
+
+def find_header_chip_label() -> str | None:
+    """The chip behind this board's 40-pin header, for lines whose chip nobody named."""
+    found = read_chip_numbers_by_label()
+    return next((label for label in HEADER_CHIP_LABELS if label in found), None)
+
+
+def resolve_chip(label: str) -> int:
+    found = read_chip_numbers_by_label()
     if label not in found:
         raise GpioUnavailable(
             f"no gpiochip is labelled {label!r}; found {sorted(found) or 'none'}. "

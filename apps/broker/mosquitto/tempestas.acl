@@ -12,6 +12,7 @@ topic write tempestas/v1/node/+/gpio/set
 topic write tempestas/v1/node/+/gpio/sync
 topic write tempestas/v1/node/+/control/heartbeat
 topic write tempestas/v1/node/+/update
+topic write tempestas/v1/node/+/config
 topic read tempestas/v1/node/+/hello
 topic read tempestas/v1/node/+/status
 topic read tempestas/v1/node/+/sensor/+/sample
@@ -19,8 +20,9 @@ topic read tempestas/v1/node/+/gpio/result
 topic read tempestas/v1/node/+/gpio/state/+
 topic read tempestas/v1/node/+/alarm
 topic read tempestas/v1/node/+/update/status
+topic read tempestas/v1/node/+/config/result
 
-# Nodes write only their own subtree, never gpio/set or update; server/status lets them fail safe on its will.
+# Nodes write only their own subtree, never gpio/set, update or config; server/status lets them fail safe on its will.
 # A block per node, not a `pattern`: a pattern gives every user, server and observer included, a node subtree.
 user elantris
 topic write tempestas/v1/node/elantris/hello
@@ -89,15 +91,21 @@ topic read tempestas/v1/node/braize/control/heartbeat
 topic read tempestas/v1/node/braize/update
 topic read tempestas/v1/server/status
 
-# Sensor-only; the greenhouse Pi 5 under its new name, installed from the package.
+# The greenhouse Pi 5 under its new name, installed from the package; the leader sends its lines.
 user taldain
 topic write tempestas/v1/node/taldain/hello
 topic write tempestas/v1/node/taldain/status
 topic write tempestas/v1/node/taldain/sensor/+/sample
+topic write tempestas/v1/node/taldain/gpio/result
+topic write tempestas/v1/node/taldain/gpio/state/+
 topic write tempestas/v1/node/taldain/alarm
 topic write tempestas/v1/node/taldain/update/status
+topic write tempestas/v1/node/taldain/config/result
+topic read tempestas/v1/node/taldain/gpio/set
+topic read tempestas/v1/node/taldain/gpio/sync
 topic read tempestas/v1/node/taldain/control/heartbeat
 topic read tempestas/v1/node/taldain/update
+topic read tempestas/v1/node/taldain/config
 topic read tempestas/v1/server/status
 
 # For loggers and watchers, which cannot borrow a node credential because nodes cannot read.

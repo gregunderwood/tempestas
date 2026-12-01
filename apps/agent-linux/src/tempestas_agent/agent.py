@@ -8,19 +8,31 @@ import threading
 import time
 import uuid
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 from paho.mqtt.enums import MQTTErrorCode
 
-from . import contract
+from . import board, contract
 from . import gpio as gpio_backends
 from . import sensor as sensor_backends
-from .config import NO_SENSOR_KIND, AgentConfig, refuse_real_hardware_in_a_virtual_environment
+from .config import (
+    NO_SENSOR_KIND,
+    AgentConfig,
+    GpioConfig,
+    refuse_real_hardware_in_a_virtual_environment,
+)
 from .ds18b20 import Ds18b20Sensors, Probe
 from .environment_clock import WallClock, read_system_time
 from .instants import parse_instant
+from .node_config import (
+    ANSWER_RESULT,
+    NodeConfigVerdict,
+    build_refusal,
+    judge_node_config,
+    save_settings,
+)
 from .release_installer import ReleaseInstaller
 from .release_layout import ReleaseLayout, UpdateOutcome
 from .update_command import ANSWER_ALARM, ANSWER_FAILED_STATUS, UpdateVerdict, judge_update_command
@@ -45,6 +57,8 @@ BOOT_ID_HEX_LENGTH = 12
 MILLISECONDS_PER_SECOND = 1000
 SEVERITY_CRITICAL = "critical"
 SEVERITY_INFO = "info"
+# systemd gives up after 5 starts in 300 s, and each applied change is one of them.
+MIN_SECONDS_BETWEEN_APPLIED_SETTINGS = 75
 SCD4X_METRICS = ("temperature", "humidity", "co2")
 SERVER_ONLINE = "online"
 SERVER_OFFLINE = "offline"
@@ -169,9 +183,24 @@ class Agent:
         clock=time.monotonic,
         layout: ReleaseLayout | None = None,
         installer: ReleaseInstaller | None = None,
+        saved_settings_path: str | None = None,
+        has_started_from_saved_settings: bool = False,
+        is_simulated: bool = False,
+        read_reserved_pins=board.read_reserved_pins,
+        find_header_chip_label=gpio_backends.find_header_chip_label,
         wall_clock: WallClock = read_system_time,
     ):
         self.config = config
+        # None under agent.toml or without --saved-config: the leader's settings are then refused.
+        self.saved_settings_path = saved_settings_path
+        self.is_simulated = is_simulated
+        self._read_reserved_pins = read_reserved_pins
+        self._find_header_chip_label = find_header_chip_label
+        # Told, not read from the revision: a start-up fallback clears that but must keep the limit.
+        self.has_started_from_saved_settings = has_started_from_saved_settings
+        self._started_at = clock()
+        # Why the saved settings could not all be applied at start, raised as an alarm on connect.
+        self.settings_problem: str | None = None
         self.client = client
         self.sensor = sensor
         self.gpio = gpio
@@ -229,6 +258,7 @@ class Agent:
             "bootId": self.boot_id,
             "capabilities": self.build_capabilities(),
             "environment": self.config.environment,
+            "configRevision": self.config.config_revision,
         }
 
     def build_status_payload(self, state: str) -> dict:
@@ -453,6 +483,103 @@ class Agent:
                 self._update_in_progress.release()
             self._report_install(verdict.command_id, contract.UpdateState.FAILED, str(error))
 
+    def on_node_config(self, payload: bytes, is_retained: bool) -> None:
+        verdict = judge_node_config(
+            payload,
+            is_retained=is_retained,
+            bound_controller=self.bound_controller,
+            takes_settings_from_leader=self.saved_settings_path is not None,
+            current_config=self.config,
+            is_simulated=self.is_simulated,
+            read_reserved_pins=self._read_reserved_pins,
+            header_chip_label=self._read_header_chip_label(),
+            now=datetime.now(UTC),
+        )
+        if not verdict.is_accepted:
+            self._report_node_config_refusal(verdict)
+            return
+        if self._is_running_settings_of(verdict):
+            self._record_revision_it_already_runs(verdict)
+            return
+        reason_to_wait = self._explain_why_it_cannot_restart_yet()
+        if reason_to_wait is not None:
+            self._report_node_config_refusal(build_refusal(verdict, reason_to_wait))
+            return
+        self._save_and_restart_into(verdict)
+
+    def _read_header_chip_label(self) -> str | None:
+        if self.is_simulated:
+            return GpioConfig.chip_label
+        return self._find_header_chip_label()
+
+    def _is_running_settings_of(self, verdict: NodeConfigVerdict) -> bool:
+        return (verdict.sensor, verdict.gpio) == (self.config.sensor, self.config.gpio)
+
+    def _record_revision_it_already_runs(self, verdict: NodeConfigVerdict) -> None:
+        if not self._save_or_refuse(verdict):
+            return
+        self.config = replace(self.config, config_revision=verdict.revision)
+        # The leader now asks for what it runs, so the start-up problem is settled.
+        self.settings_problem = None
+        self.publish_node_config_result(verdict)
+        self.say_hello()
+
+    def _explain_why_it_cannot_restart_yet(self) -> str | None:
+        """Each change costs a restart, and too many in a row and systemd stops restarting it."""
+        if not self.has_started_from_saved_settings:
+            return None
+        seconds_running = self._clock() - self._started_at
+        if seconds_running >= MIN_SECONDS_BETWEEN_APPLIED_SETTINGS:
+            return None
+        return (
+            f"it started on the leader's settings {seconds_running:.0f} s ago; send these again "
+            f"once it has run {MIN_SECONDS_BETWEEN_APPLIED_SETTINGS} s"
+        )
+
+    def _save_and_restart_into(self, verdict: NodeConfigVerdict) -> None:
+        if not self._save_or_refuse(verdict):
+            return
+        log.warning(
+            "saved configuration revision %s from the leader; restarting to apply it",
+            verdict.revision,
+        )
+        self.publish_node_config_result(verdict)
+        self.request_restart()
+
+    def _save_or_refuse(self, verdict: NodeConfigVerdict) -> bool:
+        try:
+            save_settings(self.saved_settings_path, verdict.document)
+        except OSError as error:
+            self._report_node_config_refusal(build_refusal(verdict, f"could not save it: {error}"))
+            return False
+        return True
+
+    def _report_node_config_refusal(self, verdict: NodeConfigVerdict) -> None:
+        log.warning("refused a configuration: %s", verdict.reason)
+        if verdict.answer == ANSWER_ALARM:
+            self.publish_alarm(
+                verdict.alarm, SEVERITY_CRITICAL, f"refused a configuration: {verdict.reason}"
+            )
+        elif verdict.answer == ANSWER_RESULT:
+            self.publish_node_config_result(verdict)
+
+    def publish_node_config_result(self, verdict: NodeConfigVerdict):
+        payload = {
+            **self._envelope("nodeConfigResult"),
+            "id": verdict.command_id,
+            "revision": verdict.revision,
+            "accepted": verdict.is_accepted,
+        }
+        if verdict.reason is not None:
+            payload["reason"] = verdict.reason
+        if verdict.refused_pins:
+            payload["refusedPins"] = verdict.refused_pins
+        return self.publish(
+            "nodeConfigResult",
+            contract.build_node_config_result_topic(self.config.node_id),
+            payload,
+        )
+
     def remove_unfinished_downloads(self) -> None:
         if self.layout is None:
             return
@@ -554,6 +681,12 @@ class Agent:
                 "gpioState",
                 contract.build_gpio_state_topic(self.config.node_id, pin),
                 self.build_gpio_state_payload(pin),
+            )
+
+    def report_settings_problem(self) -> None:
+        if self.settings_problem is not None:
+            self.publish_alarm(
+                contract.AlarmCode.SETTINGS_NOT_APPLIED, SEVERITY_CRITICAL, self.settings_problem
             )
 
     def publish_alarm(self, code: str, severity: str, message: str) -> None:
