@@ -12,6 +12,7 @@ from urllib.parse import ParseResult, parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 from .clock import SimClock
+from .replay import RecordedReading, Replay
 from .world import World
 
 LOCAL_TZ = ZoneInfo("America/Vancouver")
@@ -20,14 +21,18 @@ LOCAL_TZ = ZoneInfo("America/Vancouver")
 MAX_ADVANCE_MINUTES = 240.0
 
 NOT_FOUND = {"error": "not found"}
+RECORDED_READINGS = "recorded"
+SIMULATED_READINGS = "simulated"
 
 
 class Simulation:
     """World plus clock, advanced lazily and under one lock."""
 
-    def __init__(self, world: World, clock: SimClock) -> None:
+    def __init__(self, world: World, clock: SimClock, replay: Replay | None = None) -> None:
         self.world = world
         self.clock = clock
+        # A replay still switches relays in the world; only the sensors read the recording.
+        self.replay = replay
         self._lock = threading.Lock()
         self._last_advanced_at: datetime = clock.now()
 
@@ -45,9 +50,14 @@ class Simulation:
             self._advance_locked()
             return {
                 "position": position,
-                **asdict(self.world.read(position)),
+                **self._read_locked(position),
                 "sim_time": self.clock.now().isoformat(),
             }
+
+    def _read_locked(self, position: str) -> dict:
+        if self.replay is None:
+            return asdict(self.world.read(position))
+        return describe_recorded_reading(self.replay.read(position, self.clock.now()))
 
     def set_level(self, node_id: str, pin: int, level: int) -> dict:
         with self._lock:
@@ -63,6 +73,8 @@ class Simulation:
                 "sim_time": self.clock.now().isoformat(),
                 "sim_time_local": self.clock.now().astimezone(LOCAL_TZ).isoformat(),
                 "speed": self.clock.speed,
+                "readings": RECORDED_READINGS if self.replay else SIMULATED_READINGS,
+                **self._describe_replay(),
                 "air": {
                     "co2_ppm": round(world.air.co2_ppm, 1),
                     "temp_c": round(world.air.temp_c, 2),
@@ -85,15 +97,39 @@ class Simulation:
                     }
                     for key, fixture in sorted(world.fixtures.items())
                 ],
-                "sites": {position: asdict(world.read(position)) for position in world.model.sites},
+                "sites": {position: self._read_locked(position) for position in world.model.sites},
                 "heated_zones": {
                     name: round(temp_c, 2) for name, temp_c in world.heated_zone_temps_c.items()
                 },
-                "probes": {position: asdict(world.read(position)) for position in world.probes},
+                "probes": {position: self._read_locked(position) for position in world.probes},
             }
+
+    def _describe_replay(self) -> dict:
+        if self.replay is None:
+            return {}
+        night = self.replay.night
+        return {
+            "replayed_night": {
+                "start": night.start.isoformat(),
+                "end": night.end.isoformat(),
+                "coldest_c": night.coldest_c,
+                "coldest_position": night.coldest_position,
+            }
+        }
 
     def describe_clock(self) -> dict:
         return {"sim_time": self.clock.now().isoformat(), "speed": self.clock.speed}
+
+
+def describe_recorded_reading(reading: RecordedReading | None) -> dict:
+    if reading is None:
+        return {"is_gap": True}
+    return {
+        "temperature_c": reading.temperature_c,
+        "humidity_pct": reading.humidity_pct,
+        "co2_ppm": reading.co2_ppm,
+        "recorded_at": reading.recorded_at.isoformat(),
+    }
 
 
 def read_optional_number(payload: dict, field: str) -> float | None:

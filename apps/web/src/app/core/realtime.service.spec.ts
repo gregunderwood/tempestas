@@ -112,9 +112,21 @@ describe('RealtimeService', () => {
 
     fakeSocket.emitFromServer(REALTIME_EVENTS.environment, {
       environment: 'staging',
+      isReplay: false,
     });
     fakeSocket.emitFromServer('disconnect', undefined);
 
     expect(realtime.environmentName()).toBe('staging');
+  });
+
+  it('learns from the server whether its readings are a replayed recording', () => {
+    expect(realtime.isReplay()).toBe(false);
+
+    fakeSocket.emitFromServer(REALTIME_EVENTS.environment, {
+      environment: 'sandbox',
+      isReplay: true,
+    });
+
+    expect(realtime.isReplay()).toBe(true);
   });
 });

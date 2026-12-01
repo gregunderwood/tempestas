@@ -7,6 +7,7 @@ built from a [site snapshot](../../docs/Infrastructure/Site%20Snapshots.md).
 ```bash
 tools/sandbox/up.sh                                # the made-up sample site
 tools/sandbox/up.sh --from snapshots/<box>-<time>.jsonl.gz   # a real site
+tools/sandbox/up.sh --replay                       # its recorded readings, from its coldest night
 tools/sandbox/status.sh                            # what is up, and where
 tools/sandbox/down.sh
 ```
@@ -84,6 +85,47 @@ pumphouse with `shed-pi` (heater and heat tape on NC contacts, two probes). Its
 burner, heater and heat tape have rules enabled. To change it, edit
 `apps/sim/src/tempestas_sim/sample_site.py` and regenerate it as its docstring says;
 a test fails while the two disagree.
+
+## Replaying a snapshot's recorded readings
+
+The world above is a closed loop: switch the burner and the sensors answer. That
+answers "does the system hold its setpoints?" but not "what would this rule change
+have done last Tuesday night?". `up.sh --replay` answers the second.
+
+- **Every sensor reports the snapshot's recorded readings, at their own times.** The
+  world serves, for each sensor, the newest reading recorded at or before the clock's
+  now. `START` defaults to 18:00 on the **coldest night** in the snapshot: the whole
+  night, 18:00 to 08:00 Vancouver time and inside its history, that holds its lowest
+  recorded temperature from any sensor, the earliest on a tie. Set `START` and the
+  replay is the whole night that holds it instead; a `START` outside every whole night
+  in the history is refused. So the replayed readings
+  carry their original timestamps, the daylight window and DST are the night's own, and
+  a clock jump moves through the recording like any other time.
+- **Relays still switch and are recorded.** The leader's rules judge the recorded
+  readings and command the agents as usual, and its `pin_transitions` record what they
+  did. `uv run tempestas-compare-transitions <snapshot>`, in `apps/sim`, lists that
+  night's virtual transitions next to the ones the site recorded. Each line's first
+  virtual state, at the night's start, is the leader starting up, not a rule deciding.
+- **Open loop, and said so.** Recorded readings do not answer the virtual relays. Every
+  page carries "Replay: readings are recorded, not simulated" under the environment
+  banner, so nobody reads a recovery curve as caused by a virtual heater: `up.sh` sets
+  `TEMPESTAS_REPLAY=1` for the servers, which a production server refuses.
+- **A gap stays a gap.** A recorded reading stands for one and a half of its sensor's
+  usual intervals (the median between its readings), then the world answers `is_gap` and
+  the agent publishes nothing for that sensor, as the real one said nothing. The agent
+  republishes a standing reading stamped with the world's now, so a stale hold trips up
+  to one and a half intervals later than it did on the site, and a site gap shorter than
+  that never trips one at all. A replay never invents values the site did not record.
+  Past the end of the recording, every sensor is a gap.
+- **History before the night.** The loader moves history so its newest reading lands
+  on `START`, as for any sandbox, so the reports before the replayed night show the
+  snapshot's 14 days shifted back, not the days before that night.
+- **1x for now.** Timers do not scale with the clock yet, so a night replays in real
+  time, or by jumping through it. 60x waits for the timers to scale.
+- **Not yet: hybrid.** Recorded outdoor conditions driving the model, with its air
+  answering the virtual relays, needs a recorded outdoor temperature. Every probe a
+  snapshot holds today sits in a space a real heater or burner kept warm, so the
+  coldest one is no stand-in for outdoors. That is #239.
 
 ## Why it is built this way
 
@@ -223,6 +265,7 @@ START=2026-03-08T01:30 tools/sandbox/up.sh   # start the whole environment at th
 CO2=1450 TEMP=24 tools/sandbox/up.sh # starting air, instead of the last reading
 WITH_SERVERS=0 tools/sandbox/up.sh   # agents + world only
 tools/sandbox/up.sh --from snapshots/elantris-<time>.jsonl.gz   # another site
+tools/sandbox/up.sh --replay         # recorded readings, from the coldest night unless START is set
 tools/sandbox/up.sh --name layout-trial   # another name (default sandbox), beside any other
 
 curl -X POST localhost:7100/clock -d '{"speed":600}'

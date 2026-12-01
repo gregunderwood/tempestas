@@ -65,8 +65,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
 
 ## Replay on connect
 
-A new client first receives `site:environment`, which names this server's environment, so a
-virtual environment's banner is up before anything else renders. It then receives the last
+A new client first receives `site:environment`, which names this server's environment and says
+with `isReplay` whether its readings are a replayed recording, so a virtual environment's banner is
+up before anything else renders. It then receives the last
 `reading:latest` **per sensor**, the last
 `system:status` and the last `rules:cycle`, so a browser opening mid-cycle renders straight
 away instead of showing an empty dashboard for ten seconds.

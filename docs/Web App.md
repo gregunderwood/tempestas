@@ -102,6 +102,11 @@ the real app uses nowhere, so a screenshot of a virtual environment cannot pass 
 `SiteTitleStrategy` starts every tab title with the name as well, `staging · Zones - tempestas`, so
 two virtual environments open side by side are told apart by their tabs.
 
+A virtual environment replaying a snapshot's recorded readings adds a second line to the banner,
+**"Replay: readings are recorded, not simulated"**, from `isReplay` on the same event, so a recovery
+curve in a replay is not read as caused by its virtual heater. See
+[the sandbox](../tools/sandbox/README.md#replaying-a-snapshots-recorded-readings).
+
 Both are driven by `site:environment`, which the server sends each browser as it connects, and the
 value is kept through a disconnect. No banner shows until the server has said, and none in
 production. A virtual environment whose socket never connects therefore looks like production, but
