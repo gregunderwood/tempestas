@@ -294,18 +294,18 @@ They are separate because they fail independently.
 
 If readings stop arriving, the rules engine applies the role's `onStale` policy (**hold last state**
 unless the zone says otherwise, as the pumphouse's fail-on does), logs at ERROR, sets
-`systemStatus.sensorStale`, and the Angular app shows a loud, persistent banner. The banner names each
-quiet sensor and says what each affected device is doing. Hiding it only collapses it to one line,
-which stays on every page and opens again when the news changes.
+`systemStatus.sensorStale`, and the Angular app shows a loud, persistent banner. The banner names
+each quiet sensor and says what each affected device is doing. Hiding it only collapses it to one
+line, which stays on every page and opens again when the news changes.
 
 Neither automatic alternative is safe: failing everything off can freeze the greenhouse, forcing
 heat on can cook it. A human decides. **This is only sound if the alarm is actually visible** — the
 banner is a required part of the feature, not a nice-to-have.
 
 The mechanism is the `system:status` socket event. Its `sensorStale` flag, or any of its
-`quietSensors`, raises the banner. The last status is cached and replayed to a connecting browser so the banner never waits for the next tick.
-See [Realtime](Infrastructure/Realtime.md). `GET /api/health` reports the same condition for
-anything that is not a browser.
+`quietSensors`, raises the banner. The last status is cached and replayed to a connecting browser so
+the banner never waits for the next tick. See [Realtime](Infrastructure/Realtime.md).
+`GET /api/health` reports the same condition for anything that is not a browser.
 
 ### Layer 2 — node side, dead-man
 

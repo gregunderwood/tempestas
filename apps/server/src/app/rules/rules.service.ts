@@ -221,7 +221,7 @@ export class RulesService implements OnApplicationBootstrap {
       sensorStale: staleRoles.length > 0,
       staleRoles,
       quietSensors: await this.findQuietSensorsOrNone(now),
-      staleControls: await this.collectStaleControls(
+      staleControls: await this.collectStaleControlsOrNone(
         evaluations,
         zoneNamesBySlug,
       ),
@@ -240,6 +240,21 @@ export class RulesService implements OnApplicationBootstrap {
     } catch (error: unknown) {
       this.logger.warn(
         `Could not list quiet sensors for the status: ${describeError(error)}`,
+      );
+      return [];
+    }
+  }
+
+  // As with the quiet sensors: without the devices the banner still names the stale roles.
+  private async collectStaleControlsOrNone(
+    evaluations: readonly RulesEvaluation[],
+    zoneNamesBySlug: ReadonlyMap<string, string>,
+  ): Promise<StaleControl[]> {
+    try {
+      return await this.collectStaleControls(evaluations, zoneNamesBySlug);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not list what the stale policies did for the status: ${describeError(error)}`,
       );
       return [];
     }

@@ -777,6 +777,25 @@ describe('system status fan-out', () => {
     );
   });
 
+  it('still raises sensorStale when a held role cannot look up its devices', async () => {
+    const { service, publishSystemStatus, findByRole } = makeService({
+      samples: [
+        {
+          slug: 'elantris',
+          temperature: 20,
+          co2: 800,
+          observedAt: new Date('2026-01-10T19:00:00Z'),
+        },
+      ],
+    });
+    findByRole.mockRejectedValue(new Error('db gone'));
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ sensorStale: true, staleControls: [] }),
+    );
+  });
+
   // Losing the status here would remove the banner exactly when something is wrong.
   it('still publishes a status when a zone fails to evaluate', async () => {
     const { service, publishSystemStatus } = makeService({
