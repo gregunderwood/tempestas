@@ -7,13 +7,17 @@ from datetime import datetime
 from pathlib import Path
 
 from .clock import SimClock
+from .environment_plan import EnvironmentPlan, plan_environment
 from .heated_zones import load_heated_zones
 from .server import LOCAL_TZ, Simulation, create_server
-from .world import DEFAULT_HEATED_ZONE_START_C, Air, Model, World, load_fixtures
+from .site_snapshot import read_site_snapshot
+from .world import DEFAULT_HEATED_ZONE_START_C, Air, Model, World
 
 SIM_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PORT = 7100
 CLI_START_VAPOUR_HPA = 14.0
+DEFAULT_START_CO2_PPM = 700.0
+DEFAULT_START_TEMP_C = 18.0
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -22,12 +26,16 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--model", type=Path, default=SIM_ROOT / "greenhouse-model.json")
     parser.add_argument("--zones", type=Path, default=SIM_ROOT / "heated-zones-model.json")
-    parser.add_argument("--wiring", type=Path, default=SIM_ROOT / "sandbox-wiring.json")
+    parser.add_argument(
+        "--snapshot", type=Path, required=True, help="the site snapshot the world is wired from"
+    )
     parser.add_argument("--speed", type=float, default=1.0, help="sim minutes per real minute")
     parser.add_argument("--start", default=None, help="ISO start time, local tz if naive")
-    parser.add_argument("--co2", type=float, default=700.0)
-    parser.add_argument("--temp", type=float, default=18.0)
-    parser.add_argument("--zone-temp", type=float, default=DEFAULT_HEATED_ZONE_START_C)
+    parser.add_argument("--co2", type=float, help="starting CO2, instead of the last reading")
+    parser.add_argument("--temp", type=float, help="starting air temperature, instead of the last")
+    parser.add_argument(
+        "--zone-temp", type=float, help="every heated zone's start, instead of its last reading"
+    )
     parser.add_argument("--outdoor-mean", type=float, default=12.0)
     parser.add_argument("--outdoor-swing", type=float, default=7.0)
     return parser.parse_args()
@@ -41,14 +49,40 @@ def resolve_start(start_text: str | None) -> datetime:
 
 
 def build_world(arguments: argparse.Namespace) -> World:
-    return World(
-        Model.load(arguments.model),
-        load_fixtures(arguments.wiring),
-        air=Air(co2_ppm=arguments.co2, temp_c=arguments.temp, vapour_hpa=CLI_START_VAPOUR_HPA),
+    model = Model.load(arguments.model)
+    heated_zones = load_heated_zones(arguments.zones)
+    plan = plan_environment(read_site_snapshot(arguments.snapshot), model, heated_zones)
+    for warning in plan.warnings:
+        print(f"warning: {warning}")
+    world = World(
+        plan.extend_model(model),
+        plan.fixtures,
+        air=choose_starting_air(arguments, plan),
         outdoor_mean_c=arguments.outdoor_mean,
         outdoor_swing_c=arguments.outdoor_swing,
-        heated_zones=load_heated_zones(arguments.zones),
-        heated_zone_start_c=arguments.zone_temp,
+        heated_zones=plan.extend_heated_zones(heated_zones),
+        heated_zone_start_c=DEFAULT_HEATED_ZONE_START_C,
+    )
+    world.heated_zone_temps_c.update(choose_starting_heated_zone_temps(arguments, plan, world))
+    return world
+
+
+def choose_starting_heated_zone_temps(
+    arguments: argparse.Namespace, plan: EnvironmentPlan, world: World
+) -> dict[str, float]:
+    if arguments.zone_temp is None:
+        return plan.heated_zone_temps_c
+    return {name: arguments.zone_temp for name in world.heated_zones}
+
+
+def choose_starting_air(arguments: argparse.Namespace, plan: EnvironmentPlan) -> Air:
+    last_air = plan.air or Air(
+        co2_ppm=DEFAULT_START_CO2_PPM, temp_c=DEFAULT_START_TEMP_C, vapour_hpa=CLI_START_VAPOUR_HPA
+    )
+    return Air(
+        co2_ppm=arguments.co2 if arguments.co2 is not None else last_air.co2_ppm,
+        temp_c=arguments.temp if arguments.temp is not None else last_air.temp_c,
+        vapour_hpa=last_air.vapour_hpa,
     )
 
 

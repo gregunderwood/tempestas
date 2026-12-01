@@ -20,6 +20,8 @@ import {
 } from './timezone-agreement';
 
 export const SYSTEM_OFFSET_READER = Symbol('SYSTEM_OFFSET_READER');
+// The OS answers for the host's now, so Node must be asked about the same instant, not a virtual environment's.
+export const HOST_CLOCK = Symbol('HOST_CLOCK');
 
 export function readSystemOffsetFromDate(timezone: string): string | null {
   try {
@@ -41,7 +43,8 @@ export class TimezoneCheckService implements OnApplicationBootstrap {
   constructor(
     @InjectRepository(ZoneEntity)
     private readonly zones: Repository<ZoneEntity>,
-    private readonly clock: Clock,
+    @Inject(HOST_CLOCK)
+    private readonly hostClock: Clock,
     @Inject(SYSTEM_OFFSET_READER)
     private readonly readSystemOffset: ReadSystemOffset,
   ) {}
@@ -56,7 +59,7 @@ export class TimezoneCheckService implements OnApplicationBootstrap {
       const timezones = await this.findZoneTimezones();
       this.disagreements = findTimezoneDisagreements(
         timezones,
-        this.clock.now(),
+        this.hostClock.now(),
         this.readSystemOffset,
       );
     } catch (error) {

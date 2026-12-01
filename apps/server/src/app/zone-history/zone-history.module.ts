@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Clock, SystemClock } from '../common/clock';
 import { DeviceEntity, PinTransitionEntity } from '../devices/models';
 import { NodesModule } from '../nodes/nodes.module';
 import { ReadingsModule } from '../readings/readings.module';
@@ -15,6 +14,6 @@ import { ZoneHistoryService } from './zone-history.service';
     ReadingsModule,
   ],
   controllers: [ZoneHistoryController],
-  providers: [ZoneHistoryService, { provide: Clock, useClass: SystemClock }],
+  providers: [ZoneHistoryService],
 })
 export class ZoneHistoryModule {}

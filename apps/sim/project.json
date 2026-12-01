@@ -18,7 +18,10 @@
     },
     "serve": {
       "executor": "nx:run-commands",
-      "options": { "command": "uv run tempestas-sim", "cwd": "apps/sim" }
+      "options": {
+        "command": "uv run tempestas-sim --snapshot ../../tools/sandbox/sample-site.jsonl.gz",
+        "cwd": "apps/sim"
+      }
     }
   }
 }

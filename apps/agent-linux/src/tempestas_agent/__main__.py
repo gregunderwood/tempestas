@@ -26,15 +26,18 @@ from .config import (
     load,
     refuse_real_hardware_in_a_virtual_environment,
 )
+from .environment_clock import build_wall_clock
 from .release_layout import ReleaseLayout
 from .runtime import AlreadyRunning, SingleInstance, sd_notify
 from .sensor import NoSensors
+from .world_client import WorldUnreachable
 
 log = logging.getLogger("tempestas.agent")
 
 EXIT_OK = 0
 EXIT_BAD_CONFIG = 2
 EXIT_ALREADY_RUNNING = 3
+EXIT_NO_CLOCK = 4
 EXIT_RESTART_FOR_UPDATE = 75
 CONNECT_ACCEPTED = 0
 LOCK_PATH_TEMPLATE = "/run/tempestas/agent-{node_id}.lock"
@@ -62,6 +65,12 @@ def main() -> int:
         log.error("refusing to start: %s", error)
         return EXIT_BAD_CONFIG
 
+    try:
+        wall_clock = build_wall_clock(config)
+    except (ConfigError, WorldUnreachable) as error:
+        log.error("refusing to start without its environment's clock: %s", error)
+        return EXIT_NO_CLOCK
+
     # Before anything is opened or announced: two agents on one node_id read as a reboot loop.
     lock = SingleInstance(arguments.lock_file or LOCK_PATH_TEMPLATE.format(node_id=config.node_id))
     try:
@@ -81,6 +90,7 @@ def main() -> int:
         saved_settings_path=config_source.saved_settings_path,
         has_started_from_saved_settings=config_source.is_from_saved_settings,
         is_simulated=arguments.simulated,
+        wall_clock=wall_clock,
     )
     agent.settings_problem = unreadable_settings_problem or started.settings_problem
     agent.settle_update()

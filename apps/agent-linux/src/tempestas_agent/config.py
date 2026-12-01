@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .contract import PRODUCTION_ENVIRONMENT, is_environment_name, is_virtual_environment
 from .ds18b20 import ROM_PATTERN, W1_ROOT
+from .sensor import WorldSensorPlacement
 
 DEFAULT_MQTT_PORT = 1883
 URL_SCHEME_SEPARATOR = "://"
@@ -24,6 +25,7 @@ SENSOR_KINDS = (NO_SENSOR_KIND, "scd4x", "simulated", "world", "ds18b20")
 HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
 # The leader's settings are saved as JSON; anything else is agent.toml.
 SAVED_SETTINGS_SUFFIX = ".json"
+METRICS = ("temperature", "humidity", "co2")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
 # The sample interval is the main loop's tick, which is also when the dead-man is checked.
@@ -99,6 +101,8 @@ class WorldConfig:
 
     url: str | None = None
     position: str = "entrance"
+    # None means the one sensor at `position`; a list, even empty, names every sensor the node has.
+    sensors: tuple[WorldSensorPlacement, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,8 @@ class AgentConfig:
     environment: str = PRODUCTION_ENVIRONMENT
     # Set only when the settings came from the leader; agent.toml and a bare start have none.
     config_revision: int | None = None
+    # The world whose clock a virtual environment follows; unset means the host's clock.
+    clock_url: str | None = None
 
     @property
     def has_gpio(self) -> bool:
@@ -135,8 +141,14 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
     world = _read_world(document.get("world", {}), process_environment)
     if sensor.kind == "world" and not world.url:
         raise ConfigError('sensor.kind = "world" needs world.url (or TEMPESTAS_WORLD_URL)')
+    if world.sensors is not None and sensor.kind != "world":
+        raise ConfigError(
+            f'world.sensors is only read for sensor.kind "world", not "{sensor.kind}"'
+        )
     gpio = _read_gpio(document.get("gpio", {}))
     environment_name = _read_environment_name(document, process_environment)
+    clock_url = _read_clock_url(document.get("clock", {}), process_environment)
+    refuse_a_virtual_clock_in_production(environment_name, clock_url)
 
     return AgentConfig(
         node_id=node_id,
@@ -148,6 +160,7 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
         environment=environment_name,
         config_revision=_read_config_revision(path, document),
+        clock_url=clock_url,
     )
 
 
@@ -180,6 +193,20 @@ def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simula
             f'this agent is in the virtual environment "{config.environment}", and '
             f'sensor.kind = "{config.sensor.kind}" reads real hardware: use "world" or "simulated"'
         )
+
+
+def refuse_a_virtual_clock_in_production(environment_name: str, clock_url: str | None) -> None:
+    # Command lifetimes are safety code; a clock that can jump must never reach a real relay.
+    if clock_url and not is_virtual_environment(environment_name):
+        raise ConfigError(
+            f'clock.url is set, and environment "{environment_name}" is real: '
+            "a production agent follows only its own clock"
+        )
+
+
+def _read_clock_url(section: dict, process_environment) -> str | None:
+    setting = process_environment.get("TEMPESTAS_CLOCK_URL", "").strip()
+    return setting or str(section.get("url", "")).strip() or None
 
 
 def _read_environment_name(document: dict, process_environment) -> str:
@@ -337,6 +364,44 @@ def _read_world(section: dict, environment) -> WorldConfig:
         url=environment.get("TEMPESTAS_WORLD_URL") or section.get("url"),
         position=environment.get("TEMPESTAS_WORLD_POSITION")
         or _read_setting(section, WorldConfig, "position"),
+        sensors=_parse_world_sensors(section["sensors"]) if "sensors" in section else None,
+    )
+
+
+def _parse_world_sensors(entries) -> tuple[WorldSensorPlacement, ...]:
+    if not isinstance(entries, list):
+        raise ConfigError("world.sensors must be a list of tables")
+    sensors = tuple(_parse_world_sensor(index, entry) for index, entry in enumerate(entries))
+    sensor_ids = [sensor.sensor_id for sensor in sensors]
+    repeated = sorted({sensor_id for sensor_id in sensor_ids if sensor_ids.count(sensor_id) > 1})
+    if repeated:
+        raise ConfigError(f"world.sensors repeats a sensor_id: {repeated}")
+    return sensors
+
+
+def _parse_world_sensor(index: int, entry) -> WorldSensorPlacement:
+    if not isinstance(entry, dict):
+        raise ConfigError(f"world.sensors[{index}] must be a table")
+    sensor_id = str(entry.get("sensor_id", "")).strip()
+    position = str(entry.get("position", "")).strip()
+    metrics = tuple(str(metric) for metric in entry.get("metrics", ()))
+    if not SENSOR_ID_PATTERN.match(sensor_id):
+        raise ConfigError(
+            f'world.sensors[{index}].sensor_id "{sensor_id}" must be letters, digits, '
+            '"_", "." or "-"'
+        )
+    if not position:
+        raise ConfigError(f"world.sensors[{index}] needs the position it reads in the world")
+    unknown_metrics = sorted(set(metrics) - set(METRICS))
+    if not metrics or unknown_metrics:
+        raise ConfigError(
+            f"world.sensors[{index}].metrics must list some of {list(METRICS)}, not {list(metrics)}"
+        )
+    return WorldSensorPlacement(
+        sensor_id=sensor_id,
+        kind=str(entry.get("kind", "world")),
+        position=position,
+        metrics=metrics,
     )
 
 

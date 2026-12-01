@@ -227,3 +227,102 @@ def test_a_simulated_virtual_agent_starts_whatever_its_file_says(tmp_path):
 def test_a_production_node_keeps_its_real_hardware(tmp_path):
     config = load(write_config(tmp_path, virtual_with_relays("production")), environment={})
     refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)
+
+
+WORLD_SENSORS = (
+    '[sensor]\nkind = "world"\n[world]\nurl = "http://127.0.0.1:7100"\n'
+    'sensors = [{ sensor_id = "pipes", kind = "ds18b20", position = "shed-pi-pipes", '
+    'metrics = ["temperature"] }]\n'
+)
+
+
+def test_a_node_simulated_from_a_snapshot_names_each_sensor_and_where_it_reads(tmp_path):
+    config = load(write_config(tmp_path, 'node_id = "shed-pi"\n' + WORLD_SENSORS), environment={})
+
+    [placement] = config.world.sensors
+    assert (placement.sensor_id, placement.kind, placement.position, placement.metrics) == (
+        "pipes",
+        "ds18b20",
+        "shed-pi-pipes",
+        ("temperature",),
+    )
+
+
+def test_without_world_sensors_the_one_world_sensor_reads_its_position(tmp_path):
+    body = 'node_id = "bench"\n[sensor]\nkind = "world"\n[world]\nurl = "http://127.0.0.1:7100"\n'
+    assert load(write_config(tmp_path, body), environment={}).world.sensors is None
+
+
+def test_an_empty_list_of_world_sensors_is_a_sensorless_node(tmp_path):
+    body = (
+        'node_id = "bench"\n[sensor]\nkind = "world"\n'
+        '[world]\nurl = "http://127.0.0.1:7100"\nsensors = []\n'
+    )
+    assert load(write_config(tmp_path, body), environment={}).world.sensors == ()
+
+
+def test_world_sensors_are_refused_beside_a_real_sensor(tmp_path):
+    body = 'node_id = "bench"\n' + WORLD_SENSORS.replace('kind = "world"', 'kind = "scd4x"', 1)
+    with pytest.raises(ConfigError, match="world.sensors is only read"):
+        load(write_config(tmp_path, body), environment={})
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ('{ sensor_id = "bad id", position = "x", metrics = ["temperature"] }', "sensor_id"),
+        ('{ sensor_id = "pipes", metrics = ["temperature"] }', "position"),
+        ('{ sensor_id = "pipes", position = "x", metrics = [] }', "metrics"),
+        ('{ sensor_id = "pipes", position = "x", metrics = ["pressure"] }', "metrics"),
+    ],
+)
+def test_a_world_sensor_that_could_not_be_read_is_refused(tmp_path, entry, message):
+    body = (
+        'node_id = "bench"\n[sensor]\nkind = "world"\n'
+        f'[world]\nurl = "http://127.0.0.1:7100"\nsensors = [{entry}]\n'
+    )
+    with pytest.raises(ConfigError, match=message):
+        load(write_config(tmp_path, body), environment={})
+
+
+def test_a_repeated_world_sensor_is_refused(tmp_path):
+    entry = '{ sensor_id = "air", position = "x", metrics = ["temperature"] }'
+    body = (
+        'node_id = "bench"\n[sensor]\nkind = "world"\n'
+        f'[world]\nurl = "http://127.0.0.1:7100"\nsensors = [{entry}, {entry}]\n'
+    )
+    with pytest.raises(ConfigError, match="repeats"):
+        load(write_config(tmp_path, body), environment={})
+
+
+def test_a_virtual_agent_reads_the_worlds_clock_url_from_its_file(tmp_path):
+    body = 'node_id = "bench"\nenvironment = "sandbox"\n[clock]\nurl = "http://127.0.0.1:7100"\n'
+    assert load(write_config(tmp_path, body), environment={}).clock_url == "http://127.0.0.1:7100"
+
+
+def test_the_clock_setting_names_the_world_over_the_file(tmp_path):
+    body = 'node_id = "bench"\nenvironment = "sandbox"\n[clock]\nurl = "http://file:7100"\n'
+    config = load(write_config(tmp_path, body), {"TEMPESTAS_CLOCK_URL": "http://env:7100"})
+    assert config.clock_url == "http://env:7100"
+
+
+def test_no_clock_url_means_the_hosts_clock(tmp_path):
+    config = load(write_config(tmp_path, 'node_id = "bench"\n'), {"TEMPESTAS_CLOCK_URL": " "})
+    assert config.clock_url is None
+
+
+# Command lifetimes and the dead-man are safety code; a clock that can jump never reaches a relay.
+@pytest.mark.parametrize(
+    ("file_body", "process_environment"),
+    [
+        ('node_id = "bench"\n[clock]\nurl = "http://127.0.0.1:7100"\n', {}),
+        ('node_id = "bench"\n', {"TEMPESTAS_CLOCK_URL": "http://127.0.0.1:7100"}),
+        (
+            'node_id = "bench"\nenvironment = "production"\n',
+            {"TEMPESTAS_CLOCK_URL": "http://127.0.0.1:7100"},
+        ),
+    ],
+)
+def test_a_production_agent_refuses_a_virtual_clock(tmp_path, file_body, process_environment):
+    with pytest.raises(ConfigError, match="a production agent follows only its own clock"):
+        load(write_config(tmp_path, file_body), environment=process_environment)

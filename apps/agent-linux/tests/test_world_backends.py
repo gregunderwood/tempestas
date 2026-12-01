@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tempestas_agent.gpio import GpioUnavailable, WorldGpio
-from tempestas_agent.sensor import WorldSensor
+from tempestas_agent.sensor import WorldSensor, WorldSensorPlacement, WorldSensors
 from tempestas_agent.world_client import WorldUnreachable
 
 
@@ -95,3 +95,45 @@ def test_sensor_applies_its_offset_like_the_real_one() -> None:
 def test_position_is_carried_through() -> None:
     client = FakeClient()
     assert "canopy" in WorldSensor(client, "canopy").describe()
+
+
+PIPES = WorldSensorPlacement("pipes", "ds18b20", "shed-pi-pipes", ("temperature",))
+CANOPY = WorldSensorPlacement("scd4x-0", "scd4x", "canopy", ("temperature", "humidity", "co2"))
+
+
+def test_world_sensors_announce_what_the_real_sensors_measure() -> None:
+    sensors = WorldSensors(FakeClient(), (PIPES, CANOPY)).sensors()
+
+    assert [(sensor.sensor_id, sensor.kind, sensor.metrics) for sensor in sensors] == [
+        ("pipes", "ds18b20", ("temperature",)),
+        ("scd4x-0", "scd4x", ("temperature", "humidity", "co2")),
+    ]
+
+
+def test_each_world_sensor_reads_its_own_position() -> None:
+    readings = dict(WorldSensors(FakeClient(), (PIPES, CANOPY)).read_all())
+
+    assert readings["scd4x-0"].co2_ppm.value == 1200.0
+    assert readings["pipes"].temperature_c.value == 24.0
+
+
+def test_a_probe_reports_no_co2_even_where_the_world_has_some() -> None:
+    [(_, reading)] = WorldSensors(FakeClient(), (PIPES,)).read_all()
+
+    assert reading.co2_ppm.valid is False
+    assert reading.humidity_pct.valid is False
+
+
+def test_a_metric_the_world_cannot_give_is_unmeasured_not_invented() -> None:
+    client = FakeClient(site={"temperature_c": 4.5})
+    [(_, reading)] = WorldSensors(client, (CANOPY,)).read_all()
+
+    assert reading.temperature_c.value == 4.5
+    assert reading.co2_ppm.valid is False
+
+
+def test_world_sensors_report_an_unreachable_world_as_invalid() -> None:
+    [(_, reading)] = WorldSensors(FakeClient(is_failing=True), (PIPES,)).read_all()
+
+    assert reading.temperature_c.valid is False
+    assert "unreachable" in (reading.co2_ppm.reason or "")

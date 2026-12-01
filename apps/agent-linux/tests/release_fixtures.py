@@ -11,21 +11,35 @@ from tempestas_agent.release_layout import ReleaseLayout
 RUNNING_RELEASE = "1.1.3"
 NEW_RELEASE = "1.1.4"
 LOCK = b"version = 1\n"
+REQUIREMENTS = b"paho-mqtt==2.1.0\n    # via tempestas-agent\n"
 MANIFEST_URL = f"http://elantris:7000/api/agent-releases/agent-linux/{NEW_RELEASE}/manifest.json"
 BUNDLE_FILES = {
     "uv.lock": LOCK,
+    "requirements.txt": REQUIREMENTS,
     "pyproject.toml": b'[project]\nname = "tempestas-agent"\n',
     "src/tempestas_agent/deployed_version.py": f'AGENT_VERSION = "{NEW_RELEASE}"\n'.encode(),
 }
 
 
-def make_layout(home: Path, running: str = RUNNING_RELEASE, lock: bytes = LOCK) -> ReleaseLayout:
+def make_layout(
+    home: Path,
+    running: str = RUNNING_RELEASE,
+    venv_requirements: bytes | None = REQUIREMENTS,
+) -> ReleaseLayout:
     layout = ReleaseLayout(home)
     release = layout.locate_release(running)
     release.mkdir(parents=True)
-    (release / "uv.lock").write_bytes(lock)
+    (release / "uv.lock").write_bytes(LOCK)
     layout.switch_current_to(running)
+    if venv_requirements is not None:
+        record_venv_requirements(home, venv_requirements)
     return layout
+
+
+def record_venv_requirements(home: Path, requirements: bytes) -> None:
+    venv = home / "venv"
+    venv.mkdir(exist_ok=True)
+    (venv / "requirements.txt").write_bytes(requirements)
 
 
 def hash_sha256(content: bytes) -> str:

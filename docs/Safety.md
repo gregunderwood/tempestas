@@ -510,6 +510,25 @@ on its own:
    title starts with the name, `staging · `. Production shows no banner. The browser learns the
    name from the server over the socket; `GET /api/health` reports it too. See
    [Web App](Web%20App.md#the-virtual-environment-banner).
+7. **A virtual clock never reaches production.** A virtual environment runs on its world's clock,
+   so it can start at 2 am or the eve of a DST change and jump forward. `TEMPESTAS_CLOCK_URL` (the
+   world's base URL; `clock.url` in `agent.toml` too) makes a server or Linux agent follow it. A
+   server or agent whose environment is `production`, set or unset, **refuses to start** with that
+   setting, before it ever reads the world, because command lifetimes, heartbeat timeouts and stale
+   windows are judged by that clock. Refusing rather than ignoring matches an invalid name: a real
+   box carrying a sandbox's setting is misconfigured and should say so at its deploy. A virtual
+   server or agent that cannot read the world's clock at startup refuses to start too, rather than
+   run on the host's time beside processes that follow the world. Once started, each polls the
+   world's `GET /clock` every 5 s, carries on from its last reading while the world is away, and
+   never lets its time run backwards; the world refuses a backward jump for the same reason. See
+   [the sandbox's clock](../tools/sandbox/README.md#one-clock-for-the-whole-environment).
+8. **A copy of a real site is still virtual.** A virtual environment built from a
+   [site snapshot](Infrastructure/Site%20Snapshots.md#loading-one-into-a-virtual-environment) has
+   the site's node slugs, pins and devices, but no environment of the site's: a snapshot carries
+   none. The loader refuses unless `TEMPESTAS_ENVIRONMENT` names a virtual environment, and the
+   agent configs written from it refuse `production`, so every hello still names the virtual
+   environment and every agent reads the world. A node the production ACL does not name gets a
+   copy of a production node's block in the virtual broker's ACL only.
 
 `tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a virtual
 environment. It runs the fake driver, so it has no broker or relay to protect, and screenshots of it

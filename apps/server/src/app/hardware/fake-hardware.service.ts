@@ -25,6 +25,7 @@ import {
   type UpdateOrder,
   type UpdateStatusReport,
 } from './hardware.service';
+import { Clock, SystemClock } from '../common/clock';
 import { MINUTES_PER_DAY } from '../common/time-units';
 import { toPinKey } from './pin-key';
 
@@ -38,7 +39,7 @@ const SPARE_RELAY_PIN = 4;
 /** The relay board is active-LOW, so 0 means energised. */
 const ON_LEVEL_ACTIVE_LOW = 0;
 
-const DEFAULT_TICK_MS = 10_000;
+export const DEFAULT_TICK_MS = 10_000;
 const SIM_CONTRACT_VERSION = 1;
 const SIM_LINUX_AGENT_VERSION = '1.2.0';
 // The MicroPython agent does not take `update` yet, so its stand-in must not either.
@@ -155,6 +156,7 @@ export class FakeHardwareService
     private readonly nodes: FakeNodeSpec[] = DEFAULT_FAKE_NODES,
     private readonly tickMs = DEFAULT_TICK_MS,
     startingClimate: FakeStartingClimate = DEFAULT_STARTING_CLIMATE,
+    private readonly clock: Clock = new SystemClock(),
   ) {
     super();
     this.co2 = startingClimate.co2Ppm;
@@ -182,7 +184,7 @@ export class FakeHardwareService
       this.availability.next({
         nodeId: node.nodeId,
         online: true,
-        at: new Date(),
+        at: this.clock.now(),
       });
     }
     this.timer = setInterval(() => this.tick(), this.tickMs);
@@ -216,7 +218,7 @@ export class FakeHardwareService
       pin: command.pin,
       level: command.level,
       known: true,
-      observedAt: new Date(),
+      observedAt: this.clock.now(),
       live: true,
     };
     this.lastReports.set(pinKey, report);
@@ -336,7 +338,7 @@ export class FakeHardwareService
         (isEsp32 ? SIM_MICROPYTHON_AGENT_VERSION : SIM_LINUX_AGENT_VERSION),
       capabilities,
       bootId: `sim-${Date.now()}`,
-      receivedAt: new Date(),
+      receivedAt: this.clock.now(),
     };
   }
 
@@ -407,7 +409,7 @@ export class FakeHardwareService
       this.samples.next({
         nodeId: node.nodeId,
         sensorId: node.sensorId,
-        receivedAt: new Date(),
+        receivedAt: this.clock.now(),
         temperature:
           node.nodeId === SIM_ESP32_NODE_ID
             ? this.temperature + FAR_END_TEMPERATURE_OFFSET_DEG_C

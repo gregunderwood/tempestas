@@ -10,6 +10,12 @@ const VIRTUAL_ENVIRONMENT_ACL = resolve(
   __dirname,
   '../../../../../tools/sandbox/conf/virtual-environment.acl',
 );
+const VIRTUAL_NODE_ACL = resolve(
+  __dirname,
+  '../../../../../tools/sandbox/conf/virtual-node.acl',
+);
+const NODE_PLACEHOLDER = /NODE_ID/g;
+const PRODUCTION_NODE = 'elantris';
 const WRITING_ACCESSES = new Set(['write', 'readwrite']);
 const SUBSTITUTED_LEVEL = /%[uc]/;
 
@@ -59,6 +65,22 @@ function findMarkerWriters(aclPath: string): string[] {
     .map((grant) => grant.line);
 }
 
+function listRuleLines(aclText: string): string[] {
+  return aclText
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /^(user|topic|pattern)\s/.test(line));
+}
+
+function readUserBlock(aclPath: string, user: string): string[] {
+  const lines = listRuleLines(readFileSync(aclPath, 'utf8'));
+  const start = lines.indexOf(`user ${user}`);
+  const end = lines.findIndex(
+    (line, index) => index > start && line.startsWith('user '),
+  );
+  return lines.slice(start, end < 0 ? undefined : end);
+}
+
 describe('the production broker ACL', () => {
   it('lets no identity write the environment marker, so a real broker can never carry one', () => {
     expect(findMarkerWriters(PRODUCTION_ACL)).toEqual([]);
@@ -81,5 +103,24 @@ describe('the production broker ACL', () => {
     expect(
       doesPatternCover(topicPattern, BROKER_ENVIRONMENT_MARKER_TOPIC),
     ).toBe(isCovered);
+  });
+});
+
+describe("a virtual environment's block for a node production does not name", () => {
+  it("grants exactly what a production node's block does, so a made-up node meets the same denials", () => {
+    const virtualNodeLines = listRuleLines(
+      readFileSync(VIRTUAL_NODE_ACL, 'utf8').replace(
+        NODE_PLACEHOLDER,
+        PRODUCTION_NODE,
+      ),
+    );
+
+    expect(virtualNodeLines).toEqual(
+      readUserBlock(PRODUCTION_ACL, PRODUCTION_NODE),
+    );
+  });
+
+  it('never writes the environment marker', () => {
+    expect(findMarkerWriters(VIRTUAL_NODE_ACL)).toEqual([]);
   });
 });

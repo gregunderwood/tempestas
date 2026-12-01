@@ -24,6 +24,7 @@ from .config import (
     refuse_real_hardware_in_a_virtual_environment,
 )
 from .ds18b20 import Ds18b20Sensors, Probe
+from .environment_clock import WallClock, read_system_time
 from .instants import parse_instant
 from .node_config import (
     ANSWER_RESULT,
@@ -87,8 +88,8 @@ INSTALLED_FROM_A_PACKAGE = (
 )
 
 
-def format_current_time() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+def format_instant(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 @dataclass
@@ -187,6 +188,7 @@ class Agent:
         is_simulated: bool = False,
         read_reserved_pins=board.read_reserved_pins,
         find_header_chip_label=gpio_backends.find_header_chip_label,
+        wall_clock: WallClock = read_system_time,
     ):
         self.config = config
         # None under agent.toml or without --saved-config: the leader's settings are then refused.
@@ -203,6 +205,7 @@ class Agent:
         self.sensor = sensor
         self.gpio = gpio
         self._clock = clock
+        self._wall_clock = wall_clock
         self.layout = layout
         self.installer = installer or (ReleaseInstaller(layout) if layout else None)
         self.update_gate = None
@@ -276,7 +279,7 @@ class Agent:
             "sensorStatus": {
                 "ok": True,
                 "consecutiveFailures": 0,
-                "lastSuccessTs": format_current_time(),
+                "lastSuccessTs": format_instant(self._wall_clock()),
             },
         }
 
@@ -303,7 +306,7 @@ class Agent:
             payload,
             is_retained=is_retained,
             bound_controller=self.bound_controller,
-            now=datetime.now(UTC),
+            now=self._wall_clock(),
         )
         if not verdict.is_accepted:
             self._report_refusal(verdict)
@@ -454,7 +457,7 @@ class Agent:
             is_retained=is_retained,
             bound_controller=self.bound_controller,
             running_app=AGENT_NAME,
-            now=datetime.now(UTC),
+            now=self._wall_clock(),
         )
         if self._is_known_update(verdict.command_id):
             # Answering a redelivery would contradict what it reported.
@@ -697,7 +700,7 @@ class Agent:
         return {
             "schema": contract.SCHEMAS[schema_kind],
             "node": self.config.node_id,
-            "ts": format_current_time(),
+            "ts": format_instant(self._wall_clock()),
         }
 
     def _describe_sensor(self, sensor_info: sensor_backends.SensorInfo) -> dict:
@@ -1006,6 +1009,8 @@ def _build_sensor_set(
     config: AgentConfig, world_client: WorldClient | None, gpio, is_simulated: bool
 ):
     sensor_config = config.sensor
+    if world_client is not None and config.world.sensors is not None:
+        return sensor_backends.WorldSensors(world_client, config.world.sensors)
     if sensor_config.kind == NO_SENSOR_KIND:
         return sensor_backends.NoSensors()
     if sensor_config.kind == "ds18b20" and not is_simulated:
