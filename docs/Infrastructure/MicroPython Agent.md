@@ -254,6 +254,11 @@ cannot show those. `tools/sandbox/up.sh` starts every `pico` node of the snapsho
 - **A reset is a restart.** The stand-ins end the process with exit code 75 for `machine.reset()`,
   a missed watchdog feed or the pending-slot timer, and the supervisor powers the board on again.
   Any other exit is what leaves a board at its REPL, so the supervisor stops there.
+- **An update from the Nodes page.** [`virtual/stage-release.sh`](../../apps/agent-micropython/virtual/stage-release.sh)
+  bundles the checkout's device code with the deploy's own bundler, one patch past what the board
+  runs, so the server offers it whether the board runs a release or a `-dev` build. `up.sh` stages it
+  where each sandbox server looks for `agent-releases/`, with `AGENT_RELEASES_URL` set to that
+  server.
 - **Roughly the board's memory.** The heap is 384 KB: the Pico W's is about 190 KB, and every
   object on the 64-bit Unix build is about twice the size.
 - **It drives the world only in a virtual environment.** The stand-in `machine` sets
@@ -268,7 +273,8 @@ and rolls a crashing one back after 3 boots with the outcome sent.
 
 **Pitfall.** MicroPython 1.21's `VfsPosix` builds both paths of a `rename` in one buffer, so with a
 root directory it renames the new path onto itself and `slots.json` never changes.
-`power_on.py` mounts the flash through a small wrapper that renames by host path.
+`power_on.py` mounts the flash through a small wrapper that renames by host path. A Unix-port test
+writes `slots.json` through that mount and checks the host file changed.
 
 ## Installing
 

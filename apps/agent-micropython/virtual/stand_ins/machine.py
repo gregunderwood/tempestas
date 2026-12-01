@@ -18,6 +18,7 @@ LONGEST_WATCHDOG_TIMEOUT_MILLISECONDS = 8388
 WATCHDOG_CHECK_MILLISECONDS = 100
 RELEASED_LINE_LEVEL = 1
 NO_MODE = -1
+NO_PERIOD = -1
 
 
 class RegisterFile:
@@ -42,7 +43,11 @@ mem32 = RegisterFile()
 
 def tell_the_world(pin, level):
     node_id = world_wiring.read_wiring()["nodeId"]
-    world_wiring.post_to_world("/relay", {"node_id": node_id, "pin": pin, "level": level})
+    try:
+        world_wiring.post_to_world("/relay", {"node_id": node_id, "pin": pin, "level": level})
+    except world_wiring.WorldUnreachable as error:
+        # A real board's pin never fails, so a world outage must not use up a pending slot's boots.
+        print("machine: the world missed pin %d at level %d: %s" % (pin, level, error))
 
 
 class Pin:
@@ -82,7 +87,7 @@ class Timer:
     ONE_SHOT = 0
     PERIODIC = 1
 
-    def __init__(self, mode=ONE_SHOT, period=NO_MODE, callback=None):
+    def __init__(self, mode=ONE_SHOT, period=NO_PERIOD, callback=None):
         if mode != Timer.ONE_SHOT:
             raise ValueError("only one-shot timers are wired to a virtual board")
         self.is_cancelled = False

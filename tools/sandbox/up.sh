@@ -24,6 +24,7 @@ MARKER_IDENTITY="tempestas-$ENVIRONMENT_NAME-broker"
 AGENTS="$RUN/agents"
 PRODUCTION_ACL="$ROOT/apps/broker/mosquitto/tempestas.acl"
 VIRTUAL_BOARD="$ROOT/apps/agent-micropython/virtual/run-virtual-node.sh"
+STAGE_MICROPYTHON_RELEASE="$ROOT/apps/agent-micropython/virtual/stage-release.sh"
 
 is_with_servers() { [[ "$WITH_SERVERS" == "1" ]]; }
 cleanup_note() { echo "  (stop everything with $HERE/down.sh)"; }
@@ -198,6 +199,9 @@ if is_with_servers; then
   cp -R "$ROOT/dist/apps/web/browser/." "$APP/web/"
   ( cd "$APP/server" && npm ci --omit=dev --no-audit --no-fund ) >>"$RUN/build.log" 2>&1 || {
     echo "npm ci failed; see $RUN/build.log"; exit 1; }
+  # Where a server looks for agent-releases/, as the units run from ~/tempestas, so the Nodes page can update a board.
+  "$STAGE_MICROPYTHON_RELEASE" "$APP/agent-releases" >>"$RUN/build.log" 2>&1 || {
+    echo "could not stage a MicroPython agent release; see $RUN/build.log"; exit 1; }
 
   for pair in "elantris 5442 7010 leader" "greenhouse 5443 7011 follower"; do
     set -- $pair; NODE=$1; PGPORT=$2; HTTP=$3; ROLE=$4
@@ -209,6 +213,7 @@ if is_with_servers; then
       MQTT_URL="$BROKER_URL"
       MQTT_USERNAME=tempestas-server MQTT_PASSWORD="$(read_password tempestas-server)"
       TEMPESTAS_TZ=America/Vancouver
+      AGENT_RELEASES_URL="http://127.0.0.1:$HTTP"
     )
     # Each box knows the same site, as each real box would from its own database.
     echo "==> site snapshot into $NODE's database"
@@ -219,7 +224,7 @@ if is_with_servers; then
           echo "migrations failed for $NODE; see $RUN/migrate-$NODE.log"; exit 1; }
 
     echo "==> server $NODE ($ROLE, :$HTTP)"
-    env "${SERVER_ENV[@]}" node "$APP/server/main.js" >"$RUN/server-$NODE.log" 2>&1 &
+    ( cd "$APP" && exec env "${SERVER_ENV[@]}" node "$APP/server/main.js" ) >"$RUN/server-$NODE.log" 2>&1 &
     record_pid "server-$NODE" $!
   done
 

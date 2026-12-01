@@ -77,8 +77,14 @@ def run_main_script():
     exec(source, {"__name__": "__main__"})
 
 
-mount_the_flash_as_root()
-sys.path[:] = [STAND_IN_DIRECTORY] + BOARD_MODULE_PATH
-gc.collect()
-print("virtual board: MicroPython %s, %d bytes of heap free" % (sys.version.split("v")[-1], gc.mem_free()))
-run_main_script()
+def power_on():
+    mount_the_flash_as_root()
+    sys.path[:] = [STAND_IN_DIRECTORY] + BOARD_MODULE_PATH
+    gc.collect()
+    firmware_version = sys.version.split("v")[-1]
+    print("virtual board: MicroPython %s, %d bytes of heap free" % (firmware_version, gc.mem_free()))
+    run_main_script()
+
+
+if __name__ == "__main__":
+    power_on()

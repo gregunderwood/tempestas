@@ -1,10 +1,14 @@
 """A virtual board runs the files a USB deploy copies, unchanged, with stand-ins only for the chip."""
 
 import json
+import os
 import shutil
+import socket
 import subprocess
 import sys
 import threading
+import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -74,8 +78,8 @@ def write_virtual_node(directory, agent_config):
     )
 
 
-def stage_virtual_flash(directory):
-    assert write_virtual_node(directory, write_agent_config(directory)).returncode == 0
+def stage_virtual_flash(directory, agent_config_text=AGENT_CONFIG):
+    assert write_virtual_node(directory, write_agent_config(directory, agent_config_text)).returncode == 0
     flash = directory / "flash"
     subprocess.run(
         [str(VIRTUAL_DIRECTORY / "stage-flash.sh"), str(flash), str(directory / "node-config")], check=True
@@ -203,28 +207,22 @@ def world():
     running_world.server.shutdown()
 
 
-def run_on_the_unix_port(tmp_path, world, script):
+def run_on_the_unix_port(tmp_path, world, script, flash=None):
     wiring = tmp_path / "wiring"
-    wiring.mkdir()
+    wiring.mkdir(exist_ok=True)
     (wiring / "wiring.json").write_text(
         json.dumps(
             {"nodeId": NODE_ID, "worldUrl": world.url, "probes": {"28-3ce1d4436ee8": "crawlspace-air"}}
         )
     )
     (tmp_path / "check.py").write_text(script)
+    flash_volume = ["-v", "%s:/flash" % flash] if flash is not None else []
     return subprocess.run(
         [
-            "docker",
-            "run",
-            "--rm",
-            "--network",
-            "host",
-            "-v",
-            "%s:/stand_ins:ro" % STAND_IN_DIRECTORY,
+            *build_board_command_start(wiring),
+            *flash_volume,
             "-v",
             "%s:/device:ro" % DEVICE_DIRECTORY,
-            "-v",
-            "%s:/wiring" % wiring,
             "-v",
             "%s:/check.py:ro" % (tmp_path / "check.py"),
             IMAGE,
@@ -234,6 +232,24 @@ def run_on_the_unix_port(tmp_path, world, script):
         text=True,
         timeout=60,
     )
+
+
+def build_board_command_start(wiring, container_name=None):
+    name = ["--name", container_name] if container_name is not None else []
+    return [
+        "docker",
+        "run",
+        "--rm",
+        *name,
+        "--network",
+        "host",
+        "--user",
+        "%d:%d" % (os.getuid(), os.getgid()),
+        "-v",
+        "%s:/stand_ins:ro" % STAND_IN_DIRECTORY,
+        "-v",
+        "%s:/wiring" % wiring,
+    ]
 
 
 STAND_IN_PATH = "import sys\nsys.path[:] = ['/stand_ins', '/device', '/device/boards']\n"
@@ -318,3 +334,67 @@ def test_a_fed_watchdog_lets_the_board_run_until_it_resets_itself(tmp_path, worl
 
     assert finished.returncode == RESET_EXIT_CODE, finished.stderr
     assert finished.stdout.split() == ["still", "running"]
+
+
+def find_a_closed_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def read_lines_until(process, wanted_line_start, deadline_seconds):
+    lines = []
+    deadline = time.monotonic() + deadline_seconds
+    for line in process.stdout:
+        lines.append(line.rstrip())
+        if line.startswith(wanted_line_start) or time.monotonic() > deadline:
+            break
+    return lines
+
+
+@needs_the_unix_port
+def test_slots_json_written_through_the_mounted_flash_changes_on_the_host(tmp_path, world):
+    flash = stage_virtual_flash(tmp_path)
+    script = (
+        "import sys\n"
+        "sys.path[:] = ['/stand_ins']\n"
+        "import power_on\n"
+        "power_on.mount_the_flash_as_root()\n"
+        "sys.path[:] = ['/stand_ins'] + power_on.BOARD_MODULE_PATH\n"
+        "import slots\n"
+        "slots.SlotStore().start_pending('b', 'update-1', '9.9.9')\n"
+        "print(slots.SlotStore().read()['pending']['slot'])\n"
+    )
+    finished = run_on_the_unix_port(tmp_path, world, script, flash=flash)
+
+    assert finished.stdout.split() == ["b"], finished.stderr
+    state = json.loads((flash / "slots.json").read_text())
+    assert state["active"] == "a"
+    assert state["pending"] == {"slot": "b", "commandId": "update-1", "version": "9.9.9", "attempts": 0}
+    assert not (flash / "slots.json.new").exists()
+
+
+@needs_the_unix_port
+def test_power_on_boots_slot_a_and_runs_the_agent_as_far_as_the_broker(tmp_path, world):
+    agent_config = AGENT_CONFIG.replace("http://127.0.0.1:7100", world.url).replace(
+        "mqtt://127.0.0.1:1883", "mqtt://127.0.0.1:%d" % find_a_closed_port()
+    )
+    flash = stage_virtual_flash(tmp_path, agent_config)
+    container_name = "tempestas-test-board-%s" % uuid.uuid4().hex[:8]
+    command = [
+        *build_board_command_start(tmp_path / "wiring", container_name),
+        "-v",
+        "%s:/flash" % flash,
+        IMAGE,
+        "/stand_ins/power_on.py",
+    ]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        lines = read_lines_until(process, "broker connect failed", deadline_seconds=45)
+    finally:
+        subprocess.run(["docker", "rm", "-f", container_name], capture_output=True)
+        process.wait(timeout=30)
+
+    assert "booting slot a" in lines, lines
+    assert lines[-1].startswith("broker connect failed"), lines
+    assert {"node_id": NODE_ID, "pin": 20, "level": 1} in world.relay_writes
