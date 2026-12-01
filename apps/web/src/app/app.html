@@ -42,10 +42,16 @@
   <div
     class="temp-content"
     [class.temp-content-virtual-environment]="virtualEnvironmentBanner()"
+    [class.temp-content-replay]="replayNotice()"
   >
     @if (virtualEnvironmentBanner(); as banner) {
     <div class="temp-virtual-environment-banner" role="status">
-      {{ banner }}
+      <span class="temp-virtual-environment-line">{{ banner }}</span>
+      @if (replayNotice(); as notice) {
+      <span class="temp-virtual-environment-line temp-replay-notice"
+        >{{ notice }}</span
+      >
+      }
     </div>
     }
 

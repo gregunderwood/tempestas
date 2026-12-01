@@ -471,6 +471,10 @@ on its own:
    agent configs written from it refuse `production`, so every hello still names the virtual
    environment and every agent reads the world. A node the production ACL does not name gets a
    copy of a production node's block in the virtual broker's ACL only.
+9. **Only a virtual environment replays a recording.** A replay's readings are recorded, so they
+   do not answer its relays, and its pages say so. A server refuses to start with
+   `TEMPESTAS_REPLAY=1` when its environment is `production`, so a real box never presents a
+   real reading as a recording.
 
 `tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a virtual
 environment. It runs the fake driver, so it has no broker or relay to protect, and screenshots of it

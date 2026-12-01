@@ -9,8 +9,9 @@ from pathlib import Path
 from .clock import SimClock
 from .environment_plan import EnvironmentPlan, plan_environment
 from .heated_zones import load_heated_zones
+from .replay import Replay, find_coldest_night, read_recordings
 from .server import LOCAL_TZ, Simulation, create_server
-from .site_snapshot import read_site_snapshot
+from .site_snapshot import SiteSnapshot, read_site_snapshot
 from .world import DEFAULT_HEATED_ZONE_START_C, Air, Model, World
 
 SIM_ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +31,14 @@ def parse_arguments() -> argparse.Namespace:
         "--snapshot", type=Path, required=True, help="the site snapshot the world is wired from"
     )
     parser.add_argument("--speed", type=float, default=1.0, help="sim minutes per real minute")
-    parser.add_argument("--start", default=None, help="ISO start time, local tz if naive")
+    parser.add_argument(
+        "--start", default=None, help="ISO start time, local tz if naive; replay: its coldest night"
+    )
+    parser.add_argument(
+        "--replay",
+        action="store_true",
+        help="sensors report the snapshot's recorded readings instead of the simulated air",
+    )
     parser.add_argument("--co2", type=float, help="starting CO2, instead of the last reading")
     parser.add_argument("--temp", type=float, help="starting air temperature, instead of the last")
     parser.add_argument(
@@ -41,17 +49,19 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def resolve_start(start_text: str | None) -> datetime:
+def resolve_start(start_text: str | None, replay: Replay | None) -> datetime:
     if not start_text:
-        return datetime.now(tz=LOCAL_TZ)
+        return replay.night.start if replay else datetime.now(tz=LOCAL_TZ)
     parsed = datetime.fromisoformat(start_text)
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=LOCAL_TZ)
 
 
-def build_world(arguments: argparse.Namespace) -> World:
+def build_world(
+    arguments: argparse.Namespace, snapshot: SiteSnapshot
+) -> tuple[World, EnvironmentPlan]:
     model = Model.load(arguments.model)
     heated_zones = load_heated_zones(arguments.zones)
-    plan = plan_environment(read_site_snapshot(arguments.snapshot), model, heated_zones)
+    plan = plan_environment(snapshot, model, heated_zones)
     for warning in plan.warnings:
         print(f"warning: {warning}")
     world = World(
@@ -64,7 +74,16 @@ def build_world(arguments: argparse.Namespace) -> World:
         heated_zone_start_c=DEFAULT_HEATED_ZONE_START_C,
     )
     world.heated_zone_temps_c.update(choose_starting_heated_zone_temps(arguments, plan, world))
-    return world
+    return world, plan
+
+
+def build_replay(
+    arguments: argparse.Namespace, snapshot: SiteSnapshot, plan: EnvironmentPlan
+) -> Replay | None:
+    if not arguments.replay:
+        return None
+    recordings = read_recordings(arguments.snapshot, plan.positions_by_recorded_sensor)
+    return Replay(recordings, find_coldest_night(snapshot, recordings, LOCAL_TZ))
 
 
 def choose_starting_heated_zone_temps(
@@ -86,9 +105,18 @@ def choose_starting_air(arguments: argparse.Namespace, plan: EnvironmentPlan) ->
     )
 
 
-def print_banner(arguments: argparse.Namespace, start: datetime, world: World) -> None:
+def print_banner(
+    arguments: argparse.Namespace, start: datetime, world: World, replay: Replay | None
+) -> None:
     print(f"site sim on http://{arguments.host}:{arguments.port}")
     print(f"  start {start.isoformat()}  speed {arguments.speed}x")
+    if replay:
+        night = replay.night
+        print(
+            "  replay: readings are recorded, not simulated;"
+            f" coldest night {night.start.isoformat()} to {night.end.isoformat()},"
+            f" {night.coldest_c} C at {night.coldest_position}"
+        )
     for _key, fixture in sorted(world.fixtures.items()):
         print(
             f"  {fixture.node_id}:{fixture.pin:<3} {fixture.role:<14} ON={fixture.on_level}"
@@ -98,12 +126,14 @@ def print_banner(arguments: argparse.Namespace, start: datetime, world: World) -
 
 def main() -> int:
     arguments = parse_arguments()
-    start = resolve_start(arguments.start)
-    world = build_world(arguments)
-    simulation = Simulation(world, SimClock(start, speed=arguments.speed))
+    snapshot = read_site_snapshot(arguments.snapshot)
+    world, plan = build_world(arguments, snapshot)
+    replay = build_replay(arguments, snapshot, plan)
+    start = resolve_start(arguments.start, replay)
+    simulation = Simulation(world, SimClock(start, speed=arguments.speed), replay)
     server = create_server(simulation, arguments.host, arguments.port)
 
-    print_banner(arguments, start, world)
+    print_banner(arguments, start, world, replay)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

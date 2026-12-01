@@ -145,6 +145,9 @@ snapshot came from: a snapshot carries no environment, and the loader refuses `p
   light is modelled as HPS, since a snapshot does not say which lamp a relay drives.
 - **The world starts from the last real reading** of each zone, with the model's site offsets taken
   back out, so its first minute reads like the site's last.
+- **`--replay` plays the recorded readings back** instead of simulating the air, from the
+  snapshot's coldest night, with gaps kept as gaps; see
+  [the sandbox](../../tools/sandbox/README.md#replaying-a-snapshots-recorded-readings).
 
 ## When to update this file
 

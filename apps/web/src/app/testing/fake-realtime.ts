@@ -27,6 +27,7 @@ export type FakeRealtime = Pick<
   | 'latestRulesCycle'
   | 'serverClockOffsetMilliseconds'
   | 'environmentName'
+  | 'isReplay'
 >;
 
 export function createFakeRealtime(
@@ -43,6 +44,7 @@ export function createFakeRealtime(
     latestRulesCycle: signal<RulesCycle | null>(null),
     serverClockOffsetMilliseconds: signal(0),
     environmentName: signal<EnvironmentName | null>(null),
+    isReplay: signal(false),
     ...overrides,
   };
 }

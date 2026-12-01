@@ -596,7 +596,8 @@ class WorldSensors:
         ]
 
     def read_all(self) -> list[tuple[str, Reading]]:
-        return [(placement.sensor_id, self._read(placement)) for placement in self._placements]
+        readings = [(placement.sensor_id, self._read(placement)) for placement in self._placements]
+        return [(sensor_id, reading) for sensor_id, reading in readings if reading is not None]
 
     def stop(self) -> None:
         return None
@@ -607,11 +608,14 @@ class WorldSensors:
         )
         return f"world sensors [{positions}]"
 
-    def _read(self, placement: WorldSensorPlacement) -> Reading:
+    def _read(self, placement: WorldSensorPlacement) -> Reading | None:
         try:
             site = self._client.read_site(placement.position)
         except WorldUnreachable as error:
             return _unreachable_reading(error)
+        # A gap in a replayed recording is a sensor that said nothing, so nothing is published.
+        if site.get("is_gap"):
+            return None
         # A metric the real sensor never had stays unmeasured, whatever the world could say.
         return Reading(
             co2_ppm=_measure(site, placement.metrics, "co2", "co2_ppm", UNIT_PPM),

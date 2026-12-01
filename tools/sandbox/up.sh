@@ -57,15 +57,25 @@ publish_environment_marker() {
 }
 
 usage() {
-  echo "usage: $0 [--from <site snapshot>]   (default: the made-up sample site, $SAMPLE_SNAPSHOT)"
+  echo "usage: $0 [--from <site snapshot>] [--replay]   (default: the made-up sample site, $SAMPLE_SNAPSHOT)"
+  echo "  --replay  sensors report the snapshot's recorded readings, from its coldest night unless START is set"
   exit 2
+}
+
+is_replay() { [[ "$TEMPESTAS_REPLAY" == "1" ]]; }
+
+describe_replayed_night() {
+  curl -sf "localhost:$SIM_PORT/world" | python3 -c \
+    'import json, sys; night = json.load(sys.stdin)["replayed_night"]; print(night["start"], "to", night["end"])'
 }
 
 read_snapshot_argument() {
   SNAPSHOT="$SAMPLE_SNAPSHOT"
+  TEMPESTAS_REPLAY=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --from) [[ $# -ge 2 ]] || usage; SNAPSHOT="$2"; shift 2 ;;
+      --replay) TEMPESTAS_REPLAY=1; shift ;;
       *) usage ;;
     esac
   done
@@ -113,6 +123,8 @@ refuse_unless_virtual_environment_name
 export TEMPESTAS_ENVIRONMENT="$ENVIRONMENT_NAME"
 # The world's clock is this environment's clock: every server and agent follows it.
 export TEMPESTAS_CLOCK_URL="http://127.0.0.1:$SIM_PORT"
+# Each server tells its browsers when the readings are a recording, not the world's answer to its relays.
+export TEMPESTAS_REPLAY
 
 mkdir -p "$RUN"
 : > "$RUN/pids"
@@ -147,9 +159,11 @@ record_pid mosquitto $!
 echo "==> environment marker ($ENVIRONMENT_NAME)"
 publish_environment_marker
 
-echo "==> greenhouse simulator (speed ${SPEED}x)"
+REPLAY_FLAG=()
+is_replay && REPLAY_FLAG=(--replay)
+echo "==> greenhouse simulator (speed ${SPEED}x${REPLAY_FLAG:+, replaying recorded readings})"
 ( cd "$ROOT/apps/sim" && uv run tempestas-sim \
-    --port "$SIM_PORT" --speed "$SPEED" --snapshot "$SNAPSHOT" \
+    --port "$SIM_PORT" --speed "$SPEED" --snapshot "$SNAPSHOT" "${REPLAY_FLAG[@]}" \
     ${CO2:+--co2 "$CO2"} ${TEMP:+--temp "$TEMP"} ${START:+--start "$START"} \
 ) >"$RUN/sim.log" 2>&1 &
 SIM_PID=$!
@@ -243,6 +257,10 @@ echo
 echo "sandbox up, as the virtual environment $ENVIRONMENT_NAME, from $SNAPSHOT:"
 echo "  nodes     ${NODES[*]}"
 echo "  world     http://127.0.0.1:$SIM_PORT/world"
+if is_replay; then
+  echo "  replay    readings are recorded, not simulated, from the night $(describe_replayed_night)"
+  echo "            compare relays: (cd apps/sim && uv run tempestas-compare-transitions $SNAPSHOT)"
+fi
 echo "  broker    $BROKER_URL  (each identity's password is in $RUN/credentials/)"
 if is_with_servers; then
   echo "  leader    http://127.0.0.1:7010  (elantris,   postgres :5442)"

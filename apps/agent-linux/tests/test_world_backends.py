@@ -137,3 +137,8 @@ def test_world_sensors_report_an_unreachable_world_as_invalid() -> None:
 
     assert reading.temperature_c.valid is False
     assert "unreachable" in (reading.co2_ppm.reason or "")
+
+
+def test_a_gap_in_a_replayed_recording_publishes_nothing_for_that_sensor() -> None:
+    client = FakeClient(site={"is_gap": True})
+    assert WorldSensors(client, (PIPES, CANOPY)).read_all() == []

@@ -35,6 +35,8 @@ export function describeVirtualEnvironment(name: EnvironmentName): string {
   return `Virtual environment: ${name} · no real equipment`;
 }
 
+export const REPLAY_NOTICE = 'Replay: readings are recorded, not simulated';
+
 const NAV_LINKS: readonly NavLink[] = [
   {
     path: '/dashboard',
@@ -90,6 +92,12 @@ export class App implements OnInit {
       ? describeVirtualEnvironment(name)
       : null;
   });
+  // So nobody reads a recovery curve in a replay as caused by a virtual heater.
+  readonly replayNotice = computed(() =>
+    this.virtualEnvironmentBanner() && this.realtime.isReplay()
+      ? REPLAY_NOTICE
+      : null,
+  );
 
   readonly staleRoles = computed(
     () => this.status()?.staleRoles.join(', ') ?? '',
