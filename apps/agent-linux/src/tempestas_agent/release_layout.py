@@ -21,6 +21,9 @@ OUTCOME_FILE = "outcome.json"
 STARTED_FILE = "started.json"
 FAILED_RUNS_FILE = "failed-runs.json"
 SWITCH_LOCK_FILE = "switch.lock"
+VENV_DIRECTORY = "venv"
+# Written by tools/deploy-agent-linux.sh only once pip has finished building the venv.
+VENV_REQUIREMENTS_FILE = "requirements.txt"
 UNFINISHED_PREFIX = "."
 HAND_DEPLOY_STAGING_PREFIX = ".deploy-"
 PRUNING_PREFIX = ".pruning-"
@@ -78,6 +81,12 @@ class ReleaseLayout:
         link = os.lstat(self.current_link)
         # ctime too: ext4 often reuses a freed inode for the next link.
         return link.st_ino, link.st_ctime_ns
+
+    def read_venv_requirements(self) -> bytes | None:
+        try:
+            return (self.home / VENV_DIRECTORY / VENV_REQUIREMENTS_FILE).read_bytes()
+        except FileNotFoundError:
+            return None
 
     def locate_release(self, release: str) -> Path:
         return self.releases / release

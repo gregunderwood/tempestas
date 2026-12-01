@@ -25,7 +25,7 @@ log = logging.getLogger("tempestas.agent")
 HAND_DEPLOYED_DURING_DOWNLOAD = "a hand deploy changed the running release during the download"
 
 BUNDLE_FILES_DIRECTORY = "files"
-DEPENDENCY_LOCK = "uv.lock"
+RUNTIME_REQUIREMENTS = "requirements.txt"
 FETCH_TIMEOUT_S = 30
 # The socket timeout is per read, so a trickle needs its own deadline.
 FETCH_DEADLINE_S = 120
@@ -79,7 +79,7 @@ class ReleaseInstaller:
             self._download_files(command["manifestUrl"], manifest["files"], staging)
             report(contract.UpdateState.VERIFYING)
             verify_files(manifest["files"], staging)
-            self._require_same_dependencies(manifest["files"], running_release)
+            self._require_requirements_matching_the_venv(manifest["files"], staging)
             report(contract.UpdateState.INSTALLING)
             return self._switch_to(staging, command, running_release, running_link_identity)
         except BaseException:
@@ -113,12 +113,12 @@ class ReleaseInstaller:
             write_durably(destination, self.fetch(build_file_url(manifest_url, path)))
         sync_directories_under(staging)
 
-    def _require_same_dependencies(self, files: list[dict], running_release: str) -> None:
-        running_lock = self.layout.locate_release(running_release) / DEPENDENCY_LOCK
-        listed_lock = next((file for file in files if file["path"] == DEPENDENCY_LOCK), None)
-        if listed_lock is None:
-            raise UpdateFailed(f"the bundle has no {DEPENDENCY_LOCK}")
-        if not running_lock.exists() or hash_file(running_lock) != listed_lock["sha256"]:
+    def _require_requirements_matching_the_venv(self, files: list[dict], staging: Path) -> None:
+        if not any(file["path"] == RUNTIME_REQUIREMENTS for file in files):
+            raise UpdateFailed(f"the bundle has no {RUNTIME_REQUIREMENTS}")
+        bundled_requirements = (staging / RUNTIME_REQUIREMENTS).read_bytes()
+        # A venv with no record may have been built from anything, so it never matches.
+        if self.layout.read_venv_requirements() != bundled_requirements:
             raise UpdateFailed(
                 "its dependencies differ from this node's, so it needs tools/deploy-agent-linux.sh"
             )
