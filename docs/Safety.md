@@ -183,18 +183,29 @@ the leader.** The leader sends the node its whole configuration on `config`
 the leader's login can do, so the node holds these lines itself:
 
 - **Only the bound controller.** A configuration whose `issuedBy` is not the controller that
-  heartbeats at the node is refused with `CONTROLLER_CONFLICT`, as are retained and expired ones,
-  and none is taken before a controller is bound. Only the leader server's broker role may publish
+  heartbeats at the node is refused with `CONTROLLER_CONFLICT`, a retained one with
+  `RETAINED_COMMAND_DROPPED` and an expired one with `COMMAND_EXPIRED`, and none is taken before a
+  controller is bound. The server treats `config` as a command topic, so it logs one published by
+  anyone else and clears a retained one. Only the leader server's broker role may publish
   `config`; a node's role may only read its own.
 - **No pin it should not touch.** The agent refuses a pin off the 40-pin header (BCM 2–27), BCM 2
-  and 3 while I2C is on, the 1-wire pin while 1-wire is on, and a pin named twice, and names each
-  one in its answer.
+  and 3 while I2C is on or the sensor is an SCD4x, the 1-wire pin while 1-wire is on or the sensor
+  is a DS18B20, and a pin named twice, and names each one in its answer. It reads the 1-wire pin
+  from the first `dtoverlay=w1-gpio` in `config.txt`, not its includes or filters, and knows
+  nothing of SPI or UART pins.
 - **No line without a chosen failsafe level.** There is no default, because a heater or exhaust fan
   failing on or off is a real choice in winter.
+- **No setting that weakens the node's own guards.** The sample interval is the main loop's tick,
+  where the dead-man is checked, so it must be from 5 to 15 s; offsets and altitudes are bounded
+  and finite; a simulated sensor is refused on a production node, whose rules would act on its
+  invented readings. `agent.toml` is held to the same limits.
 - **`agent.toml` wins.** A box configured by hand refuses every configuration from the leader.
-- **Applied whole, kept locally.** An accepted configuration is saved before the agent restarts
-  into it, and a reboot with the server down claims the saved lines at their failsafe levels at
-  once, as `agent.toml`'s would be.
+- **Applied whole, kept locally, never in a loop.** An accepted configuration is saved before the
+  agent restarts into it, and a reboot with the server down claims the saved lines at their
+  failsafe levels at once, as `agent.toml`'s would be. What decides a restart is whether the
+  settings differ from those it runs, not the revision. It refuses a change within 75 s of the
+  last, because systemd stops restarting a unit after five starts in 300 s. Saved lines it cannot
+  claim at start leave it bare and reachable rather than crash-looping.
 
 The confirmation, showing the hazard of an active-low line and recording the act on the node's
 history, belongs to the leader's web app, which is the only thing that publishes `config`. Until
@@ -386,17 +397,17 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    that also **allows anonymous connections**. Adding a listener to reach the LAN silently inherits
    that. `allow_anonymous false` has to land in the same change, not afterwards.
 
-   | Identity             | May publish                                  | May read                                               | Why                                                                            |
-   | -------------------- | -------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
-   | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry                                 | The only legitimate publisher of a command                                     |
-   | `greenhouse-server`  | **only** the hello request                   | the whole tree                                         | The follower's server; promoting it takes a credential change, not just config |
-   | `taldain-server`     | **only** the hello request                   | the whole tree                                         | The same, for taldain's packaged follower                                      |
-   | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status, server/hello-request  | A node that could command itself makes the controller's ownership meaningless  |
-   | `greenhouse`         | the same, for its own subtree                | the same                                               | Provisioned as a node; one node cannot speak for another                       |
-   | `patji`              | the same, for its own subtree                | the same                                               | The pumphouse node, whose relays fail on                                       |
-   | `braize`             | the same, for its own subtree                | the same                                               | The crawlspace Pico; its password is in plain text on the board                |
-   | `taldain`            | **only its own** subtree, never a command    | its heartbeat, update, server/status and hello-request | Sensor-only, so it has no gpio topics either way                               |
-   | `tempestas-observer` | **nothing**                                  | the whole tree                                         | The node credential cannot read its own samples, so a logger cannot borrow it  |
+   | Identity             | May publish                                  | May read                                                       | Why                                                                            |
+   | -------------------- | -------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+   | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry                                         | The only legitimate publisher of a command                                     |
+   | `greenhouse-server`  | **only** the hello request                   | the whole tree                                                 | The follower's server; promoting it takes a credential change, not just config |
+   | `taldain-server`     | **only** the hello request                   | the whole tree                                                 | The same, for taldain's packaged follower                                      |
+   | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status, server/hello-request          | A node that could command itself makes the controller's ownership meaningless  |
+   | `greenhouse`         | the same, for its own subtree                | the same                                                       | Provisioned as a node; one node cannot speak for another                       |
+   | `patji`              | the same, for its own subtree                | the same                                                       | The pumphouse node, whose relays fail on                                       |
+   | `braize`             | the same, for its own subtree                | the same                                                       | The crawlspace Pico; its password is in plain text on the board                |
+   | `taldain`            | **only its own** subtree, never a command    | its heartbeat, update, config, server/status and hello-request | Sensor-only for now; its configuration from the leader will claim its lines    |
+   | `tempestas-observer` | **nothing**                                  | the whole tree                                                 | The node credential cannot read its own samples, so a logger cannot borrow it  |
 
    A box set up as a new system by the server package keeps these identities in Mosquitto's dynamic
    security plugin instead, made by

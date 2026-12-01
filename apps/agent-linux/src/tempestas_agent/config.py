@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import tomllib
@@ -25,6 +26,11 @@ HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
 SAVED_SETTINGS_SUFFIX = ".json"
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
+# The sample interval is the main loop's tick, which is also when the dead-man is checked.
+MAX_SAMPLE_INTERVAL_S = 15
+MAX_TEMPERATURE_OFFSET_C = 20
+LOWEST_ALTITUDE_M = -500
+HIGHEST_ALTITUDE_M = 9000
 
 
 class ConfigError(ValueError):
@@ -141,8 +147,17 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         world=world,
         deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
         environment=environment_name,
-        config_revision=document.get("config_revision"),
+        config_revision=_read_config_revision(path, document),
     )
+
+
+def _read_config_revision(path: str | Path | None, document: dict) -> int | None:
+    if path is None or Path(path).suffix != SAVED_SETTINGS_SUFFIX:
+        return None
+    revision = document.get("config_revision")
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+        raise ConfigError(f"the saved settings' config_revision {revision!r} is not a revision")
+    return revision
 
 
 def read_node_settings(document: dict) -> tuple[SensorConfig, GpioConfig]:
@@ -279,8 +294,35 @@ def _validate_sensor(sensor: SensorConfig) -> None:
             f"sensor.co2_min_ppm ({sensor.co2_min_ppm}) must be below "
             f"co2_max_ppm ({sensor.co2_max_ppm})"
         )
-    if sensor.sample_interval_s < MIN_SAMPLE_INTERVAL_S:
-        raise ConfigError("sensor.sample_interval_s below 5s is pointless for these sensors")
+    if not isinstance(sensor.sensor_id, str) or not SENSOR_ID_PATTERN.match(sensor.sensor_id):
+        raise ConfigError(
+            f'sensor.sensor_id {sensor.sensor_id!r} must be letters, digits, "_", "." or "-"'
+        )
+    if not is_finite_between(
+        sensor.sample_interval_s, MIN_SAMPLE_INTERVAL_S, MAX_SAMPLE_INTERVAL_S
+    ):
+        raise ConfigError(
+            f"sensor.sample_interval_s must be from {MIN_SAMPLE_INTERVAL_S} s, below which these "
+            f"sensors repeat themselves, to {MAX_SAMPLE_INTERVAL_S} s, beyond which the dead-man "
+            "is checked too seldom"
+        )
+    if sensor.temperature_offset_c is not None and not is_finite_between(
+        sensor.temperature_offset_c, -MAX_TEMPERATURE_OFFSET_C, MAX_TEMPERATURE_OFFSET_C
+    ):
+        raise ConfigError(
+            f"sensor.temperature_offset_c must be within {MAX_TEMPERATURE_OFFSET_C} °C of zero"
+        )
+    if sensor.altitude_m is not None and not is_finite_between(
+        sensor.altitude_m, LOWEST_ALTITUDE_M, HIGHEST_ALTITUDE_M
+    ):
+        raise ConfigError(
+            f"sensor.altitude_m must be from {LOWEST_ALTITUDE_M} to {HIGHEST_ALTITUDE_M} m"
+        )
+
+
+def is_finite_between(value, lowest: float, highest: float) -> bool:
+    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return is_number and math.isfinite(value) and lowest <= value <= highest
 
 
 def _read_world(section: dict, environment) -> WorldConfig:

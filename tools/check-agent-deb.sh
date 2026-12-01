@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tools/check-agent-deb.sh <tempestas-agent .deb>
 # Installs the package in clean bookworm and trixie containers, checks its user, unit and imports,
-# starts it bare, takes settings from a stand-in leader and boots from them, then removes it.
+# starts it bare, takes settings from a stand-in leader and boots from them, then removes it;
+# then runs the unit under systemd on trixie through the same settings.
 
 set -euo pipefail
 
@@ -108,7 +109,86 @@ echo "  A remove keeps the saved settings and a purge removes them"
 IN_CONTAINER
 }
 
+SYSTEMD_RELEASE=trixie
+SYSTEMD_IMAGE="tempestas-check-systemd:$SYSTEMD_RELEASE"
+SYSTEMD_CONTAINER="tempestas-agent-check-$$"
+
+remove_systemd_container() {
+  docker rm --force "$SYSTEMD_CONTAINER" >/dev/null 2>&1 || true
+}
+
+# The unit as systemd runs it: its state directory under ProtectSystem=strict, and its restart into new settings.
+check_under_systemd() {
+  echo "Checking $(basename "$PACKAGE_FILE") on Debian $SYSTEMD_RELEASE under systemd" >&2
+  docker build --quiet --tag "$SYSTEMD_IMAGE" - >/dev/null <<DOCKERFILE
+FROM debian:$SYSTEMD_RELEASE
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
+CMD ["/lib/systemd/systemd"]
+DOCKERFILE
+  trap remove_systemd_container EXIT
+  docker run --detach --name "$SYSTEMD_CONTAINER" --privileged --cgroupns=private \
+    --tmpfs /run --tmpfs /run/lock \
+    --volume "$PACKAGE_FILE:/srv/tempestas-agent.deb:ro" "$SYSTEMD_IMAGE" >/dev/null
+  docker exec --interactive "$SYSTEMD_CONTAINER" bash -euo pipefail -s <<'UNDER_SYSTEMD'
+export DEBIAN_FRONTEND=noninteractive
+SAVED_SETTINGS=/var/lib/tempestas/agent/node-config.json
+NODE_ROOT=tempestas/v1/node/bench
+LEADER=bench-leader
+
+fail() {
+  echo "FAILED: $1" >&2
+  journalctl --unit tempestas-agent --no-pager | tail -n 30 >&2
+  exit 1
+}
+wait_until() {
+  local seconds="$1"
+  shift
+  for _ in $(seq "$seconds"); do
+    if "$@"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+is_system_up() {
+  case "$(systemctl is-system-running 2>/dev/null)" in running | degraded) return 0 ;; esac
+  return 1
+}
+is_agent_active() { systemctl is-active --quiet tempestas-agent; }
+has_restarted_into_saved_settings() {
+  journalctl --unit tempestas-agent --no-pager | grep -q "starting from the leader's settings saved in $SAVED_SETTINGS"
+}
+
+wait_until 90 is_system_up || fail "systemd did not finish booting"
+apt-get update -qq
+apt-get install -y -qq mosquitto /srv/tempestas-agent.deb >/dev/null
+# The image's policy-rc.d keeps an install from starting services.
+systemctl start mosquitto
+# A virtual environment, so a simulated sensor is a setting the agent will take.
+printf '%s\n' TEMPESTAS_NODE_ID=bench MQTT_URL=mqtt://127.0.0.1:1883 TEMPESTAS_ENVIRONMENT=bench-trial >/etc/tempestas/agent.env
+chmod 0600 /etc/tempestas/agent.env
+systemctl restart tempestas-agent
+wait_until 20 is_agent_active || fail "the bare agent did not start under systemd"
+test "$(stat -c '%U %a' /var/lib/tempestas/agent)" = "tempestas 750" || fail "the unit did not make its state directory"
+sleep 2
+mosquitto_pub -t "$NODE_ROOT/control/heartbeat" -q 0 \
+  -m "{\"schema\":\"heartbeat/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"controller\":\"$LEADER\",\"epoch\":1,\"agentVersion\":null}"
+sleep 1
+mosquitto_sub -t "$NODE_ROOT/config/result" -C 1 -W 20 >/tmp/config-result.json &
+result_listener=$!
+sleep 1
+mosquitto_pub -t "$NODE_ROOT/config" -q 1 \
+  -m "{\"schema\":\"nodeConfig/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"id\":\"bench-config\",\"issuedBy\":\"$LEADER\",\"expiresAt\":\"$(date -u -d '+1 minute' +%FT%TZ)\",\"revision\":1,\"sensor\":{\"kind\":\"simulated\"},\"lines\":[]}"
+wait "$result_listener" || fail "the agent did not answer the configuration"
+grep -q '"accepted": true' /tmp/config-result.json || fail "the configuration was refused: $(cat /tmp/config-result.json)"
+wait_until 30 has_restarted_into_saved_settings || fail "systemd did not restart the agent into its saved settings"
+wait_until 20 is_agent_active || fail "the agent did not stay up on its saved settings"
+test "$(stat -c '%U %a' "$SAVED_SETTINGS")" = "tempestas 640" || fail "the saved settings have the wrong owner or mode"
+echo "  Under systemd it saves settings in its state directory and restarts into them"
+UNDER_SYSTEMD
+}
+
 for debian_release in "${DEBIAN_RELEASES[@]}"; do
   check_in_container "$debian_release"
 done
+check_under_systemd
 echo "$(basename "$PACKAGE_FILE") installs, takes settings, boots from them and removes cleanly on ${DEBIAN_RELEASES[*]}" >&2

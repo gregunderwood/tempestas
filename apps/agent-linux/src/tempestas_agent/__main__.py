@@ -12,13 +12,21 @@ import signal
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import paho.mqtt.client as mqtt
 
 from . import contract
 from .agent import Agent, build_backends
-from .config import AgentConfig, ConfigError, load, refuse_real_hardware_in_a_virtual_environment
+from .config import (
+    AgentConfig,
+    ConfigError,
+    GpioConfig,
+    SensorConfig,
+    load,
+    refuse_real_hardware_in_a_virtual_environment,
+)
+from .gpio import GpioUnavailable
 from .release_layout import ReleaseLayout
 from .runtime import AlreadyRunning, SingleInstance, sd_notify
 
@@ -62,7 +70,7 @@ def main() -> int:
         log.error("refusing to start: %s", error)
         return EXIT_ALREADY_RUNNING
 
-    sensor, gpio = build_backends(config, is_simulated=arguments.simulated)
+    config, sensor, gpio = build_backends_or_start_bare(config, config_source, arguments.simulated)
     agent = Agent(
         config,
         client=None,
@@ -124,8 +132,11 @@ def parse_arguments() -> argparse.Namespace:
 @dataclass(frozen=True)
 class ConfigSource:
     path_to_load: str | None
-    # None when agent.toml configures the node, so the leader's settings are refused.
     saved_settings_path: str | None
+
+    @property
+    def is_from_saved_settings(self) -> bool:
+        return self.path_to_load is not None and self.path_to_load == self.saved_settings_path
 
 
 def choose_config_source(arguments: argparse.Namespace) -> ConfigSource:
@@ -141,6 +152,21 @@ def choose_config_source(arguments: argparse.Namespace) -> ConfigSource:
         return ConfigSource(saved_settings_file, saved_settings_file)
     log.warning("no settings file: starting bare, with no sensor and no pin")
     return ConfigSource(None, arguments.saved_config)
+
+
+def build_backends_or_start_bare(
+    config: AgentConfig, config_source: ConfigSource, is_simulated: bool
+):
+    """Saved settings it cannot claim must not crash-loop a node the leader then cannot reach."""
+    try:
+        sensor, gpio = build_backends(config, is_simulated=is_simulated)
+    except GpioUnavailable as error:
+        if not config_source.is_from_saved_settings:
+            raise
+        log.error("could not claim the saved settings' lines, so starting bare: %s", error)
+        config = replace(config, sensor=SensorConfig(), gpio=GpioConfig(), config_revision=None)
+        sensor, gpio = build_backends(config, is_simulated=is_simulated)
+    return config, sensor, gpio
 
 
 def find_optional_config_file(path: str | None) -> str | None:

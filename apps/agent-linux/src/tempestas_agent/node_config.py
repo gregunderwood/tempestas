@@ -5,28 +5,25 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import contract
 from .board import explain_pin_refusal
 from .config import (
     AgentConfig,
     ConfigError,
+    GpioConfig,
+    SensorConfig,
     read_node_settings,
     refuse_real_hardware_in_a_virtual_environment,
 )
-from .update_command import (
-    ANSWER_ALARM,
-    ANSWER_LOG,
-    judge_expiry,
-    judge_ownership,
-    parse_json_object,
-)
+from .update_command import ANSWER_LOG, judge_expiry, screen_owned_command
 
 ANSWER_RESULT = "result"
 SETTABLE_SENSOR_KINDS = ("none", "scd4x", "ds18b20", "simulated")
+SIMULATED_SENSOR_KIND = "simulated"
 GPIO_LEVELS = (0, 1)
 SAVED_SETTINGS_MODE = 0o640
 # Contract field -> agent.toml key, and the number type each must be.
@@ -54,6 +51,8 @@ class NodeConfigVerdict:
     revision: int | None = None
     refused_pins: list[dict] = field(default_factory=list)
     document: dict = field(default_factory=dict)
+    sensor: SensorConfig | None = None
+    gpio: GpioConfig | None = None
 
 
 def judge_node_config(
@@ -61,55 +60,39 @@ def judge_node_config(
     *,
     is_retained: bool,
     bound_controller: str | None,
-    is_configured_by_hand: bool,
+    takes_settings_from_leader: bool,
     current_config: AgentConfig,
     is_simulated: bool,
-    reserved_pins: dict[int, str],
+    read_reserved_pins: Callable[[str], dict[int, str]],
     now: datetime,
 ) -> NodeConfigVerdict:
     delivery = judge_delivery(payload, is_retained, bound_controller, now)
     if not delivery.is_accepted:
         return delivery
-    refusal = replace(delivery, is_accepted=False, answer=ANSWER_RESULT)
-    if is_configured_by_hand:
-        return replace(refusal, reason="this node is configured by agent.toml, which wins")
+    if not takes_settings_from_leader:
+        return build_refusal(delivery, "agent.toml configures this node, so it takes no settings")
     try:
         document = build_settings_document(delivery.document, delivery.revision)
     except SettingsRefused as error:
-        return replace(refusal, reason=str(error))
+        return build_refusal(delivery, str(error))
+    reserved_pins = read_reserved_pins(document["sensor"]["kind"])
     refused_pins = find_refused_pins(delivery.document["lines"], reserved_pins)
     if refused_pins:
-        return replace(
-            refusal, reason="it names pins this node will not claim", refused_pins=refused_pins
-        )
+        refusal = build_refusal(delivery, "it names pins this node will not claim")
+        return replace(refusal, refused_pins=refused_pins)
     try:
-        check_settings_would_start(document, current_config, is_simulated)
+        sensor, gpio = check_settings_would_start(document, current_config, is_simulated)
     except ConfigError as error:
-        return replace(refusal, reason=str(error))
-    return replace(delivery, document=document)
+        return build_refusal(delivery, str(error))
+    return replace(delivery, document=document, sensor=sensor, gpio=gpio)
 
 
 def judge_delivery(
     payload: bytes, is_retained: bool, bound_controller: str | None, now: datetime
 ) -> NodeConfigVerdict:
-    """The checks every command gets; an accepted verdict carries the parsed body."""
-    if payload.strip() == b"":
-        return NodeConfigVerdict(False, ANSWER_LOG, "empty payload (a retained clear)")
-    if is_retained:
-        return NodeConfigVerdict(
-            False,
-            ANSWER_ALARM,
-            "config carried the retain flag",
-            contract.AlarmCode.RETAINED_COMMAND_DROPPED,
-        )
-    body = parse_json_object(payload)
-    if body is None:
-        return NodeConfigVerdict(False, ANSWER_LOG, "payload is not a JSON object")
-    if contract.read_schema_major(body.get("schema")) != contract.SUPPORTED_MAJOR:
-        return NodeConfigVerdict(False, ANSWER_LOG, f"unsupported schema {body.get('schema')}")
-    gate_refusal = judge_ownership(body.get("issuedBy"), bound_controller) or judge_expiry(
-        body.get("expiresAt"), now
-    )
+    """The checks every owned command gets; an accepted verdict carries the parsed body."""
+    screen_refusal, body = screen_owned_command(payload, is_retained, bound_controller, "config")
+    gate_refusal = screen_refusal or judge_expiry(body.get("expiresAt"), now, "config")
     if gate_refusal is not None:
         return NodeConfigVerdict(
             False, gate_refusal.answer, gate_refusal.reason, gate_refusal.alarm
@@ -123,6 +106,10 @@ def judge_delivery(
             False, ANSWER_LOG, f"config revision {revision!r} is not a positive whole number"
         )
     return NodeConfigVerdict(True, command_id=command_id, revision=revision, document=body)
+
+
+def build_refusal(verdict: NodeConfigVerdict, reason: str) -> NodeConfigVerdict:
+    return replace(verdict, is_accepted=False, answer=ANSWER_RESULT, reason=reason)
 
 
 def is_positive_whole_number(value) -> bool:
@@ -152,6 +139,8 @@ def build_sensor_section(sensor) -> dict:
         raise SettingsRefused(f"sensor kind {json.dumps(kind)} is not one of {kinds}")
     section: dict = {"kind": kind}
     if "sensorId" in sensor:
+        if not isinstance(sensor["sensorId"], str):
+            raise SettingsRefused(f"sensor sensorId {json.dumps(sensor['sensorId'])} is not text")
         section["sensor_id"] = sensor["sensorId"]
     for contract_field, (key, number_types) in SENSOR_NUMBER_FIELDS.items():
         if contract_field not in sensor:
@@ -218,11 +207,16 @@ def find_refused_pins(lines: list[dict], reserved_pins: dict[int, str]) -> list[
 
 def check_settings_would_start(
     document: dict, current_config: AgentConfig, is_simulated: bool
-) -> None:
+) -> tuple[SensorConfig, GpioConfig]:
     """Refused now, rather than saved and then refused at every start."""
     sensor, gpio = read_node_settings(document)
     candidate = replace(current_config, sensor=sensor, gpio=gpio)
     refuse_real_hardware_in_a_virtual_environment(candidate, is_simulated)
+    if sensor.kind == SIMULATED_SENSOR_KIND and not (
+        candidate.is_virtual_environment or is_simulated
+    ):
+        raise ConfigError("a simulated sensor would feed invented readings to production's rules")
+    return sensor, gpio
 
 
 def save_settings(path: str | Path, document: dict) -> None:

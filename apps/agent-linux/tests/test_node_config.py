@@ -4,18 +4,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import stat
+import time
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import pytest
 
 from tempestas_agent import contract
 from tempestas_agent import gpio as gpio_backends
-from tempestas_agent.__main__ import build_subscriptions, choose_config_source
+from tempestas_agent.__main__ import (
+    ConfigSource,
+    build_backends_or_start_bare,
+    build_subscriptions,
+    choose_config_source,
+)
 from tempestas_agent.agent import Agent, build_backends
 from tempestas_agent.board import BoardPaths, read_one_wire_pin, read_reserved_pins
-from tempestas_agent.config import AgentConfig, load
+from tempestas_agent.config import AgentConfig, ConfigError, load
 from tempestas_agent.node_config import (
     ANSWER_RESULT,
     judge_node_config,
@@ -47,19 +55,24 @@ def build_config_body(**overrides) -> dict:
     return {**body, **overrides}
 
 
-def judge(body: dict | bytes, **context):
+def judge(body: dict | bytes, reserved_pins: dict[int, str] | None = None, **context):
     payload = body if isinstance(body, bytes) else json.dumps(body).encode()
     arguments = {
         "is_retained": False,
         "bound_controller": LEADER,
-        "is_configured_by_hand": False,
+        "takes_settings_from_leader": True,
         "current_config": BARE_CONFIG,
         "is_simulated": False,
-        "reserved_pins": {},
+        "read_reserved_pins": lambda sensor_kind: reserved_pins or {},
         "now": NOW,
         **context,
     }
     return judge_node_config(payload, **arguments)
+
+
+def judge_on_a_board_with_its_buses_off(body: dict, tmp_path):
+    paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
+    return judge(body, read_reserved_pins=partial(read_reserved_pins, paths=paths))
 
 
 class TestJudging:
@@ -92,7 +105,7 @@ class TestJudging:
         assert judge(build_config_body(revision=revision)).answer == ANSWER_LOG
 
     def test_agent_toml_wins_over_the_leader(self):
-        verdict = judge(build_config_body(), is_configured_by_hand=True)
+        verdict = judge(build_config_body(), takes_settings_from_leader=False)
         assert verdict.answer == ANSWER_RESULT
         assert "agent.toml" in verdict.reason
 
@@ -140,10 +153,29 @@ class TestJudging:
         verdict = judge(build_config_body(sensor={"kind": "scd4x", "sampleIntervalS": "fast"}))
         assert "sampleIntervalS" in verdict.reason
 
-    def test_refuses_settings_that_would_stop_the_agent_starting(self):
-        verdict = judge(build_config_body(sensor={"kind": "scd4x", "sampleIntervalS": 1}))
+    # The interval is the main loop's tick, where the dead-man is checked.
+    @pytest.mark.parametrize("interval", [1, 16, 3600, math.inf, math.nan])
+    def test_refuses_an_interval_that_starves_the_dead_man_or_repeats(self, interval):
+        verdict = judge(build_config_body(sensor={"kind": "scd4x", "sampleIntervalS": interval}))
         assert verdict.answer == ANSWER_RESULT
         assert "sample_interval_s" in verdict.reason
+
+    @pytest.mark.parametrize(
+        "sensor",
+        [
+            {"kind": "scd4x", "temperatureOffsetC": -math.inf},
+            {"kind": "scd4x", "temperatureOffsetC": 25},
+            {"kind": "scd4x", "altitudeM": 1_000_000_000},
+        ],
+    )
+    def test_refuses_an_offset_or_altitude_out_of_reason(self, sensor):
+        assert judge(build_config_body(sensor=sensor)).answer == ANSWER_RESULT
+
+    # A sensor id is a topic segment: "+" would stop the first sample publish.
+    @pytest.mark.parametrize("sensor_id", ["+", "", "a/b", 42])
+    def test_refuses_a_sensor_id_that_cannot_be_a_topic(self, sensor_id):
+        verdict = judge(build_config_body(sensor={"kind": "scd4x", "sensorId": sensor_id}))
+        assert verdict.answer == ANSWER_RESULT
 
     def test_a_virtual_node_refuses_real_hardware_unless_simulated(self):
         virtual_config = AgentConfig(node_id="bench", environment="staging")
@@ -151,19 +183,44 @@ class TestJudging:
         assert not judge(body, current_config=virtual_config).is_accepted
         assert judge(body, current_config=virtual_config, is_simulated=True).is_accepted
 
+    def test_a_production_node_refuses_a_simulated_sensor(self):
+        body = build_config_body(sensor={"kind": "simulated"}, lines=[])
+        assert "production" in judge(body).reason
+        assert judge(body, is_simulated=True).is_accepted
+
+    # The bus would be turned on from this same configuration, under the relay.
+    def test_refuses_the_pins_of_the_bus_its_sensor_needs_while_that_bus_is_off(self, tmp_path):
+        on_one_wire = build_config_body(
+            sensor={"kind": "ds18b20", "probes": [{"rom": "28-0123456789ab", "sensorId": "air"}]},
+            lines=[{"pin": 4, "failsafe": 0}],
+        )
+        on_i2c = build_config_body(lines=[{"pin": 3, "failsafe": 0}])
+        for body in (on_one_wire, on_i2c):
+            verdict = judge_on_a_board_with_its_buses_off(body, tmp_path)
+            assert verdict.refused_pins, body["sensor"]["kind"]
+
+    def test_with_no_sensor_and_the_buses_off_their_pins_are_free(self, tmp_path):
+        body = build_config_body(sensor={"kind": "none"}, lines=[{"pin": 4, "failsafe": 0}])
+        assert judge_on_a_board_with_its_buses_off(body, tmp_path).is_accepted
+
 
 class TestBoard:
     def test_reserves_nothing_while_the_buses_are_off(self, tmp_path):
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
-        assert read_reserved_pins(paths) == {}
+        assert read_reserved_pins("none", paths) == {}
 
     def test_reserves_the_i2c_and_one_wire_pins_while_they_are_on(self, tmp_path):
         (tmp_path / "i2c-1").touch()
-        (tmp_path / "w1").mkdir()
+        (tmp_path / "w1" / "w1_bus_master2").mkdir(parents=True)
         boot_config = tmp_path / "config.txt"
         boot_config.write_text("dtparam=i2c_arm=on\ndtoverlay=w1-gpio,gpiopin=17\n")
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), (str(boot_config),))
-        assert sorted(read_reserved_pins(paths)) == [2, 3, 17]
+        assert sorted(read_reserved_pins("none", paths)) == [2, 3, 17]
+
+    def test_reserves_the_bus_a_sensor_needs_before_it_is_on(self, tmp_path):
+        paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
+        assert sorted(read_reserved_pins("scd4x", paths)) == [2, 3]
+        assert sorted(read_reserved_pins("ds18b20", paths)) == [4]
 
     def test_the_one_wire_pin_defaults_to_bcm_4(self, tmp_path):
         boot_config = tmp_path / "config.txt"
@@ -197,7 +254,7 @@ def make_agent(tmp_path, config: AgentConfig = BARE_CONFIG, has_saved_settings_p
         NoSensors(),
         gpio_backends.NoGpio(),
         saved_settings_path=saved_settings_path,
-        read_reserved_pins=lambda: I2C_RESERVED,
+        read_reserved_pins=lambda sensor_kind: I2C_RESERVED,
     )
     agent.bound_controller = LEADER
     return agent
@@ -232,11 +289,33 @@ class TestAgent:
         assert not (tmp_path / "node-config.json").exists()
         assert not agent.restart_requested.is_set()
 
-    def test_the_revision_it_runs_is_confirmed_without_a_restart(self, tmp_path):
+    def test_settings_it_already_runs_are_confirmed_without_a_restart(self, tmp_path):
         agent = make_agent(tmp_path, AgentConfig(node_id="bench", config_revision=1))
-        deliver(agent, build_config_body())
+        deliver(agent, build_config_body(revision=2, sensor={"kind": "none"}, lines=[]))
         assert results_published(agent)[0]["accepted"] is True
         assert not agent.restart_requested.is_set()
+        assert agent.build_hello_payload()["configRevision"] == 2
+        assert json.loads((tmp_path / "node-config.json").read_text())["config_revision"] == 2
+
+    # A rebuilt leader counts from 1 again; what decides is what the node runs.
+    def test_new_settings_under_the_revision_it_runs_are_still_applied(self, tmp_path):
+        agent = make_agent(tmp_path, AgentConfig(node_id="bench", config_revision=1))
+        deliver(agent, build_config_body(revision=1))
+        assert results_published(agent)[0]["accepted"] is True
+        assert agent.restart_requested.is_set()
+
+    # systemd gives up after five starts in 300 s, and every applied change is a start.
+    def test_waits_between_changes_that_each_cost_a_restart(self, tmp_path):
+        agent = make_agent(tmp_path)
+        (tmp_path / "node-config.json").write_text("{}")
+        deliver(agent, build_config_body())
+        (result,) = results_published(agent)
+        assert result["accepted"] is False
+        assert "once 75 s have passed" in result["reason"]
+        long_ago = time.time() - 120
+        os.utime(tmp_path / "node-config.json", (long_ago, long_ago))
+        deliver(agent, build_config_body())
+        assert results_published(agent)[-1]["accepted"] is True
 
     def test_a_node_run_from_agent_toml_refuses_the_leader(self, tmp_path):
         agent = make_agent(tmp_path, has_saved_settings_path=False)
@@ -303,3 +382,52 @@ class TestStartingFrom:
         config = load(saved_file, environment=NODE_ENVIRONMENT)
         _, gpio = build_backends(config, is_simulated=True)
         assert gpio.failsafe_levels == {16: 1, 20: 0}
+
+
+class UnclaimableGpio(gpio_backends.SimulatedGpio):
+    def claim(self, lines, failsafe):
+        if lines:
+            raise gpio_backends.GpioUnavailable("line 16 is busy")
+
+
+class TestSettingsThatCannotRun:
+    def test_saved_lines_it_cannot_claim_start_it_bare_and_reachable(self, tmp_path, monkeypatch):
+        saved_file = tmp_path / "node-config.json"
+        save_settings(saved_file, judge(build_config_body(sensor={"kind": "none"})).document)
+        monkeypatch.setattr(gpio_backends, "build", lambda *arguments: UnclaimableGpio())
+        config = load(saved_file, environment=NODE_ENVIRONMENT)
+        source = ConfigSource(str(saved_file), str(saved_file))
+        config, sensor, _ = build_backends_or_start_bare(config, source, is_simulated=True)
+        assert config.has_gpio is False
+        assert config.config_revision is None
+        assert sensor.sensors() == []
+
+    def test_agent_toml_lines_it_cannot_claim_still_stop_it(self, tmp_path, monkeypatch):
+        hand_written = tmp_path / "agent.toml"
+        hand_written.write_text(
+            'node_id = "bench"\n[gpio]\nlines = [16]\n[gpio.failsafe]\n16 = 1\n'
+        )
+        monkeypatch.setattr(gpio_backends, "build", lambda *arguments: UnclaimableGpio())
+        config = load(hand_written, environment={})
+        with pytest.raises(gpio_backends.GpioUnavailable):
+            build_backends_or_start_bare(config, ConfigSource(str(hand_written), None), True)
+
+    def test_a_revision_in_agent_toml_is_ignored(self, tmp_path):
+        hand_written = tmp_path / "agent.toml"
+        hand_written.write_text('node_id = "bench"\nconfig_revision = 9\n')
+        assert load(hand_written, environment={}).config_revision is None
+
+    @pytest.mark.parametrize("revision", [0, "3", True])
+    def test_saved_settings_with_a_bad_revision_are_refused(self, tmp_path, revision):
+        saved_file = tmp_path / "node-config.json"
+        saved_file.write_text(json.dumps({"config_revision": revision}))
+        with pytest.raises(ConfigError, match="config_revision"):
+            load(saved_file, environment=NODE_ENVIRONMENT)
+
+    def test_agent_toml_is_held_to_the_same_interval(self, tmp_path):
+        hand_written = tmp_path / "agent.toml"
+        hand_written.write_text(
+            'node_id = "bench"\n[sensor]\nkind = "scd4x"\nsample_interval_s = 60\n'
+        )
+        with pytest.raises(ConfigError, match="dead-man"):
+            load(hand_written, environment={})

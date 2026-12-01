@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -20,7 +21,13 @@ from . import sensor as sensor_backends
 from .config import NO_SENSOR_KIND, AgentConfig, refuse_real_hardware_in_a_virtual_environment
 from .ds18b20 import Ds18b20Sensors, Probe
 from .instants import parse_instant
-from .node_config import ANSWER_RESULT, NodeConfigVerdict, judge_node_config, save_settings
+from .node_config import (
+    ANSWER_RESULT,
+    NodeConfigVerdict,
+    build_refusal,
+    judge_node_config,
+    save_settings,
+)
 from .release_installer import ReleaseInstaller
 from .release_layout import ReleaseLayout, UpdateOutcome
 from .update_command import ANSWER_ALARM, ANSWER_FAILED_STATUS, UpdateVerdict, judge_update_command
@@ -44,6 +51,8 @@ log = logging.getLogger("tempestas.agent")
 BOOT_ID_HEX_LENGTH = 12
 MILLISECONDS_PER_SECOND = 1000
 SEVERITY_CRITICAL = "critical"
+# systemd gives up after 5 starts in 300 s, and each applied change is one of them.
+MIN_SECONDS_BETWEEN_APPLIED_SETTINGS = 75
 SEVERITY_INFO = "info"
 SCD4X_METRICS = ("temperature", "humidity", "co2")
 SERVER_ONLINE = "online"
@@ -464,30 +473,49 @@ class Agent:
             payload,
             is_retained=is_retained,
             bound_controller=self.bound_controller,
-            is_configured_by_hand=self.saved_settings_path is None,
+            takes_settings_from_leader=self.saved_settings_path is not None,
             current_config=self.config,
             is_simulated=self.is_simulated,
-            reserved_pins=self._read_reserved_pins(),
+            read_reserved_pins=self._read_reserved_pins,
             now=datetime.now(UTC),
         )
         if not verdict.is_accepted:
             self._report_node_config_refusal(verdict)
             return
-        if verdict.revision == self.config.config_revision:
-            # A redelivery of what it already runs: confirm it without restarting.
-            self.publish_node_config_result(verdict)
+        if self._is_running_settings_of(verdict):
+            self._record_revision_it_already_runs(verdict)
             return
+        reason_to_wait = self._explain_why_it_cannot_restart_yet()
+        if reason_to_wait is not None:
+            self._report_node_config_refusal(build_refusal(verdict, reason_to_wait))
+            return
+        self._save_and_restart_into(verdict)
+
+    def _is_running_settings_of(self, verdict: NodeConfigVerdict) -> bool:
+        return (verdict.sensor, verdict.gpio) == (self.config.sensor, self.config.gpio)
+
+    def _record_revision_it_already_runs(self, verdict: NodeConfigVerdict) -> None:
+        if not self._save_or_refuse(verdict):
+            return
+        self.config = replace(self.config, config_revision=verdict.revision)
+        self.publish_node_config_result(verdict)
+
+    def _explain_why_it_cannot_restart_yet(self) -> str | None:
+        """Each change costs a restart, and too many in a row and systemd stops restarting it."""
         try:
-            save_settings(self.saved_settings_path, verdict.document)
-        except OSError as error:
-            self._report_node_config_refusal(
-                replace(
-                    verdict,
-                    is_accepted=False,
-                    answer=ANSWER_RESULT,
-                    reason=f"could not save it: {error}",
-                )
-            )
+            applied_at = os.stat(self.saved_settings_path).st_mtime
+        except OSError:
+            return None
+        seconds_since_applied = time.time() - applied_at
+        if seconds_since_applied >= MIN_SECONDS_BETWEEN_APPLIED_SETTINGS:
+            return None
+        return (
+            f"it applied settings {seconds_since_applied:.0f} s ago; send these again once "
+            f"{MIN_SECONDS_BETWEEN_APPLIED_SETTINGS} s have passed"
+        )
+
+    def _save_and_restart_into(self, verdict: NodeConfigVerdict) -> None:
+        if not self._save_or_refuse(verdict):
             return
         log.warning(
             "saved configuration revision %s from the leader; restarting to apply it",
@@ -495,6 +523,14 @@ class Agent:
         )
         self.publish_node_config_result(verdict)
         self.request_restart()
+
+    def _save_or_refuse(self, verdict: NodeConfigVerdict) -> bool:
+        try:
+            save_settings(self.saved_settings_path, verdict.document)
+        except OSError as error:
+            self._report_node_config_refusal(build_refusal(verdict, f"could not save it: {error}"))
+            return False
+        return True
 
     def _report_node_config_refusal(self, verdict: NodeConfigVerdict) -> None:
         log.warning("refused a configuration: %s", verdict.reason)

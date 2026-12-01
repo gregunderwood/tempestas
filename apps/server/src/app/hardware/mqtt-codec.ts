@@ -47,14 +47,16 @@ export type NodeTopicKind =
   | 'alarm'
   | 'update'
   | 'update-status'
+  | 'node-config'
   | 'unknown';
 
 /** Topics only this server may publish; anything else on them is a controller conflict. */
-export type CommandTopicKind = 'gpio-set' | 'update';
+export type CommandTopicKind = 'gpio-set' | 'update' | 'node-config';
 
 const COMMAND_ISSUER_FIELDS: Record<CommandTopicKind, string> = {
   'gpio-set': 'issuedBy',
   update: 'issuedBy',
+  'node-config': 'issuedBy',
 };
 
 const COMMAND_TOPIC_KINDS: ReadonlySet<NodeTopicKind> = new Set(
@@ -94,6 +96,7 @@ const FIXED_SUBTOPIC_KINDS = new Map<string, NodeTopicKind>([
   ['alarm', 'alarm'],
   ['update', 'update'],
   ['update/status', 'update-status'],
+  ['config', 'node-config'],
 ]);
 
 /** `tempestas/v1/node/elantris/sensor/scd4x-0/sample` -> its parts, or null. */

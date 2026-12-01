@@ -239,7 +239,7 @@ export interface NodeConfigPayload extends MqttEnvelope {
   issuedBy: string;
   /** Rejected as COMMAND_EXPIRED after this instant. */
   expiresAt: string;
-  /** Rises with each configuration the leader sends; the node reports the one it runs in its hello. */
+  /** The leader's count, which the node reports back in its hello; the node never orders by it. */
   revision: number;
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];

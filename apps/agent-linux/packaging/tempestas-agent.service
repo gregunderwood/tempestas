@@ -18,7 +18,7 @@ Type=notify
 NotifyAccess=main
 User=tempestas
 Group=tempestas
-SupplementaryGroups=i2c gpio
+# The user's own groups, which the install grants only where the board has gpio and i2c; naming a missing one fails the start.
 
 # The system interpreter, so the distro's compiled lgpio is importable; the pure-Python dependencies ride in vendor/.
 ExecStart=/usr/bin/python3 -m tempestas_agent --config-if-present /etc/tempestas/agent.toml --saved-config /var/lib/tempestas/agent/node-config.json

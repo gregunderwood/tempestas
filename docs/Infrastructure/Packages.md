@@ -55,7 +55,7 @@ unit.
 - **The package never writes `agent.toml`, and the agent starts bare without one.** Its name and
   broker login come from `agent.env`; it announces no sensor and claims no relay line until the
   leader sends its configuration, which it saves in `/var/lib/tempestas/agent/node-config.json`
-  (the unit's state directory) and boots from from then on. See
+  (the unit's state directory) and boots from after that. See
   [Who may claim a pin](../Safety.md#who-may-claim-a-pin). An `agent.toml` wins over it, and one
   the agent cannot read stops it rather than starting it bare. A purge removes the saved
   configuration; a remove keeps it. The unit has `ConditionPathExists` on `agent.env` only, so until

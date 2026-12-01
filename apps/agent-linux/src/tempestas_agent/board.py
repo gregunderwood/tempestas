@@ -11,32 +11,43 @@ HEADER_PINS = range(2, 28)
 I2C_PINS = (2, 3)
 DEFAULT_ONE_WIRE_PIN = 4
 I2C_DEVICE = "/dev/i2c-1"
-ONE_WIRE_MASTER = "/sys/bus/w1/devices/w1_bus_master1"
+ONE_WIRE_DEVICES = "/sys/bus/w1/devices"
+ONE_WIRE_MASTER_PREFIX = "w1_bus_master"
 BOOT_CONFIG_FILES = ("/boot/firmware/config.txt", "/boot/config.txt")
 ONE_WIRE_OVERLAY = re.compile(r"^\s*dtoverlay\s*=\s*w1-gpio\b(?P<parameters>[^#]*)", re.MULTILINE)
 GPIO_PIN_PARAMETER = re.compile(r",\s*gpiopin\s*=\s*(?P<pin>\d+)")
+SENSORS_ON_I2C = ("scd4x",)
+SENSORS_ON_ONE_WIRE = ("ds18b20",)
+I2C_REASON = "it carries the I2C bus"
+ONE_WIRE_REASON = "it carries the 1-wire bus"
 
 
 @dataclass(frozen=True)
 class BoardPaths:
     i2c_device: str = I2C_DEVICE
-    one_wire_master: str = ONE_WIRE_MASTER
+    one_wire_devices: str = ONE_WIRE_DEVICES
     boot_config_files: tuple[str, ...] = BOOT_CONFIG_FILES
 
 
 THIS_BOARD = BoardPaths()
 
 
-def read_reserved_pins(paths: BoardPaths = THIS_BOARD) -> dict[int, str]:
+def read_reserved_pins(sensor_kind: str, paths: BoardPaths = THIS_BOARD) -> dict[int, str]:
+    """The bus pins in use now, and those the sensor will need once its bus is turned on."""
     reserved: dict[int, str] = {}
-    if Path(paths.i2c_device).exists():
+    if Path(paths.i2c_device).exists() or sensor_kind in SENSORS_ON_I2C:
         for pin in I2C_PINS:
-            reserved[pin] = "it carries the I2C bus, which is on"
-    if Path(paths.one_wire_master).exists():
-        reserved[read_one_wire_pin(paths.boot_config_files)] = (
-            "it carries the 1-wire bus, which is on"
-        )
+            reserved[pin] = I2C_REASON
+    if has_one_wire_master(paths.one_wire_devices) or sensor_kind in SENSORS_ON_ONE_WIRE:
+        reserved[read_one_wire_pin(paths.boot_config_files)] = ONE_WIRE_REASON
     return reserved
+
+
+def has_one_wire_master(one_wire_devices: str) -> bool:
+    directory = Path(one_wire_devices)
+    if not directory.is_dir():
+        return False
+    return any(entry.name.startswith(ONE_WIRE_MASTER_PREFIX) for entry in directory.iterdir())
 
 
 def read_one_wire_pin(boot_config_files: tuple[str, ...]) -> int:
