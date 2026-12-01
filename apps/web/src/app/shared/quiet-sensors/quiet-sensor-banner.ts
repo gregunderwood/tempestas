@@ -25,28 +25,26 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
         <span class="banner__mark" aria-hidden="true">&#9888;</span>
         <div class="banner__body">
           <p class="banner__headline" role="alert">{{ shown.headline }}</p>
-          @if (!isCollapsed()) {
-            <div [id]="detailsId">
-              @if (shown.hasRulesStillCovered) {
-                <p>The rules still have other sensors to go on.</p>
-              }
-              @if (shown.quietSensors.length > 0) {
-                <p>Not reporting:</p>
-                <ul class="banner__sensors">
-                  @for (sensor of shown.quietSensors; track sensor.key) {
-                    <li>
-                      <a [routerLink]="['/nodes', sensor.nodeId]">{{
-                        sensor.key
-                      }}</a>
-                      since {{ sensor.lastReadingAt | date: 'HH:mm' }} ({{
-                        sensor.quietFor
-                      }})
-                    </li>
-                  }
-                </ul>
-              }
-            </div>
-          }
+          <div [id]="detailsId" [hidden]="isCollapsed()">
+            @if (shown.hasRulesStillCovered) {
+              <p>The rules still have other sensors to go on.</p>
+            }
+            @if (shown.quietSensors.length > 0) {
+              <p>Not reporting:</p>
+              <ul class="banner__sensors">
+                @for (sensor of shown.quietSensors; track sensor.key) {
+                  <li>
+                    <a [routerLink]="['/nodes', sensor.nodeId]">{{
+                      sensor.key
+                    }}</a>
+                    since {{ sensor.lastReadingAt | date: 'HH:mm' }} ({{
+                      sensor.quietFor
+                    }})
+                  </li>
+                }
+              </ul>
+            }
+          </div>
         </div>
         <button
           type="button"
@@ -140,8 +138,11 @@ export class QuietSensorBanner {
   );
 
   constructor() {
+    // Only a status that says so: before the first one nothing is known, and a hide must survive a reload.
     effect(() => {
-      if (isAllClear(this.status())) this.forgetHidden();
+      if (this.status() !== null && this.summary() === null) {
+        this.forgetHidden();
+      }
     });
   }
 
@@ -158,9 +159,4 @@ export class QuietSensorBanner {
     this.hiddenSignature.set(null);
     this.storage?.removeItem(HIDDEN_BANNER_STORAGE_KEY);
   }
-}
-
-// Only a status that says so: before the first one arrives nothing is known, and a hide must survive a reload.
-function isAllClear(status: SystemStatus | null): boolean {
-  return status !== null && summarizeQuietSensors(status) === null;
 }

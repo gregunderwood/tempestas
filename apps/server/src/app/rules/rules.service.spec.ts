@@ -114,6 +114,7 @@ interface Setup {
     observedAt: Date;
   }[];
   latestReadingsBySensor?: { slug: string; sensorId: string; latest: Date }[];
+  quietSensors?: QuietSensors;
   devicesByRole?: Partial<Record<DeviceRole, DeviceEntity[]>>;
   turnOn?: ReturnType<typeof vi.fn>;
   turnOff?: ReturnType<typeof vi.fn>;
@@ -198,10 +199,13 @@ function makeService(setup: Setup = {}) {
     hardware as HardwareService,
     setup.staleSensorPeriodLog ??
       new StaleSensorPeriodLog(staleSensorPeriodTable.repository),
-    new QuietSensors(readings, {
-      find: async () =>
-        (setup.latestReadingsBySensor ?? []).map((row) => ({ slug: row.slug })),
-    } as unknown as Repository<NodeEntity>),
+    setup.quietSensors ??
+      new QuietSensors(readings, {
+        find: async () =>
+          (setup.latestReadingsBySensor ?? []).map((row) => ({
+            slug: row.slug,
+          })),
+      } as unknown as Repository<NodeEntity>),
   );
   return {
     service,
@@ -748,6 +752,28 @@ describe('system status fan-out', () => {
           }),
         ],
       }),
+    );
+  });
+
+  // The alarm is sensorStale; the quiet-sensor list only describes it.
+  it('still raises sensorStale when the quiet sensors cannot be listed', async () => {
+    const { service, publishSystemStatus } = makeService({
+      samples: [
+        {
+          slug: 'elantris',
+          temperature: 20,
+          co2: 800,
+          observedAt: new Date('2026-01-10T19:00:00Z'),
+        },
+      ],
+      quietSensors: {
+        find: vi.fn().mockRejectedValue(new Error('db gone')),
+      } as unknown as QuietSensors,
+    });
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ sensorStale: true, quietSensors: [] }),
     );
   });
 

@@ -17,6 +17,7 @@ import {
   type RuleReason,
   type RulesEvaluation,
   type RulesCycle,
+  type QuietSensor,
   type StaleControl,
   type StaleControlDevice,
 } from '@tempestas/domain';
@@ -219,7 +220,7 @@ export class RulesService implements OnApplicationBootstrap {
       at: now.toISOString(),
       sensorStale: staleRoles.length > 0,
       staleRoles,
-      quietSensors: await this.quietSensors.find(now),
+      quietSensors: await this.findQuietSensorsOrNone(now),
       staleControls: await this.collectStaleControls(
         evaluations,
         zoneNamesBySlug,
@@ -230,6 +231,18 @@ export class RulesService implements OnApplicationBootstrap {
       isLeading: this.hardware.isLeader,
       lastEvaluationAt: lastEvaluationAt ?? null,
     });
+  }
+
+  // The alarm must not wait on the detail that describes it: sensorStale goes out regardless.
+  private async findQuietSensorsOrNone(now: Date): Promise<QuietSensor[]> {
+    try {
+      return await this.quietSensors.find(now);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not list quiet sensors for the status: ${describeError(error)}`,
+      );
+      return [];
+    }
   }
 
   // Per zone and with each device, so the banner can say which heater is doing what.

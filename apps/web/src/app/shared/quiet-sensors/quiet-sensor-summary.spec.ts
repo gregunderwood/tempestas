@@ -173,6 +173,30 @@ describe('summarizeQuietSensors', () => {
     expect(failed?.signature).not.toBe(applied?.signature);
   });
 
+  // The first tick reports applied, every later one already-in-state; both read "turned ON".
+  it('keeps its signature when only the dispatch bookkeeping changes', () => {
+    const firstTick = summarizeQuietSensors(
+      statusOf({ sensorStale: true, staleControls: [control()] }),
+    );
+    const laterTick = summarizeQuietSensors(
+      statusOf({
+        sensorStale: true,
+        staleControls: [
+          control({
+            devices: [
+              {
+                deviceId: 'heater-1',
+                deviceName: 'Heater',
+                outcome: 'already-in-state',
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(laterTick?.signature).toBe(firstTick?.signature);
+  });
+
   it('changes its signature when a device starts doing something else', () => {
     const holding = summarizeQuietSensors(
       statusOf({

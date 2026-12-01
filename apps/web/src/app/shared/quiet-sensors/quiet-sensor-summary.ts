@@ -138,7 +138,7 @@ function buildSignature(status: SystemStatus): string {
     .flatMap((control) =>
       control.devices.map(
         (device) =>
-          `${control.zoneSlug}:${control.role}:${control.desired}:${device.deviceId}:${device.outcome}`,
+          `${control.zoneSlug}:${device.deviceId}:${describeDevice(control, device)}`,
       ),
     )
     .sort();

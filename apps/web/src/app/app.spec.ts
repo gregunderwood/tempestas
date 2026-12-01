@@ -249,7 +249,7 @@ describe('App shell stale-sensor banner', () => {
     expect(banner()?.textContent).toContain(
       '1 sensor quiet · Pumphouse: Heater turned ON',
     );
-    expect(banner()?.querySelector('ul')).toBeNull();
+    expect(banner()?.querySelector('ul')?.closest('[hidden]')).not.toBeNull();
     expect(hideButton(banner())?.textContent?.trim()).toBe('Show');
   });
 
@@ -315,6 +315,10 @@ describe('App shell stale-sensor banner', () => {
     fixture.detectChanges();
     expect(hideButton(banner())).toBe(toggle);
     expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    const controlled = banner()?.querySelector(
+      `#${toggle?.getAttribute('aria-controls')}`,
+    );
+    expect(controlled).not.toBeNull();
   });
 
   it('opens again on Show', () => {
@@ -323,7 +327,7 @@ describe('App shell stale-sensor banner', () => {
     fixture.detectChanges();
     hideButton(banner())?.click();
     fixture.detectChanges();
-    expect(banner()?.querySelector('ul')).not.toBeNull();
+    expect(banner()?.querySelector('ul')?.closest('[hidden]')).toBeNull();
   });
 });
 
