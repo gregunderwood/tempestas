@@ -123,7 +123,12 @@ interface MqttEnvelope {
   server refuses a node whose environment is not its own, readings and all; see
   [Safety](../Safety.md#only-production-reaches-real-equipment). The only channel that carries
   capabilities, which is why an unknown slug can register from a `hello` but not from a status
-  message. See [Nodes](Nodes.md).
+  message. From 1.5 it also carries `configRevision` and `configId`, the revision and command `id`
+  of the leader's configuration the node runs, both `null` when it runs from `agent.toml`, bare,
+  or on saved settings it could not wholly apply. Each leader numbers its own revisions, so only
+  the `id` says whose they are. It carries `takesConfig` too, true when the node takes its
+  settings from the leader, so the leader offers its pins only to a node that will claim them.
+  See [Nodes](Nodes.md).
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
   reports `valid: false, value: null` and **never** substitutes a last-known-good value.
 - **`gpio/set`** — `id`, `issuedBy`, `expiresAt`, and `lines: [{ pin, level, label? }]`.
@@ -156,15 +161,13 @@ interface MqttEnvelope {
   `lines` with their failsafe levels. The node's whole configuration, replacing the last. See
   [the config command](#the-config-command).
 - **`config/result`** (1.5) — the command's `id` and `revision`, `accepted`, and when refused a
-  `reason` and `refusedPins: [{ pin, reason }]`. From 1.5 `hello` also carries `configRevision`,
-  the revision the node runs, or `null` when it runs from `agent.toml`, bare, or on saved settings
-  it could not wholly apply, which it raises as `SETTINGS_NOT_APPLIED` straight after every hello. It carries `takesConfig`
-  too, true when the node takes its settings from the leader, so the leader offers its pins only to
-  a node that will claim them.
+  `reason` and `refusedPins: [{ pin, reason }]`. Saved settings the node could not wholly apply
+  at start are raised as `SETTINGS_NOT_APPLIED` straight after every hello.
 - **`server/hello-request`** (1.3) — `requestedBy`, the asking server's controller id, for whoever
   watches the bus. Every node answers a live one with its `hello`, followed only by
-  `SETTINGS_NOT_APPLIED` while it runs on a fallback: no line moves, no binding changes. A follower publishes it once its subscribe is acknowledged, on every connect,
-  because it may not speak on `server/status`. The leader never needs it: its `online` already
+  `SETTINGS_NOT_APPLIED` while it runs on a fallback: no line moves, no binding changes. A
+  follower publishes it once its subscribe is acknowledged, on every connect, because it may not
+  speak on `server/status`. The leader never needs it: its `online` already
   draws the hellos. A node ignores a retained one, which is the broker's replay on its own connect
   and already answered by its announce, and an empty one. There is no rate limit: only a server
   credential may publish it, and a server asks once per broker connect, so the worst case is one

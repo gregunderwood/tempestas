@@ -31,6 +31,7 @@ function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
     lastSeenAt: NOW,
     takesConfig: true,
     configRevision: null,
+    configId: null,
     settingsProblem: null,
     sensorSettings: SENSOR,
     ...overrides,
@@ -167,7 +168,21 @@ function makeService({
     await settle();
   }
 
-  return { service, sendRows, sendNodeConfig, clock, changes, answer, nodes };
+  function reportRunningFirstSend(): void {
+    nodes[0].configRevision = sendRows[0].revision;
+    nodes[0].configId = sendRows[0].id;
+  }
+
+  return {
+    service,
+    sendRows,
+    sendNodeConfig,
+    clock,
+    changes,
+    answer,
+    nodes,
+    reportRunningFirstSend,
+  };
 }
 
 async function settle(): Promise<void> {
@@ -454,10 +469,10 @@ describe('NodeConfigurationsService results', () => {
 
 describe('NodeConfigurationsService.summarize', () => {
   it('is up to date once the node runs the accepted revision and nothing changed since', async () => {
-    const { service, answer, nodes } = makeService();
+    const { service, answer, nodes, reportRunningFirstSend } = makeService();
     await service.send('taldain-uuid', CONFIRMED);
     await answer();
-    nodes[0].configRevision = 1;
+    reportRunningFirstSend();
 
     const summary = (
       await service.summarize([{ node: nodes[0], isOnline: true }])
@@ -484,10 +499,12 @@ describe('NodeConfigurationsService.summarize', () => {
 
   it('is not up to date once a device changed after the node took its settings', async () => {
     const fan = device();
-    const { service, answer, nodes } = makeService({ devices: [fan] });
+    const { service, answer, nodes, reportRunningFirstSend } = makeService({
+      devices: [fan],
+    });
     await service.send('taldain-uuid', CONFIRMED);
     await answer();
-    nodes[0].configRevision = 1;
+    reportRunningFirstSend();
     fan.isOnWhenCutOff = true;
 
     const summary = (
@@ -505,10 +522,12 @@ describe('NodeConfigurationsService.summarize', () => {
       isOnWhenCutOff: null,
     });
     const devices = [device()];
-    const { service, answer, nodes } = makeService({ devices });
+    const { service, answer, nodes, reportRunningFirstSend } = makeService({
+      devices,
+    });
     await service.send('taldain-uuid', CONFIRMED);
     await answer();
-    nodes[0].configRevision = 1;
+    reportRunningFirstSend();
     devices.push(undecided);
 
     const summary = (
@@ -519,13 +538,13 @@ describe('NodeConfigurationsService.summarize', () => {
     expect(summary?.cannotSendBecause).toMatch(/Grow Light/);
   });
 
-  // Another leader, numbering its own sends, may have sent the node a revision 2 of its own.
-  it('is not up to date on a revision this server never heard the node accept', async () => {
-    const { service, clock, nodes } = makeService();
+  // Each leader numbers its own sends, so a failover and back can leave the node on another's revision 1.
+  it("is not up to date on another leader's send under the same revision", async () => {
+    const { service, answer, nodes } = makeService();
     await service.send('taldain-uuid', CONFIRMED);
-    clock.advanceSeconds(NODE_CONFIGURATION_ANSWER_TIMEOUT_MS / 1000);
-    await service.sweepUnansweredSends();
+    await answer();
     nodes[0].configRevision = 1;
+    nodes[0].configId = 'another-leaders-send';
 
     const summary = (
       await service.summarize([{ node: nodes[0], isOnline: true }])
@@ -534,17 +553,18 @@ describe('NodeConfigurationsService.summarize', () => {
     expect(summary?.isUpToDate).toBe(false);
   });
 
-  it('is not up to date when the node reports a revision it refused', async () => {
-    const { service, answer, nodes } = makeService();
+  it('is up to date on a send whose answer was lost, since the node names it', async () => {
+    const { service, clock, nodes, reportRunningFirstSend } = makeService();
     await service.send('taldain-uuid', CONFIRMED);
-    await answer({ accepted: false, reason: 'restarted too recently' });
-    nodes[0].configRevision = 1;
+    clock.advanceSeconds(NODE_CONFIGURATION_ANSWER_TIMEOUT_MS / 1000);
+    await service.sweepUnansweredSends();
+    reportRunningFirstSend();
 
     const summary = (
       await service.summarize([{ node: nodes[0], isOnline: true }])
     ).get('taldain-uuid');
 
-    expect(summary?.isUpToDate).toBe(false);
+    expect(summary?.isUpToDate).toBe(true);
   });
 
   it("says why it cannot send, and shows the node's own settings problem", async () => {

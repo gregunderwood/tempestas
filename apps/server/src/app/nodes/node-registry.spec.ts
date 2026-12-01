@@ -47,6 +47,7 @@ function hello(overrides: Partial<HelloFacts> = {}): HelloFacts {
     capabilities: capabilities(),
     bootId: 'boot-1',
     configRevision: null,
+    configId: null,
     takesConfig: false,
     receivedAt: AT,
     ...overrides,

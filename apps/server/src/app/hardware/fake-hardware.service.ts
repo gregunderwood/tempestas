@@ -382,6 +382,7 @@ export class FakeHardwareService
       bootId: `sim-${Date.now()}`,
       configRevision:
         this.appliedConfigByNode.get(spec.nodeId)?.revision ?? null,
+      configId: this.appliedConfigByNode.get(spec.nodeId)?.id ?? null,
       takesConfig: spec.takesConfig === true,
       receivedAt: this.clock.now(),
     };

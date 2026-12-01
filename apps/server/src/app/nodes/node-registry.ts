@@ -15,6 +15,7 @@ export interface HelloFacts {
   capabilities: NodeCapabilities;
   bootId: string;
   configRevision: number | null;
+  configId: string | null;
   takesConfig: boolean;
   receivedAt: Date;
 }
@@ -39,6 +40,7 @@ export interface NewNodeFields {
   capabilities: NodeCapabilities;
   bootId: string;
   configRevision: number | null;
+  configId: string | null;
   takesConfig: boolean;
   online: boolean;
   lastSeenAt: Date;
@@ -52,6 +54,7 @@ export interface HelloPatch {
   capabilities: NodeCapabilities;
   bootId: string;
   configRevision: number | null;
+  configId: string | null;
   takesConfig: boolean;
   /** Cleared by a hello naming a revision or from a restarted agent: a node still on its fallback says hello with none. */
   settingsProblem?: null;
@@ -106,6 +109,7 @@ export function newNodeFromHello(hello: HelloFacts): NewNodeFields {
     capabilities: hello.capabilities,
     bootId: hello.bootId,
     configRevision: hello.configRevision,
+    configId: hello.configId,
     takesConfig: hello.takesConfig,
     online: true,
     lastSeenAt: hello.receivedAt,
@@ -124,6 +128,7 @@ export function patchFromHello(
       capabilities: hello.capabilities,
       bootId: hello.bootId,
       configRevision: hello.configRevision,
+      configId: hello.configId,
       takesConfig: hello.takesConfig,
       ...(shouldClearSettingsProblem(existing, hello)
         ? { settingsProblem: null }

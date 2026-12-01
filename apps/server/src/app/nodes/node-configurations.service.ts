@@ -56,7 +56,7 @@ export interface ConfigurationCandidate {
 
 interface SendHistory {
   lastSend: NodeConfigurationEntity | null;
-  sendsByRevision: Map<number, NodeConfigurationEntity>;
+  sendsById: Map<string, NodeConfigurationEntity>;
 }
 
 @Injectable()
@@ -140,9 +140,9 @@ export class NodeConfigurationsService
         const lines = buildConfigurationLines(devicesByNode.get(node.id) ?? []);
         const history = histories.get(node.id);
         const runningSend =
-          node.configRevision === null
+          node.configId === null
             ? null
-            : (history?.sendsByRevision.get(node.configRevision) ?? null);
+            : (history?.sendsById.get(node.configId) ?? null);
         const summary: NodeConfigurationSummary = {
           takesConfig: node.takesConfig,
           runningRevision: node.configRevision,
@@ -317,9 +317,9 @@ export class NodeConfigurationsService
     for (const send of newestFirst) {
       const history = histories.get(send.nodeId) ?? {
         lastSend: send,
-        sendsByRevision: new Map(),
+        sendsById: new Map(),
       };
-      history.sendsByRevision.set(send.revision, send);
+      history.sendsById.set(send.id, send);
       histories.set(send.nodeId, history);
     }
     return histories;

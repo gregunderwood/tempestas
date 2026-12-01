@@ -231,6 +231,7 @@ export function decodeHello(
       capabilities: payload.capabilities,
       bootId: payload.bootId,
       configRevision: readConfigRevision(payload.configRevision),
+      configId: readConfigId(payload.configId),
       takesConfig: payload.takesConfig === true,
       receivedAt,
     },
@@ -239,6 +240,10 @@ export function decodeHello(
 
 function readConfigRevision(revision: unknown): number | null {
   return isPositiveWholeNumber(revision) ? revision : null;
+}
+
+function readConfigId(configId: unknown): string | null {
+  return typeof configId === 'string' && configId.length > 0 ? configId : null;
 }
 
 function isPositiveWholeNumber(value: unknown): value is number {

@@ -43,7 +43,7 @@ export interface NodeConfigurationSend {
 }
 
 export interface NodeConfigurationSummary {
-  /** False for a node run from agent.toml or by an agent that predates taking settings. */
+  /** False for a node configured on the node itself, or whose agent cannot take settings, as a MicroPython one cannot. */
   takesConfig: boolean;
   /** The revision the node's hello last reported; null when it runs none of the leader's. */
   runningRevision: number | null;
@@ -54,7 +54,7 @@ export interface NodeConfigurationSummary {
   /** Why the configuration cannot be sent now; null when it can. */
   cannotSendBecause: string | null;
   lastSend: NodeConfigurationSend | null;
-  /** The node runs the revision it reports, which it accepted, and nothing has changed since. */
+  /** The node runs the configuration this server sent, by its id, and nothing has changed since. */
   isUpToDate: boolean;
 }
 

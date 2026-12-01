@@ -48,7 +48,9 @@ export interface NodeHello {
   bootId: string;
   /** The revision of the leader's configuration it runs; null for none. */
   configRevision: number | null;
-  /** False for a node run from agent.toml, or an agent too old to say. */
+  /** The id of the config command that revision came in; null for none. */
+  configId: string | null;
+  /** False for a node configured on the node itself, or whose agent cannot take settings. */
   takesConfig: boolean;
   receivedAt: Date;
 }

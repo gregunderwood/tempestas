@@ -259,6 +259,7 @@ class Agent:
             "capabilities": self.build_capabilities(),
             "environment": self.config.environment,
             "configRevision": self.config.config_revision,
+            "configId": self.config.config_id,
             "takesConfig": self.saved_settings_path is not None,
         }
 
@@ -521,7 +522,9 @@ class Agent:
     def _record_revision_it_already_runs(self, verdict: NodeConfigVerdict) -> None:
         if not self._save_or_refuse(verdict):
             return
-        self.config = replace(self.config, config_revision=verdict.revision)
+        self.config = replace(
+            self.config, config_revision=verdict.revision, config_id=verdict.command_id
+        )
         # The leader now asks for what it runs, so the start-up problem is settled.
         self.settings_problem = None
         self.publish_node_config_result(verdict)

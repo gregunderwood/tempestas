@@ -12,6 +12,7 @@ export class AddNodeConfigurations1796083200000 implements MigrationInterface {
         ADD "sensor_settings"  jsonb,
         ADD "takes_config"     boolean NOT NULL DEFAULT false,
         ADD "config_revision"  integer,
+        ADD "config_id"        text,
         ADD "settings_problem" text
     `);
     await queryRunner.query(`
@@ -41,6 +42,7 @@ export class AddNodeConfigurations1796083200000 implements MigrationInterface {
     await queryRunner.query(`
       ALTER TABLE "nodes"
         DROP COLUMN "settings_problem",
+        DROP COLUMN "config_id",
         DROP COLUMN "config_revision",
         DROP COLUMN "takes_config",
         DROP COLUMN "sensor_settings"

@@ -77,6 +77,9 @@ export class NodeEntity {
   @Column({ type: 'integer', name: 'config_revision', nullable: true })
   configRevision!: number | null;
 
+  @Column({ type: 'text', name: 'config_id', nullable: true })
+  configId!: string | null;
+
   /** The node's last SETTINGS_NOT_APPLIED message, cleared by a hello naming a revision or from a restarted agent. */
   @Column({ type: 'text', name: 'settings_problem', nullable: true })
   settingsProblem!: string | null;

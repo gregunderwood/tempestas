@@ -587,6 +587,7 @@ function toHelloFacts(hello: NodeHello): HelloFacts {
     capabilities: hello.capabilities,
     bootId: hello.bootId,
     configRevision: hello.configRevision,
+    configId: hello.configId,
     takesConfig: hello.takesConfig,
     receivedAt: hello.receivedAt,
   };

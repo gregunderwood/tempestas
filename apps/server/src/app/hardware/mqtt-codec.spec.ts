@@ -287,21 +287,27 @@ describe('decodeHello', () => {
   it('carries the revision it runs and whether it takes settings from the leader', () => {
     expect(
       decodeHello(
-        helloPayload({ configRevision: 3, takesConfig: true }),
+        helloPayload({
+          configRevision: 3,
+          configId: 'config-3',
+          takesConfig: true,
+        }),
         'elantris',
         NOW,
       ),
-    ).toMatchObject({ value: { configRevision: 3, takesConfig: true } });
+    ).toMatchObject({
+      value: { configRevision: 3, configId: 'config-3', takesConfig: true },
+    });
   });
 
   // Agents before contract 1.5 say neither, and a node that does not say it takes settings is never offered them.
   it.each([
     [{}],
     [{ configRevision: null, takesConfig: false }],
-    [{ configRevision: 0, takesConfig: 'yes' }],
+    [{ configRevision: 0, configId: 7, takesConfig: 'yes' }],
   ])('reads no revision and no settings from %j', (fields) => {
     expect(decodeHello(helloPayload(fields), 'elantris', NOW)).toMatchObject({
-      value: { configRevision: null, takesConfig: false },
+      value: { configRevision: null, configId: null, takesConfig: false },
     });
   });
 
@@ -694,10 +700,18 @@ describe('decodeNodeConfigResult', () => {
   });
 
   it('reads an acceptance with no refused pins as an empty list', () => {
-    const { refusedPins: _refusedPins, reason: _reason, ...accepted } = result;
-    expect(
-      decodeNodeConfigResult({ ...accepted, accepted: true }),
-    ).toMatchObject({ ok: true, value: { accepted: true, refusedPins: [] } });
+    const acceptance = {
+      schema: result.schema,
+      node: result.node,
+      ts: result.ts,
+      id: result.id,
+      revision: result.revision,
+      accepted: true,
+    };
+    expect(decodeNodeConfigResult(acceptance)).toMatchObject({
+      ok: true,
+      value: { accepted: true, refusedPins: [] },
+    });
   });
 
   it.each([

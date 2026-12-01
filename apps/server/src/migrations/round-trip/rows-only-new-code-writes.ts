@@ -16,6 +16,7 @@ import {
 } from '..';
 import {
   DEVICE_ID,
+  NODE_CONFIGURATION_ID,
   NODE_ID,
   ZONE_ID,
   type Statement,
@@ -238,13 +239,14 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
             parameters: [false, DEVICE_ID],
           },
           {
-            sql: `UPDATE nodes SET sensor_settings = $1, takes_config = $2, config_revision = $3, settings_problem = $4 WHERE id = $5`,
+            sql: `UPDATE nodes SET sensor_settings = $1, takes_config = $2, config_revision = $3, settings_problem = $4, config_id = $6 WHERE id = $5`,
             parameters: [
               { kind: 'scd4x', sampleIntervalS: 10 },
               true,
               2,
               "could not claim the saved settings' lines, so it started bare",
               NODE_ID,
+              NODE_CONFIGURATION_ID,
             ],
           },
           {

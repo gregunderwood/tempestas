@@ -196,19 +196,21 @@ line is claimed without a name:
 - **Only an admitted, online node that takes settings, from the leader**, and only once every
   device on it has a failsafe choice. Otherwise it is a `409` naming the reason, with the codes an
   update uses (`CONTROLLER_IS_FOLLOWER`, `NODE_NOT_ADMITTED`, `NODE_OFFLINE`), or
-  `CONFIGURATION_NOT_SENDABLE` for a node that takes no settings or a device with no choice. `configuration.cannotSendBecause` says it before anyone presses the button.
+  `CONFIGURATION_NOT_SENDABLE` for a node that takes no settings or a device with no choice.
+  `configuration.cannotSendBecause` says it before anyone presses the button.
 - **Every send is a row in `node_configurations`**, keyed by the command's `id`, with the next
   revision for that node, above both the last one sent and the one the node reports, the sensor
-  and lines sent, and the outcome: `sent`, then `accepted` or
-  `refused` (with the reason and each refused pin) from the node's `config/result`, or `no-answer`
-  after 60 s, which a late answer still replaces. A result is matched by `id` and by the node it
+  and lines sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
+  refused pin) from the node's `config/result`, or `no-answer` after 60 s, which a late answer
+  still replaces. A result is matched by `id` and by the node it
   came from. Saved before it is published, so a claim the node takes is always recorded. A send
   the broker does not confirm is kept as `no-answer` with that reason, since a publish that timed
   out may still reach the node, and its revision is never reused.
-- **`configuration.isUpToDate`** is true once the node's hello reports the revision of a send it
-  accepted, every device has a failsafe choice, and the devices and sensor still match that
-  send. A device edit makes it false again. Each database numbers its own sends, so a revision the
-  node never accepted here may be another leader's, and never counts.
+- **`configuration.isUpToDate`** is true once the node's hello names one of this server's sends by
+  its `configId`, every device has a failsafe choice, and the devices and sensor still match that
+  send. A device edit makes it false again. Each database numbers its own sends, so after a
+  failover and back the node may run another leader's send under the same revision; the `id` tells
+  them apart, and a send whose answer was lost still counts once the node names it.
 - **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Only a hello
   that reports a revision, or one from a restarted agent (a new `bootId`), clears it. The node
   says hello with no revision while it runs on a fallback, and raises the alarm again straight

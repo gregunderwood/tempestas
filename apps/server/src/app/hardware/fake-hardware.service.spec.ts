@@ -261,6 +261,7 @@ describe('FakeHardwareService node configuration', () => {
     ]);
     expect(hellos[0]).toMatchObject({
       configRevision: 3,
+      configId: 'config-1',
       takesConfig: true,
       capabilities: { gpio: { pins: [6] } },
     });

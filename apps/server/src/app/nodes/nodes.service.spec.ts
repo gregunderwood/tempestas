@@ -80,6 +80,7 @@ function hello(overrides: Partial<NodeHello> = {}): NodeHello {
     capabilities: CAPABILITIES,
     bootId: 'boot-1',
     configRevision: null,
+    configId: null,
     takesConfig: false,
     receivedAt: AT,
     ...overrides,
@@ -285,10 +286,13 @@ describe('NodesService hello ingest', () => {
     const { service, rows } = makeService([
       node({ settingsProblem: "could not claim the saved settings' lines" }),
     ]);
-    await service.handleHello(hello({ configRevision: 3, takesConfig: true }));
+    await service.handleHello(
+      hello({ configRevision: 3, configId: 'config-3', takesConfig: true }),
+    );
 
     expect(rows[0]).toMatchObject({
       configRevision: 3,
+      configId: 'config-3',
       takesConfig: true,
       settingsProblem: null,
     });

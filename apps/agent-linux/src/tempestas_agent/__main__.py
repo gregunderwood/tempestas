@@ -208,7 +208,9 @@ def claim_lines_or_start_bare(
             raise
         problem = f"could not claim the saved settings' lines, so it started bare: {error}"
     log.error(problem)
-    bare_config = replace(config, sensor=SensorConfig(), gpio=GpioConfig(), config_revision=None)
+    bare_config = replace(
+        config, sensor=SensorConfig(), gpio=GpioConfig(), config_revision=None, config_id=None
+    )
     sensor, gpio = build_backends(bare_config, is_simulated=is_simulated)
     return StartedBackends(bare_config, sensor, gpio, problem)
 
@@ -226,7 +228,7 @@ def start_sensor_or_go_without(
         problem = f"could not start the saved settings' sensor, so it reads none: {error}"
     log.error(problem)
     # The lines stay claimed and supervised; only the readings are lost.
-    config = replace(started.config, sensor=SensorConfig(), config_revision=None)
+    config = replace(started.config, sensor=SensorConfig(), config_revision=None, config_id=None)
     return StartedBackends(config, NoSensors(), started.gpio, started.settings_problem or problem)
 
 

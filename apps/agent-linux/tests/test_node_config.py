@@ -293,6 +293,7 @@ class TestSaving:
         assert config.gpio.failsafe == {16: 1, 20: 0}
         assert config.sensor.kind == "scd4x"
         assert config.config_revision == 7
+        assert config.config_id == "config-1"
 
     def test_saved_settings_are_not_world_readable(self, tmp_path):
         saved_file = tmp_path / "node-config.json"
@@ -363,6 +364,7 @@ class TestAgent:
         hellos = [topic for topic in agent.client.topics() if topic.endswith("/hello")]
         assert hellos, "the leader learns the recorded revision without waiting for a reconnect"
         assert agent.build_hello_payload()["configRevision"] == 2
+        assert agent.build_hello_payload()["configId"] == "config-1"
         assert json.loads((tmp_path / "node-config.json").read_text())["config_revision"] == 2
 
     # A rebuilt leader counts from 1 again; what decides is what the node runs.
@@ -414,9 +416,18 @@ class TestAgent:
         assert "could not save" in result["reason"]
         assert not agent.restart_requested.is_set()
 
-    def test_hello_reports_the_revision_it_runs(self, tmp_path):
-        agent = make_agent(tmp_path, AgentConfig(node_id="bench", config_revision=4))
-        assert agent.build_hello_payload()["configRevision"] == 4
+    # Revisions are numbered by each leader's own database; the id says whose settings these are.
+    def test_hello_reports_the_revision_and_command_it_runs(self, tmp_path):
+        running = AgentConfig(node_id="bench", config_revision=4, config_id="config-4")
+        hello = make_agent(tmp_path, running).build_hello_payload()
+        assert (hello["configRevision"], hello["configId"]) == (4, "config-4")
+
+    def test_saved_settings_with_an_id_that_is_not_text_are_refused(self, tmp_path):
+        saved_file = tmp_path / "node-config.json"
+        document = judge(build_config_body()).document
+        save_settings(saved_file, {**document, "config_id": 7})
+        with pytest.raises(ConfigError):
+            load(saved_file, environment=NODE_ENVIRONMENT)
 
     # The leader offers the node's pins only to a node that will take them.
     def test_hello_says_whether_it_takes_settings_from_the_leader(self, tmp_path):
@@ -497,6 +508,7 @@ class TestSettingsThatCannotRun:
         started = start_backends(config, source, is_simulated=True)
         assert started.config.has_gpio is False
         assert started.config.config_revision is None
+        assert started.config.config_id is None
         assert started.sensor.sensors() == []
         assert "could not claim" in started.settings_problem
 

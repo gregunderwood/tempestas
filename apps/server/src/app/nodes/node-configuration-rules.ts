@@ -195,7 +195,7 @@ export function markUnconfirmed(
   send.reason = `the broker did not confirm it: ${describeError(error)}`;
 }
 
-/** The node runs the revision it reports, which it accepted, and nothing has changed since. */
+/** The node runs the send it names by id, so never another leader's same-numbered one, and nothing has changed since. */
 export function isUpToDate(
   node: NodeEntity,
   lines: NodeConfigurationLine[],
@@ -203,8 +203,6 @@ export function isUpToDate(
 ): boolean {
   if (!runningSend || node.configRevision !== runningSend.revision)
     return false;
-  // Revisions are numbered per database, so one the node never accepted may name another leader's settings.
-  if (runningSend.outcome !== NodeConfigurationOutcome.Accepted) return false;
   if (lines.some((line) => line.failsafe === null)) return false;
   return isSameConfiguration(
     buildIntendedConfiguration(node, lines),
