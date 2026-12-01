@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Where each virtual environment on this machine is, and whether it answers. Usage: status.sh [--name <environment>]
+# Where each virtual environment recorded in this checkout is, and whether it answers. Usage: status.sh [--name <environment>]
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/environment.sh"
@@ -15,10 +15,17 @@ count_running_processes() {
   echo "$running"
 }
 
+# A state file outlives a crash or a reboot, so a recorded name may have nothing running.
+describe_running() {
+  local running
+  running="$(count_running_processes "$1")"
+  [[ "$running" -gt 0 ]] && echo "$running processes running" || echo "recorded, not running"
+}
+
 describe_environment() {
   local name=$1
   source "$(state_file_of "$name")"
-  echo "$name  ($(count_running_processes "$name") processes running, run directory $RUNS/$name)"
+  echo "$name  ($(describe_running "$name"); run directory $RUNS/$name)"
   echo "  broker    mqtt://127.0.0.1:$BROKER_PORT   $(describe_listening "$BROKER_PORT")"
   echo "  world     http://127.0.0.1:$SIM_PORT/world   $(describe_listening "$SIM_PORT")"
   echo "  leader    http://127.0.0.1:$LEADER_PORT   $(describe_listening "$LEADER_PORT")  (postgres :$LEADER_DATABASE_PORT)"

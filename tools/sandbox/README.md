@@ -30,7 +30,7 @@ defaults to `sandbox`:
 ```bash
 tools/sandbox/up.sh --name staging
 tools/sandbox/up.sh --name layout-trial --from snapshots/<box>-<time>.jsonl.gz
-tools/sandbox/status.sh                  # every environment that is up, and its ports
+tools/sandbox/status.sh                  # every environment recorded, its ports, and whether it runs
 tools/sandbox/status.sh --name staging
 tools/sandbox/down.sh --name layout-trial   # staging keeps running
 ```

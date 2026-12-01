@@ -5,7 +5,8 @@ DEFAULT_ENVIRONMENT_NAME=sandbox
 ENVIRONMENT_NAME_PATTERN='^[a-z][a-z0-9-]{0,31}$'
 RUNS="${TEMPESTAS_SANDBOX_RUNS:-$HERE/run}"
 STATE_FILE_NAME=environment.state
-SLOT_LOCK_FILE_NAME=slots.lock
+# Machine-wide like the ports it guards, so two checkouts starting at once never take the same slot.
+SLOT_LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/tempestas-sandbox-slots.lock"
 DATABASE_CONTAINER_LABEL=tempestas.sandbox.run
 # Slot 0 keeps the ports the sandbox has always had, so it is reserved for the default name.
 DEFAULT_ENVIRONMENT_SLOT=0
@@ -104,7 +105,7 @@ claim_slot() {
 claim_and_record_slot() {
   local slot slot_lock
   mkdir -p "$RUN"
-  exec {slot_lock}>"$RUNS/$SLOT_LOCK_FILE_NAME"
+  exec {slot_lock}>>"$SLOT_LOCK_FILE"
   flock "$slot_lock"
   slot="$(claim_slot "$ENVIRONMENT_NAME")" || { exec {slot_lock}>&-; return 1; }
   assign_ports_for_slot "$slot"

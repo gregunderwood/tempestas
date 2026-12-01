@@ -71,6 +71,14 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def is_recorded_environment_needed(arguments: argparse.Namespace) -> bool:
+    return arguments.port is None or arguments.password is None
+
+
+def is_environment_recorded(environment: str) -> bool:
+    return (RUNS_DIR / environment / "environment.state").is_file()
+
+
 def read_sandbox_password(environment: str, user: str) -> str:
     return (RUNS_DIR / environment / "credentials" / user).read_text().strip()
 
@@ -127,6 +135,9 @@ def main() -> int:
     arguments = parse_arguments()
     if len(arguments.pin) != len(arguments.level) and not arguments.heartbeat_only:
         print("each --pin needs a --level", file=sys.stderr)
+        return USAGE_ERROR
+    if is_recorded_environment_needed(arguments) and not is_environment_recorded(arguments.name):
+        print(f"{arguments.name} is not up (see tools/sandbox/status.sh)", file=sys.stderr)
         return USAGE_ERROR
 
     client = connect(arguments)
