@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from collections.abc import Callable
@@ -20,6 +21,8 @@ from .config import (
     refuse_real_hardware_in_a_virtual_environment,
 )
 from .update_command import ANSWER_LOG, judge_expiry, screen_owned_command
+
+log = logging.getLogger("tempestas.agent")
 
 ANSWER_RESULT = "result"
 SETTABLE_SENSOR_KINDS = ("none", "scd4x", "ds18b20", "simulated")
@@ -50,6 +53,8 @@ class NodeConfigVerdict:
     command_id: str | None = None
     revision: int | None = None
     refused_pins: list[dict] = field(default_factory=list)
+    # The command as it arrived, then the agent.toml-shaped settings built from it.
+    body: dict = field(default_factory=dict)
     document: dict = field(default_factory=dict)
     sensor: SensorConfig | None = None
     gpio: GpioConfig | None = None
@@ -64,19 +69,24 @@ def judge_node_config(
     current_config: AgentConfig,
     is_simulated: bool,
     read_reserved_pins: Callable[[str], dict[int, str]],
+    header_chip_label: str | None,
     now: datetime,
 ) -> NodeConfigVerdict:
     delivery = judge_delivery(payload, is_retained, bound_controller, now)
     if not delivery.is_accepted:
         return delivery
     if not takes_settings_from_leader:
-        return build_refusal(delivery, "agent.toml configures this node, so it takes no settings")
+        return build_refusal(
+            delivery,
+            "this node takes no settings from the leader: agent.toml configures it, "
+            "or it runs without --saved-config",
+        )
     try:
-        document = build_settings_document(delivery.document, delivery.revision)
+        document = build_settings_document(delivery.body, delivery.revision, header_chip_label)
     except SettingsRefused as error:
         return build_refusal(delivery, str(error))
     reserved_pins = read_reserved_pins(document["sensor"]["kind"])
-    refused_pins = find_refused_pins(delivery.document["lines"], reserved_pins)
+    refused_pins = find_refused_pins(delivery.body["lines"], reserved_pins)
     if refused_pins:
         refusal = build_refusal(delivery, "it names pins this node will not claim")
         return replace(refusal, refused_pins=refused_pins)
@@ -105,7 +115,7 @@ def judge_delivery(
         return NodeConfigVerdict(
             False, ANSWER_LOG, f"config revision {revision!r} is not a positive whole number"
         )
-    return NodeConfigVerdict(True, command_id=command_id, revision=revision, document=body)
+    return NodeConfigVerdict(True, command_id=command_id, revision=revision, body=body)
 
 
 def build_refusal(verdict: NodeConfigVerdict, reason: str) -> NodeConfigVerdict:
@@ -120,12 +130,17 @@ def is_number_of_type(value, number_types: tuple[type, ...]) -> bool:
     return isinstance(value, number_types) and not isinstance(value, bool)
 
 
-def build_settings_document(body: dict, revision: int) -> dict:
+def build_settings_document(body: dict, revision: int, header_chip_label: str | None) -> dict:
     """The contract's camelCase settings as the agent.toml-shaped document the agent loads."""
+    gpio_section = build_gpio_section(body.get("lines"))
+    if gpio_section["lines"] and header_chip_label is None:
+        raise SettingsRefused("this board has no 40-pin header GPIO chip the agent knows")
+    if header_chip_label is not None:
+        gpio_section["chip_label"] = header_chip_label
     return {
         "config_revision": revision,
         "sensor": build_sensor_section(body.get("sensor")),
-        "gpio": build_gpio_section(body.get("lines")),
+        "gpio": gpio_section,
     }
 
 
@@ -209,7 +224,7 @@ def check_settings_would_start(
     document: dict, current_config: AgentConfig, is_simulated: bool
 ) -> tuple[SensorConfig, GpioConfig]:
     """Refused now, rather than saved and then refused at every start."""
-    sensor, gpio = read_node_settings(document)
+    sensor, gpio = read_node_settings(document, os.environ)
     candidate = replace(current_config, sensor=sensor, gpio=gpio)
     refuse_real_hardware_in_a_virtual_environment(candidate, is_simulated)
     if sensor.kind == SIMULATED_SENSOR_KIND and not (
@@ -237,8 +252,12 @@ def save_settings(path: str | Path, document: dict) -> None:
 
 
 def sync_directory(directory: Path) -> None:
-    descriptor = os.open(directory, os.O_RDONLY)
+    # The file is in place already: answering "not saved" would hide settings it boots into.
     try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+        descriptor = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError as error:
+        log.warning("saved the settings, but could not sync %s: %s", directory, error)

@@ -269,7 +269,7 @@ interface NodeConfigPayload extends MqttEnvelope {
 | a line with no failsafe level, an unknown field, a value `agent.toml` would refuse                                                                       | `config/result` refused, with a reason                  |
 | one it accepts                                                                                                                                           | saves it, `config/result` accepted, restarts            |
 | settings it already runs, whatever their revision                                                                                                        | `config/result` accepted, revision recorded, no restart |
-| a change within 75 s of the last one it applied                                                                                                          | `config/result` refused: send it again later            |
+| a change within 75 s of its last restart into the leader's settings                                                                                      | `config/result` refused: send it again later            |
 | a sample interval outside 5–15 s, an offset or altitude out of bounds, a `sensorId` that is not a topic segment, a simulated sensor on a production node | `config/result` refused, with a reason                  |
 
 The Linux agent saves an accepted configuration in `/var/lib/tempestas/agent/node-config.json`,

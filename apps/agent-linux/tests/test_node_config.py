@@ -7,19 +7,19 @@ import json
 import math
 import os
 import stat
-import time
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
 import pytest
 
+from tempestas_agent import agent as agent_module
 from tempestas_agent import contract
 from tempestas_agent import gpio as gpio_backends
 from tempestas_agent.__main__ import (
     ConfigSource,
-    build_backends_or_start_bare,
     build_subscriptions,
     choose_config_source,
+    start_backends,
 )
 from tempestas_agent.agent import Agent, build_backends
 from tempestas_agent.board import BoardPaths, read_one_wire_pin, read_reserved_pins
@@ -31,9 +31,11 @@ from tempestas_agent.node_config import (
 )
 from tempestas_agent.sensor import NoSensors
 from tempestas_agent.update_command import ANSWER_ALARM, ANSWER_LOG
-from test_agent import FakeClient
+from test_agent import FakeClient, FakeClock
 
 LEADER = "tempestas-leader"
+PI_4_HEADER_CHIP = "pinctrl-bcm2711"
+PI_5_HEADER_CHIP = "pinctrl-rp1"
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 BARE_CONFIG = AgentConfig(node_id="bench")
 I2C_RESERVED = {2: "it carries the I2C bus, which is on", 3: "it carries the I2C bus, which is on"}
@@ -64,6 +66,7 @@ def judge(body: dict | bytes, reserved_pins: dict[int, str] | None = None, **con
         "current_config": BARE_CONFIG,
         "is_simulated": False,
         "read_reserved_pins": lambda sensor_kind: reserved_pins or {},
+        "header_chip_label": PI_4_HEADER_CHIP,
         "now": NOW,
         **context,
     }
@@ -79,7 +82,11 @@ class TestJudging:
     def test_accepts_settings_from_the_bound_leader(self):
         verdict = judge(build_config_body())
         assert verdict.is_accepted
-        assert verdict.document["gpio"] == {"lines": [16, 20], "failsafe": {"16": 1, "20": 0}}
+        assert verdict.document["gpio"] == {
+            "lines": [16, 20],
+            "failsafe": {"16": 1, "20": 0},
+            "chip_label": PI_4_HEADER_CHIP,
+        }
         assert verdict.document["sensor"]["temperature_offset_c"] == 3.2
 
     def test_a_retained_config_is_dropped_with_an_alarm(self):
@@ -199,6 +206,17 @@ class TestJudging:
             verdict = judge_on_a_board_with_its_buses_off(body, tmp_path)
             assert verdict.refused_pins, body["sensor"]["kind"]
 
+    # Lines go to the chip behind this board's header, never an assumed Pi 4's.
+    def test_names_the_chip_behind_this_boards_header(self):
+        verdict = judge(build_config_body(), header_chip_label=PI_5_HEADER_CHIP)
+        assert verdict.document["gpio"]["chip_label"] == PI_5_HEADER_CHIP
+        assert verdict.gpio.chip_label == PI_5_HEADER_CHIP
+
+    def test_refuses_lines_on_a_board_whose_header_chip_it_does_not_know(self):
+        verdict = judge(build_config_body(), header_chip_label=None)
+        assert "header GPIO chip" in verdict.reason
+        assert judge(build_config_body(lines=[]), header_chip_label=None).is_accepted
+
     def test_with_no_sensor_and_the_buses_off_their_pins_are_free(self, tmp_path):
         body = build_config_body(sensor={"kind": "none"}, lines=[{"pin": 4, "failsafe": 0}])
         assert judge_on_a_board_with_its_buses_off(body, tmp_path).is_accepted
@@ -221,6 +239,18 @@ class TestBoard:
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
         assert sorted(read_reserved_pins("scd4x", paths)) == [2, 3]
         assert sorted(read_reserved_pins("ds18b20", paths)) == [4]
+
+    @pytest.mark.parametrize(
+        ("chips", "header_chip"),
+        [
+            ({"pinctrl-rp1": 4, "gpio-brcmstb@107d508500": 0}, "pinctrl-rp1"),
+            ({"pinctrl-bcm2835": 0}, "pinctrl-bcm2835"),
+            ({"some-expander": 2}, None),
+        ],
+    )
+    def test_finds_the_chip_behind_the_header(self, monkeypatch, chips, header_chip):
+        monkeypatch.setattr(gpio_backends, "read_chip_numbers_by_label", lambda: chips)
+        assert gpio_backends.find_header_chip_label() == header_chip
 
     def test_the_one_wire_pin_defaults_to_bcm_4(self, tmp_path):
         boot_config = tmp_path / "config.txt"
@@ -246,15 +276,19 @@ class TestSaving:
         assert [path.name for path in tmp_path.iterdir()] == ["node-config.json"]
 
 
-def make_agent(tmp_path, config: AgentConfig = BARE_CONFIG, has_saved_settings_path=True):
+def make_agent(
+    tmp_path, config: AgentConfig = BARE_CONFIG, has_saved_settings_path=True, clock=None
+):
     saved_settings_path = str(tmp_path / "node-config.json") if has_saved_settings_path else None
     agent = Agent(
         config,
         FakeClient(),
         NoSensors(),
         gpio_backends.NoGpio(),
+        clock=clock or FakeClock(),
         saved_settings_path=saved_settings_path,
         read_reserved_pins=lambda sensor_kind: I2C_RESERVED,
+        find_header_chip_label=lambda: PI_4_HEADER_CHIP,
     )
     agent.bound_controller = LEADER
     return agent
@@ -294,28 +328,37 @@ class TestAgent:
         deliver(agent, build_config_body(revision=2, sensor={"kind": "none"}, lines=[]))
         assert results_published(agent)[0]["accepted"] is True
         assert not agent.restart_requested.is_set()
+        hellos = [topic for topic in agent.client.topics() if topic.endswith("/hello")]
+        assert hellos, "the leader learns the recorded revision without waiting for a reconnect"
         assert agent.build_hello_payload()["configRevision"] == 2
         assert json.loads((tmp_path / "node-config.json").read_text())["config_revision"] == 2
 
     # A rebuilt leader counts from 1 again; what decides is what the node runs.
     def test_new_settings_under_the_revision_it_runs_are_still_applied(self, tmp_path):
-        agent = make_agent(tmp_path, AgentConfig(node_id="bench", config_revision=1))
+        clock = FakeClock()
+        agent = make_agent(tmp_path, AgentConfig(node_id="bench", config_revision=1), clock=clock)
+        clock.advance(75)
         deliver(agent, build_config_body(revision=1))
         assert results_published(agent)[0]["accepted"] is True
         assert agent.restart_requested.is_set()
 
     # systemd gives up after five starts in 300 s, and every applied change is a start.
     def test_waits_between_changes_that_each_cost_a_restart(self, tmp_path):
-        agent = make_agent(tmp_path)
-        (tmp_path / "node-config.json").write_text("{}")
-        deliver(agent, build_config_body())
+        clock = FakeClock()
+        running_saved_settings = AgentConfig(node_id="bench", config_revision=1)
+        agent = make_agent(tmp_path, running_saved_settings, clock=clock)
+        deliver(agent, build_config_body(revision=2))
         (result,) = results_published(agent)
         assert result["accepted"] is False
-        assert "once 75 s have passed" in result["reason"]
-        long_ago = time.time() - 120
-        os.utime(tmp_path / "node-config.json", (long_ago, long_ago))
-        deliver(agent, build_config_body())
+        assert "once it has run 75 s" in result["reason"]
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2))
         assert results_published(agent)[-1]["accepted"] is True
+
+    def test_a_bare_agent_takes_its_first_settings_at_once(self, tmp_path):
+        agent = make_agent(tmp_path)
+        deliver(agent, build_config_body())
+        assert results_published(agent)[0]["accepted"] is True
 
     def test_a_node_run_from_agent_toml_refuses_the_leader(self, tmp_path):
         agent = make_agent(tmp_path, has_saved_settings_path=False)
@@ -390,19 +433,40 @@ class UnclaimableGpio(gpio_backends.SimulatedGpio):
             raise gpio_backends.GpioUnavailable("line 16 is busy")
 
 
+class FailingSensor(NoSensors):
+    def start(self) -> None:
+        raise PermissionError("/dev/i2c-1")
+
+
+def save_and_load(tmp_path, body: dict) -> tuple[AgentConfig, ConfigSource]:
+    saved_file = tmp_path / "node-config.json"
+    save_settings(saved_file, judge(body).document)
+    source = ConfigSource(str(saved_file), str(saved_file))
+    return load(saved_file, environment=NODE_ENVIRONMENT), source
+
+
 class TestSettingsThatCannotRun:
     def test_saved_lines_it_cannot_claim_start_it_bare_and_reachable(self, tmp_path, monkeypatch):
-        saved_file = tmp_path / "node-config.json"
-        save_settings(saved_file, judge(build_config_body(sensor={"kind": "none"})).document)
+        config, source = save_and_load(tmp_path, build_config_body(sensor={"kind": "none"}))
         monkeypatch.setattr(gpio_backends, "build", lambda *arguments: UnclaimableGpio())
-        config = load(saved_file, environment=NODE_ENVIRONMENT)
-        source = ConfigSource(str(saved_file), str(saved_file))
-        config, sensor, _ = build_backends_or_start_bare(config, source, is_simulated=True)
-        assert config.has_gpio is False
-        assert config.config_revision is None
-        assert sensor.sensors() == []
+        started = start_backends(config, source, is_simulated=True)
+        assert started.config.has_gpio is False
+        assert started.config.config_revision is None
+        assert started.sensor.sensors() == []
+        assert "could not claim" in started.settings_problem
 
-    def test_agent_toml_lines_it_cannot_claim_still_stop_it(self, tmp_path, monkeypatch):
+    def test_a_saved_sensor_that_will_not_start_keeps_the_lines_claimed(
+        self, tmp_path, monkeypatch
+    ):
+        config, source = save_and_load(tmp_path, build_config_body())
+        monkeypatch.setattr(agent_module, "_build_sensor_set", lambda *arguments: FailingSensor())
+        started = start_backends(config, source, is_simulated=True)
+        assert started.gpio.failsafe_levels == {16: 1, 20: 0}
+        assert started.config.has_gpio is True
+        assert started.sensor.sensors() == []
+        assert "sensor" in started.settings_problem
+
+    def test_agent_toml_settings_that_cannot_run_still_stop_it(self, tmp_path, monkeypatch):
         hand_written = tmp_path / "agent.toml"
         hand_written.write_text(
             'node_id = "bench"\n[gpio]\nlines = [16]\n[gpio.failsafe]\n16 = 1\n'
@@ -410,7 +474,16 @@ class TestSettingsThatCannotRun:
         monkeypatch.setattr(gpio_backends, "build", lambda *arguments: UnclaimableGpio())
         config = load(hand_written, environment={})
         with pytest.raises(gpio_backends.GpioUnavailable):
-            build_backends_or_start_bare(config, ConfigSource(str(hand_written), None), True)
+            start_backends(config, ConfigSource(str(hand_written), None), True)
+
+    def test_the_leader_hears_why_the_saved_settings_were_not_applied(self, tmp_path):
+        agent = make_agent(tmp_path)
+        agent.settings_problem = "could not claim the saved settings' lines"
+        agent.report_settings_problem()
+        (alarm,) = [
+            payload for topic, payload, _, _ in agent.client.published if topic.endswith("/alarm")
+        ]
+        assert alarm["code"] == contract.AlarmCode.SETTINGS_NOT_APPLIED
 
     def test_a_revision_in_agent_toml_is_ignored(self, tmp_path):
         hand_written = tmp_path / "agent.toml"

@@ -204,8 +204,19 @@ the leader's login can do, so the node holds these lines itself:
   agent restarts into it, and a reboot with the server down claims the saved lines at their
   failsafe levels at once, as `agent.toml`'s would be. What decides a restart is whether the
   settings differ from those it runs, not the revision. It refuses a change within 75 s of the
-  last, because systemd stops restarting a unit after five starts in 300 s. Saved lines it cannot
-  claim at start leave it bare and reachable rather than crash-looping.
+  last restart into the leader's settings, timed by the process's own clock, because systemd stops
+  restarting a unit after five starts in 300 s. Saved settings that cannot run never crash-loop it:
+  lines it cannot claim leave it bare, a sensor that will not start leaves the lines claimed and
+  supervised with no readings, and either way it stays connected and raises `SETTINGS_NOT_APPLIED`
+  with the reason at every connect.
+- **Lines go to this board's header chip.** The leader names pins, not chips; the agent finds the
+  chip behind the 40-pin header (`pinctrl-rp1` on a Pi 5, `pinctrl-bcm2711` on a Pi 4,
+  `pinctrl-bcm2835` on a Pi 3 or Zero) and refuses lines on a board where it finds none.
+
+Removing a line from a node's configuration does not make its load safe. The agent stops driving
+it, but the pad keeps its last level until the board restarts, and then takes its power-on
+default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware `gpio=` line in
+`config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
 
 The confirmation, showing the hazard of an active-low line and recording the act on the node's
 history, belongs to the leader's web app, which is the only thing that publishes `config`. Until

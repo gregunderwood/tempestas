@@ -346,10 +346,14 @@ migration records and agent bundles, nor the `tempestas` user, which the agent p
   and trixie's `apparmor` ships no such profile. A new system on an Ubuntu host would need
   `/var/lib/mosquitto/dynamic-security.json rw,` and the same for `.new` in
   `/etc/apparmor.d/local/mosquitto`.
-- **The agent's bench check runs no systemd.** Its containers prove the install, the user, the
-  imports and the removal. They do not start the unit; a real box does.
-- **`gpio` and `i2c` are in the unit's `SupplementaryGroups`.** A box without those groups cannot
-  start the agent. Every Pi has them.
+- **The agent's bench check runs the unit under systemd on trixie only.** Its plain bookworm and
+  trixie containers prove the install, the user, the imports, the settings round trip and the
+  removal without systemd; the trixie systemd container proves the unit's state directory and its
+  restart into new settings. No container has a GPIO chip, so claiming real lines is for a box.
+- **The packaged unit names no `SupplementaryGroups`.** Naming a group the board lacks fails the
+  start with status 216/GROUP, so the install adds the user to whichever of `gpio` and `i2c`
+  exist, and systemd applies the user's own groups. The hand-deployed unit still names both,
+  since Raspberry Pi OS has them.
 - **Running Python as root leaves `__pycache__` beside the code.** The `prerm` removes it, so a
   removal leaves no directory behind.
 

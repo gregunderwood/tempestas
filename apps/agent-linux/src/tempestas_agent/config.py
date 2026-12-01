@@ -160,9 +160,9 @@ def _read_config_revision(path: str | Path | None, document: dict) -> int | None
     return revision
 
 
-def read_node_settings(document: dict) -> tuple[SensorConfig, GpioConfig]:
-    """The sensor and lines a settings document names, checked exactly as agent.toml's are."""
-    sensor = _read_sensor(document.get("sensor"), {})
+def read_node_settings(document: dict, environment) -> tuple[SensorConfig, GpioConfig]:
+    """The sensor and lines a settings document names, read and checked as load() would."""
+    sensor = _read_sensor(document.get("sensor"), environment)
     _validate_sensor(sensor)
     return sensor, _read_gpio(document.get("gpio", {}))
 

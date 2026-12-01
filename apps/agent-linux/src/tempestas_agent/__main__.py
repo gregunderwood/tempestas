@@ -26,9 +26,9 @@ from .config import (
     load,
     refuse_real_hardware_in_a_virtual_environment,
 )
-from .gpio import GpioUnavailable
 from .release_layout import ReleaseLayout
 from .runtime import AlreadyRunning, SingleInstance, sd_notify
+from .sensor import NoSensors
 
 log = logging.getLogger("tempestas.agent")
 
@@ -70,7 +70,8 @@ def main() -> int:
         log.error("refusing to start: %s", error)
         return EXIT_ALREADY_RUNNING
 
-    config, sensor, gpio = build_backends_or_start_bare(config, config_source, arguments.simulated)
+    started = start_backends(config, config_source, arguments.simulated)
+    config, sensor, gpio = started.config, started.sensor, started.gpio
     agent = Agent(
         config,
         client=None,
@@ -80,6 +81,7 @@ def main() -> int:
         saved_settings_path=config_source.saved_settings_path,
         is_simulated=arguments.simulated,
     )
+    agent.settings_problem = started.settings_problem
     agent.settle_update()
     # Before connecting, so it never removes this run's own download.
     agent.remove_unfinished_downloads()
@@ -154,19 +156,52 @@ def choose_config_source(arguments: argparse.Namespace) -> ConfigSource:
     return ConfigSource(None, arguments.saved_config)
 
 
-def build_backends_or_start_bare(
+@dataclass(frozen=True)
+class StartedBackends:
+    config: AgentConfig
+    sensor: object
+    gpio: object
+    settings_problem: str | None = None
+
+
+def start_backends(
     config: AgentConfig, config_source: ConfigSource, is_simulated: bool
-):
-    """Saved settings it cannot claim must not crash-loop a node the leader then cannot reach."""
+) -> StartedBackends:
+    """Saved settings that cannot run must not crash-loop a node the leader then cannot reach."""
+    started = claim_lines_or_start_bare(config, config_source, is_simulated)
+    return start_sensor_or_go_without(started, config_source)
+
+
+def claim_lines_or_start_bare(
+    config: AgentConfig, config_source: ConfigSource, is_simulated: bool
+) -> StartedBackends:
     try:
         sensor, gpio = build_backends(config, is_simulated=is_simulated)
-    except GpioUnavailable as error:
+        return StartedBackends(config, sensor, gpio)
+    # Whatever the chip or its library raises: the alternative is a node nobody can reach.
+    except Exception as error:
         if not config_source.is_from_saved_settings:
             raise
-        log.error("could not claim the saved settings' lines, so starting bare: %s", error)
-        config = replace(config, sensor=SensorConfig(), gpio=GpioConfig(), config_revision=None)
-        sensor, gpio = build_backends(config, is_simulated=is_simulated)
-    return config, sensor, gpio
+        problem = f"could not claim the saved settings' lines, so it started bare: {error}"
+    log.error(problem)
+    bare_config = replace(config, sensor=SensorConfig(), gpio=GpioConfig(), config_revision=None)
+    sensor, gpio = build_backends(bare_config, is_simulated=is_simulated)
+    return StartedBackends(bare_config, sensor, gpio, problem)
+
+
+def start_sensor_or_go_without(started: StartedBackends, config_source: ConfigSource):
+    try:
+        # Started before describing: the serial and applied offset are only known once it has run.
+        started.sensor.start()
+        return started
+    except Exception as error:
+        if not config_source.is_from_saved_settings:
+            raise
+        problem = f"could not start the saved settings' sensor, so it reads none: {error}"
+    log.error(problem)
+    # The lines stay claimed and supervised; only the readings are lost.
+    config = replace(started.config, sensor=SensorConfig(), config_revision=None)
+    return StartedBackends(config, NoSensors(), started.gpio, started.settings_problem or problem)
 
 
 def find_optional_config_file(path: str | None) -> str | None:
@@ -262,6 +297,7 @@ def announce(agent: Agent) -> None:
         "status", contract.build_status_topic(node_id), agent.build_status_payload("online")
     )
     agent.say_hello()
+    agent.report_settings_problem()
     # Retained, so a restarting controller would otherwise read the level from before our restart.
     agent.publish_gpio_state(agent.config.gpio.lines)
     agent.report_settled_update()
@@ -296,8 +332,6 @@ def handle_hello_request(agent: Agent, message) -> None:
 
 
 def start(agent: Agent, config: AgentConfig) -> None:
-    # Started before describing: the serial and applied offset are only known once it has run.
-    agent.sensor.start()
     log.info(
         "node=%s sensor=%s gpio=%s",
         config.node_id,

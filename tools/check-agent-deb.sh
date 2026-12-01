@@ -166,10 +166,13 @@ systemctl start mosquitto
 # A virtual environment, so a simulated sensor is a setting the agent will take.
 printf '%s\n' TEMPESTAS_NODE_ID=bench MQTT_URL=mqtt://127.0.0.1:1883 TEMPESTAS_ENVIRONMENT=bench-trial >/etc/tempestas/agent.env
 chmod 0600 /etc/tempestas/agent.env
+mosquitto_sub -t "$NODE_ROOT/hello" -C 1 -W 30 >/tmp/hello.json &
+hello_listener=$!
+sleep 1
 systemctl restart tempestas-agent
 wait_until 20 is_agent_active || fail "the bare agent did not start under systemd"
 test "$(stat -c '%U %a' /var/lib/tempestas/agent)" = "tempestas 750" || fail "the unit did not make its state directory"
-sleep 2
+wait "$hello_listener" || fail "the agent under systemd sent no hello"
 mosquitto_pub -t "$NODE_ROOT/control/heartbeat" -q 0 \
   -m "{\"schema\":\"heartbeat/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"controller\":\"$LEADER\",\"epoch\":1,\"agentVersion\":null}"
 sleep 1

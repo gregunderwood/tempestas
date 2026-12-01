@@ -275,6 +275,8 @@ export enum AlarmCode {
   NoProgress = 'NO_PROGRESS',
   MinDwellClamped = 'MIN_DWELL_CLAMPED',
   SafeStateEntered = 'SAFE_STATE_ENTERED',
+  /** Added in 1.5: the leader's saved settings could not all be applied at start, so it runs without them. */
+  SettingsNotApplied = 'SETTINGS_NOT_APPLIED',
 }
 
 export interface AlarmPayload extends MqttEnvelope {

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 import time
 import uuid
@@ -18,7 +17,12 @@ from paho.mqtt.enums import MQTTErrorCode
 from . import board, contract
 from . import gpio as gpio_backends
 from . import sensor as sensor_backends
-from .config import NO_SENSOR_KIND, AgentConfig, refuse_real_hardware_in_a_virtual_environment
+from .config import (
+    NO_SENSOR_KIND,
+    AgentConfig,
+    GpioConfig,
+    refuse_real_hardware_in_a_virtual_environment,
+)
 from .ds18b20 import Ds18b20Sensors, Probe
 from .instants import parse_instant
 from .node_config import (
@@ -181,12 +185,18 @@ class Agent:
         saved_settings_path: str | None = None,
         is_simulated: bool = False,
         read_reserved_pins=board.read_reserved_pins,
+        find_header_chip_label=gpio_backends.find_header_chip_label,
     ):
         self.config = config
         # None while agent.toml configures this node: the leader's settings are then refused.
         self.saved_settings_path = saved_settings_path
         self.is_simulated = is_simulated
         self._read_reserved_pins = read_reserved_pins
+        self._find_header_chip_label = find_header_chip_label
+        self.has_started_from_saved_settings = config.config_revision is not None
+        self._started_at = clock()
+        # Why the saved settings could not all be applied at start, raised as an alarm on connect.
+        self.settings_problem: str | None = None
         self.client = client
         self.sensor = sensor
         self.gpio = gpio
@@ -477,6 +487,7 @@ class Agent:
             current_config=self.config,
             is_simulated=self.is_simulated,
             read_reserved_pins=self._read_reserved_pins,
+            header_chip_label=self._read_header_chip_label(),
             now=datetime.now(UTC),
         )
         if not verdict.is_accepted:
@@ -491,6 +502,11 @@ class Agent:
             return
         self._save_and_restart_into(verdict)
 
+    def _read_header_chip_label(self) -> str | None:
+        if self.is_simulated:
+            return GpioConfig.chip_label
+        return self._find_header_chip_label()
+
     def _is_running_settings_of(self, verdict: NodeConfigVerdict) -> bool:
         return (verdict.sensor, verdict.gpio) == (self.config.sensor, self.config.gpio)
 
@@ -499,19 +515,18 @@ class Agent:
             return
         self.config = replace(self.config, config_revision=verdict.revision)
         self.publish_node_config_result(verdict)
+        self.say_hello()
 
     def _explain_why_it_cannot_restart_yet(self) -> str | None:
         """Each change costs a restart, and too many in a row and systemd stops restarting it."""
-        try:
-            applied_at = os.stat(self.saved_settings_path).st_mtime
-        except OSError:
+        if not self.has_started_from_saved_settings:
             return None
-        seconds_since_applied = time.time() - applied_at
-        if seconds_since_applied >= MIN_SECONDS_BETWEEN_APPLIED_SETTINGS:
+        seconds_running = self._clock() - self._started_at
+        if seconds_running >= MIN_SECONDS_BETWEEN_APPLIED_SETTINGS:
             return None
         return (
-            f"it applied settings {seconds_since_applied:.0f} s ago; send these again once "
-            f"{MIN_SECONDS_BETWEEN_APPLIED_SETTINGS} s have passed"
+            f"it started on the leader's settings {seconds_running:.0f} s ago; send these again "
+            f"once it has run {MIN_SECONDS_BETWEEN_APPLIED_SETTINGS} s"
         )
 
     def _save_and_restart_into(self, verdict: NodeConfigVerdict) -> None:
@@ -659,6 +674,12 @@ class Agent:
                 "gpioState",
                 contract.build_gpio_state_topic(self.config.node_id, pin),
                 self.build_gpio_state_payload(pin),
+            )
+
+    def report_settings_problem(self) -> None:
+        if self.settings_problem is not None:
+            self.publish_alarm(
+                contract.AlarmCode.SETTINGS_NOT_APPLIED, SEVERITY_CRITICAL, self.settings_problem
             )
 
     def publish_alarm(self, code: str, severity: str, message: str) -> None:
