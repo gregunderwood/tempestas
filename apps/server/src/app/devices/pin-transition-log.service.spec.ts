@@ -86,6 +86,13 @@ describe('PinTransitionLog', () => {
     });
   });
 
+  it("stamps when it recorded a row with the server's clock, so a virtual environment's rows carry its time", async () => {
+    await harness.log.record(
+      report({ observedAt: new Date(AT.getTime() - 1000) }),
+    );
+    expect(harness.inserted[0]).toMatchObject({ recordedAt: AT });
+  });
+
   it('records a change and then stays silent while the level holds', async () => {
     await harness.log.record(report({ level: 1 }));
     await harness.log.record(

@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Clock, SystemClock } from '../common/clock';
 import { DevicesModule } from '../devices/devices.module';
 import { NodesModule } from '../nodes/nodes.module';
 import { SensorReadingEntity } from '../readings/models';
@@ -21,11 +20,7 @@ import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
     NodesModule,
   ],
   controllers: [RulesController],
-  providers: [
-    RulesService,
-    StaleSensorPeriodLog,
-    { provide: Clock, useClass: SystemClock },
-  ],
+  providers: [RulesService, StaleSensorPeriodLog],
   exports: [RulesService],
 })
 export class RulesModule {}

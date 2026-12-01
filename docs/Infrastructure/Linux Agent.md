@@ -54,6 +54,12 @@ start with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor
 box misnamed `prod` therefore refuses its own relays. See
 [Safety](../Safety.md#only-production-reaches-real-equipment).
 
+`clock.url` in the config file, or `TEMPESTAS_CLOCK_URL` over it, names the world whose clock a
+virtual environment's agent follows: message timestamps and command and update expiry then read
+the world's time, as its server does. A `production` agent refuses to start with it set, and a
+virtual one refuses to start if the world's clock cannot be read (exit 4). The dead-man and the
+sample interval still run on the host's monotonic clock at real speed.
+
 Nx wires `lint`, `test`, `format` and `serve` through `nx:run-commands`, with
 `implicitDependencies: ["domain"]` so editing the contract invalidates the Python tests.
 

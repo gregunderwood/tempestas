@@ -1,12 +1,19 @@
+import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
-import { FixedClock } from '../common/clock';
-import type { ZoneEntity } from '../zones/models';
+import { Clock, FixedClock } from '../common/clock';
+import { VirtualEnvironmentClock } from '../common/virtual-environment-clock';
+import { ZoneEntity } from '../zones/models';
 import {
+  HOST_CLOCK,
   readSystemOffsetFromDate,
+  SYSTEM_OFFSET_READER,
   TimezoneCheckService,
 } from './timezone-check.service';
 
 const WINTER = new Date('2027-01-15T20:00:00Z');
+const SUMMER = new Date('2027-07-15T20:00:00Z');
+const LONDON_WINTER_OFFSET = '+00:00';
 
 function makeCheck(
   systemOffset: string | null,
@@ -54,6 +61,38 @@ describe('TimezoneCheckService', () => {
     };
     await check.check();
     expect(check.findDisagreements()).toHaveLength(1);
+  });
+});
+
+describe('TimezoneCheckService in a virtual environment', () => {
+  // The OS reads the host's now; a world across a DST change from it must not look like a disagreement.
+  it("asks Node about the host's instant, not the world's", async () => {
+    const worldClock = await VirtualEnvironmentClock.start(
+      async () => ({ worldTime: SUMMER, speed: 1 }),
+      () => 0,
+    );
+    const testingModule = await Test.createTestingModule({
+      providers: [
+        TimezoneCheckService,
+        { provide: Clock, useValue: worldClock },
+        { provide: HOST_CLOCK, useValue: new FixedClock(WINTER) },
+        {
+          provide: SYSTEM_OFFSET_READER,
+          useValue: () => LONDON_WINTER_OFFSET,
+        },
+        {
+          provide: getRepositoryToken(ZoneEntity),
+          useValue: {
+            find: async () => [{ rulesConfig: { timezone: 'Europe/London' } }],
+          },
+        },
+      ],
+    }).compile();
+    const check = testingModule.get(TimezoneCheckService);
+
+    await check.check();
+
+    expect(check.findDisagreements()).toEqual([]);
   });
 });
 

@@ -102,6 +102,8 @@ class AgentConfig:
     world: WorldConfig = field(default_factory=WorldConfig)
     deadman_s: float = 30.0
     environment: str = PRODUCTION_ENVIRONMENT
+    # The world whose clock a virtual environment follows; unset means the host's clock.
+    clock_url: str | None = None
 
     @property
     def has_gpio(self) -> bool:
@@ -126,6 +128,8 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         raise ConfigError('sensor.kind = "world" needs world.url (or TEMPESTAS_WORLD_URL)')
     gpio = _read_gpio(document.get("gpio", {}))
     environment_name = _read_environment_name(document, process_environment)
+    clock_url = _read_clock_url(document.get("clock", {}), process_environment)
+    refuse_a_virtual_clock_in_production(environment_name, clock_url)
 
     return AgentConfig(
         node_id=node_id,
@@ -136,6 +140,7 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         world=world,
         deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
         environment=environment_name,
+        clock_url=clock_url,
     )
 
 
@@ -152,6 +157,20 @@ def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simula
             f'this agent is in the virtual environment "{config.environment}", and '
             f'sensor.kind = "{config.sensor.kind}" reads real hardware: use "world" or "simulated"'
         )
+
+
+def refuse_a_virtual_clock_in_production(environment_name: str, clock_url: str | None) -> None:
+    # Command lifetimes are safety code; a clock that can jump must never reach a real relay.
+    if clock_url and not is_virtual_environment(environment_name):
+        raise ConfigError(
+            f'clock.url is set, and environment "{environment_name}" is real: '
+            "a production agent follows only its own clock"
+        )
+
+
+def _read_clock_url(section: dict, process_environment) -> str | None:
+    setting = process_environment.get("TEMPESTAS_CLOCK_URL", "").strip()
+    return setting or str(section.get("url", "")).strip() or None
 
 
 def _read_environment_name(document: dict, process_environment) -> str:

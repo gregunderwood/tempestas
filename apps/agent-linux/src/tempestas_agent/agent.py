@@ -19,6 +19,7 @@ from . import gpio as gpio_backends
 from . import sensor as sensor_backends
 from .config import NO_SENSOR_KIND, AgentConfig, refuse_real_hardware_in_a_virtual_environment
 from .ds18b20 import Ds18b20Sensors, Probe
+from .environment_clock import WallClock, read_system_time
 from .instants import parse_instant
 from .release_installer import ReleaseInstaller
 from .release_layout import ReleaseLayout, UpdateOutcome
@@ -73,8 +74,8 @@ INSTALLED_FROM_A_PACKAGE = (
 )
 
 
-def format_current_time() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+def format_instant(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 @dataclass
@@ -168,12 +169,14 @@ class Agent:
         clock=time.monotonic,
         layout: ReleaseLayout | None = None,
         installer: ReleaseInstaller | None = None,
+        wall_clock: WallClock = read_system_time,
     ):
         self.config = config
         self.client = client
         self.sensor = sensor
         self.gpio = gpio
         self._clock = clock
+        self._wall_clock = wall_clock
         self.layout = layout
         self.installer = installer or (ReleaseInstaller(layout) if layout else None)
         self.update_gate = None
@@ -246,7 +249,7 @@ class Agent:
             "sensorStatus": {
                 "ok": True,
                 "consecutiveFailures": 0,
-                "lastSuccessTs": format_current_time(),
+                "lastSuccessTs": format_instant(self._wall_clock()),
             },
         }
 
@@ -273,7 +276,7 @@ class Agent:
             payload,
             is_retained=is_retained,
             bound_controller=self.bound_controller,
-            now=datetime.now(UTC),
+            now=self._wall_clock(),
         )
         if not verdict.is_accepted:
             self._report_refusal(verdict)
@@ -424,7 +427,7 @@ class Agent:
             is_retained=is_retained,
             bound_controller=self.bound_controller,
             running_app=AGENT_NAME,
-            now=datetime.now(UTC),
+            now=self._wall_clock(),
         )
         if self._is_known_update(verdict.command_id):
             # Answering a redelivery would contradict what it reported.
@@ -564,7 +567,7 @@ class Agent:
         return {
             "schema": contract.SCHEMAS[schema_kind],
             "node": self.config.node_id,
-            "ts": format_current_time(),
+            "ts": format_instant(self._wall_clock()),
         }
 
     def _describe_sensor(self, sensor_info: sensor_backends.SensorInfo) -> dict:

@@ -7,7 +7,8 @@ import {
   type RulesEvaluation,
   type ZoneRulesConfig,
 } from '@tempestas/domain';
-import { FixedClock } from '../common/clock';
+import { type Clock, FixedClock } from '../common/clock';
+import { VirtualEnvironmentClock } from '../common/virtual-environment-clock';
 import type { DevicesService } from '../devices/devices.service';
 import type { DeviceEntity } from '../devices/models';
 import type { HardwareService } from '../hardware/hardware.service';
@@ -100,6 +101,7 @@ interface Setup {
   turnOn?: ReturnType<typeof vi.fn>;
   turnOff?: ReturnType<typeof vi.fn>;
   now?: Date;
+  clock?: Clock;
   isLeader?: boolean;
   staleSensorPeriodTable?: FakeStaleSensorPeriodTable;
   staleSensorPeriodLog?: StaleSensorPeriodLog;
@@ -163,7 +165,7 @@ function makeService(setup: Setup = {}) {
     devices,
     nodes,
     realtime,
-    new FixedClock(setup.now ?? NOW),
+    setup.clock ?? new FixedClock(setup.now ?? NOW),
     // These cases are about what a leader decides; the follower has its own test.
     hardware as HardwareService,
     setup.staleSensorPeriodLog ??
@@ -392,6 +394,66 @@ describe('the evaluation record', () => {
     expect(service.findLastEvaluations()).toEqual([]);
     await service.evaluateAll();
     expect(service.findLastEvaluations()).toHaveLength(1);
+  });
+});
+
+describe("a virtual environment's clock", () => {
+  // 23:30 PST the night before Vancouver springs forward, at an hour a second.
+  const WORLD_START = new Date('2026-03-08T07:30:00Z');
+  const WORLD_SPEED = 3600;
+  const SECONDS_TO_SEVEN_PDT = 6.5;
+
+  it('carries the rules and the daylight window across a DST change on its time', async () => {
+    let monotonicMilliseconds = 0;
+    const clock = await VirtualEnvironmentClock.start(
+      async () => ({ worldTime: WORLD_START, speed: WORLD_SPEED }),
+      () => monotonicMilliseconds,
+    );
+    const sample = {
+      slug: 'elantris',
+      temperature: 20,
+      co2: null,
+      observedAt: WORLD_START,
+    };
+    const { service } = makeService({
+      clock,
+      zones: [
+        zone({
+          rulesConfig: rulesConfig({ enabledRoles: [DeviceRole.Lights] }),
+        }),
+      ],
+      samples: [sample],
+      devicesByRole: {
+        [DeviceRole.Lights]: [
+          device({ id: 'dev-lights', role: DeviceRole.Lights, gpio: 21 }),
+        ],
+      },
+    });
+
+    const [lateEvening] = await service.evaluateAll();
+    monotonicMilliseconds += SECONDS_TO_SEVEN_PDT * 1_000;
+    sample.observedAt = clock.now();
+    const [morning] = await service.evaluateAll();
+
+    expect(lateEvening).toMatchObject({
+      evaluatedAt: '2026-03-08T07:30:00.000Z',
+      localTime: '23:30',
+    });
+    expect(lateEvening.decisions[0]).toMatchObject({
+      role: DeviceRole.Lights,
+      reason: 'outside-window',
+    });
+    // 14:00Z is 07:00 PDT, inside the 06:30 window; read as PST it would still be 06:00 and dark.
+    expect(morning).toMatchObject({
+      evaluatedAt: '2026-03-08T14:00:00.000Z',
+      localTime: '07:00',
+      staleRoles: [],
+    });
+    expect(morning.decisions[0]).toMatchObject({
+      role: DeviceRole.Lights,
+      desired: 'on',
+      reason: 'temp-below-setpoint',
+    });
   });
 });
 

@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Clock, SystemClock } from '../common/clock';
 import { DeviceEntity, PinTransitionEntity } from '../devices/models';
 import { NodeUpdateEntity } from '../nodes/models';
 import { NodesModule } from '../nodes/nodes.module';
@@ -35,7 +34,6 @@ import { TimeInRangeService } from './time-in-range.service';
     NodeHealthService,
     TimeInRangeService,
     Co2EnrichmentService,
-    { provide: Clock, useClass: SystemClock },
   ],
 })
 export class ReportsModule {}

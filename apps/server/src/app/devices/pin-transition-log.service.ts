@@ -150,6 +150,8 @@ export class PinTransitionLog implements OnModuleInit, OnModuleDestroy {
       role: device?.role ?? null,
       reason,
       observedAt,
+      // Not Postgres's now(): in a virtual environment both stamps are on the world's clock.
+      recordedAt: this.clock.now(),
     });
 
     this.lastWrittenByPin.set(toPinKey(report.nodeId, report.pin), {

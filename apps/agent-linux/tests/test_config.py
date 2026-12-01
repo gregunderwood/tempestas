@@ -227,3 +227,36 @@ def test_a_simulated_virtual_agent_starts_whatever_its_file_says(tmp_path):
 def test_a_production_node_keeps_its_real_hardware(tmp_path):
     config = load(write_config(tmp_path, virtual_with_relays("production")), environment={})
     refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)
+
+
+def test_a_virtual_agent_reads_the_worlds_clock_url_from_its_file(tmp_path):
+    body = 'node_id = "bench"\nenvironment = "sandbox"\n[clock]\nurl = "http://127.0.0.1:7100"\n'
+    assert load(write_config(tmp_path, body), environment={}).clock_url == "http://127.0.0.1:7100"
+
+
+def test_the_clock_setting_names_the_world_over_the_file(tmp_path):
+    body = 'node_id = "bench"\nenvironment = "sandbox"\n[clock]\nurl = "http://file:7100"\n'
+    config = load(write_config(tmp_path, body), {"TEMPESTAS_CLOCK_URL": "http://env:7100"})
+    assert config.clock_url == "http://env:7100"
+
+
+def test_no_clock_url_means_the_hosts_clock(tmp_path):
+    config = load(write_config(tmp_path, 'node_id = "bench"\n'), {"TEMPESTAS_CLOCK_URL": " "})
+    assert config.clock_url is None
+
+
+# Command lifetimes and the dead-man are safety code; a clock that can jump never reaches a relay.
+@pytest.mark.parametrize(
+    ("file_body", "process_environment"),
+    [
+        ('node_id = "bench"\n[clock]\nurl = "http://127.0.0.1:7100"\n', {}),
+        ('node_id = "bench"\n', {"TEMPESTAS_CLOCK_URL": "http://127.0.0.1:7100"}),
+        (
+            'node_id = "bench"\nenvironment = "production"\n',
+            {"TEMPESTAS_CLOCK_URL": "http://127.0.0.1:7100"},
+        ),
+    ],
+)
+def test_a_production_agent_refuses_a_virtual_clock(tmp_path, file_body, process_environment):
+    with pytest.raises(ConfigError, match="a production agent follows only its own clock"):
+        load(write_config(tmp_path, file_body), environment=process_environment)

@@ -1,7 +1,9 @@
 import { firstValueFrom, toArray, take } from 'rxjs';
 import { AgentApp, ApiErrorCode, UpdateState } from '@tempestas/domain';
+import { FixedClock } from '../common/clock';
 import {
   DEFAULT_FAKE_NODES,
+  DEFAULT_STARTING_CLIMATE,
   FakeHardwareService,
 } from './fake-hardware.service';
 import type { NodeHello, SensorSample } from './hardware.service';
@@ -131,6 +133,34 @@ function nodeSeqOf(sample: SensorSample): number {
   if (sample.nodeSeq === null) throw new Error('the sample had no nodeSeq');
   return sample.nodeSeq;
 }
+
+describe('FakeHardwareService time', () => {
+  const WORLD_TIME = new Date('2026-03-08T09:30:00Z');
+
+  it("stamps what it reports with its environment's time, not the host's", async () => {
+    const hardware = new FakeHardwareService(
+      DEFAULT_FAKE_NODES,
+      TICK_MS,
+      DEFAULT_STARTING_CLIMATE,
+      new FixedClock(WORLD_TIME),
+    );
+    const availabilities: Date[] = [];
+    const reports: Date[] = [];
+    hardware.availability$.subscribe((availability) =>
+      availabilities.push(availability.at),
+    );
+    hardware.pinStates$.subscribe((report) => reports.push(report.observedAt));
+    const sample = firstValueFrom(hardware.samples$);
+    hardware.start();
+    hardware.tick();
+    await hardware.setPin('sim-pi', BURNER);
+    hardware.onModuleDestroy();
+
+    expect((await sample).receivedAt).toEqual(WORLD_TIME);
+    expect(availabilities).toEqual(DEFAULT_FAKE_NODES.map(() => WORLD_TIME));
+    expect(reports).toEqual([WORLD_TIME]);
+  });
+});
 
 // An ordinary condition in local dev must not reach the client as an opaque 500.
 describe('FakeHardwareService failure codes', () => {

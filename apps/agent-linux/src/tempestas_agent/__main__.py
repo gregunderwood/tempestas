@@ -18,14 +18,17 @@ import paho.mqtt.client as mqtt
 from . import contract
 from .agent import Agent, build_backends
 from .config import AgentConfig, ConfigError, load, refuse_real_hardware_in_a_virtual_environment
+from .environment_clock import build_wall_clock
 from .release_layout import ReleaseLayout
 from .runtime import AlreadyRunning, SingleInstance, sd_notify
+from .world_client import WorldUnreachable
 
 log = logging.getLogger("tempestas.agent")
 
 EXIT_OK = 0
 EXIT_BAD_CONFIG = 2
 EXIT_ALREADY_RUNNING = 3
+EXIT_NO_CLOCK = 4
 EXIT_RESTART_FOR_UPDATE = 75
 CONNECT_ACCEPTED = 0
 LOCK_PATH_TEMPLATE = "/run/tempestas/agent-{node_id}.lock"
@@ -52,6 +55,12 @@ def main() -> int:
         log.error("refusing to start: %s", error)
         return EXIT_BAD_CONFIG
 
+    try:
+        wall_clock = build_wall_clock(config)
+    except (ConfigError, WorldUnreachable) as error:
+        log.error("refusing to start without its environment's clock: %s", error)
+        return EXIT_NO_CLOCK
+
     # Before anything is opened or announced: two agents on one node_id read as a reboot loop.
     lock = SingleInstance(arguments.lock_file or LOCK_PATH_TEMPLATE.format(node_id=config.node_id))
     try:
@@ -62,7 +71,12 @@ def main() -> int:
 
     sensor, gpio = build_backends(config, is_simulated=arguments.simulated)
     agent = Agent(
-        config, client=None, sensor=sensor, gpio=gpio, layout=ReleaseLayout.from_environment()
+        config,
+        client=None,
+        sensor=sensor,
+        gpio=gpio,
+        layout=ReleaseLayout.from_environment(),
+        wall_clock=wall_clock,
     )
     agent.settle_update()
     # Before connecting, so it never removes this run's own download.

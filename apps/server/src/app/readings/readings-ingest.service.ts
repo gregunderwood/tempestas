@@ -113,6 +113,8 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
         humidity: sample.humidity,
         co2: roundCo2(sample.co2),
         nodeSeq: sample.nodeSeq === null ? null : String(sample.nodeSeq),
+        // Not Postgres's now(): a virtual environment's readings carry its clock, not the host's.
+        createdAt: this.clock.now(),
       })
       .orIgnore()
       .returning('*')
