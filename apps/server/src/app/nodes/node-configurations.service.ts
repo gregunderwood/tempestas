@@ -40,6 +40,7 @@ import {
   isUnanswered,
   isUpToDate,
   markUnanswered,
+  markUnconfirmed,
   nextRevision,
   readSensorSettings,
   toNodeConfigurationSend,
@@ -108,7 +109,7 @@ export class NodeConfigurationsService
         ...intended,
       };
       const send = await this.recordSent(node, order);
-      await this.publishOrForget(node, order, send);
+      await this.publishOrMarkUnanswered(node, order, send);
       this.logger.warn(
         `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind} (${order.id})`,
       );
@@ -206,8 +207,8 @@ export class NodeConfigurationsService
     );
   }
 
-  // A send the broker never took reached no node, so it leaves nothing in the history.
-  private async publishOrForget(
+  // Kept even when the broker does not confirm it: a publish that timed out may still reach the node.
+  private async publishOrMarkUnanswered(
     node: NodeEntity,
     order: NodeConfigOrder,
     send: NodeConfigurationEntity,
@@ -215,7 +216,9 @@ export class NodeConfigurationsService
     try {
       await this.hardware.sendNodeConfig(node.slug, order);
     } catch (error: unknown) {
-      await this.sends.remove(send);
+      markUnconfirmed(send, error);
+      await this.sends.save(send);
+      this.changes.next(node.id);
       throw translateHardwareError(error);
     }
   }

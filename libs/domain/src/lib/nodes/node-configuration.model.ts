@@ -217,9 +217,24 @@ function describeProbesProblem(sensor: NodeConfigSensor): string | null {
   const badProbe = probes.find(
     (probe) => !DS18B20_ROM.test(probe.rom) || !SENSOR_ID.test(probe.sensorId),
   );
-  return badProbe
-    ? `probe ${badProbe.rom} needs a rom such as 28-0123456789ab and a sensorId`
-    : null;
+  if (badProbe) {
+    return `probe ${badProbe.rom} needs a rom such as 28-0123456789ab and a sensorId`;
+  }
+  return describeRepeatedProbeField(probes);
+}
+
+// A repeated rom publishes one probe twice; a repeated sensorId merges two probes into one sensor.
+function describeRepeatedProbeField(
+  probes: NonNullable<NodeConfigSensor['probes']>,
+): string | null {
+  for (const field of ['rom', 'sensorId'] as const) {
+    const values = probes.map((probe) => probe[field]);
+    const repeated = values.find(
+      (value, index) => values.indexOf(value) !== index,
+    );
+    if (repeated) return `probes repeat a ${field}: ${repeated}`;
+  }
+  return null;
 }
 
 function isBetween(value: number, lowest: number, highest: number): boolean {

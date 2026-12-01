@@ -266,6 +266,17 @@ describe('NodesService hello ingest', () => {
     );
   });
 
+  it('clears a settings problem when the agent restarts, since a restart still broken raises it again', async () => {
+    const { service, rows } = makeService([
+      node({ settingsProblem: "could not claim the saved settings' lines" }),
+    ]);
+    await service.handleHello(
+      hello({ configRevision: null, takesConfig: false, bootId: 'boot-2' }),
+    );
+
+    expect(rows[0].settingsProblem).toBeNull();
+  });
+
   it('stores the revision a node runs and whether it takes settings, and clears its settings problem', async () => {
     const { service, rows } = makeService([
       node({ settingsProblem: "could not claim the saved settings' lines" }),
@@ -279,7 +290,6 @@ describe('NodesService hello ingest', () => {
     });
   });
 
-  // The node raises it after every hello while its saved settings still cannot run.
   it("records a node's settings problem", async () => {
     const { service, rows } = makeService([node()]);
     await service.recordSettingsProblem({

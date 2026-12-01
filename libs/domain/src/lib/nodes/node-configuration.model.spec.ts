@@ -87,6 +87,26 @@ describe('describeSensorSettingsProblem', () => {
       { kind: 'ds18b20', probes: [{ rom: '28-0123456789ab' }] },
       /rom and a sensorId/,
     ],
+    [
+      {
+        kind: 'ds18b20',
+        probes: [
+          { rom: '28-0123456789ab', sensorId: 'pipe' },
+          { rom: '28-0123456789ab', sensorId: 'tank' },
+        ],
+      },
+      /repeat a rom/,
+    ],
+    [
+      {
+        kind: 'ds18b20',
+        probes: [
+          { rom: '28-0123456789ab', sensorId: 'pipe' },
+          { rom: '28-ba9876543210', sensorId: 'pipe' },
+        ],
+      },
+      /repeat a sensorId/,
+    ],
   ])('refuses %j, as the agent would', (sensor, problem) => {
     expect(
       describeSensorSettingsProblem(

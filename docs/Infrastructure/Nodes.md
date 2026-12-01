@@ -187,7 +187,8 @@ line is claimed without a name:
 - **A device may name any header pin (BCM 2–27) on such a node**, not only the pins its hello lists,
   since a bare node lists none. The node refuses the ones it will not claim, and says why.
 - **The node's `sensorSettings`** are set with `PUT /api/nodes/:id` and checked against the agent's
-  own limits there, so a setting the agent would refuse is never saved.
+  own fields, types and limits there, including repeated probes, so a setting the agent would
+  refuse is never saved.
 - **`POST /api/nodes/:id/configuration` names what the operator confirmed.** If the server would
   now send something else, changed through another browser or a device edit, it is refused with
   `409 CONFIGURATION_CHANGED`. The same settings written in another order count as the same.
@@ -198,13 +199,17 @@ line is claimed without a name:
   revision for that node, the sensor and lines sent, and the outcome: `sent`, then `accepted` or
   `refused` (with the reason and each refused pin) from the node's `config/result`, or `no-answer`
   after 60 s, which a late answer still replaces. A result is matched by `id` and by the node it
-  came from. Saved before it is published, so a claim the node takes is always recorded, and
-  removed again if the broker never takes it.
+  came from. Saved before it is published, so a claim the node takes is always recorded. A send
+  the broker does not confirm is kept as `no-answer` with that reason, since a publish that timed
+  out may still reach the node, and its revision is never reused.
 - **`configuration.isUpToDate`** is true once the node's hello reports the revision of an accepted
-  send and the devices and sensor still match it. A device edit makes it false again.
+  send that the node did not refuse, every device has a failsafe choice, and the devices and
+  sensor still match it. A device edit makes it false again.
 - **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Only a hello
-  that reports a revision clears it: the node says hello with none while it runs on a fallback,
-  including the hellos that carry no alarm, to a follower or after the leader returns.
+  that reports a revision, or one from a restarted agent (a new `bootId`), clears it. The node
+  says hello with no revision while it runs on a fallback, including the hellos that carry no
+  alarm, to a follower or after the leader returns; a restarted agent whose settings still cannot
+  run raises the alarm again straight after its hello.
 
 Each change republishes that node over `node:state`, and so does any device added, edited or
 removed on it.

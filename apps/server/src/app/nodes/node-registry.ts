@@ -125,7 +125,9 @@ export function patchFromHello(
       bootId: hello.bootId,
       configRevision: hello.configRevision,
       takesConfig: hello.takesConfig,
-      ...(hello.configRevision === null ? {} : { settingsProblem: null }),
+      ...(shouldClearSettingsProblem(existing, hello)
+        ? { settingsProblem: null }
+        : {}),
       online: true,
       lastSeenAt: hello.receivedAt,
     },
@@ -178,6 +180,14 @@ function classifyHello(
     hasChanged(existing, hello),
   ).map(([outcome]) => outcome);
   return outcomes.length > 0 ? outcomes : ['seen'];
+}
+
+// A restarted agent raises the alarm again straight after its hello if its settings still cannot run.
+function shouldClearSettingsProblem(
+  existing: RegisteredNode,
+  hello: HelloFacts,
+): boolean {
+  return hello.configRevision !== null || hasProvablyRebooted(existing, hello);
 }
 
 // A null bootId predates the column, so a reboot is not provable and claiming one would lie in the log.

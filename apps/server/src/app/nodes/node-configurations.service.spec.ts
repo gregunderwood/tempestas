@@ -106,13 +106,6 @@ function makeService({
       else sendRows[index] = row;
       return row;
     }),
-    remove: vi.fn(async (row: NodeConfigurationEntity) => {
-      sendRows.splice(
-        sendRows.findIndex((stored) => stored.id === row.id),
-        1,
-      );
-      return row;
-    }),
     find: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
       sendRows
         .filter((row) => matches(row, where))
@@ -295,17 +288,40 @@ describe('NodeConfigurationsService.send', () => {
     expect(sendRows).toHaveLength(0);
   });
 
-  it('records the send before publishing it, and forgets it when the broker never takes it', async () => {
+  it('records the send before publishing it', async () => {
     const { service, sendNodeConfig, sendRows } = makeService();
     const rowsWhilePublishing: number[] = [];
     sendNodeConfig.mockImplementationOnce(async () => {
       rowsWhilePublishing.push(sendRows.length);
-      throw new HardwareError(ApiErrorCode.HardwareUnreachable, 'broker down');
     });
 
-    await expect(service.send('taldain-uuid', CONFIRMED)).rejects.toThrow();
+    await service.send('taldain-uuid', CONFIRMED);
+
     expect(rowsWhilePublishing).toEqual([1]);
-    expect(sendRows).toHaveLength(0);
+  });
+
+  // A publish that timed out may still reach the node, which can claim its lines.
+  it('keeps a send the broker did not confirm, takes its late answer, and never reuses its revision', async () => {
+    const { service, sendNodeConfig, sendRows, answer } = makeService();
+    sendNodeConfig.mockRejectedValueOnce(
+      new HardwareError(
+        ApiErrorCode.HardwareUnreachable,
+        'the broker did not acknowledge it within 5000ms',
+      ),
+    );
+
+    await expect(service.send('taldain-uuid', CONFIRMED)).rejects.toThrow();
+    expect(sendRows[0]).toMatchObject({
+      revision: 1,
+      outcome: NodeConfigurationOutcome.NoAnswer,
+      reason: expect.stringMatching(/broker did not confirm it/),
+    });
+
+    await answer();
+    expect(sendRows[0].outcome).toBe(NodeConfigurationOutcome.Accepted);
+
+    await service.send('taldain-uuid', CONFIRMED);
+    expect(sendRows.map((row) => row.revision)).toEqual([1, 2]);
   });
 
   it('refuses a confirmation whose probes differ from what would be sent', async () => {
@@ -478,6 +494,19 @@ describe('NodeConfigurationsService.summarize', () => {
 
     expect(summary?.isUpToDate).toBe(false);
     expect(summary?.cannotSendBecause).toMatch(/Grow Light/);
+  });
+
+  it('is not up to date when the node reports a revision it refused', async () => {
+    const { service, answer, nodes } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer({ accepted: false, reason: 'restarted too recently' });
+    nodes[0].configRevision = 1;
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary?.isUpToDate).toBe(false);
   });
 
   it("says why it cannot send, and shows the node's own settings problem", async () => {

@@ -9,6 +9,7 @@ import {
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
 } from '@tempestas/domain';
+import { describeError } from '../common/describe-error';
 import type { DeviceEntity } from '../devices/models';
 import type { NodeConfigResultReport } from '../hardware/hardware.service';
 import type { NodeConfigurationEntity, NodeEntity } from './models';
@@ -159,6 +160,14 @@ export function markUnanswered(send: NodeConfigurationEntity): void {
   send.reason = `no answer within ${NODE_CONFIGURATION_ANSWER_TIMEOUT_MS / 1000} s`;
 }
 
+export function markUnconfirmed(
+  send: NodeConfigurationEntity,
+  error: unknown,
+): void {
+  send.outcome = NodeConfigurationOutcome.NoAnswer;
+  send.reason = `the broker did not confirm it: ${describeError(error)}`;
+}
+
 /** The node runs what it was last sent, and nothing has changed since. */
 export function isUpToDate(
   node: NodeEntity,
@@ -167,6 +176,7 @@ export function isUpToDate(
 ): boolean {
   if (!runningSend || node.configRevision !== runningSend.revision)
     return false;
+  if (runningSend.outcome === NodeConfigurationOutcome.Refused) return false;
   if (lines.some((line) => line.failsafe === null)) return false;
   return isSameConfiguration(
     buildIntendedConfiguration(node, lines),
