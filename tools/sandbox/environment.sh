@@ -5,6 +5,8 @@ DEFAULT_ENVIRONMENT_NAME=sandbox
 ENVIRONMENT_NAME_PATTERN='^[a-z][a-z0-9-]{0,31}$'
 RUNS="${TEMPESTAS_SANDBOX_RUNS:-$HERE/run}"
 STATE_FILE_NAME=environment.state
+SLOT_LOCK_FILE_NAME=slots.lock
+DATABASE_CONTAINER_LABEL=tempestas.sandbox.run
 # Slot 0 keeps the ports the sandbox has always had, so it is reserved for the default name.
 DEFAULT_ENVIRONMENT_SLOT=0
 HIGHEST_SLOT=8
@@ -70,21 +72,44 @@ is_slot_claimed_by_another() {
   return 1
 }
 
+# Ports are machine-wide while slots are per checkout, so a slot another checkout is using is skipped.
+is_slot_free() {
+  local slot=$1 name=$2 port
+  is_slot_claimed_by_another "$slot" "$name" && return 1
+  for port in $(ports_of_slot "$slot"); do
+    is_port_listening "$port" && return 1
+  done
+  return 0
+}
+
+candidate_slots() {
+  [[ "$1" == "$DEFAULT_ENVIRONMENT_NAME" ]] && echo "$DEFAULT_ENVIRONMENT_SLOT"
+  seq 1 "$HIGHEST_SLOT"
+}
+
 # A name keeps its slot, and so its ports, until it is taken down.
 claim_slot() {
   local name=$1 slot
-  if [[ "$name" == "$DEFAULT_ENVIRONMENT_NAME" ]]; then
-    echo "$DEFAULT_ENVIRONMENT_SLOT"
-    return 0
-  fi
   if slot="$(read_recorded_slot "$name")" && [[ -n "$slot" ]]; then
     echo "$slot"
     return 0
   fi
-  for slot in $(seq 1 "$HIGHEST_SLOT"); do
-    is_slot_claimed_by_another "$slot" "$name" || { echo "$slot"; return 0; }
+  for slot in $(candidate_slots "$name"); do
+    is_slot_free "$slot" "$name" && { echo "$slot"; return 0; }
   done
   return 1
+}
+
+# Under a lock, and recorded at once, so two up.sh runs started together never share a slot.
+claim_and_record_slot() {
+  local slot slot_lock
+  mkdir -p "$RUN"
+  exec {slot_lock}>"$RUNS/$SLOT_LOCK_FILE_NAME"
+  flock "$slot_lock"
+  slot="$(claim_slot "$ENVIRONMENT_NAME")" || { exec {slot_lock}>&-; return 1; }
+  assign_ports_for_slot "$slot"
+  write_environment_state
+  exec {slot_lock}>&-
 }
 
 assign_ports_for_slot() {
@@ -96,6 +121,10 @@ assign_ports_for_slot() {
   FOLLOWER_PORT=$(( BASE_FOLLOWER_PORT + offset ))
   LEADER_DATABASE_PORT=$(( BASE_LEADER_DATABASE_PORT + offset ))
   FOLLOWER_DATABASE_PORT=$(( BASE_FOLLOWER_DATABASE_PORT + offset ))
+}
+
+ports_of_slot() {
+  ( assign_ports_for_slot "$1"; own_ports )
 }
 
 write_environment_state() {
@@ -111,10 +140,20 @@ FOLLOWER_DATABASE_PORT=$FOLLOWER_DATABASE_PORT
 EOF
 }
 
-database_container_of() { echo "tempestas-$1-$2"; }
+# The slot keeps the name unique on the machine; the label ties the container to this checkout's run directory.
+database_container_of() { echo "tempestas-$ENVIRONMENT_NAME-$SLOT-$1"; }
+database_container_label() { echo "$DATABASE_CONTAINER_LABEL=$RUN"; }
 
-own_ports() {
-  echo "$BROKER_PORT" "$SIM_PORT" "$LEADER_PORT" "$FOLLOWER_PORT" "$LEADER_DATABASE_PORT" "$FOLLOWER_DATABASE_PORT"
+remove_own_database_containers() {
+  local container
+  while read -r container; do
+    docker rm -f -v "$container" >/dev/null 2>&1 && echo "removed $container"
+  done < <(docker ps -a --filter "label=$(database_container_label)" --format '{{.Names}}' 2>/dev/null)
+  return 0
 }
+
+service_ports() { echo "$BROKER_PORT" "$SIM_PORT" "$LEADER_PORT" "$FOLLOWER_PORT"; }
+database_ports() { echo "$LEADER_DATABASE_PORT" "$FOLLOWER_DATABASE_PORT"; }
+own_ports() { echo "$(service_ports)" "$(database_ports)"; }
 
 is_port_listening() { [[ -n "$(ss -ltnH "sport = :$1")" ]]; }

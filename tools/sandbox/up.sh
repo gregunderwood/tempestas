@@ -45,24 +45,15 @@ usage() {
 }
 
 claim_ports() {
-  local slot
-  slot="$(claim_slot "$ENVIRONMENT_NAME")" || {
+  claim_and_record_slot || {
     echo "every slot is taken: take a virtual environment down first (see $HERE/status.sh)"; exit 1; }
-  assign_ports_for_slot "$slot"
   BROKER_URL="mqtt://127.0.0.1:$BROKER_PORT"
 }
 
-remove_database_containers() {
-  local box
-  for box in elantris greenhouse; do
-    docker rm -f "$(database_container_of "$ENVIRONMENT_NAME" "$box")" >/dev/null 2>&1 || true
-  done
-}
-
 # Another environment, or this one left running, would answer on these ports instead.
-refuse_unless_own_ports_are_free() {
+refuse_unless_ports_are_free() {
   local port
-  for port in $(own_ports); do
+  for port in "$@"; do
     is_port_listening "$port" || continue
     echo "port $port, which $ENVIRONMENT_NAME uses, is already taken. If $ENVIRONMENT_NAME is still up,"
     echo "take it down with $HERE/down.sh --name $ENVIRONMENT_NAME; otherwise see what holds it: lsof -ti tcp:$port"
@@ -121,14 +112,16 @@ read_snapshot_argument "${REMAINING_ARGUMENTS[@]}"
 MARKER_IDENTITY="tempestas-$ENVIRONMENT_NAME-broker"
 AGENTS="$RUN/agents"
 claim_ports
-if is_with_servers; then remove_database_containers; fi
-refuse_unless_own_ports_are_free
+# Checked before anything is removed, so a run that refuses leaves a running environment whole.
+refuse_unless_ports_are_free $(service_ports)
+# With its broker, world and servers all gone, any container left on this run directory is a stale one of ours.
+if is_with_servers; then remove_own_database_containers; fi
+refuse_unless_ports_are_free $(database_ports)
 # Every process the sandbox starts is in this virtual environment: a server checks its broker's marker for the name.
 export TEMPESTAS_ENVIRONMENT="$ENVIRONMENT_NAME"
 # The world's clock is this environment's clock: every server and agent follows it.
 export TEMPESTAS_CLOCK_URL="http://127.0.0.1:$SIM_PORT"
 
-write_environment_state
 : > "$RUN/pids"
 # A lock left by a killed agent blocks the next run, and fails quietly enough to look like something else.
 rm -f "$RUN"/*.lock
@@ -162,8 +155,11 @@ echo "==> environment marker ($ENVIRONMENT_NAME)"
 publish_environment_marker
 
 echo "==> greenhouse simulator (speed ${SPEED}x)"
+# Read through the run directory, so down.sh can find an orphaned sim by its command line.
+WORLD_SNAPSHOT="$RUN/world-$(basename "$SNAPSHOT")"
+ln -sfn "$SNAPSHOT" "$WORLD_SNAPSHOT"
 ( cd "$ROOT/apps/sim" && uv run tempestas-sim \
-    --port "$SIM_PORT" --speed "$SPEED" --snapshot "$SNAPSHOT" \
+    --port "$SIM_PORT" --speed "$SPEED" --snapshot "$WORLD_SNAPSHOT" \
     ${CO2:+--co2 "$CO2"} ${TEMP:+--temp "$TEMP"} ${START:+--start "$START"} \
 ) >"$RUN/sim.log" 2>&1 &
 SIM_PID=$!
@@ -183,17 +179,17 @@ if is_with_servers; then
   # Fresh every run, removed above: the snapshot loads only into an empty database.
   for pair in "elantris $LEADER_DATABASE_PORT" "greenhouse $FOLLOWER_DATABASE_PORT"; do
     set -- $pair; NODE=$1; PGPORT=$2
-    NAME="$(database_container_of "$ENVIRONMENT_NAME" "$NODE")"
+    NAME="$(database_container_of "$NODE")"
     echo "==> postgres $NODE (:$PGPORT)"
     # Same major as elantris, and published for linux/arm/v7 so the greenhouse Pi can match it.
-    docker run -d --rm --name "$NAME" \
+    docker run -d --rm --name "$NAME" --label "$(database_container_label)" \
       -e POSTGRES_PASSWORD=sandbox -e POSTGRES_USER=tempestas -e POSTGRES_DB=tempestas \
       -p "$PGPORT:5432" postgres:17 >/dev/null
   done
 
   echo "==> waiting for postgres"
   for NODE in elantris greenhouse; do
-    wait_until 60 0.5 docker exec "$(database_container_of "$ENVIRONMENT_NAME" "$NODE")" pg_isready -U tempestas
+    wait_until 60 0.5 docker exec "$(database_container_of "$NODE")" pg_isready -U tempestas
   done
 
   echo "==> building server + web once, then running the pair twice"

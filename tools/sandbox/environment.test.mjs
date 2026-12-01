@@ -20,10 +20,17 @@ const PORT_NAMES = [
 
 let runsDir;
 
+// Stands in for ss, so a test never depends on what this machine happens to be listening on.
+const PORTS_HELD_BY_LISTENERS =
+  'is_port_listening() { [[ " $HELD_PORTS " == *" $1 "* ]]; }';
+
 function runWithEnvironmentLibrary(script, environment = {}) {
   const result = spawnSync(
     'bash',
-    ['-c', `HERE="${SANDBOX_DIR}"; source "$HERE/environment.sh"; ${script}`],
+    [
+      '-c',
+      `HERE="${SANDBOX_DIR}"; source "$HERE/environment.sh"; ${PORTS_HELD_BY_LISTENERS}; ${script}`,
+    ],
     {
       encoding: 'utf8',
       env: {
@@ -44,9 +51,10 @@ function readPortsOfSlot(slot) {
   return output.split('\n').map(Number);
 }
 
-function bringUpAs(name) {
+function bringUpAs(name, heldPorts = []) {
   return runWithEnvironmentLibrary(
-    `read_environment_name --name ${name}; assign_ports_for_slot "$(claim_slot ${name})"; write_environment_state; echo $SLOT`,
+    `read_environment_name --name ${name}; claim_and_record_slot; echo $SLOT`,
+    { HELD_PORTS: heldPorts.join(' ') },
   ).output;
 }
 
@@ -73,6 +81,22 @@ describe('the sandbox environment library', () => {
 
   it('never hands the default name its slot to another name', () => {
     assert.notEqual(bringUpAs('staging'), '0');
+  });
+
+  it('skips a slot whose ports another checkout is listening on', () => {
+    const [, , slotOneLeaderPort] = readPortsOfSlot(1);
+    assert.equal(bringUpAs('staging', [slotOneLeaderPort]), '2');
+  });
+
+  it('moves the default name off slot 0 while another checkout holds its ports', () => {
+    const [slotZeroBrokerPort] = readPortsOfSlot(0);
+    assert.equal(bringUpAs('sandbox', [slotZeroBrokerPort]), '1');
+  });
+
+  it('keeps a recorded slot even while its ports are held, so up.sh can refuse', () => {
+    assert.equal(bringUpAs('staging'), '1');
+    const [slotOneBrokerPort] = readPortsOfSlot(1);
+    assert.equal(bringUpAs('staging', [slotOneBrokerPort]), '1');
   });
 
   it('refuses a new name once every slot is taken', () => {

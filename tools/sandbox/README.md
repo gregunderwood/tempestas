@@ -38,21 +38,25 @@ tools/sandbox/down.sh --name layout-trial   # staging keeps running
 Everything an environment owns is keyed by its name, so two share nothing but
 the machine: its run directory `run/<name>/` (agents, passwords, logs, pids),
 its broker and marker, its world, its two Postgres containers
-`tempestas-<name>-elantris` and `tempestas-<name>-greenhouse`, and its ports.
+`tempestas-<name>-<slot>-elantris` and `tempestas-<name>-<slot>-greenhouse`,
+labelled with its run directory, and its ports.
 
 - **Ports come from a slot**, recorded in `run/<name>/environment.state`, which
-  `status.sh` and `ctl.py` read. `sandbox` always has slot 0, the ports above.
+  `status.sh` and `ctl.py` read. `sandbox` takes slot 0, the ports above.
   Any other name takes the lowest free slot from 1 to 8 and keeps it until it is
-  taken down; slot _n_ adds _n_ to the broker port and 100 × _n_ to the rest, so
+  taken down. A slot is free when no name in this checkout holds it and nothing
+  on the machine listens on its ports, so another checkout's environments are
+  skipped, and `sandbox` moves to the lowest free slot while slot 0 is busy; slot _n_ adds _n_ to the broker port and 100 × _n_ to the rest, so
   `staging` on slot 1 is broker `:1884`, world `:7200`, servers `:7110`/`:7111`
   and Postgres `:5542`/`:5543`. No slot touches 4200, 4230, 7000 or 7030, the dev
   and e2e stacks' ports. `up.sh` refuses to start while any of its ports is
-  taken.
+  taken, and checks before it removes anything, so a refused run leaves a
+  running environment whole.
 - **Its own passwords and marker** mean a server pointed at another
   environment's broker cannot log in, and with that environment's password
   still refuses the marker naming the other.
 - **`down.sh` stops only its own**: the processes in its pid file, strays whose
-  command line names its run directory or world port, and its own containers.
+  command line names its run directory, and the containers labelled with it.
   It removes its passwords and its slot, and leaves its logs.
 
 ## Built from a site snapshot
@@ -218,7 +222,7 @@ curl -X POST localhost:7100/clock -d '{"jump_minutes":420}'   # jump to a bounda
 
 # Drive a node directly, without a server, with the password and broker port up.sh wrote:
 uv run python tools/sandbox/ctl.py north-pi --pin 5 --level 0
-uv run python tools/sandbox/ctl.py north-pi --environment staging --pin 5 --level 0
+uv run python tools/sandbox/ctl.py north-pi --name staging --pin 5 --level 0
 ```
 
 ## Do not move the run directory under a dotfile

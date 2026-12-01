@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -24,6 +25,9 @@ BIND_SETTLE_SECONDS = 0.5
 DELIVERY_SETTLE_SECONDS = 1.0
 USAGE_ERROR = 2
 DEFAULT_ENVIRONMENT = "sandbox"
+# The rule environment.sh applies, so ctl.py never reads a directory up.sh would refuse to make.
+ENVIRONMENT_NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,31}")
+REAL_ENVIRONMENT = "production"
 # up.sh generates a password per identity and run, so this tool can never hold a real one.
 RUNS_DIR = Path(__file__).resolve().parent / "run"
 
@@ -31,6 +35,19 @@ RUNS_DIR = Path(__file__).resolve().parent / "run"
 def now_iso(offset_seconds: float = 0.0) -> str:
     moment = datetime.now(UTC) + timedelta(seconds=offset_seconds)
     return moment.isoformat().replace("+00:00", "Z")
+
+
+def is_virtual_environment_name(name: str) -> bool:
+    return ENVIRONMENT_NAME_PATTERN.fullmatch(name) is not None and name != REAL_ENVIRONMENT
+
+
+def read_virtual_environment_name(name: str) -> str:
+    if not is_virtual_environment_name(name):
+        raise argparse.ArgumentTypeError(
+            f'"{name}" cannot name a virtual environment: use lowercase letters, digits '
+            "and hyphens, starting with a letter, at most 32 characters, and never production."
+        )
+    return name
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -41,7 +58,8 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--controller", default="sandbox-ctl")
     parser.add_argument("--epoch", type=int, default=1)
     parser.add_argument(
-        "--environment",
+        "--name",
+        type=read_virtual_environment_name,
         default=os.environ.get("TEMPESTAS_ENVIRONMENT", DEFAULT_ENVIRONMENT),
         help="the virtual environment whose broker and passwords to use",
     )
@@ -65,8 +83,8 @@ def read_recorded_broker_port(environment: str) -> int:
 
 def connect(arguments: argparse.Namespace) -> mqtt.Client:
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"ctl-{uuid.uuid4().hex[:8]}")
-    password = arguments.password or read_sandbox_password(arguments.environment, arguments.user)
-    port = arguments.port or read_recorded_broker_port(arguments.environment)
+    password = arguments.password or read_sandbox_password(arguments.name, arguments.user)
+    port = arguments.port or read_recorded_broker_port(arguments.name)
     client.username_pw_set(arguments.user, password)
     client.connect(arguments.host, port, keepalive=30)
     client.loop_start()

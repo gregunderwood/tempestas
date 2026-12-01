@@ -15,15 +15,10 @@ if [[ -f "$RUN/pids" ]]; then
   done < "$RUN/pids"
 fi
 
-# A process orphaned by a crash is missing from the pid file; only this environment's run directory and world port name it.
-for PATTERN in "$RUN/" "tempestas-sim --port $SIM_PORT "; do
-  pkill -f -- "$PATTERN" 2>/dev/null && echo "swept stray $PATTERN"
-done
+# A process orphaned by a crash is missing from the pid file; only this environment's run directory names it.
+pkill -f -- "$RUN/" 2>/dev/null && echo "swept strays from $RUN/"
 
-for BOX in elantris greenhouse; do
-  CONTAINER="$(database_container_of "$ENVIRONMENT_NAME" "$BOX")"
-  docker rm -f -v "$CONTAINER" >/dev/null 2>&1 && echo "stopped $CONTAINER"
-done
+remove_own_database_containers
 
 # Logs stay for reading afterwards; the passwords and the claim on its ports go with it.
 rm -rf "$RUN/pids" "$RUN/passwd" "$RUN/credentials" "$RUN"/*.lock "$(state_file_of "$ENVIRONMENT_NAME")"
