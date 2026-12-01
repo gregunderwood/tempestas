@@ -1,7 +1,9 @@
-"""Agent configuration: a TOML file, with environment overrides."""
+"""Agent configuration: a TOML file or the leader's saved settings, with environment overrides."""
 
 from __future__ import annotations
 
+import json
+import math
 import os
 import re
 import tomllib
@@ -21,9 +23,16 @@ SENSOR_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
 NO_SENSOR_KIND = "none"
 SENSOR_KINDS = (NO_SENSOR_KIND, "scd4x", "simulated", "world", "ds18b20")
 HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
+# The leader's settings are saved as JSON; anything else is agent.toml.
+SAVED_SETTINGS_SUFFIX = ".json"
 METRICS = ("temperature", "humidity", "co2")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
+# The sample interval is the main loop's tick, which is also when the dead-man is checked.
+MAX_SAMPLE_INTERVAL_S = 15
+MAX_TEMPERATURE_OFFSET_C = 20
+LOWEST_ALTITUDE_M = -500
+HIGHEST_ALTITUDE_M = 9000
 
 
 class ConfigError(ValueError):
@@ -106,6 +115,8 @@ class AgentConfig:
     world: WorldConfig = field(default_factory=WorldConfig)
     deadman_s: float = 30.0
     environment: str = PRODUCTION_ENVIRONMENT
+    # Set only when the settings came from the leader; agent.toml and a bare start have none.
+    config_revision: int | None = None
     # The world whose clock a virtual environment follows; unset means the host's clock.
     clock_url: str | None = None
 
@@ -148,8 +159,25 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         world=world,
         deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
         environment=environment_name,
+        config_revision=_read_config_revision(path, document),
         clock_url=clock_url,
     )
+
+
+def _read_config_revision(path: str | Path | None, document: dict) -> int | None:
+    if path is None or Path(path).suffix != SAVED_SETTINGS_SUFFIX:
+        return None
+    revision = document.get("config_revision")
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
+        raise ConfigError(f"the saved settings' config_revision {revision!r} is not a revision")
+    return revision
+
+
+def read_node_settings(document: dict, environment) -> tuple[SensorConfig, GpioConfig]:
+    """The sensor and lines a settings document names, read and checked as load() would."""
+    sensor = _read_sensor(document.get("sensor"), environment)
+    _validate_sensor(sensor)
+    return sensor, _read_gpio(document.get("gpio", {}))
 
 
 def refuse_real_hardware_in_a_virtual_environment(config: AgentConfig, is_simulated: bool) -> None:
@@ -197,7 +225,11 @@ def _read_environment_name(document: dict, process_environment) -> str:
 
 
 def _read_setting(section: dict, defaults: type, key: str, convert: Callable = lambda value: value):
-    return convert(section.get(key, getattr(defaults, key)))
+    value = section.get(key, getattr(defaults, key))
+    try:
+        return convert(value)
+    except OverflowError as error:
+        raise ConfigError(f"{key} is too large to be a number") from error
 
 
 def _read_node_id(document: dict, environment) -> str:
@@ -225,9 +257,22 @@ def _read_mqtt(section: dict, environment) -> MqttConfig:
 
 def _read_document(path: str | Path) -> dict:
     try:
-        return tomllib.loads(Path(path).read_text())
+        text = Path(path).read_text()
     except OSError as error:
         raise ConfigError(f"cannot read the settings file {path}: {error}") from error
+    if Path(path).suffix == SAVED_SETTINGS_SUFFIX:
+        return _parse_saved_settings(path, text)
+    return tomllib.loads(text)
+
+
+def _parse_saved_settings(path: str | Path, text: str) -> dict:
+    try:
+        document = json.loads(text)
+    except ValueError as error:
+        raise ConfigError(f"the saved settings in {path} are not JSON: {error}") from error
+    if not isinstance(document, dict):
+        raise ConfigError(f"the saved settings in {path} are not a JSON object")
+    return document
 
 
 def _read_sensor(section: dict | None, environment) -> SensorConfig:
@@ -280,8 +325,38 @@ def _validate_sensor(sensor: SensorConfig) -> None:
             f"sensor.co2_min_ppm ({sensor.co2_min_ppm}) must be below "
             f"co2_max_ppm ({sensor.co2_max_ppm})"
         )
-    if sensor.sample_interval_s < MIN_SAMPLE_INTERVAL_S:
-        raise ConfigError("sensor.sample_interval_s below 5s is pointless for these sensors")
+    if not isinstance(sensor.sensor_id, str) or not SENSOR_ID_PATTERN.match(sensor.sensor_id):
+        raise ConfigError(
+            f'sensor.sensor_id {sensor.sensor_id!r} must be letters, digits, "_", "." or "-"'
+        )
+    if not is_finite_between(
+        sensor.sample_interval_s, MIN_SAMPLE_INTERVAL_S, MAX_SAMPLE_INTERVAL_S
+    ):
+        raise ConfigError(
+            f"sensor.sample_interval_s must be from {MIN_SAMPLE_INTERVAL_S} s, below which these "
+            f"sensors repeat themselves, to {MAX_SAMPLE_INTERVAL_S} s, beyond which the dead-man "
+            "is checked too seldom"
+        )
+    if sensor.temperature_offset_c is not None and not is_finite_between(
+        sensor.temperature_offset_c, -MAX_TEMPERATURE_OFFSET_C, MAX_TEMPERATURE_OFFSET_C
+    ):
+        raise ConfigError(
+            f"sensor.temperature_offset_c must be within {MAX_TEMPERATURE_OFFSET_C} °C of zero"
+        )
+    if sensor.altitude_m is not None and not is_finite_between(
+        sensor.altitude_m, LOWEST_ALTITUDE_M, HIGHEST_ALTITUDE_M
+    ):
+        raise ConfigError(
+            f"sensor.altitude_m must be from {LOWEST_ALTITUDE_M} to {HIGHEST_ALTITUDE_M} m"
+        )
+
+
+def is_finite_between(value, lowest: float, highest: float) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    # math.isfinite overflows on a huge int, and every int is finite.
+    is_finite = isinstance(value, int) or math.isfinite(value)
+    return is_finite and lowest <= value <= highest
 
 
 def _read_world(section: dict, environment) -> WorldConfig:

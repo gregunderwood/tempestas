@@ -39,23 +39,9 @@ def judge_update_command(
     running_app: str,
     now: datetime,
 ) -> UpdateVerdict:
-    if payload.strip() == b"":
-        # Reacting to a clear, even with an alarm, risks a loop.
-        return build_log_only_verdict("empty payload (a retained clear)")
-    if is_retained:
-        return build_alarm_verdict(
-            "update carried the retain flag", contract.AlarmCode.RETAINED_COMMAND_DROPPED
-        )
-
-    body = parse_json_object(payload)
-    if body is None:
-        return build_log_only_verdict("payload is not a JSON object")
-    if contract.read_schema_major(body.get("schema")) != contract.SUPPORTED_MAJOR:
-        return build_log_only_verdict(f"unsupported schema {body.get('schema')}")
-
-    ownership_refusal = judge_ownership(body.get("issuedBy"), bound_controller)
-    if ownership_refusal is not None:
-        return ownership_refusal
+    refusal, body = screen_owned_command(payload, is_retained, bound_controller, "update")
+    if refusal is not None:
+        return refusal
 
     command_id = body.get("id")
     has_id = isinstance(command_id, str) and command_id != ""
@@ -72,13 +58,32 @@ def judge_update_command(
     return UpdateVerdict(True, command_id=command_id, command=body)
 
 
+def screen_owned_command(
+    payload: bytes, is_retained: bool, bound_controller: str | None, command_name: str
+) -> tuple[UpdateVerdict | None, dict]:
+    """The checks every command a controller owns gets first, and its parsed body if it passes."""
+    if payload.strip() == b"":
+        # Reacting to a clear, even with an alarm, risks a loop.
+        return build_log_only_verdict("empty payload (a retained clear)"), {}
+    if is_retained:
+        return build_alarm_verdict(
+            f"{command_name} carried the retain flag", contract.AlarmCode.RETAINED_COMMAND_DROPPED
+        ), {}
+    body = parse_json_object(payload)
+    if body is None:
+        return build_log_only_verdict("payload is not a JSON object"), {}
+    if contract.read_schema_major(body.get("schema")) != contract.SUPPORTED_MAJOR:
+        return build_log_only_verdict(f"unsupported schema {body.get('schema')}"), {}
+    return judge_ownership(body.get("issuedBy"), bound_controller), body
+
+
 def read_version_major(version: str) -> int | None:
     match = AGENT_VERSION.fullmatch(version)
     return int(match.group(1)) if match else None
 
 
 def judge_ownership(issued_by, bound_controller: str | None) -> UpdateVerdict | None:
-    # Stricter than gpio/set: an update can wait for the first heartbeat.
+    # Stricter than gpio/set: an update or a configuration can wait for the first heartbeat.
     if bound_controller is None:
         return build_log_only_verdict("no controller is bound yet")
     if issued_by != bound_controller:
@@ -89,14 +94,14 @@ def judge_ownership(issued_by, bound_controller: str | None) -> UpdateVerdict | 
     return None
 
 
-def judge_expiry(expires_at, now: datetime) -> UpdateVerdict | None:
+def judge_expiry(expires_at, now: datetime, command_name: str = "update") -> UpdateVerdict | None:
     if not isinstance(expires_at, str):
-        return build_log_only_verdict("update has no expiresAt")
+        return build_log_only_verdict(f"{command_name} has no expiresAt")
     deadline = parse_instant(expires_at)
     if deadline is None:
         return build_log_only_verdict(f'unparseable expiresAt "{expires_at}"')
     if deadline < now:
-        return build_alarm_verdict("update expired", contract.AlarmCode.COMMAND_EXPIRED)
+        return build_alarm_verdict(f"{command_name} expired", contract.AlarmCode.COMMAND_EXPIRED)
     return None
 
 

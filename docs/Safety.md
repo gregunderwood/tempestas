@@ -170,6 +170,63 @@ node. Neither layer is optional once something other than a Pi is on the network
 
 Full lifecycle in [Infrastructure/Nodes.md](Infrastructure/Nodes.md).
 
+## Who may claim a pin
+
+Claiming a line decides what a load does whenever nobody drives it: during every restart, every
+cut-off from the server, and every boot until the agent runs. It used to take a human edit of
+`agent.toml`, a root-owned file on the box, so a compromised server or broker login could drive
+only lines a person had already claimed there.
+
+The rule is now: **claiming a line, or changing its failsafe level, is a confirmed, logged act on
+the leader.** The leader sends the node its whole configuration on `config`
+([the config command](Infrastructure/MQTT%20Contract.md#the-config-command)). That widens what
+the leader's login can do, so the node holds these lines itself:
+
+- **Only the bound controller.** A configuration whose `issuedBy` is not the controller that
+  heartbeats at the node is refused with `CONTROLLER_CONFLICT`, a retained one with
+  `RETAINED_COMMAND_DROPPED` and an expired one with `COMMAND_EXPIRED`, and none is taken before a
+  controller is bound. The server treats `config` as a command topic, so it logs one published by
+  anyone else and clears a retained one. Only the leader server's broker role may publish
+  `config`; a node's role may only read its own.
+- **No pin it should not touch.** The agent refuses a pin off the 40-pin header (BCM 2–27), BCM 2
+  and 3 while I2C is on or the sensor is an SCD4x, the 1-wire pin while 1-wire is on or the sensor
+  is a DS18B20, and a pin named twice, and names each one in its answer. It reads the 1-wire pin
+  from the first `dtoverlay=w1-gpio` in `config.txt`, or a `dtparam=gpiopin=` line after it, not
+  its includes or filters, and knows nothing of SPI or UART pins.
+- **No line without a chosen failsafe level.** There is no default, because a heater or exhaust fan
+  failing on or off is a real choice in winter.
+- **No setting that weakens the node's own guards.** The sample interval is the main loop's tick,
+  where the dead-man is checked, so it must be from 5 to 15 s; offsets and altitudes are bounded
+  and finite; a simulated sensor is refused on a production node, whose rules would act on its
+  invented readings. `agent.toml` is held to the same limits.
+- **`agent.toml` wins.** A box configured by hand refuses every configuration from the leader.
+- **Applied whole, kept locally, never in a loop at start.** An accepted configuration is saved
+  before the agent restarts into it, and a reboot with the server down claims the saved lines at
+  their failsafe levels at once, as `agent.toml`'s would be. What decides a restart is whether the
+  settings differ from those it runs, not the revision. It refuses a change within 75 s of the
+  last restart into the leader's settings, even ones it could not apply, timed by the process's
+  own clock, because systemd stops restarting a unit after five starts in 300 s. Saved settings
+  that cannot run never crash-loop it at start: settings it cannot read, such as a newer agent's
+  after a rollback, and lines it cannot claim leave it bare, a sensor that will not start leaves
+  the lines claimed and supervised with no readings, and in every case it stays connected and
+  raises `SETTINGS_NOT_APPLIED` with the reason at every connect.
+- **Every change drops every line to failsafe.** Applying a change restarts the agent, so each
+  claimed line passes through its failsafe level, not only those the change touches. As after a
+  node reboot, a device whose `rulesEnabled` is off stays there: adding a fan line turns off a
+  heater run by hand whose failsafe is 0. The leader's confirmation has to say so.
+- **Lines go to this board's header chip.** The leader names pins, not chips; the agent finds the
+  chip behind the 40-pin header (`pinctrl-rp1` on a Pi 5, `pinctrl-bcm2711` on a Pi 4,
+  `pinctrl-bcm2835` on a Pi 3 or Zero) and refuses lines on a board where it finds none.
+
+Removing a line from a node's configuration does not make its load safe. The agent stops driving
+it, but the pad keeps its last level until the board restarts, and then takes its power-on
+default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
+`gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
+
+The confirmation, showing the hazard of an active-low line and recording the act on the node's
+history, belongs to the leader's web app, which is the only thing that publishes `config`. Until
+it does, nothing sends one.
+
 ## The boot-window hazard
 
 ⚠ **This is the most dangerous property of the physical build and it is not yet mitigated.**
@@ -356,23 +413,24 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    that also **allows anonymous connections**. Adding a listener to reach the LAN silently inherits
    that. `allow_anonymous false` has to land in the same change, not afterwards.
 
-   | Identity             | May publish                                  | May read                                               | Why                                                                            |
-   | -------------------- | -------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
-   | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry                                 | The only legitimate publisher of a command                                     |
-   | `greenhouse-server`  | **only** the hello request                   | the whole tree                                         | The follower's server; promoting it takes a credential change, not just config |
-   | `taldain-server`     | **only** the hello request                   | the whole tree                                         | The same, for taldain's packaged follower                                      |
-   | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status, server/hello-request  | A node that could command itself makes the controller's ownership meaningless  |
-   | `greenhouse`         | the same, for its own subtree                | the same                                               | Provisioned as a node; one node cannot speak for another                       |
-   | `patji`              | the same, for its own subtree                | the same                                               | The pumphouse node, whose relays fail on                                       |
-   | `braize`             | the same, for its own subtree                | the same                                               | The crawlspace Pico; its password is in plain text on the board                |
-   | `taldain`            | **only its own** subtree, never a command    | its heartbeat, update, server/status and hello-request | Sensor-only, so it has no gpio topics either way                               |
-   | `tempestas-observer` | **nothing**                                  | the whole tree                                         | The node credential cannot read its own samples, so a logger cannot borrow it  |
+   | Identity             | May publish                                  | May read                                              | Why                                                                            |
+   | -------------------- | -------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
+   | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry                                | The only legitimate publisher of a command                                     |
+   | `greenhouse-server`  | **only** the hello request                   | the whole tree                                        | The follower's server; promoting it takes a credential change, not just config |
+   | `taldain-server`     | **only** the hello request                   | the whole tree                                        | The same, for taldain's packaged follower                                      |
+   | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status, server/hello-request | A node that could command itself makes the controller's ownership meaningless  |
+   | `greenhouse`         | the same, for its own subtree                | the same                                              | Provisioned as a node; one node cannot speak for another                       |
+   | `patji`              | the same, for its own subtree                | the same                                              | The pumphouse node, whose relays fail on                                       |
+   | `braize`             | the same, for its own subtree                | the same                                              | The crawlspace Pico; its password is in plain text on the board                |
+   | `taldain`            | **only its own** subtree, never a command    | its own commands, server/status and hello-request     | The greenhouse Pi 5; the leader sends it its sensor and lines                  |
+   | `tempestas-observer` | **nothing**                                  | the whole tree                                        | The node credential cannot read its own samples, so a logger cannot borrow it  |
 
    A box set up as a new system by the server package keeps these identities in Mosquitto's dynamic
    security plugin instead, made by
    [its postinst](../apps/server/packaging/postinst), which must stay in step with this table.
    `tempestas-server` holds the role `tempestas-leader-server`, which also reads every node
-   topic, commands included, so it sees one published by anyone else. Each node holds its own
+   topic, commands included, so it sees one published by anyone else. It is the only role that may
+   publish `config`, which claims pins; see [Who may claim a pin](#who-may-claim-a-pin). Each node holds its own
    `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
    `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A packaged box does not
    know its interface's name, so its listener is on every interface, with `allow_anonymous false`
@@ -513,3 +571,4 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - A device's polarity or pin assignment changes
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
+- What a node refuses in a configuration from the leader changes

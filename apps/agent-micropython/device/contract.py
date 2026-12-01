@@ -15,6 +15,8 @@ SCHEMAS = {
     "update": "update/1",
     "updateStatus": "updateStatus/1",
     "helloRequest": "helloRequest/1",
+    "nodeConfig": "nodeConfig/1",
+    "nodeConfigResult": "nodeConfigResult/1",
 }
 
 SUPPORTED_MAJOR = 1
@@ -89,6 +91,8 @@ QOS = {
     "alarm": (1, False),
     "update": (1, False),
     "updateStatus": (1, False),
+    "nodeConfig": (1, False),
+    "nodeConfigResult": (1, False),
     "serverStatus": (1, True),
     "helloRequest": (1, False),
 }
@@ -112,6 +116,7 @@ class AlarmCode:
     NO_PROGRESS = "NO_PROGRESS"
     MIN_DWELL_CLAMPED = "MIN_DWELL_CLAMPED"
     SAFE_STATE_ENTERED = "SAFE_STATE_ENTERED"
+    SETTINGS_NOT_APPLIED = "SETTINGS_NOT_APPLIED"
 
 
 class UpdateState:

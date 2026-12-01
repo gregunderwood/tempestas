@@ -34,6 +34,8 @@ tempestas/v1/node/{nodeId}/control/heartbeat          server→node  QoS0  retai
 tempestas/v1/node/{nodeId}/alarm                      node→server  QoS1  retain=false
 tempestas/v1/node/{nodeId}/update                     server→node  QoS1  retain=FALSE ← hazard (1.1)
 tempestas/v1/node/{nodeId}/update/status              node→server  QoS1  retain=false  (1.1)
+tempestas/v1/node/{nodeId}/config                     server→node  QoS1  retain=FALSE ← hazard (1.5)
+tempestas/v1/node/{nodeId}/config/result              node→server  QoS1  retain=false  (1.5)
 tempestas/v1/node/{nodeId}/status                     node LWT     QoS1  retain=true
 tempestas/v1/server/status                            server LWT   QoS1  retain=true
 tempestas/v1/server/hello-request                     server→node  QoS1  retain=false  (1.3)
@@ -83,7 +85,8 @@ node whose minor differs from the server's as behind or ahead; it does not degra
 
 An agent's minor says what it accepts, not what its mirror knows. It raises its minor only once it
 handles that minor's commands, so it may sit behind `MQTT_CONTRACT_MINOR` but never ahead, and the
-contract-match tests allow exactly that. A node on minor 1 or later takes `update`.
+contract-match tests allow exactly that. A node on minor 1 or later takes `update`, and one on
+minor 5 or later takes `config`.
 
 The patch counts that agent's commits since the contract version last changed, including its list
 of files to ship, `agent-files.sh`, so every change to what an agent runs raises it, in order,
@@ -149,6 +152,13 @@ interface MqttEnvelope {
   [the update command](#the-update-command).
 - **`update/status`** (1.1) — the command's `id`, a `state` and an optional `reason`. Not retained:
   the server keeps the history, and a retained `healthy` would describe an update long gone.
+- **`config`** (1.5) — `id`, `issuedBy`, `expiresAt`, the leader's `revision`, a `sensor` and the
+  `lines` with their failsafe levels. The node's whole configuration, replacing the last. See
+  [the config command](#the-config-command).
+- **`config/result`** (1.5) — the command's `id` and `revision`, `accepted`, and when refused a
+  `reason` and `refusedPins: [{ pin, reason }]`. From 1.5 `hello` also carries `configRevision`,
+  the revision the node runs, or `null` when it runs from `agent.toml`, bare, or on saved settings
+  it could not wholly apply, which it raises as `SETTINGS_NOT_APPLIED`.
 - **`server/hello-request`** (1.3) — `requestedBy`, the asking server's controller id, for whoever
   watches the bus. Every node answers a live one with its `hello`, and nothing else: no line moves,
   no binding changes. A follower publishes it once its subscribe is acknowledged, on every connect,
@@ -233,6 +243,42 @@ carries every board under `boards/`, and the node also installs `boards/<its boa
 `board.py`, which is what the code imports, as the hand deploy does. Without it, a fix to a board
 file would report the new version while the old pins still run.
 
+## The config command
+
+Added in 1.5, so a node's sensor and relay lines can be set from the leader rather than by editing
+a root-owned file on the box. It claims pins, so it is guarded like `gpio/set` and `update`, with
+refusals of its own:
+
+```typescript
+interface NodeConfigPayload extends MqttEnvelope {
+  id: string;
+  issuedBy: string; // the bound controller, or the node refuses it
+  expiresAt: string;
+  revision: number; // the leader's count, reported back in hello; the node does not order by it
+  sensor: { kind: 'none' | 'scd4x' | 'ds18b20' | 'simulated'; sensorId?; sampleIntervalS?; temperatureOffsetC?; altitudeM?; probes? };
+  lines: { pin: number; failsafe: 0 | 1 }[]; // no default level: the person chooses it
+}
+```
+
+| The node receives                                                                                                                                        | It answers                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| a retained one, an expired one, a foreign `issuedBy`                                                                                                     | the alarm `gpio/set` would raise                        |
+| one with no `id` or `expiresAt`, or a revision that is not a positive whole number                                                                       | nothing: it is logged and dropped                       |
+| one before any controller is bound                                                                                                                       | nothing: it waits, like `update`                        |
+| one while `agent.toml` configures it                                                                                                                     | `config/result` refused: `agent.toml` wins              |
+| a pin off the header (BCM 2–27), BCM 2 or 3 while I2C is on or for an SCD4x, the 1-wire pin while 1-wire is on or for a DS18B20, a pin twice             | `config/result` refused, naming each pin                |
+| a line with no failsafe level, an unknown field, a value `agent.toml` would refuse                                                                       | `config/result` refused, with a reason                  |
+| one it accepts                                                                                                                                           | saves it, `config/result` accepted, restarts            |
+| settings it already runs, whatever their revision                                                                                                        | `config/result` accepted, revision recorded, no restart |
+| a change within 75 s of its last restart into the leader's settings                                                                                      | `config/result` refused: send it again later            |
+| a sample interval outside 5–15 s, an offset or altitude out of bounds, a `sensorId` that is not a topic segment, a simulated sensor on a production node | `config/result` refused, with a reason                  |
+
+The Linux agent saves an accepted configuration in `/var/lib/tempestas/agent/node-config.json`,
+whole or not at all, and restarts to apply it. At every start it reads `agent.toml` if there is
+one, else the saved configuration, else starts bare, so with the server down a reboot still claims
+the saved lines at their failsafe levels. A node deployed by hand runs with `--config`, which
+refuses the leader's configuration outright.
+
 ## The retained-command trap
 
 ⚠ **Found by testing phase 7 against a real broker, not by reading the spec.** A retained
@@ -272,6 +318,8 @@ in `tools/` implements all of them as a reference:
   and refuse an update for another `app` or another contract major with an `update/status` of
   `failed`.
 - **Say `hello` on a live `server/hello-request`** (1.3), and ignore a retained or empty one.
+- **Apply the same three checks to `config`** (1.5), refuse it until a controller is bound, and
+  refuse any pin the board may not give up, as [the config command](#the-config-command) lists.
 - **Ignore an empty command payload.** A zero-length payload is how a retained command is cleared;
   parsing it throws, and reacting to it creates a publish loop.
 - **Publish `status: offline` (retained) before a clean shutdown.** MQTT **suppresses the will on a
@@ -366,11 +414,11 @@ What this means for anything speaking the contract:
 
 - **A node may not publish another node's topics**, so `node` in a payload can be trusted to match
   the topic it arrived on. That is an ACL guarantee, not a parsing one.
-- **A node may not publish `gpio/set` or `update` at all**, including to itself. The `issuedBy`
+- **A node may not publish `gpio/set`, `update` or `config` at all**, including to itself. The `issuedBy`
   ownership check still runs, because the ACL is one broker's configuration and the check is the
   contract.
-- **Only `tempestas-server` may publish `update`**, and a node may publish only its own
-  `update/status`.
+- **Only `tempestas-server` may publish `update` or `config`**, and a node may publish only its own
+  `update/status` and `config/result`.
 - **Only `tempestas-server` may publish `server/status`**, so another node cannot fake the server's
   LWT. Of the servers, only the leader does: a follower publishes neither the will nor an explicit
   `online` or `offline`. See [Multi-Controller](../Multi-Controller.md).

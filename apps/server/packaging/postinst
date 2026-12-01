@@ -645,6 +645,7 @@ publishClientSend $MQTT_ROOT/server/hello-request
 publishClientSend $MQTT_ROOT/node/+/gpio/set
 publishClientSend $MQTT_ROOT/node/+/control/heartbeat
 publishClientSend $MQTT_ROOT/node/+/update
+publishClientSend $MQTT_ROOT/node/+/config
 subscribePattern $MQTT_ROOT/node/+/#
 PERMISSIONS
 }
@@ -660,9 +661,11 @@ publishClientSend $node_root/gpio/result
 publishClientSend $node_root/gpio/state/+
 publishClientSend $node_root/alarm
 publishClientSend $node_root/update/status
+publishClientSend $node_root/config/result
 subscribeLiteral $node_root/gpio/set
 subscribeLiteral $node_root/control/heartbeat
 subscribeLiteral $node_root/update
+subscribeLiteral $node_root/config
 subscribeLiteral $MQTT_ROOT/server/status
 subscribeLiteral $MQTT_ROOT/server/hello-request
 PERMISSIONS
