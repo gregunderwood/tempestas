@@ -168,7 +168,7 @@ export function markUnconfirmed(
   send.reason = `the broker did not confirm it: ${describeError(error)}`;
 }
 
-/** The node runs what it was last sent, and nothing has changed since. */
+/** The node runs the revision it reports, which it did not refuse, and nothing has changed since. */
 export function isUpToDate(
   node: NodeEntity,
   lines: NodeConfigurationLine[],

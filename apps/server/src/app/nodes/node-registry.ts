@@ -53,7 +53,7 @@ export interface HelloPatch {
   bootId: string;
   configRevision: number | null;
   takesConfig: boolean;
-  /** Cleared only by a hello naming a revision: a node still on its fallback says hello with none. */
+  /** Cleared by a hello naming a revision or from a restarted agent: a node still on its fallback says hello with none. */
   settingsProblem?: null;
   online: boolean;
   lastSeenAt: Date;

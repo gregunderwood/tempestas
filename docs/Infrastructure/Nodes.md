@@ -187,8 +187,9 @@ line is claimed without a name:
 - **A device may name any header pin (BCM 2–27) on such a node**, not only the pins its hello lists,
   since a bare node lists none. The node refuses the ones it will not claim, and says why.
 - **The node's `sensorSettings`** are set with `PUT /api/nodes/:id` and checked against the agent's
-  own fields, types and limits there, including repeated probes, so a setting the agent would
-  refuse is never saved.
+  own fields, types and limits there, including repeated probes. The server cannot see whether the
+  agent runs `--simulated`, so a `simulated` sensor on a real node, or a real one in a virtual
+  environment, is saved and then refused by the node, and that refusal is recorded.
 - **`POST /api/nodes/:id/configuration` names what the operator confirmed.** If the server would
   now send something else, changed through another browser or a device edit, it is refused with
   `409 CONFIGURATION_CHANGED`. The same settings written in another order count as the same.
@@ -202,9 +203,9 @@ line is claimed without a name:
   came from. Saved before it is published, so a claim the node takes is always recorded. A send
   the broker does not confirm is kept as `no-answer` with that reason, since a publish that timed
   out may still reach the node, and its revision is never reused.
-- **`configuration.isUpToDate`** is true once the node's hello reports the revision of an accepted
-  send that the node did not refuse, every device has a failsafe choice, and the devices and
-  sensor still match it. A device edit makes it false again.
+- **`configuration.isUpToDate`** is true once the node's hello reports the revision of a send it
+  did not refuse, every device has a failsafe choice, and the devices and sensor still match that
+  send. A device edit makes it false again.
 - **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Only a hello
   that reports a revision, or one from a restarted agent (a new `bootId`), clears it. The node
   says hello with no revision while it runs on a fallback, including the hellos that carry no

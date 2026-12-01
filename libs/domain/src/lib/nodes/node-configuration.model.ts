@@ -54,7 +54,7 @@ export interface NodeConfigurationSummary {
   /** Why the configuration cannot be sent now; null when it can. */
   cannotSendBecause: string | null;
   lastSend: NodeConfigurationSend | null;
-  /** The node runs the last accepted send, and nothing has changed since. */
+  /** The node runs the revision it reports, which it did not refuse, and nothing has changed since. */
   isUpToDate: boolean;
 }
 
@@ -118,7 +118,7 @@ const NUMBER_FIELDS = ['sampleIntervalS', 'temperatureOffsetC', 'altitudeM'];
 const PROBE_FIELDS = ['rom', 'sensorId'];
 const DS18B20_ROM = /^28-[0-9a-f]{12}$/;
 
-/** The agent's own limits, so a setting it would refuse is refused before it is saved. */
+/** The agent's own fields and limits; only whether its sensor is simulated is left for the node to judge. */
 export function describeSensorSettingsProblem(
   sensor: NodeConfigSensor,
 ): string | null {
