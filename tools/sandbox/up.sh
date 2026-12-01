@@ -87,6 +87,14 @@ write_agent_configs() {
 # A MicroPython node runs its real device code under the Unix port, powered on again after every reset.
 is_micropython_node() { grep -qx 'kind = "pico"' "$AGENTS/agent-$1.toml"; }
 
+has_micropython_node() {
+  local node
+  for node in "${NODES[@]}"; do
+    is_micropython_node "$node" && return 0
+  done
+  return 1
+}
+
 is_in_production_acl() { grep -qx "topic write tempestas/v1/node/$1/hello" "$PRODUCTION_ACL"; }
 
 # A made-up or another site's node gets the same block a production node has, in this broker only.
@@ -200,8 +208,10 @@ if is_with_servers; then
   ( cd "$APP/server" && npm ci --omit=dev --no-audit --no-fund ) >>"$RUN/build.log" 2>&1 || {
     echo "npm ci failed; see $RUN/build.log"; exit 1; }
   # Where a server looks for agent-releases/, as the units run from ~/tempestas, so the Nodes page can update a board.
-  "$STAGE_MICROPYTHON_RELEASE" "$APP/agent-releases" >>"$RUN/build.log" 2>&1 || {
-    echo "could not stage a MicroPython agent release; see $RUN/build.log"; exit 1; }
+  if has_micropython_node; then
+    "$STAGE_MICROPYTHON_RELEASE" "$APP/agent-releases" >>"$RUN/build.log" 2>&1 || {
+      echo "could not stage a MicroPython agent release; see $RUN/build.log"; exit 1; }
+  fi
 
   for pair in "elantris 5442 7010 leader" "greenhouse 5443 7011 follower"; do
     set -- $pair; NODE=$1; PGPORT=$2; HTTP=$3; ROLE=$4

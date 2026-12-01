@@ -90,6 +90,8 @@ class Timer:
     def __init__(self, mode=ONE_SHOT, period=NO_PERIOD, callback=None):
         if mode != Timer.ONE_SHOT:
             raise ValueError("only one-shot timers are wired to a virtual board")
+        if period == NO_PERIOD or callback is None:
+            raise ValueError("a virtual board's timer needs a period and a callback")
         self.is_cancelled = False
         _thread.start_new_thread(self.fire_after, (period, callback))
 
