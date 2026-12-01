@@ -33,7 +33,7 @@ import { resolveClimate, type NodeSample } from './climate-resolver';
 import { evaluateRules } from './rules.engine';
 import { parseZoneRulesConfig } from './rules-config';
 import { localTimeLabel, minutesSinceMidnight } from './local-time';
-import { findQuietSensors } from '../readings/quiet-sensors';
+import { QuietSensors } from '../readings/quiet-sensors';
 import { collectStaleRoles, isOnStalePolicy } from './stale-roles';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
 
@@ -83,6 +83,7 @@ export class RulesService implements OnApplicationBootstrap {
     private readonly clock: Clock,
     private readonly hardware: HardwareService,
     private readonly staleSensorPeriods: StaleSensorPeriodLog,
+    private readonly quietSensors: QuietSensors,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -218,7 +219,7 @@ export class RulesService implements OnApplicationBootstrap {
       at: now.toISOString(),
       sensorStale: staleRoles.length > 0,
       staleRoles,
-      quietSensors: await findQuietSensors(this.readings, now),
+      quietSensors: await this.quietSensors.find(now),
       staleControls: await this.collectStaleControls(
         evaluations,
         zoneNamesBySlug,
@@ -264,6 +265,7 @@ export class RulesService implements OnApplicationBootstrap {
       return decision.dispatched.map((dispatch) => ({
         deviceId: dispatch.deviceId,
         deviceName: dispatch.deviceName,
+        outcome: dispatch.outcome,
       }));
     }
     const devices = await this.devices.findByRole(
@@ -273,6 +275,7 @@ export class RulesService implements OnApplicationBootstrap {
     return devices.map((device) => ({
       deviceId: device.id,
       deviceName: device.name,
+      outcome: null,
     }));
   }
 

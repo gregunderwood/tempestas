@@ -2,7 +2,11 @@ import type { Device, DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
 import type { Reading } from '../readings/reading.model';
-import type { DesiredState, RulesCycle } from '../rules/rules.model';
+import type {
+  DesiredState,
+  DeviceDispatch,
+  RulesCycle,
+} from '../rules/rules.model';
 
 export const REALTIME_EVENTS = {
   readingLatest: 'reading:latest',
@@ -26,6 +30,8 @@ export interface QuietSensor {
 export interface StaleControlDevice {
   deviceId: string;
   deviceName: string;
+  /** What driving it came to; null on a hold, which drives nothing. */
+  outcome: DeviceDispatch['outcome'] | null;
 }
 
 /** A role a zone is running on its stale policy rather than its rule. */

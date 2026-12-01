@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   input,
   signal,
 } from '@angular/core';
@@ -20,60 +21,43 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (summary(); as shown) {
-      @if (isCollapsed()) {
-        <div class="banner banner--collapsed" role="alert">
-          <span class="banner__mark" aria-hidden="true">&#9888;</span>
-          <span class="banner__headline">{{ shown.headline }}</span>
-          <button
-            type="button"
-            class="banner__toggle"
-            aria-expanded="false"
-            (click)="show()"
-          >
-            Show
-          </button>
-        </div>
-      } @else {
-        <div class="banner" role="alert">
-          <span class="banner__mark" aria-hidden="true">&#9888;</span>
-          <div class="banner__body">
-            <strong>Sensors have gone quiet.</strong>
-            @for (zone of shown.staleZones; track zone.zoneSlug) {
-              <p class="banner__zone">
-                {{ zone.zoneName }} has no fresh readings, so:
-                {{ zone.actions.join(', ') }}.
-              </p>
-            } @empty {
-              @if (isLeading()) {
+      <div class="banner" [class.banner--collapsed]="isCollapsed()">
+        <span class="banner__mark" aria-hidden="true">&#9888;</span>
+        <div class="banner__body">
+          <p class="banner__headline" role="alert">{{ shown.headline }}</p>
+          @if (!isCollapsed()) {
+            <div [id]="detailsId">
+              @if (shown.hasRulesStillCovered) {
                 <p>The rules still have other sensors to go on.</p>
               }
-            }
-            @if (shown.quietSensors.length > 0) {
-              <p>Not reporting:</p>
-              <ul class="banner__sensors">
-                @for (sensor of shown.quietSensors; track sensor.key) {
-                  <li>
-                    <a [routerLink]="['/nodes', sensor.nodeId]">{{
-                      sensor.key
-                    }}</a>
-                    since {{ sensor.lastReadingAt | date: 'HH:mm' }} ({{
-                      sensor.quietFor
-                    }})
-                  </li>
-                }
-              </ul>
-            }
-          </div>
-          <button
-            type="button"
-            class="banner__toggle"
-            aria-expanded="true"
-            (click)="hide(shown.signature)"
-          >
-            Hide
-          </button>
+              @if (shown.quietSensors.length > 0) {
+                <p>Not reporting:</p>
+                <ul class="banner__sensors">
+                  @for (sensor of shown.quietSensors; track sensor.key) {
+                    <li>
+                      <a [routerLink]="['/nodes', sensor.nodeId]">{{
+                        sensor.key
+                      }}</a>
+                      since {{ sensor.lastReadingAt | date: 'HH:mm' }} ({{
+                        sensor.quietFor
+                      }})
+                    </li>
+                  }
+                </ul>
+              }
+            </div>
+          }
         </div>
-      }
+        <button
+          type="button"
+          class="banner__toggle"
+          [attr.aria-expanded]="!isCollapsed()"
+          [attr.aria-controls]="detailsId"
+          (click)="toggle(shown.signature)"
+        >
+          {{ isCollapsed() ? 'Show' : 'Hide' }}
+        </button>
+      </div>
     }
   `,
   styles: `
@@ -104,13 +88,19 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
     .banner--collapsed .banner__mark {
       font-size: 1.1rem;
     }
-    .banner__body,
-    .banner__headline {
+    .banner__body {
       flex: 1 1 auto;
       min-width: 0;
     }
     .banner__body p {
       margin: 0.25rem 0 0;
+    }
+    .banner .banner__headline {
+      margin: 0;
+      font-weight: 600;
+    }
+    .banner--collapsed .banner__headline {
+      font-weight: 400;
     }
     .banner__sensors {
       margin: 0.15rem 0 0;
@@ -135,6 +125,7 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
 })
 export class QuietSensorBanner {
   readonly status = input.required<SystemStatus | null>();
+  protected readonly detailsId = 'temp-quiet-sensor-details';
 
   private readonly storage = openBrowserStorage();
   private readonly hiddenSignature = signal(
@@ -144,20 +135,32 @@ export class QuietSensorBanner {
   protected readonly summary = computed(() =>
     summarizeQuietSensors(this.status()),
   );
-  protected readonly isLeading = computed(
-    () => this.status()?.isLeading === true,
-  );
   protected readonly isCollapsed = computed(
     () => this.summary()?.signature === this.hiddenSignature(),
   );
 
-  protected hide(signature: string): void {
+  constructor() {
+    effect(() => {
+      if (isAllClear(this.status())) this.forgetHidden();
+    });
+  }
+
+  protected toggle(signature: string): void {
+    if (this.isCollapsed()) {
+      this.forgetHidden();
+      return;
+    }
     this.hiddenSignature.set(signature);
     this.storage?.setItem(HIDDEN_BANNER_STORAGE_KEY, signature);
   }
 
-  protected show(): void {
+  private forgetHidden(): void {
     this.hiddenSignature.set(null);
     this.storage?.removeItem(HIDDEN_BANNER_STORAGE_KEY);
   }
+}
+
+// Only a status that says so: before the first one arrives nothing is known, and a hide must survive a reload.
+function isAllClear(status: SystemStatus | null): boolean {
+  return status !== null && summarizeQuietSensors(status) === null;
 }

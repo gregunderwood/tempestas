@@ -24,7 +24,9 @@ function control(overrides: Partial<StaleControl> = {}): StaleControl {
     zoneName: 'Pumphouse',
     role: 'heater' as never,
     desired: 'on',
-    devices: [{ deviceId: 'heater-1', deviceName: 'Heater' }],
+    devices: [
+      { deviceId: 'heater-1', deviceName: 'Heater', outcome: 'applied' },
+    ],
     ...overrides,
   };
 }
@@ -60,32 +62,72 @@ describe('summarizeQuietSensors', () => {
           control(),
           control({
             role: 'heat_tape' as never,
-            devices: [{ deviceId: 'tape-1', deviceName: 'Heat tape' }],
+            devices: [
+              {
+                deviceId: 'tape-1',
+                deviceName: 'Heat tape',
+                outcome: 'applied',
+              },
+            ],
           }),
           control({
             zoneSlug: 'greenhouse',
             zoneName: 'Greenhouse',
             desired: 'noop',
-            devices: [{ deviceId: 'burner', deviceName: 'CO2 burner' }],
+            devices: [
+              { deviceId: 'burner', deviceName: 'CO2 burner', outcome: null },
+            ],
           }),
         ],
       }),
     );
-    expect(summary?.staleZones).toEqual([
-      {
-        zoneSlug: 'pumphouse',
-        zoneName: 'Pumphouse',
-        actions: ['Heater turned ON', 'Heat tape turned ON'],
-      },
-      {
-        zoneSlug: 'greenhouse',
-        zoneName: 'Greenhouse',
-        actions: ['CO2 burner held as it was'],
-      },
-    ]);
     expect(summary?.headline).toBe(
       '1 sensor quiet · Pumphouse: Heater turned ON, Heat tape turned ON · Greenhouse: CO2 burner held as it was',
     );
+  });
+
+  // All of a node's probes going quiet often means its relays cannot be reached either.
+  it('says when a device could not be driven, rather than claiming it was', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({
+        sensorStale: true,
+        staleControls: [
+          control({
+            devices: [
+              { deviceId: 'heater-1', deviceName: 'Heater', outcome: 'failed' },
+            ],
+          }),
+          control({
+            role: 'heat_tape' as never,
+            devices: [
+              {
+                deviceId: 'tape-1',
+                deviceName: 'Heat tape',
+                outcome: 'rules-disabled',
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(summary?.headline).toBe(
+      'Sensors have gone quiet · Pumphouse: Heater could not be turned ON, Heat tape under manual control, not turned ON',
+    );
+  });
+
+  it('names the stale roles when no device is affected, rather than naming nothing', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({ sensorStale: true, staleRoles: ['heater'] as never }),
+    );
+    expect(summary?.headline).toBe('Sensors have gone quiet · stale: heater');
+    expect(summary?.hasRulesStillCovered).toBe(false);
+  });
+
+  it('says the rules are still covered only when no role is stale', () => {
+    expect(
+      summarizeQuietSensors(statusOf({ quietSensors: [PIPES_QUIET] }))
+        ?.hasRulesStillCovered,
+    ).toBe(true);
   });
 
   it('keeps its signature while only the time moves on', () => {
@@ -96,6 +138,39 @@ describe('summarizeQuietSensors', () => {
       statusOf({ at: '2026-12-01T20:30:00.000Z', quietSensors: [PIPES_QUIET] }),
     );
     expect(later?.signature).toBe(earlier?.signature);
+  });
+
+  it('changes its signature when the same sensor goes quiet again after reporting', () => {
+    const firstOutage = summarizeQuietSensors(
+      statusOf({ quietSensors: [PIPES_QUIET] }),
+    );
+    const secondOutage = summarizeQuietSensors(
+      statusOf({
+        quietSensors: [
+          { ...PIPES_QUIET, lastReadingAt: '2026-12-01T21:00:00.000Z' },
+        ],
+      }),
+    );
+    expect(secondOutage?.signature).not.toBe(firstOutage?.signature);
+  });
+
+  it('changes its signature when a device fails where it had worked', () => {
+    const applied = summarizeQuietSensors(
+      statusOf({ sensorStale: true, staleControls: [control()] }),
+    );
+    const failed = summarizeQuietSensors(
+      statusOf({
+        sensorStale: true,
+        staleControls: [
+          control({
+            devices: [
+              { deviceId: 'heater-1', deviceName: 'Heater', outcome: 'failed' },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(failed?.signature).not.toBe(applied?.signature);
   });
 
   it('changes its signature when a device starts doing something else', () => {

@@ -1,3 +1,5 @@
+import { QuietSensors } from '../readings/quiet-sensors';
+import type { NodeEntity } from '../nodes/models';
 import { ConflictException, Logger } from '@nestjs/common';
 import type { Repository } from 'typeorm';
 import {
@@ -61,6 +63,19 @@ function rulesConfig(
     },
     timezone: 'America/Vancouver',
     ...overrides,
+  };
+}
+
+function failOnConfig(): ZoneRulesConfig {
+  const defaults = rulesConfig();
+  const burnerRule = defaults.rules[DeviceRole.Co2Generator];
+  if (!burnerRule) throw new Error('the default config has no burner rule');
+  return {
+    ...defaults,
+    rules: {
+      ...defaults.rules,
+      [DeviceRole.Co2Generator]: { ...burnerRule, onStale: 'on' },
+    },
   };
 }
 
@@ -183,6 +198,10 @@ function makeService(setup: Setup = {}) {
     hardware as HardwareService,
     setup.staleSensorPeriodLog ??
       new StaleSensorPeriodLog(staleSensorPeriodTable.repository),
+    new QuietSensors(readings, {
+      find: async () =>
+        (setup.latestReadingsBySensor ?? []).map((row) => ({ slug: row.slug })),
+    } as unknown as Repository<NodeEntity>),
   );
   return {
     service,
@@ -658,7 +677,13 @@ describe('system status fan-out', () => {
             zoneName: 'Greenhouse',
             role: DeviceRole.Co2Generator,
             desired: 'noop',
-            devices: [{ deviceId: device().id, deviceName: device().name }],
+            devices: [
+              {
+                deviceId: device().id,
+                deviceName: device().name,
+                outcome: null,
+              },
+            ],
           },
         ],
       }),
@@ -686,6 +711,41 @@ describe('system status fan-out', () => {
           DeviceRole.Lights,
           DeviceRole.Co2Generator,
           DeviceRole.ExhaustFan,
+        ],
+      }),
+    );
+  });
+
+  // All of a node's probes going quiet often means the node is unreachable, so its relay too.
+  it('says when a stale policy could not reach its device', async () => {
+    const { service, publishSystemStatus } = makeService({
+      zones: [zone({ rulesConfig: failOnConfig() })],
+      samples: [
+        {
+          slug: 'elantris',
+          temperature: 20,
+          co2: 800,
+          observedAt: new Date('2026-01-10T19:00:00Z'),
+        },
+      ],
+      devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
+      turnOn: vi.fn().mockRejectedValue(new Error('node offline')),
+    });
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staleControls: [
+          expect.objectContaining({
+            desired: 'on',
+            devices: [
+              {
+                deviceId: device().id,
+                deviceName: device().name,
+                outcome: 'failed',
+              },
+            ],
+          }),
         ],
       }),
     );

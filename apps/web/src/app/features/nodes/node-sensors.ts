@@ -28,10 +28,10 @@ export function buildNodeSensors(
       .filter((reading) => reading.nodeId === slug)
       .map((reading) => [reading.sensorId, reading]),
   );
-  const quietSensorIds = new Set(
+  const quietSinceBySensor = new Map(
     quietSensors
       .filter((sensor) => sensor.nodeId === slug)
-      .map((sensor) => sensor.sensorId),
+      .map((sensor) => [sensor.sensorId, sensor.lastReadingAt]),
   );
   const sensorIds = new Set([
     ...listDeclaredSensorIds(node),
@@ -46,7 +46,7 @@ export function buildNodeSensors(
         sensorId,
         reading,
         metrics: reading ? listMetricsFor(reading, node) : [],
-        isQuiet: reading === null || quietSensorIds.has(sensorId),
+        isQuiet: isQuiet(reading, quietSinceBySensor.get(sensorId)),
       };
     })
     .sort((first, second) => first.key.localeCompare(second.key));
@@ -54,6 +54,16 @@ export function buildNodeSensors(
 
 export function countQuietSensors(sensors: readonly NodeSensor[]): number {
   return sensors.filter((sensor) => sensor.isQuiet).length;
+}
+
+// A reading newer than the server's last word means the sensor is back, ahead of the next status.
+function isQuiet(
+  reading: Reading | null,
+  quietSince: string | undefined,
+): boolean {
+  if (reading === null) return true;
+  if (quietSince === undefined) return false;
+  return Date.parse(reading.createdAt) <= Date.parse(quietSince);
 }
 
 function listDeclaredSensorIds(node: Node | null): string[] {

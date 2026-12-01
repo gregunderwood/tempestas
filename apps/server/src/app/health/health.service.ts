@@ -20,8 +20,8 @@ import {
 } from '../common/release-files';
 import { SensorReadingEntity } from '../readings/models';
 import {
+  QuietSensors,
   READINGS_STALE_AFTER_SECONDS,
-  findQuietSensors,
   secondsSince,
 } from '../readings/quiet-sensors';
 import { RulesService } from '../rules/rules.service';
@@ -54,6 +54,7 @@ export class HealthService {
     private readonly divergences: DivergenceLog,
     private readonly timezones: TimezoneCheckService,
     private readonly environment: EnvironmentSetting,
+    private readonly quietSensors: QuietSensors,
   ) {}
 
   async check(): Promise<HealthReport> {
@@ -73,7 +74,7 @@ export class HealthService {
       : null;
     problems.push(...describeReadingAge(readingAge));
 
-    for (const sensor of await findQuietSensors(this.readings, now)) {
+    for (const sensor of await this.quietSensors.find(now)) {
       problems.push(describeQuietSensor(sensor, now));
     }
 

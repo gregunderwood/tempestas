@@ -7,11 +7,13 @@ import { ReadingsService } from './readings.service';
 import { RetentionService } from './retention.service';
 import { NodeEntity } from '../nodes/models';
 import { SensorReadingEntity } from './models';
+import { QuietSensorsModule } from './quiet-sensors.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([SensorReadingEntity, NodeEntity]),
     NodesModule,
+    QuietSensorsModule,
   ],
   controllers: [ReadingsController],
   providers: [ReadingsIngestService, ReadingsService, RetentionService],

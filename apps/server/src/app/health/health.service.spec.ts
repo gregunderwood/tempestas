@@ -1,3 +1,5 @@
+import { QuietSensors } from '../readings/quiet-sensors';
+import type { NodeEntity } from '../nodes/models';
 import type { DataSource, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { DeviceRole, type RulesEvaluation } from '@tempestas/domain';
@@ -89,7 +91,14 @@ function makeService(setup: Setup = {}) {
     new EnvironmentSetting(
       new ConfigService({ TEMPESTAS_ENVIRONMENT: setup.environment }),
     ),
+    new QuietSensors(readings, admittedNodes(setup.latestReadingPerSensor)),
   );
+}
+
+function admittedNodes(rows: { slug: string }[] = []): Repository<NodeEntity> {
+  return {
+    find: async () => rows.map((row) => ({ slug: row.slug })),
+  } as unknown as Repository<NodeEntity>;
 }
 
 describe('HealthService', () => {

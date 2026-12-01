@@ -54,6 +54,22 @@ describe('buildNodeSensors', () => {
     ]);
   });
 
+  it('trusts a reading that arrived after the server called the sensor quiet', () => {
+    const [sensor] = buildNodeSensors(
+      'patji',
+      declaring('pipes'),
+      [{ ...probe('pipes'), createdAt: '2026-12-01T19:50:00.000Z' }],
+      [
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: probe('pipes').createdAt,
+        },
+      ],
+    );
+    expect(sensor.isQuiet).toBe(false);
+  });
+
   it('lists a declared sensor with no reading as quiet', () => {
     const [sensor] = buildNodeSensors('patji', declaring('pipes'), [], []);
     expect(sensor).toMatchObject({

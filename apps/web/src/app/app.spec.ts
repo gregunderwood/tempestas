@@ -73,7 +73,8 @@ function renderShell(
     statusSignal,
     menuButton: element.querySelector<HTMLButtonElement>('.temp-menu-button'),
     nav: element.querySelector<HTMLElement>('#temp-nav'),
-    banner: () => element.querySelector<HTMLElement>('[role="alert"]'),
+    banner: () => element.querySelector<HTMLElement>('.banner'),
+    alert: () => element.querySelector<HTMLElement>('[role="alert"]'),
     environmentBanner: () =>
       element.querySelector<HTMLElement>('.temp-virtual-environment-banner'),
     replayNotice: () =>
@@ -173,7 +174,9 @@ describe('App shell stale-sensor banner', () => {
         zoneName: 'Pumphouse',
         role: 'heater' as never,
         desired: 'on',
-        devices: [{ deviceId: 'heater-1', deviceName: 'Heater' }],
+        devices: [
+          { deviceId: 'heater-1', deviceName: 'Heater', outcome: 'applied' },
+        ],
       },
     ],
   });
@@ -186,11 +189,16 @@ describe('App shell stale-sensor banner', () => {
 
   it('names each quiet sensor and what each affected device is doing', () => {
     const text = renderShell(pumphouseOut).banner()?.textContent ?? '';
+    expect(text).toContain('1 sensor quiet · Pumphouse: Heater turned ON');
     expect(text).toContain('patji/pipes');
     expect(text).toContain('14 min');
-    expect(text).toContain(
-      'Pumphouse has no fresh readings, so: Heater turned ON',
-    );
+  });
+
+  // A screen reader rereads a live region on every change, so a ticking minute count must stay out of it.
+  it('keeps the minute count out of the part a screen reader announces', () => {
+    const alert = renderShell(pumphouseOut).alert();
+    expect(alert?.textContent).toContain('1 sensor quiet');
+    expect(alert?.textContent).not.toContain('min)');
   });
 
   it('links each quiet sensor to its node', () => {
@@ -276,6 +284,37 @@ describe('App shell stale-sensor banner', () => {
       at: '2026-01-10T12:20:00.000Z',
     });
     expect(hideButton(banner())?.textContent?.trim()).toBe('Show');
+  });
+
+  it('opens already open when the same sensor fails again after recovering', () => {
+    const { fixture, banner, statusSignal } = renderShell(pumphouseOut);
+    hideButton(banner())?.click();
+    fixture.detectChanges();
+
+    statusSignal.set(statusOf());
+    fixture.detectChanges();
+    statusSignal.set({
+      ...pumphouseOut,
+      quietSensors: [
+        {
+          ...pumphouseOut.quietSensors[0],
+          lastReadingAt: '2026-01-10T13:00:00.000Z',
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    expect(hideButton(banner())?.textContent?.trim()).toBe('Hide');
+  });
+
+  it('keeps focus on its one toggle, and says whether it is open', () => {
+    const { fixture, banner } = renderShell(pumphouseOut);
+    const toggle = hideButton(banner());
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    toggle?.click();
+    fixture.detectChanges();
+    expect(hideButton(banner())).toBe(toggle);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('opens again on Show', () => {

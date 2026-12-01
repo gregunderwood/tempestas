@@ -1,3 +1,4 @@
+import type { QuietSensors } from './quiet-sensors';
 import { NEVER } from 'rxjs';
 import type { Repository } from 'typeorm';
 import { FixedClock } from '../common/clock';
@@ -50,6 +51,10 @@ function makeService(
   const hardware = { samples$: NEVER } as unknown as HardwareService;
 
   const publishReading = vi.fn();
+  const noteSensorReading = vi.fn();
+  const quietSensors = {
+    noteReading: noteSensorReading,
+  } as unknown as QuietSensors;
   const realtime = { publishReading } as unknown as RealtimeGateway;
 
   const service = new ReadingsIngestService(
@@ -58,8 +63,17 @@ function makeService(
     hardware,
     new FixedClock(NOW),
     realtime,
+    quietSensors,
   );
-  return { service, values, orIgnore, insert, publishReading, nodes };
+  return {
+    service,
+    values,
+    orIgnore,
+    insert,
+    publishReading,
+    nodes,
+    noteSensorReading,
+  };
 }
 
 const ADMITTED = {
@@ -189,6 +203,29 @@ describe('realtime fan-out', () => {
       'node-uuid',
       new Date(PERSISTED_ROW.created_at),
     );
+  });
+
+  // The quiet-sensor banner reads this memory every tick instead of querying a day of readings.
+  it('remembers when each sensor last reported', async () => {
+    const { service, noteSensorReading } = makeService(ADMITTED);
+    await service.ingest(sample());
+    expect(noteSensorReading).toHaveBeenCalledWith(
+      'elantris',
+      'scd4x-0',
+      new Date(PERSISTED_ROW.created_at),
+    );
+  });
+
+  it('remembers nothing for a duplicate or a discarded sample', async () => {
+    const duplicate = makeService(ADMITTED, []);
+    await duplicate.service.ingest(sample());
+    const discarded = makeService({
+      accepted: false,
+      reason: 'pending',
+    } as unknown as SampleResolution);
+    await discarded.service.ingest(sample());
+    expect(duplicate.noteSensorReading).not.toHaveBeenCalled();
+    expect(discarded.noteSensorReading).not.toHaveBeenCalled();
   });
 
   it('persists without waiting for the node registry to catch up', async () => {
