@@ -72,6 +72,8 @@ class EnvironmentPlan:
     added_probes: dict[str, Probe] = field(default_factory=dict)
     air: Air | None = None
     heated_zone_temps_c: dict[str, float] = field(default_factory=dict)
+    # Keyed as the readings table keys a sensor: the node's database id and the sensor's id.
+    positions_by_recorded_sensor: dict[tuple[str, str], str] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
     def extend_model(self, model: Model) -> Model:
@@ -162,6 +164,7 @@ class EnvironmentPlanner:
             zone=world_zone,
         )
         self.placements.append((placement, node["id"]))
+        self.plan.positions_by_recorded_sensor[(node["id"], sensor_id)] = placement.position
         return placement
 
     def choose_sensor_zone(self, node_id: str, sensor_id: str, zone: str | None) -> str:

@@ -46,6 +46,7 @@ export class RealtimeService implements OnDestroy {
   readonly serverClockOffsetMilliseconds = signal(0);
   // Kept across a disconnect: a virtual environment does not stop being one while its socket is down.
   readonly environmentName = signal<EnvironmentName | null>(null);
+  readonly isReplay = signal(false);
 
   private socket?: Socket;
   private hasConnectedBefore = false;
@@ -75,13 +76,18 @@ export class RealtimeService implements OnDestroy {
       this.latestRulesCycle.set(cycle),
     );
     socket.on(REALTIME_EVENTS.environment, (notice: EnvironmentNotice) =>
-      this.environmentName.set(notice.environment),
+      this.recordEnvironment(notice),
     );
   }
 
   ngOnDestroy(): void {
     this.socket?.close();
     this.socket = undefined;
+  }
+
+  private recordEnvironment(notice: EnvironmentNotice): void {
+    this.environmentName.set(notice.environment);
+    this.isReplay.set(notice.isReplay);
   }
 
   private recordConnect(): void {

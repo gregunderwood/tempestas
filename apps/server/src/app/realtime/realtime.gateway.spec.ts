@@ -43,11 +43,15 @@ const STATUS: UnsentSystemStatus = {
 function createGateway(
   clock = new FixedClock(PUBLISHED_AT),
   environment = 'production',
+  replay = '0',
 ): RealtimeGateway {
   return new RealtimeGateway(
     clock,
     new EnvironmentSetting(
-      new ConfigService({ TEMPESTAS_ENVIRONMENT: environment }),
+      new ConfigService({
+        TEMPESTAS_ENVIRONMENT: environment,
+        TEMPESTAS_REPLAY: replay,
+      }),
     ),
   );
 }
@@ -146,9 +150,22 @@ describe('RealtimeGateway', () => {
 
       expect(client.emit).toHaveBeenCalledWith(REALTIME_EVENTS.environment, {
         environment,
+        isReplay: false,
       });
     },
   );
+
+  it('tells every connecting browser that a replay reports recorded readings', () => {
+    const gateway = createGateway(new FixedClock(PUBLISHED_AT), 'sandbox', '1');
+    const client = fakeClient();
+
+    gateway.handleConnection(client);
+
+    expect(client.emit).toHaveBeenCalledWith(REALTIME_EVENTS.environment, {
+      environment: 'sandbox',
+      isReplay: true,
+    });
+  });
 
   it('stamps a published status with the server clock as it is sent', () => {
     const gateway = createGateway();

@@ -41,12 +41,14 @@ function renderShell(
   status: SystemStatus | null,
   isConnected = true,
   environmentName: EnvironmentName | null = 'production',
+  isReplay = false,
 ) {
   const realtime = {
     ...createFakeRealtime({
       connected: signal(isConnected),
       status: signal(status),
       environmentName: signal(environmentName),
+      isReplay: signal(isReplay),
     }),
     connect: () => undefined,
   };
@@ -70,6 +72,8 @@ function renderShell(
     banner: () => element.querySelector<HTMLElement>('[role="alert"]'),
     environmentBanner: () =>
       element.querySelector<HTMLElement>('.temp-virtual-environment-banner'),
+    replayNotice: () =>
+      element.querySelector<HTMLElement>('.temp-replay-notice'),
   };
 }
 
@@ -322,6 +326,25 @@ describe('App shell in a virtual environment', () => {
   it('keeps saying so while the socket is down', () => {
     const { environmentBanner } = renderShell(null, false, 'staging');
     expect(environmentBanner()).not.toBeNull();
+  });
+
+  it('says next to the environment that a replay reports recorded readings', () => {
+    const { environmentBanner, replayNotice } = renderShell(
+      statusOf(),
+      true,
+      'sandbox',
+      true,
+    );
+    expect(replayNotice()?.textContent?.trim()).toBe(
+      'Replay: readings are recorded, not simulated',
+    );
+    expect(environmentBanner()?.contains(replayNotice())).toBe(true);
+  });
+
+  it('says nothing of a replay when the readings are simulated', () => {
+    expect(
+      renderShell(statusOf(), true, 'sandbox', false).replayNotice(),
+    ).toBeNull();
   });
 
   it('shows no banner in production, nor before the server has said which it is', () => {

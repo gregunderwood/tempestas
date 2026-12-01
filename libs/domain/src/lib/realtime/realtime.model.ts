@@ -35,6 +35,8 @@ export interface SystemStatus {
 /** Sent to every browser as it connects, so a virtual environment's pages can say which they are. */
 export interface EnvironmentNotice {
   environment: EnvironmentName;
+  /** Its sensors report a recording, so no reading answers its relays. */
+  isReplay: boolean;
 }
 
 export type UnsentSystemStatus = Omit<SystemStatus, 'sentAt'>;

@@ -2,7 +2,9 @@ import { ConfigService } from '@nestjs/config';
 import {
   EnvironmentNameError,
   EnvironmentSetting,
+  ReplaySettingError,
   resolveEnvironmentName,
+  resolveIsReplay,
 } from './environment-setting';
 
 describe('resolveEnvironmentName', () => {
@@ -50,5 +52,39 @@ describe('EnvironmentSetting', () => {
         new ConfigService({ TEMPESTAS_ENVIRONMENT: 'prod' }),
       ).isVirtual,
     ).toBe(true);
+  });
+});
+
+describe('resolveIsReplay', () => {
+  it('is off when unset, so every environment simulates or measures unless told otherwise', () => {
+    expect(resolveIsReplay(undefined, 'sandbox')).toBe(false);
+    expect(resolveIsReplay(' ', 'production')).toBe(false);
+    expect(resolveIsReplay('0', 'production')).toBe(false);
+  });
+
+  it('replays in a virtual environment when set to 1', () => {
+    expect(resolveIsReplay('1', 'sandbox')).toBe(true);
+  });
+
+  it('refuses a replay in production, where every reading is real', () => {
+    expect(() => resolveIsReplay('1', 'production')).toThrow(
+      'TEMPESTAS_REPLAY=1 is set, and environment "production" is real: only a virtual environment replays a recording.',
+    );
+  });
+
+  it.each(['true', 'yes', '2'])('refuses %s rather than guessing', (value) => {
+    expect(() => resolveIsReplay(value, 'sandbox')).toThrow(ReplaySettingError);
+  });
+});
+
+describe('EnvironmentSetting replay', () => {
+  it('reads TEMPESTAS_REPLAY with the environment name', () => {
+    const setting = new EnvironmentSetting(
+      new ConfigService({
+        TEMPESTAS_ENVIRONMENT: 'sandbox',
+        TEMPESTAS_REPLAY: '1',
+      }),
+    );
+    expect(setting.isReplay).toBe(true);
   });
 });

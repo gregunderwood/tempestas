@@ -90,6 +90,7 @@ export class RealtimeGateway
   private replayCurrentPicture(client: Socket): void {
     client.emit(REALTIME_EVENTS.environment, {
       environment: this.environment.name,
+      isReplay: this.environment.isReplay,
     });
     for (const reading of this.lastReadingBySensor.values()) {
       client.emit(REALTIME_EVENTS.readingLatest, reading);
