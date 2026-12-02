@@ -290,26 +290,33 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR inst
   checks, the review findings and the steps after merge, in the storyboard's order, and ends on a
   card linking the PR. Chapter scenes are left out, since the walkthrough clip shows them.
 - **Every card is held long enough to read**: 1.5 s to find the words, then a second for every
-  three, and never under 4.5 s. A story card shows its whole first sentence; the sentences after it
-  appear only when the reel has room.
+  three, and never under 4.5 s, all of it fully on screen. The 0.4 s fades in and out come on top.
+- **The story is told first.** A story card shows its whole first sentence, and the sentences after
+  it as long as the required parts leave room, before any optional scene is considered.
 - **A screenshot pair pans and wipes.** The before shot pans slowly down the page for 4 s, a 1.5 s
   wipe brings in the after shot at the same place, and it pans back up for 4 s. A shot with no
-  before only pans. Phone shots stay in the deck.
+  before, or whose before did not download, only pans. One whose after did not download is left
+  out. Phone shots stay in the deck.
 - **The walkthrough plays as recorded**, with its captions, chapter cards and time-lapse badges.
   The reel only fades it in and out.
 - **It stays under two minutes** (118 s). Required are the title, the story, the first walkthrough
-  and the end card. The rest goes in by priority: screenshots and other walkthroughs, then the API,
+  and the end card. The rest goes in by priority, in the room the story leaves: screenshots and other walkthroughs, then the API,
   red-green and safety cards, then the checks, the findings, and the steps after merge. Once one is
   dropped, nothing of a lower priority goes in. A walkthrough longer than the budget is still played
   whole, and the tool warns. What is left out is printed and listed in the comment.
-- **Evidence captured before head says so** on its card or in the corner of its picture.
-- **Cards are HTML** shot by the same Chrome the walkthroughs record with, so the fonts match. Each
-  part is encoded with the walkthroughs' H.264 settings, so the parts join without encoding again.
-  It needs the system ffmpeg and ffprobe: `$FFMPEG` (and `$FFPROBE`), or both on the `PATH`.
+- **Evidence captured at another commit says so**, as "Captured at `<commit>`, not at head
+  `<head>`", on its card or in the corner of its picture, and the comment lists it. The other commit
+  may be older than head or a later build, such as a walkthrough recorded on another branch.
+- **Cards are HTML** shot by the same Chrome the walkthroughs record with, so the fonts match. The
+  reel encodes every part itself, walkthrough included, with the H.264 settings in
+  `video-encoding.mjs`, so the parts join without encoding again. It needs the system ffmpeg and
+  ffprobe: `$FFMPEG` and `$FFPROBE`, or the ffprobe beside that ffmpeg, or both on the `PATH`.
+  `reel.sh` checks for both before it renders.
 - **It refuses a stale storyboard**: the storyboard's head must be the PR's head. Run `present.sh`
   again first.
-- **The Reel comment**, marked `<!-- showcase-reel -->`, shows the parts with their start times,
-  the GIF, and links to the player (a jump to each part) and the mp4. The reel is recorded in the
+- **The Reel comment**, marked `<!-- showcase-reel:<pr> -->` with the number of the PR shown, so two
+  reels posted on one PR never overwrite each other, shows the parts with their start times, the
+  GIF, and links to the player (a jump to each part) and the mp4. The reel is recorded in the
   manifest as kind `reel`, id `reel`, with `files` `{ mp4, gif, player, poster }`.
 
 ## When to update this file
