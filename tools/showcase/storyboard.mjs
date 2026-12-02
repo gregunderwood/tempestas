@@ -64,6 +64,12 @@ const EVIDENCE_SCENE_BUILDERS = {
 
 const CAPTURED_KINDS = Object.keys(EVIDENCE_SCENE_BUILDERS);
 
+// A capture tool names its items its own way, so a plan item is found by what it captures before its id.
+const PLAN_ITEM_MATCHERS = {
+  walkthrough: isSameWalkthroughScript,
+  screenshots: isSameScreenshotPage,
+};
+
 export function buildStoryboard(inputs) {
   const context = createContext(inputs);
   const scenes = [
@@ -183,20 +189,26 @@ function listLeftOutEvidence(context) {
 }
 
 function findPlanItem(context, item) {
-  const planEvidence = context.plan?.evidence ?? [];
-  const sameId = planEvidence.find(
-    (planItem) => planItem.id === item.id && planItem.kind === item.kind,
+  const sameKind = (context.plan?.evidence ?? []).filter(
+    (planItem) => planItem.kind === item.kind,
   );
-  if (sameId || item.kind !== 'screenshots') return sameId ?? null;
-  const pages = groupScreenshotsByPage(item.files).map((group) => group.page);
+  const isPlannedAs = PLAN_ITEM_MATCHERS[item.kind];
+  const matched = isPlannedAs
+    ? sameKind.find((planItem) => isPlannedAs(planItem, item))
+    : undefined;
   return (
-    planEvidence.find(
-      (planItem) =>
-        planItem.kind === 'screenshots' &&
-        planItem.details.pages.some((page) =>
-          pages.includes(toScreenshotFilePage(page)),
-        ),
-    ) ?? null
+    matched ?? sameKind.find((planItem) => planItem.id === item.id) ?? null
+  );
+}
+
+function isSameWalkthroughScript(planItem, item) {
+  return Boolean(item.script) && planItem.details.script === item.script;
+}
+
+function isSameScreenshotPage(planItem, item) {
+  const pages = groupScreenshotsByPage(item.files).map((group) => group.page);
+  return planItem.details.pages.some((page) =>
+    pages.includes(toScreenshotFilePage(page)),
   );
 }
 

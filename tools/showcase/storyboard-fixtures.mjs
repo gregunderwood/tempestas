@@ -1,3 +1,6 @@
+import { buildManifestItems, buildPlayerEntry } from './walkthrough-media.mjs';
+import { buildChapters } from './walkthrough-timeline.mjs';
+
 export const HEAD = 'abc1234def5678abc1234def5678abc1234def56';
 export const OLD_COMMIT = '0ld0000';
 export const MEDIA = 'https://media.example/pr/270/abc1234-20261202T070000Z';
@@ -36,7 +39,7 @@ export const PLAN = {
       setup: '',
       capture: 'pre-review',
       details: {
-        script: 'apps/web-e2e/src/walkthroughs/send-walkthrough.walk.ts',
+        script: 'apps/web-e2e/src/walkthroughs/node-configuration.walk.ts',
       },
     },
     {
@@ -79,40 +82,46 @@ export const PLAN = {
   buildObligations: [],
 };
 
-export const WALKTHROUGH_ITEM = {
-  id: 'send-walkthrough',
-  kind: 'walkthrough',
-  commit: HEAD,
-  capturedAt: '2026-12-02T07:00:00Z',
-  commentMarker: '<!-- showcase-walkthrough -->',
-  files: {
-    mp4: `${MEDIA}/send-walkthrough.mp4`,
-    gif: `${MEDIA}/send-walkthrough.gif`,
-    player: `${MEDIA}/index.html`,
-    poster: `${MEDIA}/send-walkthrough.poster-3.png`,
-    chapters: `${MEDIA}/send-walkthrough.chapters.json`,
-    captions: `${MEDIA}/send-walkthrough.captions.vtt`,
-    stills: [
-      `${MEDIA}/send-walkthrough.poster-1.png`,
-      `${MEDIA}/send-walkthrough.poster-2.png`,
-      `${MEDIA}/send-walkthrough.poster-3.png`,
-    ],
-  },
-  summary: 'Sending a configuration: 1:10 in 2 chapters',
-};
+export const WALKTHROUGH_NAME = 'node-configuration';
 
-export const CHAPTERS = [
+// Built by the walkthrough recorder's own functions, so the fixture has exactly the shape it writes.
+export const CHAPTERS = buildChapters(
+  [
+    {
+      title: 'Choose the cut-off level',
+      description: 'Pick what each load does.',
+      atMilliseconds: 0,
+    },
+    {
+      title: 'Send and wait',
+      description: 'The node answers in 18 s.',
+      atMilliseconds: 40_000,
+    },
+  ],
+  [],
+);
+
+const PLAYER_ENTRY = buildPlayerEntry(
   {
-    title: 'Choose the cut-off level',
-    description: 'Pick what each load does.',
-    seconds: 0,
+    name: WALKTHROUGH_NAME,
+    title: 'Configuring a node from its page',
+    durationSeconds: 70,
   },
+  CHAPTERS,
+  CHAPTERS.length + 1,
+);
+
+export const WALKTHROUGH_ITEM = buildManifestItems(
   {
-    title: 'Send and wait',
-    description: 'The node answers in 18 s.',
-    seconds: 40,
+    pullRequest: 270,
+    commit: HEAD,
+    kind: 'walkthrough',
+    videos: [PLAYER_ENTRY],
   },
-];
+  MEDIA,
+  '<!-- showcase-walkthrough -->',
+  '2026-12-02T07:00:00Z',
+)[0];
 
 export const API_ITEM = {
   id: 'configuration-api',

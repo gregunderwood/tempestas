@@ -82,7 +82,7 @@ describe('the deck files', () => {
   });
 
   it('plays the walkthrough on its poster and links to the player', () => {
-    const html = files['project/slides/send-walkthrough.html'];
+    const html = files['project/slides/node-configuration.html'];
     assert.ok(html.includes(`src="${BLOB_POSTER}" data-video="${BLOB_VIDEO}"`));
     assert.ok(html.includes(`<a href="${WALKTHROUGH_ITEM.files.player}">`));
     assert.ok(html.includes('<li>0:40 Send and wait</li>'));
@@ -93,7 +93,7 @@ describe('the deck files', () => {
       [WALKTHROUGH_ITEM.files.poster]: BLOB_POSTER,
     });
     assert.ok(
-      !withoutVideo['project/slides/send-walkthrough.html'].includes(
+      !withoutVideo['project/slides/node-configuration.html'].includes(
         'data-video',
       ),
     );

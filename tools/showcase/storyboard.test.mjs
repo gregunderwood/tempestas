@@ -59,9 +59,9 @@ describe('the storyboard', () => {
         'problem',
         'change',
         'pr-screenshots-nodes-sim-pi',
-        'send-walkthrough',
-        'send-walkthrough-chapter-1',
-        'send-walkthrough-chapter-2',
+        'node-configuration',
+        'node-configuration-chapter-1',
+        'node-configuration-chapter-2',
         'configuration-api',
         'refused-send-proof',
         'nothing-sent-unseen',
@@ -109,11 +109,11 @@ describe('the storyboard', () => {
   });
 
   it('shows the walkthrough with its video, then each chapter by its still', () => {
-    const overview = findScene(storyboard, 'send-walkthrough');
+    const overview = findScene(storyboard, 'node-configuration');
     assert.equal(overview.content.video, WALKTHROUGH_ITEM.files.mp4);
     assert.equal(overview.content.picture, WALKTHROUGH_ITEM.files.poster);
     assert.match(overview.narration, /2 chapters: 1, Choose the cut-off level/);
-    const firstChapter = findScene(storyboard, 'send-walkthrough-chapter-1');
+    const firstChapter = findScene(storyboard, 'node-configuration-chapter-1');
     assert.equal(firstChapter.content.still, WALKTHROUGH_ITEM.files.stills[0]);
     assert.equal(firstChapter.seconds, 40);
   });
@@ -232,6 +232,58 @@ describe('a scene with no evidence', () => {
       'Nodes were configured by hand.',
     );
     assert.equal(storyboard.issue, null);
+  });
+});
+
+describe('finding a walkthrough in the plan', () => {
+  function buildWalkthroughStoryboard(walkthroughItem) {
+    return buildStoryboard({
+      ...buildInputs({ comments: [] }),
+      evidence: [walkthroughItem],
+    });
+  }
+
+  it('matches the planned walkthrough by its script, though the ids differ', () => {
+    const storyboard = buildWalkthroughStoryboard(WALKTHROUGH_ITEM);
+    assert.equal(
+      findScene(storyboard, 'node-configuration').onScreen,
+      'An operator confirms a send and watches the node go up to…',
+    );
+    assert.ok(!storyboard.leftOut.some((item) => item.kind === 'walkthrough'));
+  });
+
+  it('falls back to the id when the item names no script', () => {
+    const { script, ...withoutScript } = WALKTHROUGH_ITEM;
+    assert.ok(script);
+    const storyboard = buildWalkthroughStoryboard({
+      ...withoutScript,
+      id: 'send-walkthrough',
+    });
+    assert.ok(!storyboard.leftOut.some((item) => item.kind === 'walkthrough'));
+  });
+
+  it('leaves the planned walkthrough out when another script was recorded', () => {
+    const storyboard = buildWalkthroughStoryboard({
+      ...WALKTHROUGH_ITEM,
+      script: 'apps/web-e2e/src/walkthroughs/other.walk.ts',
+      commit: OLD_COMMIT,
+    });
+    assert.equal(
+      findScene(storyboard, 'node-configuration').onScreen,
+      'Configuring a node from its page: 1:10 in 2 chapters',
+    );
+    assert.deepEqual(
+      storyboard.leftOut.find((item) => item.kind === 'walkthrough'),
+      {
+        id: 'send-walkthrough',
+        kind: 'walkthrough',
+        reason: 'planned, but not on the PR or in the manifest',
+      },
+    );
+    assert.equal(
+      storyboard.stale[0].command,
+      'tools/showcase/walkthrough.sh 270 node-configuration',
+    );
   });
 });
 
