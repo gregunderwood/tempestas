@@ -106,6 +106,29 @@ describe('summarizeQuietSensors', () => {
     );
   });
 
+  it('keeps its signature while a sensor flips between two reasons', () => {
+    const withReason = (reason: string) =>
+      summarizeQuietSensors(
+        statusOf({ quietSensors: [{ ...PIPES_QUIET, reason }] }),
+      )?.signature;
+    expect(withReason('CRC_FAILED')).toBe(withReason('READ_FAILED'));
+  });
+
+  it('changes its signature once a sensor has had no reading for a day', () => {
+    const quietForHours = summarizeQuietSensors(
+      statusOf({ quietSensors: [{ ...PIPES_QUIET, reason: 'PROBE_MISSING' }] }),
+    );
+    const quietForADay = summarizeQuietSensors(
+      statusOf({
+        at: '2026-12-02T20:00:00.000Z',
+        quietSensors: [
+          { ...PIPES_QUIET, lastReadingAt: null, reason: 'PROBE_MISSING' },
+        ],
+      }),
+    );
+    expect(quietForADay?.signature).not.toBe(quietForHours?.signature);
+  });
+
   it('says what each device is doing, by zone', () => {
     const summary = summarizeQuietSensors(
       statusOf({

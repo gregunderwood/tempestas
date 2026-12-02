@@ -138,6 +138,26 @@ describe('buildNodeSensors', () => {
     });
   });
 
+  it('keeps a sensor quiet when its only reading on the page is older than the day', () => {
+    const [sensor] = buildNodeSensors(
+      'patji',
+      declaring('pipes'),
+      [probe('pipes')],
+      [
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: null,
+          reason: 'PROBE_MISSING',
+        },
+      ],
+    );
+    expect(sensor).toMatchObject({
+      isQuiet: true,
+      reason: 'not found on the 1-wire bus: check its wiring',
+    });
+  });
+
   it('ignores another node with a sensor of the same name', () => {
     const sensors = buildNodeSensors(
       'patji',

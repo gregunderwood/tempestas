@@ -56,12 +56,14 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     this.subscriptions.add(
       this.hardware.samples$.subscribe((sample) =>
-        this.enqueue(sample.nodeId, () => this.ingest(sample)),
+        this.enqueue('a sample', sample.nodeId, () => this.ingest(sample)),
       ),
     );
     this.subscriptions.add(
       this.hardware.sensorRefusals$.subscribe((refusal) =>
-        this.enqueue(refusal.nodeId, () => this.noteRefusal(refusal)),
+        this.enqueue('a refusal', refusal.nodeId, () =>
+          this.noteRefusal(refusal),
+        ),
       ),
     );
   }
@@ -119,10 +121,14 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
     return 'noted';
   }
 
-  private enqueue(nodeId: string, work: () => Promise<unknown>): void {
+  private enqueue(
+    messageKind: string,
+    nodeId: string,
+    work: () => Promise<unknown>,
+  ): void {
     this.queue = this.queue.then(work).catch((error: unknown) => {
       this.logger.error(
-        `Failed to ingest a sample from "${nodeId}": ${describeError(error)}`,
+        `Failed to ingest ${messageKind} from "${nodeId}": ${describeError(error)}`,
       );
     });
   }

@@ -17,6 +17,8 @@ export const ZONE_DISPLAY_NAME = 'Greenhouse';
 const SENSOR_ID = 'scd4x';
 export const PROBE_SENSOR_ID = 'bench-probe';
 export const PROBE_OUT_REASON_WORDS = 'not found on the 1-wire bus';
+export const LONG_OUT_PROBE_SENSOR_ID = 'floor-probe';
+export const LONG_OUT_REASON_WORDS = 'could not be read over the 1-wire bus';
 const PROBE_QUIET_FOR_MILLISECONDS = 14 * 60_000;
 
 export function buildNode(): Node {
@@ -46,6 +48,12 @@ export function buildNode(): Node {
         },
         {
           sensorId: PROBE_SENSOR_ID,
+          kind: 'ds18b20',
+          metrics: ['temperature'],
+          sampleIntervalMs: 10_000,
+        },
+        {
+          sensorId: LONG_OUT_PROBE_SENSOR_ID,
           kind: 'ds18b20',
           metrics: ['temperature'],
           sampleIntervalMs: 10_000,
@@ -99,6 +107,12 @@ export function buildSystemStatus(now: Date): SystemStatus {
         sensorId: PROBE_SENSOR_ID,
         lastReadingAt: probeLastReadAt(now),
         reason: 'PROBE_MISSING',
+      },
+      {
+        nodeId: NODE_SLUG,
+        sensorId: LONG_OUT_PROBE_SENSOR_ID,
+        lastReadingAt: null,
+        reason: 'READ_FAILED',
       },
     ],
     staleControls: [],

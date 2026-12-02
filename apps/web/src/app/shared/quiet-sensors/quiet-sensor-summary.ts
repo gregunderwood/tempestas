@@ -137,12 +137,12 @@ function describeOutcome(outcome: DeviceOutcome, state: string): string {
   return outcome === null ? `turned ${state}` : OUTCOME_WORDS[outcome](state);
 }
 
-// lastReadingAt holds still through one outage and moves with the next, so a new failure reopens it.
+// lastReadingAt moves with each new outage, and turns null once when an outage outlasts the day.
 function buildSignature(status: SystemStatus): string {
   const sensors = status.quietSensors
     .map(
       (sensor) =>
-        `${buildSensorKey(sensor)}@${sensor.lastReadingAt}:${describeQuietReason(sensor) ?? ''}`,
+        `${buildSensorKey(sensor)}@${sensor.lastReadingAt}:${hasReason(sensor)}`,
     )
     .sort();
   const devices = status.staleControls
@@ -154,4 +154,9 @@ function buildSignature(status: SystemStatus): string {
     )
     .sort();
   return JSON.stringify([sensors, devices, status.staleRoles]);
+}
+
+// Its arrival is news, its wording is not: a marginal bus can flip between two reasons every cycle.
+function hasReason(sensor: QuietSensor): boolean {
+  return sensor.reason !== undefined;
 }

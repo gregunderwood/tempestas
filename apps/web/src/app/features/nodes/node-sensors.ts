@@ -72,6 +72,7 @@ function isQuiet(
 ): boolean {
   if (reading === null) return true;
   if (quietSince === undefined) return false;
+  // The page may still hold a reading from before the day began, so only the next status can clear it.
   if (quietSince === null) return true;
   return Date.parse(reading.createdAt) <= Date.parse(quietSince);
 }

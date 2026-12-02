@@ -110,9 +110,11 @@ Pumphouse: Heater turned ON, Heat tape turned ON", with a Show button. The hidde
 the browser against a signature of what the banner says, so it opens again by itself when another
 sensor goes quiet or a device starts doing something else. The signature includes each sensor's
 last reading. That time stays fixed through one outage and moves with the next, so a probe that
-recovers and fails again reopens the banner. A status with nothing quiet forgets the hide as well.
-The elapsed time is not part of the signature, so the banner does not reopen just because a minute
-has passed.
+recovers and fails again reopens the banner. It also reopens once when an outage passes a day,
+since the last reading then leaves the remembered day. A status with nothing quiet forgets the hide
+as well. The elapsed time is not part of the signature, so the banner does not reopen just because
+a minute has passed. Nor do the reason's words: the node giving a reason reopens it, but a marginal
+bus that flips between two reasons every cycle does not.
 
 When the node says why a sensor has no reading, both the banner and the node page show it in
 words under the sensor, such as "Not found on the 1-wire bus: check its wiring". The words for each
