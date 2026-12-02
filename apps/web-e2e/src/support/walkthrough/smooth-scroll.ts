@@ -1,12 +1,13 @@
 export interface ScrollPacing {
   milliseconds: number;
+  topClearancePixels: number;
   bottomClearancePixels: number;
 }
 
 // Runs inside the page, so it cannot use anything from outside its own body.
 export function scrollIntoViewSmoothly(
   element: Element,
-  { milliseconds, bottomClearancePixels }: ScrollPacing,
+  { milliseconds, topClearancePixels, bottomClearancePixels }: ScrollPacing,
 ): Promise<boolean> {
   const isScrollable = (candidate: Element): boolean =>
     candidate.scrollHeight > candidate.clientHeight &&
@@ -21,7 +22,8 @@ export function scrollIntoViewSmoothly(
   const scrolling = scroller ?? document.scrollingElement;
   const bounds = element.getBoundingClientRect();
   const isInView =
-    bounds.top >= 0 && bounds.bottom <= innerHeight - bottomClearancePixels;
+    bounds.top >= topClearancePixels &&
+    bounds.bottom <= innerHeight - bottomClearancePixels;
   if (!scrolling || isInView) return Promise.resolve(false);
 
   const startTop = scrolling.scrollTop;

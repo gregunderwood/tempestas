@@ -1,3 +1,8 @@
+import { CAPTION_WIDEST_PIXELS } from '@tempestas/showcase/caption-placement.mjs';
+import {
+  CURSOR_HEIGHT_PIXELS,
+  CURSOR_WIDTH_PIXELS,
+} from '@tempestas/showcase/cursor-placement.mjs';
 import { CURSOR_EASING } from '@tempestas/showcase/pacing.mjs';
 
 export interface Point {
@@ -15,9 +20,15 @@ export interface CursorMove {
   to: Point;
   glideMilliseconds: number;
   hoverMilliseconds: number;
+  isClicking: boolean;
+}
+
+export interface Disposable {
+  dispose(): Promise<void>;
 }
 
 const INK = 'rgba(15, 21, 30, 0.9)';
+const CAPTION_INK = 'rgba(15, 21, 30, 0.96)';
 const ACCENT = '#f2b33d';
 const FONT = `'Inter', 'Noto Sans', system-ui, sans-serif`;
 const SPOTLIGHT_PADDING_PIXELS = 8;
@@ -32,24 +43,39 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export type CaptionEdge = 'top' | 'bottom';
+// Shared by the caption and by measuring it, so the measured box is the box drawn.
+export function describeCaptionBox(fontPixels: number): string {
+  return [
+    'box-sizing: border-box',
+    'width: max-content',
+    `max-width: ${CAPTION_WIDEST_PIXELS}px`,
+    'padding: 14px 24px',
+    'border-radius: 12px',
+    `border-left: 4px solid ${ACCENT}`,
+    `font: 500 ${fontPixels}px/1.4 ${FONT}`,
+    'letter-spacing: 0.005em',
+  ].join('; ');
+}
 
 export function renderCaption(
   text: string,
   fontPixels: number,
-  edge: CaptionEdge,
+  box: Box,
+  isEntering: boolean,
 ): string {
+  const entrance = isEntering
+    ? `animation: caption-in ${FADE_MILLISECONDS}ms ease-out;`
+    : '';
   return `
 <style>
-  @keyframes caption-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes caption-in { from { opacity: 0; } to { opacity: 1; } }
   .caption {
-    position: fixed; left: 50%; ${edge}: 36px; transform: translate(-50%, 0);
-    max-width: 920px; width: max-content; box-sizing: border-box;
-    padding: 14px 24px; border-radius: 12px;
-    background: ${INK}; color: #fff; border-left: 4px solid ${ACCENT};
-    font: 500 ${fontPixels}px/1.4 ${FONT}; letter-spacing: 0.005em;
+    ${describeCaptionBox(fontPixels)};
+    position: fixed; left: ${box.x}px; top: ${box.y}px; width: ${box.width}px;
+    background: ${CAPTION_INK}; color: #fff;
+    backdrop-filter: blur(6px);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-    animation: caption-in ${FADE_MILLISECONDS}ms ease-out;
+    ${entrance}
   }
 </style>
 <div class="caption">${escapeHtml(text)}</div>`;
@@ -73,7 +99,7 @@ export function renderCursor(move: CursorMove): string {
     transform: translate(${move.to.x}px, ${move.to.y}px);
     animation: cursor-glide ${move.glideMilliseconds}ms ${CURSOR_EASING} both;
   }
-  .cursor svg { position: absolute; left: -2px; top: -1px; width: 20px; height: 30px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); }
+  .cursor svg { position: absolute; left: -2px; top: -1px; width: ${CURSOR_WIDTH_PIXELS}px; height: ${CURSOR_HEIGHT_PIXELS}px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); }
   .ripple {
     position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-radius: 50%;
     border: 3px solid ${ACCENT}; background: rgba(242, 179, 61, 0.18); opacity: 0;
@@ -81,7 +107,7 @@ export function renderCursor(move: CursorMove): string {
   }
 </style>
 <div class="cursor">
-  <div class="ripple"></div>
+  ${move.isClicking ? '<div class="ripple"></div>' : ''}
   <svg viewBox="0 0 12 18"><path d="M0 0 L0 15.8 L3.9 12.4 L6.6 18.6 L8.9 17.6 L6.2 11.4 L11.2 11.4 Z" fill="#111" stroke="#fff" stroke-width="1"/></svg>
 </div>`;
 }
