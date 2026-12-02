@@ -9,9 +9,11 @@ import {
   Post,
   Put,
 } from '@nestjs/common';
-import type { Node } from '@tempestas/domain';
+import type { Node, NodeConfigurationSend } from '@tempestas/domain';
 import { NodesService } from './nodes.service';
 import { NodeUpdatesService } from './node-updates.service';
+import { NodeConfigurationsService } from './node-configurations.service';
+import { NodeConfigurationRequestDto } from './dto/node-configuration-request.dto';
 import { AdmitNodeDto } from './dto/admit-node.dto';
 import { UpdateNodeDto } from './dto/update-node.dto';
 import { NodeUpdateRequestDto } from './dto/node-update-request.dto';
@@ -22,6 +24,7 @@ export class NodesController {
   constructor(
     private readonly nodes: NodesService,
     private readonly nodeUpdates: NodeUpdatesService,
+    private readonly nodeConfigurations: NodeConfigurationsService,
   ) {}
 
   @Get()
@@ -75,6 +78,23 @@ export class NodesController {
   ): Promise<Node> {
     await this.nodeUpdates.rollBack(id, request.version);
     return this.nodes.findOne(id);
+  }
+
+  @Post(':id/configuration')
+  @HttpCode(202)
+  async sendConfiguration(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() confirmed: NodeConfigurationRequestDto,
+  ): Promise<Node> {
+    await this.nodeConfigurations.send(id, confirmed);
+    return this.nodes.findOne(id);
+  }
+
+  @Get(':id/configurations')
+  findConfigurations(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<NodeConfigurationSend[]> {
+    return this.nodeConfigurations.findHistory(id);
   }
 
   @Delete(':id')

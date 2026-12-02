@@ -33,6 +33,9 @@ import {
   type PinStateReport,
   type PinCommand,
   type SensorSample,
+  type NodeConfigOrder,
+  type NodeConfigResultReport,
+  type SettingsProblemReport,
   type UpdateOrder,
   type UpdateStatusReport,
 } from './hardware.service';
@@ -41,6 +44,7 @@ import {
   buildGpioSet,
   buildHelloRequest,
   buildStatus,
+  buildNodeConfig,
   buildUpdate,
   decodeAlarm,
   decodeGpioState,
@@ -48,6 +52,7 @@ import {
   decodeResult,
   decodeSample,
   decodeStatus,
+  decodeNodeConfigResult,
   decodeUpdateStatus,
   isCommandTopicKind,
   isEmptyPayload,
@@ -73,7 +78,8 @@ const COMMAND_TIMEOUT_MS = 5_000;
 // Outlives the ack timeout, yet short enough that a queued or replayed command is refused.
 const COMMAND_TTL_MS = 15_000;
 const UPDATE_COMMAND_TTL_MS = 30_000;
-const UPDATE_PUBLISH_TIMEOUT_MS = 5_000;
+const NODE_CONFIG_COMMAND_TTL_MS = 30_000;
+const COMMAND_PUBLISH_TIMEOUT_MS = 5_000;
 /** The node's dead-man counts these. Missing them is what makes it fail safe. */
 export const HEARTBEAT_INTERVAL_MS = 5_000;
 const WARN_THROTTLE_MS = 5 * 60 * 1000;
@@ -85,6 +91,12 @@ const SUBSCRIBE_OPTIONS = { qos: 1 } as const;
 const CLEAR_RETAINED_OPTIONS = { qos: 1, retain: true } as const;
 const UNKNOWN_SENSOR_ID = 'unknown';
 const UNPARSED_PIN = -1;
+
+interface OwnedCommand {
+  topic: string;
+  payload: object;
+  qos: (typeof mqttQos)[keyof typeof mqttQos];
+}
 
 interface PendingCommand {
   nodeId: NodeId;
@@ -106,6 +118,8 @@ export class MqttHardwareService
   private readonly hello = new Subject<NodeHello>();
   private readonly pinStates = new Subject<PinStateReport>();
   private readonly updateStatuses = new Subject<UpdateStatusReport>();
+  private readonly nodeConfigResults = new Subject<NodeConfigResultReport>();
+  private readonly settingsProblems = new Subject<SettingsProblemReport>();
 
   readonly samples$: Observable<SensorSample> = this.samples.asObservable();
   readonly pinStates$: Observable<PinStateReport> =
@@ -115,6 +129,10 @@ export class MqttHardwareService
   readonly hello$: Observable<NodeHello> = this.hello.asObservable();
   readonly updateStatuses$: Observable<UpdateStatusReport> =
     this.updateStatuses.asObservable();
+  readonly nodeConfigResults$: Observable<NodeConfigResultReport> =
+    this.nodeConfigResults.asObservable();
+  readonly settingsProblems$: Observable<SettingsProblemReport> =
+    this.settingsProblems.asObservable();
 
   private client: MqttClient | null = null;
   private readonly pendingCommands = new Map<string, PendingCommand>();
@@ -185,31 +203,32 @@ export class MqttHardwareService
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
     this.refuseIfFollower('update a node');
-    this.refuseUnlessFromThisEnvironment(nodeId);
-    const client = this.requireConnectedClient();
-    this.refuseIfKnownOffline(nodeId);
     const payload = buildUpdate(
       { nodeId, now: this.clock.now() },
       this.controllerId,
       order,
       UPDATE_COMMAND_TTL_MS,
     );
-    try {
-      await rejectAfter(
-        client.publishAsync(
-          mqttTopics.update(nodeId),
-          JSON.stringify(payload),
-          mqttQos.update,
-        ),
-        UPDATE_PUBLISH_TIMEOUT_MS,
-        `the broker did not acknowledge it within ${UPDATE_PUBLISH_TIMEOUT_MS}ms`,
-      );
-    } catch (error: unknown) {
-      throw new HardwareError(
-        ApiErrorCode.HardwareUnreachable,
-        `Could not send the update to "${nodeId}": ${describeError(error)}`,
-      );
-    }
+    await this.publishOwnedCommand(nodeId, 'the update', {
+      topic: mqttTopics.update(nodeId),
+      payload,
+      qos: mqttQos.update,
+    });
+  }
+
+  async sendNodeConfig(nodeId: NodeId, order: NodeConfigOrder): Promise<void> {
+    this.refuseIfFollower('configure a node');
+    const payload = buildNodeConfig(
+      { nodeId, now: this.clock.now() },
+      this.controllerId,
+      order,
+      NODE_CONFIG_COMMAND_TTL_MS,
+    );
+    await this.publishOwnedCommand(nodeId, 'the configuration', {
+      topic: mqttTopics.nodeConfig(nodeId),
+      payload,
+      qos: mqttQos.nodeConfig,
+    });
   }
 
   lastPinReport(nodeId: NodeId, pin: number): PinStateReport | null {
@@ -356,6 +375,33 @@ export class MqttHardwareService
       clearTimeout(command.timer);
       command.reject(new Error('Server is shutting down'));
       this.pendingCommands.delete(id);
+    }
+  }
+
+  // Resolves on the broker's acknowledgement; what the node makes of it arrives on its own topic.
+  private async publishOwnedCommand(
+    nodeId: NodeId,
+    description: string,
+    command: OwnedCommand,
+  ): Promise<void> {
+    this.refuseUnlessFromThisEnvironment(nodeId);
+    const client = this.requireConnectedClient();
+    this.refuseIfKnownOffline(nodeId);
+    try {
+      await rejectAfter(
+        client.publishAsync(
+          command.topic,
+          JSON.stringify(command.payload),
+          command.qos,
+        ),
+        COMMAND_PUBLISH_TIMEOUT_MS,
+        `the broker did not acknowledge it within ${COMMAND_PUBLISH_TIMEOUT_MS}ms`,
+      );
+    } catch (error: unknown) {
+      throw new HardwareError(
+        ApiErrorCode.HardwareUnreachable,
+        `Could not send ${description} to "${nodeId}": ${describeError(error)}`,
+      );
     }
   }
 
@@ -532,6 +578,8 @@ export class MqttHardwareService
         return this.receiveAlarm(nodeId, json.value);
       case 'update-status':
         return this.receiveUpdateStatus(nodeId, json.value);
+      case 'node-config-result':
+        return this.receiveNodeConfigResult(nodeId, json.value);
     }
   }
 
@@ -652,9 +700,31 @@ export class MqttHardwareService
       `${nodeId}:alarm`,
       `Rejected alarm from "${nodeId}"`,
     );
-    if (alarm) {
-      this.logAlarm(nodeId, alarm.code, alarm.severity, alarm.message);
+    if (!alarm) return;
+    this.logAlarm(nodeId, alarm.code, alarm.severity, alarm.message);
+    if (alarm.code === AlarmCode.SettingsNotApplied) {
+      this.settingsProblems.next({ nodeId, message: alarm.message });
     }
+  }
+
+  private receiveNodeConfigResult(
+    nodeId: NodeId,
+    raw: Record<string, unknown>,
+  ): void {
+    const result = this.unwrapOrWarn(
+      decodeNodeConfigResult(raw),
+      `${nodeId}:config-result`,
+      `Rejected config/result from "${nodeId}"`,
+    );
+    if (!result) return;
+    this.nodeConfigResults.next({
+      nodeId,
+      id: result.id,
+      revision: result.revision,
+      accepted: result.accepted,
+      reason: result.reason ?? null,
+      refusedPins: result.refusedPins ?? [],
+    });
   }
 
   private receiveUpdateStatus(
@@ -873,7 +943,7 @@ export class MqttHardwareService
     if (!client.connected) {
       throw new HardwareError(
         ApiErrorCode.HardwareUnreachable,
-        `Not connected to the broker (${MQTT_ROOT}), so the update was not sent`,
+        `Not connected to the broker (${MQTT_ROOT}), so nothing was sent`,
       );
     }
     return client;

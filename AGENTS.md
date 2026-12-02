@@ -97,8 +97,11 @@ current or somebody wires a second controller onto a live relay.
 | `exhaust_fan`   | legacy Flask app (greenhouse Pi 5) | Moves over after a full day of verified burner control |
 | `lights`        | legacy Flask app (greenhouse Pi 5) | Moves last                                             |
 
-Creating a device row for a role tempestas does not own is **safe** — ownership is explicit in
-`enabledRoles`, never inferred from which device rows exist. See [docs/Architecture.md](docs/Architecture.md).
+Creating a device row for a role tempestas does not own is **safe for the rules engine** —
+ownership is explicit in `enabledRoles`, never inferred from which device rows exist. See
+[docs/Architecture.md](docs/Architecture.md). It is not safe on a node the leader configures:
+sending that node's configuration claims every device's pin, owned role or not. See
+[Configuring a node from the web](docs/Infrastructure/Nodes.md#configuring-a-node-from-the-web).
 
 ## Architecture
 

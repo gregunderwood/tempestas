@@ -14,6 +14,10 @@ import {
   NodeStatus,
   type AgentApp,
   type NodeCapabilities,
+  type NodeConfigLine,
+  type NodeConfigSensor,
+  type NodeConfigurationOutcome,
+  type RefusedPin,
   type NodeUpdateOutcome,
   type UpdateState,
 } from '@tempestas/domain';
@@ -61,6 +65,24 @@ export class NodeEntity {
 
   @Column({ type: 'timestamptz', name: 'last_seen_at', nullable: true })
   lastSeenAt!: Date | null;
+
+  /** What the node reads, sent with its devices' lines; null means no sensor. */
+  @Column({ type: 'jsonb', name: 'sensor_settings', nullable: true })
+  sensorSettings!: NodeConfigSensor | null;
+
+  // From the hello: a node run from agent.toml refuses every configuration.
+  @Column({ type: 'boolean', name: 'takes_config', default: false })
+  takesConfig!: boolean;
+
+  @Column({ type: 'integer', name: 'config_revision', nullable: true })
+  configRevision!: number | null;
+
+  @Column({ type: 'text', name: 'config_id', nullable: true })
+  configId!: string | null;
+
+  /** The node's last SETTINGS_NOT_APPLIED message, cleared by a hello naming a revision or from a restarted agent. */
+  @Column({ type: 'text', name: 'settings_problem', nullable: true })
+  settingsProblem!: string | null;
 
   @Index()
   @Column({ type: 'uuid', name: 'zone_id', nullable: true })
@@ -123,4 +145,48 @@ export class NodeUpdateEntity {
 
   @Column({ type: 'timestamptz', name: 'finished_at', nullable: true })
   finishedAt!: Date | null;
+}
+
+@Entity({ name: 'node_configurations' })
+@Index('uq_node_configurations_node_revision', ['nodeId', 'revision'], {
+  unique: true,
+})
+export class NodeConfigurationEntity {
+  /** Also the `config` command's id, which the node echoes in its result. */
+  @PrimaryColumn({ type: 'uuid' })
+  id!: string;
+
+  @Column({ type: 'uuid', name: 'node_id' })
+  nodeId!: string;
+
+  @ManyToOne(() => NodeEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({
+    name: 'node_id',
+    foreignKeyConstraintName: 'fk_node_configurations_node',
+  })
+  node!: NodeEntity;
+
+  @Column({ type: 'integer' })
+  revision!: number;
+
+  @Column({ type: 'jsonb' })
+  sensor!: NodeConfigSensor;
+
+  @Column({ type: 'jsonb' })
+  lines!: NodeConfigLine[];
+
+  @Column({ type: 'text' })
+  outcome!: NodeConfigurationOutcome;
+
+  @Column({ type: 'text', nullable: true })
+  reason!: string | null;
+
+  @Column({ type: 'jsonb', name: 'refused_pins' })
+  refusedPins!: RefusedPin[];
+
+  @Column({ type: 'timestamptz', name: 'sent_at' })
+  sentAt!: Date;
+
+  @Column({ type: 'timestamptz', name: 'answered_at', nullable: true })
+  answeredAt!: Date | null;
 }

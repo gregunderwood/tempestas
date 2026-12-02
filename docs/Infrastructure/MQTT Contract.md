@@ -123,7 +123,12 @@ interface MqttEnvelope {
   server refuses a node whose environment is not its own, readings and all; see
   [Safety](../Safety.md#only-production-reaches-real-equipment). The only channel that carries
   capabilities, which is why an unknown slug can register from a `hello` but not from a status
-  message. See [Nodes](Nodes.md).
+  message. From 1.5 it also carries `configRevision` and `configId`, the revision and command `id`
+  of the leader's configuration the node runs, both `null` when it runs from `agent.toml`, bare,
+  or on saved settings it could not wholly apply. Each leader numbers its own revisions, so only
+  the `id` says whose they are. It carries `takesConfig` too, true when the node takes its
+  settings from the leader, so the leader offers its pins only to a node that will claim them.
+  See [Nodes](Nodes.md).
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
   reports `valid: false, value: null` and **never** substitutes a last-known-good value.
 - **`gpio/set`** — `id`, `issuedBy`, `expiresAt`, and `lines: [{ pin, level, label? }]`.
@@ -156,15 +161,15 @@ interface MqttEnvelope {
   `lines` with their failsafe levels. The node's whole configuration, replacing the last. See
   [the config command](#the-config-command).
 - **`config/result`** (1.5) — the command's `id` and `revision`, `accepted`, and when refused a
-  `reason` and `refusedPins: [{ pin, reason }]`. From 1.5 `hello` also carries `configRevision`,
-  the revision the node runs, or `null` when it runs from `agent.toml`, bare, or on saved settings
-  it could not wholly apply, which it raises as `SETTINGS_NOT_APPLIED`.
+  `reason` and `refusedPins: [{ pin, reason }]`. Saved settings the node could not wholly apply
+  at start are raised as `SETTINGS_NOT_APPLIED` straight after every hello.
 - **`server/hello-request`** (1.3) — `requestedBy`, the asking server's controller id, for whoever
-  watches the bus. Every node answers a live one with its `hello`, and nothing else: no line moves,
-  no binding changes. A follower publishes it once its subscribe is acknowledged, on every connect,
-  because it may not speak on `server/status`. The leader never needs it: its `online` already
-  draws the hellos. A node ignores a retained one, which is the broker's replay on its own connect
-  and already answered by its announce, and an empty one. There is no rate limit: only a server
+  watches the bus. Every node answers a live one with its `hello`, followed only by
+  `SETTINGS_NOT_APPLIED` while it runs on a fallback: no line moves, no binding changes. A
+  follower publishes it once its subscribe is acknowledged, on every connect, because it may not
+  speak on `server/status`. The leader never needs it: its `online` already draws the hellos. A
+  node ignores a retained one, which is the broker's replay on its own connect and already
+  answered by its announce, and an empty one. There is no rate limit: only a server
   credential may publish it, and a server asks once per broker connect, so the worst case is one
   hello per node per reconnect, every 2 s. A node before 1.3 never subscribes, so a follower learns
   of it as before, only when it reconnects or the leader next announces `online`.
@@ -254,24 +259,24 @@ interface NodeConfigPayload extends MqttEnvelope {
   id: string;
   issuedBy: string; // the bound controller, or the node refuses it
   expiresAt: string;
-  revision: number; // the leader's count, reported back in hello; the node does not order by it
+  revision: number; // the leader's count, reported back in hello with this id; the node does not order by it
   sensor: { kind: 'none' | 'scd4x' | 'ds18b20' | 'simulated'; sensorId?; sampleIntervalS?; temperatureOffsetC?; altitudeM?; probes? };
   lines: { pin: number; failsafe: 0 | 1 }[]; // no default level: the person chooses it
 }
 ```
 
-| The node receives                                                                                                                                        | It answers                                              |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| a retained one, an expired one, a foreign `issuedBy`                                                                                                     | the alarm `gpio/set` would raise                        |
-| one with no `id` or `expiresAt`, or a revision that is not a positive whole number                                                                       | nothing: it is logged and dropped                       |
-| one before any controller is bound                                                                                                                       | nothing: it waits, like `update`                        |
-| one while `agent.toml` configures it                                                                                                                     | `config/result` refused: `agent.toml` wins              |
-| a pin off the header (BCM 2–27), BCM 2 or 3 while I2C is on or for an SCD4x, the 1-wire pin while 1-wire is on or for a DS18B20, a pin twice             | `config/result` refused, naming each pin                |
-| a line with no failsafe level, an unknown field, a value `agent.toml` would refuse                                                                       | `config/result` refused, with a reason                  |
-| one it accepts                                                                                                                                           | saves it, `config/result` accepted, restarts            |
-| settings it already runs, whatever their revision                                                                                                        | `config/result` accepted, revision recorded, no restart |
-| a change within 75 s of its last restart into the leader's settings                                                                                      | `config/result` refused: send it again later            |
-| a sample interval outside 5–15 s, an offset or altitude out of bounds, a `sensorId` that is not a topic segment, a simulated sensor on a production node | `config/result` refused, with a reason                  |
+| The node receives                                                                                                                                        | It answers                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| a retained one, an expired one, a foreign `issuedBy`                                                                                                     | the alarm `gpio/set` would raise                               |
+| one with no `id` or `expiresAt`, or a revision that is not a positive whole number                                                                       | nothing: it is logged and dropped                              |
+| one before any controller is bound                                                                                                                       | nothing: it waits, like `update`                               |
+| one while `agent.toml` configures it                                                                                                                     | `config/result` refused: `agent.toml` wins                     |
+| a pin off the header (BCM 2–27), BCM 2 or 3 while I2C is on or for an SCD4x, the 1-wire pin while 1-wire is on or for a DS18B20, a pin twice             | `config/result` refused, naming each pin                       |
+| a line with no failsafe level, an unknown field, a value `agent.toml` would refuse                                                                       | `config/result` refused, with a reason                         |
+| one it accepts                                                                                                                                           | saves it, `config/result` accepted, restarts                   |
+| settings it already runs, whatever their revision                                                                                                        | `config/result` accepted, revision and id recorded, no restart |
+| a change within 75 s of its last restart into the leader's settings                                                                                      | `config/result` refused: send it again later                   |
+| a sample interval outside 5–15 s, an offset or altitude out of bounds, a `sensorId` that is not a topic segment, a simulated sensor on a production node | `config/result` refused, with a reason                         |
 
 The Linux agent saves an accepted configuration in `/var/lib/tempestas/agent/node-config.json`,
 whole or not at all, and restarts to apply it. At every start it reads `agent.toml` if there is

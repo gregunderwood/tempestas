@@ -6,7 +6,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { Subscription } from 'rxjs';
+import { Subject, Subscription, type Observable } from 'rxjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
@@ -14,6 +14,7 @@ import {
   type Device,
   type DeviceRole,
   type GpioLevel,
+  isHeaderPin,
 } from '@tempestas/domain';
 import { canAcceptCommands } from '../nodes/node-registry';
 import { NodeEntity } from '../nodes/models';
@@ -60,6 +61,10 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
   private readonly commandCountsByPin = new Map<string, number>();
   // Edits, switches and corrections of one device run in turn, or a save writes back stale columns.
   private readonly deviceWrites = new PerDeviceQueue();
+  private readonly nodeChanges = new Subject<string>();
+
+  /** The id of a node whose devices were added, edited or removed, which changes its configuration. */
+  readonly nodeChanges$: Observable<string> = this.nodeChanges.asObservable();
 
   constructor(
     @InjectRepository(DeviceEntity)
@@ -136,6 +141,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       rulesEnabled: dto.rulesEnabled ?? true,
       role: dto.role ?? null,
       inputBtuPerHour: dto.inputBtuPerHour ?? null,
+      isOnWhenCutOff: dto.isOnWhenCutOff ?? null,
     } as Partial<DeviceEntity>);
     this.seedFromLastReport(row, node, dto.gpio);
 
@@ -156,7 +162,9 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
 
   async remove(id: string): Promise<void> {
     const row = await this.findOneEntity(id);
+    const nodeId = row.nodeId;
     await this.devices.remove(row);
+    this.nodeChanges.next(nodeId);
   }
 
   turnOn(id: string): Promise<Device> {
@@ -199,6 +207,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       onAt: row.onAt?.toISOString() ?? null,
       offAt: row.offAt?.toISOString() ?? null,
       onLevel: row.onLevel,
+      isOnWhenCutOff: row.isOnWhenCutOff,
       rulesEnabled: row.rulesEnabled,
       role: row.role,
       inputBtuPerHour: row.inputBtuPerHour,
@@ -346,6 +355,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
   private publishSaved(row: DeviceEntity): Device {
     const device = this.toDto(row);
     this.realtime.publishDeviceState(device);
+    this.nodeChanges.next(row.nodeId);
     return device;
   }
 
@@ -435,9 +445,11 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+// A node that takes its settings from the leader claims whatever header pin its devices name.
 function assertPinAvailable(node: NodeEntity, pin: number): void {
   const pins = node.capabilities?.gpio?.pins ?? [];
   if (pins.includes(pin)) return;
+  if (node.takesConfig && isHeaderPin(pin)) return;
   throw new ConflictException({
     code: ApiErrorCode.PinNotAvailable,
     message: `Node "${node.slug}" does not expose GPIO pin ${pin}`,

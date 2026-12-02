@@ -1,0 +1,227 @@
+import {
+  ApiErrorCode,
+  NO_SENSOR,
+  NodeConfigurationOutcome,
+  NodeStatus,
+  findFailsafeLevel,
+  type NodeConfigLine,
+  type NodeConfigSensor,
+  type NodeConfigurationLine,
+  type NodeConfigurationRequest,
+  type NodeConfigurationSend,
+} from '@tempestas/domain';
+import { describeError } from '../common/describe-error';
+import type { DeviceEntity } from '../devices/models';
+import type { NodeConfigResultReport } from '../hardware/hardware.service';
+import type { NodeConfigurationEntity, NodeEntity } from './models';
+
+/** Longer than the command's own expiry, so a node that judged it in time has answered. */
+export const NODE_CONFIGURATION_ANSWER_TIMEOUT_MS = 60_000;
+
+export interface SendRefusal {
+  code: ApiErrorCode;
+  message: string;
+}
+
+export interface SendConditions {
+  isLeader: boolean;
+  isOnline: boolean;
+}
+
+export function buildConfigurationLines(
+  devices: DeviceEntity[],
+): NodeConfigurationLine[] {
+  return [...devices]
+    .sort((first, second) => first.gpio - second.gpio)
+    .map((device) => ({
+      deviceId: device.id,
+      deviceName: device.name,
+      pin: device.gpio,
+      onLevel: device.onLevel,
+      isOnWhenCutOff: device.isOnWhenCutOff,
+      failsafe: findFailsafeLevel(device.onLevel, device.isOnWhenCutOff),
+    }));
+}
+
+export function readSensorSettings(node: NodeEntity): NodeConfigSensor {
+  return node.sensorSettings ?? NO_SENSOR;
+}
+
+/** What the server would send now; lines with no chosen failsafe level are left for the refusal to name. */
+export function buildIntendedConfiguration(
+  node: NodeEntity,
+  lines: NodeConfigurationLine[],
+): NodeConfigurationRequest {
+  return {
+    sensor: readSensorSettings(node),
+    lines: lines.flatMap((line) =>
+      line.failsafe === null
+        ? []
+        : [{ pin: line.pin, failsafe: line.failsafe }],
+    ),
+  };
+}
+
+// In order of what the person can do about it: the server first, then the node, then its devices.
+export function findSendRefusal(
+  node: NodeEntity,
+  lines: NodeConfigurationLine[],
+  conditions: SendConditions,
+): SendRefusal | null {
+  if (!conditions.isLeader) {
+    return {
+      code: ApiErrorCode.ControllerIsFollower,
+      message: 'This server is a follower; only the leader configures nodes.',
+    };
+  }
+  if (node.status !== NodeStatus.Admitted) {
+    return {
+      code: ApiErrorCode.NodeNotAdmitted,
+      message: `"${node.slug}" is not admitted.`,
+    };
+  }
+  if (!node.takesConfig) {
+    return {
+      code: ApiErrorCode.ConfigurationNotSendable,
+      message: `"${node.slug}" takes no settings from the leader: it is configured on the node itself, or its agent cannot take them.`,
+    };
+  }
+  if (!conditions.isOnline) {
+    return {
+      code: ApiErrorCode.NodeOffline,
+      message: `"${node.slug}" is offline.`,
+    };
+  }
+  const undecided = lines.filter((line) => line.failsafe === null);
+  if (undecided.length > 0) {
+    const names = undecided.map((line) => line.deviceName).join(', ');
+    return {
+      code: ApiErrorCode.ConfigurationNotSendable,
+      message: `Choose what each of these does while the node is cut off: ${names}.`,
+    };
+  }
+  return null;
+}
+
+export function isSameConfiguration(
+  first: NodeConfigurationRequest,
+  second: NodeConfigurationRequest,
+): boolean {
+  return (
+    describeSensor(first.sensor) === describeSensor(second.sensor) &&
+    describeLines(first.lines) === describeLines(second.lines)
+  );
+}
+
+function describeSensor(sensor: NodeConfigSensor): string {
+  return JSON.stringify(sortKeysDeeply(sensor));
+}
+
+// Keys sorted at every depth, so settings that differ only in the order they were written compare equal.
+function sortKeysDeeply(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeysDeeply);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [
+        key,
+        sortKeysDeeply((value as Record<string, unknown>)[key]),
+      ]),
+  );
+}
+
+function describeLines(lines: NodeConfigLine[]): string {
+  return JSON.stringify(
+    [...lines]
+      .sort((first, second) => first.pin - second.pin)
+      .map((line) => [line.pin, line.failsafe]),
+  );
+}
+
+// Above what the node runs too: another leader's database, a promoted follower's or a rebuilt one, may have sent it.
+export function nextRevision(
+  lastSentRevision: number | null,
+  runningRevision: number | null,
+): number {
+  return Math.max(lastSentRevision ?? 0, runningRevision ?? 0) + 1;
+}
+
+/** A later answer still replaces "no answer"; a second answer to the same send is a repeat. */
+export function isAwaitedAnswer(
+  send: NodeConfigurationEntity,
+  result: NodeConfigResultReport,
+): boolean {
+  const isAwaitingAnswer =
+    send.outcome === NodeConfigurationOutcome.Sent ||
+    send.outcome === NodeConfigurationOutcome.NoAnswer;
+  return isAwaitingAnswer && send.revision === result.revision;
+}
+
+export function applyResult(
+  send: NodeConfigurationEntity,
+  result: NodeConfigResultReport,
+  now: Date,
+): void {
+  send.outcome = result.accepted
+    ? NodeConfigurationOutcome.Accepted
+    : NodeConfigurationOutcome.Refused;
+  send.reason = result.reason;
+  send.refusedPins = result.refusedPins;
+  send.answeredAt = now;
+}
+
+export function isUnanswered(
+  send: NodeConfigurationEntity,
+  now: Date,
+): boolean {
+  return (
+    send.outcome === NodeConfigurationOutcome.Sent &&
+    now.getTime() - send.sentAt.getTime() >=
+      NODE_CONFIGURATION_ANSWER_TIMEOUT_MS
+  );
+}
+
+export function markUnanswered(send: NodeConfigurationEntity): void {
+  send.outcome = NodeConfigurationOutcome.NoAnswer;
+  send.reason = `no answer within ${NODE_CONFIGURATION_ANSWER_TIMEOUT_MS / 1000} s`;
+}
+
+export function markUnconfirmed(
+  send: NodeConfigurationEntity,
+  error: unknown,
+): void {
+  send.outcome = NodeConfigurationOutcome.NoAnswer;
+  send.reason = `not confirmed sent: ${describeError(error)}`;
+}
+
+/** The node runs the send it names by id, so never another leader's same-numbered one, and nothing has changed since. */
+export function isUpToDate(
+  node: NodeEntity,
+  lines: NodeConfigurationLine[],
+  runningSend: NodeConfigurationEntity | null,
+): boolean {
+  if (!runningSend || node.configRevision !== runningSend.revision)
+    return false;
+  if (lines.some((line) => line.failsafe === null)) return false;
+  return isSameConfiguration(
+    buildIntendedConfiguration(node, lines),
+    runningSend,
+  );
+}
+
+export function toNodeConfigurationSend(
+  send: NodeConfigurationEntity,
+): NodeConfigurationSend {
+  return {
+    id: send.id,
+    revision: send.revision,
+    sensor: send.sensor,
+    lines: send.lines,
+    outcome: send.outcome,
+    reason: send.reason,
+    refusedPins: send.refusedPins,
+    sentAt: send.sentAt.toISOString(),
+    answeredAt: send.answeredAt?.toISOString() ?? null,
+  };
+}

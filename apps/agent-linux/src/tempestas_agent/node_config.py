@@ -82,7 +82,7 @@ def judge_node_config(
             "or it runs without --saved-config",
         )
     try:
-        document = build_settings_document(delivery.body, delivery.revision, header_chip_label)
+        document = build_settings_document(delivery, header_chip_label)
     except SettingsRefused as error:
         return build_refusal(delivery, str(error))
     reserved_pins = read_reserved_pins(document["sensor"]["kind"])
@@ -130,13 +130,15 @@ def is_number_of_type(value, number_types: tuple[type, ...]) -> bool:
     return isinstance(value, number_types) and not isinstance(value, bool)
 
 
-def build_settings_document(body: dict, revision: int, header_chip_label: str | None) -> dict:
+def build_settings_document(delivery: NodeConfigVerdict, header_chip_label: str | None) -> dict:
     """The contract's camelCase settings as the agent.toml-shaped document the agent loads."""
+    body = delivery.body
     gpio_section = build_gpio_section(body.get("lines"))
     if gpio_section["lines"]:
         gpio_section["chip_label"] = require_header_chip_label(header_chip_label)
     return {
-        "config_revision": revision,
+        "config_revision": delivery.revision,
+        "config_id": delivery.command_id,
         "sensor": build_sensor_section(body.get("sensor")),
         "gpio": gpio_section,
     }

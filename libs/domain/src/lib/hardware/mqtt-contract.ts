@@ -91,6 +91,10 @@ export interface HelloPayload extends MqttEnvelope {
   environment?: EnvironmentName;
   /** Added in 1.5: the revision of the configuration the leader sent, or null when it runs from agent.toml, bare, or saved settings it could not apply (raised as SETTINGS_NOT_APPLIED). */
   configRevision?: number | null;
+  /** Added in 1.5: the id of the config command that revision came in, since each leader numbers its own revisions. */
+  configId?: string | null;
+  /** Added in 1.5: true when the node takes its settings from the leader, as one with no agent.toml does. */
+  takesConfig?: boolean;
 }
 
 export interface HeartbeatPayload extends MqttEnvelope {

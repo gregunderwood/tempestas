@@ -5,6 +5,7 @@ import { FixedClock, SystemClock, type Clock } from '../common/clock';
 import type { Repository } from 'typeorm';
 import {
   AgentApp,
+  ApiErrorCode,
   mqttTopics,
   NodeKind,
   NodeStatus,
@@ -27,7 +28,9 @@ import { NodesService, ONLINE_SWEEP_INTERVAL_MS } from './nodes.service';
 import { NODE_OFFLINE_AFTER_MS } from './node-registry';
 import type { NodeEntity } from './models';
 import type { NodeUpdatesService } from './node-updates.service';
-import { EMPTY } from 'rxjs';
+import type { NodeConfigurationsService } from './node-configurations.service';
+import type { DevicesService } from '../devices/devices.service';
+import { EMPTY, Subject } from 'rxjs';
 import { AgentReleasesService } from '../agent-releases/agent-releases.service';
 import {
   makeAgentReleasesRoot,
@@ -42,6 +45,15 @@ const nodeUpdatesWithNoHistory = {
   changes$: EMPTY,
   summarize: async () => new Map(),
 } as unknown as NodeUpdatesService;
+
+const nodeConfigurationsWithNoHistory = {
+  changes$: EMPTY,
+  summarize: async () => new Map(),
+} as unknown as NodeConfigurationsService;
+
+const devicesWithNoChanges = {
+  nodeChanges$: EMPTY,
+} as unknown as DevicesService;
 
 const AT = new Date('2026-01-10T12:00:00Z');
 
@@ -67,6 +79,9 @@ function hello(overrides: Partial<NodeHello> = {}): NodeHello {
     agentVersion: '1.0.0',
     capabilities: CAPABILITIES,
     bootId: 'boot-1',
+    configRevision: null,
+    configId: null,
+    takesConfig: false,
     receivedAt: AT,
     ...overrides,
   };
@@ -99,6 +114,8 @@ interface ServiceCollaborators {
   clock?: Clock;
   agentReleases?: AgentReleasesService;
   hardware?: HardwareService;
+  nodeConfigurations?: NodeConfigurationsService;
+  devices?: DevicesService;
 }
 
 function makeService(
@@ -108,6 +125,8 @@ function makeService(
     clock = new SystemClock(),
     agentReleases = new AgentReleasesService(NO_AGENT_RELEASES_DIRECTORY),
     hardware,
+    nodeConfigurations = nodeConfigurationsWithNoHistory,
+    devices = devicesWithNoChanges,
   }: ServiceCollaborators = {},
 ) {
   const rows = [...initial];
@@ -183,6 +202,8 @@ function makeService(
     clock,
     agentReleases,
     nodeUpdatesWithNoHistory,
+    nodeConfigurations,
+    devices,
   );
   return {
     service,
@@ -234,6 +255,59 @@ describe('NodesService hello ingest', () => {
       online: true,
       lastSeenAt: AT,
     });
+  });
+
+  // A node on its fallback says hello with no revision; the alarm after it is what keeps the problem.
+  it('keeps a settings problem through a hello from a node still on its fallback', async () => {
+    const { service, rows } = makeService([
+      node({ settingsProblem: "could not claim the saved settings' lines" }),
+    ]);
+    await service.handleHello(
+      hello({ configRevision: null, takesConfig: true }),
+    );
+
+    expect(rows[0].settingsProblem).toBe(
+      "could not claim the saved settings' lines",
+    );
+  });
+
+  it('clears a settings problem when the agent restarts, since a restart still broken raises it again', async () => {
+    const { service, rows } = makeService([
+      node({ settingsProblem: "could not claim the saved settings' lines" }),
+    ]);
+    await service.handleHello(
+      hello({ configRevision: null, takesConfig: false, bootId: 'boot-2' }),
+    );
+
+    expect(rows[0].settingsProblem).toBeNull();
+  });
+
+  it('stores the revision a node runs and whether it takes settings, and clears its settings problem', async () => {
+    const { service, rows } = makeService([
+      node({ settingsProblem: "could not claim the saved settings' lines" }),
+    ]);
+    await service.handleHello(
+      hello({ configRevision: 3, configId: 'config-3', takesConfig: true }),
+    );
+
+    expect(rows[0]).toMatchObject({
+      configRevision: 3,
+      configId: 'config-3',
+      takesConfig: true,
+      settingsProblem: null,
+    });
+  });
+
+  it("records a node's settings problem", async () => {
+    const { service, rows } = makeService([node()]);
+    await service.recordSettingsProblem({
+      nodeId: 'elantris',
+      message: "could not start the saved settings' sensor",
+    });
+
+    expect(rows[0].settingsProblem).toBe(
+      "could not start the saved settings' sensor",
+    );
   });
 
   it('tells the hardware a hello was accepted only once it is stored', async () => {
@@ -442,6 +516,43 @@ describe('NodesService.resolveForSample', () => {
   });
 });
 
+describe('NodesService sensor settings', () => {
+  it('stores settings the agent would take', async () => {
+    const { service, rows } = makeService([node()]);
+    const sensorSettings = { kind: 'scd4x' as const, sampleIntervalS: 10 };
+
+    await service.update('node-uuid', { sensorSettings });
+
+    expect(rows[0].sensorSettings).toEqual(sensorSettings);
+  });
+
+  it('refuses settings the agent would refuse, before they are saved', async () => {
+    const { service, rows } = makeService([node()]);
+
+    await expect(
+      service.update('node-uuid', {
+        sensorSettings: { kind: 'scd4x', sampleIntervalS: 60 },
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        code: ApiErrorCode.ValidationFailed,
+        message: expect.stringMatching(/sampleIntervalS/),
+      },
+    });
+    expect(rows[0].sensorSettings).toBeUndefined();
+  });
+
+  it('clears them to no sensor', async () => {
+    const { service, rows } = makeService([
+      node({ sensorSettings: { kind: 'scd4x' } }),
+    ]);
+
+    await service.update('node-uuid', { sensorSettings: null });
+
+    expect(rows[0].sensorSettings).toBeNull();
+  });
+});
+
 describe('NodesService admission lifecycle', () => {
   it('admits a pending node', async () => {
     const { service, rows } = makeService([
@@ -510,6 +621,88 @@ describe('NodesService admission lifecycle', () => {
     );
     expect(rows).toHaveLength(1);
   });
+});
+
+describe('NodesService edits alongside hellos', () => {
+  it.each<[string, (service: NodesService) => Promise<unknown>]>([
+    [
+      'an edit',
+      (service) => service.update('node-uuid', { displayName: 'Bench' }),
+    ],
+    ['a disable', (service) => service.disable('node-uuid')],
+  ])(
+    'waits for a hello being stored before %s, so it never writes back what the hello replaced',
+    async (_change, change) => {
+      const hellos = new Subject<NodeHello>();
+      const { service, nodeRepository } = makeService([node()], [], {
+        hardware: {
+          hello$: hellos,
+          availability$: EMPTY,
+          settingsProblems$: EMPTY,
+          recordAcceptedHello: vi.fn(),
+        } as unknown as HardwareService,
+      });
+      service.onModuleInit();
+      let storeHello = (): void => undefined;
+      vi.mocked(nodeRepository.save).mockImplementationOnce(
+        async (row) =>
+          new Promise((resolve) => {
+            storeHello = () => resolve(row as NodeEntity);
+          }),
+      );
+
+      hellos.next(hello({ configRevision: 2, configId: 'config-2' }));
+      await vi.waitFor(() => expect(nodeRepository.save).toHaveBeenCalled());
+      const pendingChange = change(service);
+      await new Promise((resolve) => setImmediate(resolve));
+      const loadsBeforeTheHelloIsStored = vi.mocked(nodeRepository.findOne).mock
+        .calls.length;
+      storeHello();
+      await pendingChange;
+
+      expect(loadsBeforeTheHelloIsStored).toBe(1);
+      expect(nodeRepository.findOne).toHaveBeenCalledTimes(2);
+      service.onModuleDestroy();
+    },
+  );
+});
+
+describe('NodesService republishing a node whose configuration changed', () => {
+  const quietHardware = {
+    hello$: EMPTY,
+    availability$: EMPTY,
+    settingsProblems$: EMPTY,
+  } as unknown as HardwareService;
+
+  it.each(['a device edit', 'a configuration send or answer'])(
+    'republishes the node after %s',
+    async (source) => {
+      const deviceChanges = new Subject<string>();
+      const configurationChanges = new Subject<string>();
+      const { service, publishNodeState } = makeService([node()], [], {
+        hardware: quietHardware,
+        devices: {
+          nodeChanges$: deviceChanges,
+        } as unknown as DevicesService,
+        nodeConfigurations: {
+          ...nodeConfigurationsWithNoHistory,
+          changes$: configurationChanges,
+        } as unknown as NodeConfigurationsService,
+      });
+      service.onModuleInit();
+
+      const changes =
+        source === 'a device edit' ? deviceChanges : configurationChanges;
+      changes.next('node-uuid');
+
+      await vi.waitFor(() =>
+        expect(publishNodeState).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'node-uuid' }),
+        ),
+      );
+      service.onModuleDestroy();
+    },
+  );
 });
 
 describe('NodesService node:state fan-out', () => {

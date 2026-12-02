@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -9,20 +10,24 @@ import {
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Subscription } from 'rxjs';
+import { Subscription, merge } from 'rxjs';
 import {
   ApiErrorCode,
   describeAgent,
+  describeSensorSettingsProblem,
   NodeStatus,
+  NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
   type Node,
   type NodeCapabilities,
+  type NodeConfigSensor,
   type NodeId,
 } from '@tempestas/domain';
 import {
   HardwareService,
   type NodeAvailability,
   type NodeHello,
+  type SettingsProblemReport,
 } from '../hardware/hardware.service';
 import { AgentReleasesService } from '../agent-releases/agent-releases.service';
 import { Clock } from '../common/clock';
@@ -33,6 +38,8 @@ import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
 import { NodeEntity } from './models';
 import { NodeUpdatesService } from './node-updates.service';
+import { NodeConfigurationsService } from './node-configurations.service';
+import { DevicesService } from '../devices/devices.service';
 import type { NodeOperatorFieldsDto } from './dto/node-operator-fields.dto';
 import type { AdmitNodeDto } from './dto/admit-node.dto';
 import type { UpdateNodeDto } from './dto/update-node.dto';
@@ -126,6 +133,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly clock: Clock,
     private readonly agentReleases: AgentReleasesService,
     private readonly nodeUpdates: NodeUpdatesService,
+    private readonly nodeConfigurations: NodeConfigurationsService,
+    private readonly devicesService: DevicesService,
   ) {}
 
   onModuleInit(): void {
@@ -143,6 +152,17 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       this.nodeUpdates.changes$.subscribe(() =>
         this.enqueue(() => this.republishAll()),
       ),
+    );
+    this.subscriptions.add(
+      this.hardware.settingsProblems$.subscribe((problem) =>
+        this.enqueue(() => this.recordSettingsProblem(problem)),
+      ),
+    );
+    this.subscriptions.add(
+      merge(
+        this.nodeConfigurations.changes$,
+        this.devicesService.nodeChanges$,
+      ).subscribe((nodeId) => this.enqueue(() => this.republishNode(nodeId))),
     );
   }
 
@@ -174,6 +194,14 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       });
     }
     await this.publishNodeState(existing);
+  }
+
+  async recordSettingsProblem(problem: SettingsProblemReport): Promise<void> {
+    const node = await this.nodes.findOne({ where: { slug: problem.nodeId } });
+    if (!node) return;
+    node.settingsProblem = problem.message;
+    await this.nodes.save(node);
+    await this.publishNodeState(node);
   }
 
   async handleAvailability(availability: NodeAvailability): Promise<void> {
@@ -290,35 +318,48 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async update(id: string, changes: UpdateNodeDto): Promise<Node> {
-    const node = await this.findOneEntity(id);
-    await this.applyOperatorFields(node, changes);
-    await this.nodes.save(node);
-    return this.publishNodeState(node);
+  update(id: string, changes: UpdateNodeDto): Promise<Node> {
+    return this.runInTurn(async () => {
+      const node = await this.findOneEntity(id);
+      await this.applyOperatorFields(node, changes);
+      await this.nodes.save(node);
+      return this.publishNodeState(node);
+    });
   }
 
   // Only a pending node: deleting cascades its readings, and `disable` is the reject that keeps them.
-  async remove(id: string): Promise<void> {
-    const node = await this.findOneEntity(id);
-    if (node.status !== NodeStatus.Pending) {
-      throw new ConflictException({
-        code: ApiErrorCode.NodeNotDeletable,
-        message: `Node "${node.slug}" is ${node.status}; only a pending node may be deleted. Disable it instead.`,
-        details: { status: node.status },
-      });
-    }
-    await this.nodes.remove(node);
-    this.publishedLiveness.delete(id);
-    this.logger.warn(
-      `Pending node "${node.slug}" deleted; it will return as pending if it says hello again`,
+  remove(id: string): Promise<void> {
+    return this.runInTurn(async () => {
+      const node = await this.findOneEntity(id);
+      if (node.status !== NodeStatus.Pending) {
+        throw new ConflictException({
+          code: ApiErrorCode.NodeNotDeletable,
+          message: `Node "${node.slug}" is ${node.status}; only a pending node may be deleted. Disable it instead.`,
+          details: { status: node.status },
+        });
+      }
+      await this.nodes.remove(node);
+      this.publishedLiveness.delete(id);
+      this.logger.warn(
+        `Pending node "${node.slug}" deleted; it will return as pending if it says hello again`,
+      );
+    });
+  }
+
+  // A save writes back every field it loaded, so an edit between a hello's load and save would undo it.
+  private runInTurn<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
     );
+    return result;
   }
 
   private enqueue(task: () => Promise<void>): Promise<void> {
-    this.queue = this.queue.then(task).catch((error: unknown) => {
+    return this.runInTurn(task).catch((error: unknown) => {
       this.logger.error(`Registry task failed: ${describeError(error)}`);
     });
-    return this.queue;
   }
 
   private async registerPendingNode(
@@ -378,7 +419,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async moveToStatus(
+  private moveToStatus(
     id: string,
     targetStatus: NodeStatus,
     describeTransition: (
@@ -387,15 +428,17 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     ) => string,
     applyFields?: (node: NodeEntity) => Promise<void>,
   ): Promise<Node> {
-    const node = await this.findOneEntity(id);
-    const previousStatus = node.status;
-    await applyFields?.(node);
-    node.status = targetStatus;
-    await this.nodes.save(node);
-    if (previousStatus !== targetStatus) {
-      this.logger.warn(describeTransition(node, previousStatus));
-    }
-    return this.publishNodeState(node);
+    return this.runInTurn(async () => {
+      const node = await this.findOneEntity(id);
+      const previousStatus = node.status;
+      await applyFields?.(node);
+      node.status = targetStatus;
+      await this.nodes.save(node);
+      if (previousStatus !== targetStatus) {
+        this.logger.warn(describeTransition(node, previousStatus));
+      }
+      return this.publishNodeState(node);
+    });
   }
 
   private async publishNodeState(entity: NodeEntity): Promise<Node> {
@@ -442,6 +485,9 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     }
     if (fields.displayName !== undefined) node.displayName = fields.displayName;
     if (fields.location !== undefined) node.location = fields.location;
+    if (fields.sensorSettings !== undefined) {
+      node.sensorSettings = requireSettableSensor(fields.sensorSettings);
+    }
   }
 
   private async findZoneId(zoneId: string): Promise<string> {
@@ -474,6 +520,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       ),
     }));
     const updateSummaries = await this.nodeUpdates.summarize(candidates);
+    const configurationSummaries =
+      await this.nodeConfigurations.summarize(candidates);
 
     return candidates.map(({ node, isOnline }) => {
       const latestReadingAt = latestReadings.get(node.id) ?? null;
@@ -491,6 +539,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
         contractStanding: findContractStanding(node.capabilities),
         availableUpdate: this.agentReleases.findAvailableUpdate(node),
         updateSummary: updateSummaries.get(node.id) ?? NO_UPDATE_SUMMARY,
+        configuration:
+          configurationSummaries.get(node.id) ?? NO_CONFIGURATION_SUMMARY,
         capabilities: node.capabilities,
         zoneId: node.zoneId,
         deviceCount: deviceCounts.get(node.id) ?? 0,
@@ -551,6 +601,21 @@ function toHelloFacts(hello: NodeHello): HelloFacts {
     agentVersion: hello.agentVersion,
     capabilities: hello.capabilities,
     bootId: hello.bootId,
+    configRevision: hello.configRevision,
+    configId: hello.configId,
+    takesConfig: hello.takesConfig,
     receivedAt: hello.receivedAt,
   };
+}
+
+function requireSettableSensor(
+  sensor: NodeConfigSensor | null,
+): NodeConfigSensor | null {
+  if (sensor === null) return null;
+  const problem = describeSensorSettingsProblem(sensor);
+  if (problem === null) return sensor;
+  throw new BadRequestException({
+    code: ApiErrorCode.ValidationFailed,
+    message: problem,
+  });
 }

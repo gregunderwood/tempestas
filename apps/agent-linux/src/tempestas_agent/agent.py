@@ -199,7 +199,7 @@ class Agent:
         # Told, not read from the revision: a start-up fallback clears that but must keep the limit.
         self.has_started_from_saved_settings = has_started_from_saved_settings
         self._started_at = clock()
-        # Why the saved settings could not all be applied at start, raised as an alarm on connect.
+        # Why the saved settings could not all be applied at start, raised after every hello.
         self.settings_problem: str | None = None
         self.client = client
         self.sensor = sensor
@@ -259,6 +259,8 @@ class Agent:
             "capabilities": self.build_capabilities(),
             "environment": self.config.environment,
             "configRevision": self.config.config_revision,
+            "configId": self.config.config_id,
+            "takesConfig": self.saved_settings_path is not None,
         }
 
     def build_status_payload(self, state: str) -> dict:
@@ -397,6 +399,8 @@ class Agent:
         if not has_left_this_node(delivery):
             return
         self.last_hello_at = self._clock()
+        # The alarm is not retained, and a hello from a restart clears the leader's copy of it.
+        self.report_settings_problem()
         # Read once: the main loop may drop the gate meanwhile.
         gate = self.update_gate
         if gate is not None:
@@ -518,7 +522,9 @@ class Agent:
     def _record_revision_it_already_runs(self, verdict: NodeConfigVerdict) -> None:
         if not self._save_or_refuse(verdict):
             return
-        self.config = replace(self.config, config_revision=verdict.revision)
+        self.config = replace(
+            self.config, config_revision=verdict.revision, config_id=verdict.command_id
+        )
         # The leader now asks for what it runs, so the start-up problem is settled.
         self.settings_problem = None
         self.publish_node_config_result(verdict)

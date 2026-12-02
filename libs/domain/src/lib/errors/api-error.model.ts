@@ -19,6 +19,10 @@ export enum ApiErrorCode {
   UpdateNotAvailable = 'UPDATE_NOT_AVAILABLE',
   /** One node at a time, so a bad release cannot take out every node at once. */
   UpdateInProgress = 'UPDATE_IN_PROGRESS',
+  /** What the server would send differs from what the operator confirmed, so it sends nothing. */
+  ConfigurationChanged = 'CONFIGURATION_CHANGED',
+  /** The node cannot be sent its configuration now, for the reason given. */
+  ConfigurationNotSendable = 'CONFIGURATION_NOT_SENDABLE',
   ValidationFailed = 'VALIDATION_FAILED',
   NotFound = 'NOT_FOUND',
 }

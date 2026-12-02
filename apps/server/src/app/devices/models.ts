@@ -60,6 +60,10 @@ export class DeviceEntity {
   @Column({ type: 'smallint', name: 'on_level', default: 1 })
   onLevel!: GpioLevel;
 
+  /** Null until a person chooses: a load failing on or off is a real choice, never a default. */
+  @Column({ type: 'boolean', name: 'on_when_cut_off', nullable: true })
+  isOnWhenCutOff!: boolean | null;
+
   /** Manual override: automation skips the device, REST still drives it. */
   @Column({ type: 'boolean', name: 'rules_enabled', default: true })
   rulesEnabled!: boolean;

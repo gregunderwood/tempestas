@@ -15,6 +15,8 @@ WiFi must not be able to inject a temperature reading that starts a combustion b
 - [../../libs/domain/src/lib/nodes/node.model.ts](../../libs/domain/src/lib/nodes/node.model.ts) — `NodeKind`, `NodeStatus`, `NodeCapabilities`
 - [../../apps/server/src/app/nodes/node-update-rules.ts](../../apps/server/src/app/nodes/node-update-rules.ts) — when an update may be sent, and what a node's report does to it
 - [../../apps/server/src/app/nodes/node-updates.service.ts](../../apps/server/src/app/nodes/node-updates.service.ts) — sends updates and keeps each one in `node_updates`
+- [../../apps/server/src/app/nodes/node-configuration-rules.ts](../../apps/server/src/app/nodes/node-configuration-rules.ts) — what a node's configuration is, and when it may be sent
+- [../../apps/server/src/app/nodes/node-configurations.service.ts](../../apps/server/src/app/nodes/node-configurations.service.ts) — sends configurations and keeps each one in `node_configurations`
 
 ## The lifecycle
 
@@ -109,14 +111,16 @@ file (ESPHome has native MQTT and built-in SCD4x support) rather than a code cha
 ## The API
 
 ```
-GET    /api/nodes                # includes deviceCount, latestReadingAt, availableUpdate and updateSummary
+GET    /api/nodes                       # includes deviceCount, latestReadingAt, availableUpdate, updateSummary and configuration
 GET    /api/nodes/:id
-PUT    /api/nodes/:id            # displayName, location, zoneId — nothing else
-POST   /api/nodes/:id/admit      # optional { zoneId, displayName, location }
+PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings — nothing else
+POST   /api/nodes/:id/admit             # optional { zoneId, displayName, location, sensorSettings }
 POST   /api/nodes/:id/disable
-POST   /api/nodes/:id/update     # { version }: sends the node its availableUpdate
-POST   /api/nodes/:id/roll-back  # { version }: sends the node updateSummary.rollBackVersion
-DELETE /api/nodes/:id            # pending only
+POST   /api/nodes/:id/update            # { version }: sends the node its availableUpdate
+POST   /api/nodes/:id/roll-back         # { version }: sends the node updateSummary.rollBackVersion
+POST   /api/nodes/:id/configuration     # { sensor, lines }: sends the node its configuration
+GET    /api/nodes/:id/configurations    # every configuration sent, newest first
+DELETE /api/nodes/:id                   # pending only
 ```
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The
@@ -167,6 +171,58 @@ bundles it comes from are listed at `GET /api/agent-releases`; see
 
 Each change republishes every node over `node:state`, because one node starting an update blocks
 the others.
+
+## Configuring a node from the web
+
+A node whose hello says `takesConfig` (a Linux agent from contract 1.5 with no `agent.toml`) takes
+its sensor and relay lines from the leader, in a
+[`config` command](MQTT%20Contract.md#the-config-command). Its lines live on its devices, so no
+line is claimed without a name:
+
+- **A device's line is its pin and its failsafe level.** The level is worked out from the device's
+  `onLevel` and `isOnWhenCutOff`, whether the load runs while the node is cut off. That choice has
+  no default, and a device without it cannot be sent: a heater or a fan failing on or off is a real
+  choice in winter. Stored as on or off rather than as a level, so editing `onLevel` keeps the
+  load's choice.
+- **A device may name any header pin (BCM 2–27) on such a node**, not only the pins its hello lists,
+  since a bare node lists none. The node refuses the ones it will not claim, and says why.
+- **The node's `sensorSettings`** are set with `PUT /api/nodes/:id` and checked against the agent's
+  own fields, types and limits there, including repeated probes. The server cannot see whether the
+  agent runs `--simulated`, so a `simulated` sensor on a real node, or a real one in a virtual
+  environment, is saved and then refused by the node, and that refusal is recorded.
+- **Every device on the node becomes a line, whatever `enabledRoles` says.** Role ownership
+  decides what the rules engine drives, not which pins a node claims: once sent, a device whose
+  role tempestas does not own has its pin claimed and held at its failsafe level. Keep a device
+  row for a relay another system still drives off a node until that system has let it go.
+- **`POST /api/nodes/:id/configuration` names what the operator confirmed.** If the server would
+  now send something else, changed through another browser or a device edit, it is refused with
+  `409 CONFIGURATION_CHANGED`. The same settings written in another order count as the same.
+- **Only an admitted, online node that takes settings, from the leader**, and only once every
+  device on it has a failsafe choice. Otherwise it is a `409` naming the reason, with the codes an
+  update uses (`CONTROLLER_IS_FOLLOWER`, `NODE_NOT_ADMITTED`, `NODE_OFFLINE`), or
+  `CONFIGURATION_NOT_SENDABLE` for a node that takes no settings or a device with no choice.
+  `configuration.cannotSendBecause` says it before anyone presses the button.
+- **Every send is a row in `node_configurations`**, keyed by the command's `id`, with the next
+  revision for that node, above both the last one sent and the one the node reports, the sensor
+  and lines sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
+  refused pin) from the node's `config/result`, or `no-answer` after 60 s, which a late answer
+  still replaces. A result is matched by `id`, by its revision and by the node it came from. Saved before it is
+  published, so a claim the node takes is always recorded. A send the broker does not confirm is
+  kept as `no-answer` with that reason, since a publish that timed out may still reach the node,
+  and its revision is never reused.
+- **`configuration.isUpToDate`** is true once the node's hello names one of this server's sends by
+  its `configId`, every device has a failsafe choice, and the devices and sensor still match that
+  send. Adding or removing a device, changing a device's pin, `onLevel` or cut-off choice, or
+  changing `sensorSettings` makes it false again; a rename does not. Each database numbers its own sends, so after a
+  failover and back the node may run another leader's send under the same revision; the `id` tells
+  them apart, and a send whose answer was lost still counts once the node names it.
+- **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Only a hello
+  that reports a revision, or one from a restarted agent (a new `bootId`), clears it. The node
+  says hello with no revision while it runs on a fallback, and raises the alarm again straight
+  after every hello, so a leader that was away when the node connected still hears it.
+
+Each change republishes that node over `node:state`, and so does any device added, edited or
+removed on it.
 
 **There is no `POST /api/nodes`.** A node comes into existence by announcing itself; the only thing a
 human does is admit it. That asymmetry keeps the registry a record of what is actually on the

@@ -32,6 +32,7 @@ export class UpdateDeviceDto implements UpdateDevicePayload {
   gpio?: number;
   @IsOptional() @IsInt() @Min(0) onDelayDuration?: number;
   @IsOptional() @IsIn(GPIO_LEVELS) onLevel?: GpioLevel;
+  @IsOptional() @IsBoolean() isOnWhenCutOff?: boolean | null;
   @IsOptional() @IsBoolean() rulesEnabled?: boolean;
   @IsOptional() @IsEnum(DeviceRole) role?: DeviceRole | null;
   @IsOptional()

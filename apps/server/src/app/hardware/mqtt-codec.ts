@@ -15,6 +15,8 @@ import {
   type HelloPayload,
   type HelloRequestPayload,
   type Measurement,
+  type NodeConfigPayload,
+  type NodeConfigResultPayload,
   type NodeId,
   type SamplePayload,
   type StatusPayload,
@@ -23,6 +25,7 @@ import {
 } from '@tempestas/domain';
 import type {
   NodeAvailability,
+  NodeConfigOrder,
   NodeHello,
   PinCommand,
   SensorSample,
@@ -48,6 +51,7 @@ export type NodeTopicKind =
   | 'update'
   | 'update-status'
   | 'node-config'
+  | 'node-config-result'
   | 'unknown';
 
 /** Topics only this server may publish; anything else on them is a controller conflict. */
@@ -97,6 +101,7 @@ const FIXED_SUBTOPIC_KINDS = new Map<string, NodeTopicKind>([
   ['update', 'update'],
   ['update/status', 'update-status'],
   ['config', 'node-config'],
+  ['config/result', 'node-config-result'],
 ]);
 
 /** `tempestas/v1/node/elantris/sensor/scd4x-0/sample` -> its parts, or null. */
@@ -225,9 +230,24 @@ export function decodeHello(
           : 'unknown',
       capabilities: payload.capabilities,
       bootId: payload.bootId,
+      configRevision: readConfigRevision(payload.configRevision),
+      configId: readConfigId(payload.configId),
+      takesConfig: payload.takesConfig === true,
       receivedAt,
     },
   };
+}
+
+function readConfigRevision(revision: unknown): number | null {
+  return isPositiveWholeNumber(revision) ? revision : null;
+}
+
+function readConfigId(configId: unknown): string | null {
+  return typeof configId === 'string' && configId.length > 0 ? configId : null;
+}
+
+function isPositiveWholeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
 }
 
 /** Absent is production, as every agent before contract 1.4 is; anything present is compared as written. */
@@ -320,6 +340,38 @@ export function decodeUpdateStatus(
     };
   }
   return { ok: true, value: raw };
+}
+
+export function decodeNodeConfigResult(
+  raw: Record<string, unknown>,
+): Decoded<NodeConfigResultPayload> {
+  const schemaFailure = checkSchema(raw, MQTT_SCHEMAS.nodeConfigResult);
+  if (schemaFailure) return schemaFailure;
+
+  const payload = raw as unknown as NodeConfigResultPayload;
+  if (
+    typeof payload.id !== 'string' ||
+    !isPositiveWholeNumber(payload.revision) ||
+    typeof payload.accepted !== 'boolean'
+  ) {
+    return {
+      ok: false,
+      reason: 'config result without an id, a revision and accepted',
+    };
+  }
+  const refusedPins = payload.refusedPins ?? [];
+  if (!Array.isArray(refusedPins) || !refusedPins.every(isRefusedPin)) {
+    return { ok: false, reason: 'config result with malformed refusedPins' };
+  }
+  return { ok: true, value: { ...payload, refusedPins } };
+}
+
+function isRefusedPin(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const refused = value as Record<string, unknown>;
+  return (
+    Number.isInteger(refused['pin']) && typeof refused['reason'] === 'string'
+  );
 }
 
 export function verifyResult(
@@ -433,6 +485,25 @@ export function buildUpdate(
     version: order.version,
     manifestUrl: order.manifestUrl,
     manifestSha256: order.manifestSha256,
+  };
+}
+
+export function buildNodeConfig(
+  seed: EnvelopeSeed,
+  issuedBy: string,
+  order: NodeConfigOrder,
+  ttlMs: number,
+): NodeConfigPayload {
+  return {
+    schema: MQTT_SCHEMAS.nodeConfig,
+    node: seed.nodeId,
+    ts: seed.now.toISOString(),
+    id: order.id,
+    issuedBy,
+    expiresAt: new Date(seed.now.getTime() + ttlMs).toISOString(),
+    revision: order.revision,
+    sensor: order.sensor,
+    lines: order.lines,
   };
 }
 

@@ -117,6 +117,8 @@ class AgentConfig:
     environment: str = PRODUCTION_ENVIRONMENT
     # Set only when the settings came from the leader; agent.toml and a bare start have none.
     config_revision: int | None = None
+    # The id of the leader's command those settings came in, so a leader knows they are its own.
+    config_id: str | None = None
     # The world whose clock a virtual environment follows; unset means the host's clock.
     clock_url: str | None = None
 
@@ -160,6 +162,7 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
         environment=environment_name,
         config_revision=_read_config_revision(path, document),
+        config_id=_read_config_id(path, document),
         clock_url=clock_url,
     )
 
@@ -171,6 +174,15 @@ def _read_config_revision(path: str | Path | None, document: dict) -> int | None
     if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
         raise ConfigError(f"the saved settings' config_revision {revision!r} is not a revision")
     return revision
+
+
+def _read_config_id(path: str | Path | None, document: dict) -> str | None:
+    if path is None or Path(path).suffix != SAVED_SETTINGS_SUFFIX:
+        return None
+    config_id = document.get("config_id")
+    if config_id is not None and not isinstance(config_id, str):
+        raise ConfigError(f"the saved settings' config_id {config_id!r} is not an id")
+    return config_id
 
 
 def read_node_settings(document: dict, environment) -> tuple[SensorConfig, GpioConfig]:

@@ -51,6 +51,10 @@ export class CreateDeviceDto implements CreateDevicePayload {
 
   @IsOptional()
   @IsBoolean()
+  isOnWhenCutOff?: boolean | null;
+
+  @IsOptional()
+  @IsBoolean()
   rulesEnabled?: boolean;
 
   @IsOptional()

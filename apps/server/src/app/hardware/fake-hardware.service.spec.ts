@@ -6,7 +6,11 @@ import {
   DEFAULT_STARTING_CLIMATE,
   FakeHardwareService,
 } from './fake-hardware.service';
-import type { NodeHello, SensorSample } from './hardware.service';
+import type {
+  NodeConfigResultReport,
+  NodeHello,
+  SensorSample,
+} from './hardware.service';
 
 // elantris's own wiring: BCM 5 is the CO2 generator. Active-LOW, so 0 is on.
 const BURNER = { pin: 5, level: 0 as const };
@@ -220,6 +224,62 @@ describe('FakeHardwareService updates', () => {
       UpdateState.Healthy,
     ]);
     expect(hellos.map((hello) => hello.agentVersion)).toEqual(['1.2.1']);
+    hardware.onModuleDestroy();
+  });
+});
+
+describe('FakeHardwareService node configuration', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const ORDER = {
+    id: 'config-1',
+    revision: 3,
+    sensor: { kind: 'scd4x' as const },
+    lines: [{ pin: 6, failsafe: 1 as const }],
+  };
+
+  it('accepts a configuration and restarts into it, claiming only its lines', async () => {
+    const hardware = new FakeHardwareService(DEFAULT_FAKE_NODES, TICK_MS);
+    const results: NodeConfigResultReport[] = [];
+    const hellos: NodeHello[] = [];
+    hardware.nodeConfigResults$.subscribe((result) => results.push(result));
+    hardware.hello$.subscribe((hello) => hellos.push(hello));
+
+    await hardware.sendNodeConfig('sim-pi', ORDER);
+    await vi.runAllTimersAsync();
+
+    expect(results).toEqual([
+      {
+        nodeId: 'sim-pi',
+        id: 'config-1',
+        revision: 3,
+        accepted: true,
+        reason: null,
+        refusedPins: [],
+      },
+    ]);
+    expect(hellos[0]).toMatchObject({
+      configRevision: 3,
+      configId: 'config-1',
+      takesConfig: true,
+      capabilities: { gpio: { pins: [6] } },
+    });
+    await expect(hardware.setPin('sim-pi', BURNER)).rejects.toMatchObject({
+      code: ApiErrorCode.PinNotAvailable,
+    });
+    hardware.onModuleDestroy();
+  });
+
+  it('refuses one on a node that takes no settings from the leader', async () => {
+    const hardware = new FakeHardwareService(DEFAULT_FAKE_NODES, TICK_MS);
+    const results: NodeConfigResultReport[] = [];
+    hardware.nodeConfigResults$.subscribe((result) => results.push(result));
+
+    await hardware.sendNodeConfig('sim-esp32', ORDER);
+    await vi.runAllTimersAsync();
+
+    expect(results[0]).toMatchObject({ accepted: false });
     hardware.onModuleDestroy();
   });
 });

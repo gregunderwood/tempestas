@@ -10,6 +10,7 @@ import {
   type ZoneFailure,
   type Zone,
   type ZoneHistoryReport,
+  NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
 } from '@tempestas/domain';
 import { MILLISECONDS_PER_SECOND, SECONDS_PER_MINUTE } from '../../shared/time';
@@ -106,6 +107,7 @@ export function node(slug: string, zoneId: string | null): Node {
     contractStanding: 'current',
     availableUpdate: null,
     updateSummary: NO_UPDATE_SUMMARY,
+    configuration: NO_CONFIGURATION_SUMMARY,
     capabilities: {
       contractVersion: 1,
       hasRtc: true,
@@ -147,6 +149,7 @@ export function device(overrides: Partial<Device> = {}): Device {
     onAt: null,
     offAt: null,
     onLevel: 1,
+    isOnWhenCutOff: null,
     rulesEnabled: true,
     role: DeviceRole.Heater,
     inputBtuPerHour: null,

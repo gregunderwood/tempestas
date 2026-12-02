@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm';
 import {
+  AddNodeConfigurations1796083200000,
   AddNodeUpdates1795546658688,
   AddPinTransitions1789170000000,
   AddStaleSensorPeriods1795905221325,
@@ -13,6 +14,7 @@ const READING_ID = '00000000-0000-4000-8000-000000000004';
 const PIN_TRANSITION_ID = '00000000-0000-4000-8000-000000000005';
 const NODE_UPDATE_ID = '00000000-0000-4000-8000-000000000006';
 const STALE_SENSOR_PERIOD_ID = '00000000-0000-4000-8000-000000000007';
+export const NODE_CONFIGURATION_ID = '00000000-0000-4000-8000-000000000008';
 
 // The greenhouse as it was before the CO2 dead band, so every later down can still express it.
 const GREENHOUSE_RULES_BEFORE_DEAD_BAND = {
@@ -148,6 +150,27 @@ export const ROWS_ADDED_AFTER = new Map<string, Statement[]>([
           'hold',
           '2026-11-27T02:00:00Z',
           '2026-11-27T04:30:00Z',
+        ],
+      },
+    ],
+  ],
+  [
+    AddNodeConfigurations1796083200000.name,
+    [
+      {
+        sql: `INSERT INTO node_configurations (id, node_id, revision, sensor, lines, outcome, reason, refused_pins, sent_at, answered_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        parameters: [
+          NODE_CONFIGURATION_ID,
+          NODE_ID,
+          1,
+          { kind: 'scd4x', sampleIntervalS: 10 },
+          JSON.stringify([{ pin: 16, failsafe: 1 }]),
+          'refused',
+          'it names pins this node will not claim',
+          JSON.stringify([{ pin: 3, reason: 'BCM 3: it carries the I2C bus' }]),
+          '2026-12-01T12:00:00Z',
+          '2026-12-01T12:00:01Z',
         ],
       },
     ],

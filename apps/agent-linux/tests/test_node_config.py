@@ -293,6 +293,7 @@ class TestSaving:
         assert config.gpio.failsafe == {16: 1, 20: 0}
         assert config.sensor.kind == "scd4x"
         assert config.config_revision == 7
+        assert config.config_id == "config-1"
 
     def test_saved_settings_are_not_world_readable(self, tmp_path):
         saved_file = tmp_path / "node-config.json"
@@ -363,6 +364,7 @@ class TestAgent:
         hellos = [topic for topic in agent.client.topics() if topic.endswith("/hello")]
         assert hellos, "the leader learns the recorded revision without waiting for a reconnect"
         assert agent.build_hello_payload()["configRevision"] == 2
+        assert agent.build_hello_payload()["configId"] == "config-1"
         assert json.loads((tmp_path / "node-config.json").read_text())["config_revision"] == 2
 
     # A rebuilt leader counts from 1 again; what decides is what the node runs.
@@ -414,9 +416,24 @@ class TestAgent:
         assert "could not save" in result["reason"]
         assert not agent.restart_requested.is_set()
 
-    def test_hello_reports_the_revision_it_runs(self, tmp_path):
-        agent = make_agent(tmp_path, AgentConfig(node_id="bench", config_revision=4))
-        assert agent.build_hello_payload()["configRevision"] == 4
+    # Revisions are numbered by each leader's own database; the id says whose settings these are.
+    def test_hello_reports_the_revision_and_command_it_runs(self, tmp_path):
+        running = AgentConfig(node_id="bench", config_revision=4, config_id="config-4")
+        hello = make_agent(tmp_path, running).build_hello_payload()
+        assert (hello["configRevision"], hello["configId"]) == (4, "config-4")
+
+    def test_saved_settings_with_an_id_that_is_not_text_are_refused(self, tmp_path):
+        saved_file = tmp_path / "node-config.json"
+        document = judge(build_config_body()).document
+        save_settings(saved_file, {**document, "config_id": 7})
+        with pytest.raises(ConfigError):
+            load(saved_file, environment=NODE_ENVIRONMENT)
+
+    # The leader offers the node's pins only to a node that will take them.
+    def test_hello_says_whether_it_takes_settings_from_the_leader(self, tmp_path):
+        assert make_agent(tmp_path).build_hello_payload()["takesConfig"] is True
+        from_agent_toml = make_agent(tmp_path, has_saved_settings_path=False)
+        assert from_agent_toml.build_hello_payload()["takesConfig"] is False
 
     def test_subscribes_to_its_own_config_topic(self):
         assert (contract.build_node_config_topic("bench"), 1) in build_subscriptions("bench")
@@ -491,6 +508,7 @@ class TestSettingsThatCannotRun:
         started = start_backends(config, source, is_simulated=True)
         assert started.config.has_gpio is False
         assert started.config.config_revision is None
+        assert started.config.config_id is None
         assert started.sensor.sensors() == []
         assert "could not claim" in started.settings_problem
 
@@ -504,6 +522,7 @@ class TestSettingsThatCannotRun:
         assert started.config.has_gpio is True
         assert started.sensor.sensors() == []
         assert "sensor" in started.settings_problem
+        assert (started.config.config_revision, started.config.config_id) == (None, None)
 
     def test_saved_settings_it_cannot_read_start_it_bare(self, tmp_path, monkeypatch):
         monkeypatch.setenv("TEMPESTAS_NODE_ID", "bench")
@@ -551,19 +570,35 @@ class TestSettingsThatCannotRun:
         deliver(agent, build_config_body())
         assert agent.restart_requested.is_set()
 
-    def test_the_leader_hears_why_the_saved_settings_were_not_applied(self, tmp_path):
+    # A leader that was away when the node connected hears it with the next hello it asks for.
+    @pytest.mark.parametrize(
+        "ask_for_hello",
+        [
+            lambda agent: agent.say_hello(),
+            lambda agent: agent.on_server_status(b'{"state": "online"}', is_retained=False),
+            lambda agent: agent.on_hello_request(b'{"from": "follower"}', is_retained=False),
+        ],
+        ids=["on connect", "when the leader returns", "when a server asks"],
+    )
+    def test_the_leader_hears_why_the_saved_settings_were_not_applied(
+        self, tmp_path, ask_for_hello
+    ):
         agent = make_agent(tmp_path)
         agent.settings_problem = "could not claim the saved settings' lines"
-        agent.report_settings_problem()
-        (alarm,) = [
-            payload for topic, payload, _, _ in agent.client.published if topic.endswith("/alarm")
+        ask_for_hello(agent)
+        hello_and_alarm = [
+            (topic.rsplit("/", 1)[-1], payload)
+            for topic, payload, _, _ in agent.client.published
+            if topic.endswith(("/hello", "/alarm"))
         ]
-        assert alarm["code"] == contract.AlarmCode.SETTINGS_NOT_APPLIED
+        assert [kind for kind, _ in hello_and_alarm] == ["hello", "alarm"]
+        assert hello_and_alarm[1][1]["code"] == contract.AlarmCode.SETTINGS_NOT_APPLIED
 
-    def test_a_revision_in_agent_toml_is_ignored(self, tmp_path):
+    def test_a_revision_or_id_in_agent_toml_is_ignored(self, tmp_path):
         hand_written = tmp_path / "agent.toml"
-        hand_written.write_text('node_id = "bench"\nconfig_revision = 9\n')
-        assert load(hand_written, environment={}).config_revision is None
+        hand_written.write_text('node_id = "bench"\nconfig_revision = 9\nconfig_id = "config-9"\n')
+        config = load(hand_written, environment={})
+        assert (config.config_revision, config.config_id) == (None, None)
 
     @pytest.mark.parametrize("revision", [0, "3", True])
     def test_saved_settings_with_a_bad_revision_are_refused(self, tmp_path, revision):

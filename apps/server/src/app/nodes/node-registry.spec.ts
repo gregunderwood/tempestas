@@ -46,6 +46,9 @@ function hello(overrides: Partial<HelloFacts> = {}): HelloFacts {
     agentVersion: '1.0.0',
     capabilities: capabilities(),
     bootId: 'boot-1',
+    configRevision: null,
+    configId: null,
+    takesConfig: false,
     receivedAt: AT,
     ...overrides,
   };

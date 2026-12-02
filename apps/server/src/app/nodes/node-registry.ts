@@ -14,6 +14,9 @@ export interface HelloFacts {
   agentVersion: string;
   capabilities: NodeCapabilities;
   bootId: string;
+  configRevision: number | null;
+  configId: string | null;
+  takesConfig: boolean;
   receivedAt: Date;
 }
 
@@ -36,6 +39,9 @@ export interface NewNodeFields {
   agentVersion: string;
   capabilities: NodeCapabilities;
   bootId: string;
+  configRevision: number | null;
+  configId: string | null;
+  takesConfig: boolean;
   online: boolean;
   lastSeenAt: Date;
 }
@@ -47,6 +53,11 @@ export interface HelloPatch {
   agentVersion: string;
   capabilities: NodeCapabilities;
   bootId: string;
+  configRevision: number | null;
+  configId: string | null;
+  takesConfig: boolean;
+  /** Cleared by a hello naming a revision or from a restarted agent: a node still on its fallback says hello with none. */
+  settingsProblem?: null;
   online: boolean;
   lastSeenAt: Date;
 }
@@ -97,6 +108,9 @@ export function newNodeFromHello(hello: HelloFacts): NewNodeFields {
     agentVersion: hello.agentVersion,
     capabilities: hello.capabilities,
     bootId: hello.bootId,
+    configRevision: hello.configRevision,
+    configId: hello.configId,
+    takesConfig: hello.takesConfig,
     online: true,
     lastSeenAt: hello.receivedAt,
   };
@@ -113,6 +127,12 @@ export function patchFromHello(
       agentVersion: hello.agentVersion,
       capabilities: hello.capabilities,
       bootId: hello.bootId,
+      configRevision: hello.configRevision,
+      configId: hello.configId,
+      takesConfig: hello.takesConfig,
+      ...(shouldClearSettingsProblem(existing, hello)
+        ? { settingsProblem: null }
+        : {}),
       online: true,
       lastSeenAt: hello.receivedAt,
     },
@@ -165,6 +185,14 @@ function classifyHello(
     hasChanged(existing, hello),
   ).map(([outcome]) => outcome);
   return outcomes.length > 0 ? outcomes : ['seen'];
+}
+
+// A restarted agent raises the alarm again straight after its hello if its settings still cannot run.
+function shouldClearSettingsProblem(
+  existing: RegisteredNode,
+  hello: HelloFacts,
+): boolean {
+  return hello.configRevision !== null || hasProvablyRebooted(existing, hello);
 }
 
 // A null bootId predates the column, so a reboot is not provable and claiming one would lie in the log.

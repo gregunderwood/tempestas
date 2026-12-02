@@ -7,6 +7,7 @@ import {
   type SystemStatus,
   type Zone,
   type ZoneHistoryReport,
+  NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
 } from '@tempestas/domain';
 
@@ -29,6 +30,7 @@ export function buildNode(): Node {
     agentVersion: '1.0.0',
     availableUpdate: null,
     updateSummary: NO_UPDATE_SUMMARY,
+    configuration: NO_CONFIGURATION_SUMMARY,
     contractStanding: 'current',
     capabilities: {
       contractVersion: 1,
