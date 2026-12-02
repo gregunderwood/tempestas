@@ -1,4 +1,8 @@
 import { CAPTION_WIDEST_PIXELS } from '@tempestas/showcase/caption-placement.mjs';
+import {
+  CURSOR_HEIGHT_PIXELS,
+  CURSOR_WIDTH_PIXELS,
+} from '@tempestas/showcase/cursor-placement.mjs';
 import { CURSOR_EASING } from '@tempestas/showcase/pacing.mjs';
 
 export interface Point {
@@ -95,7 +99,7 @@ export function renderCursor(move: CursorMove): string {
     transform: translate(${move.to.x}px, ${move.to.y}px);
     animation: cursor-glide ${move.glideMilliseconds}ms ${CURSOR_EASING} both;
   }
-  .cursor svg { position: absolute; left: -2px; top: -1px; width: 20px; height: 30px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); }
+  .cursor svg { position: absolute; left: -2px; top: -1px; width: ${CURSOR_WIDTH_PIXELS}px; height: ${CURSOR_HEIGHT_PIXELS}px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); }
   .ripple {
     position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-radius: 50%;
     border: 3px solid ${ACCENT}; background: rgba(242, 179, 61, 0.18); opacity: 0;

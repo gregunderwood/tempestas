@@ -18,6 +18,10 @@ import type {
 } from '@tempestas/showcase/walkthrough-timeline.mjs';
 import { findField, findOpenDialog, findOption } from '../dialog';
 import { findCaptionBandPixels } from '@tempestas/showcase/caption-placement.mjs';
+import {
+  findRestingPoint,
+  isCursorOver,
+} from '@tempestas/showcase/cursor-placement.mjs';
 import { CaptionStage } from './caption-stage';
 import {
   renderCursor,
@@ -76,9 +80,6 @@ const SETTLE_AT_MOST_MILLISECONDS = 2000;
 const STARTING_CURSOR_POINT: Point = { x: 640, y: 420 };
 // The app's header stays put over the top of the scrolling page.
 const PAGE_HEADER_PIXELS = 80;
-// Far enough from a spotlit result that the cursor's arrow does not sit on it.
-const CURSOR_REST_OFFSET_PIXELS = 48;
-const VIEWPORT_EDGE_PIXELS = 24;
 
 function pause(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -90,15 +91,6 @@ function distanceBetween(from: Point, to: Point): number {
 
 function centreOf(box: Box): Point {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-function isInside(point: Point, box: Box): boolean {
-  return (
-    point.x >= box.x &&
-    point.x <= box.x + box.width &&
-    point.y >= box.y &&
-    point.y <= box.y + box.height
-  );
 }
 
 function hasTarget(step: Step | undefined): step is StepWithTarget {
@@ -338,25 +330,12 @@ export class Director {
   }
 
   private async moveCursorOutOf(box: Box): Promise<number> {
-    if (!isInside(this.cursorPoint, box)) return 0;
-    return this.moveCursor(this.findRestingPointBeside(box), {
-      hoverMilliseconds: 0,
-      isClicking: false,
-    });
-  }
-
-  // Below and to the right of the box, or above it when the box reaches the bottom of the screen.
-  private findRestingPointBeside(box: Box): Point {
+    if (!isCursorOver(this.cursorPoint, box)) return 0;
     const viewport = this.page.viewportSize() ?? { width: 0, height: 0 };
-    const below = box.y + box.height + CURSOR_REST_OFFSET_PIXELS;
-    const hasRoomBelow = below < viewport.height - VIEWPORT_EDGE_PIXELS;
-    return {
-      x: Math.min(
-        box.x + box.width + CURSOR_REST_OFFSET_PIXELS,
-        viewport.width - VIEWPORT_EDGE_PIXELS,
-      ),
-      y: hasRoomBelow ? below : box.y - CURSOR_REST_OFFSET_PIXELS,
-    };
+    return this.moveCursor(
+      findRestingPoint(box, viewport, PAGE_HEADER_PIXELS),
+      { hoverMilliseconds: 0, isClicking: false },
+    );
   }
 
   private async readView(): Promise<View> {
