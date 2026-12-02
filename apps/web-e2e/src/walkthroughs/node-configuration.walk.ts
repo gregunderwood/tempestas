@@ -108,9 +108,7 @@ walkthrough({
       'Choose the cut-off level',
       'The choice belongs to the device, so it is made on the devices page.',
       [
-        caption(
-          'The choice is part of the device, so it is made on the devices page.',
-        ),
+        caption('It is set on the devices page.'),
         click((page) =>
           findConfigurationCard(page).getByRole('link', {
             name: 'devices page',
