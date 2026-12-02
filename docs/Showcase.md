@@ -19,8 +19,9 @@ Four pieces make a showcase:
    them into `open-pr`. The walkthrough recorder is coming in #258.
 3. **Review**: the reviewer checks the evidence against the plan. Wiring this into
    [`review-round`](../.claude/skills/review-round/SKILL.md) is coming in #262.
-4. **Present**, after review: a deck built from the plan and the manifest is coming in #261, and a
-   self-playing reel in #263.
+4. **Present**, after review: the [`present`](../.claude/skills/present/SKILL.md) skill builds a
+   Slides deck from the plan and the evidence, and posts its link on the PR. See [Presenting a
+   PR](#presenting-a-pr). A self-playing reel from the same storyboard is coming in #263.
 
 ## Key files
 
@@ -33,6 +34,12 @@ Four pieces make a showcase:
 - [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
 - [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
 - [../tools/showcase/known-routes.mjs](../tools/showcase/known-routes.mjs) — the web pages and API routes this checkout has, for the plan's check
+- [../.claude/skills/present/SKILL.md](../.claude/skills/present/SKILL.md) — how to build, narrate and publish a PR's deck
+- [../tools/showcase/present.sh](../tools/showcase/present.sh) — checks review has ended, then writes the storyboard, the deck files and the media to upload; renders again; posts the Presentation comment
+- [../tools/showcase/storyboard.mjs](../tools/showcase/storyboard.mjs) — turns the plan, the evidence, the PR body and the review rounds into scenes, and judges what is stale
+- [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the Slides type's files
+- [../tools/showcase/evidence-comments.mjs](../tools/showcase/evidence-comments.mjs) — reads the evidence back from the PR's marked comments when this checkout has no manifest
+- [../tools/showcase/review-rounds.mjs](../tools/showcase/review-rounds.mjs) — reads the `Review round N`, `Round N addressed` and `Nits addressed` comments
 
 ## Evidence kinds
 
@@ -149,7 +156,10 @@ Each capture tool adds or replaces its own items in
 ```
 
 `present` reads the plan and the manifest. Any item whose `commit` is not the PR head is stale and
-is captured again first. Media goes to S3 through
+is captured again first. The manifest lives only in the checkout that captured, so `present`
+elsewhere reads the same items back from the PR's marked comments, and it always reads the
+screenshots from the `<!-- pr-screenshots -->` comment, since `tools/pr-screenshots.sh` writes no
+manifest items. Media goes to S3 through
 [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh), like the screenshots: see
 [Testing.md, Where PR media is stored](Testing.md#where-pr-media-is-stored).
 
@@ -210,6 +220,43 @@ tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-con
   case the tool prints the report, posts nothing and exits 3.
 - **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
   the failing tests at the base with the first line of each failure.
+
+## Presenting a PR
+
+Once review has ended, the [`present`](../.claude/skills/present/SKILL.md) skill builds a deck
+with the claude.ai **Slides** artifact type, which exports to PowerPoint and PDF. The script does
+everything but publishing, which only Claude's Artifact tool can do:
+
+```bash
+tools/showcase/present.sh <pr>                      # checks, then writes the storyboard, the deck files and the media to upload
+tools/showcase/present.sh render <pr>               # renders again, after the narration is written or the assets are uploaded
+tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Presentation comment
+```
+
+- **It runs only once review has ended**: a `Nits addressed` comment, or a last `Review round N`
+  with nothing blocking or important. The PR's head must be pushed, and its branch, if checked out
+  here, free of uncommitted changes.
+- **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
+  "before"), Change, See it (screenshots before and after, the walkthrough and then each chapter by
+  its still), Under the hood (the API examples), Proof (red-green, the safety invariant, the gate
+  and the other checks under "Verified locally", bench runs marked), Hardened in review (each
+  blocking and important finding, paired by number with its answer in `Round N addressed`), and
+  What's next ("After merge"). Each scene has its words on screen (12 at most), its narration for
+  the speaker notes, its evidence and its length in seconds.
+- **A scene with no evidence is left out, never faked.** Planned items nothing captured are listed
+  as left out, and so are kinds with no capture tool yet: event timelines, scenario comparisons and
+  terminal sessions.
+- **Stale evidence is listed with the command that captures it again.** `present` does not
+  recapture itself, since capture is slow and uses the shared stacks. A stale slide's footer says
+  which commit it was captured at.
+- **The deck files** are `project/deck.json`, `project/deck.css` and one `project/slides/<id>.html`
+  per slide, a single `<section>` with its speaker notes in an `<aside>`. A slide cannot load an
+  http image, so pictures are uploaded as deck assets and named in
+  `dist/showcase/<pr>/deck/assets.json`; anything not uploaded renders as an empty frame of its
+  size. A slide can play a short H.264 clip of 20 MB or less on its poster, so the walkthrough slide
+  plays its mp4 when it is uploaded, and always links to the player.
+- **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck. The deck
+  is private until it is shared from its Share menu.
 
 ## When to update this file
 

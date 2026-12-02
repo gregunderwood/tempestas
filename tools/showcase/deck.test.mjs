@@ -1,0 +1,155 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { escapeHtml, listDeckMedia, renderDeck } from './deck.mjs';
+import { buildStoryboard } from './storyboard.mjs';
+import {
+  combineEvidence,
+  readEvidenceFromComments,
+} from './evidence-comments.mjs';
+import {
+  API_ITEM,
+  MEDIA,
+  RED_GREEN_ITEM,
+  WALKTHROUGH_ITEM,
+  buildInputs,
+} from './storyboard-fixtures.mjs';
+
+const BLOB_DESKTOP_BEFORE = '/_blob/1111';
+const BLOB_POSTER = '/_blob/2222';
+const BLOB_VIDEO = '/_blob/3333';
+
+function buildStoryboardForDeck() {
+  const inputs = buildInputs();
+  return buildStoryboard({
+    ...inputs,
+    evidence: combineEvidence(
+      [WALKTHROUGH_ITEM, API_ITEM, RED_GREEN_ITEM],
+      readEvidenceFromComments(inputs.comments),
+    ),
+  });
+}
+
+function countMatches(text, pattern) {
+  return [...text.matchAll(pattern)].length;
+}
+
+describe('the deck files', () => {
+  const storyboard = buildStoryboardForDeck();
+  const files = renderDeck(storyboard, {
+    [`${MEDIA}/nodes-sim-pi-desktop-before.png`]: BLOB_DESKTOP_BEFORE,
+    [WALKTHROUGH_ITEM.files.poster]: BLOB_POSTER,
+    [WALKTHROUGH_ITEM.files.mp4]: BLOB_VIDEO,
+  });
+  const index = JSON.parse(files['project/deck.json']);
+
+  it('writes an index in the Slides format, with the cover first and every scene after', () => {
+    assert.equal(index.v, 5);
+    assert.equal(index.lists, 'css');
+    assert.deepEqual(index.format, { v: 1, shared: ['project/deck.css'] });
+    assert.deepEqual(index.createdOnFiles, { v: 1, at: storyboard.builtAt });
+    assert.equal(index.title, 'PR #270: Configure a node from its page');
+    assert.deepEqual(index.order, [
+      'cover',
+      ...storyboard.scenes.map((scene) => scene.id),
+    ]);
+    assert.ok(files['project/deck.css'].includes('section {'));
+  });
+
+  it('opens one section per act, the first at the cover', () => {
+    const sections = Object.values(index.sections);
+    assert.equal(sections.length, 7);
+    assert.equal(sections[0].start, 'cover');
+    assert.equal(sections[2].start, 'pr-screenshots-nodes-sim-pi');
+  });
+
+  it('writes one section per slide file, its id the file name, notes in a last aside', () => {
+    for (const slideId of index.order) {
+      const html = files[`project/slides/${slideId}.html`];
+      assert.equal(countMatches(html, /<section /g), 1, slideId);
+      assert.ok(html.startsWith(`<section id="${slideId}"`), slideId);
+      assert.match(html, /<aside>[^<]+<\/aside>\n<\/section>\n$/, slideId);
+    }
+  });
+
+  it('shows an uploaded image by its asset url and a sized empty frame for one not uploaded', () => {
+    const html = files['project/slides/pr-screenshots-nodes-sim-pi.html'];
+    assert.ok(html.includes(`src="${BLOB_DESKTOP_BEFORE}"`));
+    assert.match(
+      html,
+      /<img class="screenshot missing" alt="Not uploaded yet: \/nodes\/sim-pi at desktop width, after" style="width:\d+px;height:\d+px">/,
+    );
+    assert.ok(!html.includes('https://'));
+  });
+
+  it('plays the walkthrough on its poster and links to the player', () => {
+    const html = files['project/slides/send-walkthrough.html'];
+    assert.ok(html.includes(`src="${BLOB_POSTER}" data-video="${BLOB_VIDEO}"`));
+    assert.ok(html.includes(`<a href="${WALKTHROUGH_ITEM.files.player}">`));
+    assert.ok(html.includes('<li>0:40 Send and wait</li>'));
+  });
+
+  it('shows a video slide’s picture alone when the video is not uploaded', () => {
+    const withoutVideo = renderDeck(storyboard, {
+      [WALKTHROUGH_ITEM.files.poster]: BLOB_POSTER,
+    });
+    assert.ok(
+      !withoutVideo['project/slides/send-walkthrough.html'].includes(
+        'data-video',
+      ),
+    );
+  });
+
+  it('marks stale evidence in the footer', () => {
+    assert.match(
+      files['project/slides/configuration-api.html'],
+      /configuration-api, captured at 0ld0000, older than head abc1234/,
+    );
+  });
+
+  it('says an unexpected status in the API table', () => {
+    assert.ok(
+      files['project/slides/configuration-api.html'].includes(
+        '<td>400, expected 409</td>',
+      ),
+    );
+  });
+
+  it('refuses a storyboard edited past twelve words on screen', () => {
+    const wordy = {
+      ...storyboard,
+      scenes: [
+        {
+          ...storyboard.scenes[0],
+          onScreen:
+            'one two three four five six seven eight nine ten eleven twelve thirteen',
+        },
+      ],
+    };
+    assert.throws(
+      () => renderDeck(wordy),
+      /more than 12 words on screen: problem/,
+    );
+  });
+});
+
+describe('the media a deck needs', () => {
+  it('lists each image once, and the walkthrough video', () => {
+    const media = listDeckMedia(buildStoryboardForDeck());
+    assert.equal(media.filter((medium) => medium.role === 'video').length, 1);
+    assert.equal(new Set(media.map((medium) => medium.url)).size, media.length);
+    assert.ok(
+      media.some(
+        (medium) => medium.url === `${MEDIA}/nodes-sim-pi-phone-after.png`,
+      ),
+    );
+    assert.ok(
+      media.some((medium) => medium.url === WALKTHROUGH_ITEM.files.stills[1]),
+    );
+  });
+});
+
+describe('escaping', () => {
+  it('escapes markup in slide text', () => {
+    assert.equal(escapeHtml('<b> & </b>'), '&lt;b&gt; &amp; &lt;/b&gt;');
+  });
+});

@@ -1,0 +1,222 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PRESENTATION_MARKER,
+  describeHeadProblem,
+  mediaFileName,
+  parseArguments,
+  publishMarkedComment,
+  renderPresentationComment,
+  toAssetUrlsByMediaUrl,
+} from './present.mjs';
+import {
+  SCREENSHOTS_ITEM_ID,
+  combineEvidence,
+  readEvidenceFromComments,
+} from './evidence-comments.mjs';
+import { buildStoryboard } from './storyboard.mjs';
+import {
+  API_ITEM,
+  HEAD,
+  MEDIA,
+  SCREENSHOTS_COMMENT,
+  buildInputs,
+} from './storyboard-fixtures.mjs';
+
+const API_COMMENT = `<!-- showcase-api-examples -->
+## API examples
+
+Before is the merge-base, \`19e41c7\`; after is this PR, \`a87b06c\`. Every request and response in full: [api.json](https://media.example/pr/268/a87b06c-1/api.json).
+
+### \`api-examples-on-this-pr\`
+
+Proves it.`;
+
+const RED_GREEN_COMMENT = `<!-- showcase-red-green -->
+## Red-green proof
+
+It was then run at this PR's head, \`3820697\`. Every test's result: [red-green.json](https://media.example/pr/9/red-green.json).
+
+### \`rules-fix\`
+`;
+
+describe('reading evidence back from the PR’s comments', () => {
+  const items = readEvidenceFromComments([
+    { body: 'unrelated' },
+    { body: SCREENSHOTS_COMMENT },
+    { body: API_COMMENT },
+    { body: RED_GREEN_COMMENT },
+  ]);
+
+  it('reads the screenshots by page, form factor and side', () => {
+    const screenshots = items.find((item) => item.id === SCREENSHOTS_ITEM_ID);
+    assert.equal(screenshots.commit, HEAD.slice(0, 7));
+    assert.deepEqual(Object.keys(screenshots.files), [
+      'nodes-sim-pi-desktop-before',
+      'nodes-sim-pi-desktop-after',
+      'nodes-sim-pi-phone-before',
+      'nodes-sim-pi-phone-after',
+    ]);
+  });
+
+  it('reads the API examples and the red-green proof with their data and commit', () => {
+    assert.deepEqual(
+      items
+        .filter((item) => item.kind !== 'screenshots')
+        .map(({ id, kind, commit, files }) => ({ id, kind, commit, files })),
+      [
+        {
+          id: 'api-examples-on-this-pr',
+          kind: 'api-examples',
+          commit: 'a87b06c',
+          files: { data: 'https://media.example/pr/268/a87b06c-1/api.json' },
+        },
+        {
+          id: 'rules-fix',
+          kind: 'red-green',
+          commit: '3820697',
+          files: { data: 'https://media.example/pr/9/red-green.json' },
+        },
+      ],
+    );
+  });
+
+  it('prefers the manifest, and fills in only the kinds it lacks', () => {
+    const combined = combineEvidence([API_ITEM], items);
+    assert.deepEqual(
+      combined.map((item) => item.id),
+      ['configuration-api', SCREENSHOTS_ITEM_ID, 'rules-fix'],
+    );
+  });
+});
+
+describe('checking the head', () => {
+  const pushed = {
+    pullRequestHead: HEAD,
+    headBranch: '244-node-card',
+    localBranchCommit: HEAD,
+    currentBranch: '244-node-card',
+    hasUncommittedChanges: false,
+  };
+
+  it('accepts a pushed, clean head', () => {
+    assert.equal(describeHeadProblem(pushed), null);
+  });
+
+  it('accepts a checkout of another branch, or none of the PR’s', () => {
+    assert.equal(
+      describeHeadProblem({
+        ...pushed,
+        localBranchCommit: null,
+        currentBranch: 'main',
+        hasUncommittedChanges: true,
+      }),
+      null,
+    );
+  });
+
+  it('refuses a local branch the PR does not have', () => {
+    assert.match(
+      describeHeadProblem({ ...pushed, localBranchCommit: 'f00f00f00f' }),
+      /local branch 244-node-card is at f00f00f, but the PR is at abc1234/,
+    );
+  });
+
+  it('refuses uncommitted changes on the PR’s branch', () => {
+    assert.match(
+      describeHeadProblem({ ...pushed, hasUncommittedChanges: true }),
+      /uncommitted changes/,
+    );
+  });
+});
+
+describe('media files and assets', () => {
+  it('names a downloaded file by its upload folder and name', () => {
+    assert.equal(
+      mediaFileName(`${MEDIA}/nodes-sim-pi-desktop-before.png`),
+      'abc1234-20261202T070000Z-nodes-sim-pi-desktop-before.png',
+    );
+  });
+
+  it('maps the asset list, by file, back to the media urls', () => {
+    const media = [
+      { url: 'https://m/a.png', file: 'x-a.png' },
+      { url: 'https://m/b.png', file: 'x-b.png' },
+    ];
+    assert.deepEqual(toAssetUrlsByMediaUrl(media, { 'x-a.png': '/_blob/1' }), {
+      'https://m/a.png': '/_blob/1',
+    });
+  });
+});
+
+describe('the Presentation comment', () => {
+  const storyboard = buildStoryboard({
+    ...buildInputs(),
+    evidence: [API_ITEM],
+  });
+  const body = renderPresentationComment(
+    storyboard,
+    'https://claude.ai/artifact/deck',
+  );
+
+  it('links the deck and says it is private until shared', () => {
+    assert.ok(body.startsWith(`${PRESENTATION_MARKER}\n## Presentation`));
+    assert.match(
+      body,
+      /\[Open the deck\]\(https:\/\/claude\.ai\/artifact\/deck\)/,
+    );
+    assert.match(body, /private until it is shared from its Share menu/);
+  });
+
+  it('names stale and left-out evidence', () => {
+    assert.match(body, /`configuration-api` at `0ld0000`/);
+    assert.match(body, /`send-walkthrough` \(planned, but not on the PR/);
+  });
+
+  it('updates the marked comment, or posts one', async () => {
+    const calls = [];
+    const issueComments = {
+      list: async () => [{ id: 7, body: `${PRESENTATION_MARKER}\nold` }],
+      update: async (id, text) => calls.push(['update', id, text]),
+      create: async (number, text) => {
+        calls.push(['create', number, text]);
+        return { id: 8 };
+      },
+    };
+    assert.deepEqual(
+      await publishMarkedComment(
+        270,
+        PRESENTATION_MARKER,
+        'new',
+        issueComments,
+      ),
+      { action: 'updated', commentId: 7 },
+    );
+    issueComments.list = async () => [];
+    assert.deepEqual(
+      await publishMarkedComment(
+        270,
+        PRESENTATION_MARKER,
+        'new',
+        issueComments,
+      ),
+      { action: 'posted', commentId: 8 },
+    );
+    assert.deepEqual(calls, [
+      ['update', 7, 'new'],
+      ['create', 270, 'new'],
+    ]);
+  });
+});
+
+describe('arguments', () => {
+  it('takes a command and a PR number', () => {
+    assert.equal(parseArguments(['gather', '268']).pullRequest, 268);
+    assert.deepEqual(parseArguments(['comment', '268', 'https://x']).rest, [
+      'https://x',
+    ]);
+    assert.throws(() => parseArguments(['gather']), /Usage/);
+    assert.throws(() => parseArguments(['comment', '268']), /Usage/);
+    assert.throws(() => parseArguments(['publish', '268']), /Usage/);
+  });
+});

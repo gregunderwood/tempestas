@@ -1,0 +1,96 @@
+---
+name: present
+description: Build a Slides deck that tells a tempestas PR's story from its showcase plan and evidence, once review has ended, and post its link on the PR. Covers the storyboard, recapturing stale evidence, the narration, uploading the screenshots and video as deck assets, publishing the deck and the Presentation comment. Use after "Nits addressed", or when asked to present a PR or refresh its deck.
+---
+
+# Present a PR
+
+The deck is for **developers and product owners**: about ten slides that take them from the
+problem, through the change on screen and under the hood, to why it can be trusted and what review
+hardened. It is built from the showcase plan and the evidence already on the PR, never from
+anything made up. How the pieces fit is in [docs/Showcase.md](../../../docs/Showcase.md#presenting-a-pr).
+Follow these steps in order.
+
+## 1. Gather the evidence
+
+```bash
+tools/showcase/present.sh <pr>
+```
+
+It refuses to run until the review loop has ended (a `Nits addressed` comment, or a last `Review
+round N` with nothing blocking or important) and the PR's head is pushed, with no uncommitted
+changes on its branch here. Then it writes:
+
+- `dist/showcase/<pr>/storyboard.json`: the scenes, each with its words on screen (12 at most), its
+  narration, its evidence and its length;
+- `dist/showcase/<pr>/deck/project/`: the deck files for the Slides type;
+- `dist/showcase/<pr>/deck/media/` and `media.json`: the screenshots, stills and video to upload.
+
+It reads the manifest in this checkout, or the PR's marked comments when there is none. It prints
+evidence captured before head as **stale**, and any planned evidence it left out.
+
+## 2. Recapture stale evidence
+
+Run each command it prints, from a clean checkout of the PR's head, with `AWS_PROFILE=wayfinder`.
+They post fresh comments, so run step 1 again afterwards and check nothing is stale. Present does
+not recapture by itself: capture is slow and uses the shared stacks. If the AWS sign-in has
+expired, say so and present what there is: each stale slide's footer says when it was captured.
+
+## 3. Write the narration
+
+The storyboard's narration is drafted from the plan, the PR body and the review comments. Rewrite
+each scene's `narration` in `storyboard.json` for developers and product owners: what the slide
+shows, why it matters, in plain sentences a presenter can say. Tighten `onScreen` too, and any card
+text in `content` that reads badly (a finding's `problem` and `fix`, the `gate`). Keep `onScreen`
+to 12 words; the render refuses more. Never add a claim the evidence does not show.
+
+## 4. Create the deck
+
+Use the Artifact tool with the Slides type, once per PR:
+
+- `type_url`: `https://claude.ai/artifact/8jTsAFQMFDb2oA8MsPJ2eL`
+- `title`: `PR #<n>: <title>`, as in `deck.json`
+- `auto_open`: `after_first_write`
+
+On a rerun, reuse the deck linked from the PR's Presentation comment instead.
+
+## 5. Upload the media as deck assets
+
+Upload the files under `dist/showcase/<pr>/deck/media/` with `Artifact` publish, `url` the deck,
+`asset: true` and `file_paths` (25 at most a call). A file outside your working directory needs a
+call of its own, or a copy in your scratchpad first. Skip a video `media.json` marks
+`"isUploadable": false`: it is over the 20 MB a slide can play, so its slide shows the picture and
+links to the player.
+
+Write the results to `dist/showcase/<pr>/deck/assets.json`, by file name:
+
+```json
+{ "a1518fa-20261202T072141Z-dashboard-desktop-before.png": "/_blob/3c3f448dc58117cf8d9da308a330648c" }
+```
+
+## 6. Render and publish the deck
+
+```bash
+tools/showcase/present.sh render <pr>
+```
+
+It renders the edited storyboard with the asset map: an uploaded picture by its `/_blob/` url, a
+video on its poster, and anything not uploaded as an empty frame of the right size. Look at the
+slides before publishing; render each to a PNG, or preview them as the Slides type's
+`artifact-type/reference/viewer.md` says, and fix what reads badly in the storyboard, then render
+again.
+
+Publish with `url` the deck, `root` the folder that holds `project/` (copy it to your scratchpad
+if it is outside your working directory), `file_path` its `project/deck.json`, and `files` mapping
+`project/deck.css` and every `project/slides/<id>.html` to themselves. On a rerun, send only the
+slides that changed, and the index only if the slides or their order did.
+
+## 7. Post the Presentation comment
+
+```bash
+tools/showcase/present.sh comment <pr> <deck url>
+```
+
+It posts, or updates, the comment marked `<!-- showcase-presentation -->`, with the deck's link,
+the stale and left-out evidence, and the note that the deck is private until it is shared from its
+Share menu. Tell the user the same: only they can open the link until they share it.
