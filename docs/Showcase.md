@@ -108,8 +108,9 @@ node tools/showcase/plan-comment.mjs read <issue>               # prints the iss
 - **Both halves of the comment are rendered from the JSON**, so they cannot disagree. Change the
   plan by changing the file and posting again, never by editing the comment.
 - **The check refuses** an unknown kind, a missing field, an id that is not kebab-case or is
-  repeated, a `details` or request key its kind does not take, and a screenshot page written as a
-  route pattern, such as `nodes/:slug`, since a page must be concrete to be shot.
+  repeated, a key the plan, its story, an evidence item, its `details` or a request does not take,
+  and a screenshot page written as a route pattern, such as `nodes/:slug`, since a page must be
+  concrete to be shot.
 - **It warns** about a screenshot page with no route in `apps/web/src/app/app.routes.ts` or the
   report tabs in `apps/web/src/app/features/reports/report-tabs.ts`, and a request no
   `apps/server` controller handles. That is right only when the issue adds the page or route.
