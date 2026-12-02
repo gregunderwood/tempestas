@@ -156,8 +156,8 @@ are, in [../apps/sim/tests/test_scenarios.py](../apps/sim/tests/test_scenarios.p
 
 ### Screenshots on a PR
 
-What a PR shows is planned when its issue starts, in a showcase plan on the issue. Screenshots and
-the video below are two of its evidence kinds; see [Showcase.md](Showcase.md).
+What a PR shows is planned when its issue starts, in a showcase plan on the issue. Screenshots are
+one of its evidence kinds; see [Showcase.md](Showcase.md).
 
 A diff does not show what a page looks like on a phone, or what it looked like before. Any PR that
 changes what a page shows posts before-and-after screenshots at desktop and phone width before
@@ -205,102 +205,7 @@ then:
 - **tears everything down**, even on failure: the processes stopped, both databases dropped, the
   base's temporary worktree removed.
 
-### Video of a PR
-
-A screenshot shows one moment. For a PR about behaviour, such as a press, a confirmation, then a
-node working through an update, the reviewer watches the stack specs run instead:
-
-```bash
-tools/pr-video.sh 164                                             # every stack spec
-tools/pr-video.sh 164 apps/web-e2e/src/stack/node-update.spec.ts  # only these
-```
-
-Like the screenshots, it runs from the PR's pushed, clean head, and checks for the PR media
-bucket before recording. It then:
-
-- **needs ffmpeg**: `$FFMPEG` if set, otherwise `ffmpeg` on the `PATH`. It stops before recording
-  if there is neither. Install it with `sudo apt install ffmpeg`.
-- **records the specs** by running `tools/e2e-stack.sh` with `E2E_STACK_VIDEOS_FOLDER` set, which
-  turns on Playwright's video of each test at 1280 × 860. A failing spec stops it, so only a
-  passing run is posted. Playwright records with its own small LGPL ffmpeg build, which the script
-  fetches into Playwright's cache with `npx playwright install ffmpeg` the first time.
-- **joins each spec's tests into one mp4**. The reporter in
-  [../apps/web-e2e/src/support/test-videos-reporter.ts](../apps/web-e2e/src/support/test-videos-reporter.ts)
-  collects each test's webm in run order, and
-  [../tools/pr-video/join-test-videos.mjs](../tools/pr-video/join-test-videos.mjs) encodes them
-  with libx264, joins them, and writes `<spec>.test-starts.json`: where each test starts in the
-  joined video. The player and the comment list these as steps.
-- **converts each mp4 to a GIF** with the same ffmpeg. GitHub plays a GIF inline in a comment but
-  not an mp4 posted through the API.
-- **writes a player page to `dist/pr-video/<pr>/`**: `index.html` from
-  [../tools/pr-video/player.html](../tools/pr-video/player.html), `videos.json`, and the mp4s. It
-  plays each video with speed from 0.25× to 2×, frame stepping, and a jump to each test.
-- **uploads the player, the mp4s and the GIFs** to the PR media bucket, into one folder for this
-  run, and posts or updates one "Video" comment. For each spec, the comment gives its tests as
-  steps, the GIF inline, a link to the player, and a link to download the mp4.
-
-Anyone who can read the PR can open the player: it is served from the same folder as the videos.
-
-### Paced walkthroughs
-
-A PR video is the stack specs at test speed: no captions, no pause on the result, and a wait for a
-node looks the same as a click. A walkthrough is a story for a person instead, with its own short
-script and a recorder paced for reading:
-
-```bash
-tools/showcase/walkthrough.sh 270                      # every walkthrough, posted on PR #270
-tools/showcase/walkthrough.sh 270 node-configuration   # only this one
-npx nx record-walkthroughs web-e2e                     # record them locally, post nothing
-WALKTHROUGH_TEMPO=present npx nx record-walkthroughs web-e2e   # slower, with larger captions
-```
-
-- **The scripts are `apps/web-e2e/src/walkthroughs/*.walk.ts`**: scenes of `caption`, `click`,
-  `type`, `choose`, `waitFor` and `emphasis`. How to write one is in
-  [../apps/web-e2e/src/walkthroughs/README.md](../apps/web-e2e/src/walkthroughs/README.md).
-- **Every wait comes from [../tools/showcase/pacing.mjs](../tools/showcase/pacing.mjs)**, which
-  has tests in the tools gate. The cursor glides 300–1000 ms by distance and rests 350 ms before
-  the click; typing runs at about 14 characters a second, and anything longer than 1.8 s of typing
-  is pasted; a caption is held `max(1.2 s, words × 280 ms + 800 ms)` after the page settles; an
-  emphasis holds 2.5 s; scrolling takes 600 ms; each scene opens on a 2 s chapter card. A scene
-  over 30 s or a walkthrough over 3 minutes is warned about. `present` slows all of it by 1.35×
-  and enlarges the captions. Authors never write a wait.
-- **The recording is a sharp 1920 × 1080 of the app's 1280-pixel layout.** The walkthrough config,
-  [../apps/web-e2e/playwright.walkthrough.config.ts](../apps/web-e2e/playwright.walkthrough.config.ts),
-  runs Chrome with `--force-device-scale-factor=1.5` as well as `deviceScaleFactor: 1.5` on a
-  1280 × 720 viewport. Without the flag, Playwright's screencast comes out at 1280 × 720 whatever
-  the scale factor; with it, the frames are rendered at 1.5×. The page is not zoomed, so menus,
-  dialogs and click points line up as in the app.
-- **Frames come from `page.screencast`**, as JPEGs, into `dist/showcase/walkthroughs/<name>/frames`.
-  Each output frame at 30 fps shows the newest frame that had arrived by its wall-clock time, so a
-  still page repeats its last frame. Frames of any other size, such as the first ones at the
-  window's size, are dropped. They are encoded after the run, with libx264 at CRF 18, so a slow
-  encoder never holds the screencast back.
-- **The cursor, captions and spotlight are overlays** through `page.screencast.showOverlay`, and
-  chapter cards are `showChapter`. Playwright's own `showActions` cursor is not used: it glides in
-  at most 400 ms, too short for a long move.
-- **A caption never covers what is being shown.** A caption describes the step after it, so that
-  step's target is scrolled into view first. The caption is measured in the page and placed at the
-  bottom, at the top, or beside an open dialog, whichever clears both that target and any dialog;
-  [../tools/showcase/caption-placement.mjs](../tools/showcase/caption-placement.mjs) chooses, with
-  tests, and the run warns about any caption that still lands on its subject. A click that moves
-  to another page or opens or closes a dialog takes the caption away, since it described what was
-  on screen before. The cursor moves off anything spotlighted.
-- **A real wait is recorded in full, on screen, then squeezed.** `waitFor` first brings its
-  target into view, and the wait is timed from there. A `waitFor` with `{ timelapse: true }` that
-  took 3 s or more is sped up to 2 s with ffmpeg's `trim` and `setpts`, under a "⏩ 8 s later"
-  badge giving the real seconds. A shorter wait plays at real speed, and with no time-lapse the
-  real-time video is the final one, not encoded twice. A time-lapse is never unlabelled: latency
-  is part of what the system does.
-- **Each walkthrough writes a folder**: `<name>.mp4`, `chapters.json`, `captions.vtt`,
-  `poster-<n>.png` (after each chapter card, and the end), `walkthrough.json`, and `timeline.json`,
-  which has every step's measured and planned times, for checking the pacing.
-- **`walkthrough.sh` posts them** the way `tools/pr-video.sh` posts videos: one player page from
-  [../tools/pr-video/player.html](../tools/pr-video/player.html), with each chapter as a step, the
-  mp4s, GIFs, captions, posters and `<name>.timeline.json` uploaded to the PR media bucket, and
-  one comment marked `<!-- showcase-walkthrough -->`, updated on a rerun. It also adds or replaces
-  a `walkthrough` item per walkthrough in `dist/showcase/<pr>/manifest.json`.
-- **`record-walkthroughs` is not in the gate.** It runs every walkthrough on the e2e stack, so a
-  walkthrough that no longer matches the app fails the next time anyone records it.
+Videos of a PR and paced walkthroughs are in [Showcase.md](Showcase.md#recording-what-a-pr-does).
 
 ### Where PR media is stored
 
@@ -564,7 +469,6 @@ And `mosquitto_pub -r` of a `gpio/set` **must** be dropped and alarmed.
 - A new class of test appears (fault injection, contract, e2e)
 - `tools/pr-screenshots.sh` changes how it starts its stack, how it captures a page or where it
   stores images
-- `tools/pr-video.sh` changes what it records or what its comment and player show
 - `tools/pr-media/stack.yml` or `tools/lib/pull-request-media.sh` changes where media is stored,
   how long it is kept or what is public
 - `tools/seed-runtime-history.mjs` or `tools/seed-reading-history.mjs` changes which databases it

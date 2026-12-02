@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/pr-video.sh <pr> [spec...]
 # Records the stack specs, uploads them with a player page to the PR media storage, and posts them on the PR.
-# When and how to use it: docs/Testing.md.
+# When and how to use it: docs/Showcase.md.
 
 set -euo pipefail
 
