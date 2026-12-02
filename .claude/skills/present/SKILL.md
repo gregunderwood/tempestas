@@ -94,3 +94,14 @@ tools/showcase/present.sh comment <pr> <deck url>
 It posts, or updates, the comment marked `<!-- showcase-presentation -->`, with the deck's link,
 the stale and left-out evidence, and the note that the deck is private until it is shared from its
 Share menu. Tell the user the same: only they can open the link until they share it.
+
+## 8. Make the reel, if asked
+
+A reel tells the same story without a presenter. Once the storyboard is final:
+
+```bash
+tools/showcase/reel.sh --local <pr>   # render it, then watch dist/showcase/<pr>/reel/player/reel.mp4
+tools/showcase/reel.sh <pr>           # upload it and post the Reel comment
+```
+
+Details are in [docs/Showcase.md](../../../docs/Showcase.md#a-reel-that-plays-by-itself).

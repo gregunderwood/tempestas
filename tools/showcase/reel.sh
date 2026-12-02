@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# tools/showcase/reel.sh <pr>                       render the PR's storyboard into a reel, upload it with a player page, and post it on the PR
+# tools/showcase/reel.sh --comment-on <other> <pr>  the same, posted on another PR, such as the one building the reel tool
+# tools/showcase/reel.sh --local <pr>               render it only, into dist/showcase/<pr>/reel/player
+# Run tools/showcase/present.sh <pr> first: the reel is made from its storyboard. When and how: docs/Showcase.md.
+
+set -euo pipefail
+
+readonly USAGE="Usage: tools/showcase/reel.sh [--local | --comment-on <pr>] <pr>"
+readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly TOOL_NAME="reel"
+readonly COMMENT_MARKER="<!-- showcase-reel -->"
+readonly REEL_SCRIPT="$REPO_ROOT/tools/showcase/reel.mjs"
+
+source "$REPO_ROOT/tools/lib/console.sh"
+source "$REPO_ROOT/tools/lib/failure.sh"
+source "$REPO_ROOT/tools/lib/ffmpeg.sh"
+source "$REPO_ROOT/tools/lib/pull-request-media.sh"
+
+PULL_REQUEST=""
+COMMENT_ON=""
+IS_LOCAL=false
+WORK_DIR=""
+FFMPEG_PATH=""
+
+main() {
+  parse_arguments "$@"
+  cd "$REPO_ROOT"
+  FFMPEG_PATH="$(find_ffmpeg)"
+  require_storyboard_at_head
+  $IS_LOCAL || require_media_storage
+  WORK_DIR="$(mktemp -d -t reel.XXXXXX)"
+  trap tear_down EXIT
+
+  render_reel
+  if $IS_LOCAL; then
+    say "Nothing uploaded or posted. The reel is in $(player_folder)"
+    return
+  fi
+  publish_media "$(player_folder)"/*
+  post_reel_comment
+  update_manifest
+}
+
+parse_arguments() {
+  while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+      --local) IS_LOCAL=true ;;
+      --comment-on) COMMENT_ON="${2:-}" && shift ;;
+      *) usage_error ;;
+    esac
+    shift
+  done
+  [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || usage_error
+  PULL_REQUEST="$1"
+  COMMENT_ON="${COMMENT_ON:-$PULL_REQUEST}"
+  [[ "$COMMENT_ON" =~ ^[0-9]+$ ]] || usage_error
+}
+
+usage_error() {
+  echo "$USAGE" >&2
+  exit 2
+}
+
+# The reel shows what the storyboard shows, so it is the storyboard, not this checkout, that must be at the PR's head.
+require_storyboard_at_head() {
+  local storyboard="$REPO_ROOT/dist/showcase/$PULL_REQUEST/storyboard.json"
+  [[ -f "$storyboard" ]] || fail "there is no $storyboard. Run tools/showcase/present.sh $PULL_REQUEST first."
+  HEAD_SHA="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).head)' "$storyboard")"
+  local pull_request_head
+  pull_request_head="$(gh pr view "$PULL_REQUEST" --json headRefOid --jq .headRefOid)"
+  if [[ "$HEAD_SHA" != "$pull_request_head" ]]; then
+    fail "the storyboard was built at ${HEAD_SHA:0:7}, but PR #$PULL_REQUEST is at ${pull_request_head:0:7}. Run tools/showcase/present.sh $PULL_REQUEST again first."
+  fi
+}
+
+render_reel() {
+  say "Rendering the reel of PR #$PULL_REQUEST"
+  FFMPEG="$FFMPEG_PATH" node "$REEL_SCRIPT" render "$PULL_REQUEST"
+}
+
+player_folder() {
+  echo "$REPO_ROOT/dist/showcase/$PULL_REQUEST/reel/player"
+}
+
+post_reel_comment() {
+  say "Posting the reel on PR #$COMMENT_ON"
+  node "$REEL_SCRIPT" comment "$PULL_REQUEST" "$(media_url_base)" "$COMMENT_MARKER" "$COMMENT_ON" >"$WORK_DIR/comment.md"
+  PULL_REQUEST="$COMMENT_ON" post_marked_comment "$COMMENT_MARKER" "$WORK_DIR/comment.md"
+}
+
+update_manifest() {
+  say "Recording it in the showcase manifest"
+  node "$REEL_SCRIPT" manifest "$PULL_REQUEST" "$(media_url_base)" "$COMMENT_MARKER"
+}
+
+tear_down() {
+  local exit_status=$?
+  rm -rf "$WORK_DIR"
+  exit "$exit_status"
+}
+
+main "$@"

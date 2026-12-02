@@ -19,6 +19,7 @@ readonly GIF_FILTER="fps=8,scale=800:-1:flags=lanczos,split[frames][copy];[frame
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
+source "$REPO_ROOT/tools/lib/ffmpeg.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
 
 PULL_REQUEST=""
@@ -55,17 +56,6 @@ parse_arguments() {
 usage_error() {
   echo "$USAGE" >&2
   exit 2
-}
-
-find_ffmpeg() {
-  if [[ -n "${FFMPEG:-}" ]]; then
-    [[ -x "$FFMPEG" ]] || fail "FFMPEG is set to $FFMPEG, which is not an executable file"
-    echo "$FFMPEG"
-  elif command -v ffmpeg >/dev/null; then
-    command -v ffmpeg
-  else
-    fail "found no ffmpeg on the PATH. Install it with: sudo apt install ffmpeg (or set FFMPEG to one)"
-  fi
 }
 
 choose_walkthroughs() {

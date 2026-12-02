@@ -21,7 +21,7 @@ import {
   FRAMES_PER_SECOND,
   H264_OPTIONS,
   readFfmpegPath,
-} from './screencast-recorder';
+} from '@tempestas/showcase/video-encoding.mjs';
 
 export interface FinishedWalkthrough {
   videoFile: string;
