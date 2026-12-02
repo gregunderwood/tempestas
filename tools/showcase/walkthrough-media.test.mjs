@@ -58,6 +58,7 @@ describe('buildPlayerEntry', () => {
 
     assert.equal(entry.gif, 'node-configuration.gif');
     assert.equal(entry.captions, 'node-configuration.captions.vtt');
+    assert.equal(entry.timeline, 'node-configuration.timeline.json');
     assert.deepEqual(entry.posters, [
       'node-configuration.poster-1.png',
       'node-configuration.poster-2.png',
@@ -77,6 +78,7 @@ describe('renderWalkthroughComment', () => {
     assert.ok(comment.includes(`<img src="${MEDIA}/node-configuration.gif"`));
     assert.ok(comment.includes(`(${MEDIA}/index.html)`));
     assert.ok(comment.includes(`(${MEDIA}/node-configuration.mp4)`));
+    assert.ok(comment.includes(`(${MEDIA}/node-configuration.timeline.json)`));
   });
 
   it('lists the chapters with where each starts', () => {

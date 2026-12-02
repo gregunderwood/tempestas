@@ -6,7 +6,7 @@ const DEFAULT_WAIT_MILLISECONDS = 30_000;
 
 export type Step =
   | { verb: 'caption'; text: string }
-  | { verb: 'click'; target: Target }
+  | { verb: 'click'; target: Target; isNavigating: boolean }
   | { verb: 'type'; target: Target; text: string }
   | { verb: 'choose'; field: string; option: string }
   | {
@@ -41,8 +41,13 @@ export function caption(text: string): Step {
   return { verb: 'caption', text };
 }
 
-export function click(target: Target): Step {
-  return { verb: 'click', target };
+export interface ClickOptions {
+  navigates?: boolean;
+}
+
+// A click that navigates says so, since the router changes the URL a moment after the click.
+export function click(target: Target, options: ClickOptions = {}): Step {
+  return { verb: 'click', target, isNavigating: options.navigates ?? false };
 }
 
 export function type(target: Target, text: string): Step {
