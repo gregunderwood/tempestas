@@ -254,7 +254,7 @@ Nodes were configured by hand.
 ## Verified locally
 
 - **Gate:** \`nx run-many\` passes for all 8 projects.
-- **Bench run on taldain.** Stopped the agent and watched each line fall.
+- **Bench run on taldain:** Stopped the agent and watched each line fall.
   - sub detail
 - **a failing test name**: not a check of its own
 

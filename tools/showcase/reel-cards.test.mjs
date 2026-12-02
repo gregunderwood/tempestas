@@ -16,6 +16,7 @@ import {
 import { buildStoryboard } from './storyboard.mjs';
 import {
   API_ITEM,
+  HEAD,
   RED_GREEN_ITEM,
   WALKTHROUGH_ITEM,
   buildInputs,
@@ -26,6 +27,7 @@ function buildFullStoryboard() {
   const evidence = combineEvidence(
     [WALKTHROUGH_ITEM, API_ITEM, RED_GREEN_ITEM],
     readEvidenceFromComments(inputs.comments),
+    HEAD,
   );
   return buildStoryboard({ ...inputs, evidence });
 }
@@ -115,6 +117,15 @@ describe('reel cards', () => {
       'Proven by refusal.spec.ts.',
       'To be proven by a bench run on taldain.',
     ]);
+  });
+
+  it('carries the verified scene’s review note onto its card', () => {
+    const verified = storyboard.scenes.find((scene) => scene.id === 'verified');
+    const card = describeSceneCard(storyboard, {
+      ...verified,
+      content: { ...verified.content, reviewNote: 'Review stopped at round 3' },
+    });
+    assert.ok(card.details.includes('Review stopped at round 3'));
   });
 
   it('opens on the PR’s title and ends on its link', () => {

@@ -17,6 +17,7 @@ import {
 import { buildStoryboard } from './storyboard.mjs';
 import {
   API_ITEM,
+  HEAD,
   RED_GREEN_ITEM,
   WALKTHROUGH_ITEM,
   buildInputs,
@@ -27,6 +28,7 @@ function buildFullStoryboard() {
   const evidence = combineEvidence(
     [WALKTHROUGH_ITEM, API_ITEM, RED_GREEN_ITEM],
     readEvidenceFromComments(inputs.comments),
+    HEAD,
   );
   return buildStoryboard({ ...inputs, evidence });
 }

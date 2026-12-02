@@ -19,7 +19,9 @@ import {
   MEDIA,
   OLD_COMMIT,
   RED_GREEN_ITEM,
+  ADDRESSED_COMMENT,
   PLAN,
+  REVIEW_COMMENT,
   SCREENSHOTS_COMMENT,
   WALKTHROUGH_COMMENT,
   WALKTHROUGH_ITEM,
@@ -31,6 +33,7 @@ function buildFullStoryboard() {
   const evidence = combineEvidence(
     [WALKTHROUGH_ITEM, API_ITEM, RED_GREEN_ITEM],
     readEvidenceFromComments(inputs.comments),
+    HEAD,
   );
   return buildStoryboard({ ...inputs, evidence });
 }
@@ -142,7 +145,7 @@ describe('the storyboard', () => {
       { proof: 'node-configurations.service.spec.ts', shownBy: null },
       {
         proof: 'taldain bench run',
-        shownBy: 'a bench run in Verified locally',
+        shownBy: 'the bench run on taldain in Verified locally',
       },
     ]);
     assert.equal(safety.content.isProven, false);
@@ -156,7 +159,7 @@ describe('the storyboard', () => {
     const verified = findScene(storyboard, 'verified');
     assert.equal(
       verified.content.gate,
-      'GitHub’s gate check passed at abc1234: lint, typecheck, tests, build, the migration round trip and server coverage.',
+      'GitHub’s gate check passed at abc1234.',
     );
     assert.equal(
       verified.onScreen,
@@ -318,7 +321,7 @@ describe('a safety proof the PR shows', () => {
   it('counts a red-green spec that is green at head', () => {
     const plan = structuredClone(PLAN);
     plan.evidence.find((item) => item.kind === 'safety').details.provenBy = [
-      'refusal.spec.ts',
+      'apps/server/src/app/nodes/refusal.spec.ts',
     ];
     const storyboard = buildStoryboard({
       ...buildInputs({ plan }),
@@ -326,7 +329,10 @@ describe('a safety proof the PR shows', () => {
     });
     const safety = findScene(storyboard, 'nothing-sent-unseen');
     assert.equal(safety.content.isProven, true);
-    assert.match(safety.narration, /Proven by refusal.spec.ts \(green at head/);
+    assert.match(
+      safety.narration,
+      /Proven by apps\/server\/src\/app\/nodes\/refusal.spec.ts \(green at head/,
+    );
   });
 });
 
@@ -438,6 +444,130 @@ describe('a walkthrough read from its PR comment', () => {
   });
 });
 
+describe('walkthroughs from the manifest and the PR', () => {
+  it('keeps fresh comment walkthroughs beside a stale manifest one', () => {
+    const otherScript = 'apps/web-e2e/src/walkthroughs/node-update.walk.ts';
+    const staleManifestItem = {
+      ...WALKTHROUGH_ITEM,
+      id: 'node-update',
+      script: otherScript,
+      commit: OLD_COMMIT,
+    };
+    const commentItems = readEvidenceFromComments([
+      { body: WALKTHROUGH_COMMENT },
+    ]);
+    const freshUpdate = {
+      ...commentItems[0],
+      id: 'node-update',
+      script: otherScript,
+    };
+    const combined = combineEvidence(
+      [staleManifestItem],
+      [...commentItems, freshUpdate],
+      HEAD,
+    );
+    assert.deepEqual(
+      combined.map((item) => [item.id, item.commit]),
+      [
+        ['node-update', HEAD],
+        ['node-configuration', HEAD],
+      ],
+    );
+    const storyboard = buildStoryboard({
+      ...buildInputs({ comments: [] }),
+      evidence: combined,
+    });
+    assert.ok(!storyboard.leftOut.some((item) => item.kind === 'walkthrough'));
+    assert.ok(!storyboard.stale.some((item) => item.kind === 'walkthrough'));
+  });
+});
+
+describe('a bench proof', () => {
+  function buildWithVerified(verifiedBullets) {
+    const body = `Closes #244.\n\nWhy.\n\n## Verified locally\n\n${verifiedBullets}\n`;
+    const storyboard = buildStoryboard(
+      buildInputs({ pullRequest: { ...buildInputs().pullRequest, body } }),
+    );
+    return findScene(storyboard, 'nothing-sent-unseen').content.proofs[1];
+  }
+
+  it('counts only a bullet led by "Bench run on <host>:" for a proof naming that host', () => {
+    assert.equal(
+      buildWithVerified('- **Bench run on taldain:** each line fell.').shownBy,
+      'the bench run on taldain in Verified locally',
+    );
+    assert.equal(
+      buildWithVerified('- Bench run on taldain: each line fell.').shownBy,
+      'the bench run on taldain in Verified locally',
+    );
+  });
+
+  it('never infers one from prose about a bench run', () => {
+    for (const bullet of [
+      '- **Not bench-run on taldain yet.** That waits on the agent release.',
+      '- The bench test on taldain is still to do, after merge.',
+      '- **Bench run on braize:** each line fell.',
+    ]) {
+      assert.equal(buildWithVerified(bullet).shownBy, null, bullet);
+    }
+  });
+});
+
+describe('a spec proof', () => {
+  it('matches the red-green spec path exactly, never part of it', () => {
+    for (const [provenBy, isShown] of [
+      ['apps/server/src/app/nodes/refusal.spec.ts', true],
+      ['refusal.spec.ts', false],
+      ['apps/server/src/app/nodes/other-refusal.spec.ts', false],
+    ]) {
+      const plan = structuredClone(PLAN);
+      plan.evidence.find((item) => item.kind === 'safety').details.provenBy = [
+        provenBy,
+      ];
+      const storyboard = buildStoryboard({
+        ...buildInputs({ plan }),
+        evidence: [RED_GREEN_ITEM],
+      });
+      assert.equal(
+        findScene(storyboard, 'nothing-sent-unseen').content.isProven,
+        isShown,
+        provenBy,
+      );
+    }
+  });
+});
+
+describe('a review stopped at the round-3 cap', () => {
+  it('says so on the verified slide', () => {
+    const roundThree = REVIEW_COMMENT.replace(
+      'Review round 1',
+      'Review round 3',
+    );
+    const storyboard = buildStoryboard(
+      buildInputs({
+        comments: [
+          { id: 1, body: roundThree },
+          {
+            id: 2,
+            body: ADDRESSED_COMMENT.replace('Round 1', 'Round 3'),
+          },
+        ],
+      }),
+    );
+    const verified = findScene(storyboard, 'verified');
+    assert.equal(
+      verified.content.reviewNote,
+      'Review stopped at the round-3 cap',
+    );
+    assert.match(verified.narration, /Review stopped at the round-3 cap/);
+  });
+
+  it('is not claimed for a review that ended clean', () => {
+    const verified = findScene(buildFullStoryboard(), 'verified');
+    assert.equal(verified.content.reviewNote, null);
+  });
+});
+
 describe('slide ids', () => {
   it('are unique and at most 64 characters', () => {
     const plan = structuredClone(PLAN);
@@ -453,6 +583,7 @@ describe('slide ids', () => {
       evidence: combineEvidence(
         [RED_GREEN_ITEM],
         readEvidenceFromComments([{ body: longComment }]),
+        HEAD,
       ),
     });
     const ids = storyboard.scenes.map((scene) => scene.id);

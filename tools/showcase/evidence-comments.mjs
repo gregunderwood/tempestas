@@ -1,5 +1,6 @@
 import { API_EXAMPLES_KIND, API_EXAMPLES_MARKER } from './api-examples.mjs';
 import { RED_GREEN_KIND, RED_GREEN_MARKER } from './red-green-proof.mjs';
+import { isCapturedAt } from './storyboard.mjs';
 
 export const SCREENSHOTS_MARKER = '<!-- pr-screenshots -->';
 export const SCREENSHOTS_KIND = 'screenshots';
@@ -66,12 +67,29 @@ export function readEvidenceFromComments(comments) {
   });
 }
 
-export function combineEvidence(manifestItems, commentItems) {
-  const manifestKinds = new Set(manifestItems.map((item) => item.kind));
-  return [
-    ...manifestItems,
-    ...commentItems.filter((item) => !manifestKinds.has(item.kind)),
-  ];
+// Each source keeps its own items, matched by what they capture; a copy taken at head wins over an older one.
+export function combineEvidence(manifestItems, commentItems, headSha) {
+  const itemsByKey = new Map(
+    manifestItems.map((item) => [describeEvidenceKey(item), item]),
+  );
+  for (const commentItem of commentItems) {
+    const key = describeEvidenceKey(commentItem);
+    const manifestItem = itemsByKey.get(key);
+    if (!manifestItem || isFresherCopy(commentItem, manifestItem, headSha)) {
+      itemsByKey.set(key, commentItem);
+    }
+  }
+  return [...itemsByKey.values()];
+}
+
+function describeEvidenceKey(item) {
+  const name =
+    item.kind === WALKTHROUGH_KIND ? (item.script ?? item.id) : item.id;
+  return `${item.kind}:${name}`;
+}
+
+function isFresherCopy(candidate, current, headSha) {
+  return isCapturedAt(candidate, headSha) && !isCapturedAt(current, headSha);
 }
 
 function readScreenshotsComment(body) {

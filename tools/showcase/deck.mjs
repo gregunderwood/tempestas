@@ -5,7 +5,7 @@ import {
   describeExchangeStatus,
   shortenCommit,
 } from './storyboard.mjs';
-import { limitWords } from './markdown-text.mjs';
+import { limitToSentences } from './markdown-text.mjs';
 import { formatClock } from './walkthrough-media.mjs';
 
 export const DECK_FILES_FOLDER = 'project';
@@ -47,6 +47,7 @@ const IMAGE_BOXES = {
   desktopAlone: { width: 960, height: 560 },
   phoneAlone: { width: 300, height: 560 },
   video: { width: 996, height: 560 },
+  focus: { width: 1240, height: 560 },
 };
 
 const SLIDE_RENDERERS = {
@@ -190,7 +191,7 @@ function renderCover(storyboard) {
 
 function describeCoverNotes(storyboard) {
   const sentences = [
-    `PR #${storyboard.pullRequest}, ${storyboard.title}. ${storyboard.scenes.length} slides follow, for ${storyboard.audience}, from the showcase plan and the evidence on the PR.`,
+    `PR #${storyboard.pullRequest}, ${storyboard.title}. ${storyboard.scenes.length} slides follow, for ${storyboard.audience}, from ${storyboard.issue ? `the showcase plan on #${storyboard.issue}` : 'the PR body'} and the evidence on the PR.`,
   ];
   if (storyboard.stale.length > 0) {
     sentences.push(
@@ -268,6 +269,7 @@ function renderStatementBody(deck, scene) {
 
 function renderScreenshotsBody(deck, scene) {
   const { content } = scene;
+  if (content.focus) return renderFocusedScreenshot(deck, content);
   if (!content.hasBefore) {
     return {
       body: [
@@ -282,6 +284,33 @@ function renderScreenshotsBody(deck, scene) {
       '<div class="shot-row">',
       renderShotSide(deck, 'Before', content, 'before', 'Pair'),
       renderShotSide(deck, 'After', content, 'after', 'Pair'),
+      '</div>',
+    ],
+  };
+}
+
+// A full-page shot shrunk to a slide is unreadable, so the narration step can point at a crop of the part that matters.
+function renderFocusedScreenshot(deck, content) {
+  return {
+    body: [
+      '<div class="shot-row">',
+      '<div class="shot-side after">',
+      `<p class="side-label">${escapeHtml(content.focus.label)}</p>`,
+      '<div class="shot-frames">',
+      renderImage(deck, {
+        url: content.focus.url,
+        alt: content.focus.alt,
+        box: IMAGE_BOXES.focus,
+        classes: 'screenshot',
+      }),
+      renderImage(deck, {
+        url: content.phone.after,
+        alt: `${content.page} at phone width, after`,
+        box: IMAGE_BOXES.phoneAlone,
+        classes: 'screenshot',
+      }),
+      '</div>',
+      '</div>',
       '</div>',
     ],
   };
@@ -449,7 +478,12 @@ function renderVerifiedBody(deck, scene) {
     body: [
       ...(content.gate
         ? [
-            `<div class="card gate"><p class="gate-text"><b>The gate.</b> ${escapeHtml(content.gate)}</p></div>`,
+            `<div class="card gate"><p class="gate-text"><b>The gate.</b> ${escapeHtml(content.gate)}${content.gateUrl ? ` <a href="${escapeAttribute(content.gateUrl)}">See the run</a>` : ''}</p></div>`,
+          ]
+        : []),
+      ...(content.reviewNote
+        ? [
+            `<div class="card review-note"><p class="gate-text"><b>${escapeHtml(content.reviewNote)}.</b> Its last findings were fixed, but no later round reviewed the fixes.</p></div>`,
           ]
         : []),
       '<ul class="plain-list">',
@@ -479,13 +513,13 @@ function renderReviewBody(deck, scene) {
 function renderFindingCard(finding) {
   const answerLabel = { fixed: 'Fixed', declined: 'Declined' }[finding.outcome];
   const answer = answerLabel
-    ? `<p class="finding-fix"><b>${answerLabel}:</b> ${escapeHtml(limitWords(finding.fix, FINDING_WORDS_AT_MOST))}</p>`
+    ? `<p class="finding-fix"><b>${answerLabel}:</b> ${escapeHtml(limitToSentences(finding.fix, FINDING_WORDS_AT_MOST))}</p>`
     : '<p class="finding-fix">The answer is not on the PR.</p>';
   return [
     `<div class="card finding ${finding.rating}">`,
     `<p class="rating">Round ${finding.round}, ${finding.rating}</p>`,
     `<h3 class="finding-where">${escapeHtml(finding.location?.split('/').at(-1) ?? 'the PR')}</h3>`,
-    `<p class="finding-problem">${escapeHtml(limitWords(finding.problem, FINDING_WORDS_AT_MOST))}</p>`,
+    `<p class="finding-problem">${escapeHtml(limitToSentences(finding.problem, FINDING_WORDS_AT_MOST))}</p>`,
     answer,
     '</div>',
   ].join('\n');

@@ -84,12 +84,24 @@ describe('reading evidence back from the PR’s comments', () => {
     );
   });
 
-  it('prefers the manifest, and fills in only the kinds it lacks', () => {
-    const combined = combineEvidence([API_ITEM], items);
+  it('keeps every item by what it captures, so different ids all stay', () => {
+    const combined = combineEvidence([API_ITEM], items, HEAD);
     assert.deepEqual(
       combined.map((item) => item.id),
-      ['configuration-api', SCREENSHOTS_ITEM_ID, 'rules-fix'],
+      [
+        'configuration-api',
+        SCREENSHOTS_ITEM_ID,
+        'api-examples-on-this-pr',
+        'rules-fix',
+      ],
     );
+  });
+
+  it('keeps the manifest’s copy of an item unless the comment’s is the one taken at head', () => {
+    const atHead = { ...API_ITEM, commit: HEAD.slice(0, 7) };
+    const commentCopy = { ...API_ITEM, commit: '0ld0000', files: {} };
+    assert.equal(combineEvidence([atHead], [commentCopy], HEAD)[0], atHead);
+    assert.equal(combineEvidence([commentCopy], [atHead], HEAD)[0], atHead);
   });
 });
 
@@ -147,6 +159,7 @@ describe('media files and assets', () => {
       { url: 'https://m/b.png', file: 'x-b.png' },
     ];
     assert.deepEqual(toAssetUrlsByMediaUrl(media, { 'x-a.png': '/_blob/1' }), {
+      'media/x-a.png': '/_blob/1',
       'https://m/a.png': '/_blob/1',
     });
   });
