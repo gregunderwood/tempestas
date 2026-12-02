@@ -118,9 +118,19 @@ keeps it to tags:
 - a tag ruleset lets only repository admins make, move or delete a `v*` tag,
 - any repository-wide `RELEASE_SIGNING_KEY` is deleted.
 
-Run it again with the backup to restore any of these. **A pre-release is signed by the same key**, so
-a box that checks signatures trusts it as much as a final release. Whatever installs releases
-(#113, #184) takes only final ones unless told otherwise.
+Run it again with the backup to restore all three: it removes any other policy on the
+environment and overwrites the ruleset. **Run it before the first tag.** A job that names an
+environment still reads repository secrets, and GitHub makes a named environment with no
+restrictions on its first use, so until then a `v*` tag from any commit signs with the
+repository-wide key.
+
+"Only admins" means anything acting as the owner too: a tool or agent pushing with the owner's
+token bypasses the ruleset. A required reviewer on the `release` environment would make every
+signing wait for a person's approval in the Actions page.
+
+**A pre-release is signed by the same key**, so a box that checks signatures trusts it as much as
+a final release. Whatever installs releases (#113, #184) takes only final ones unless told
+otherwise.
 
 `sign-release.sh` checks every signature against the committed public half before publishing, so a
 secret that does not match the key the boxes trust stops the release.

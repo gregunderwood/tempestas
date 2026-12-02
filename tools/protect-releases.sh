@@ -24,22 +24,35 @@ require_backup() {
   fi
 }
 
+# Any other policy on the environment is removed, so a run restores exactly this one.
 restrict_environment_to_release_tags() {
+  local policies_path="repos/$GITHUB_REPOSITORY_NAME/environments/$RELEASE_ENVIRONMENT/deployment-branch-policies"
+  local policy_id
   gh api --silent -X PUT "repos/$GITHUB_REPOSITORY_NAME/environments/$RELEASE_ENVIRONMENT" \
     -F 'deployment_branch_policy[protected_branches]=false' \
     -F 'deployment_branch_policy[custom_branch_policies]=true'
-  if ! gh api "repos/$GITHUB_REPOSITORY_NAME/environments/$RELEASE_ENVIRONMENT/deployment-branch-policies" \
-    --jq '.branch_policies[] | select(.type == "tag") | .name' | grep -qxF -- "$RELEASE_TAG_PATTERN"; then
-    gh api --silent -X POST "repos/$GITHUB_REPOSITORY_NAME/environments/$RELEASE_ENVIRONMENT/deployment-branch-policies" \
-      -f name="$RELEASE_TAG_PATTERN" -f type=tag
+  for policy_id in $(gh api "$policies_path" \
+    --jq ".branch_policies[] | select(.type != \"tag\" or .name != \"$RELEASE_TAG_PATTERN\") | .id"); do
+    gh api --silent -X DELETE "$policies_path/$policy_id"
+  done
+  if ! gh api "$policies_path" --jq '.branch_policies[] | .name' | grep -qxF -- "$RELEASE_TAG_PATTERN"; then
+    gh api --silent -X POST "$policies_path" -f name="$RELEASE_TAG_PATTERN" -f type=tag
   fi
 }
 
+# An existing ruleset of this name is overwritten, so a run restores it even after it was weakened.
 limit_release_tags_to_admins() {
-  if gh api "repos/$GITHUB_REPOSITORY_NAME/rulesets" --jq '.[].name' | grep -qxF -- "$RULESET_NAME"; then
-    return
+  local ruleset_id
+  ruleset_id="$(gh api "repos/$GITHUB_REPOSITORY_NAME/rulesets" --jq ".[] | select(.name == \"$RULESET_NAME\") | .id")"
+  if [ -n "$ruleset_id" ]; then
+    gh api --silent -X PUT "repos/$GITHUB_REPOSITORY_NAME/rulesets/$ruleset_id" --input - <<<"$(describe_ruleset)"
+  else
+    gh api --silent -X POST "repos/$GITHUB_REPOSITORY_NAME/rulesets" --input - <<<"$(describe_ruleset)"
   fi
-  gh api --silent -X POST "repos/$GITHUB_REPOSITORY_NAME/rulesets" --input - <<RULESET
+}
+
+describe_ruleset() {
+  cat <<RULESET
 {
   "name": "$RULESET_NAME",
   "target": "tag",
