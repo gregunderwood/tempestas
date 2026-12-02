@@ -15,10 +15,10 @@ readonly WALKTHROUGH_CONFIG="apps/web-e2e/playwright.walkthrough.config.ts"
 readonly RECORDINGS_FOLDER="$REPO_ROOT/dist/showcase/walkthroughs"
 readonly PLAYER_TEMPLATE="$REPO_ROOT/tools/pr-video/player.html"
 readonly MEDIA_SCRIPT="$REPO_ROOT/tools/showcase/walkthrough-media.mjs"
-readonly GIF_FILTER="fps=8,scale=800:-1:flags=lanczos,split[frames][copy];[frames]palettegen=max_colors=128[palette];[copy][palette]paletteuse=dither=bayer"
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
+source "$REPO_ROOT/tools/lib/ffmpeg.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
 
 PULL_REQUEST=""
@@ -55,17 +55,6 @@ parse_arguments() {
 usage_error() {
   echo "$USAGE" >&2
   exit 2
-}
-
-find_ffmpeg() {
-  if [[ -n "${FFMPEG:-}" ]]; then
-    [[ -x "$FFMPEG" ]] || fail "FFMPEG is set to $FFMPEG, which is not an executable file"
-    echo "$FFMPEG"
-  elif command -v ffmpeg >/dev/null; then
-    command -v ffmpeg
-  else
-    fail "found no ffmpeg on the PATH. Install it with: sudo apt install ffmpeg (or set FFMPEG to one)"
-  fi
 }
 
 choose_walkthroughs() {
@@ -111,7 +100,7 @@ convert_videos_to_gifs() {
   say "Converting the walkthroughs to GIFs"
   local video
   for video in "$PLAYER_FOLDER"/*.mp4; do
-    "$FFMPEG_PATH" -v error -y -i "$video" -vf "$GIF_FILTER" "${video%.mp4}.gif"
+    "$FFMPEG_PATH" -v error -y -i "$video" -vf "$SHOWCASE_GIF_FILTER" "${video%.mp4}.gif"
     echo "  $(basename "${video%.mp4}.gif")"
   done
 }

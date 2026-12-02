@@ -17,6 +17,7 @@ readonly GIF_FILTER="fps=8,scale=960:-1:flags=lanczos,split[frames][copy];[frame
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
+source "$REPO_ROOT/tools/lib/ffmpeg.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
 
 PULL_REQUEST=""
@@ -83,17 +84,6 @@ convert_videos_to_gifs() {
     "$FFMPEG_PATH" -v error -y -i "$video" -vf "$GIF_FILTER" "${video%.mp4}.gif"
     echo "  $(basename "${video%.mp4}.gif")"
   done
-}
-
-find_ffmpeg() {
-  if [[ -n "${FFMPEG:-}" ]]; then
-    [[ -x "$FFMPEG" ]] || fail "FFMPEG is set to $FFMPEG, which is not an executable file"
-    echo "$FFMPEG"
-  elif command -v ffmpeg >/dev/null; then
-    command -v ffmpeg
-  else
-    fail "found no ffmpeg on the PATH. Install it with: sudo apt install ffmpeg (or set FFMPEG to one)"
-  fi
 }
 
 # Kept in dist, not the work folder, so the player can still be opened locally after this script ends.

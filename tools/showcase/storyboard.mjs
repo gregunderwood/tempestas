@@ -62,6 +62,7 @@ const RECAPTURE_COMMANDS = {
     `tools/showcase/api-capture.sh ${context.pullRequest.number}`,
   'red-green': (context) =>
     `tools/showcase/red-green.sh ${context.pullRequest.number}`,
+  reel: (context) => `tools/showcase/reel.sh ${context.pullRequest.number}`,
 };
 
 const EVIDENCE_SCENE_BUILDERS = {

@@ -11,29 +11,16 @@ import {
   readJpegSize,
   type KeptFrame,
 } from '@tempestas/showcase/frame-timeline.mjs';
+import {
+  FRAME_SIZE,
+  FRAMES_PER_SECOND,
+  H264_OPTIONS,
+  readFfmpegPath,
+} from '@tempestas/showcase/video-encoding.mjs';
 
-export const FRAME_SIZE = { width: 1920, height: 1080 };
-export const FRAMES_PER_SECOND = 30;
 const JPEG_QUALITY = 92;
 // JPEG frames are full range; players expect video range, or the colours wash out.
 const JPEG_TO_VIDEO_RANGE = 'scale=in_range=full:out_range=tv,format=yuv420p';
-
-export function readFfmpegPath(): string {
-  return process.env['FFMPEG'] || 'ffmpeg';
-}
-
-export const H264_OPTIONS = [
-  '-c:v',
-  'libx264',
-  '-crf',
-  '18',
-  '-preset',
-  'medium',
-  '-pix_fmt',
-  'yuv420p',
-  '-movflags',
-  '+faststart',
-];
 
 // Frames go to disk as they arrive and are encoded after, so a slow encoder never holds the screencast back.
 export class ScreencastRecorder {

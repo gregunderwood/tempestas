@@ -16,13 +16,13 @@ import {
   renderCaptionsVtt,
   toOutputMilliseconds,
 } from '@tempestas/showcase/walkthrough-timeline.mjs';
-import type { Timeline } from './director';
-import { renderTimelapseBadgePage } from './overlays';
 import {
   FRAMES_PER_SECOND,
   H264_OPTIONS,
   readFfmpegPath,
-} from './screencast-recorder';
+} from '@tempestas/showcase/video-encoding.mjs';
+import type { Timeline } from './director';
+import { renderTimelapseBadgePage } from './overlays';
 
 export interface FinishedWalkthrough {
   videoFile: string;

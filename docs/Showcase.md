@@ -21,7 +21,8 @@ Four pieces make a showcase:
    [`review-round`](../.claude/skills/review-round/SKILL.md) is coming in #262.
 4. **Present**, after review: the [`present`](../.claude/skills/present/SKILL.md) skill builds a
    Slides deck from the plan and the evidence, and posts its link on the PR. See [Presenting a
-   PR](#presenting-a-pr). A self-playing reel from the same storyboard is coming in #263.
+   PR](#presenting-a-pr). The same storyboard also renders to [a reel that plays by
+   itself](#a-reel-that-plays-by-itself).
 
 ## Key files
 
@@ -40,6 +41,11 @@ Four pieces make a showcase:
 - [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the Slides type's files
 - [../tools/showcase/evidence-comments.mjs](../tools/showcase/evidence-comments.mjs) — reads the evidence back from the PR's marked comments when this checkout has no manifest
 - [../tools/showcase/review-rounds.mjs](../tools/showcase/review-rounds.mjs) — reads the `Review round N`, `Round N addressed` and `Nits addressed` comments
+- [../tools/showcase/reel.sh](../tools/showcase/reel.sh) — renders the storyboard into a reel, uploads it with a player and posts the Reel comment
+- [../tools/showcase/reel-plan.mjs](../tools/showcase/reel-plan.mjs) — picks the reel's scenes and times each one to be read, inside two minutes
+- [../tools/showcase/reel-cards.mjs](../tools/showcase/reel-cards.mjs) — what each card says, and the HTML it is shot from
+- [../tools/showcase/reel-filters.mjs](../tools/showcase/reel-filters.mjs) — the ffmpeg command lines: card holds, the pan and wipe, the clip, the join
+- [../tools/showcase/video-encoding.mjs](../tools/showcase/video-encoding.mjs) — the frame size, rate and H.264 settings the walkthroughs and the reel share
 
 ## Evidence kinds
 
@@ -277,8 +283,63 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
 - **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck. The deck
   is private until it is shared from its Share menu.
 
+## A reel that plays by itself
+
+A deck needs a presenter. The reel tells the same story with nobody there: a 1920 × 1080, 30 fps
+mp4 of about one to two minutes, made from the storyboard `present` wrote.
+
+```bash
+tools/showcase/present.sh <pr>                     # first: writes dist/showcase/<pr>/storyboard.json
+tools/showcase/reel.sh --local <pr>                # previews it only, into dist/showcase/<pr>/reel/player/
+tools/showcase/reel.sh <pr>                        # renders, uploads, and posts the Reel comment
+tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, such as a merged PR's follow-up
+```
+
+- **It opens on a title card**, then the story cards (the problem, then the change and why), the
+  desktop screenshots, the walkthrough, the API and red-green cards, the safety invariant, the
+  checks, the review findings and the steps after merge, in the storyboard's order, and ends on a
+  card linking the PR. Chapter scenes are left out, since the walkthrough clip shows them.
+- **Every card is held long enough to read**: 1.5 s to find the words, then a second for every
+  three and a half, and never under 4.5 s, all of it fully on screen. The 0.4 s fades in and out
+  come on top.
+- **A card stops above its footer.** Each step after merge shows its first sentence. When the
+  checks, findings or steps would run into the footer, the card shows as many as fit and ends on
+  "And N more on the PR."
+- **The story is told first.** A story card shows its whole first sentence, and the sentences after
+  it as long as the required parts leave room, before any optional scene is considered.
+- **A screenshot pair pans and wipes.** The before shot pans slowly down the page for 4 s, a 1.5 s
+  wipe brings in the after shot at the same place, and it pans back up for 4 s. A shot with no
+  before only pans. Phone shots stay in the deck.
+- **A failed download stops a posted reel.** Each file is tried three times, waiting longer each
+  time. If one still fails, `reel.sh <pr>` stops rather than post a reel with a part missing.
+  `--local` renders a preview anyway: a screenshot whose before shot failed only pans, one whose
+  after shot failed is left out, and so is a walkthrough whose video failed.
+- **The walkthrough plays as recorded**, with its captions, chapter cards and time-lapse badges.
+  The reel only fades it in and out.
+- **It stays under two minutes** (118 s). Required are the title, the story, the first walkthrough
+  and the end card. The rest goes in by priority, in the room the story leaves: screenshots and
+  other walkthroughs, then the API, red-green and safety cards, then the checks, the findings, and
+  the steps after merge. Once one is dropped, nothing of a lower priority goes in. A walkthrough
+  longer than the budget is still played whole, and the tool warns. What is left out is printed and
+  listed in the comment.
+- **Evidence captured at another commit says so**, as "Captured at `<commit>`, not at head
+  `<head>`", on its card or in the corner of its picture, and the comment lists it. The other commit
+  may be older than head or a later build, such as a walkthrough recorded on another branch.
+- **Cards are HTML** shot by the same Chrome the walkthroughs record with, so the fonts match. The
+  reel encodes every part itself, walkthrough included, with the H.264 settings in
+  `video-encoding.mjs`, so the parts join without encoding again. It needs the system ffmpeg and
+  ffprobe: `$FFMPEG` and `$FFPROBE`, or the ffprobe beside that ffmpeg, or both on the `PATH`.
+  `reel.sh` checks for both before it renders.
+- **It refuses a stale storyboard**: the storyboard's head must be the PR's head. Run `present.sh`
+  again first.
+- **The Reel comment**, marked `<!-- showcase-reel:<pr> -->` with the number of the PR shown, so two
+  reels posted on one PR never overwrite each other, shows the parts with their start times, the
+  GIF, and links to the player (a jump to each part) and the mp4. The reel is recorded in the
+  manifest as kind `reel`, id `reel`, with `files` `{ mp4, gif, player, poster }`.
+
 ## When to update this file
 
 - An evidence kind is added, or its `details` change
 - The plan or manifest format changes
-- A capture tool, `present` or the reel is built, so its "coming in" note goes
+- A capture tool or `present` is built, so its "coming in" note goes
+- The reel's timing, order or parts change
