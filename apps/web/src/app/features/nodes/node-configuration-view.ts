@@ -138,11 +138,15 @@ export function listRunsWhileUnclaimedNames(
 }
 
 export function describeRunsWhileUnclaimed(names: readonly string[]): string {
-  const verb = names.length === 1 ? 'runs' : 'run';
+  if (names.length === 1) {
+    return (
+      `${names[0]} runs from power-on until the agent claims its pin: ` +
+      `the pin rests at its on level until then, unless a firmware gpio= line or an external pull holds it off.`
+    );
+  }
   return (
-    `${joinNames(names)} ${verb} from power-on until the agent claims ` +
-    `${names.length === 1 ? 'its pin' : 'their pins'}: the pin rests at its on level until then, ` +
-    `unless a firmware gpio= line or an external pull holds it off.`
+    `${joinNames(names)} run from power-on until the agent claims their pins: ` +
+    `each pin rests at its on level until then, unless a firmware gpio= line or an external pull holds it off.`
   );
 }
 

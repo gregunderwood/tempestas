@@ -170,8 +170,8 @@ describe('the words on a configuration card', () => {
     expect(describeRunsWhileUnclaimed(['Fan'])).toBe(
       'Fan runs from power-on until the agent claims its pin: the pin rests at its on level until then, unless a firmware gpio= line or an external pull holds it off.',
     );
-    expect(describeRunsWhileUnclaimed(['Fan', 'Heater'])).toContain(
-      'Fan and Heater run from power-on until the agent claims their pins',
+    expect(describeRunsWhileUnclaimed(['Fan', 'Heater'])).toBe(
+      'Fan and Heater run from power-on until the agent claims their pins: each pin rests at its on level until then, unless a firmware gpio= line or an external pull holds it off.',
     );
     expect(describeRulesOffHold([])).toBe(
       'A device with rules off stays there until switched.',
