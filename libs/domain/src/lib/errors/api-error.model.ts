@@ -14,6 +14,8 @@ export enum ApiErrorCode {
   ControllerIsFollower = 'CONTROLLER_IS_FOLLOWER',
   /** The node's hello named another environment than this server's, so nothing is sent to it. */
   NodeFromAnotherEnvironment = 'NODE_FROM_ANOTHER_ENVIRONMENT',
+  /** The node has not said hello as this server's environment since the server started, so it is sent no command yet. */
+  NodeAwaitingHello = 'NODE_AWAITING_HELLO',
   /** The server has no address to give nodes for its release bundles. */
   UpdatesNotConfigured = 'UPDATES_NOT_CONFIGURED',
   UpdateNotAvailable = 'UPDATE_NOT_AVAILABLE',

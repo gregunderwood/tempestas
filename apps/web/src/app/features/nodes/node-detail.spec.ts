@@ -11,12 +11,16 @@ import type {
   Device,
   Node,
   QuietSensor,
+  NodeConfigurationRequest,
+  NodeConfigurationSend,
   Reading,
   SystemStatus,
   ReadingStats,
   SegmentStats,
 } from '@tempestas/domain';
 import {
+  NO_CONFIGURATION_SUMMARY,
+  NodeConfigurationOutcome,
   NO_UPDATE_SUMMARY,
   NodeStatus,
   NodeUpdateOutcome,
@@ -31,6 +35,10 @@ import {
   type FakeRealtime,
 } from '../../testing/fake-realtime';
 import { NodeDetail, STATS_REFRESH_THROTTLE_MILLISECONDS } from './node-detail';
+import {
+  configurationSend,
+  configurationSummary,
+} from './node-configuration-fixtures';
 import { PageHeading } from '../../core/page-heading';
 
 const PAST_BOUNDARY_AND_SLACK_MILLISECONDS = 61_500;
@@ -137,6 +145,8 @@ function node(overrides: Partial<Node> = {}): Node {
     online: true,
     availableUpdate: null,
     updateSummary: NO_UPDATE_SUMMARY,
+    configuration: NO_CONFIGURATION_SUMMARY,
+    capabilities: {},
     ...overrides,
   } as unknown as Node;
 }
@@ -174,6 +184,13 @@ function renderNodeDetail(
     slug?: string;
     updateNode?: (id: string, request: NodeUpdateRequest) => Observable<Node>;
     quietSensors?: QuietSensor[];
+    sendNodeConfiguration?: (
+      id: string,
+      confirmed: NodeConfigurationRequest,
+    ) => Observable<Node>;
+    fetchNodeConfigurations?: (
+      id: string,
+    ) => Observable<NodeConfigurationSend[]>;
   } = {},
 ): HTMLElement {
   statsRequestCount = 0;
@@ -200,6 +217,9 @@ function renderNodeDetail(
           },
           fetchDevices: () => of(options.devices ?? []),
           updateNode: options.updateNode,
+          sendNodeConfiguration: options.sendNodeConfiguration,
+          fetchNodeConfigurations:
+            options.fetchNodeConfigurations ?? (() => of([])),
         },
       },
       {
@@ -258,6 +278,134 @@ describe('NodeDetail', () => {
     clickButton(page, 'Update to 1.1.1');
 
     expect(updateNode).toHaveBeenCalledWith('n1', { version: '1.1.1' });
+  });
+
+  it('sends the configuration the card showed, for this node', async () => {
+    const sendNodeConfiguration = vi.fn<
+      (id: string, confirmed: NodeConfigurationRequest) => Observable<Node>
+    >((nodeId) => of(node({ id: nodeId })));
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary() }),
+      sendNodeConfiguration,
+    });
+
+    clickButton(page, 'Send to node');
+    await TestBed.inject(ApplicationRef).whenStable();
+    clickButton(page, 'Send');
+
+    expect(sendNodeConfiguration).toHaveBeenCalledWith('n1', {
+      sensor: { kind: 'scd4x' },
+      lines: [{ pin: 20, failsafe: 1 }],
+    });
+  });
+
+  it("lists the node's sends once it has one", async () => {
+    const fetchNodeConfigurations = vi.fn(() =>
+      of([
+        configurationSend({ id: 'send-2', revision: 2 }),
+        configurationSend(),
+      ]),
+    );
+    const page = renderNodeDetail({
+      node: node({
+        configuration: configurationSummary({
+          lastSend: configurationSend({ id: 'send-2', revision: 2 }),
+        }),
+      }),
+      fetchNodeConfigurations,
+    });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(fetchNodeConfigurations).toHaveBeenCalledWith('n1');
+    expect(page.textContent).toContain('Revision 2: accepted');
+    expect(page.textContent).toContain('Revision 1: accepted');
+  });
+
+  it('fetches the sends again when the socket brings a new outcome', async () => {
+    const sent = configurationSend({
+      outcome: NodeConfigurationOutcome.Sent,
+      answeredAt: null,
+    });
+    const answered = configurationSend();
+    let history = [sent];
+    const fetchNodeConfigurations = vi.fn(() => of(history));
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary({ lastSend: sent }) }),
+      fetchNodeConfigurations,
+    });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    history = [answered];
+    pushNode(
+      realtime,
+      node({ configuration: configurationSummary({ lastSend: answered }) }),
+    );
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(fetchNodeConfigurations).toHaveBeenCalledTimes(2);
+    expect(page.textContent).toContain('Revision 1: accepted');
+  });
+
+  async function confirmConfiguration(page: HTMLElement): Promise<void> {
+    const appRef = TestBed.inject(ApplicationRef);
+    clickButton(page, 'Send to node');
+    await appRef.whenStable();
+    clickButton(page, 'Send');
+    await appRef.whenStable();
+  }
+
+  it('says it is sending a configuration until the node shows the new send', async () => {
+    const answer = new Subject<Node>();
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary() }),
+      sendNodeConfiguration: () => answer,
+    });
+
+    await confirmConfiguration(page);
+    expect(page.textContent).toContain('Sending…');
+
+    pushNode(
+      realtime,
+      node({
+        configuration: configurationSummary({
+          lastSend: configurationSend({
+            outcome: NodeConfigurationOutcome.Sent,
+            answeredAt: null,
+          }),
+        }),
+      }),
+    );
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.textContent).not.toContain('Sending…');
+    expect(page.textContent).toContain('Waiting for elantris to answer');
+  });
+
+  it('offers the configuration again when sending it fails', async () => {
+    const answer = new Subject<Node>();
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary() }),
+      sendNodeConfiguration: () => answer,
+    });
+
+    await confirmConfiguration(page);
+    answer.error(new Error('409'));
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.textContent).not.toContain('Sending…');
+    expect(page.textContent).toContain('Send to node');
+  });
+
+  it('shows the configuration read-only on a follower', async () => {
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary() }),
+    });
+
+    realtime.status.set({ isLeading: false } as SystemStatus);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.textContent).not.toContain('Send to node');
+    expect(page.textContent).not.toContain('Edit sensor');
   });
 
   async function confirmUpdate(page: HTMLElement): Promise<void> {

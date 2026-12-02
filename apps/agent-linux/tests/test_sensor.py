@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 import types
 
 import pytest
 
+from tempestas_agent.contract import AlarmCode
 from tempestas_agent.gpio import SimulatedGpio
 from tempestas_agent.sensor import (
+    FAILED_READS_BEFORE_ALARM,
     Scd4xSensor,
+    SensorInfo,
     SimulatedSensor,
+    SingleSensor,
     convert_humidity,
     convert_temperature,
     crc8,
@@ -25,8 +30,16 @@ GET_SERIAL = 0x3682
 GET_TEMPERATURE_OFFSET = 0x2318
 SET_TEMPERATURE_OFFSET = 0x241D
 SET_ALTITUDE = 0x2427
+GET_DATA_READY = 0xE4B8
+READ_MEASUREMENT = 0xEC05
 # The 4.00 C factory default offset.
 FACTORY_OFFSET_WORD = 0x05DA
+DATA_READY_WORD = 0x8006
+DATA_NOT_READY_WORD = 0x8000
+# 800 ppm, about 21.5 C and 55 %.
+MEASUREMENT_WORDS = [800, 0x6667, 0x8CCC]
+REMOTE_IO_ERROR = 121
+NOT_READY_READ_COUNT = 5
 
 
 def test_crc8_matches_the_datasheet_example():
@@ -178,3 +191,112 @@ class TestScd4xStartupOrder:
     def test_offset_encoding_matches_the_datasheet_scaling(self):
         assert encode_temperature_offset(4.0) == FACTORY_OFFSET_WORD
         assert encode_temperature_offset(6.0) == round(6.0 * 65535 / 175)
+
+
+class FlakyBus(FakeBus):
+    """A bus whose transfers raise while the wire is loose, as smbus2 does on a NACK."""
+
+    def __init__(self):
+        super().__init__(
+            replies={GET_DATA_READY: [DATA_READY_WORD], READ_MEASUREMENT: MEASUREMENT_WORDS}
+        )
+        self.is_wire_loose = False
+
+    def stop_measuring(self):
+        self._replies[GET_DATA_READY] = [DATA_NOT_READY_WORD]
+
+    def i2c_rdwr(self, message):
+        if self.is_wire_loose:
+            raise OSError(REMOTE_IO_ERROR, "Remote I/O error")
+        super().i2c_rdwr(message)
+
+
+def start_flaky_sensor(monkeypatch) -> tuple[Scd4xSensor, FlakyBus]:
+    bus = FlakyBus()
+    install_fake_bus(monkeypatch, bus)
+    sensor = Scd4xSensor(bus=1, address=0x62, offset_c=None, altitude_m=None, monotonic=lambda: 0.0)
+    sensor.start()
+    return sensor, bus
+
+
+def read_with_the_wire_loose(sensor: Scd4xSensor, bus: FlakyBus, read_count: int) -> list:
+    bus.is_wire_loose = True
+    readings = [sensor.read() for _read_number in range(read_count)]
+    bus.is_wire_loose = False
+    return readings
+
+
+class TestScd4xFailedReads:
+    def test_a_failed_read_skips_the_sample_and_the_next_one_reads(self, monkeypatch):
+        sensor, bus = start_flaky_sensor(monkeypatch)
+
+        assert read_with_the_wire_loose(sensor, bus, read_count=1) == [None]
+        reading = sensor.read()
+
+        assert reading.co2_ppm.value == 800
+        assert sensor.take_alarms() == []
+
+    def test_a_run_of_failed_reads_alarms_once_and_clears_when_reads_return(self, monkeypatch):
+        sensor, bus = start_flaky_sensor(monkeypatch)
+
+        readings = read_with_the_wire_loose(sensor, bus, read_count=FAILED_READS_BEFORE_ALARM + 5)
+        [raised] = sensor.take_alarms()
+        sensor.read()
+        [cleared] = sensor.take_alarms()
+
+        assert set(readings) == {None}
+        assert (raised.code, raised.is_cleared) == (AlarmCode.I2C_NACK, False)
+        assert "Remote I/O error" in raised.message
+        assert (cleared.code, cleared.is_cleared) == (AlarmCode.I2C_NACK, True)
+        assert f"after {FAILED_READS_BEFORE_ALARM + 5} failed reads" in cleared.message
+
+    def test_a_chip_that_answers_but_never_has_data_keeps_its_alarm(self, monkeypatch):
+        sensor, bus = start_flaky_sensor(monkeypatch)
+
+        read_with_the_wire_loose(sensor, bus, read_count=FAILED_READS_BEFORE_ALARM)
+        [raised] = sensor.take_alarms()
+        bus.stop_measuring()
+        readings = [sensor.read() for _read_number in range(NOT_READY_READ_COUNT)]
+
+        assert raised.is_cleared is False
+        assert readings == [None] * NOT_READY_READ_COUNT
+        assert sensor.take_alarms() == []
+
+    def test_a_run_too_short_to_alarm_clears_nothing(self, monkeypatch):
+        sensor, bus = start_flaky_sensor(monkeypatch)
+
+        read_with_the_wire_loose(sensor, bus, read_count=FAILED_READS_BEFORE_ALARM - 1)
+        sensor.read()
+
+        assert sensor.take_alarms() == []
+
+    def test_a_run_of_failed_reads_logs_as_it_starts_and_ends(self, monkeypatch, caplog):
+        sensor, bus = start_flaky_sensor(monkeypatch)
+
+        with caplog.at_level(logging.INFO, logger="tempestas.agent.sensor"):
+            read_with_the_wire_loose(sensor, bus, read_count=10)
+            sensor.read()
+
+        messages = [record.getMessage() for record in caplog.records]
+        assert len(messages) == 2
+        assert "its sample is skipped" in messages[0]
+        assert "reading again after 10 failed reads" in messages[1]
+
+    def test_the_sensor_set_hands_the_alarm_over_once(self, monkeypatch):
+        sensor, bus = start_flaky_sensor(monkeypatch)
+        sensor_set = SingleSensor(sensor, SensorInfo("scd4x", "scd4x", ("co2",)))
+
+        bus.is_wire_loose = True
+        sample_cycles = [sensor_set.read_all() for _cycle in range(FAILED_READS_BEFORE_ALARM)]
+
+        assert sample_cycles == [[]] * FAILED_READS_BEFORE_ALARM
+        assert len(sensor_set.take_alarms()) == 1
+        assert sensor_set.take_alarms() == []
+
+    # scd4x_check tallies bus errors apart from not-ready, so it reads the way that still raises.
+    def test_the_measurement_read_for_tools_still_raises(self, monkeypatch):
+        sensor, bus = start_flaky_sensor(monkeypatch)
+        bus.is_wire_loose = True
+
+        with pytest.raises(OSError, match="Remote I/O error"):
+            sensor.read_measurement()

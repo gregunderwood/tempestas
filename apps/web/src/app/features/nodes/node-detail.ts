@@ -13,13 +13,19 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
   asyncScheduler,
   BehaviorSubject,
+  catchError,
   combineLatest,
+  distinctUntilChanged,
   filter,
+  map,
+  of,
   switchMap,
+  type Observable,
   tap,
   throttleTime,
 } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
+import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
 import {
   GAUGE_METRICS,
@@ -27,6 +33,8 @@ import {
   type DayNightStats,
   type Device,
   type Node,
+  type NodeConfigurationRequest,
+  type NodeConfigurationSend,
   type Reading,
   type SegmentStats,
 } from '@tempestas/domain';
@@ -41,13 +49,32 @@ import { Gauge } from '../../shared/gauge/gauge';
 import { listNodeMetrics } from '../../shared/metrics';
 import { RelayStatePipe } from '../../shared/relay-state';
 import { LONGEST_TIMEOUT_MILLISECONDS } from '../../shared/time';
+import { isFollowing } from '../../shared/leadership';
 import { isHeldOffByInterlock } from '../devices/device-hold';
+import { NodeConfigurationCard } from './node-configuration-card';
 import { NodeUpdateCard, type UpdateConfirmation } from './node-update-card';
 import { buildNodeSensors, countQuietSensors } from './node-sensors';
+import {
+  SENSOR_SETTINGS_DIALOG_SIZE,
+  SensorSettingsDialog,
+  type SensorSettingsDialogData,
+} from './sensor-settings-dialog';
 
 interface SentUpdate {
   nodeId: string;
   lastUpdateIdBefore: string | null;
+}
+
+interface FetchedSends {
+  nodeId: string | null;
+  sends: NodeConfigurationSend[];
+}
+
+const NO_FETCHED_SENDS: FetchedSends = { nodeId: null, sends: [] };
+
+interface SentConfiguration {
+  nodeId: string;
+  lastSendIdBefore: string | null;
 }
 
 // Each refresh is three periods of aggregates on an SD card; a reading arrives every 10 s.
@@ -113,6 +140,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
     DatePipe,
     RouterLink,
     Gauge,
+    NodeConfigurationCard,
     NodeUpdateCard,
     RelayStatePipe,
   ],
@@ -169,6 +197,15 @@ function describeNodeHeading(slug: string, node: Node | null) {
         [node]="shownNode"
         [isSending]="isSendingUpdate(shownNode)"
         (confirmed)="sendUpdate(shownNode, $event)"
+      />
+      <temp-node-configuration-card
+        [node]="shownNode"
+        [devices]="devices()"
+        [sends]="configurationSends()"
+        [isFollower]="isFollower()"
+        [isSending]="isSendingConfiguration(shownNode)"
+        (confirmed)="sendConfiguration(shownNode, $event)"
+        (sensorEditRequested)="editSensor(shownNode)"
       />
     }
 
@@ -470,6 +507,8 @@ function describeNodeHeading(slug: string, node: Node | null) {
 export class NodeDetail {
   private readonly api = inject(ApiService);
   private readonly pageHeading = inject(PageHeading);
+  private readonly dialog = inject(MatDialog);
+  private readonly realtime = inject(RealtimeService);
 
   // Bound from the route, so the component works from a deep link.
   readonly slug = input.required<string>();
@@ -479,13 +518,22 @@ export class NodeDetail {
   private boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   private newestReadingInStatsMilliseconds = Number.POSITIVE_INFINITY;
 
-  private readonly realtime = inject(RealtimeService);
   private readonly liveReadings = injectLiveReadings().readings;
   private readonly allDevices = injectLiveDevices().devices;
   private readonly liveNodes = injectLiveNodes();
   private readonly nodes = this.liveNodes.nodes;
   protected readonly stats = signal<DayNightStats | null>(null);
   private readonly sentUpdate = signal<SentUpdate | null>(null);
+  private readonly sentConfiguration = signal<SentConfiguration | null>(null);
+  private readonly fetchedSends = signal<FetchedSends>(NO_FETCHED_SENDS);
+  // Keyed by node, so moving to another node never shows the last one's sends while its own load.
+  protected readonly configurationSends = computed(() => {
+    const fetched = this.fetchedSends();
+    return fetched.nodeId === this.node()?.id ? fetched.sends : [];
+  });
+  protected readonly isFollower = computed(() =>
+    isFollowing(this.realtime.status()),
+  );
   protected readonly isHeldOffByInterlock = isHeldOffByInterlock;
 
   protected readonly node = computed(
@@ -504,6 +552,12 @@ export class NodeDetail {
   protected readonly quietSensorCount = computed(() =>
     countQuietSensors(this.sensors()),
   );
+
+  private readonly lastSendKey = computed(() => {
+    const node = this.node();
+    const lastSend = node?.configuration.lastSend;
+    return [node?.id, lastSend?.id, lastSend?.outcome].join(':');
+  });
 
   private readonly newestReadingAt = computed(() =>
     findNewestReadingAt(
@@ -531,6 +585,7 @@ export class NodeDetail {
     this.showNodeInHeading();
     this.followDayNightStats();
     this.refreshStatsOnNewReadings();
+    this.followConfigurationSends();
     this.destroyRef.onDestroy(() => clearTimeout(this.boundaryTimer));
   }
 
@@ -566,6 +621,43 @@ export class NodeDetail {
     );
   }
 
+  protected sendConfiguration(
+    node: Node,
+    confirmed: NodeConfigurationRequest,
+  ): void {
+    this.sentConfiguration.set({
+      nodeId: node.id,
+      lastSendIdBefore: node.configuration.lastSend?.id ?? null,
+    });
+    refreshAfterSuccess(
+      this.api
+        .sendNodeConfiguration(node.id, confirmed)
+        .pipe(tap({ error: () => this.sentConfiguration.set(null) })),
+      this.liveNodes.refresh,
+    );
+  }
+
+  // Until the node shows the new send, or the button would come back before its answer is awaited.
+  protected isSendingConfiguration(node: Node): boolean {
+    const sent = this.sentConfiguration();
+    return (
+      sent?.nodeId === node.id &&
+      (node.configuration.lastSend?.id ?? null) === sent.lastSendIdBefore
+    );
+  }
+
+  protected editSensor(node: Node): void {
+    this.dialog
+      .open<SensorSettingsDialog, SensorSettingsDialogData, Node>(
+        SensorSettingsDialog,
+        { ...SENSOR_SETTINGS_DIALOG_SIZE, data: { node } },
+      )
+      .afterClosed()
+      .subscribe((saved) => {
+        if (saved) this.liveNodes.refresh();
+      });
+  }
+
   protected findLastSwitchedAt(device: Device): string | null {
     if (device.isOn && device.onAt) return device.onAt;
     return device.offAt;
@@ -588,6 +680,25 @@ export class NodeDetail {
         this.stats.set(stats);
         this.armBoundaryRefresh(stats.nextBoundary);
       });
+  }
+
+  private followConfigurationSends(): void {
+    toObservable(this.lastSendKey)
+      .pipe(
+        distinctUntilChanged(),
+        switchMap(() => this.fetchConfigurationSends()),
+        takeUntilDestroyed(),
+      )
+      .subscribe((fetched) => this.fetchedSends.set(fetched));
+  }
+
+  private fetchConfigurationSends(): Observable<FetchedSends> {
+    const node = this.node();
+    if (!node?.configuration.lastSend) return of(NO_FETCHED_SENDS);
+    return this.api.fetchNodeConfigurations(node.id).pipe(
+      map((sends) => ({ nodeId: node.id, sends })),
+      catchError(() => of(NO_FETCHED_SENDS)),
+    );
   }
 
   private refreshStatsOnNewReadings(): void {

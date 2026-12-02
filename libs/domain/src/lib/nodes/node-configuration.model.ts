@@ -54,6 +54,8 @@ export interface NodeConfigurationSummary {
   /** Why the configuration cannot be sent now; null when it can. */
   cannotSendBecause: string | null;
   lastSend: NodeConfigurationSend | null;
+  /** The send the node's hello names by its id and revision; null while it runs none of this server's. */
+  runningSend: NodeConfigurationSend | null;
   /** The node runs the configuration this server sent, by its id, and nothing has changed since. */
   isUpToDate: boolean;
 }
@@ -72,6 +74,7 @@ export const NO_CONFIGURATION_SUMMARY: NodeConfigurationSummary = {
   lines: [],
   cannotSendBecause: null,
   lastSend: null,
+  runningSend: null,
   isUpToDate: false,
 };
 
@@ -91,6 +94,48 @@ export function findFailsafeLevel(
   if (isOnWhenCutOff === null) return null;
   if (isOnWhenCutOff) return onLevel;
   return onLevel === 1 ? 0 : 1;
+}
+
+/** The same settings written in another order, or the same lines listed in another order, are the same. */
+export function isSameConfiguration(
+  first: NodeConfigurationRequest,
+  second: NodeConfigurationRequest,
+): boolean {
+  return (
+    isSameSensorSettings(first.sensor, second.sensor) &&
+    describeLines(first.lines) === describeLines(second.lines)
+  );
+}
+
+export function isSameSensorSettings(
+  first: NodeConfigSensor,
+  second: NodeConfigSensor,
+): boolean {
+  return (
+    JSON.stringify(sortKeysDeeply(first)) ===
+    JSON.stringify(sortKeysDeeply(second))
+  );
+}
+
+function sortKeysDeeply(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeysDeeply);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [
+        key,
+        sortKeysDeeply((value as Record<string, unknown>)[key]),
+      ]),
+  );
+}
+
+function describeLines(lines: readonly NodeConfigLine[]): string {
+  return JSON.stringify(
+    [...lines]
+      .sort((first, second) => first.pin - second.pin)
+      .map((line) => [line.pin, line.failsafe]),
+  );
 }
 
 export const SETTABLE_SENSOR_KINDS: readonly NodeConfigSensor['kind'][] = [

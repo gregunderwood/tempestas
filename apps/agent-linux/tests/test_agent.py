@@ -13,7 +13,9 @@ from tempestas_agent.agent import Agent, build_backends
 from tempestas_agent.config import AgentConfig, ConfigError, GpioConfig, ProbeConfig, SensorConfig
 from tempestas_agent.sensor import (
     Measurement,
+    NoSensors,
     Reading,
+    SensorAlarm,
     SensorInfo,
     SimulatedSensor,
     SingleSensor,
@@ -177,6 +179,46 @@ class TestSampling:
         }
         # A bad CO2 does not invalidate a good temperature.
         assert payload["measurements"]["tempC"]["value"] == 21.5
+
+
+class AlarmingSensors(NoSensors):
+    def __init__(self, alarms: list[SensorAlarm]):
+        self.alarms = alarms
+
+    def take_alarms(self) -> list[SensorAlarm]:
+        alarms, self.alarms = self.alarms, []
+        return alarms
+
+
+class TestSensorAlarms:
+    def test_a_raised_alarm_is_critical_and_a_cleared_one_is_info(self):
+        agent, _ = make_agent()
+        agent.sensor = AlarmingSensors(
+            [
+                SensorAlarm(contract.AlarmCode.I2C_NACK, "3 failed reads"),
+                SensorAlarm(contract.AlarmCode.I2C_NACK, "reading again", is_cleared=True),
+            ]
+        )
+
+        agent.publish_sensor_alarms()
+
+        alarms = [
+            (topic, payload["code"], payload["severity"], payload["message"])
+            for topic, payload, _, _ in agent.client.published
+        ]
+        assert alarms == [
+            ("tempestas/v1/node/bench/alarm", "I2C_NACK", "critical", "3 failed reads"),
+            ("tempestas/v1/node/bench/alarm", "I2C_NACK", "info", "reading again"),
+        ]
+
+    def test_an_alarm_is_published_once(self):
+        agent, _ = make_agent()
+        agent.sensor = AlarmingSensors([SensorAlarm(contract.AlarmCode.I2C_NACK, "3 failed reads")])
+
+        agent.publish_sensor_alarms()
+        agent.publish_sensor_alarms()
+
+        assert len(agent.client.published) == 1
 
 
 class TestGpioSeam:

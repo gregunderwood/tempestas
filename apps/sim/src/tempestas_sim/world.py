@@ -150,6 +150,13 @@ class Model:
 
 
 @dataclass(frozen=True)
+class PositionPlacement:
+    zone: str
+    # As `<node>/<sensor>`, or None for a modelled place no real sensor stands at.
+    sensor: str | None
+
+
+@dataclass(frozen=True)
 class SiteReading:
     co2_ppm: float
     temperature_c: float
@@ -189,6 +196,10 @@ class World:
         self.levels: dict[tuple[str, int], int | None] = {fixture.key: None for fixture in fixtures}
         # CO2 produced but not yet mixed to the sensor, which is what makes the burner overshoot.
         self.in_flight_ppm = 0.0
+        # A scenario's weather, in place of the daily curve, until it is cleared.
+        self.outdoor_override_c: float | None = None
+        # A stuck contact keeps doing what it did, whatever its line is driven to.
+        self.stuck_running: dict[tuple[str, int], bool] = {}
 
     def set_level(self, node_id: str, pin: int, level: int) -> None:
         key = (node_id, pin)
@@ -206,7 +217,51 @@ class World:
         )
 
     def is_line_running(self, key: tuple[str, int]) -> bool:
+        if key in self.stuck_running:
+            return self.stuck_running[key]
         return self.fixtures[key].is_running(self.levels.get(key))
+
+    def list_lines(self, zone: str, role: str) -> list[tuple[str, int]]:
+        return sorted(
+            key
+            for key, fixture in self.fixtures.items()
+            if fixture.zone == zone and fixture.role == role
+        )
+
+    def stick_lines(self, zone: str, role: str) -> list[tuple[str, int]]:
+        lines = self.list_lines(zone, role)
+        if not lines:
+            raise ValueError(f"no {role} line wired in zone {zone!r}")
+        for key in lines:
+            self.stuck_running[key] = self.is_line_running(key)
+        return lines
+
+    def free_lines(self, zone: str, role: str) -> list[tuple[str, int]]:
+        lines = self.list_lines(zone, role)
+        for key in lines:
+            self.stuck_running.pop(key, None)
+        return lines
+
+    def set_outdoor_temp(self, outdoor_c: float | None) -> None:
+        self.outdoor_override_c = outdoor_c
+
+    def set_conditions(
+        self,
+        *,
+        co2_ppm: float | None = None,
+        temp_c: float | None = None,
+        heated_zone_temps_c: dict[str, float] | None = None,
+    ) -> None:
+        unknown_zones = set(heated_zone_temps_c or {}) - set(self.heated_zones)
+        if unknown_zones:
+            raise ValueError(f"the world models no heated zone {sorted(unknown_zones)}")
+        if co2_ppm is not None:
+            self.air.co2_ppm = max(self.model.outdoor_co2_ppm, co2_ppm)
+            self.in_flight_ppm = 0.0
+        if temp_c is not None:
+            self.air.temp_c = temp_c
+            self.air.vapour_hpa = min(self.air.vapour_hpa, saturation_pressure(temp_c))
+        self.heated_zone_temps_c.update(heated_zone_temps_c or {})
 
     def list_running_roles(self, zone: str) -> set[str]:
         return {
@@ -216,6 +271,8 @@ class World:
         }
 
     def calculate_outdoor_temp_c(self, minute_of_day: float) -> float:
+        if self.outdoor_override_c is not None:
+            return self.outdoor_override_c
         phase = ((minute_of_day - COLDEST_MINUTE_OF_DAY) / MINUTES_PER_DAY) * 2.0 * math.pi
         return self.outdoor_mean_c + self.outdoor_swing_c * math.sin(phase)
 
@@ -297,6 +354,17 @@ class World:
 
     def knows_position(self, position: str) -> bool:
         return position in self.model.sites or position in self.probes
+
+    def describe_positions(self) -> dict[str, PositionPlacement]:
+        sites = {
+            position: PositionPlacement(GREENHOUSE_ZONE, site.sensor)
+            for position, site in self.model.sites.items()
+        }
+        probes = {
+            position: PositionPlacement(probe.zone, probe.sensor)
+            for position, probe in self.probes.items()
+        }
+        return {**sites, **probes}
 
     def read(self, position: str) -> SiteReading | ProbeReading:
         if position in self.probes:

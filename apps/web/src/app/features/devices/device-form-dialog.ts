@@ -42,6 +42,7 @@ import {
   listPinChoices,
   MIN_INPUT_BTU_PER_HOUR,
   MIN_ON_DELAY_SECONDS,
+  CUT_OFF_CHOICES,
   ON_LEVEL_CHOICES,
   readDeviceForm,
   type CompleteDeviceFormValue,
@@ -156,6 +157,19 @@ export const DEVICE_FORM_DIALOG_SIZE = {
           <mat-error>Choose the level that energises the relay.</mat-error>
         </mat-form-field>
 
+        <mat-form-field>
+          <mat-label>While the node is cut off from the server</mat-label>
+          <mat-select formControlName="isOnWhenCutOff">
+            @for (choice of cutOffChoices; track choice.isOn) {
+              <mat-option [value]="choice.isOn">{{ choice.label }}</mat-option>
+            }
+          </mat-select>
+          <mat-hint
+            >Needed before the server can send a node its configuration; ignored
+            on a node configured on the node itself.</mat-hint
+          >
+        </mat-form-field>
+
         @if (isMappingLocked) {
           <p class="temp-locked">
             {{ editedDevice?.name }} is on. Turn it off before changing its pin
@@ -249,6 +263,7 @@ export class DeviceFormDialog {
   protected readonly roles = Object.values(DeviceRole);
   protected readonly labelRole = labelRole;
   protected readonly onLevelChoices = ON_LEVEL_CHOICES;
+  protected readonly cutOffChoices = CUT_OFF_CHOICES;
   protected readonly minOnDelaySeconds = MIN_ON_DELAY_SECONDS;
   protected readonly minInputBtuPerHour = MIN_INPUT_BTU_PER_HOUR;
   protected readonly maxInputBtuPerHour = MAX_INPUT_BTU_PER_HOUR;
@@ -323,6 +338,7 @@ export class DeviceFormDialog {
       onLevel: new FormControl<GpioLevel | null>(initial.onLevel, [
         Validators.required,
       ]),
+      isOnWhenCutOff: new FormControl<boolean | null>(initial.isOnWhenCutOff),
       onDelayDuration: new FormControl<number | null>(initial.onDelayDuration, [
         Validators.required,
         Validators.min(MIN_ON_DELAY_SECONDS),
