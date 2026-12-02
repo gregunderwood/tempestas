@@ -1,4 +1,4 @@
-# Sourced by tools/pr-screenshots.sh and tools/e2e-stack.sh, after tools/lib/failure.sh: a throwaway server, fake driver and web app.
+# Sourced by tools/pr-screenshots.sh, tools/e2e-stack.sh and tools/showcase/api-capture.sh, after tools/lib/failure.sh: a throwaway server, fake driver and web app.
 # The caller sets TOOL_NAME, PORT_VARIABLES, SERVER_PORT, WEB_PORT, DATABASE_NAME, CHECKOUT and WORK_DIR.
 
 readonly DATABASE_CONTAINER="tempestas-db"
