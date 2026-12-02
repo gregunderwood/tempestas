@@ -114,6 +114,12 @@ recovers and fails again reopens the banner. A status with nothing quiet forgets
 The elapsed time is not part of the signature, so the banner does not reopen just because a minute
 has passed.
 
+When the node says why a sensor has no reading, both the banner and the node page show it in
+words under the sensor, such as "Not found on the 1-wire bus: check its wiring". The words for each
+reason are one lookup table,
+[refusal-words.ts](../apps/web/src/app/shared/quiet-sensors/refusal-words.ts); an unknown reason is
+shown as the node gave it.
+
 The node page says the same from the node's side: a callout with how many of its sensors are not
 reporting, and each quiet sensor marked, its last value greyed out. A sensor the node declares in
 its hello but that has nothing in the last day is listed as not reporting rather than dropped.

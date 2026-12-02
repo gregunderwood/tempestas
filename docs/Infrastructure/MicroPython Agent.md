@@ -67,6 +67,10 @@ off the NC contacts, so level 1 is **load on** and is the failsafe for both line
 - **Readback from the registers.** `read_level()` asks the board, which on the Pico W reads the
   SIO output-enable and output registers, not a cached value, so a `gpioResult` reports what the
   pin is doing.
+- **A refused probe publishes why.** As on Linux, its `sample` carries `tempC` `valid: false` with
+  `PROBE_MISSING`, `READ_FAILED`, `ALL_ZERO_SCRATCHPAD`, `POWER_ON_RESET`, `BELOW_RANGE` or
+  `ABOVE_RANGE`, once per sample interval like any reading. A probe that stops answering reads as
+  `READ_FAILED` until the next scan finds it gone.
 - **No rate guard on the probes yet.** The Python DS18B20 driver refuses a jump of more than
   10 °C/min. This one refuses the power-on 85 °C, all-zero and out-of-range readings, but not a
   plausible-looking spike.
