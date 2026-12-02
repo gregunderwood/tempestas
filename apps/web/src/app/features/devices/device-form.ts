@@ -1,16 +1,23 @@
-import type {
-  CreateDevicePayload,
-  Device,
-  DeviceRole,
-  GpioLevel,
-  Node,
-  NodeId,
-  UpdateDevicePayload,
+import {
+  HIGHEST_HEADER_PIN,
+  LOWEST_HEADER_PIN,
+  type CreateDevicePayload,
+  type Device,
+  type DeviceRole,
+  type GpioLevel,
+  type Node,
+  type NodeId,
+  type UpdateDevicePayload,
 } from '@tempestas/domain';
 
 export const MIN_INPUT_BTU_PER_HOUR = 1;
 export const MIN_ON_DELAY_SECONDS = 0;
 export const DEFAULT_ON_DELAY_SECONDS = 300;
+
+const HEADER_PINS = Array.from(
+  { length: HIGHEST_HEADER_PIN - LOWEST_HEADER_PIN + 1 },
+  (_unused, index) => LOWEST_HEADER_PIN + index,
+);
 
 export interface DeviceFormValue {
   name: string;
@@ -19,6 +26,7 @@ export interface DeviceFormValue {
   role: DeviceRole | null;
   gpio: number | null;
   onLevel: GpioLevel | null;
+  isOnWhenCutOff: boolean | null;
   onDelayDuration: number | null;
   inputBtuPerHour: number | null;
 }
@@ -43,7 +51,15 @@ export const ON_LEVEL_CHOICES: readonly {
   { level: 1, label: 'High (1): active-high relay' },
 ];
 
-// No on level by default: guessing it wrong runs the relay whenever tempestas means off.
+export const CUT_OFF_CHOICES: readonly {
+  isOn: boolean;
+  label: string;
+}[] = [
+  { isOn: false, label: 'Off' },
+  { isOn: true, label: 'On' },
+];
+
+// No on level or cut-off choice by default: guessing either wrong runs or stops a load nobody chose to.
 export function emptyDeviceForm(): DeviceFormValue {
   return {
     name: '',
@@ -52,6 +68,7 @@ export function emptyDeviceForm(): DeviceFormValue {
     role: null,
     gpio: null,
     onLevel: null,
+    isOnWhenCutOff: null,
     onDelayDuration: DEFAULT_ON_DELAY_SECONDS,
     inputBtuPerHour: null,
   };
@@ -65,6 +82,7 @@ export function readDeviceForm(device: Device): DeviceFormValue {
     role: device.role,
     gpio: device.gpio,
     onLevel: device.onLevel,
+    isOnWhenCutOff: device.isOnWhenCutOff,
     onDelayDuration: device.onDelayDuration,
     inputBtuPerHour: device.inputBtuPerHour,
   };
@@ -97,13 +115,20 @@ function buildSharedFields(
     role: value.role,
     gpio: value.gpio,
     onLevel: value.onLevel,
+    isOnWhenCutOff: value.isOnWhenCutOff,
     onDelayDuration: value.onDelayDuration,
     inputBtuPerHour: value.inputBtuPerHour,
   };
 }
 
 export function exposesPins(node: Node): boolean {
-  return (node.capabilities.gpio?.pins.length ?? 0) > 0;
+  return listOfferedPins(node).length > 0;
+}
+
+// A node that takes its settings from the leader claims whichever header pins its devices name.
+function listOfferedPins(node: Node | undefined): readonly number[] {
+  if (node?.configuration.takesConfig) return HEADER_PINS;
+  return node?.capabilities.gpio?.pins ?? [];
 }
 
 export function listPinChoices(
@@ -111,8 +136,7 @@ export function listPinChoices(
   devices: readonly Device[],
   editedDevice: Device | null,
 ): PinChoice[] {
-  const exposedPins = node?.capabilities.gpio?.pins ?? [];
-  const pins = new Set(exposedPins);
+  const pins = new Set(listOfferedPins(node));
   if (editedDevice) pins.add(editedDevice.gpio);
   const otherDevicesOnNode = devices.filter(
     (device) => device.nodeId === node?.slug && device.id !== editedDevice?.id,

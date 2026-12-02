@@ -24,6 +24,8 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/shared/pinboard/pinboard.ts](../apps/web/src/app/shared/pinboard/pinboard.ts) — the card board, with drag and drop and the move buttons
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
+- [../apps/web/src/app/features/nodes/node-configuration-card.ts](../apps/web/src/app/features/nodes/node-configuration-card.ts) / [node-configuration-view.ts](../apps/web/src/app/features/nodes/node-configuration-view.ts) — a node's sensor and relay lines, the confirmed send, and its words, pure
+- [../apps/web/src/app/features/nodes/sensor-settings-dialog.ts](../apps/web/src/app/features/nodes/sensor-settings-dialog.ts) / [sensor-settings-form.ts](../apps/web/src/app/features/nodes/sensor-settings-form.ts) — a node's sensor settings, showing only what the chosen sensor reads
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
 - [../apps/web/src/app/features/reports/reports.routes.ts](../apps/web/src/app/features/reports/reports.routes.ts) / [report-tabs.ts](../apps/web/src/app/features/reports/report-tabs.ts) — a lazily loaded route per report, and the redirect from `/reports`
@@ -198,6 +200,33 @@ instead of offering the button again. Then progress follows the node's own repor
 after a healthy update. When the server would refuse, the buttons are disabled and the card says
 why. A node that cannot update from here, such as a MicroPython agent before contract 1.1, says so
 instead of "Up to date." See [Nodes](Infrastructure/Nodes.md#updating-a-node-from-the-web).
+
+Under Software, **Configuration** shows a node's sensor and each device's relay line: its pin,
+whether it is active-low, and what the load does while the node is cut off, from the server's
+`configuration` summary. **Edit sensor** opens a dialog that saves `sensorSettings` with
+`PUT /api/nodes/:id`, checked first against the agent's own limits from `@tempestas/domain`,
+and shows only the settings the chosen sensor reads; saving sends nothing. **Send to node** first
+lists what the send changes against the send the node runs (`configuration.runningSend`), each
+line claimed, changed, kept or released, and warns:
+
+- a load whose on level is the level its pin rests at from power-on, low on BCM 9–27 and high on
+  BCM 2–8, runs until the agent claims the pin;
+- a released line is driven to its old cut-off level by the restart that applies the send, and is
+  held there until the board restarts, then at its power-on level, with no device left to switch it;
+- a node running a revision this server did not send cannot be compared, so the confirmation says
+  so;
+- applying any change restarts the agent, so every claimed line goes to its cut-off state, on or off
+  as chosen, and a load turned off waits out its on delay. Each device with rules off is named with
+  the state the restart leaves it in, since nothing switches it back.
+
+The request carries exactly what the card showed, and the confirmation goes away if that changes,
+so the server's `409 CONFIGURATION_CHANGED` is a backstop, not the usual path. Then the card says
+"Sending…", then waits for the node's answer. Below, the newest five sends show their revision,
+outcome and time, and a refusal's reason and each refused pin, fetched again from
+`GET /api/nodes/:id/configurations` whenever `node:state` brings a new send or outcome. When the
+server would refuse, the button is disabled and `cannotSendBecause` says why; on a follower the card
+is read-only. A node configured on the node itself says so instead. See
+[Nodes](Infrastructure/Nodes.md#configuring-a-node-from-the-web).
 
 There is no combined 24-hour row, deliberately: the burner is enrichment by day and heat by night,
 so a figure spanning both describes neither. See
@@ -477,7 +506,13 @@ screen.
 `/devices` adds and edits devices in a dialog (`features/devices/device-form-dialog.ts`) that saves
 through `POST /api/devices` and `PUT /api/devices/:id`. Saving switches nothing. Its limits are the
 server's: a whole, positive BTU/hr rating up to `MAX_INPUT_BTU_PER_HOUR` (blank means none), a whole
-on delay of 0 or more, and only the pins the node exposes that no other device uses.
+on delay of 0 or more, and only the pins the node exposes that no other device uses. On a node that
+takes its settings from the leader, which exposes no pins until it is sent some, that is any header
+pin, BCM 2–27.
+
+It also asks what the load does **while the node is cut off from the server**, off or on, with no
+default. A device can be saved without it, but its node's configuration cannot be sent until every
+device on it has one.
 
 The pin and the on level decide which relay a device drives and what "on" means, so:
 

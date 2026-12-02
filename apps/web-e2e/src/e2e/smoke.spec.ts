@@ -1,0 +1,123 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { REALTIME_EVENTS } from '@tempestas/domain';
+import {
+  NODE_DISPLAY_NAME,
+  ZONE_DISPLAY_NAME,
+  buildReading,
+  buildSystemStatus,
+} from '../fixtures/greenhouse';
+import {
+  findLiveIndicator,
+  findMenuButton,
+  findNavLink,
+  findPageHeading,
+} from '../support/app.po';
+import { installFakeRealtimeServer } from '../support/fake-realtime-server';
+import { stubApi } from '../support/stub-api';
+
+const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
+const PHONE_VIEWPORT = { width: 390, height: 844 };
+
+// Waits for the first navigation, which closes the menu and would race an early click.
+async function openAppWithLiveFeed(page: Page): Promise<void> {
+  await stubApi(page);
+  const now = new Date();
+  await installFakeRealtimeServer(page, [
+    { event: REALTIME_EVENTS.systemStatus, payload: buildSystemStatus(now) },
+    { event: REALTIME_EVENTS.readingLatest, payload: buildReading(now) },
+  ]);
+  await page.goto('/');
+  await shouldShowPage(page, 'Dashboard');
+}
+
+async function shouldShowPage(page: Page, heading: string): Promise<void> {
+  await expect(findPageHeading(page)).toHaveText(heading);
+}
+
+function findZoneName(page: Page): Locator {
+  return page.locator('.zone__name').filter({ hasText: ZONE_DISPLAY_NAME });
+}
+
+function findNodeCard(page: Page): Locator {
+  return page.locator('mat-card').filter({ hasText: NODE_DISPLAY_NAME });
+}
+
+test.describe('smoke', () => {
+  test.describe('on a desktop', () => {
+    test.use({ viewport: DESKTOP_VIEWPORT });
+
+    test.beforeEach(({ page }) => openAppWithLiveFeed(page));
+
+    test('opens on the dashboard with the socket live', async ({ page }) => {
+      await expect(page).toHaveURL((url) => url.pathname === '/dashboard');
+      await expect(findLiveIndicator(page)).toHaveText('live');
+      await expect(findMenuButton(page)).toBeHidden();
+    });
+
+    test('shows a card for the node the socket reported', async ({ page }) => {
+      const nodeStatCard = page
+        .locator('temp-node-stat-card')
+        .filter({ hasText: NODE_DISPLAY_NAME });
+      await expect(nodeStatCard).toContainText('21.4');
+      await expect(nodeStatCard).toContainText('812');
+    });
+
+    test('moves to Zones and Nodes from the rail', async ({ page }) => {
+      await findNavLink(page, 'Zones').click();
+      await shouldShowPage(page, 'Zones');
+      await expect(findZoneName(page)).toBeVisible();
+      await expect(
+        page.locator('.zone .history').filter({ hasText: 'Last 24 hours' }),
+      ).toBeVisible();
+
+      await findNavLink(page, 'Nodes').click();
+      await shouldShowPage(page, 'Nodes');
+      await expect(findNodeCard(page)).toBeVisible();
+      await expect(findNavLink(page, 'Nodes')).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    });
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: PHONE_VIEWPORT });
+
+    test.beforeEach(({ page }) => openAppWithLiveFeed(page));
+
+    test('hides the nav behind the menu button', async ({ page }) => {
+      await expect(findLiveIndicator(page)).toHaveText('live');
+      await expect(findNavLink(page, 'Zones')).toBeHidden();
+      await expect(findMenuButton(page)).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    });
+
+    test('moves to Zones and Nodes from the menu, closing it each time', async ({
+      page,
+    }) => {
+      await findMenuButton(page).click();
+      await expect(findMenuButton(page)).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+      await findNavLink(page, 'Zones').click();
+      await shouldShowPage(page, 'Zones');
+      await expect(findMenuButton(page)).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      await expect(findZoneName(page)).toBeVisible();
+
+      await findMenuButton(page).click();
+      await findNavLink(page, 'Nodes').click();
+      await shouldShowPage(page, 'Nodes');
+      await expect(findMenuButton(page)).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      await expect(findNodeCard(page)).toBeVisible();
+    });
+  });
+});

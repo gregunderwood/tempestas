@@ -1,0 +1,45 @@
+# Walkthroughs
+
+A walkthrough is a short, paced video of someone using the app, for a person rather than a test.
+Each `*.walk.ts` here is one walkthrough. `tools/showcase/walkthrough.sh <pr>` records them on the
+e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records them locally into
+`dist/showcase/walkthroughs/`. How the recorder works is in
+[docs/Testing.md](../../../../docs/Testing.md#paced-walkthroughs).
+
+## Writing one
+
+1. **Draft the clicks with codegen**, against a running stack. Start one that stays up with
+   `tools/e2e-stack.sh --ui`, or run `npx nx serve server` and `npx nx serve web`, then:
+
+   ```bash
+   npx playwright codegen --channel chrome --viewport-size 1280,720 http://localhost:4230/nodes/sim-pi
+   ```
+
+   Click through the story once and keep the locators it writes.
+
+2. **Turn them into scenes.** Each scene opens on a chapter card, so give it a title and a one-line
+   description. Inside it, use only these verbs, from `../support/walkthrough/script.ts`:
+
+   | Verb                                         | What it does                                                                                |
+   | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
+   | `caption(text)`                              | Shows a lower-third caption and holds it long enough to read.                               |
+   | `click(target)`                              | Glides the cursor to the target, rests, and clicks.                                         |
+   | `type(target, text)`                         | Clicks the field and types at a human pace, or pastes long text.                            |
+   | `choose(label, option)`                      | Opens the select labelled `label` in the open dialog and picks `option`.                    |
+   | `waitFor(target, text, { timelapse: true })` | Waits until the target shows the text. A long wait is sped up under a "⏩ 8 s later" badge. |
+   | `emphasis(target)`                           | Dims everything but the target and holds on it.                                             |
+
+   A target is a function from the page to a locator, such as
+   `(page) => page.getByRole('button', { name: 'Save' })`. Reuse the helpers in `../support`,
+   such as `findConfigurationCard` and `findDialog`.
+
+3. **Never write a wait.** Every pause, glide and hold comes from `tools/showcase/pacing.mjs`.
+
+4. **Put the stack back.** `prepare` and `cleanUp` take the stack's API, so a walkthrough sets up
+   what it needs and leaves the simulated nodes as it found them, as the stack specs do.
+
+5. **Record it and watch it.** Check every caption reads before the next action, and look at the
+   warnings: a scene over 30 s or a walkthrough over 3 minutes should be split.
+
+Keep a walkthrough to one story of a minute or two. Name the file after the story, in kebab case:
+the name is the walkthrough's id in the PR's evidence manifest.

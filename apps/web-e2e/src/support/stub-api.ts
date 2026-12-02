@@ -1,3 +1,4 @@
+import type { Page, Route } from '@playwright/test';
 import {
   buildEmptyDayNightStats,
   buildEmptyZoneHistory,
@@ -5,24 +6,41 @@ import {
   buildZone,
 } from '../fixtures/greenhouse';
 
+const API_URLS = '/api/**';
 const UNSTUBBED_STATUS_CODE = 501;
 
+function buildResponsesByPath(): ReadonlyMap<string, unknown> {
+  return new Map<string, unknown>([
+    ['/api/nodes', [buildNode()]],
+    ['/api/devices', []],
+    ['/api/zones', [buildZone()]],
+    ['/api/zone-history', buildEmptyZoneHistory()],
+    ['/api/readings/latest', []],
+    ['/api/readings', []],
+    ['/api/readings/stats/day-night', buildEmptyDayNightStats()],
+    ['/api/rules/latest-cycle', { cycle: null }],
+  ]);
+}
+
 // Readings come only over the socket, so a card on the dashboard proves the socket stub delivered.
-export function stubApi(): void {
-  cy.intercept('/api/**', {
-    statusCode: UNSTUBBED_STATUS_CODE,
-    body: { message: 'Not stubbed in the smoke test' },
-  });
-  cy.intercept('GET', '/api/nodes', [buildNode()]);
-  cy.intercept('GET', '/api/devices', []);
-  cy.intercept('GET', '/api/zones', [buildZone()]);
-  cy.intercept('GET', '/api/zone-history', buildEmptyZoneHistory());
-  cy.intercept('GET', '/api/readings/latest', []);
-  cy.intercept({ method: 'GET', pathname: '/api/readings' }, []);
-  cy.intercept(
-    'GET',
-    '/api/readings/stats/day-night?*',
-    buildEmptyDayNightStats(),
-  );
-  cy.intercept('GET', '/api/rules/latest-cycle', { cycle: null });
+export async function stubApi(page: Page): Promise<void> {
+  const responsesByPath = buildResponsesByPath();
+  await page.route(API_URLS, (route) => answer(route, responsesByPath));
+}
+
+async function answer(
+  route: Route,
+  responsesByPath: ReadonlyMap<string, unknown>,
+): Promise<void> {
+  const request = route.request();
+  const path = new URL(request.url()).pathname;
+  const isStubbed = request.method() === 'GET' && responsesByPath.has(path);
+  if (!isStubbed) {
+    await route.fulfill({
+      status: UNSTUBBED_STATUS_CODE,
+      json: { message: 'Not stubbed in the smoke test' },
+    });
+    return;
+  }
+  await route.fulfill({ json: responsesByPath.get(path) });
 }

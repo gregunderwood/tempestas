@@ -14,6 +14,8 @@ import type {
   FreezeMarginQuery,
   FreezeMarginReport,
   Node,
+  NodeConfigurationRequest,
+  NodeConfigurationSend,
   NodeHealthQuery,
   NodeHealthReport,
   NodeUpdateRequest,
@@ -25,6 +27,7 @@ import type {
   TimeInRangeQuery,
   TimeInRangeReport,
   UpdateDevicePayload,
+  UpdateNodePayload,
   Zone,
   ZoneHistoryReport,
 } from '@tempestas/domain';
@@ -61,6 +64,23 @@ export class ApiService {
 
   rollBackNode(id: string, request: NodeUpdateRequest): Observable<Node> {
     return this.postToApi<Node>(`/nodes/${id}/roll-back`, request);
+  }
+
+  editNode(id: string, payload: UpdateNodePayload): Observable<Node> {
+    return this.http.put<Node>(`${API_ROOT}/nodes/${id}`, payload);
+  }
+
+  sendNodeConfiguration(
+    id: string,
+    confirmed: NodeConfigurationRequest,
+  ): Observable<Node> {
+    return this.postToApi<Node>(`/nodes/${id}/configuration`, confirmed);
+  }
+
+  fetchNodeConfigurations(id: string): Observable<NodeConfigurationSend[]> {
+    return this.getFromApi<NodeConfigurationSend[]>(
+      `/nodes/${id}/configurations`,
+    );
   }
 
   fetchDevices(options: RequestOptions = {}): Observable<Device[]> {

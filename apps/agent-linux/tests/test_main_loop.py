@@ -15,6 +15,7 @@ from tempestas_agent.__main__ import (
     STOP_CHECK_S,
     NetworkLoopDied,
     StopRequest,
+    publish_samples,
     read_watchdog_ping_interval_s,
     require_network_loop_alive,
     wait_for_next_tick,
@@ -141,3 +142,16 @@ def test_a_message_its_handler_cannot_take_leaves_the_network_thread_running(mon
     message = SimpleNamespace(topic=contract.build_update_topic("patji"), payload=b"{}")
 
     client.on_message(client, None, message)
+
+
+def test_each_sample_cycle_hands_on_the_sensor_alarms():
+    handed_on: list[str] = []
+    agent = SimpleNamespace(
+        config=SimpleNamespace(node_id="bench"),
+        sensor=SimpleNamespace(read_all=lambda: []),
+        publish_sensor_alarms=lambda: handed_on.append("alarms"),
+    )
+
+    publish_samples(agent)
+
+    assert handed_on == ["alarms"]

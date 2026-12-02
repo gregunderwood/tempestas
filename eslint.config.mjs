@@ -7,6 +7,7 @@ export default [
   {
     ignores: [
       '**/dist',
+      '**/sandbox/run',
       '**/vite.config.*.timestamp*',
       '**/vitest.config.*.timestamp*',
     ],
@@ -23,6 +24,11 @@ export default [
             {
               sourceTag: 'type:app',
               onlyDependOnLibsWithTags: ['type:domain'],
+            },
+            {
+              // Walkthroughs are paced by the same code the showcase tools test.
+              sourceTag: 'type:e2e',
+              onlyDependOnLibsWithTags: ['type:domain', 'type:tooling'],
             },
             {
               // Interfaces and consts only, so the web app, API and Python agents can all consume it.

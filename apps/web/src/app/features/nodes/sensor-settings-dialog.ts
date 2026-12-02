@@ -1,0 +1,244 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import {
+  MAT_DIALOG_DATA,
+  MatDialogModule,
+  MatDialogRef,
+} from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import { map } from 'rxjs';
+import {
+  MAX_SAMPLE_INTERVAL_S,
+  MIN_SAMPLE_INTERVAL_S,
+  SETTABLE_SENSOR_KINDS,
+  describeSensorSettingsProblem,
+  type Node,
+  type NodeConfigSensor,
+} from '@tempestas/domain';
+import { ApiService } from '../../core/api.service';
+import {
+  buildSensorSettings,
+  nameFieldsByLabel,
+  readSensorSettingsForm,
+  readsSetting,
+  type SensorSetting,
+  type SensorSettingsFormValue,
+} from './sensor-settings-form';
+
+export interface SensorSettingsDialogData {
+  node: Node;
+}
+
+const SENSOR_KIND_CHOICES: Record<NodeConfigSensor['kind'], string> = {
+  none: 'None',
+  scd4x: 'SCD4x (CO₂, temperature, humidity)',
+  ds18b20: 'DS18B20 temperature probes',
+  simulated: 'Simulated, for a virtual environment',
+};
+
+export const SENSOR_SETTINGS_DIALOG_SIZE = {
+  width: '34rem',
+  maxWidth: 'calc(100vw - 32px)',
+};
+
+@Component({
+  selector: 'temp-sensor-settings-dialog',
+  imports: [
+    ReactiveFormsModule,
+    MatDialogModule,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h2 mat-dialog-title>Sensor on {{ node.displayName }}</h2>
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <mat-dialog-content>
+        <p class="temp-muted">
+          Saving sends nothing. The sensor goes to the node with its relay lines
+          when its configuration is next sent.
+        </p>
+
+        <mat-form-field>
+          <mat-label>Sensor</mat-label>
+          <mat-select formControlName="kind">
+            @for (kind of kinds; track kind) {
+              <mat-option [value]="kind">{{ kindChoices[kind] }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        @if (isShown('sensorId')) {
+          <mat-form-field>
+            <mat-label>Sensor id</mat-label>
+            <input matInput formControlName="sensorId" />
+            <mat-hint>Left blank, the agent names it.</mat-hint>
+          </mat-form-field>
+        }
+
+        @if (isShown('sampleIntervalS')) {
+          <mat-form-field>
+            <mat-label>Sample every (seconds)</mat-label>
+            <input
+              matInput
+              type="number"
+              inputmode="numeric"
+              formControlName="sampleIntervalS"
+              [min]="minSampleInterval"
+              [max]="maxSampleInterval"
+            />
+            <mat-hint
+              >{{ minSampleInterval }} to {{ maxSampleInterval }}; left blank,
+              the agent's default.</mat-hint
+            >
+          </mat-form-field>
+        }
+
+        @if (isShown('temperatureOffsetC')) {
+          <mat-form-field>
+            <mat-label>Temperature offset (°C)</mat-label>
+            <input
+              matInput
+              type="number"
+              inputmode="decimal"
+              formControlName="temperatureOffsetC"
+            />
+          </mat-form-field>
+        }
+
+        @if (isShown('altitudeM')) {
+          <mat-form-field>
+            <mat-label>Altitude (m)</mat-label>
+            <input
+              matInput
+              type="number"
+              inputmode="numeric"
+              formControlName="altitudeM"
+            />
+            <mat-hint>Corrects the CO₂ reading for air pressure.</mat-hint>
+          </mat-form-field>
+        }
+
+        @if (isShown('probes')) {
+          <mat-form-field>
+            <mat-label>Probes</mat-label>
+            <textarea
+              matInput
+              rows="3"
+              formControlName="probes"
+              placeholder="28-0123456789ab floor"
+            ></textarea>
+            <mat-hint>One a line: its ROM, then its sensor id.</mat-hint>
+          </mat-form-field>
+        }
+
+        @if (problem(); as shownProblem) {
+          <p class="temp-problem" role="alert">{{ shownProblem }}</p>
+        }
+      </mat-dialog-content>
+      <mat-dialog-actions align="end">
+        <button mat-button type="button" mat-dialog-close>Cancel</button>
+        <button
+          mat-flat-button
+          type="submit"
+          [disabled]="isSaving() || problem() !== null"
+        >
+          Save
+        </button>
+      </mat-dialog-actions>
+    </form>
+  `,
+  styles: `
+    mat-dialog-content {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    mat-form-field {
+      width: 100%;
+    }
+    .temp-muted {
+      opacity: 0.7;
+    }
+    .temp-problem {
+      margin: 0 0 1rem;
+      padding: 0.5rem 0.75rem;
+      border-left: 4px solid var(--mat-sys-error);
+    }
+  `,
+})
+export class SensorSettingsDialog {
+  private readonly api = inject(ApiService);
+  private readonly dialogRef = inject(MatDialogRef<SensorSettingsDialog, Node>);
+  private readonly dialogInput =
+    inject<SensorSettingsDialogData>(MAT_DIALOG_DATA);
+
+  protected readonly node = this.dialogInput.node;
+  protected readonly kinds = SETTABLE_SENSOR_KINDS;
+  protected readonly kindChoices = SENSOR_KIND_CHOICES;
+  protected readonly minSampleInterval = MIN_SAMPLE_INTERVAL_S;
+  protected readonly maxSampleInterval = MAX_SAMPLE_INTERVAL_S;
+  protected readonly isSaving = signal(false);
+
+  protected readonly form = buildForm(
+    readSensorSettingsForm(this.node.configuration.sensor),
+  );
+
+  protected readonly formValue = toSignal(
+    this.form.valueChanges.pipe(map(() => this.form.getRawValue())),
+    { initialValue: this.form.getRawValue() },
+  );
+
+  private readonly settings = computed(() =>
+    buildSensorSettings(this.formValue()),
+  );
+
+  private readonly settingsProblem = computed(() =>
+    describeSensorSettingsProblem(this.settings()),
+  );
+
+  protected readonly problem = computed(() => {
+    const problem = this.settingsProblem();
+    return problem === null ? null : nameFieldsByLabel(problem);
+  });
+
+  protected isShown(setting: SensorSetting): boolean {
+    return readsSetting(this.formValue().kind, setting);
+  }
+
+  save(): void {
+    if (this.problem() !== null) return;
+    this.isSaving.set(true);
+    this.api
+      .editNode(this.node.id, { sensorSettings: this.settings() })
+      .subscribe({
+        next: (saved) => this.dialogRef.close(saved),
+        error: () => this.isSaving.set(false),
+      });
+  }
+}
+
+function buildForm(initial: SensorSettingsFormValue) {
+  return new FormGroup({
+    kind: new FormControl(initial.kind, { nonNullable: true }),
+    sensorId: new FormControl(initial.sensorId, { nonNullable: true }),
+    sampleIntervalS: new FormControl<number | null>(initial.sampleIntervalS),
+    temperatureOffsetC: new FormControl<number | null>(
+      initial.temperatureOffsetC,
+    ),
+    altitudeM: new FormControl<number | null>(initial.altitudeM),
+    probes: new FormControl(initial.probes, { nonNullable: true }),
+  });
+}

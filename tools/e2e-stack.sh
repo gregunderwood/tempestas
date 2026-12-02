@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# tools/e2e-stack.sh [cypress run options...]
-# Runs the Cypress specs in apps/web-e2e/src/stack against a throwaway server with the fake driver.
+# tools/e2e-stack.sh [playwright test options...]
+# Runs the Playwright specs in apps/web-e2e/src/stack against a throwaway server with the fake driver.
+# E2E_STACK_PLAYWRIGHT_CONFIG runs another config on the same stack, such as the walkthroughs.
 # When and how to use it: docs/Testing.md.
 
 set -euo pipefail
@@ -8,8 +9,7 @@ set -euo pipefail
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly SERVER_PORT="${E2E_STACK_SERVER_PORT:-7030}"
 readonly WEB_PORT="${E2E_STACK_WEB_PORT:-4230}"
-readonly CYPRESS_PROJECT="apps/web-e2e"
-readonly CYPRESS_CONFIG="cypress.stack.config.ts"
+readonly PLAYWRIGHT_CONFIG="${E2E_STACK_PLAYWRIGHT_CONFIG:-apps/web-e2e/playwright.stack.config.ts}"
 readonly OFFERED_AGENT_APP="agent-linux"
 # The simulated Pi runs the first, so the page offers the second, then a roll back to the first.
 readonly OFFERED_AGENT_VERSIONS=(1.2.0 1.2.1)
@@ -58,13 +58,10 @@ offer_agent_releases() {
   EXTRA_SERVER_ENVIRONMENT=("AGENT_RELEASES_URL=http://127.0.0.1:$SERVER_PORT")
 }
 
-# VS Code exports ELECTRON_RUN_AS_NODE, and Cypress then refuses to start.
-# The base URL goes by environment: Cypress keeps only the last --config, and the caller may pass one.
 run_stack_specs() {
   say "Running the stack specs"
-  env -u ELECTRON_RUN_AS_NODE CYPRESS_baseUrl="http://localhost:$WEB_PORT" npx cypress run \
-    --project "$CYPRESS_PROJECT" \
-    --config-file "$CYPRESS_CONFIG" \
+  E2E_STACK_BASE_URL="http://localhost:$WEB_PORT" npx playwright test \
+    --config "$PLAYWRIGHT_CONFIG" \
     "$@"
 }
 
