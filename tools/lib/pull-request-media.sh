@@ -27,8 +27,8 @@ require_pull_request_checked_out() {
 
 # Checked before anything is recorded, since a recording can take minutes and an expired sign-in is the usual failure.
 require_media_storage() {
-  MEDIA_BUCKET="$(media_stack_output BucketName)" || fail_to_find_media_storage
-  MEDIA_DOMAIN="$(media_stack_output MediaDomain)" || fail_to_find_media_storage
+  MEDIA_BUCKET="$(read_media_stack_output BucketName)" || fail_to_find_media_storage
+  MEDIA_DOMAIN="$(read_media_stack_output MediaDomain)" || fail_to_find_media_storage
   if is_missing_output "$MEDIA_BUCKET" || is_missing_output "$MEDIA_DOMAIN"; then
     fail "the $MEDIA_STACK_NAME stack has no bucket or address in its outputs. Redeploy it with tools/pr-media/deploy.sh."
   fi
@@ -44,7 +44,7 @@ is_missing_output() {
   [[ -z "$1" || "$1" == "None" ]]
 }
 
-media_stack_output() {
+read_media_stack_output() {
   local key=$1
   aws cloudformation describe-stacks \
     --region "$MEDIA_STACK_REGION" \
@@ -94,11 +94,4 @@ find_marked_comment() {
   local marker=$1
   gh api --paginate "repos/{owner}/{repo}/issues/$PULL_REQUEST/comments" \
     --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1
-}
-
-remove_worktree() {
-  local worktree=$1
-  [[ -n "$worktree" ]] || return 0
-  git -C "$REPO_ROOT" worktree remove --force "$worktree" || true
-  rm -rf "$worktree"
 }

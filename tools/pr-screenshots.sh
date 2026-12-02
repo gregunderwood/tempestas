@@ -269,6 +269,13 @@ image_tag() {
   echo "<img src=\"$image_base/$(image_name "$page" "$form_factor" "$label")\" width=\"$width\">"
 }
 
+remove_worktree() {
+  local worktree=$1
+  [[ -n "$worktree" ]] || return 0
+  git -C "$REPO_ROOT" worktree remove --force "$worktree" || true
+  rm -rf "$worktree"
+}
+
 tear_down() {
   local exit_status=$?
   say "Tearing down"
