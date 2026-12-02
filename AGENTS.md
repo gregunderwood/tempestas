@@ -46,6 +46,7 @@ npx nx test server --coverage         # also the gate: thresholds are checked ON
 npx nx test server                    # one project
 npx nx e2e web-e2e                    # Playwright smoke test, stubbed API and socket; not in the gate
 tools/e2e-stack.sh                    # Playwright use cases on a real server with the fake driver; not in the gate
+npx nx record-walkthroughs web-e2e     # paced walkthrough videos on that stack; not in the gate
 npx prettier --write .                # format
 ```
 

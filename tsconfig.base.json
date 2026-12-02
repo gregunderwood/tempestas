@@ -15,7 +15,8 @@
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@tempestas/domain": ["libs/domain/src/index.ts"]
+      "@tempestas/domain": ["libs/domain/src/index.ts"],
+      "@tempestas/showcase/*": ["tools/showcase/*"]
     }
   },
   "exclude": ["node_modules", "tmp"]

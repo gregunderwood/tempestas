@@ -9,7 +9,7 @@ export default [
       ...playwright.configs['flat/recommended'].rules,
       'playwright/expect-expect': [
         'warn',
-        { assertFunctionPatterns: ['^should[A-Z]'] },
+        { assertFunctionPatterns: ['^should[A-Z]', '^recordWalkthrough$'] },
       ],
     },
   },

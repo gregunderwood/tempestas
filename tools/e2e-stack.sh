@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/e2e-stack.sh [playwright test options...]
 # Runs the Playwright specs in apps/web-e2e/src/stack against a throwaway server with the fake driver.
+# E2E_STACK_PLAYWRIGHT_CONFIG runs another config on the same stack, such as the walkthroughs.
 # When and how to use it: docs/Testing.md.
 
 set -euo pipefail
@@ -8,7 +9,7 @@ set -euo pipefail
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly SERVER_PORT="${E2E_STACK_SERVER_PORT:-7030}"
 readonly WEB_PORT="${E2E_STACK_WEB_PORT:-4230}"
-readonly PLAYWRIGHT_CONFIG="apps/web-e2e/playwright.stack.config.ts"
+readonly PLAYWRIGHT_CONFIG="${E2E_STACK_PLAYWRIGHT_CONFIG:-apps/web-e2e/playwright.stack.config.ts}"
 readonly OFFERED_AGENT_APP="agent-linux"
 # The simulated Pi runs the first, so the page offers the second, then a roll back to the first.
 readonly OFFERED_AGENT_VERSIONS=(1.2.0 1.2.1)

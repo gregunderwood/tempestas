@@ -203,7 +203,7 @@
     <p class="meta" id="meta">Loading the recording…</p>
   </header>
   <div class="videos" id="videos"></div>
-  <p class="note">
+  <p class="note" id="note">
     Each test runs in a fresh browser and is recorded on its own, then a spec's
     tests are joined into one video. A step starts where its test's recording
     starts.
@@ -244,6 +244,23 @@
 
 <script>
   // tools/pr-video.sh uploads videos.json beside this page: { pullRequest, commit, videos: [{ spec, file, steps: [{ title, seconds }] }] }.
+  // tools/showcase/walkthrough.sh adds kind: 'walkthrough', and a title for each video.
+  const WORDING = {
+    tests: {
+      heading: (pullRequest) => `PR #${pullRequest}, as it runs`,
+      meta: (commit) =>
+        `Recorded at ${commit} by tools/pr-video.sh, on a real server with the fake driver.`,
+      steps: 'Jump to a step',
+      note: null,
+    },
+    walkthrough: {
+      heading: (pullRequest) => `PR #${pullRequest}, walked through`,
+      meta: (commit) =>
+        `Recorded at ${commit} by tools/showcase/walkthrough.sh, on a real server with the fake driver, paced for reading.`,
+      steps: 'Jump to a chapter',
+      note: 'A real wait is sped up and labelled with how long it really took.',
+    },
+  };
   const FRAME_SECONDS = 1 / 25;
 
   function formatTime(seconds) {
@@ -318,13 +335,15 @@
     showPosition();
   }
 
-  function renderVideo(recording, index) {
+  function renderVideo(recording, index, wording) {
     const article = document
       .getElementById('video-template')
       .content.firstElementChild.cloneNode(true);
     const headingId = `steps-${index}`;
-    article.querySelector('.spec').textContent = recording.spec;
+    article.querySelector('.spec').textContent =
+      recording.title ?? recording.spec;
     article.querySelector('.steps-heading').id = headingId;
+    article.querySelector('.steps-heading').textContent = wording.steps;
     article.querySelector('section').setAttribute('aria-labelledby', headingId);
     const video = article.querySelector('video');
     video.src = recording.file;
@@ -341,13 +360,21 @@
     try {
       const response = await fetch('videos.json');
       const recordings = await response.json();
-      document.getElementById('heading').textContent =
-        `PR #${recordings.pullRequest}, as it runs`;
+      const wording = WORDING[recordings.kind] ?? WORDING.tests;
+      document.getElementById('heading').textContent = wording.heading(
+        recordings.pullRequest,
+      );
       document.title = `PR #${recordings.pullRequest} Video`;
-      meta.textContent = `Recorded at ${recordings.commit} by tools/pr-video.sh, on a real server with the fake driver.`;
+      meta.textContent = wording.meta(recordings.commit);
+      if (wording.note)
+        document.getElementById('note').textContent = wording.note;
       document
         .getElementById('videos')
-        .append(...recordings.videos.map(renderVideo));
+        .append(
+          ...recordings.videos.map((recording, index) =>
+            renderVideo(recording, index, wording),
+          ),
+        );
     } catch {
       meta.textContent =
         'videos.json did not load, so there is nothing to play. tools/pr-video.sh uploads it beside this page.';

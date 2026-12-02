@@ -13,6 +13,11 @@ export function findDialog(page: Page): Locator {
   return page.locator('mat-dialog-container');
 }
 
+// A closing dialog can still be in the page while the next one opens, so the newest is taken.
+export function findOpenDialog(page: Page): Locator {
+  return findDialog(page).last();
+}
+
 // Several labels start alike, such as Sensor and Sensor id, so the first in the form is taken.
 export function findField(page: Page, label: string): Locator {
   const fieldLabel = page.locator('mat-label', {
@@ -30,11 +35,14 @@ export async function chooseOption(
   option: string,
 ): Promise<void> {
   await findField(page, label).locator('mat-select').click();
-  await page
+  await findOption(page, option).click();
+}
+
+export function findOption(page: Page, option: string): Locator {
+  return page
     .locator('mat-option')
     .filter({ hasText: matchContaining(option) })
-    .first()
-    .click();
+    .first();
 }
 
 export async function typeInto(
