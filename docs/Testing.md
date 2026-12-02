@@ -228,9 +228,9 @@ in [../tools/pr-media/stack.yml](../tools/pr-media/stack.yml):
 - **Each run uploads to `pr/<pr>/<commit>-<time>/`.** No file is ever replaced, so a comment's
   links keep showing what that run made, and browsers and GitHub's image proxy can cache every
   file for good.
-- **A lifecycle rule deletes media 180 days after upload** (`MEDIA_RETENTION_DAYS` in
-  [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh)). An older PR keeps its
-  comments, but their images and links stop working.
+- **A lifecycle rule deletes media `MEDIA_RETENTION_DAYS` after upload**, 180 days now, set in
+  [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh) and passed to the stack
+  by the deploy. An older PR keeps its comments, but their images and links stop working.
 - **The media is public by URL.** GitHub fetches comment images through its own proxy, so the
   bucket policy lets anyone read a file under `pr/` who has its link. Nothing can list the bucket.
   Every recording runs on the fake driver; keep real hosts, addresses and names out of the frames.
@@ -481,6 +481,9 @@ And `mosquitto_pub -r` of a `gpio/set` **must** be dropped and alarmed.
 - A new class of test appears (fault injection, contract, e2e)
 - `tools/pr-screenshots.sh` changes how it starts its stack, how it captures a page or where it
   stores images
+- `tools/pr-video.sh` changes what it records or what its comment and player show
+- `tools/pr-media/stack.yml` or `tools/lib/pull-request-media.sh` changes where media is stored,
+  how long it is kept or what is public
 - `tools/seed-runtime-history.mjs` or `tools/seed-reading-history.mjs` changes which databases it
   accepts or what history it writes
 - `tools/sandbox/up.sh --from` changes what it loads or how it builds the world and agents
