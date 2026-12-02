@@ -1,0 +1,43 @@
+description = "The burner's CO2 sensor drops out by day: the leader calls it stale and the burner holds, as docs/Safety.md promises."
+# By day, so the burner runs on CO2 alone and a dropped sensor is the only thing that could stop it.
+start = "2026-11-24T11:00"
+duration_minutes = 11
+
+[conditions]
+co2_ppm = 900
+temp_c = 20
+
+[[weather]]
+at_minutes = 0
+outdoor_c = 8
+
+[[events]]
+name = "co2-drops-out"
+kind = "sensor-drops-out"
+at_minutes = 5
+sensors = "zone:greenhouse"
+
+[[expectations]]
+kind = "running-within"
+description = "the burner enriches below 1400 ppm"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 5
+
+[[expectations]]
+kind = "stale-reported-within"
+description = "the leader calls the burner's sensor stale"
+after = "co2-drops-out"
+role = "co2_generator"
+within_minutes = 4
+
+[[expectations]]
+kind = "holds"
+description = "the burner holds its last state while its sensor is stale"
+after = "co2-drops-out"
+zone = "greenhouse"
+role = "co2_generator"
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"

@@ -14,6 +14,7 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 tempestas-sim = "tempestas_sim.__main__:main"
 tempestas-agent-configs = "tempestas_sim.agent_configs:main"
 tempestas-compare-transitions = "tempestas_sim.compare_transitions:main"
+tempestas-scenario = "tempestas_sim.scenario_runner:main"
 
 [build-system]
 requires = ["hatchling"]

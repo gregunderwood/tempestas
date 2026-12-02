@@ -15,6 +15,7 @@ import { Subject, Subscription, type Observable } from 'rxjs';
 import {
   ApiErrorCode,
   NodeConfigurationOutcome,
+  isSameConfiguration,
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
   type NodeConfigurationSummary,
@@ -34,9 +35,9 @@ import {
   applyResult,
   buildConfigurationLines,
   buildIntendedConfiguration,
+  findRunningSend,
   findSendRefusal,
   isAwaitedAnswer,
-  isSameConfiguration,
   isUnanswered,
   isUpToDate,
   markUnanswered,
@@ -139,10 +140,10 @@ export class NodeConfigurationsService
       candidates.map(({ node, isOnline }) => {
         const lines = buildConfigurationLines(devicesByNode.get(node.id) ?? []);
         const history = histories.get(node.id);
-        const runningSend =
-          node.configId === null
-            ? null
-            : (history?.sendsById.get(node.configId) ?? null);
+        const runningSend = findRunningSend(
+          node,
+          history?.sendsById ?? new Map(),
+        );
         const summary: NodeConfigurationSummary = {
           takesConfig: node.takesConfig,
           runningRevision: node.configRevision,
@@ -156,6 +157,9 @@ export class NodeConfigurationsService
             })?.message ?? null,
           lastSend: history?.lastSend
             ? toNodeConfigurationSend(history.lastSend)
+            : null,
+          runningSend: runningSend
+            ? toNodeConfigurationSend(runningSend)
             : null,
           isUpToDate: isUpToDate(node, lines, runningSend),
         };

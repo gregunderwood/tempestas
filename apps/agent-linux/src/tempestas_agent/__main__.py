@@ -451,6 +451,7 @@ def publish_samples(agent: Agent) -> None:
             contract.build_sample_topic(node_id, sensor_id),
             agent.build_sample_payload(sensor_id, reading),
         )
+    agent.publish_sensor_alarms()
 
 
 def shut_down_without_raising(agent: Agent, lock: SingleInstance) -> None:

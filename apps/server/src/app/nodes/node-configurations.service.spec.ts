@@ -495,6 +495,7 @@ describe('NodeConfigurationsService.summarize', () => {
       cannotSendBecause: null,
       isUpToDate: true,
       lastSend: { revision: 1, outcome: NodeConfigurationOutcome.Accepted },
+      runningSend: { revision: 1, lines: CONFIRMED.lines },
     });
     expect(summary?.lines).toEqual([
       {
@@ -561,6 +562,22 @@ describe('NodeConfigurationsService.summarize', () => {
       await service.summarize([{ node: nodes[0], isOnline: true }])
     ).get('taldain-uuid');
 
+    expect(summary?.isUpToDate).toBe(false);
+    expect(summary?.runningSend).toBeNull();
+  });
+
+  it('names no running send when the node reports another revision under its id', async () => {
+    const { service, answer, nodes, reportRunningFirstSend } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer();
+    reportRunningFirstSend();
+    nodes[0].configRevision = 2;
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary?.runningSend).toBeNull();
     expect(summary?.isUpToDate).toBe(false);
   });
 

@@ -7,6 +7,7 @@ export default [
   {
     ignores: [
       '**/dist',
+      '**/sandbox/run',
       '**/vite.config.*.timestamp*',
       '**/vitest.config.*.timestamp*',
     ],
