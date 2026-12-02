@@ -87,10 +87,14 @@ the plan find it through the PR body's `Closes #N`.
   it from the e2e smoke test's stubbed API and fake socket: [docs/Testing.md, Screenshots on a
   PR](../../../docs/Testing.md#screenshots-on-a-pr).
 - **Each stack's ports take one run at a time.** The walkthroughs and the video use the e2e stack's
-  7030 and 4230, like `tools/e2e-stack.sh`; the screenshots use 7020 and 4220, and the API examples 7050. Each tool refuses to start while its ports are in use.
+  7030 and 4230, like `tools/e2e-stack.sh`; the screenshots use 7020 and 4220, and the API
+  examples 7050. Each tool refuses to start while its ports are in use.
 - **The uploads need AWS credentials.** Sign in first with `aws login`, and set `AWS_PROFILE` if
   the profile is not the default. See [docs/Testing.md, Where PR media is
   stored](../../../docs/Testing.md#where-pr-media-is-stored).
+- **A `"capture": "now"` item** was taken before any code changed, so no tool posts it on the PR.
+  Put what it showed under Verified locally, as a `**Bench run on <host>:**` bullet for hardware,
+  or name it under Not captured.
 - **What each tool does** is in [docs/Showcase.md](../../../docs/Showcase.md).
 
 **If the issue has no plan**, as for one started before plans, post screenshots before and after

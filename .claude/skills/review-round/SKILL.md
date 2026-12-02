@@ -35,6 +35,7 @@ Change the plan through its file, never by editing the comment, since both halve
 are rendered from the JSON:
 
 ```bash
+mkdir -p dist/showcase/plans
 node tools/showcase/plan-comment.mjs read <issue> > dist/showcase/plans/<issue>.json
 # add the item, keeping every existing id
 node tools/showcase/plan-comment.mjs check dist/showcase/plans/<issue>.json
@@ -75,7 +76,7 @@ Count: 1 blocking, 1 important, 1 nit.
 - **One numbered item per finding**, numbered straight through the round, never restarting for each
   rating. The rating comes first, in bold, then a bold one-sentence summary, then the file and line.
 - **The `Count:` line comes last**, with every rating in this order, zeros included. `present`
-  refuses a round whose count does not match the findings it reads.
+  refuses a round whose blocking or important count does not match the findings it reads.
 - **A round with no findings** says so in a sentence, then `Count: 0 blocking, 0 important, 0 nits.`
 
 ## As the author, after a round with blocking or important findings
@@ -90,11 +91,12 @@ Count: 1 blocking, 1 important, 1 nit.
 
    1. **Fixed.** What changed, in one sentence.
    2. **Declined.** Why.
-   3. **Left.** Why the nit stays.
+   3. **Left.** Why it stays.
    ```
 
-   Open each answer with `**Fixed.**`, `**Partly fixed.**`, `**Declined.**` or `**Left.**`, and
-   don't name a rating in its first words, so each answer is matched to its finding by number.
+   Open each answer with `**Fixed.**`, `**Partly fixed.**`, `**Declined.**` or `**Left.**`. Keep
+   the words blocking, important and nit out of an answer's first line, even as ordinary words:
+   `present` reads one there as the answer's rating and matches it to the wrong finding.
 
 5. Start the next round. It reviews afresh rather than only checking the fixes.
 
@@ -113,6 +115,7 @@ The PR is then ready to merge. Merging is the user's call: never merge your own 
 ## Present the PR
 
 Once the loop has ended, with a round that found nothing or a `Nits addressed`, build the deck with
-the [present](../present/SKILL.md) skill. If `present.sh` says review has not ended, it names the
+the [present](../present/SKILL.md) skill. Every PR can be presented: with no plan, or a plan with no
+showcase, the deck tells the story from the PR body and shows the checks and review. If `present.sh` says review has not ended, it names the
 round and why: fix the comment's format or finish the loop, never present around it. Then, if a
 reel is wanted, make it with `tools/showcase/reel.sh`, as that skill's last step says.
