@@ -20,6 +20,11 @@ interface LastReading {
   lastReadingAt: Date;
 }
 
+interface LatestRefusal {
+  reason: string;
+  refusedAt: Date;
+}
+
 interface LatestReadingRow {
   slug: string;
   sensorId: string;
@@ -30,6 +35,7 @@ interface LatestReadingRow {
 @Injectable()
 export class QuietSensors {
   private readonly lastReadings = new Map<string, LastReading>();
+  private readonly lastRefusals = new Map<string, LatestRefusal>();
   private seeding: Promise<void> | null = null;
 
   constructor(
@@ -46,6 +52,18 @@ export class QuietSensors {
     this.lastReadings.set(key, { nodeId, sensorId, lastReadingAt: createdAt });
   }
 
+  noteRefusal(
+    nodeId: string,
+    sensorId: string,
+    reason: string,
+    refusedAt: Date,
+  ): void {
+    const key = buildSensorKey({ nodeId, sensorId });
+    const known = this.lastRefusals.get(key);
+    if (known && known.refusedAt >= refusedAt) return;
+    this.lastRefusals.set(key, { reason, refusedAt });
+  }
+
   // A probe dying beside a working one is invisible elsewhere: `min` simply carries on without it.
   async find(now: Date): Promise<QuietSensor[]> {
     await this.seedOnce(now);
@@ -55,16 +73,25 @@ export class QuietSensors {
       .filter((reading) => admittedNodeIds.has(reading.nodeId))
       .filter((reading) => reading.lastReadingAt > rememberedSince)
       .filter((reading) => isQuiet(reading.lastReadingAt, now))
-      .map((reading) => ({
-        nodeId: reading.nodeId,
-        sensorId: reading.sensorId,
-        lastReadingAt: reading.lastReadingAt.toISOString(),
-      }))
+      .map((reading) => this.describeQuietSensor(reading, now))
       .sort(
         (first, second) =>
           first.nodeId.localeCompare(second.nodeId) ||
           first.sensorId.localeCompare(second.sensorId),
       );
+  }
+
+  private describeQuietSensor(reading: LastReading, now: Date): QuietSensor {
+    const quietSensor: QuietSensor = {
+      nodeId: reading.nodeId,
+      sensorId: reading.sensorId,
+      lastReadingAt: reading.lastReadingAt.toISOString(),
+    };
+    const refusal = this.lastRefusals.get(buildSensorKey(reading));
+    if (!refusal || !isStillRefusing(refusal, reading, now)) {
+      return quietSensor;
+    }
+    return { ...quietSensor, reason: refusal.reason };
   }
 
   private seedOnce(now: Date): Promise<void> {
@@ -104,6 +131,18 @@ export function secondsSince(instant: Date, now: Date): number {
   return Math.max(
     0,
     Math.round((now.getTime() - instant.getTime()) / MILLISECONDS_PER_SECOND),
+  );
+}
+
+// A refusal as old as the quiet limit is history: a node gone offline has stopped saying why.
+function isStillRefusing(
+  refusal: LatestRefusal,
+  reading: LastReading,
+  now: Date,
+): boolean {
+  return (
+    refusal.refusedAt > reading.lastReadingAt &&
+    !isQuiet(refusal.refusedAt, now)
   );
 }
 

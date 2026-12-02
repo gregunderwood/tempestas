@@ -25,6 +25,8 @@ export interface QuietSensor {
   nodeId: string;
   sensorId: string;
   lastReadingAt: string;
+  /** Why the node says it has no reading, such as `PROBE_MISSING`, while it keeps saying so. */
+  reason?: string;
 }
 
 export interface StaleControlDevice {

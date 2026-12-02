@@ -36,6 +36,15 @@ export interface SensorSample {
   nodeSeq: number | null;
 }
 
+/** A sample a node refused to give a temperature for, and why. Never a reading. */
+export interface SensorRefusal {
+  nodeId: NodeId;
+  sensorId: string;
+  receivedAt: Date;
+  /** The node's own words, such as `PROBE_MISSING` or `RATE_IMPLAUSIBLE (40 C/min > 10)`. */
+  reason: string;
+}
+
 /** A node announcing itself. Unknown slugs land in the registry as `pending`. */
 export interface NodeHello {
   nodeId: NodeId;
@@ -137,6 +146,7 @@ export abstract class HardwareService {
   abstract recordAcceptedHello(hello: NodeHello): void;
 
   abstract readonly samples$: Observable<SensorSample>;
+  abstract readonly sensorRefusals$: Observable<SensorRefusal>;
   abstract readonly availability$: Observable<NodeAvailability>;
   abstract readonly hello$: Observable<NodeHello>;
   abstract readonly updateStatuses$: Observable<UpdateStatusReport>;

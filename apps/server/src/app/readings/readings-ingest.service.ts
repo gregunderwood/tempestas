@@ -11,6 +11,7 @@ import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import {
   HardwareService,
+  type SensorRefusal,
   type SensorSample,
 } from '../hardware/hardware.service';
 import { NodesService, type SampleRejection } from '../nodes/nodes.service';
@@ -20,6 +21,7 @@ import { NodeEntity } from '../nodes/models';
 import { SensorReadingEntity } from './models';
 
 export type IngestResult = 'persisted' | 'duplicate' | 'discarded';
+export type RefusalResult = 'noted' | 'discarded';
 
 // A pending node discards ~8,640 samples a day; one summary per interval keeps the admit WARN visible.
 const DISCARD_LOG_INTERVAL_MS = 15 * 60 * 1000;
@@ -53,7 +55,14 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.subscriptions.add(
-      this.hardware.samples$.subscribe((sample) => this.enqueue(sample)),
+      this.hardware.samples$.subscribe((sample) =>
+        this.enqueue(sample.nodeId, () => this.ingest(sample)),
+      ),
+    );
+    this.subscriptions.add(
+      this.hardware.sensorRefusals$.subscribe((refusal) =>
+        this.enqueue(refusal.nodeId, () => this.noteRefusal(refusal)),
+      ),
     );
   }
 
@@ -94,14 +103,28 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
     return 'persisted';
   }
 
-  private enqueue(sample: SensorSample): void {
-    this.queue = this.queue
-      .then(() => this.ingest(sample))
-      .catch((error: unknown) => {
-        this.logger.error(
-          `Failed to ingest a sample from "${sample.nodeId}": ${describeError(error)}`,
-        );
-      });
+  // Kept apart from readings: a refusal must never refresh a sensor's last reading.
+  async noteRefusal(refusal: SensorRefusal): Promise<RefusalResult> {
+    const resolution = await this.nodes.resolveForSample(refusal.nodeId);
+    if (resolution.accepted === false) {
+      this.recordDiscard(refusal.nodeId, resolution.reason);
+      return 'discarded';
+    }
+    this.quietSensors.noteRefusal(
+      refusal.nodeId,
+      refusal.sensorId,
+      refusal.reason,
+      this.clock.now(),
+    );
+    return 'noted';
+  }
+
+  private enqueue(nodeId: string, work: () => Promise<unknown>): void {
+    this.queue = this.queue.then(work).catch((error: unknown) => {
+      this.logger.error(
+        `Failed to ingest a sample from "${nodeId}": ${describeError(error)}`,
+      );
+    });
   }
 
   // RETURNING is empty on a conflict, which is how a duplicate is spotted without a second query.

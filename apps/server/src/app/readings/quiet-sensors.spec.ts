@@ -94,4 +94,85 @@ describe('QuietSensors', () => {
     await expect(quietSensors.find(NOW)).resolves.toEqual([]);
     expect(getRawMany).toHaveBeenCalledTimes(2);
   });
+
+  describe('with a reason from the node', () => {
+    it('says why a quiet sensor is out, while the node keeps saying so', async () => {
+      const { quietSensors } = makeQuietSensors();
+      quietSensors.noteReading('patji', 'pipes', minutesAgo(14));
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(0),
+      );
+      expect(await quietSensors.find(NOW)).toEqual([
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: minutesAgo(14).toISOString(),
+          reason: 'PROBE_MISSING',
+        },
+      ]);
+    });
+
+    // The rules read staleness from the last reading, so a reason must leave it where it was.
+    it('never makes a refused sensor look fresh', async () => {
+      const { quietSensors } = makeQuietSensors();
+      quietSensors.noteReading('patji', 'pipes', minutesAgo(14));
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(0),
+      );
+      const [pipes] = await quietSensors.find(NOW);
+      expect(pipes.lastReadingAt).toBe(minutesAgo(14).toISOString());
+    });
+
+    it('forgets the reason once the sensor reads again', async () => {
+      const { quietSensors } = makeQuietSensors();
+      quietSensors.noteReading('patji', 'pipes', minutesAgo(14));
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(10),
+      );
+      quietSensors.noteReading('patji', 'pipes', minutesAgo(5));
+      expect(await quietSensors.find(NOW)).toEqual([
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: minutesAgo(5).toISOString(),
+        },
+      ]);
+    });
+
+    it('drops a reason the node stopped giving, as when it goes offline', async () => {
+      const { quietSensors } = makeQuietSensors();
+      quietSensors.noteReading('patji', 'pipes', minutesAgo(30));
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(20),
+      );
+      const [pipes] = await quietSensors.find(NOW);
+      expect(pipes.reason).toBeUndefined();
+    });
+
+    it('keeps the latest reason, not the last one to arrive', async () => {
+      const { quietSensors } = makeQuietSensors();
+      quietSensors.noteReading('patji', 'pipes', minutesAgo(14));
+      quietSensors.noteRefusal('patji', 'pipes', 'CRC_FAILED', minutesAgo(0));
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(1),
+      );
+      const [pipes] = await quietSensors.find(NOW);
+      expect(pipes.reason).toBe('CRC_FAILED');
+    });
+  });
 });
