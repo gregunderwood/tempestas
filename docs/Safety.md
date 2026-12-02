@@ -501,7 +501,15 @@ on its own:
    `NODE_AWAITING_HELLO`, never queued, until an accepted hello names the server's environment (a
    hello with no `environment` names production). The leader's `online` draws a hello from every
    node within seconds of a start or reconnect, so the rules engine's next evaluation, or the
-   operator's next click, goes through. A hello once since start is enough: a node says hello again
+   operator's next click, goes through once that hello arrives. If it never does (the `online`
+   publish failed, or the node's hello never left it), the node is heartbeated but not commanded:
+   its relays hold their last level, and even the rules engine turning a heater **off** is refused.
+   So a leader that has known a node for 60 s without its hello announces `online`
+   again, once per node per broker connect, with a warning naming the node. A node still silent
+   after that, which a stale retained status also looks like, keeps logging `NODE_AWAITING_HELLO`
+   on every refused command; the remedy is to restart its agent, or the server. Holding its relays
+   is the lesser harm: the alternative is commanding a node whose environment was never confirmed,
+   or failing every real node safe. A hello once since start is enough: a node says hello again
    on each of its own reconnects, and one that moves to another environment is refused by that
    hello. A virtual server sends such a node no heartbeat either, so a real agent pointed at a
    virtual broker is never bound. **A production server keeps heartbeating every node it knows**,

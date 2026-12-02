@@ -14,6 +14,7 @@ import { FixedClock } from '../common/clock';
 import { EnvironmentSetting } from '../common/environment-setting';
 import {
   HEARTBEAT_INTERVAL_MS,
+  HELLO_WAIT_BEFORE_ASKING_AGAIN_MS,
   MqttHardwareService,
 } from './mqtt-hardware.service';
 import type {
@@ -970,10 +971,12 @@ describe('MqttHardwareService refusing a node from another environment', () => {
 
       sendPinCommandWithoutWaiting();
       await service.sendUpdate('patji', ORDER);
+      await service.sendNodeConfig('patji', CONFIG_ORDER);
 
       expect(publishedCommandTopics()).toEqual([
         mqttTopics.gpioSet('patji'),
         mqttTopics.update('patji'),
+        mqttTopics.nodeConfig('patji'),
       ]);
     });
 
@@ -998,6 +1001,51 @@ describe('MqttHardwareService refusing a node from another environment', () => {
         service.setPin('patji', { pin: 20, level: 0 }),
       ).rejects.toMatchObject({ code: ApiErrorCode.NodeAwaitingHello });
       expect(await heartbeatTargets()).toContain(mqttTopics.heartbeat('patji'));
+    });
+
+    describe('when its hello is lost', () => {
+      async function waitForHello(): Promise<void> {
+        await vi.advanceTimersByTimeAsync(HELLO_WAIT_BEFORE_ASKING_AGAIN_MS);
+      }
+
+      beforeEach(() => {
+        brokerClient.publishedServerStates.length = 0;
+      });
+
+      it('announces the server online again once, to draw the hello it missed', async () => {
+        await waitForHello();
+        await waitForHello();
+
+        expect(brokerClient.publishedServerStates).toEqual(['online']);
+      });
+
+      it('does not ask again for a node that has said hello', async () => {
+        brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
+
+        await waitForHello();
+
+        expect(brokerClient.publishedServerStates).toEqual([]);
+      });
+
+      it('commands the node once the hello it drew arrives', async () => {
+        await waitForHello();
+        brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
+
+        sendPinCommandWithoutWaiting();
+
+        expect(publishedCommandTopics()).toEqual([mqttTopics.gpioSet('patji')]);
+      });
+
+      it('asks again after the broker reconnects, which starts the wait over', async () => {
+        await waitForHello();
+        brokerClient.loseConnectionWithNothingPending();
+        await connectToBroker();
+        brokerClient.publishedServerStates.length = 0;
+
+        await waitForHello();
+
+        expect(brokerClient.publishedServerStates).toEqual(['online']);
+      });
     });
   });
 });
