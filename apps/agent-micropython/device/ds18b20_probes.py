@@ -1,4 +1,4 @@
-"""A failed probe is left out of the cycle, never guessed, so the server sees it go stale."""
+"""A failed probe is never guessed: it is refused with its reason, so the server sees it go stale."""
 
 import binascii
 
@@ -16,6 +16,13 @@ SIGN_BIT = 0x8000
 TWO_BYTE_RANGE = 0x10000
 SIXTEENTHS_PER_DEGREE = 16
 
+PROBE_MISSING = "PROBE_MISSING"
+READ_FAILED = "READ_FAILED"
+ALL_ZERO_SCRATCHPAD = "ALL_ZERO_SCRATCHPAD"
+POWER_ON_RESET = "POWER_ON_RESET"
+BELOW_RANGE = "BELOW_RANGE"
+ABOVE_RANGE = "ABOVE_RANGE"
+
 
 def format_rom_as_linux_id(rom):
     serial_most_significant_first = bytes(reversed(rom[ROM_SERIAL_START:ROM_SERIAL_END]))
@@ -23,9 +30,18 @@ def format_rom_as_linux_id(rom):
 
 
 class ProbeReading:
-    def __init__(self, sensor_id, temperature_celsius):
+    def __init__(self, sensor_id, temperature_celsius, refusal_reason=None):
         self.sensor_id = sensor_id
         self.temperature_celsius = temperature_celsius
+        self.refusal_reason = refusal_reason
+
+    @property
+    def is_refused(self):
+        return self.refusal_reason is not None
+
+
+def refuse(sensor_id, reason):
+    return ProbeReading(sensor_id, None, reason)
 
 
 class Ds18b20Probes:
@@ -69,15 +85,13 @@ class Ds18b20Probes:
         if self.is_any_named_probe_missing():
             self.scan()
         if not self.roms_by_linux_id:
-            return []
+            return self.refuse_all(PROBE_MISSING)
         if not self.convert_all():
-            return []
-        readings = []
-        for linux_id, sensor_id in self.named_probes.items():
-            temperature = self.read_probe(linux_id)
-            if temperature is not None:
-                readings.append(ProbeReading(sensor_id, temperature))
-        return readings
+            return self.refuse_all(READ_FAILED)
+        return [self.read_probe(linux_id, sensor_id) for linux_id, sensor_id in self.named_probes.items()]
+
+    def refuse_all(self, reason):
+        return [refuse(sensor_id, reason) for sensor_id in self.named_probes.values()]
 
     def convert_all(self):
         try:
@@ -88,21 +102,24 @@ class Ds18b20Probes:
         self.sleep_milliseconds(CONVERSION_MILLISECONDS)
         return True
 
-    def read_probe(self, linux_id):
+    def read_probe(self, linux_id, sensor_id):
         rom = self.roms_by_linux_id.get(linux_id)
         if rom is None:
-            return None
+            return refuse(sensor_id, PROBE_MISSING)
         try:
             scratchpad = self.bus_sensors.read_scratch(rom)
         except Exception as error:
             self.log("probe %s read failed: %s" % (linux_id, error))
-            return None
+            return refuse(sensor_id, READ_FAILED)
         if is_all_zero(scratchpad):
             # Zeros pass the CRC (the CRC of zeros is zero) and decode as exactly 0 °C: a shorted line.
             self.log("probe %s returned an all-zero scratchpad" % linux_id)
-            return None
+            return refuse(sensor_id, ALL_ZERO_SCRATCHPAD)
         temperature = decode_celsius(scratchpad)
-        return temperature if is_plausible(temperature) else None
+        implausibility = judge_implausibility(temperature)
+        if implausibility is not None:
+            return refuse(sensor_id, implausibility)
+        return ProbeReading(sensor_id, temperature)
 
 
 def is_all_zero(scratchpad):
@@ -118,7 +135,11 @@ def decode_celsius(scratchpad):
     return sixteenths / SIXTEENTHS_PER_DEGREE
 
 
-def is_plausible(temperature):
+def judge_implausibility(temperature):
     if temperature == POWER_ON_RESET_CELSIUS:
-        return False
-    return LOWEST_PLAUSIBLE_CELSIUS <= temperature <= HIGHEST_PLAUSIBLE_CELSIUS
+        return POWER_ON_RESET
+    if temperature < LOWEST_PLAUSIBLE_CELSIUS:
+        return BELOW_RANGE
+    if temperature > HIGHEST_PLAUSIBLE_CELSIUS:
+        return ABOVE_RANGE
+    return None
