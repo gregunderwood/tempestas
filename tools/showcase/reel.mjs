@@ -270,7 +270,9 @@ async function downloadMedia(urls, paths) {
   for (const url of urls) {
     const bytes = await fetchWithRetries(url);
     if (!bytes) {
-      console.warn(`warning: ${url} did not download, so its part is left out`);
+      console.warn(
+        `warning: ${url} did not download after ${DOWNLOAD_ATTEMPTS} tries`,
+      );
       continue;
     }
     const file = join(paths.mediaDir, mediaFileName(url));

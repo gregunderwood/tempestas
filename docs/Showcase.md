@@ -302,6 +302,9 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, suc
 - **Every card is held long enough to read**: 1.5 s to find the words, then a second for every
   three and a half, and never under 4.5 s, all of it fully on screen. The 0.4 s fades in and out
   come on top.
+- **A card stops above its footer.** Each step after merge shows its first sentence. When the
+  checks, findings or steps would run into the footer, the card shows as many as fit and ends on
+  "And N more on the PR."
 - **The story is told first.** A story card shows its whole first sentence, and the sentences after
   it as long as the required parts leave room, before any optional scene is considered.
 - **A screenshot pair pans and wipes.** The before shot pans slowly down the page for 4 s, a 1.5 s

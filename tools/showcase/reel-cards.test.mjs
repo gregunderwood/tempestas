@@ -5,11 +5,14 @@ import {
   readEvidenceFromComments,
 } from './evidence-comments.mjs';
 import {
+  CARD_SPACE,
   countCardWords,
   describeEndCard,
   describeSceneCard,
   describeTitleCard,
+  fitDetailsOnCard,
   isCardScene,
+  measureDetailPixels,
   renderCardPage,
   renderOverlayPage,
 } from './reel-cards.mjs';
@@ -125,7 +128,47 @@ describe('reel cards', () => {
       ...verified,
       content: { ...verified.content, reviewNote: 'Review stopped at round 3' },
     });
-    assert.ok(card.details.includes('Review stopped at round 3'));
+    assert.ok(
+      card.details.includes(
+        'Review stopped at round 3. Its last findings were fixed, but no later round reviewed the fixes.',
+      ),
+    );
+  });
+
+  it('keeps the fullest verified card above its footer', () => {
+    const verified = storyboard.scenes.find((scene) => scene.id === 'verified');
+    const card = describeSceneCard(storyboard, {
+      ...verified,
+      content: {
+        gate: 'GitHub’s gate check passed at c0cc8ac.',
+        reviewNote: 'Review stopped at the round-3 cap',
+        checks: [1, 2, 3, 4, 5, 6].map((checkNumber) => ({
+          lead: `Check ${checkNumber}, frames checked by eye after extracting them with ffmpeg`,
+          isBench: checkNumber === 1,
+        })),
+      },
+    });
+    assert.match(card.details.at(-1), /^And \d+ more on the PR\.$/);
+    assertDetailsFit(card);
+  });
+
+  it('cuts each after-merge step at its first sentence and keeps the card above its footer', () => {
+    const longStep =
+      'Run the migration on elantris before restarting the server there. Then watch the broker reconnect every node within a minute of it.';
+    const card = describeSceneCard(storyboard, {
+      ...storyboard.scenes.find((scene) => scene.layout === 'next'),
+      content: { steps: Array.from({ length: 5 }, () => longStep) },
+    });
+    assert.equal(
+      card.details[0],
+      'Run the migration on elantris before restarting the server there.',
+    );
+    assertDetailsFit(card);
+  });
+
+  it('keeps every detail when they all fit', () => {
+    const details = ['The gate passed.', 'The bench run passed.'];
+    assert.deepEqual(fitDetailsOnCard('A short heading', details), details);
   });
 
   it('opens on the PR’s title and ends on its link', () => {
@@ -164,3 +207,20 @@ describe('reel cards', () => {
     assert.doesNotMatch(html, /class="overlay-stale"/);
   });
 });
+
+function assertDetailsFit(card) {
+  const headingLines = Math.ceil(
+    card.heading.length / CARD_SPACE.charactersPerHeadingLine,
+  );
+  const detailsTop =
+    CARD_SPACE.headingTop +
+    headingLines * CARD_SPACE.headingLinePixels +
+    CARD_SPACE.headingGapPixels;
+  const detailsBottom = card.details
+    .map(measureDetailPixels)
+    .reduce((bottom, pixels) => bottom + pixels, detailsTop);
+  assert.ok(
+    detailsBottom <= CARD_SPACE.detailsBottom,
+    `details end at ${detailsBottom} px`,
+  );
+}
