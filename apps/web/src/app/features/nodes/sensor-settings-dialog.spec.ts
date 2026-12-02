@@ -69,7 +69,7 @@ describe('SensorSettingsDialog', () => {
     typeInto('Sample every', '2');
 
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
-      'sampleIntervalS must be from 5 to 15 s',
+      'Sample every must be from 5 to 15 s',
     );
     expect(findSave()?.disabled).toBe(true);
     findSave()?.click();

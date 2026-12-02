@@ -8,7 +8,10 @@ import {
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
 } from '@tempestas/domain';
-import { NodeConfigurationCard, SHOWN_SENDS } from './node-configuration-card';
+import {
+  NodeConfigurationCard,
+  SHOWN_SEND_COUNT,
+} from './node-configuration-card';
 import {
   configurableNode,
   configurationLine,
@@ -71,7 +74,7 @@ describe('NodeConfigurationCard', () => {
     render();
 
     expect(confirmed).toEqual([]);
-    expect(card.textContent).toContain('Claims pin 20 (Exhaust Fan)');
+    expect(card.textContent).toContain('Claims BCM 20 (Exhaust Fan)');
     expect(card.textContent).toContain('Sets the sensor: SCD4x');
 
     findButton('Send')?.click();
@@ -89,7 +92,7 @@ describe('NodeConfigurationCard', () => {
     render();
 
     expect(card.textContent).toContain(
-      'Exhaust Fan is active-low on a pin that rests low at power-on, so the relay runs from power-on until the agent claims the pin',
+      'Exhaust Fan runs from power-on until the agent claims its pin',
     );
     expect(card.textContent).toContain('restarts the agent');
   });
@@ -124,8 +127,80 @@ describe('NodeConfigurationCard', () => {
     );
 
     expect(findButton('Send')).toBeUndefined();
-    expect(card.textContent).not.toContain('Claims pin 20');
+    expect(card.textContent).not.toContain('Claims BCM 20');
     expect(confirmed).toEqual([]);
+  });
+
+  it.each([
+    [
+      'the sensor changes',
+      { sensor: { kind: 'scd4x' as const, altitudeM: 640 } },
+      {},
+    ],
+    [
+      'the send becomes blocked',
+      { cannotSendBecause: '"taldain" is offline.' },
+      {},
+    ],
+    ['the page moves to another node', {}, { id: 'patji-id' }],
+    [
+      'the node is already waiting on a send from elsewhere',
+      {
+        lastSend: configurationSend({
+          outcome: NodeConfigurationOutcome.Sent,
+          answeredAt: null,
+        }),
+      },
+      {},
+    ],
+  ])(
+    'drops the question when %s, and does not bring it back once that is undone',
+    (_case, configuration, overrides) => {
+      const { findButton, render, setInput } = renderCard(configurableNode());
+      findButton('Send to node')?.click();
+      render();
+
+      setInput('node', configurableNode(configuration, overrides));
+      expect(findButton('Send')).toBeUndefined();
+
+      setInput('node', configurableNode());
+      expect(findButton('Send')).toBeUndefined();
+      expect(findButton('Send to node')).toBeDefined();
+    },
+  );
+
+  it("says it cannot tell what changes on a node running another server's settings", () => {
+    const { card, findButton, render } = renderCard(
+      configurableNode({ runningRevision: 4 }),
+    );
+
+    findButton('Send to node')?.click();
+    render();
+
+    expect(card.textContent).toContain(
+      'Greenhouse runs revision 4, which this server did not send, so it cannot say what changes',
+    );
+  });
+
+  it('says a released line keeps its level with nothing to switch it', () => {
+    const { card, findButton, render } = renderCard(
+      configurableNode({
+        runningRevision: 1,
+        runningSend: configurationSend({
+          lines: [
+            { pin: 17, failsafe: 0 },
+            { pin: 20, failsafe: 1 },
+          ],
+        }),
+      }),
+    );
+
+    findButton('Send to node')?.click();
+    render();
+
+    expect(card.textContent).toContain(
+      'Releases BCM 17, which no device names now. Its relay keeps its last level',
+    );
   });
 
   it('disables sending and says why when the server would refuse', () => {
@@ -199,19 +274,19 @@ describe('NodeConfigurationCard', () => {
 
     expect(card.textContent).toContain('Revision 3: refused');
     expect(card.textContent).toContain('some pins could not be claimed');
-    expect(card.textContent).toContain('Pin 4: used by the 1-Wire bus');
+    expect(card.textContent).toContain('BCM 4: used by the 1-Wire bus');
   });
 
   it('lists the newest sends and counts the rest', () => {
     const sends: NodeConfigurationSend[] = Array.from(
-      { length: SHOWN_SENDS + 2 },
+      { length: SHOWN_SEND_COUNT + 2 },
       (_unused, index) =>
         configurationSend({ id: `send-${index}`, revision: 10 - index }),
     );
     const { card, setInput } = renderCard(configurableNode());
     setInput('sends', sends);
 
-    expect(card.querySelectorAll('.send')).toHaveLength(SHOWN_SENDS);
+    expect(card.querySelectorAll('.send')).toHaveLength(SHOWN_SEND_COUNT);
     expect(card.textContent).toContain('Revision 10: accepted');
     expect(card.textContent).toContain('And 2 earlier.');
   });

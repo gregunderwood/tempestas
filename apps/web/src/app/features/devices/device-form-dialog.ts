@@ -165,8 +165,8 @@ export const DEVICE_FORM_DIALOG_SIZE = {
             }
           </mat-select>
           <mat-hint
-            >Whether the load runs while nothing drives it. Needed before the
-            node's configuration can be sent.</mat-hint
+            >Needed before the server can send a node its configuration; ignored
+            on a node configured on the node itself.</mat-hint
           >
         </mat-form-field>
 

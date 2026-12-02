@@ -26,29 +26,51 @@ export function readSensorSettingsForm(
   };
 }
 
-/** A blank field is left out, so the agent keeps its own default; so is one the kind does not show. */
+export type SensorSetting = Exclude<keyof SensorSettingsFormValue, 'kind'>;
+
+/** What the agent reads for each sensor; it accepts the rest and ignores them. */
+const SETTINGS_READ_BY_KIND: Record<
+  NodeConfigSensor['kind'],
+  readonly SensorSetting[]
+> = {
+  none: [],
+  scd4x: ['sensorId', 'sampleIntervalS', 'temperatureOffsetC', 'altitudeM'],
+  ds18b20: ['sampleIntervalS', 'probes'],
+  simulated: ['sensorId', 'sampleIntervalS'],
+};
+
+export function readsSetting(
+  kind: NodeConfigSensor['kind'],
+  setting: SensorSetting,
+): boolean {
+  return SETTINGS_READ_BY_KIND[kind].includes(setting);
+}
+
+/** A blank field is left out, so the agent keeps its own default; so is one the sensor does not read. */
 export function buildSensorSettings(
   value: SensorSettingsFormValue,
 ): NodeConfigSensor {
-  if (value.kind === 'none') return { kind: 'none' };
-  const sensorId = value.sensorId.trim();
-  const probes = value.kind === 'ds18b20' ? parseProbes(value.probes) : [];
-  const altitudeM = value.kind === 'scd4x' ? value.altitudeM : null;
+  const isRead = (setting: SensorSetting) => readsSetting(value.kind, setting);
+  const sensorId = isRead('sensorId') ? value.sensorId.trim() : '';
+  const probes = isRead('probes') ? parseProbes(value.probes) : [];
+  const sampleIntervalS = isRead('sampleIntervalS')
+    ? value.sampleIntervalS
+    : null;
+  const temperatureOffsetC = isRead('temperatureOffsetC')
+    ? value.temperatureOffsetC
+    : null;
+  const altitudeM = isRead('altitudeM') ? value.altitudeM : null;
   return {
     kind: value.kind,
     ...(sensorId === '' ? {} : { sensorId }),
-    ...(value.sampleIntervalS === null
-      ? {}
-      : { sampleIntervalS: value.sampleIntervalS }),
-    ...(value.temperatureOffsetC === null
-      ? {}
-      : { temperatureOffsetC: value.temperatureOffsetC }),
+    ...(sampleIntervalS === null ? {} : { sampleIntervalS }),
+    ...(temperatureOffsetC === null ? {} : { temperatureOffsetC }),
     ...(altitudeM === null ? {} : { altitudeM }),
     ...(probes.length === 0 ? {} : { probes }),
   };
 }
 
-// One probe a line, its ROM then its sensor id; a line with only one word keeps an empty id for the check to name.
+// A line with only a ROM keeps an empty sensor id, so the check names it rather than dropping the probe.
 function parseProbes(text: string): NodeConfigProbe[] {
   return text
     .split('\n')
@@ -58,4 +80,19 @@ function parseProbes(text: string): NodeConfigProbe[] {
       const [rom, sensorId = ''] = line.split(PROBE_SEPARATOR);
       return { rom, sensorId };
     });
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  sensorId: 'Sensor id',
+  sampleIntervalS: 'Sample every',
+  temperatureOffsetC: 'Temperature offset',
+  altitudeM: 'Altitude',
+};
+
+/** The domain check names the agent's own fields; the dialog names its labels. */
+export function nameFieldsByLabel(problem: string): string {
+  return Object.entries(FIELD_LABELS).reduce(
+    (text, [field, label]) => text.replace(new RegExp(`\\b${field}\\b`), label),
+    problem,
+  );
 }

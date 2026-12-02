@@ -25,6 +25,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
 - [../apps/web/src/app/features/nodes/node-configuration-card.ts](../apps/web/src/app/features/nodes/node-configuration-card.ts) / [node-configuration-view.ts](../apps/web/src/app/features/nodes/node-configuration-view.ts) — a node's sensor and relay lines, the confirmed send, and its words, pure
+- [../apps/web/src/app/features/nodes/sensor-settings-dialog.ts](../apps/web/src/app/features/nodes/sensor-settings-dialog.ts) / [sensor-settings-form.ts](../apps/web/src/app/features/nodes/sensor-settings-form.ts) — a node's sensor settings, showing only what the chosen sensor reads
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
 - [../apps/web/src/app/features/reports/reports.routes.ts](../apps/web/src/app/features/reports/reports.routes.ts) / [report-tabs.ts](../apps/web/src/app/features/reports/report-tabs.ts) — a lazily loaded route per report, and the redirect from `/reports`
@@ -203,12 +204,15 @@ instead of "Up to date." See [Nodes](Infrastructure/Nodes.md#updating-a-node-fro
 Under Software, **Configuration** shows a node's sensor and each device's relay line: its pin,
 whether it is active-low, and what the load does while the node is cut off, from the server's
 `configuration` summary. **Edit sensor** opens a dialog that saves `sensorSettings` with
-`PUT /api/nodes/:id`, checked first against the agent's own limits from `@tempestas/domain`;
-saving sends nothing. **Send to node** first lists what the send changes against the send the node
+`PUT /api/nodes/:id`, checked first against the agent's own limits from `@tempestas/domain`,
+and shows only the settings the chosen sensor reads; saving sends nothing. **Send to node** first lists what the send changes against the send the node
 runs (`configuration.runningSend`), each line claimed, changed, kept or released, and warns:
 
-- a load that is active-low on BCM 9–27, which rest low at power-on, runs from power-on until the
-  agent claims its pin;
+- a load whose on level is the level its pin rests at from power-on, low on BCM 9–27 and high on
+  BCM 2–8, runs until the agent claims the pin;
+- a released line keeps its last level until the board restarts, then takes its power-on level,
+  with no device left to switch it;
+- a node running revision this server did not send cannot be compared, so the confirmation says so;
 - applying any change restarts the agent, so every claimed line drops to its failsafe level, and a
   device with rules off, named, stays there until switched.
 

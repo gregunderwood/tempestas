@@ -20,6 +20,7 @@ import type {
 } from '@tempestas/domain';
 import {
   NO_CONFIGURATION_SUMMARY,
+  NodeConfigurationOutcome,
   NO_UPDATE_SUMMARY,
   NodeStatus,
   NodeUpdateOutcome,
@@ -317,6 +318,93 @@ describe('NodeDetail', () => {
     expect(fetchNodeConfigurations).toHaveBeenCalledWith('n1');
     expect(page.textContent).toContain('Revision 2: accepted');
     expect(page.textContent).toContain('Revision 1: accepted');
+  });
+
+  it('fetches the sends again when the socket brings a new outcome', async () => {
+    const sent = configurationSend({
+      outcome: NodeConfigurationOutcome.Sent,
+      answeredAt: null,
+    });
+    const answered = configurationSend();
+    let history = [sent];
+    const fetchNodeConfigurations = vi.fn(() => of(history));
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary({ lastSend: sent }) }),
+      fetchNodeConfigurations,
+    });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    history = [answered];
+    pushNode(
+      realtime,
+      node({ configuration: configurationSummary({ lastSend: answered }) }),
+    );
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(fetchNodeConfigurations).toHaveBeenCalledTimes(2);
+    expect(page.textContent).toContain('Revision 1: accepted');
+  });
+
+  async function confirmConfiguration(page: HTMLElement): Promise<void> {
+    const appRef = TestBed.inject(ApplicationRef);
+    clickButton(page, 'Send to node');
+    await appRef.whenStable();
+    clickButton(page, 'Send');
+    await appRef.whenStable();
+  }
+
+  it('says it is sending a configuration until the node shows the new send', async () => {
+    const answer = new Subject<Node>();
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary() }),
+      sendNodeConfiguration: () => answer,
+    });
+
+    await confirmConfiguration(page);
+    expect(page.textContent).toContain('Sending…');
+
+    pushNode(
+      realtime,
+      node({
+        configuration: configurationSummary({
+          lastSend: configurationSend({
+            outcome: NodeConfigurationOutcome.Sent,
+            answeredAt: null,
+          }),
+        }),
+      }),
+    );
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.textContent).not.toContain('Sending…');
+    expect(page.textContent).toContain('Waiting for elantris to answer');
+  });
+
+  it('offers the configuration again when sending it fails', async () => {
+    const answer = new Subject<Node>();
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary() }),
+      sendNodeConfiguration: () => answer,
+    });
+
+    await confirmConfiguration(page);
+    answer.error(new Error('409'));
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.textContent).not.toContain('Sending…');
+    expect(page.textContent).toContain('Send to node');
+  });
+
+  it('shows the configuration read-only on a follower', async () => {
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary() }),
+    });
+
+    realtime.status.set({ isLeading: false } as SystemStatus);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.textContent).not.toContain('Send to node');
+    expect(page.textContent).not.toContain('Edit sensor');
   });
 
   async function confirmUpdate(page: HTMLElement): Promise<void> {

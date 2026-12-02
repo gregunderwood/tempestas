@@ -17,6 +17,7 @@ import {
   combineLatest,
   distinctUntilChanged,
   filter,
+  map,
   of,
   switchMap,
   type Observable,
@@ -63,6 +64,13 @@ interface SentUpdate {
   nodeId: string;
   lastUpdateIdBefore: string | null;
 }
+
+interface FetchedSends {
+  nodeId: string | null;
+  sends: NodeConfigurationSend[];
+}
+
+const NO_FETCHED_SENDS: FetchedSends = { nodeId: null, sends: [] };
 
 interface SentConfiguration {
   nodeId: string;
@@ -517,7 +525,12 @@ export class NodeDetail {
   protected readonly stats = signal<DayNightStats | null>(null);
   private readonly sentUpdate = signal<SentUpdate | null>(null);
   private readonly sentConfiguration = signal<SentConfiguration | null>(null);
-  protected readonly configurationSends = signal<NodeConfigurationSend[]>([]);
+  private readonly fetchedSends = signal<FetchedSends>(NO_FETCHED_SENDS);
+  // Keyed by node, so moving to another node never shows the last one's sends while its own load.
+  protected readonly configurationSends = computed(() => {
+    const fetched = this.fetchedSends();
+    return fetched.nodeId === this.node()?.id ? fetched.sends : [];
+  });
   protected readonly isFollower = computed(() =>
     isFollowing(this.realtime.status()),
   );
@@ -669,7 +682,6 @@ export class NodeDetail {
       });
   }
 
-  // Fetched again whenever the last send or its outcome changes, which node:state pushes.
   private followConfigurationSends(): void {
     toObservable(this.lastSendKey)
       .pipe(
@@ -677,15 +689,16 @@ export class NodeDetail {
         switchMap(() => this.fetchConfigurationSends()),
         takeUntilDestroyed(),
       )
-      .subscribe((sends) => this.configurationSends.set(sends));
+      .subscribe((fetched) => this.fetchedSends.set(fetched));
   }
 
-  private fetchConfigurationSends(): Observable<NodeConfigurationSend[]> {
+  private fetchConfigurationSends(): Observable<FetchedSends> {
     const node = this.node();
-    if (!node?.configuration.lastSend) return of([]);
-    return this.api
-      .fetchNodeConfigurations(node.id)
-      .pipe(catchError(() => of<NodeConfigurationSend[]>([])));
+    if (!node?.configuration.lastSend) return of(NO_FETCHED_SENDS);
+    return this.api.fetchNodeConfigurations(node.id).pipe(
+      map((sends) => ({ nodeId: node.id, sends })),
+      catchError(() => of(NO_FETCHED_SENDS)),
+    );
   }
 
   private refreshStatsOnNewReadings(): void {

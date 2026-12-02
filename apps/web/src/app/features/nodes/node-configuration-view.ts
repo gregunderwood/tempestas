@@ -43,6 +43,11 @@ const LEVEL_NAMES: Record<GpioLevel, string> = { 0: 'low', 1: 'high' };
 
 const FIRST_PULLED_DOWN_PIN = 9;
 
+const POLARITY_NAMES: Record<GpioLevel, string> = {
+  0: 'active-low',
+  1: 'active-high',
+};
+
 /** Exactly what the card shows, so the server can refuse a send of anything else. */
 export function buildConfigurationRequest(
   summary: NodeConfigurationSummary,
@@ -81,8 +86,8 @@ export function hasSensorChanged(summary: NodeConfigurationSummary): boolean {
 
 export function describeLineChange(change: LineChange): string {
   const subject = change.deviceName
-    ? `pin ${change.pin} (${change.deviceName})`
-    : `pin ${change.pin}`;
+    ? `BCM ${change.pin} (${change.deviceName})`
+    : `BCM ${change.pin}`;
   switch (change.kind) {
     case LineChangeKind.Claims:
       return `Claims ${subject}: ${describeCutOff(change.isOnWhenCutOff, change.failsafe)}.`;
@@ -91,7 +96,7 @@ export function describeLineChange(change: LineChange): string {
     case LineChangeKind.Keeps:
       return `Keeps ${subject} as it is.`;
     case LineChangeKind.Releases:
-      return `Releases ${subject}, which no device names now.`;
+      return `Releases ${subject}, which no device names now. Its relay keeps its last level until the board restarts, then takes the pin's power-on level, with nothing left to switch it.`;
   }
 }
 
@@ -119,13 +124,46 @@ export function describeSensor(sensor: NodeConfigSensor): string {
   return details.length === 0 ? label : `${label}: ${details.join(', ')}`;
 }
 
-/** Active-low on a pin the BCM2711 pulls down at power-on, so the relay runs until the agent claims it. */
+export function describePolarity(line: NodeConfigurationLine): string {
+  return POLARITY_NAMES[line.onLevel];
+}
+
+/** The BCM2711 pulls BCM 2–8 up and BCM 9–27 down at power-on; a load whose on level matches runs until claimed. */
 export function listRunsWhileUnclaimedNames(
   summary: NodeConfigurationSummary,
 ): string[] {
   return summary.lines
-    .filter((line) => line.onLevel === 0 && line.pin >= FIRST_PULLED_DOWN_PIN)
+    .filter((line) => line.onLevel === findPowerOnLevel(line.pin))
     .map((line) => line.deviceName);
+}
+
+export function describeRunsWhileUnclaimed(names: readonly string[]): string {
+  const verb = names.length === 1 ? 'runs' : 'run';
+  return (
+    `${joinNames(names)} ${verb} from power-on until the agent claims ` +
+    `${names.length === 1 ? 'its pin' : 'their pins'}: the pin rests at its on level until then, ` +
+    `unless a firmware gpio= line or an external pull holds it off.`
+  );
+}
+
+export function describeRulesOffHold(names: readonly string[]): string {
+  if (names.length === 0) {
+    return 'A device with rules off stays there until switched.';
+  }
+  const has = names.length === 1 ? 'has' : 'have';
+  const stays = names.length === 1 ? 'it stays' : 'they stay';
+  return `${joinNames(names)} ${has} rules off, so ${stays} there until switched.`;
+}
+
+/** Without the send the node runs, a line it holds that this send leaves out cannot be named. */
+export function runsSettingsFromElsewhere(
+  summary: NodeConfigurationSummary,
+): boolean {
+  return summary.runningSend === null && summary.runningRevision !== null;
+}
+
+function findPowerOnLevel(pin: number): GpioLevel {
+  return pin >= FIRST_PULLED_DOWN_PIN ? 0 : 1;
 }
 
 export function describeStanding(summary: NodeConfigurationSummary): string {

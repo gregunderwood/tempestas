@@ -28,7 +28,10 @@ import {
 import { ApiService } from '../../core/api.service';
 import {
   buildSensorSettings,
+  nameFieldsByLabel,
   readSensorSettingsForm,
+  readsSetting,
+  type SensorSetting,
   type SensorSettingsFormValue,
 } from './sensor-settings-form';
 
@@ -77,13 +80,15 @@ export const SENSOR_SETTINGS_DIALOG_SIZE = {
           </mat-select>
         </mat-form-field>
 
-        @if (formValue().kind !== 'none') {
+        @if (isShown('sensorId')) {
           <mat-form-field>
             <mat-label>Sensor id</mat-label>
             <input matInput formControlName="sensorId" />
             <mat-hint>Left blank, the agent names it.</mat-hint>
           </mat-form-field>
+        }
 
+        @if (isShown('sampleIntervalS')) {
           <mat-form-field>
             <mat-label>Sample every (seconds)</mat-label>
             <input
@@ -99,7 +104,9 @@ export const SENSOR_SETTINGS_DIALOG_SIZE = {
               the agent's default.</mat-hint
             >
           </mat-form-field>
+        }
 
+        @if (isShown('temperatureOffsetC')) {
           <mat-form-field>
             <mat-label>Temperature offset (°C)</mat-label>
             <input
@@ -111,7 +118,7 @@ export const SENSOR_SETTINGS_DIALOG_SIZE = {
           </mat-form-field>
         }
 
-        @if (formValue().kind === 'scd4x') {
+        @if (isShown('altitudeM')) {
           <mat-form-field>
             <mat-label>Altitude (m)</mat-label>
             <input
@@ -124,7 +131,7 @@ export const SENSOR_SETTINGS_DIALOG_SIZE = {
           </mat-form-field>
         }
 
-        @if (formValue().kind === 'ds18b20') {
+        @if (isShown('probes')) {
           <mat-form-field>
             <mat-label>Probes</mat-label>
             <textarea
@@ -197,9 +204,18 @@ export class SensorSettingsDialog {
     buildSensorSettings(this.formValue()),
   );
 
-  protected readonly problem = computed(() =>
+  private readonly settingsProblem = computed(() =>
     describeSensorSettingsProblem(this.settings()),
   );
+
+  protected readonly problem = computed(() => {
+    const problem = this.settingsProblem();
+    return problem === null ? null : nameFieldsByLabel(problem);
+  });
+
+  protected isShown(setting: SensorSetting): boolean {
+    return readsSetting(this.formValue().kind, setting);
+  }
 
   save(): void {
     if (this.problem() !== null) return;

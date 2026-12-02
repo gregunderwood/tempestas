@@ -6,6 +6,17 @@ const DEVICE_NAME_PREFIX = 'E2E configured';
 const FAN = `${DEVICE_NAME_PREFIX} fan`;
 const FAN_PIN = 17;
 const ANSWERED_WITHIN_MILLISECONDS = 20_000;
+// The fake's starting lines; a node claims only what it was last sent, so the spec sends these back.
+const STARTING_PINS = [4, 5, 6];
+
+interface NodeSummary {
+  id: string;
+  slug: string;
+  configuration: {
+    sensor: unknown;
+    lines: { pin: number; failsafe: number | null }[];
+  };
+}
 
 function findConfigurationCard(): Cypress.Chainable<JQuery<HTMLElement>> {
   return cy.contains('mat-card', 'Relay lines');
@@ -28,6 +39,42 @@ function removeTestDevices(): void {
   removeDevicesNamedFrom(DEVICE_NAME_PREFIX);
 }
 
+function findSimulatedPi(): Cypress.Chainable<NodeSummary> {
+  return cy.request<NodeSummary[]>('/api/nodes').then(({ body: nodes }) => {
+    const simulatedPi = nodes.find((node) => node.slug === SIMULATED_PI);
+    if (!simulatedPi) throw new Error(`${SIMULATED_PI} is not admitted`);
+    return simulatedPi;
+  });
+}
+
+function sendStartingLinesBack(): void {
+  removeTestDevices();
+  STARTING_PINS.forEach((pin) =>
+    cy.request('POST', '/api/devices', {
+      nodeId: SIMULATED_PI,
+      name: `${DEVICE_NAME_PREFIX} restore ${pin}`,
+      gpio: pin,
+      onLevel: 1,
+      isOnWhenCutOff: false,
+      onDelayDuration: 0,
+    }),
+  );
+  findSimulatedPi().then(({ id, configuration }) => {
+    cy.request('POST', `/api/nodes/${id}/configuration`, {
+      sensor: configuration.sensor,
+      lines: configuration.lines.map(({ pin, failsafe }) => ({
+        pin,
+        failsafe,
+      })),
+    });
+  });
+  cy.visit(`/nodes/${SIMULATED_PI}`);
+  cy.contains('mat-card', 'Relay lines', {
+    timeout: ANSWERED_WITHIN_MILLISECONDS,
+  }).should('contain.text', 'up to date');
+  removeTestDevices();
+}
+
 describe('Configuring a node from its page', () => {
   before(() => {
     removeTestDevices();
@@ -39,7 +86,7 @@ describe('Configuring a node from its page', () => {
       onDelayDuration: 0,
     });
   });
-  after(removeTestDevices);
+  after(sendStartingLinesBack);
 
   it('will not send until each load has a cut-off choice', () => {
     cy.visit(`/nodes/${SIMULATED_PI}`);
@@ -88,9 +135,12 @@ describe('Configuring a node from its page', () => {
 
     findConfigurationCard().should(
       'contain.text',
-      `Claims pin ${FAN_PIN} (${FAN}): off while cut off, held high.`,
+      `Claims BCM ${FAN_PIN} (${FAN}): off while cut off, held high.`,
     );
-    findConfigurationCard().should('contain.text', 'rests low at power-on');
+    findConfigurationCard().should(
+      'contain.text',
+      `${FAN} runs from power-on until the agent claims its pin`,
+    );
     findConfigurationCard().should('contain.text', 'restarts the agent');
     pressInConfigurationCard('Send');
 

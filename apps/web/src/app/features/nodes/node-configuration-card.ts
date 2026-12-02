@@ -28,9 +28,12 @@ import {
   describeSensor,
   describeStanding,
   hasSensorChanged,
-  joinNames,
+  describePolarity,
+  describeRulesOffHold,
+  describeRunsWhileUnclaimed,
   listLineChanges,
   listRunsWhileUnclaimedNames,
+  runsSettingsFromElsewhere,
 } from './node-configuration-view';
 
 interface PendingConfirmation {
@@ -38,7 +41,7 @@ interface PendingConfirmation {
   request: NodeConfigurationRequest;
 }
 
-export const SHOWN_SENDS = 5;
+export const SHOWN_SEND_COUNT = 5;
 
 @Component({
   selector: 'temp-node-configuration-card',
@@ -77,7 +80,7 @@ export const SHOWN_SENDS = 5;
                 </button>
               }
             </div>
-            <p class="sensor">{{ sensor() }}</p>
+            <p class="sensor">{{ sensorDescription() }}</p>
           </section>
 
           <section class="part">
@@ -90,8 +93,7 @@ export const SHOWN_SENDS = 5;
                 >
                   <span class="line__name">{{ line.deviceName }}</span>
                   <span class="line__facts">
-                    BCM {{ line.pin }} ·
-                    {{ line.onLevel === 0 ? 'active-low' : 'active-high' }} ·
+                    BCM {{ line.pin }} · {{ describePolarity(line) }} ·
                     {{ describeLineFailsafe(line) }}
                   </span>
                 </li>
@@ -101,12 +103,6 @@ export const SHOWN_SENDS = 5;
                 </li>
               }
             </ul>
-            @if (hasUndecidedLine()) {
-              <p class="quiet">
-                Choose what each load does while cut off on the
-                <a routerLink="/devices">devices page</a>.
-              </p>
-            }
           </section>
 
           @if (isSending()) {
@@ -122,35 +118,29 @@ export const SHOWN_SENDS = 5;
               <p>Send this to {{ node().displayName }}?</p>
               <ul>
                 @if (isSensorChanging()) {
-                  <li>Sets the sensor: {{ sensor() }}.</li>
+                  <li>Sets the sensor: {{ sensorDescription() }}.</li>
                 }
                 @for (change of lineChanges(); track change.pin) {
                   <li>{{ describeLineChange(change) }}</li>
                 }
               </ul>
+              @if (isFromElsewhere()) {
+                <p class="caution">
+                  {{ node().displayName }} runs revision
+                  {{ summary().runningRevision }}, which this server did not
+                  send, so it cannot say what changes. Lines the node holds now
+                  and this send leaves out are released.
+                </p>
+              }
               @if (runsWhileUnclaimedNames().length > 0) {
                 <p class="caution">
-                  {{ joinNames(runsWhileUnclaimedNames()) }}
-                  {{ runsWhileUnclaimedNames().length === 1 ? 'is' : 'are' }}
-                  active-low on a pin that rests low at power-on, so the relay
-                  runs from power-on until the agent claims the pin, unless a
-                  firmware gpio= line or a pull-up holds it off.
+                  {{ describeRunsWhileUnclaimed(runsWhileUnclaimedNames()) }}
                 </p>
               }
               <p class="caution">
                 Applying any change restarts the agent, so every claimed line
                 drops to its failsafe level for a few seconds.
-                @if (manualDeviceNames().length > 0) {
-                  {{ joinNames(manualDeviceNames()) }}
-                  {{ manualDeviceNames().length === 1 ? 'has' : 'have' }}
-                  rules off, so
-                  {{
-                    manualDeviceNames().length === 1 ? 'it stays' : 'they stay'
-                  }}
-                  there until switched.
-                } @else {
-                  A device with rules off stays there until switched.
-                }
+                {{ describeRulesOffHold(manualDeviceNames()) }}
               </p>
               <div class="actions">
                 <button mat-flat-button (click)="confirm()">Send</button>
@@ -169,6 +159,11 @@ export const SHOWN_SENDS = 5;
           @if (summary().cannotSendBecause; as reason) {
             <p class="blocked">{{ reason }}</p>
           }
+          @if (hasUndecidedLine()) {
+            <p class="quiet">
+              Set each on the <a routerLink="/devices">devices page</a>.
+            </p>
+          }
         }
 
         @if (shownSends().length > 0) {
@@ -184,7 +179,7 @@ export const SHOWN_SENDS = 5;
                   }
                   @for (refused of send.refusedPins; track refused.pin) {
                     <span class="reason"
-                      >Pin {{ refused.pin }}: {{ refused.reason }}</span
+                      >BCM {{ refused.pin }}: {{ refused.reason }}</span
                     >
                   }
                 </li>
@@ -305,7 +300,7 @@ export class NodeConfigurationCard {
   protected readonly standing = computed(() =>
     describeStanding(this.summary()),
   );
-  protected readonly sensor = computed(() =>
+  protected readonly sensorDescription = computed(() =>
     describeSensor(this.summary().sensor),
   );
   private readonly request = computed(() =>
@@ -328,6 +323,9 @@ export class NodeConfigurationCard {
   protected readonly hasUndecidedLine = computed(() =>
     this.summary().lines.some((line) => line.failsafe === null),
   );
+  protected readonly isFromElsewhere = computed(() =>
+    runsSettingsFromElsewhere(this.summary()),
+  );
   protected readonly canSend = computed(
     () => this.summary().cannotSendBecause === null,
   );
@@ -346,15 +344,17 @@ export class NodeConfigurationCard {
     return [lastSend];
   });
   protected readonly shownSends = computed(() =>
-    this.allSends().slice(0, SHOWN_SENDS),
+    this.allSends().slice(0, SHOWN_SEND_COUNT),
   );
   protected readonly earlierSendCount = computed(() =>
-    Math.max(0, this.allSends().length - SHOWN_SENDS),
+    Math.max(0, this.allSends().length - SHOWN_SEND_COUNT),
   );
 
   protected readonly describeLineChange = describeLineChange;
   protected readonly describeLineFailsafe = describeLineFailsafe;
-  protected readonly joinNames = joinNames;
+  protected readonly describePolarity = describePolarity;
+  protected readonly describeRunsWhileUnclaimed = describeRunsWhileUnclaimed;
+  protected readonly describeRulesOffHold = describeRulesOffHold;
 
   constructor() {
     effect(() => this.dropStaleConfirmation());
@@ -391,6 +391,8 @@ export class NodeConfigurationCard {
   private isStillWhatWasAsked(pending: PendingConfirmation): boolean {
     return (
       !this.isFollower() &&
+      !this.isSending() &&
+      !this.isAwaitingAnswer() &&
       this.canSend() &&
       pending.nodeId === this.node().id &&
       isSameConfiguration(pending.request, this.request())

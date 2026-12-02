@@ -1,6 +1,8 @@
 import {
   buildSensorSettings,
+  nameFieldsByLabel,
   readSensorSettingsForm,
+  readsSetting,
 } from './sensor-settings-form';
 
 describe('the sensor settings form', () => {
@@ -59,5 +61,35 @@ describe('the sensor settings form', () => {
       kind: 'ds18b20',
       probes: [{ rom: '28-0123456789ab', sensorId: '' }],
     });
+  });
+
+  it('leaves out what the chosen sensor does not read', () => {
+    const everything = {
+      kind: 'scd4x' as const,
+      sensorId: 'probe',
+      sampleIntervalS: 10,
+      temperatureOffsetC: -1.5,
+      altitudeM: 640,
+      probes: '28-0123456789ab floor',
+    };
+
+    expect(buildSensorSettings({ ...everything, kind: 'simulated' })).toEqual({
+      kind: 'simulated',
+      sensorId: 'probe',
+      sampleIntervalS: 10,
+    });
+    expect(buildSensorSettings({ ...everything, kind: 'ds18b20' })).toEqual({
+      kind: 'ds18b20',
+      sampleIntervalS: 10,
+      probes: [{ rom: '28-0123456789ab', sensorId: 'floor' }],
+    });
+    expect(readsSetting('scd4x', 'temperatureOffsetC')).toBe(true);
+    expect(readsSetting('ds18b20', 'temperatureOffsetC')).toBe(false);
+  });
+
+  it('names a field by its label in a problem', () => {
+    expect(nameFieldsByLabel('sampleIntervalS must be from 5 to 15 s')).toBe(
+      'Sample every must be from 5 to 15 s',
+    );
   });
 });

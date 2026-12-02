@@ -3,12 +3,16 @@ import {
   buildConfigurationRequest,
   describeLineChange,
   describeLineFailsafe,
+  describePolarity,
+  describeRulesOffHold,
+  describeRunsWhileUnclaimed,
   describeSensor,
   describeStanding,
   hasSensorChanged,
   joinNames,
   listLineChanges,
   listRunsWhileUnclaimedNames,
+  runsSettingsFromElsewhere,
 } from './node-configuration-view';
 import {
   configurationLine,
@@ -83,8 +87,8 @@ describe('the line changes a send makes', () => {
     });
 
     expect(listLineChanges(summary).map(describeLineChange)).toEqual([
-      'Releases pin 17, which no device names now.',
-      'Changes pin 20 (Exhaust Fan): on while cut off, held low, instead of held high.',
+      "Releases BCM 17, which no device names now. Its relay keeps its last level until the board restarts, then takes the pin's power-on level, with nothing left to switch it.",
+      'Changes BCM 20 (Exhaust Fan): on while cut off, held low, instead of held high.',
     ]);
   });
 
@@ -92,7 +96,7 @@ describe('the line changes a send makes', () => {
     const [claim] = listLineChanges(configurationSummary());
 
     expect(describeLineChange(claim)).toBe(
-      'Claims pin 20 (Exhaust Fan): off while cut off, held high.',
+      'Claims BCM 20 (Exhaust Fan): off while cut off, held high.',
     );
   });
 });
@@ -136,17 +140,65 @@ describe('the words on a configuration card', () => {
     ).toBe('cut-off choice not made');
   });
 
-  it('names the active-low loads on pins that rest low at power-on', () => {
-    const pulledUp = configurationLine({
+  it('names each load whose pin rests at its on level from power-on', () => {
+    const activeLowPulledUp = configurationLine({
       deviceId: 'pump-id',
       deviceName: 'Pump',
       pin: 8,
     });
+    const activeHighPulledUp = configurationLine({
+      deviceId: 'heater-id',
+      deviceName: 'Heater',
+      pin: 5,
+      onLevel: 1,
+    });
     expect(
       listRunsWhileUnclaimedNames(
-        configurationSummary({ lines: [pulledUp, configurationLine(), LIGHT] }),
+        configurationSummary({
+          lines: [
+            activeHighPulledUp,
+            activeLowPulledUp,
+            configurationLine(),
+            LIGHT,
+          ],
+        }),
       ),
-    ).toEqual(['Exhaust Fan']);
+    ).toEqual(['Heater', 'Exhaust Fan']);
+  });
+
+  it('says how a load runs while unclaimed, and who stays at failsafe with rules off', () => {
+    expect(describeRunsWhileUnclaimed(['Fan'])).toBe(
+      'Fan runs from power-on until the agent claims its pin: the pin rests at its on level until then, unless a firmware gpio= line or an external pull holds it off.',
+    );
+    expect(describeRunsWhileUnclaimed(['Fan', 'Heater'])).toContain(
+      'Fan and Heater run from power-on until the agent claims their pins',
+    );
+    expect(describeRulesOffHold([])).toBe(
+      'A device with rules off stays there until switched.',
+    );
+    expect(describeRulesOffHold(['Fan', 'Heater'])).toBe(
+      'Fan and Heater have rules off, so they stay there until switched.',
+    );
+  });
+
+  it('names a line by its polarity', () => {
+    expect(describePolarity(configurationLine())).toBe('active-low');
+    expect(describePolarity(LIGHT)).toBe('active-high');
+  });
+
+  it('knows when the node runs settings this server did not send', () => {
+    expect(
+      runsSettingsFromElsewhere(configurationSummary({ runningRevision: 3 })),
+    ).toBe(true);
+    expect(runsSettingsFromElsewhere(configurationSummary())).toBe(false);
+    expect(
+      runsSettingsFromElsewhere(
+        configurationSummary({
+          runningRevision: 1,
+          runningSend: configurationSend(),
+        }),
+      ),
+    ).toBe(false);
   });
 
   it('joins names the way a sentence does', () => {
