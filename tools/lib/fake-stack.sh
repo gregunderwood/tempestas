@@ -1,4 +1,4 @@
-# Sourced by tools/pr-screenshots.sh and tools/e2e-stack.sh, after tools/lib/failure.sh: a throwaway server, fake driver and web app.
+# Sourced by tools/pr-screenshots.sh, tools/e2e-stack.sh and tools/showcase/api-capture.sh, after tools/lib/failure.sh: a throwaway server, fake driver and web app.
 # The caller sets TOOL_NAME, PORT_VARIABLES, SERVER_PORT, WEB_PORT, DATABASE_NAME, CHECKOUT and WORK_DIR.
 
 readonly DATABASE_CONTAINER="tempestas-db"
@@ -23,6 +23,18 @@ require_free_port() {
 
 is_port_listening() {
   [[ -n "$(ss -ltnH "sport = :$1")" ]]
+}
+
+# The caller defines database_name_for <before|after>.
+require_databases_absent() {
+  local label
+  for label in before after; do
+    local database
+    database="$(database_name_for "$label")"
+    if run_sql "$DEV_DATABASE" "select 1 from pg_database where datname = '$database'" | grep -q 1; then
+      fail "database $database already exists, probably left by an interrupted run. Drop it with: docker exec $DATABASE_CONTAINER dropdb -U $DATABASE_USER --force $database"
+    fi
+  done
 }
 
 create_database() {

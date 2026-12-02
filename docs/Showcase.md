@@ -1,0 +1,218 @@
+# Showcase
+
+## What it is
+
+A PR's showcase is the evidence that tells its story to developers and product owners: what hurt
+before, what changes, and why it can be trusted. It is decided when the issue starts, not when the
+PR opens, so the implementation can build what the evidence needs, such as a stubbed follower
+state the fake driver cannot reach. On #252 nothing had planned for the confirmation and follower
+states, and they had to be shot from stubs made by hand at the end.
+
+Four pieces make a showcase:
+
+1. **Plan**, when the issue starts: the [`plan-showcase`](../.claude/skills/plan-showcase/SKILL.md)
+   skill posts one plan comment on the issue.
+2. **Capture**, before review: each tool captures the plan's items of its kind and records them in
+   the PR's manifest. Screenshots and the stack-spec video work today, through
+   [`open-pr`](../.claude/skills/open-pr/SKILL.md). [API examples and the red-green
+   proof](#capturing-api-examples-and-a-red-green-proof) work too, run by hand until #262 wires
+   them into `open-pr`. The walkthrough recorder is coming in #258.
+3. **Review**: the reviewer checks the evidence against the plan. Wiring this into
+   [`review-round`](../.claude/skills/review-round/SKILL.md) is coming in #262.
+4. **Present**, after review: a deck built from the plan and the manifest is coming in #261, and a
+   self-playing reel in #263.
+
+## Key files
+
+- [../.claude/skills/plan-showcase/SKILL.md](../.claude/skills/plan-showcase/SKILL.md) — how to decide an issue's evidence and post the plan
+- [../tools/showcase/plan-comment.mjs](../tools/showcase/plan-comment.mjs) — checks, renders, posts and reads a plan
+- [../tools/showcase/showcase-plan.mjs](../tools/showcase/showcase-plan.mjs) — parses, validates and renders a plan; import it rather than parsing the comment again
+- [../tools/showcase/api-capture.sh](../tools/showcase/api-capture.sh) — runs the plan's API requests at the merge-base and at head, and posts them
+- [../tools/showcase/api-examples.mjs](../tools/showcase/api-examples.mjs) — resolves braces, redacts secrets, picks the `ApiErrorCode` and renders the comment
+- [../tools/showcase/red-green.sh](../tools/showcase/red-green.sh) — runs the plan's regression specs at the merge-base and at head, and posts the proof
+- [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
+- [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
+- [../tools/showcase/known-routes.mjs](../tools/showcase/known-routes.mjs) — the web pages and API routes this checkout has, for the plan's check
+
+## Evidence kinds
+
+The signal in the issue decides the evidence. One change can raise several signals, and each gets
+its own item.
+
+| Signal in the issue                   | Evidence                                                                              | `kind`                |
+| ------------------------------------- | ------------------------------------------------------------------------------------- | --------------------- |
+| A page shows something new            | Before and after screenshots at desktop and phone                                     | `screenshots`         |
+| The user does something               | A paced walkthrough                                                                   | `walkthrough`         |
+| A REST endpoint is new or changed     | API examples: the happy path and each `ApiErrorCode`                                  | `api-examples`        |
+| Socket or MQTT changes                | An event timeline captured during the walkthrough, and the topic, retain and QoS diff | `event-timeline`      |
+| A bug fix                             | A red-green proof: the regression spec fails at the merge-base and passes at head     | `red-green`           |
+| A rule or control change              | A scenario comparison: the same scenarios on the base and the branch                  | `scenario-comparison` |
+| Anything touching relays or failsafes | A safety scene, always: the invariant, plus the test or bench run that proves it      | `safety`              |
+| Reports or charts                     | Screenshots with seeded history                                                       | `screenshots`         |
+| Agent, install or command-line work   | A terminal session                                                                    | `terminal`            |
+| Docs or refactor only                 | No showcase                                                                           | none                  |
+
+## The plan
+
+`plan-showcase` posts one comment on the issue. It starts with the marker `<!-- showcase-plan -->`,
+then the readable sections (the story, the evidence table, what to capture now, the build
+obligations), then a fenced block tagged `json showcase-plan` holding:
+
+```json
+{
+  "version": 1,
+  "issue": 244,
+  "audience": "developers and product owners",
+  "noShowcase": false,
+  "story": { "before": "…pain before…", "change": "…what changes…", "why": "…why it matters…" },
+  "evidence": [
+    {
+      "id": "kebab-case-id",
+      "kind": "screenshots | walkthrough | api-examples | red-green | event-timeline | scenario-comparison | safety | terminal",
+      "proves": "one sentence",
+      "setup": "what state it needs, or empty",
+      "capture": "pre-review | now",
+      "details": {}
+    }
+  ],
+  "buildObligations": ["one sentence each"]
+}
+```
+
+`details` depends on the kind:
+
+| `kind`                                              | `details`                                                                                                                                                   |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshots`                                       | `{ "pages": ["nodes/sim-pi", "reports=reports/runtime"], "mode": "before-after \| after-only", "history": false }`, the `tools/pr-screenshots.sh` arguments |
+| `walkthrough`                                       | `{ "script": "apps/web-e2e/src/walkthroughs/<name>.walk.ts" }`                                                                                              |
+| `api-examples`                                      | `{ "requests": [{ "name": "…", "method": "GET\|POST\|PUT\|PATCH\|DELETE", "path": "/api/…", "body": {}, "expectStatus": 200 }] }`                           |
+| `red-green`                                         | `{ "specs": ["apps/server/src/app/…/x.spec.ts"] }`, Vitest specs run by their Nx project                                                                    |
+| `safety`                                            | `{ "invariant": "…", "provenBy": ["spec or bench run"] }`                                                                                                   |
+| `event-timeline`, `scenario-comparison`, `terminal` | `{}` for now, described in `proves` and `setup`                                                                                                             |
+
+Two conventions the format leaves to prose:
+
+- **A `setup` starting with `Stub:`** is a state the fake driver cannot reach, such as a follower
+  or a refusal. It is shot from the smoke test's stubbed API, and the plan lists the stub as a
+  build obligation.
+- **A path segment in braces**, such as `/api/nodes/{sim-pi}/configuration`, is a value the
+  capture tool looks up: here, the id of the node `sim-pi`.
+
+`capture: "now"` is for a before state that cannot be rebuilt from the merge-base later, such as
+real hardware or production. The plan lists those under "Capture now", to be taken before any code
+changes.
+
+### Posting and reading a plan
+
+```bash
+node tools/showcase/plan-comment.mjs check <plan.json>          # refuses an invalid plan, warns about unknown pages and routes
+node tools/showcase/plan-comment.mjs render <plan.json>         # prints the comment
+node tools/showcase/plan-comment.mjs post <issue> <plan.json>   # posts it, or updates the issue's plan comment
+node tools/showcase/plan-comment.mjs read <issue>               # prints the issue's plan as JSON
+```
+
+- **Both halves of the comment are rendered from the JSON**, so they cannot disagree. Change the
+  plan by changing the file and posting again, never by editing the comment.
+- **The check refuses** an unknown kind, a missing field, an id that is not kebab-case or is
+  repeated, a key the plan, its story, an evidence item, its `details` or a request does not take,
+  and a screenshot page written as a route pattern, such as `nodes/:slug`, since a page must be
+  concrete to be shot.
+- **It warns** about a screenshot page with no route in `apps/web/src/app/app.routes.ts` or the
+  report tabs in `apps/web/src/app/features/reports/report-tabs.ts`, and a request no
+  `apps/server` controller handles. That is right only when the issue adds the page or route.
+  Child routes of other features are not followed. A controller whose paths it cannot read, even
+  through the string constants in its own folder, is named in a warning rather than skipped.
+- **A tool reads the plan** by importing `fetchPlan` from `plan-comment.mjs`, or by finding the
+  comment that starts with the marker in `gh api repos/{owner}/{repo}/issues/<n>/comments` and
+  passing its body to `parsePlanComment` from `showcase-plan.mjs`.
+
+## The evidence manifest
+
+Each capture tool adds or replaces its own items in
+`dist/showcase/<pr>/manifest.json`, matched by `id`, and keeps everyone else's:
+
+```json
+{
+  "pullRequest": 265,
+  "items": [
+    {
+      "id": "kebab-case-id",
+      "kind": "api-examples",
+      "commit": "abc1234",
+      "capturedAt": "2026-12-02T06:00:00Z",
+      "commentMarker": "<!-- showcase-api-examples -->",
+      "files": { "data": "https://…/api.json" },
+      "summary": "one line"
+    }
+  ]
+}
+```
+
+`present` reads the plan and the manifest. Any item whose `commit` is not the PR head is stale and
+is captured again first. Media goes to S3 through
+[../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh), like the screenshots: see
+[Testing.md, Where PR media is stored](Testing.md#where-pr-media-is-stored).
+
+## Capturing API examples and a red-green proof
+
+Both tools run from the PR's pushed, clean head, like the screenshots, and read the plan of the
+issue the PR body closes (`Closes #N`). `--plan <file>` reads a plan file instead. Each posts one
+comment, updated on a rerun, uploads its JSON to the PR media bucket and records its items in
+`dist/showcase/<pr>/manifest.json`. Sign in with `aws login` first.
+
+```bash
+tools/showcase/api-capture.sh <pr>                       # every api-examples item in the plan
+tools/showcase/red-green.sh <pr>                         # every red-green item in the plan
+tools/showcase/red-green.sh <pr> apps/server/src/app/rules/rules-config.spec.ts   # only these specs
+```
+
+To try either on the current checkout without posting or uploading anything, give a base with
+`--local`. The base is the merge-base of `HEAD` and that ref, so a branch or a fix's parent both
+work. The comment and the JSON go to `dist/showcase/local/`.
+
+```bash
+tools/showcase/api-capture.sh --local origin/main --plan dist/showcase/plans/<issue>.json
+tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-config.spec.ts
+```
+
+### API examples
+
+- **Each side runs on a throwaway server** with the fake driver: the merge-base in a temporary
+  worktree, then head. It uses ports 7050 (and keeps 4250 free for the web app it does not start)
+  and the databases `tempestas_showcase_<pr>_before` and `_after`, so it never collides with
+  `tools/e2e-stack.sh` or `tools/pr-screenshots.sh`. The stack is set up as for the screenshots:
+  zones copied from the dev database, both simulated nodes admitted, a device on each relay pin.
+- **A braced path segment is looked up** in the collection before it: `/api/nodes/{sim-pi}` lists
+  `/api/nodes` and takes the id of the entity whose slug, name or id is `sim-pi`. When nothing
+  matches, or that side has no such route, the text in the braces is used as it is.
+- **A route the base lacks answers 404**, and that is the "before" of a new endpoint.
+- **Each request records** the curl line (against the dev server on port 7000), the status, the
+  `ApiErrorCode` from the body's `code`, and the response as pretty JSON. A status other than the
+  plan's `expectStatus` is flagged in the comment and warned about, but does not stop the run.
+- **Secrets are redacted** in paths, bodies and responses: any field whose name has a whole word
+  from the secret columns the site snapshot refuses (see
+  [Site Snapshots](Infrastructure/Site%20Snapshots.md#what-keeps-secrets-out)), such as `pinCode`
+  or `MQTTPassword`, or an API key or authorization; any bearer token or JWT; and the password in a
+  URL.
+- **The comment**, marked `<!-- showcase-api-examples -->`, shows each request's status and code
+  before and after, then the responses, folded when long. `api.json` holds everything in full.
+
+### Red-green proof
+
+- **Each spec, as it is at head, is copied into a worktree at the merge-base** and run there with
+  its project's own Vitest config (the nearest `project.json`, then `vitest.config.*` or
+  `vite.config.*`). Then it is run at head.
+- **It must fail at the base**: a failing test, or a spec that does not load because what it tests
+  does not exist yet. **It must pass at head.** A spec red only because it does not load is
+  headed as such, so a reviewer checks the load error names what the PR adds.
+- **A spec that passes at the base proves nothing**, and so does one Vitest never ran at the base,
+  such as a spec outside its project's `include` there. One that fails at head is an error. In each
+  case the tool prints the report, posts nothing and exits 3.
+- **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
+  the failing tests at the base with the first line of each failure.
+
+## When to update this file
+
+- An evidence kind is added, or its `details` change
+- The plan or manifest format changes
+- A capture tool, `present` or the reel is built, so its "coming in" note goes

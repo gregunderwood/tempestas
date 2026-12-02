@@ -7,7 +7,12 @@
     "test": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["default"],
+      "inputs": [
+        "default",
+        "{workspaceRoot}/apps/server/src/app/**/*.ts",
+        "{workspaceRoot}/apps/web/src/app/app.routes.ts",
+        "{workspaceRoot}/apps/web/src/app/features/reports/report-tabs.ts"
+      ],
       "options": {
         "command": "node --test tools/lib/*.test.mjs tools/pr-video/*.test.mjs tools/sandbox/*.test.mjs tools/showcase/*.test.mjs"
       }
