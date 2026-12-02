@@ -84,7 +84,8 @@ jobs:
   # A pull request has no secret, so a throwaway key proves the signing and the refusals instead.
   dry-run:
     needs: build
-    if: github.event_name == 'pull_request'
+    # A job after a skipped one is skipped too, unless its condition says otherwise.
+    if: ${{ !failure() && !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -109,9 +110,11 @@ jobs:
   # The only job with the key and write access: no npm, and every action pinned to a commit.
   publish:
     needs: build
-    if: github.event_name == 'push'
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Only a v* tag may deploy to this environment, and only it holds the key.
+    environment: release
     permissions:
       contents: write
     steps:

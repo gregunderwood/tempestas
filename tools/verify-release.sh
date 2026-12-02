@@ -7,9 +7,9 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 USAGE="Usage: tools/verify-release.sh <release folder> [public key or keyring]"
-RELEASE_FOLDER="$(realpath "${1:?$USAGE}")"
+RELEASE_FOLDER="${1:?$USAGE}"
 INSTALLED_KEYRING=/usr/share/keyrings/tempestas-archive-keyring.gpg
-KEY_FILE="$(realpath "${2:-$INSTALLED_KEYRING}")"
+KEY_FILE="${2:-$INSTALLED_KEYRING}"
 SUMS_FILE=SHA256SUMS
 SIGNATURE_FILE=SHA256SUMS.asc
 ARMOURED_KEY_HEADER='-----BEGIN PGP PUBLIC KEY BLOCK-----'
@@ -66,6 +66,9 @@ check_no_unlisted_packages() {
 }
 
 require_tools_and_files
+# gpgv reads a relative keyring path as one inside its own home.
+KEY_FILE="$(realpath "$KEY_FILE")"
+RELEASE_FOLDER="$(realpath "$RELEASE_FOLDER")"
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "${SCRATCH:?}"' EXIT
 check_signature "$(find_binary_keyring "$SCRATCH")"

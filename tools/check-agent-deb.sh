@@ -23,8 +23,9 @@ NODE_ROOT=tempestas/v1/node/bench
 LEADER=bench-leader
 
 apt-get update -qq
-if apt-get install -y -qq /tmp/tempestas-agent.deb >/dev/null 2>&1; then
-  echo "FAILED: the agent installed without the keyring package it depends on" >&2
+refusal="$(apt-get install -y /tmp/tempestas-agent.deb 2>&1 || true)"
+if ! grep -Eq 'Depends:? tempestas-archive-keyring' <<<"$refusal"; then
+  echo "FAILED: the agent was not refused for want of the keyring package it depends on" >&2
   exit 1
 fi
 apt-get install -y -qq /tmp/tempestas-agent.deb /tmp/tempestas-archive-keyring.deb mosquitto mosquitto-clients >/dev/null

@@ -22,6 +22,7 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 - [../../tools/lib/release-files.sh](../../tools/lib/release-files.sh) — the file and key names the release scripts share
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`
 - [../../tools/create-release-key.sh](../../tools/create-release-key.sh) — makes the release key, once
+- [../../tools/protect-releases.sh](../../tools/protect-releases.sh) — keeps the key to `v*` tags: an environment, a tag ruleset
 - `packaging/keyring/tempestas-release-key.asc` — the key's public half
 
 ## How it works
@@ -97,14 +98,29 @@ checks that tampering is refused, so a broken release is found before a tag.
 
 ### The release key
 
-An ed25519 signing key with no passphrase. Its private half is the `RELEASE_SIGNING_KEY` repository
-secret and an offline backup the owner keeps; it is never in the repository. The owner makes it
-once:
+An ed25519 signing key with no passphrase. Its private half is the `RELEASE_SIGNING_KEY` secret of
+the `release` environment, and an offline backup the owner keeps; it is never in the repository.
+The owner makes it once:
 
 ```bash
 tools/create-release-key.sh ~/tempestas-release-key.secret.asc   # the backup; keep it offline
 git add packaging/keyring/tempestas-release-key.asc
 ```
+
+### Who can reach the key
+
+A repository secret reaches a workflow on any branch anyone with write access pushes, so the key is
+not one. [tools/protect-releases.sh](../../tools/protect-releases.sh), which the key script runs,
+keeps it to tags:
+
+- the `release` environment holds the secret, and only `v*` tags may deploy to it; only `publish`
+  names it,
+- a tag ruleset lets only repository admins make, move or delete a `v*` tag,
+- any repository-wide `RELEASE_SIGNING_KEY` is deleted.
+
+Run it again with the backup to restore any of these. **A pre-release is signed by the same key**, so
+a box that checks signatures trusts it as much as a final release. Whatever installs releases
+(#113, #184) takes only final ones unless told otherwise.
 
 `sign-release.sh` checks every signature against the committed public half before publishing, so a
 secret that does not match the key the boxes trust stops the release.

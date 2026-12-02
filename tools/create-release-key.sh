@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/create-release-key.sh <backup file>
-# Run once by the owner: makes the release signing key, stores its private half as a repository secret
+# Run once by the owner: makes the release signing key, stores its private half in the release environment
 # and in the backup file, and writes its public half for the keyring package; see docs/Infrastructure/Releases.md.
 
 set -euo pipefail
@@ -9,8 +9,6 @@ shopt -s inherit_errexit
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 USAGE="Usage: tools/create-release-key.sh <backup file>"
 BACKUP_FILE="${1:?$USAGE}"
-SECRET_NAME=RELEASE_SIGNING_KEY
-
 source "$HERE/tools/lib/release-files.sh"
 PUBLIC_KEY_FILE="$HERE/$RELEASE_PUBLIC_KEY_PATH"
 KEY_USER_ID="tempestas releases <packages@tempestas.invalid>"
@@ -35,7 +33,7 @@ generate_key() {
 store_private_half() {
   local fingerprint="$1"
   (umask 077 && gpg --armor --export-secret-keys "$fingerprint" >"$BACKUP_FILE")
-  gh secret set "$SECRET_NAME" --repo "$GITHUB_REPOSITORY_NAME" <"$BACKUP_FILE"
+  "$HERE/tools/protect-releases.sh" "$BACKUP_FILE"
 }
 
 write_public_half() {
@@ -53,5 +51,5 @@ store_private_half "$FINGERPRINT"
 write_public_half "$FINGERPRINT"
 
 echo "Release key $FINGERPRINT made."
-echo "Its private half is the $SECRET_NAME secret and $BACKUP_FILE; keep that file offline."
+echo "Its private half is in the release environment and $BACKUP_FILE; keep that file offline."
 echo "Commit $PUBLIC_KEY_FILE so the keyring package carries it."
