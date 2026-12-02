@@ -1,5 +1,7 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>PR Video Player</title>
-<meta name="claude:viewport-fit-sides" content="cover" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link
   rel="stylesheet"
@@ -240,7 +242,7 @@
 </template>
 
 <script>
-  // tools/pr-video.sh writes videos.json beside this page: { pullRequest, commit, videos: [{ spec, file, steps: [{ title, seconds }] }] }.
+  // tools/pr-video.sh uploads videos.json beside this page: { pullRequest, commit, videos: [{ spec, file, steps: [{ title, seconds }] }] }.
   const FRAME_SECONDS = 1 / 25;
 
   function formatTime(seconds) {
@@ -347,7 +349,7 @@
         .append(...recordings.videos.map(renderVideo));
     } catch {
       meta.textContent =
-        'videos.json did not load, so there is nothing to play. Publish it beside this page.';
+        'videos.json did not load, so there is nothing to play. tools/pr-video.sh uploads it beside this page.';
       meta.className = 'meta error';
     }
   }

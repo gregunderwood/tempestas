@@ -1,0 +1,74 @@
+# Where tools/pr-screenshots.sh and tools/pr-video.sh store what they post on a PR. Deployed by tools/pr-media/deploy.sh.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: tempestas PR media, readable by URL and expired after a set number of days.
+
+Parameters:
+  RetentionDays:
+    Type: Number
+    MinValue: 1
+    Description: Days after upload before PR media is deleted. tools/pr-media/deploy.sh passes MEDIA_RETENTION_DAYS.
+
+Resources:
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      # GitHub fetches comment images through its own proxy, so the policy below must be public; ACLs stay blocked.
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: false
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: false
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpirePullRequestMedia
+            Status: Enabled
+            Prefix: pr/
+            ExpirationInDays: !Ref RetentionDays
+          - Id: AbortStalledUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  MediaBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref MediaBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ReadPullRequestMediaByUrl
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub ${MediaBucket.Arn}/pr/*
+
+  MediaPublisherPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Lets the PR tools find this stack and upload PR media, and nothing else.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: UploadPullRequestMedia
+            Effect: Allow
+            Action: s3:PutObject
+            Resource: !Sub ${MediaBucket.Arn}/pr/*
+          - Sid: FindTheMediaStack
+            Effect: Allow
+            Action: cloudformation:DescribeStacks
+            Resource: !Ref AWS::StackId
+
+Outputs:
+  BucketName:
+    Value: !Ref MediaBucket
+  MediaDomain:
+    Value: !GetAtt MediaBucket.RegionalDomainName
+  PublisherPolicyArn:
+    Value: !Ref MediaPublisherPolicy
