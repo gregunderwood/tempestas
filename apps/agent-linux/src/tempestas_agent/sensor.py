@@ -130,7 +130,14 @@ class SensorSet(Protocol):
     def describe(self) -> str: ...
 
 
-class NoSensors:
+class NoAlarms:
+    """A sensor set or backend that never raises an alarm of its own."""
+
+    def take_alarms(self) -> list[SensorAlarm]:
+        return []
+
+
+class NoSensors(NoAlarms):
     """The sensor set of a node that has not been told what it has."""
 
     def start(self) -> None:
@@ -140,9 +147,6 @@ class NoSensors:
         return []
 
     def read_all(self) -> list[tuple[str, Reading]]:
-        return []
-
-    def take_alarms(self) -> list[SensorAlarm]:
         return []
 
     def stop(self) -> None:
@@ -392,7 +396,8 @@ class Scd4xSensor:
         except OSError as error:
             self._failed_reads.note_failure(error)
             return None
-        self._failed_reads.note_success()
+        if reading is not None:
+            self._failed_reads.note_success()
         return reading
 
     def take_alarms(self) -> list[SensorAlarm]:
@@ -521,7 +526,7 @@ MINUTES_PER_DAY = 24 * 60
 ENERGISED_LEVEL = 0
 
 
-class SimulatedSensor:
+class SimulatedSensor(NoAlarms):
     """A closed loop: the simulated relays push temperature and CO2, so rules are observable."""
 
     _INITIAL_TEMPERATURE_C = 18.0
@@ -572,9 +577,6 @@ class SimulatedSensor:
             humidity_pct=Measurement(round(self._humidity, 1), True, UNIT_PERCENT),
         )
 
-    def take_alarms(self) -> list[SensorAlarm]:
-        return []
-
     def stop(self) -> None:
         return None
 
@@ -614,7 +616,7 @@ def _clamp(value: float, bounds: tuple[float, float]) -> float:
     return max(lowest, min(highest, value))
 
 
-class WorldSensor:
+class WorldSensor(NoAlarms):
     """Reads one position in the shared greenhouse; entrance and canopy differ by ~143 ppm."""
 
     def __init__(self, client, position: str, offset_c: float | None = None) -> None:
@@ -645,9 +647,6 @@ class WorldSensor:
             ),
         )
 
-    def take_alarms(self) -> list[SensorAlarm]:
-        return []
-
     def stop(self) -> None:
         return None
 
@@ -668,7 +667,7 @@ class WorldSensorPlacement:
     metrics: tuple[str, ...]
 
 
-class WorldSensors:
+class WorldSensors(NoAlarms):
     """Every sensor of a node simulated from a site snapshot, each at its own place in the world."""
 
     def __init__(self, client, placements: tuple[WorldSensorPlacement, ...]) -> None:
@@ -687,9 +686,6 @@ class WorldSensors:
     def read_all(self) -> list[tuple[str, Reading]]:
         readings = [(placement.sensor_id, self._read(placement)) for placement in self._placements]
         return [(sensor_id, reading) for sensor_id, reading in readings if reading is not None]
-
-    def take_alarms(self) -> list[SensorAlarm]:
-        return []
 
     def stop(self) -> None:
         return None

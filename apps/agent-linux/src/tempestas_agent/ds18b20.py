@@ -15,9 +15,9 @@ from .sensor import (
     UNIT_PERCENT,
     UNIT_PPM,
     Measurement,
+    NoAlarms,
     RateGuard,
     Reading,
-    SensorAlarm,
     SensorInfo,
     invalid,
 )
@@ -93,7 +93,7 @@ def _is_all_zero(scratchpad: list[str]) -> bool:
     return bool(scratchpad) and all(byte == ZERO_BYTE for byte in scratchpad)
 
 
-class Ds18b20Sensors:
+class Ds18b20Sensors(NoAlarms):
     """Every configured probe on the 1-Wire bus, read once per cycle."""
 
     def __init__(
@@ -145,9 +145,6 @@ class Ds18b20Sensors:
             self._note_success(probe)
             readings.append((probe.sensor_id, _temperature_only_reading(temperature)))
         return readings
-
-    def take_alarms(self) -> list[SensorAlarm]:
-        return []
 
     def stop(self) -> None:
         return None

@@ -35,6 +35,7 @@ READ_MEASUREMENT = 0xEC05
 # The 4.00 C factory default offset.
 FACTORY_OFFSET_WORD = 0x05DA
 DATA_READY_WORD = 0x8006
+DATA_NOT_READY_WORD = 0x8000
 # 800 ppm, about 21.5 C and 55 %.
 MEASUREMENT_WORDS = [800, 0x6667, 0x8CCC]
 REMOTE_IO_ERROR = 121
@@ -200,6 +201,9 @@ class FlakyBus(FakeBus):
         )
         self.is_wire_loose = False
 
+    def stop_measuring(self):
+        self._replies[GET_DATA_READY] = [DATA_NOT_READY_WORD]
+
     def i2c_rdwr(self, message):
         if self.is_wire_loose:
             raise OSError(REMOTE_IO_ERROR, "Remote I/O error")
@@ -221,7 +225,6 @@ def read_with_the_wire_loose(sensor: Scd4xSensor, bus: FlakyBus, read_count: int
     return readings
 
 
-# A read that raised used to stop the agent, and systemd then gave up on it with its lines dropped.
 class TestScd4xFailedReads:
     def test_a_failed_read_skips_the_sample_and_the_next_one_reads(self, monkeypatch):
         sensor, bus = start_flaky_sensor(monkeypatch)
@@ -245,6 +248,18 @@ class TestScd4xFailedReads:
         assert "Remote I/O error" in raised.message
         assert (cleared.code, cleared.is_cleared) == (AlarmCode.I2C_NACK, True)
         assert f"after {FAILED_READS_BEFORE_ALARM + 5} failed reads" in cleared.message
+
+    def test_a_chip_that_answers_but_never_has_data_keeps_its_alarm(self, monkeypatch):
+        sensor, bus = start_flaky_sensor(monkeypatch)
+
+        read_with_the_wire_loose(sensor, bus, read_count=FAILED_READS_BEFORE_ALARM)
+        [raised] = sensor.take_alarms()
+        bus.stop_measuring()
+        readings = [sensor.read() for _read_number in range(5)]
+
+        assert raised.is_cleared is False
+        assert readings == [None] * 5
+        assert sensor.take_alarms() == []
 
     def test_a_run_too_short_to_alarm_clears_nothing(self, monkeypatch):
         sensor, bus = start_flaky_sensor(monkeypatch)

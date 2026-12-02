@@ -474,7 +474,9 @@ the unit `failed` with every line at its failsafe level until someone restarted 
 - It logs once when reads start failing and once when they recover, not every cycle, as the
   DS18B20 probes do.
 - After `FAILED_READS_BEFORE_ALARM` (3) failed reads in a row it raises `I2C_NACK` at `critical`
-  once. When a read succeeds again it sends `I2C_NACK` at `info` saying how many reads failed.
+  once. When a read returns a reading again it sends `I2C_NACK` at `info` saying how many reads
+  failed. A read that answers "not ready" does not clear it, so a chip left idle after a power
+  cut keeps its alarm standing.
   Each sensor set hands its alarms to the main loop after every sample cycle, so no topic or code
   was added.
 - Only a read that raises counts. A sensor that answers but never has data ready is not caught
