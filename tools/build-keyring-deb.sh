@@ -7,11 +7,12 @@ shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUTPUT_DIRECTORY="${1:-$HERE/dist/packages}"
-PUBLIC_KEY_FILE="$HERE/packaging/keyring/tempestas-release-key.asc"
-PACKAGE_NAME=tempestas-archive-keyring
 KEYRING_DIRECTORY=usr/share/keyrings
 
 source "$HERE/tools/lib/debian-version.sh"
+source "$HERE/tools/lib/release-files.sh"
+PUBLIC_KEY_FILE="$HERE/$RELEASE_PUBLIC_KEY_PATH"
+PACKAGE_NAME="$KEYRING_PACKAGE_NAME"
 
 require_public_key() {
   if [ ! -f "$PUBLIC_KEY_FILE" ]; then
@@ -36,6 +37,7 @@ Package: $PACKAGE_NAME
 Version: $debian_version
 Architecture: all
 Maintainer: tempestas <packages@tempestas.invalid>
+Depends: gpgv
 Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas

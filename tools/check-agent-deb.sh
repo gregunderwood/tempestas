@@ -23,6 +23,10 @@ NODE_ROOT=tempestas/v1/node/bench
 LEADER=bench-leader
 
 apt-get update -qq
+if apt-get install -y -qq /tmp/tempestas-agent.deb >/dev/null 2>&1; then
+  echo "FAILED: the agent installed without the keyring package it depends on" >&2
+  exit 1
+fi
 apt-get install -y -qq /tmp/tempestas-agent.deb /tmp/tempestas-archive-keyring.deb mosquitto mosquitto-clients >/dev/null
 getent passwd tempestas >/dev/null
 test -f /usr/share/keyrings/tempestas-archive-keyring.gpg

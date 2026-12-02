@@ -202,7 +202,7 @@ one update needs a matching `uv.lock` or a hand deploy.
 
 `hello` names the app, `agent-linux`, and an `agentVersion` of
 `<contract major>.<contract minor>.<patch>`, for example `1.0.3`; a deploy from anything but a clean
-`origin/main` is marked `-dev+<commit>`. The deploy script writes it to
+`origin/main`, or a release tag on it, is marked `-dev+<commit>`. The deploy script writes it to
 `tempestas_agent/deployed_version.py` on the host, and
 [tools/describe-agent-version.sh](../../tools/describe-agent-version.sh) builds it for both agents. A
 checkout that was never deployed by the script reports `0.0.0+dev`. What each number promises is in

@@ -17,7 +17,9 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 - [../../tools/build-release.sh](../../tools/build-release.sh) — builds every package into one folder and writes `SHA256SUMS`
 - [../../tools/sign-release.sh](../../tools/sign-release.sh) — signs `SHA256SUMS`, then checks the signature against the committed public key
 - [../../tools/verify-release.sh](../../tools/verify-release.sh) — the check a box runs: the signature, then every file
-- [../../tools/check-release-tampering.sh](../../tools/check-release-tampering.sh) — proves the check refuses a changed package and a rewritten `SHA256SUMS`
+- [../../tools/check-release-tampering.sh](../../tools/check-release-tampering.sh) — proves the check refuses a changed package, a rewritten `SHA256SUMS` and a package it does not list
+- [../../tools/publish-release.sh](../../tools/publish-release.sh) — publishes the signed folder as the tag's GitHub Release
+- [../../tools/lib/release-files.sh](../../tools/lib/release-files.sh) — the file and key names the release scripts share
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`
 - [../../tools/create-release-key.sh](../../tools/create-release-key.sh) — makes the release key, once
 - `packaging/keyring/tempestas-release-key.asc` — the key's public half
@@ -37,7 +39,20 @@ SHA256SUMS.asc    # a detached, armoured signature of SHA256SUMS
 
 The agent package carries the agent's contract version, not the product version, as
 [Packages](Packages.md) describes. The notes are GitHub's, from the pull requests merged since the
-last release.
+last final release, so `v0.2.0`'s notes include what its release candidates had.
+
+### The jobs
+
+| Job       | Runs on               | Holds                                         |
+| --------- | --------------------- | --------------------------------------------- |
+| `gate`    | a tag                 | the gate, as on every pull request            |
+| `build`   | a tag, a branch, a PR | `npm ci` and every build; no secret, no write |
+| `dry-run` | a pull request        | a throwaway key                               |
+| `publish` | a tag, after `build`  | the release key and write access              |
+
+The key is only in `publish`, which runs no npm and uses actions pinned to a commit, so nothing a
+dependency's install script does can reach it. `build` hands the packages over as a workflow
+artifact.
 
 ### Making one
 
@@ -48,8 +63,10 @@ git push origin v0.1.0
 ```
 
 The workflow refuses a tag that is not the product version its packages would carry: a tag on a
-commit behind a higher tag, say. A tag with a `-`, such as `v0.2.0-rc.1`, is published as a
-pre-release. A failed release leaves no GitHub Release behind; delete the tag, fix, and tag again.
+commit behind a higher tag, say. It also refuses a final tag whose agent package would be a dev
+build, which is any commit not on `main`. A tag with a `-`, such as `v0.2.0-rc.1`, is published as
+a pre-release, and may be on a branch; its agent package is then a dev build, which sorts below
+the release it leads to. A failed release leaves no GitHub Release behind; delete the tag, fix, and tag again.
 
 ### Checking one on a box
 
@@ -59,14 +76,18 @@ tools/verify-release.sh release-v0.1.0              # against /usr/share/keyring
 tools/verify-release.sh release-v0.1.0 packaging/keyring/tempestas-release-key.asc   # a box with no tempestas yet
 ```
 
-It needs only `gpgv` and `sha256sum`, which every Debian box has. It stops with `REFUSED:` and a
-non-zero exit when the signature or a file does not match. The first install on a box has no key
-to check against yet, so it trusts the one in this repository.
+It needs `gpgv` and coreutils, not `gpg`: it unwraps an armoured key with `base64`. Trixie's apt
+checks signatures with `sqv`, so a minimal trixie box may lack `gpgv`; the keyring package depends
+on it, and the script names it when it is missing. It stops with `REFUSED:` and a non-zero exit
+when the signature or a listed file does not match, or a `.deb` in the folder is not listed, since
+an install of `./*.deb` would take that too. The first install on a box has no key to check
+against yet, so it trusts the one in this repository.
 
 ### A branch build
 
 **Actions → Release → Run workflow** on any branch builds the same packages, versioned as a dev
-build (`0.1.0+4.g1a2b3c4`), and keeps them as a workflow artifact for 14 days. They are unsigned:
+build (`0.1.0+4.g1a2b3c4`), and keeps them as the `packages-<commit>` workflow artifact for 14
+days. They are unsigned:
 only a tag is signed. Install them on a bench box such as taldain by hand.
 
 ### Pull requests

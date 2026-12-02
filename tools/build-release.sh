@@ -8,7 +8,8 @@ shopt -s inherit_errexit
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUTPUT_FOLDER="${1:?Usage: tools/build-release.sh <output folder>}"
 SERVER_ARCHITECTURES=(arm64 amd64)
-SUMS_FILE=SHA256SUMS
+
+source "$HERE/tools/lib/release-files.sh"
 
 require_empty_folder() {
   mkdir -p "$OUTPUT_FOLDER"

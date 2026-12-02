@@ -10,8 +10,8 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 USAGE="Usage: RELEASE_SIGNING_KEY=<armoured private key> tools/sign-release.sh <release folder> <public key>"
 RELEASE_FOLDER="${1:?$USAGE}"
 PUBLIC_KEY_FILE="${2:?$USAGE}"
-SUMS_FILE=SHA256SUMS
-SIGNATURE_FILE=SHA256SUMS.asc
+
+source "$HERE/tools/lib/release-files.sh"
 
 if [ -z "${RELEASE_SIGNING_KEY:-}" ]; then
   echo "RELEASE_SIGNING_KEY is empty. $USAGE" >&2

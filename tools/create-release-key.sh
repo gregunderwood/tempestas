@@ -9,8 +9,10 @@ shopt -s inherit_errexit
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 USAGE="Usage: tools/create-release-key.sh <backup file>"
 BACKUP_FILE="${1:?$USAGE}"
-PUBLIC_KEY_FILE="$HERE/packaging/keyring/tempestas-release-key.asc"
 SECRET_NAME=RELEASE_SIGNING_KEY
+
+source "$HERE/tools/lib/release-files.sh"
+PUBLIC_KEY_FILE="$HERE/$RELEASE_PUBLIC_KEY_PATH"
 KEY_USER_ID="tempestas releases <packages@tempestas.invalid>"
 
 refuse_to_replace_a_key() {
@@ -33,7 +35,7 @@ generate_key() {
 store_private_half() {
   local fingerprint="$1"
   (umask 077 && gpg --armor --export-secret-keys "$fingerprint" >"$BACKUP_FILE")
-  gh secret set "$SECRET_NAME" --repo gregunderwood/tempestas <"$BACKUP_FILE"
+  gh secret set "$SECRET_NAME" --repo "$GITHUB_REPOSITORY_NAME" <"$BACKUP_FILE"
 }
 
 write_public_half() {

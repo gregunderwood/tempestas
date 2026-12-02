@@ -97,6 +97,7 @@ builds the version, and the deploy scripts stamp it.
 | Deployed from            | Reports                   |
 | ------------------------ | ------------------------- |
 | `origin/main`, clean     | `1.0.4`                   |
+| A `vX.Y.Z` tag on `main` | `1.0.4`                   |
 | Any other commit         | `1.0.4-dev+ecdbbe7`       |
 | With uncommitted changes | `1.0.4-dev+ecdbbe7.dirty` |
 

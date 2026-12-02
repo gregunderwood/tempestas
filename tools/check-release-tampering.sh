@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-release-tampering.sh <signed release folder> <public key>
-# Proves the check refuses a release with one changed byte in a package, and one with an edited SHA256SUMS.
+# Proves the check refuses a changed package, a SHA256SUMS rewritten to match one, and a package it does not list.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -9,7 +9,9 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 USAGE="Usage: tools/check-release-tampering.sh <signed release folder> <public key>"
 RELEASE_FOLDER="${1:?$USAGE}"
 PUBLIC_KEY_FILE="$(realpath "${2:?$USAGE}")"
-SUMS_FILE=SHA256SUMS
+STRAY_PACKAGE=tempestas-agent_99.0.0_all.deb
+
+source "$HERE/tools/lib/release-files.sh"
 
 copy_release() {
   local copy="$1"
@@ -34,13 +36,19 @@ rewrite_a_sum() {
   echo "$package"
 }
 
+add_stray_package() {
+  local copy="$1"
+  cp "$(find "$copy" -name '*.deb' | sort | head -n 1)" "$copy/$STRAY_PACKAGE"
+  echo "$STRAY_PACKAGE"
+}
+
 expect_refused() {
-  local copy="$1" what="$2"
+  local copy="$1" tampering="$2"
   if "$HERE/tools/verify-release.sh" "$copy" "$PUBLIC_KEY_FILE"; then
-    echo "FAILED: the check accepted a release with $what." >&2
+    echo "FAILED: the check accepted a release with $tampering." >&2
     exit 1
   fi
-  echo "Refused, as it should be: a release with $what."
+  echo "Refused, as it should be: a release with $tampering."
 }
 
 SCRATCH="$(mktemp -d)"
@@ -53,3 +61,6 @@ expect_refused "$SCRATCH/changed-package" "one changed byte in $(flip_last_byte_
 
 copy_release "$SCRATCH/rewritten-sums"
 expect_refused "$SCRATCH/rewritten-sums" "$SUMS_FILE rewritten to match a changed $(rewrite_a_sum "$SCRATCH/rewritten-sums")"
+
+copy_release "$SCRATCH/stray-package"
+expect_refused "$SCRATCH/stray-package" "$(add_stray_package "$SCRATCH/stray-package") beside it, which $SUMS_FILE does not list"

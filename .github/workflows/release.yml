@@ -7,12 +7,16 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/workflows/gate.yml
       - packaging/keyring/**
+      - tools/build-*-deb.sh
       - tools/build-release.sh
-      - tools/build-keyring-deb.sh
       - tools/sign-release.sh
       - tools/verify-release.sh
       - tools/check-release-tampering.sh
+      - tools/publish-release.sh
+      - tools/describe-*-version.sh
+      - tools/lib/**
 
 concurrency:
   group: release-${{ github.ref }}
@@ -24,20 +28,20 @@ permissions:
 env:
   RELEASE_FOLDER: dist/release
   PUBLIC_KEY_FILE: packaging/keyring/tempestas-release-key.asc
+  PACKAGES_ARTIFACT: packages-${{ github.sha }}
 
 jobs:
   gate:
     if: github.event_name == 'push'
     uses: ./.github/workflows/gate.yml
 
-  release:
+  # Holds no secret and cannot write, since it runs npm ci and every build script.
+  build:
     needs: gate
-    # A branch build or a pull request skips the gate, which its own pushes already run.
+    # A tag waits for the gate; a branch build and a pull request run without it.
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: write
     steps:
       # Full history: package versions count commits and read tags.
       - uses: actions/checkout@v5
@@ -54,7 +58,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Refuse a tag that is not the version its packages carry
+      - name: Refuse a tag whose packages carry other versions
         if: github.event_name == 'push'
         run: |
           product_version="$(tools/describe-product-version.sh)"
@@ -62,19 +66,38 @@ jobs:
             echo "$GITHUB_REF_NAME builds product version $product_version; tag a commit with no higher tag behind it." >&2
             exit 1
           fi
+          agent_version="$(tools/describe-agent-version.sh apps/agent-linux)"
+          if [[ "$GITHUB_REF_NAME" != *-* && "$agent_version" == *-* ]]; then
+            echo "$GITHUB_REF_NAME would ship the dev agent $agent_version; tag a commit on main." >&2
+            exit 1
+          fi
 
       - name: Build every package and list their checksums
         run: tools/build-release.sh "$RELEASE_FOLDER"
 
-      - name: Sign with the release key
-        if: github.event_name == 'push'
-        env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: tools/sign-release.sh "$RELEASE_FOLDER" "$PUBLIC_KEY_FILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGES_ARTIFACT }}
+          path: ${{ env.RELEASE_FOLDER }}
+          retention-days: 14
 
-      # A pull request has no secret, so a throwaway key proves the signing and the refusals instead.
+  # A pull request has no secret, so a throwaway key proves the signing and the refusals instead.
+  dry-run:
+    needs: build
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: ${{ env.PACKAGES_ARTIFACT }}
+          path: ${{ env.RELEASE_FOLDER }}
+
       - name: Sign with a throwaway key and check that tampering is refused
-        if: github.event_name == 'pull_request'
         run: |
           export GNUPGHOME="$(mktemp -d)"
           gpg --batch --quiet --passphrase '' --quick-generate-key 'throwaway <throwaway@tempestas.invalid>' ed25519 sign never
@@ -83,24 +106,35 @@ jobs:
             tools/sign-release.sh "$RELEASE_FOLDER" "$RUNNER_TEMP/throwaway.asc"
           tools/check-release-tampering.sh "$RELEASE_FOLDER" "$RUNNER_TEMP/throwaway.asc"
 
+  # The only job with the key and write access: no npm, and every action pinned to a commit.
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Full history: the notes start from the last final release's tag.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: ${{ env.PACKAGES_ARTIFACT }}
+          path: ${{ env.RELEASE_FOLDER }}
+
+      - name: Sign with the release key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: tools/sign-release.sh "$RELEASE_FOLDER" "$PUBLIC_KEY_FILE"
+
       - name: Check that tampering is refused
-        if: github.event_name == 'push'
         run: tools/check-release-tampering.sh "$RELEASE_FOLDER" "$PUBLIC_KEY_FILE"
 
       - name: Publish the GitHub Release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          prerelease=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "$RELEASE_FOLDER"/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${prerelease[@]}"
-
-      - name: Keep a branch build's packages for a bench box
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: packages-${{ github.sha }}
-          path: ${{ env.RELEASE_FOLDER }}
-          retention-days: 14
+        run: tools/publish-release.sh "$GITHUB_REF_NAME" "$RELEASE_FOLDER"

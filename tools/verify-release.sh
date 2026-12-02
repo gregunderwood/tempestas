@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/verify-release.sh <release folder> [public key or keyring]
-# Checks SHA256SUMS against the release key, then every file it lists; runs on a box with only gpgv and coreutils.
+# Checks SHA256SUMS against the release key, then every file it lists, and refuses a package it does not list.
+# Runs on a box with only gpgv and coreutils, copied there alone, so it sources nothing from tools/lib.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -13,35 +14,60 @@ SUMS_FILE=SHA256SUMS
 SIGNATURE_FILE=SHA256SUMS.asc
 ARMOURED_KEY_HEADER='-----BEGIN PGP PUBLIC KEY BLOCK-----'
 
-# gpgv reads only a binary keyring, so an armoured key from a checkout is unwrapped first.
+refuse() {
+  echo "REFUSED: $1" >&2
+  exit 1
+}
+
+require_tools_and_files() {
+  command -v gpgv >/dev/null || refuse "gpgv is not installed, so no signature can be checked; apt install gpgv."
+  [ -f "$KEY_FILE" ] || refuse "there is no key at $KEY_FILE."
+  [ -f "$RELEASE_FOLDER/$SUMS_FILE" ] || refuse "$RELEASE_FOLDER has no $SUMS_FILE."
+  [ -f "$RELEASE_FOLDER/$SIGNATURE_FILE" ] || refuse "$RELEASE_FOLDER has no $SIGNATURE_FILE."
+}
+
+# gpgv reads only a binary key; an armoured one is base64 after its first blank line, less its =checksum and footer.
 find_binary_keyring() {
-  local key_file="$1" scratch="$2"
-  if ! head -n 1 "$key_file" | grep -qF -- "$ARMOURED_KEY_HEADER"; then
-    echo "$key_file"
+  local scratch="$1"
+  if ! head -n 1 "$KEY_FILE" | grep -qF -- "$ARMOURED_KEY_HEADER"; then
+    echo "$KEY_FILE"
     return
   fi
-  gpg --batch --quiet --dearmor --output "$scratch/keyring.gpg" "$key_file"
+  sed -n '/^\r\?$/,$p' "$KEY_FILE" | sed '/^=/d; /^-----/d' | tr -d ' \r\n' | base64 --decode >"$scratch/keyring.gpg"
   echo "$scratch/keyring.gpg"
 }
 
 check_signature() {
-  local keyring="$1"
-  if ! gpgv --quiet --keyring "$keyring" "$RELEASE_FOLDER/$SIGNATURE_FILE" "$RELEASE_FOLDER/$SUMS_FILE" 2>/dev/null; then
-    echo "REFUSED: $SUMS_FILE in $RELEASE_FOLDER is not signed by the release key in $KEY_FILE." >&2
-    exit 1
+  local keyring="$1" verdict
+  if ! verdict="$(gpgv --keyring "$keyring" "$RELEASE_FOLDER/$SIGNATURE_FILE" "$RELEASE_FOLDER/$SUMS_FILE" 2>&1)"; then
+    echo "$verdict" >&2
+    refuse "$SUMS_FILE in $RELEASE_FOLDER is not signed by the release key in $KEY_FILE."
   fi
   echo "$SUMS_FILE is signed by the release key."
 }
 
-check_files() {
+check_listed_files() {
   if ! (cd "$RELEASE_FOLDER" && sha256sum --check --strict --quiet "$SUMS_FILE"); then
-    echo "REFUSED: a file in $RELEASE_FOLDER does not match the signed $SUMS_FILE." >&2
-    exit 1
+    refuse "a file in $RELEASE_FOLDER does not match the signed $SUMS_FILE."
   fi
   echo "Every file $SUMS_FILE lists matches it."
 }
 
+# A package beside the release that it does not list would slip into an install of ./*.deb.
+check_no_unlisted_packages() {
+  local package
+  for package in "$RELEASE_FOLDER"/*.deb; do
+    [ -e "$package" ] || continue
+    if ! cut -d ' ' -f 3- "$RELEASE_FOLDER/$SUMS_FILE" | grep -qxF -- "$(basename "$package")"; then
+      refuse "$(basename "$package") in $RELEASE_FOLDER is not in the signed $SUMS_FILE."
+    fi
+  done
+  echo "No package is there that $SUMS_FILE does not list."
+}
+
+require_tools_and_files
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "${SCRATCH:?}"' EXIT
-check_signature "$(find_binary_keyring "$KEY_FILE" "$SCRATCH")"
-check_files
+check_signature "$(find_binary_keyring "$SCRATCH")"
+check_listed_files
+check_no_unlisted_packages

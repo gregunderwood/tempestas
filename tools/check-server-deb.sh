@@ -191,6 +191,7 @@ ANSWERS
   wait_for_systemd
   apt-get update -qq
   run_broker_outside_host_apparmor
+  ! apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "the server installed without the keyring package it depends on"
   apt-get install -y -qq /srv/tempestas-archive-keyring.deb >>"$STEP_LOG" 2>&1 || fail "installing the keyring failed"
 
   announce "Installing with nobody to answer, which installs Postgres and leaves the server unconfigured"
