@@ -3,15 +3,45 @@ export const REDACTED = '[redacted]';
 export const API_EXAMPLES_KIND = 'api-examples';
 export const CURL_BASE_URL = 'http://localhost:7000';
 
-// The same names the site-snapshot check refuses, in apps/server/src/site-snapshot/snapshot-tables.ts, plus keys and authorization.
-const SECRET_LOOKING_NAME =
-  /token|passw|secret|credential|enrol|api_?key|private_?key|salt|hash|otp|pin_code|authori[sz]ation|key$/i;
+// The site snapshot's secret names (apps/server/src/site-snapshot/snapshot-tables.ts) as whole words, since API fields are camelCase.
+const SECRET_WORDS = new Set([
+  'token',
+  'tokens',
+  'password',
+  'passwords',
+  'passwd',
+  'passphrase',
+  'secret',
+  'secrets',
+  'credential',
+  'credentials',
+  'salt',
+  'hash',
+  'otp',
+  'apikey',
+  'authorization',
+  'authorisation',
+]);
+const SECRET_WORD_PAIRS = new Set([
+  'api key',
+  'private key',
+  'access key',
+  'pin code',
+  'enrolment code',
+  'enrollment code',
+]);
+const CAMEL_CASE_BOUNDARY = /([a-z0-9])([A-Z])/g;
+const WORD_SEPARATOR = /[^a-z0-9]+/;
 const BEARER_OR_JWT = /^(Bearer\s+\S+|eyJ[\w-]+\.[\w-]+\.[\w-]+)$/;
 const CREDENTIALS_IN_URL = /(\/\/[^\s/:@]+:)[^\s/@]+@/g;
 const API_ERROR_CODE = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/;
 const BRACED_SEGMENT = /^\{([^}]+)\}$/;
 const LINES_SHOWN_OPEN = 12;
 const LINES_SHOWN_AT_MOST = 80;
+// GitHub refuses a comment body over 65,536 characters; this leaves room for the marker and links.
+export const COMMENT_LENGTH_AT_MOST = 60_000;
+const RESPONSES_LEFT_OUT =
+  "The responses are left out here to keep this comment under GitHub's size limit. They are in api.json.";
 
 export function redactSecrets(value) {
   if (Array.isArray(value)) return value.map(redactSecrets);
@@ -30,7 +60,41 @@ export function redactSecrets(value) {
 }
 
 export function isSecretLookingName(name) {
-  return SECRET_LOOKING_NAME.test(name);
+  const words = splitIntoWords(name);
+  const wordPairs = words
+    .slice(1)
+    .map((word, position) => `${words[position]} ${word}`);
+  return (
+    words.some((word) => SECRET_WORDS.has(word)) ||
+    wordPairs.some((wordPair) => SECRET_WORD_PAIRS.has(wordPair))
+  );
+}
+
+function splitIntoWords(name) {
+  return name
+    .replace(CAMEL_CASE_BOUNDARY, '$1 $2')
+    .toLowerCase()
+    .split(WORD_SEPARATOR)
+    .filter((word) => word !== '');
+}
+
+export function redactPath(path) {
+  const [pathname, query] = path.split('?');
+  const redactedPathname = pathname
+    .split('/')
+    .map(redactSecretLookingText)
+    .join('/');
+  if (query === undefined) return redactedPathname;
+  return `${redactedPathname}?${query.split('&').map(redactQueryParameter).join('&')}`;
+}
+
+function redactQueryParameter(parameter) {
+  const [name, ...valueParts] = parameter.split('=');
+  if (valueParts.length === 0) return parameter;
+  const value = valueParts.join('=');
+  return isSecretLookingName(name)
+    ? `${name}=${REDACTED}`
+    : `${name}=${redactSecretLookingText(value)}`;
 }
 
 function redactSecretLookingText(text) {
@@ -48,7 +112,6 @@ export function listBracedLookups(path) {
   });
 }
 
-// A braced value is the id of the entity with that slug, name or id in the collection before it, or else the text itself.
 export function resolvePathBraces(path, collectionsByName) {
   const segments = path.split('/');
   return segments
@@ -77,7 +140,9 @@ export function pickApiErrorCode(responseBody) {
 }
 
 export function buildCurlLine(method, resolvedPath, body) {
-  const parts = [`curl -s -X ${method} ${CURL_BASE_URL}${resolvedPath}`];
+  const parts = [
+    `curl -s -X ${method} ${CURL_BASE_URL}${redactPath(resolvedPath)}`,
+  ];
   if (body !== undefined) {
     parts.push(
       "-H 'Content-Type: application/json'",
@@ -140,6 +205,12 @@ function describeStatus(exchange) {
 }
 
 export function renderApiExamplesComment(capture, { dataUrl } = {}) {
+  const comment = renderComment(capture, dataUrl, true);
+  if (comment.length <= COMMENT_LENGTH_AT_MOST) return comment;
+  return renderComment(capture, dataUrl, false);
+}
+
+function renderComment(capture, dataUrl, shouldShowResponses) {
   const lines = [
     API_EXAMPLES_MARKER,
     '## API examples',
@@ -147,24 +218,24 @@ export function renderApiExamplesComment(capture, { dataUrl } = {}) {
     `Before is the merge-base, \`${shortCommit(capture.base)}\`; after is this PR, \`${shortCommit(capture.head)}\`. Each side ran on its own server with the fake hardware driver and simulated nodes, by \`tools/showcase/api-capture.sh\`. Secrets are redacted.${dataUrl ? ` Every request and response in full: [api.json](${dataUrl}).` : ''}`,
   ];
   for (const item of capture.items) {
-    lines.push('', ...renderItem(item, capture));
+    lines.push('', ...renderItem(item, capture, shouldShowResponses));
   }
   return lines.join('\n') + '\n';
 }
 
-function renderItem(item, capture) {
+function renderItem(item, capture, shouldShowResponses) {
   return [
     `### \`${item.id}\``,
     '',
     item.proves,
     ...item.requests.flatMap((request) => [
       '',
-      ...renderRequest(request, capture),
+      ...renderRequest(request, capture, shouldShowResponses),
     ]),
   ];
 }
 
-function renderRequest(request, capture) {
+function renderRequest(request, capture, shouldShowResponses) {
   const expectation = isAsExpected(request)
     ? `expected ${request.expectStatus}`
     : `**expected ${request.expectStatus}, got ${request.after.status}**`;
@@ -182,7 +253,7 @@ function renderRequest(request, capture) {
     request.after.curl,
     '```',
     '',
-    ...renderResponses(request),
+    ...(shouldShowResponses ? renderResponses(request) : [RESPONSES_LEFT_OUT]),
   ];
 }
 

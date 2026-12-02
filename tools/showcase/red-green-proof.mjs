@@ -5,12 +5,20 @@ export const RED_GREEN_KIND = 'red-green';
 
 export const VERDICTS = {
   proven: 'proven',
+  provenByLoadFailure: 'proven-by-load-failure',
   passesAtBase: 'passes-at-base',
+  notRunAtBase: 'not-run-at-base',
   failsAtHead: 'fails-at-head',
 };
 
+const PROVEN_VERDICTS = [VERDICTS.proven, VERDICTS.provenByLoadFailure];
+
 const VERDICT_LABELS = {
   [VERDICTS.proven]: 'Proven: red at the base, green at head',
+  [VERDICTS.provenByLoadFailure]:
+    'Red only because it does not load at the base, green at head: check the load error says what this PR adds',
+  [VERDICTS.notRunAtBase]:
+    '**Proves nothing: Vitest ran no such spec at the base**',
   [VERDICTS.passesAtBase]: '**Proves nothing: it already passes at the base**',
   [VERDICTS.failsAtHead]: '**Error: it fails at head**',
 };
@@ -66,15 +74,18 @@ export function isGreen(specRun) {
   return !isRed(specRun) && countPassingTests(specRun) > 0;
 }
 
+// A run is null when Vitest's report does not mention the spec, as when its project does not include it.
 export function judgeSpec(baseRun, headRun) {
-  if (!isGreen(headRun)) return VERDICTS.failsAtHead;
+  if (headRun === null || !isGreen(headRun)) return VERDICTS.failsAtHead;
+  if (baseRun === null) return VERDICTS.notRunAtBase;
   if (!isRed(baseRun)) return VERDICTS.passesAtBase;
+  if (baseRun.loadError !== null) return VERDICTS.provenByLoadFailure;
   return VERDICTS.proven;
 }
 
 export function isProofComplete(proof) {
   return proof.items.every((item) =>
-    item.specs.every((spec) => spec.verdict === VERDICTS.proven),
+    item.specs.every((spec) => PROVEN_VERDICTS.includes(spec.verdict)),
   );
 }
 
@@ -83,15 +94,11 @@ export function buildProofItem(item, baseRunsBySpec, headRunsBySpec) {
     id: item.id,
     proves: item.proves,
     specs: item.specs.map((spec) => {
-      const base = baseRunsBySpec[spec] ?? notRun();
-      const head = headRunsBySpec[spec] ?? notRun();
+      const base = baseRunsBySpec[spec] ?? null;
+      const head = headRunsBySpec[spec] ?? null;
       return { spec, verdict: judgeSpec(base, head), base, head };
     }),
   };
-}
-
-function notRun() {
-  return { loadError: 'Vitest did not report this spec', tests: [] };
 }
 
 function listFailingTests(specRun) {
@@ -154,6 +161,7 @@ function renderSpec(spec, proof) {
 }
 
 function renderProblems(sideLabel, specRun) {
+  if (specRun === null) return [];
   if (specRun.loadError !== null) {
     return [
       '',
@@ -171,6 +179,7 @@ function renderProblems(sideLabel, specRun) {
 }
 
 function describeRun(specRun) {
+  if (specRun === null) return 'not run';
   if (specRun.loadError !== null) return 'does not load';
   const failingCount = listFailingTests(specRun).length;
   const total = specRun.tests.length;

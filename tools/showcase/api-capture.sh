@@ -12,29 +12,24 @@ readonly SERVER_PORT="${SHOWCASE_SERVER_PORT:-7050}"
 readonly WEB_PORT="${SHOWCASE_WEB_PORT:-4250}"
 readonly COMMENT_MARKER="<!-- showcase-api-examples -->"
 readonly API_CAPTURE="$REPO_ROOT/tools/showcase/api-capture.mjs"
-readonly SHOWCASE_MANIFEST="$REPO_ROOT/tools/showcase/showcase-manifest.mjs"
-readonly LOCAL_OUTPUT_DIR="$REPO_ROOT/dist/showcase/local"
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/fake-stack.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
 source "$REPO_ROOT/tools/lib/base-checkout.sh"
+source "$REPO_ROOT/tools/lib/showcase-capture.sh"
 
 readonly TOOL_NAME="api-capture"
 readonly PORT_VARIABLES="SHOWCASE_SERVER_PORT and SHOWCASE_WEB_PORT"
 
-PULL_REQUEST=""
-PLAN_FILE=""
-LOCAL_BASE_REFERENCE=""
-IS_LOCAL=false
 WORK_DIR=""
-BASE_SHA=""
 CHECKOUT=""
 DATABASE_NAME=""
 
 main() {
-  parse_arguments "$@"
+  parse_capture_arguments "$@"
+  require_plan_and_no_specs
   cd "$REPO_ROOT"
   WORK_DIR="$(mktemp -d -t api-capture.XXXXXX)"
   trap tear_down EXIT
@@ -48,63 +43,20 @@ main() {
   capture_checkout "$BASE_CHECKOUT" before
   capture_checkout "$REPO_ROOT" after
   if $IS_LOCAL; then
-    write_local_report
+    write_local_report api.json
   else
-    publish_report
+    publish_report api.json
   fi
 }
 
-parse_arguments() {
-  while [[ "${1:-}" == --* ]]; do
-    case "$1" in
-      --plan) PLAN_FILE="$(realpath "${2:?$USAGE}")" && shift ;;
-      --local) LOCAL_BASE_REFERENCE="${2:?$USAGE}" && IS_LOCAL=true && shift ;;
-      *) fail_with_usage ;;
-    esac
-    shift
-  done
-  if $IS_LOCAL; then
-    [[ $# -eq 0 && -n "$PLAN_FILE" ]] || fail_with_usage
-    PULL_REQUEST="local"
-  else
-    [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || fail_with_usage
-    PULL_REQUEST="$1"
-  fi
-}
-
-fail_with_usage() {
-  echo "$USAGE" >&2
-  exit 2
-}
-
-find_head_and_base() {
-  if $IS_LOCAL; then
-    HEAD_SHA="$(git rev-parse HEAD)"
-    BASE_SHA="$(find_local_merge_base "$LOCAL_BASE_REFERENCE")"
-  else
-    require_pull_request_checked_out
-    require_media_storage
-    BASE_SHA="$(find_pull_request_merge_base "$PULL_REQUEST")"
-  fi
-  say "Before is ${BASE_SHA:0:7}, after is ${HEAD_SHA:0:7}"
+require_plan_and_no_specs() {
+  [[ ${#NAMED_ARGUMENTS[@]} -eq 0 ]] || fail_with_usage
+  ! $IS_LOCAL || [[ -n "$PLAN_FILE" ]] || fail_with_usage
 }
 
 read_planned_requests() {
-  local plan_source=(--pull-request "$PULL_REQUEST")
-  [[ -z "$PLAN_FILE" ]] || plan_source=(--plan "$PLAN_FILE")
-  node "$API_CAPTURE" items "${plan_source[@]}" --out "$WORK_DIR/items.json" ||
+  node "$API_CAPTURE" items "${PLAN_SOURCE[@]}" --out "$WORK_DIR/items.json" ||
     fail "could not read the api-examples items from the plan"
-}
-
-require_databases_absent() {
-  local label
-  for label in before after; do
-    local database
-    database="$(database_name_for "$label")"
-    if run_sql "$DEV_DATABASE" "select 1 from pg_database where datname = '$database'" | grep -q 1; then
-      fail "database $database already exists, probably left by an interrupted run. Drop it with: docker exec $DATABASE_CONTAINER dropdb -U $DATABASE_USER --force $database"
-    fi
-  done
 }
 
 database_name_for() {
@@ -137,24 +89,8 @@ write_report() {
     --pull-request "$PULL_REQUEST" --data-url "$data_url" --out-dir "$WORK_DIR"
 }
 
-write_local_report() {
-  write_report ""
-  mkdir -p "$LOCAL_OUTPUT_DIR"
-  cp "$WORK_DIR/api.json" "$WORK_DIR/comment.md" "$LOCAL_OUTPUT_DIR/"
-  say "Nothing posted or uploaded. The comment it would post:"
-  cat "$LOCAL_OUTPUT_DIR/comment.md"
-  echo
-  echo "  $LOCAL_OUTPUT_DIR/api.json"
-  echo "  $LOCAL_OUTPUT_DIR/comment.md"
-}
-
-publish_report() {
-  write_report "$(media_url_base)/api.json"
-  publish_media "$WORK_DIR/api.json"
-  say "Posting the API examples on PR #$PULL_REQUEST"
-  post_marked_comment "$COMMENT_MARKER" "$WORK_DIR/comment.md"
-  say "Recording them in the showcase manifest"
-  node "$SHOWCASE_MANIFEST" merge "$PULL_REQUEST" "$WORK_DIR/manifest-items.json"
+is_report_postable() {
+  true
 }
 
 tear_down() {

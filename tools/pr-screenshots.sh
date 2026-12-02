@@ -79,23 +79,13 @@ parse_arguments() {
   PAGES=("$@")
 }
 
-require_databases_absent() {
-  local label
-  for label in before after; do
-    local database
-    database="$(database_name_for "$label")"
-    if run_sql "$DEV_DATABASE" "select 1 from pg_database where datname = '$database'" | grep -q 1; then
-      fail "database $database already exists, probably left by an interrupted run. Drop it with: docker exec $DATABASE_CONTAINER dropdb -U $DATABASE_USER --force $database"
-    fi
-  done
-}
-
 database_name_for() {
   echo "tempestas_pr_${PULL_REQUEST}_$1"
 }
 
 check_out_base() {
-  BASE_SHA="$(find_pull_request_merge_base "$PULL_REQUEST")"
+  BASE_SHA="$(find_pull_request_merge_base "$PULL_REQUEST")" ||
+    fail "cannot find PR #$PULL_REQUEST's merge-base, for the reason above"
   say "Checking out the base, ${BASE_SHA:0:7}, for the before screenshots"
   check_out_base_worktree "$BASE_SHA" pr-screenshots
 }

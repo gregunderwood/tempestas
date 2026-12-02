@@ -2,12 +2,15 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   API_EXAMPLES_MARKER,
+  COMMENT_LENGTH_AT_MOST,
   REDACTED,
   buildApiManifestItems,
   buildCurlLine,
   combineSides,
   listBracedLookups,
   pickApiErrorCode,
+  isSecretLookingName,
+  redactPath,
   redactSecrets,
   renderApiExamplesComment,
   resolvePathBraces,
@@ -156,6 +159,65 @@ describe('redacting secrets', () => {
   });
 });
 
+describe('telling a secret-looking name', () => {
+  it('matches whole words in camelCase, snake_case and kebab-case', () => {
+    for (const name of [
+      'pinCode',
+      'pin_code',
+      'enrolmentCode',
+      'writeToken',
+      'x-api-key',
+      'client_secret',
+      'Authorization',
+    ]) {
+      assert.equal(isSecretLookingName(name), true, name);
+    }
+  });
+
+  it('leaves names that only contain a secret word inside another', () => {
+    for (const name of [
+      'rootPath',
+      'footprint',
+      'key',
+      'pinKey',
+      'enrolledAt',
+      'tokenizer',
+    ]) {
+      assert.equal(isSecretLookingName(name), false, name);
+    }
+  });
+});
+
+describe('redacting a path', () => {
+  it('masks a secret-named query parameter', () => {
+    assert.equal(
+      redactPath('/api/agent-releases/1.4.0?token=abc&arch=arm64'),
+      `/api/agent-releases/1.4.0?token=${REDACTED}&arch=arm64`,
+    );
+  });
+
+  it('masks a JWT in a path segment', () => {
+    assert.equal(
+      redactPath('/api/enrol/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln/accept'),
+      `/api/enrol/${REDACTED}/accept`,
+    );
+  });
+
+  it('leaves an ordinary path alone', () => {
+    assert.equal(
+      redactPath(`/api/nodes/${SIM_PI_ID}`),
+      `/api/nodes/${SIM_PI_ID}`,
+    );
+  });
+
+  it('is applied to the curl line', () => {
+    assert.equal(
+      buildCurlLine('GET', '/api/readings?apiKey=k-1', undefined),
+      `curl -s -X GET http://localhost:7000/api/readings?apiKey=${REDACTED}`,
+    );
+  });
+});
+
 describe('picking the ApiErrorCode', () => {
   it('takes the code from an error body', () => {
     assert.equal(
@@ -267,6 +329,25 @@ describe('rendering the API examples comment', () => {
     );
     assert.match(comment, /<details><summary>After: 200<\/summary>/);
     assert.match(comment, /more lines in api\.json/);
+  });
+});
+
+describe('a comment too long for GitHub', () => {
+  it('leaves the responses to api.json', () => {
+    const hugeResponse = 'x'.repeat(COMMENT_LENGTH_AT_MOST);
+    const comment = renderApiExamplesComment(
+      buildCapture(
+        buildExchange(404, 'Not Found'),
+        buildExchange(200, hugeResponse),
+        200,
+      ),
+    );
+    assert.ok(comment.length <= COMMENT_LENGTH_AT_MOST);
+    assert.match(comment, /\| Status \| 404 \| 200 \|/);
+    assert.match(
+      comment,
+      /left out here to keep this comment under GitHub's size limit/,
+    );
   });
 });
 

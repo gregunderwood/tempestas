@@ -132,8 +132,11 @@ describe('judging a spec', () => {
     assert.equal(judgeSpec(RED_RUN, GREEN_RUN), VERDICTS.proven);
   });
 
-  it('is proven when it does not even load at the base', () => {
-    assert.equal(judgeSpec(UNLOADABLE_RUN, GREEN_RUN), VERDICTS.proven);
+  it('is proven, but marked, when it does not even load at the base', () => {
+    assert.equal(
+      judgeSpec(UNLOADABLE_RUN, GREEN_RUN),
+      VERDICTS.provenByLoadFailure,
+    );
   });
 
   it('proves nothing when it already passes at the base', () => {
@@ -148,24 +151,37 @@ describe('judging a spec', () => {
     assert.equal(judgeSpec(RED_RUN, EMPTY_RUN), VERDICTS.failsAtHead);
   });
 
-  it('treats a spec Vitest never reported as not loading', () => {
+  it('proves nothing when Vitest never reported the spec at the base', () => {
     const item = buildProofItem(
       { id: 'kind-check', proves: '', specs: [SPEC] },
       {},
       { [SPEC]: GREEN_RUN },
     );
-    assert.equal(item.specs[0].verdict, VERDICTS.proven);
-    assert.equal(
-      item.specs[0].base.loadError,
-      'Vitest did not report this spec',
+    assert.equal(item.specs[0].verdict, VERDICTS.notRunAtBase);
+    assert.equal(item.specs[0].base, null);
+  });
+
+  it('proves nothing when the base report has no results at all', () => {
+    const baseRuns = summarizeVitestReport({ testResults: [] }, CHECKOUT_ROOT);
+    const item = buildProofItem(
+      { id: 'kind-check', proves: '', specs: [SPEC] },
+      baseRuns,
+      { [SPEC]: GREEN_RUN },
     );
+    assert.equal(item.specs[0].verdict, VERDICTS.notRunAtBase);
+  });
+
+  it('is an error when Vitest never reported the spec at head', () => {
+    assert.equal(judgeSpec(RED_RUN, null), VERDICTS.failsAtHead);
   });
 });
 
 describe('a whole proof', () => {
   it('is complete only when every spec is proven', () => {
     assert.equal(isProofComplete(buildProof(RED_RUN, GREEN_RUN)), true);
+    assert.equal(isProofComplete(buildProof(UNLOADABLE_RUN, GREEN_RUN)), true);
     assert.equal(isProofComplete(buildProof(GREEN_RUN, GREEN_RUN)), false);
+    assert.equal(isProofComplete(buildProof(null, GREEN_RUN)), false);
   });
 });
 
@@ -194,6 +210,17 @@ describe('rendering the red-green comment', () => {
     );
     assert.match(comment, /\| Result \| does not load \| 2 of 2 tests pass \|/);
     assert.match(comment, /At the base, the spec does not load: `SyntaxError/);
+    assert.match(comment, /Red only because it does not load at the base/);
+    assert.doesNotMatch(comment, /Proven: red at the base/);
+  });
+
+  it('says a spec Vitest never ran at the base proves nothing', () => {
+    const comment = renderRedGreenComment(buildProof(null, GREEN_RUN));
+    assert.match(
+      comment,
+      /Proves nothing: Vitest ran no such spec at the base/,
+    );
+    assert.match(comment, /\| Result \| not run \| 2 of 2 tests pass \|/);
   });
 
   it('says a spec that passes at the base proves nothing', () => {

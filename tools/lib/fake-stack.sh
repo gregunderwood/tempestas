@@ -25,6 +25,18 @@ is_port_listening() {
   [[ -n "$(ss -ltnH "sport = :$1")" ]]
 }
 
+# The caller defines database_name_for <before|after>.
+require_databases_absent() {
+  local label
+  for label in before after; do
+    local database
+    database="$(database_name_for "$label")"
+    if run_sql "$DEV_DATABASE" "select 1 from pg_database where datname = '$database'" | grep -q 1; then
+      fail "database $database already exists, probably left by an interrupted run. Drop it with: docker exec $DATABASE_CONTAINER dropdb -U $DATABASE_USER --force $database"
+    fi
+  done
+}
+
 create_database() {
   docker exec "$DATABASE_CONTAINER" createdb -U "$DATABASE_USER" "$DATABASE_NAME"
   CREATED_DATABASES+=("$DATABASE_NAME")

@@ -10,6 +10,7 @@ import {
   isAsExpected,
   listBracedLookups,
   pickApiErrorCode,
+  redactPath,
   redactSecrets,
   renderApiExamplesComment,
   resolvePathBraces,
@@ -87,7 +88,7 @@ async function sendRequest(apiOrigin, request) {
   });
   const responseBody = parseResponseText(await response.text());
   return {
-    resolvedPath,
+    resolvedPath: redactPath(resolvedPath),
     curl: buildCurlLine(request.method, resolvedPath, request.body),
     status: response.status,
     errorCode: pickApiErrorCode(responseBody),

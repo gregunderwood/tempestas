@@ -14,8 +14,9 @@ Four pieces make a showcase:
    skill posts one plan comment on the issue.
 2. **Capture**, before review: each tool captures the plan's items of its kind and records them in
    the PR's manifest. Screenshots and the stack-spec video work today, through
-   [`open-pr`](../.claude/skills/open-pr/SKILL.md), and so do [API examples and the red-green
-   proof](#capturing-api-examples-and-a-red-green-proof). The walkthrough recorder is coming in #258.
+   [`open-pr`](../.claude/skills/open-pr/SKILL.md). [API examples and the red-green
+   proof](#capturing-api-examples-and-a-red-green-proof) work too, run by hand until #262 wires
+   them into `open-pr`. The walkthrough recorder is coming in #258.
 3. **Review**: the reviewer checks the evidence against the plan. Wiring this into
    [`review-round`](../.claude/skills/review-round/SKILL.md) is coming in #262.
 4. **Present**, after review: a deck built from the plan and the manifest is coming in #261, and a
@@ -200,9 +201,11 @@ tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-con
   its project's own Vitest config (the nearest `project.json`, then `vitest.config.*` or
   `vite.config.*`). Then it is run at head.
 - **It must fail at the base**: a failing test, or a spec that does not load because what it tests
-  does not exist yet. **It must pass at head.**
-- **A spec that passes at the base proves nothing**, and one that fails at head is an error. Either
-  way the tool prints the report, posts nothing and exits non-zero.
+  does not exist yet. **It must pass at head.** A spec red only because it does not load is
+  headed as such, so a reviewer checks the load error names what the PR adds.
+- **A spec that passes at the base proves nothing**, and so does one Vitest never ran at the base,
+  such as a spec outside its project's `include` there. One that fails at head is an error. In each
+  case the tool prints the report, posts nothing and exits 3.
 - **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
   the failing tests at the base with the first line of each failure.
 

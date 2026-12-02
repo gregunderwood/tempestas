@@ -3,11 +3,12 @@
 BASE_CHECKOUT=""
 
 # The merge-base, not the base branch's tip, so the base differs from head only by the PR.
+# Callers run this in $(…), where set -e does not apply, so every step returns its failure.
 find_pull_request_merge_base() {
   local pull_request=$1
   local base_branch
-  base_branch="$(gh pr view "$pull_request" --json baseRefName --jq .baseRefName)"
-  git -C "$REPO_ROOT" fetch --quiet origin "$base_branch"
+  base_branch="$(gh pr view "$pull_request" --json baseRefName --jq .baseRefName)" || return
+  git -C "$REPO_ROOT" fetch --quiet origin "$base_branch" || return
   git -C "$REPO_ROOT" merge-base HEAD "origin/$base_branch"
 }
 
