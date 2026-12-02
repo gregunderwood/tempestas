@@ -9,7 +9,7 @@
       "cache": true,
       "inputs": ["default"],
       "options": {
-        "command": "node --test tools/lib/*.test.mjs tools/pr-video/*.test.mjs tools/sandbox/*.test.mjs"
+        "command": "node --test tools/lib/*.test.mjs tools/pr-video/*.test.mjs tools/sandbox/*.test.mjs tools/showcase/*.test.mjs"
       }
     }
   }

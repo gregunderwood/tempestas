@@ -238,6 +238,58 @@ bucket before recording. It then:
 
 Anyone who can read the PR can open the player: it is served from the same folder as the videos.
 
+### Paced walkthroughs
+
+A PR video is the stack specs at test speed: no captions, no pause on the result, and a wait for a
+node looks the same as a click. A walkthrough is a story for a person instead, with its own short
+script and a recorder paced for reading:
+
+```bash
+tools/showcase/walkthrough.sh 270                      # every walkthrough, posted on PR #270
+tools/showcase/walkthrough.sh 270 node-configuration   # only this one
+npx nx record-walkthroughs web-e2e                     # record them locally, post nothing
+WALKTHROUGH_TEMPO=present npx nx record-walkthroughs web-e2e   # slower, with larger captions
+```
+
+- **The scripts are `apps/web-e2e/src/walkthroughs/*.walk.ts`**: scenes of `caption`, `click`,
+  `type`, `choose`, `waitFor` and `emphasis`. How to write one is in
+  [../apps/web-e2e/src/walkthroughs/README.md](../apps/web-e2e/src/walkthroughs/README.md).
+- **Every wait comes from [../tools/showcase/pacing.mjs](../tools/showcase/pacing.mjs)**, which
+  has tests in the tools gate. The cursor glides 300–1000 ms by distance and rests 350 ms before
+  the click; typing runs at about 14 characters a second, and anything longer than 1.8 s of typing
+  is pasted; a caption is held `max(1.2 s, words × 280 ms + 800 ms)` after the page settles; an
+  emphasis holds 2.5 s; scrolling takes 600 ms; each scene opens on a 2 s chapter card. A scene
+  over 30 s or a walkthrough over 3 minutes is warned about. `present` slows all of it by 1.35×
+  and enlarges the captions. Authors never write a wait.
+- **The recording is a sharp 1920 × 1080 of the app's 1280-pixel layout.** The walkthrough config,
+  [../apps/web-e2e/playwright.walkthrough.config.ts](../apps/web-e2e/playwright.walkthrough.config.ts),
+  runs Chrome with `--force-device-scale-factor=1.5` as well as `deviceScaleFactor: 1.5` on a
+  1280 × 720 viewport. Without the flag, Playwright's screencast comes out at 1280 × 720 whatever
+  the scale factor; with it, the frames are rendered at 1.5×. The page is not zoomed, so menus,
+  dialogs and click points line up as in the app.
+- **Frames come from `page.screencast`**, as JPEGs, into `dist/showcase/walkthroughs/<name>/frames`.
+  Each output frame at 30 fps shows the newest frame that had arrived by its wall-clock time, so a
+  still page repeats its last frame. Frames of any other size, such as the first ones at the
+  window's size, are dropped. They are encoded after the run, with libx264 at CRF 18, so a slow
+  encoder never holds the screencast back.
+- **The cursor, captions and spotlight are overlays** through `page.screencast.showOverlay`, and
+  chapter cards are `showChapter`. Playwright's own `showActions` cursor is not used: it glides in
+  at most 400 ms, too short for a long move.
+- **A real wait is recorded in full, then squeezed.** A `waitFor` with `{ timelapse: true }` that
+  took 3 s or more is sped up to 2 s with ffmpeg's `trim` and `setpts`, under a "⏩ 8 s later"
+  badge giving the real seconds. A shorter wait plays at real speed. A time-lapse is never
+  unlabelled: latency is part of what the system does.
+- **Each walkthrough writes a folder**: `<name>.mp4`, `chapters.json`, `captions.vtt`,
+  `poster-<n>.png` (after each chapter card, and the end), `walkthrough.json`, and `timeline.json`,
+  which has every step's measured and planned times, for checking the pacing.
+- **`walkthrough.sh` posts them** the way `tools/pr-video.sh` posts videos: one player page from
+  [../tools/pr-video/player.html](../tools/pr-video/player.html), with each chapter as a step, the
+  mp4s, GIFs, captions and posters uploaded to the PR media bucket, and one comment marked
+  `<!-- showcase-walkthrough -->`, updated on a rerun. It also adds or replaces a `walkthrough`
+  item per walkthrough in `dist/showcase/<pr>/manifest.json`.
+- **`record-walkthroughs` is not in the gate.** It runs every walkthrough on the e2e stack, so a
+  walkthrough that no longer matches the app fails the next time anyone records it.
+
 ### Where PR media is stored
 
 Screenshots, GIFs, mp4s and the player go to an S3 bucket and are served from S3's own HTTPS

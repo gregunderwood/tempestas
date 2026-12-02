@@ -30,11 +30,14 @@ export async function chooseOption(
   option: string,
 ): Promise<void> {
   await findField(page, label).locator('mat-select').click();
-  await page
+  await findOption(page, option).click();
+}
+
+export function findOption(page: Page, option: string): Locator {
+  return page
     .locator('mat-option')
     .filter({ hasText: matchContaining(option) })
-    .first()
-    .click();
+    .first();
 }
 
 export async function typeInto(

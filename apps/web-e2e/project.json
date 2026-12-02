@@ -3,7 +3,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "projectType": "application",
   "sourceRoot": "apps/web-e2e/src",
-  "tags": ["type:app", "scope:web"],
+  "tags": ["type:e2e", "scope:web"],
   "implicitDependencies": ["web"],
   "targets": {
     "typecheck": {
@@ -11,6 +11,16 @@
       "options": {
         "command": "tsc --noEmit -p tsconfig.json",
         "cwd": "apps/web-e2e"
+      }
+    },
+    "record-walkthroughs": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tools/e2e-stack.sh",
+        "env": {
+          "E2E_STACK_PLAYWRIGHT_CONFIG": "apps/web-e2e/playwright.walkthrough.config.ts"
+        },
+        "cwd": "{workspaceRoot}"
       }
     }
   }

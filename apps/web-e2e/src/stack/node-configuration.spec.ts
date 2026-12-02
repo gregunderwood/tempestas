@@ -1,45 +1,27 @@
-import type { Browser, Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import {
   chooseOption,
   findDialog,
   pressInDialog,
   typeInto,
 } from '../support/dialog';
-import { expect, test, type StackApi } from '../support/stack';
+import {
+  ANSWERED_WITHIN_MILLISECONDS,
+  SIMULATED_PI,
+  addLoadWithoutCutOffChoice,
+  findConfigurationCard,
+  readStartingState,
+  sendStartingStateBack,
+  type StartingState,
+} from '../support/simulated-pi';
+import { expect, test } from '../support/stack';
 import { removeDevicesNamedFrom } from './test-devices';
 
-// Runs against tools/e2e-stack.sh: the simulated Pi takes its settings from the leader and answers a step later.
-const SIMULATED_PI = 'sim-pi';
 const DEVICE_NAME_PREFIX = 'E2E configured';
 const FAN = `${DEVICE_NAME_PREFIX} fan`;
 const FAN_PIN = 17;
-const ANSWERED_WITHIN_MILLISECONDS = 20_000;
 
-interface SensorSettings {
-  kind: string;
-}
-
-interface NodeSummary {
-  id: string;
-  slug: string;
-  capabilities: { gpio?: { pins: number[] } };
-  configuration: {
-    sensor: SensorSettings;
-    lines: { pin: number; failsafe: number | null }[];
-  };
-}
-
-interface StartingState {
-  pins: number[];
-  sensor: SensorSettings;
-}
-
-// A node claims only what it was last sent, so the spec sends sim-pi its starting pins and sensor back.
 let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };
-
-function findConfigurationCard(page: Page): Locator {
-  return page.locator('mat-card').filter({ hasText: 'Relay lines' });
-}
 
 async function pressInConfigurationCard(
   page: Page,
@@ -51,103 +33,23 @@ async function pressInConfigurationCard(
     .click();
 }
 
-function removeTestDevices(stackApi: StackApi): Promise<void> {
-  return removeDevicesNamedFrom(stackApi, DEVICE_NAME_PREFIX);
-}
-
-async function findSimulatedPi(stackApi: StackApi): Promise<NodeSummary> {
-  const nodes = await stackApi.get<NodeSummary[]>('/api/nodes');
-  const simulatedPi = nodes.find((node) => node.slug === SIMULATED_PI);
-  if (!simulatedPi) throw new Error(`${SIMULATED_PI} is not admitted`);
-  return simulatedPi;
-}
-
-async function rememberStartingState(stackApi: StackApi): Promise<void> {
-  const { capabilities, configuration } = await findSimulatedPi(stackApi);
-  startingState = {
-    pins: capabilities.gpio?.pins ?? [],
-    sensor: configuration.sensor,
-  };
-}
-
-async function addFan(stackApi: StackApi): Promise<void> {
-  await stackApi.post('/api/devices', {
-    nodeId: SIMULATED_PI,
-    name: FAN,
-    gpio: FAN_PIN,
-    onLevel: 0,
-    onDelayDuration: 0,
-  });
-}
-
-async function sendStartingPinsAndSensorBack(
-  stackApi: StackApi,
-  browser: Browser,
-  baseURL: string | undefined,
-): Promise<void> {
-  await removeTestDevices(stackApi);
-  await addDevicesOnStartingPins(stackApi);
-  await restoreStartingSensor(stackApi);
-  await sendConfiguration(stackApi);
-  await waitForUpToDate(browser, baseURL);
-  await removeTestDevices(stackApi);
-}
-
-async function addDevicesOnStartingPins(stackApi: StackApi): Promise<void> {
-  for (const pin of startingState.pins) {
-    await stackApi.post('/api/devices', {
-      nodeId: SIMULATED_PI,
-      name: `${DEVICE_NAME_PREFIX} restore ${pin}`,
-      gpio: pin,
-      onLevel: 1,
-      isOnWhenCutOff: false,
-      onDelayDuration: 0,
-    });
-  }
-}
-
-async function restoreStartingSensor(stackApi: StackApi): Promise<void> {
-  const { id } = await findSimulatedPi(stackApi);
-  const hadNoSensor = startingState.sensor.kind === 'none';
-  await stackApi.put(`/api/nodes/${id}`, {
-    sensorSettings: hadNoSensor ? null : startingState.sensor,
-  });
-}
-
-async function sendConfiguration(stackApi: StackApi): Promise<void> {
-  const { id, configuration } = await findSimulatedPi(stackApi);
-  await stackApi.post(`/api/nodes/${id}/configuration`, {
-    sensor: configuration.sensor,
-    lines: configuration.lines.map(({ pin, failsafe }) => ({ pin, failsafe })),
-  });
-}
-
-async function waitForUpToDate(
-  browser: Browser,
-  baseURL: string | undefined,
-): Promise<void> {
-  const page = await browser.newPage({ baseURL });
-  try {
-    await page.goto(`/nodes/${SIMULATED_PI}`);
-    await expect(findConfigurationCard(page)).toContainText('up to date', {
-      timeout: ANSWERED_WITHIN_MILLISECONDS,
-    });
-  } finally {
-    await page.close();
-  }
-}
-
 test.describe('Configuring a node from its page', () => {
   test.describe.configure({ mode: 'serial' });
 
   test.beforeAll(async ({ stackApi }) => {
-    await removeTestDevices(stackApi);
-    await rememberStartingState(stackApi);
-    await addFan(stackApi);
+    await removeDevicesNamedFrom(stackApi, DEVICE_NAME_PREFIX);
+    startingState = await readStartingState(stackApi);
+    await addLoadWithoutCutOffChoice(stackApi, { name: FAN, pin: FAN_PIN });
   });
 
   test.afterAll(({ stackApi, browser }, { project }) =>
-    sendStartingPinsAndSensorBack(stackApi, browser, project.use.baseURL),
+    sendStartingStateBack(
+      stackApi,
+      browser,
+      project.use.baseURL,
+      startingState,
+      DEVICE_NAME_PREFIX,
+    ),
   );
 
   test('will not send until each load has a cut-off choice', async ({
