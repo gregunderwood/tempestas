@@ -8,6 +8,7 @@ import {
 } from './evidence-comments.mjs';
 import {
   API_ITEM,
+  HEAD,
   MEDIA,
   RED_GREEN_ITEM,
   WALKTHROUGH_ITEM,
@@ -25,6 +26,7 @@ function buildStoryboardForDeck() {
     evidence: combineEvidence(
       [WALKTHROUGH_ITEM, API_ITEM, RED_GREEN_ITEM],
       readEvidenceFromComments(inputs.comments),
+      HEAD,
     ),
   });
 }
@@ -174,5 +176,73 @@ describe('the media a deck needs', () => {
 describe('escaping', () => {
   it('escapes markup in slide text', () => {
     assert.equal(escapeHtml('<b> & </b>'), '&lt;b&gt; &amp; &lt;/b&gt;');
+  });
+});
+
+describe('slides edited in the narration step', () => {
+  function renderEdited(editScenes) {
+    const storyboard = structuredClone(buildStoryboardForDeck());
+    editScenes?.(storyboard);
+    return renderDeck(storyboard, {
+      'media/nodes-sim-pi-card.png': '/_blob/4444',
+    });
+  }
+
+  it('shows a crop the narration step points at, beside the phone shot', () => {
+    const files = renderEdited((storyboard) => {
+      storyboard.scenes.find(
+        (scene) => scene.id === 'pr-screenshots-nodes-sim-pi',
+      ).content.focus = {
+        url: 'media/nodes-sim-pi-card.png',
+        alt: 'The Configuration card',
+        label: 'After: the Configuration card',
+      };
+    });
+    const slide = files['project/slides/pr-screenshots-nodes-sim-pi.html'];
+    assert.match(slide, /After: the Configuration card/);
+    assert.match(slide, /src="\/_blob\/4444"/);
+    assert.equal(countMatches(slide, /<img /g), 2);
+  });
+
+  it('ends a long finding at a sentence', () => {
+    const files = renderEdited((storyboard) => {
+      const [finding] = storyboard.scenes.find((scene) => scene.id === 'review')
+        .content.findings;
+      finding.fix =
+        'The card now reads the revision from the node state. It also refetches every send whenever the socket brings a new outcome, so a stale list never shows after a reconnect or a reload of the page.';
+    });
+    assert.match(
+      files['project/slides/review.html'],
+      /<b>Fixed:<\/b> The card now reads the revision from the node state\.<\/p>/,
+    );
+  });
+
+  it('says on the cover where the story came from', () => {
+    const withPlan = renderEdited();
+    assert.match(
+      withPlan['project/slides/cover.html'],
+      /from the showcase plan on #244 and the evidence/,
+    );
+    const withoutPlan = renderEdited((storyboard) => {
+      storyboard.issue = null;
+    });
+    assert.match(
+      withoutPlan['project/slides/cover.html'],
+      /from the PR body and the evidence/,
+    );
+  });
+
+  it('says a review stopped at the cap, and links the gate run', () => {
+    const files = renderEdited((storyboard) => {
+      storyboard.scenes.find(
+        (scene) => scene.id === 'verified',
+      ).content.reviewNote = 'Review stopped at the round-3 cap';
+    });
+    const slide = files['project/slides/verified.html'];
+    assert.match(slide, /<b>Review stopped at the round-3 cap\.<\/b>/);
+    assert.match(
+      slide,
+      /<a href="https:\/\/github.com\/owner\/repo\/actions\/runs\/1\/job\/2">See the run<\/a>/,
+    );
   });
 });
