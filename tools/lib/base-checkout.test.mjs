@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const BASE_CHECKOUT_LIBRARY = fileURLToPath(
   new URL('./base-checkout.sh', import.meta.url),
 );
-const STALE_MERGE_BASE = 'stale0000000000';
+const MERGE_BASE = 'abc1234000000000';
 
 let stubDir;
 
@@ -25,7 +25,7 @@ function findMergeBaseWith({ isGhWorking, isFetchWorking }) {
     'git',
     [
       `if [[ " $* " == *" fetch "* ]]; then exit ${isFetchWorking ? 0 : 1}; fi`,
-      `echo ${STALE_MERGE_BASE}`,
+      `echo ${MERGE_BASE}`,
     ].join('\n'),
   );
   return spawnSync(
@@ -58,7 +58,7 @@ describe('finding a PR merge-base', () => {
       isFetchWorking: true,
     });
     assert.equal(outcome.status, 0);
-    assert.equal(outcome.stdout.trim(), STALE_MERGE_BASE);
+    assert.equal(outcome.stdout.trim(), MERGE_BASE);
   });
 
   it('stops when gh cannot name the base branch', () => {

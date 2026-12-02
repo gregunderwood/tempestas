@@ -31,8 +31,10 @@ const SECRET_WORD_PAIRS = new Set([
   'enrollment code',
 ]);
 const CAMEL_CASE_BOUNDARY = /([a-z0-9])([A-Z])/g;
+const ACRONYM_BOUNDARY = /([A-Z]+)([A-Z][a-z])/g;
 const WORD_SEPARATOR = /[^a-z0-9]+/;
-const BEARER_OR_JWT = /^(Bearer\s+\S+|eyJ[\w-]+\.[\w-]+\.[\w-]+)$/;
+const BEARER_OR_JWT = /Bearer\s+\S+|eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+const QUERY_START = '?';
 const CREDENTIALS_IN_URL = /(\/\/[^\s/:@]+:)[^\s/@]+@/g;
 const API_ERROR_CODE = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/;
 const BRACED_SEGMENT = /^\{([^}]+)\}$/;
@@ -72,6 +74,7 @@ export function isSecretLookingName(name) {
 
 function splitIntoWords(name) {
   return name
+    .replace(ACRONYM_BOUNDARY, '$1 $2')
     .replace(CAMEL_CASE_BOUNDARY, '$1 $2')
     .toLowerCase()
     .split(WORD_SEPARATOR)
@@ -79,12 +82,14 @@ function splitIntoWords(name) {
 }
 
 export function redactPath(path) {
-  const [pathname, query] = path.split('?');
+  const queryStart = path.indexOf(QUERY_START);
+  const pathname = queryStart === -1 ? path : path.slice(0, queryStart);
   const redactedPathname = pathname
     .split('/')
     .map(redactSecretLookingText)
     .join('/');
-  if (query === undefined) return redactedPathname;
+  if (queryStart === -1) return redactedPathname;
+  const query = path.slice(queryStart + QUERY_START.length);
   return `${redactedPathname}?${query.split('&').map(redactQueryParameter).join('&')}`;
 }
 
@@ -98,8 +103,9 @@ function redactQueryParameter(parameter) {
 }
 
 function redactSecretLookingText(text) {
-  if (BEARER_OR_JWT.test(text)) return REDACTED;
-  return text.replace(CREDENTIALS_IN_URL, `$1${REDACTED}@`);
+  return text
+    .replace(BEARER_OR_JWT, REDACTED)
+    .replace(CREDENTIALS_IN_URL, `$1${REDACTED}@`);
 }
 
 export function listBracedLookups(path) {

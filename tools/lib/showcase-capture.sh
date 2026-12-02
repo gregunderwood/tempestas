@@ -55,7 +55,7 @@ find_head_and_base() {
 }
 
 describe_uncommitted_changes() {
-  git -C "$REPO_ROOT" diff --quiet HEAD || echo " plus the uncommitted changes in this checkout"
+  [[ -z "$(git -C "$REPO_ROOT" status --porcelain)" ]] || echo " plus the uncommitted changes in this checkout"
 }
 
 write_local_report() {

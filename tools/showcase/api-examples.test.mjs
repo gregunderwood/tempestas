@@ -142,6 +142,15 @@ describe('redacting secrets', () => {
     );
   });
 
+  it('masks a JWT or bearer token inside a longer message', () => {
+    assert.equal(
+      redactSecrets(
+        'invalid token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln, sent as Bearer abc123 twice',
+      ),
+      `invalid token ${REDACTED}, sent as ${REDACTED} twice`,
+    );
+  });
+
   it('masks the password in a URL but keeps the rest', () => {
     assert.equal(
       redactSecrets('mqtt://tempestas:s3cret@elantris:1883'),
@@ -164,6 +173,8 @@ describe('telling a secret-looking name', () => {
     for (const name of [
       'pinCode',
       'pin_code',
+      'MQTTPassword',
+      'JWTSecret',
       'enrolmentCode',
       'writeToken',
       'x-api-key',
@@ -200,6 +211,13 @@ describe('redacting a path', () => {
     assert.equal(
       redactPath('/api/enrol/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln/accept'),
       `/api/enrol/${REDACTED}/accept`,
+    );
+  });
+
+  it('keeps everything after a second question mark', () => {
+    assert.equal(
+      redactPath('/api/x?token=abc&next=/y?password=1'),
+      `/api/x?token=${REDACTED}&next=/y?password=1`,
     );
   });
 

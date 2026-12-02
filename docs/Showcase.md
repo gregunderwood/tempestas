@@ -189,9 +189,11 @@ tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-con
 - **Each request records** the curl line (against the dev server on port 7000), the status, the
   `ApiErrorCode` from the body's `code`, and the response as pretty JSON. A status other than the
   plan's `expectStatus` is flagged in the comment and warned about, but does not stop the run.
-- **Secrets are redacted** in bodies and responses: any field named like the secret columns the
-  site snapshot refuses (see [Site Snapshots](Infrastructure/Site%20Snapshots.md#what-keeps-secrets-out))
-  or like a key or authorization, a bearer token or JWT, and the password in a URL.
+- **Secrets are redacted** in paths, bodies and responses: any field whose name has a whole word
+  from the secret columns the site snapshot refuses (see
+  [Site Snapshots](Infrastructure/Site%20Snapshots.md#what-keeps-secrets-out)), such as `pinCode`
+  or `MQTTPassword`, or an API key or authorization; any bearer token or JWT; and the password in a
+  URL.
 - **The comment**, marked `<!-- showcase-api-examples -->`, shows each request's status and code
   before and after, then the responses, folded when long. `api.json` holds everything in full.
 
