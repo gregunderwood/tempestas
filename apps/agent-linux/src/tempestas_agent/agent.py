@@ -695,6 +695,11 @@ class Agent:
                 contract.AlarmCode.SETTINGS_NOT_APPLIED, SEVERITY_CRITICAL, self.settings_problem
             )
 
+    def publish_sensor_alarms(self) -> None:
+        for alarm in self.sensor.take_alarms():
+            severity = SEVERITY_INFO if alarm.is_cleared else SEVERITY_CRITICAL
+            self.publish_alarm(alarm.code, severity, alarm.message)
+
     def publish_alarm(self, code: str, severity: str, message: str) -> None:
         self.publish(
             "alarm",

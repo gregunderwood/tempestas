@@ -92,7 +92,7 @@ def sample(sensor: Scd4xSensor, count: int) -> Tally:
     for sample_index in range(count):
         time.sleep(SAMPLE_SPACING_S)
         try:
-            reading = sensor.read()
+            reading = sensor.read_measurement()
         except OSError as error:
             # A CRC failure is a bus problem (wiring, connector, length), not a chip fault.
             print(f"  [{sample_index:>3}] I2C ERROR: {error}")

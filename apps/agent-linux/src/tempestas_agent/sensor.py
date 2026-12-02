@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from dataclasses import dataclass
 from typing import Protocol
 
+from .contract import AlarmCode
 from .world_client import WorldUnreachable
+
+log = logging.getLogger("tempestas.agent.sensor")
 
 UNIT_PPM = "ppm"
 UNIT_CELSIUS = "C"
@@ -68,6 +72,9 @@ DEFAULT_CO2_MIN_PPM = 300
 DEFAULT_CO2_MAX_PPM = 5000
 DEFAULT_MAX_CO2_CHANGE_PPM_PER_MIN = 400.0
 
+# Three at the default 10 s interval: one bus glitch is not news, half a minute of them is.
+FAILED_READS_BEFORE_ALARM = 3
+
 
 @dataclass(frozen=True)
 class Measurement:
@@ -89,6 +96,15 @@ def invalid(unit: str, reason: str) -> Measurement:
 
 
 @dataclass(frozen=True)
+class SensorAlarm:
+    """Something about a sensor the leader should hear; a cleared one says it reads again."""
+
+    code: str
+    message: str
+    is_cleared: bool = False
+
+
+@dataclass(frozen=True)
 class SensorInfo:
     """One entry of `capabilities.sensors`: what a sensor is and what it measures."""
 
@@ -106,11 +122,22 @@ class SensorSet(Protocol):
         """A reading per sensor that has one. A sensor with nothing credible is absent."""
         ...
 
+    def take_alarms(self) -> list[SensorAlarm]:
+        """The alarms raised or cleared since the last call, each handed over once."""
+        ...
+
     def stop(self) -> None: ...
     def describe(self) -> str: ...
 
 
-class NoSensors:
+class NoAlarms:
+    """A sensor set or backend that never raises an alarm of its own."""
+
+    def take_alarms(self) -> list[SensorAlarm]:
+        return []
+
+
+class NoSensors(NoAlarms):
     """The sensor set of a node that has not been told what it has."""
 
     def start(self) -> None:
@@ -146,6 +173,9 @@ class SingleSensor:
         reading = self.backend.read()
         return [] if reading is None else [(self.sensor_info.sensor_id, reading)]
 
+    def take_alarms(self) -> list[SensorAlarm]:
+        return self.backend.take_alarms()
+
     def stop(self) -> None:
         self.backend.stop()
 
@@ -159,6 +189,7 @@ class SensorBackend(Protocol):
         """A reading, or None when none is ready yet. Never a fabricated one."""
         ...
 
+    def take_alarms(self) -> list[SensorAlarm]: ...
     def stop(self) -> None: ...
     def describe(self) -> str: ...
 
@@ -276,6 +307,45 @@ class RateGuard:
         )
 
 
+class FailedReads:
+    """A run of failed reads: logged as it starts and ends, and alarmed once it has lasted."""
+
+    def __init__(self, sensor_name: str, alarm_after: int = FAILED_READS_BEFORE_ALARM) -> None:
+        self._sensor_name = sensor_name
+        self._alarm_after = alarm_after
+        self._failed_read_count = 0
+        self._pending_alarms: list[SensorAlarm] = []
+
+    def note_failure(self, error: OSError) -> None:
+        self._failed_read_count += 1
+        if self._failed_read_count == 1:
+            log.warning("%s read failed, so its sample is skipped: %s", self._sensor_name, error)
+        if self._failed_read_count == self._alarm_after:
+            self._pending_alarms.append(
+                SensorAlarm(
+                    AlarmCode.I2C_NACK,
+                    f"{self._sensor_name} has failed {self._failed_read_count} reads in a row, "
+                    f"so it publishes no samples: {error}",
+                )
+            )
+
+    def note_success(self) -> None:
+        if self._failed_read_count == 0:
+            return
+        recovery = f"{self._sensor_name} reading again after {self._failed_read_count} failed reads"
+        log.info(recovery)
+        if self._has_alarmed():
+            self._pending_alarms.append(SensorAlarm(AlarmCode.I2C_NACK, recovery, is_cleared=True))
+        self._failed_read_count = 0
+
+    def take_alarms(self) -> list[SensorAlarm]:
+        alarms, self._pending_alarms = self._pending_alarms, []
+        return alarms
+
+    def _has_alarmed(self) -> bool:
+        return self._failed_read_count >= self._alarm_after
+
+
 class Scd4xSensor:
     """Raw I2C SCD4x, derived from the greenhouse's own scd4x_healthcheck.py."""
 
@@ -300,6 +370,7 @@ class Scd4xSensor:
         self._asc_enabled = asc_enabled
         self._monotonic = monotonic or time.monotonic
         self._rate_guard = RateGuard(max_change_ppm_per_min) if max_change_ppm_per_min > 0 else None
+        self._failed_reads = FailedReads(f"scd4x @ i2c-{bus}:0x{address:02x}")
         self._bus = None
         self.serial: str | None = None
         # Captured in start(): the chip NACKs every configuration read once it is measuring.
@@ -319,6 +390,21 @@ class Scd4xSensor:
         self.start_periodic_measurement()
 
     def read(self) -> Reading | None:
+        # A loose wire or a bus glitch costs a sample, never the agent and the lines it holds.
+        try:
+            reading = self.read_measurement()
+        except OSError as error:
+            self._failed_reads.note_failure(error)
+            return None
+        if reading is not None:
+            self._failed_reads.note_success()
+        return reading
+
+    def take_alarms(self) -> list[SensorAlarm]:
+        return self._failed_reads.take_alarms()
+
+    def read_measurement(self) -> Reading | None:
+        """A read that raises OSError on a bus fault, for tools that tally them."""
         if not self._is_data_ready():
             return None
         co2_word, temperature_word, humidity_word = self._read_words(
@@ -440,7 +526,7 @@ MINUTES_PER_DAY = 24 * 60
 ENERGISED_LEVEL = 0
 
 
-class SimulatedSensor:
+class SimulatedSensor(NoAlarms):
     """A closed loop: the simulated relays push temperature and CO2, so rules are observable."""
 
     _INITIAL_TEMPERATURE_C = 18.0
@@ -530,7 +616,7 @@ def _clamp(value: float, bounds: tuple[float, float]) -> float:
     return max(lowest, min(highest, value))
 
 
-class WorldSensor:
+class WorldSensor(NoAlarms):
     """Reads one position in the shared greenhouse; entrance and canopy differ by ~143 ppm."""
 
     def __init__(self, client, position: str, offset_c: float | None = None) -> None:
@@ -581,7 +667,7 @@ class WorldSensorPlacement:
     metrics: tuple[str, ...]
 
 
-class WorldSensors:
+class WorldSensors(NoAlarms):
     """Every sensor of a node simulated from a site snapshot, each at its own place in the world."""
 
     def __init__(self, client, placements: tuple[WorldSensorPlacement, ...]) -> None:
