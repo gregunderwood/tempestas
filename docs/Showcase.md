@@ -240,9 +240,16 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
 ```
 
 - **It runs only once review has ended, with the gate green at head.** Review has ended when the
-  last `Review round N` has nothing blocking or important, or a later `Nits addressed` answers it,
-  or `Round 3 addressed` answers the third and last round. A finding is rated inline
-  (`1. **blocking**: …`) or by the `### Blocking`, `### Important` or `### Nit` heading above it.
+  latest `Review round N` has no findings, or has no blocking or important finding and a later
+  `Nits addressed` or round answer follows it. For the overnight runs it has also ended when the
+  latest round is round 3 or later, is answered, and marks every blocking and important finding in
+  it fixed; the verified slide then says "Review stopped at the round-3 cap". A declined or
+  unanswered blocking or important finding never ends review. A finding is a numbered item, a
+  bullet, a `#### Blocking: …` heading or a table row, rated inline (`1. **blocking**: …`) or by
+  the `### Blocking`, `### Important` or `### Nit` heading above it. An answer opens with
+  `Round N addressed` or `Answering review round N`, with or without a heading. A round whose
+  ratings `present` cannot read stops it with a message naming the round, rather than being
+  skipped.
   The `gate` check on GitHub must have passed at the PR's head; the deck's gate line comes from that
   check, never from the body. The head must be pushed, and its branch, if checked out here, free of
   uncommitted changes.
@@ -259,8 +266,11 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   as left out, and so are kinds with no capture tool yet: event timelines, scenario comparisons and
   terminal sessions. With no manifest in the checkout, the screenshots, walkthrough, API examples
   and red-green proof are read from their marked PR comments; a walkthrough read that way has no
-  chapter stills. A safety proof the plan names is shown as **planned** until the PR shows it ran:
-  a red-green spec green at head, or a bench bullet under "Verified locally".
+  chapter stills. With both, items are matched by id, and a comment's copy replaces the manifest's
+  only when it was captured at head and the manifest's was not. A safety proof the plan names is
+  shown as **planned** until the PR shows it ran: the red-green spec at exactly the path the proof
+  names, green at head, or a "Verified locally" bullet that opens `Bench run on <host>:` (the lead
+  may be bold) for a proof that names that host. A proof is never read from other prose.
 - **Stale evidence is listed with the command that captures it again.** `present` does not
   recapture itself, since capture is slow and uses the shared stacks. A stale slide's footer says
   which commit it was captured at.

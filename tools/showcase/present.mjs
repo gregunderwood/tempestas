@@ -30,6 +30,7 @@ const SECONDS_PER_MINUTE = 60;
 const EVIDENCE_DATA_FILES = ['data', 'chapters'];
 const GATE_CHECK_NAME = 'gate';
 const FRESH_OPTION = '--fresh';
+const MEDIA_FOLDER = 'media';
 const SUCCESS = 'success';
 const COMPLETED = 'completed';
 
@@ -73,7 +74,7 @@ export function describePresentPaths(pullRequest) {
   return {
     storyboard: join(showcaseDir, 'storyboard.json'),
     deckDir,
-    mediaDir: join(deckDir, 'media'),
+    mediaDir: join(deckDir, MEDIA_FOLDER),
     mediaList: join(deckDir, 'media.json'),
     assets: join(deckDir, 'assets.json'),
   };
@@ -142,12 +143,17 @@ export function mediaFileName(url) {
   return pathParts.slice(-2).join('-');
 }
 
+// A file the narration step adds, such as a crop, is named in the storyboard as media/<file>.
 export function toAssetUrlsByMediaUrl(media, assetUrlsByFile) {
-  return Object.fromEntries(
-    media
+  return Object.fromEntries([
+    ...Object.entries(assetUrlsByFile).map(([file, assetUrl]) => [
+      `${MEDIA_FOLDER}/${file}`,
+      assetUrl,
+    ]),
+    ...media
       .filter((medium) => assetUrlsByFile[medium.file])
       .map((medium) => [medium.url, assetUrlsByFile[medium.file]]),
-  );
+  ]);
 }
 
 export function renderPresentationComment(storyboard, deckUrl) {
@@ -206,6 +212,7 @@ async function gatherAndRender(pullRequestNumber, { isFresh }) {
   const evidence = combineEvidence(
     readManifestItems(pullRequestNumber),
     readEvidenceFromComments(comments),
+    pullRequest.headSha,
   );
   const storyboard = buildStoryboard({
     pullRequest,
@@ -216,9 +223,9 @@ async function gatherAndRender(pullRequestNumber, { isFresh }) {
     gate,
     builtAt: new Date().toISOString(),
   });
-  writeJson(paths.storyboard, storyboard);
   const media = await downloadMedia(listDeckMedia(storyboard), paths);
   writeJson(paths.mediaList, media);
+  writeJson(paths.storyboard, storyboard);
   writeDeckFiles(storyboard, media, paths);
   reportGathered(storyboard, media, paths);
 }
@@ -356,7 +363,6 @@ async function fetchEvidenceData(evidence) {
 }
 
 async function downloadMedia(media, paths) {
-  rmSync(paths.mediaDir, { recursive: true, force: true });
   mkdirSync(paths.mediaDir, { recursive: true });
   const downloaded = [];
   for (const medium of media) {

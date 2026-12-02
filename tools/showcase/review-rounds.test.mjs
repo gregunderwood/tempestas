@@ -80,19 +80,108 @@ describe('reading review rounds', () => {
     assert.equal(describeReviewState(asComments('LGTM')).hasEnded, false);
   });
 
-  it('ends with a round of nits only', () => {
-    const state = describeReviewState(
+  it('waits for Nits addressed after a round of nits only', () => {
+    const waiting = describeReviewState(
       asComments(ROUND_ONE, ROUND_TWO_NITS_ONLY),
     );
-    assert.equal(state.hasEnded, true);
-    assert.match(state.reason, /round 2 found nothing blocking or important/);
+    assert.equal(waiting.hasEnded, false);
+    assert.match(waiting.reason, /"Nits addressed" is not posted yet/);
+    const ended = describeReviewState(
+      asComments(
+        ROUND_ONE,
+        ROUND_TWO_NITS_ONLY,
+        '## Nits addressed\n\n1. Fixed.',
+      ),
+    );
+    assert.equal(ended.hasEnded, true);
+    assert.equal(ended.isCapped, false);
   });
 
-  it('ends with a Nits addressed comment', () => {
+  it('ends at once after a round with no findings', () => {
+    const state = describeReviewState(
+      asComments(ROUND_ONE, '## Review round 2\n\nNo findings.'),
+    );
+    assert.equal(state.hasEnded, true);
+  });
+
+  it('never ends with a Nits addressed after blocking findings', () => {
     const state = describeReviewState(
       asComments(ROUND_ONE, '## Nits addressed\n\n1. Fixed.'),
     );
-    assert.equal(state.hasEnded, true);
+    assert.equal(state.hasEnded, false);
+  });
+
+  it('refuses a round whose ratings it cannot read', () => {
+    const state = describeReviewState(
+      asComments(
+        '## Review round 1\n\nSome prose.\n\n  - **blocking** nested where no item starts.\n',
+      ),
+    );
+    assert.equal(state.hasEnded, false);
+    assert.match(state.reason, /cannot read review round 1's findings/);
+  });
+
+  it('refuses a round whose count disagrees with what it read', () => {
+    const state = describeReviewState(
+      asComments(ROUND_TWO_NITS_ONLY.replace('0 blocking', '1 blocking')),
+    );
+    assert.match(state.reason, /its count says 1 blocking or important/);
+  });
+
+  it('reads answers that open without a heading', () => {
+    const roundFour = ROUND_ONE.replace('Review round 1', 'Review round 4');
+    for (const opening of [
+      'Round 4 addressed in 59d5674.',
+      'Answering review round 4, in c99fa5e.',
+    ]) {
+      const findings = listHardeningFindings(
+        asComments(
+          roundFour,
+          `${opening}\n\n1. **Blocking, fixed.** Done.\n2. **Important, fixed.** Done too.`,
+        ),
+      );
+      assert.deepEqual(
+        findings.map((finding) => finding.outcome),
+        ['fixed', 'fixed'],
+      );
+    }
+  });
+
+  it('reads answers in a table', () => {
+    const [finding] = listHardeningFindings(
+      asComments(
+        ROUND_ONE,
+        '## Round 1 addressed\n\n| # | Rating | Outcome |\n| - | - | - |\n| 1 | blocking | **Fixed.** It has its own verdict. |\n| 2 | important | **Declined.** Kept apart. |',
+      ),
+    );
+    assert.equal(finding.outcome, 'fixed');
+    assert.equal(finding.fix, 'It has its own verdict.');
+  });
+
+  it('ends at the round-3 cap only when every blocking and important finding is fixed', () => {
+    const roundThree = ROUND_ONE.replace('Review round 1', 'Review round 3');
+    const allFixed = describeReviewState(
+      asComments(
+        roundThree,
+        '## Round 3 addressed\n\n1. **Blocking, fixed.** A.\n2. **Important, fixed.** B.',
+      ),
+    );
+    assert.equal(allFixed.hasEnded, true);
+    assert.equal(allFixed.isCapped, true);
+    const oneDeclined = describeReviewState(
+      asComments(
+        roundThree,
+        '## Round 3 addressed\n\n1. **Blocking, fixed.** A.\n2. **Important, declined.** B.',
+      ),
+    );
+    assert.equal(oneDeclined.hasEnded, false);
+    const oneUnanswered = describeReviewState(
+      asComments(
+        roundThree,
+        '## Round 3 addressed\n\n1. **Blocking, fixed.** A.',
+      ),
+    );
+    assert.equal(oneUnanswered.hasEnded, false);
   });
 
   it('opens again when a round with blocking findings follows a Nits addressed', () => {
@@ -186,10 +275,11 @@ describe('real review comments, rated under headings (#252)', () => {
     assert.equal(describeReviewState(comments.slice(0, 5)).hasEnded, false);
   });
 
-  it('ends when the last round the loop allows is answered', () => {
+  it('ends at the round-3 cap, with round 3’s important finding fixed', () => {
     const state = describeReviewState(comments);
     assert.equal(state.hasEnded, true);
-    assert.match(state.reason, /Round 3 addressed/);
+    assert.equal(state.isCapped, true);
+    assert.match(state.reason, /round-3 cap/);
   });
 });
 
@@ -212,8 +302,60 @@ describe('real review comments, rated inline (#268)', () => {
     );
   });
 
-  it('ends with a round of nits only', () => {
-    assert.equal(describeReviewState(comments.slice(0, 3)).hasEnded, true);
+  it('ends once the nits-only round 2 has its Nits addressed', () => {
+    assert.equal(describeReviewState(comments.slice(0, 3)).hasEnded, false);
+    assert.equal(describeReviewState(comments).hasEnded, true);
+  });
+});
+
+describe('real review comments, as bullets (#156)', () => {
+  const comments = readRealComments(156, 6);
+  const findings = listHardeningFindings(comments);
+
+  it('reads each bulleted finding and its bulleted answer', () => {
+    assert.deepEqual(
+      findings.map((finding) => [
+        finding.round,
+        finding.rating,
+        finding.outcome,
+      ]),
+      [
+        [1, 'blocking', 'fixed'],
+        [1, 'important', 'fixed'],
+        [2, 'important', 'fixed'],
+      ],
+    );
+    assert.equal(
+      findings[1].problem,
+      'The device-is-off check races a switch.',
+    );
+  });
+
+  it('does not end on round 1 alone, which has a blocking finding', () => {
+    assert.equal(describeReviewState(comments.slice(0, 1)).hasEnded, false);
+  });
+
+  it('ends once round 3’s nits are addressed', () => {
+    assert.equal(describeReviewState(comments).hasEnded, true);
+  });
+});
+
+describe('real review comments, answered without a heading (#237)', () => {
+  const comments = readRealComments(237, 10);
+  const findings = listHardeningFindings(comments);
+
+  it('finds the sixteen blocking and important findings, each answered', () => {
+    assert.equal(findings.length, 16);
+    assert.ok(findings.every((finding) => finding.outcome === 'fixed'));
+  });
+
+  it('reads the fix after "fixed in" and its code span', () => {
+    assert.match(findings[0].fix, /^the sample interval must be finite/);
+  });
+
+  it('ends at round 5, which found only nits, once they are addressed', () => {
+    assert.equal(describeReviewState(comments.slice(0, 9)).hasEnded, false);
+    assert.equal(describeReviewState(comments).hasEnded, true);
   });
 });
 

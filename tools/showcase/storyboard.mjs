@@ -4,6 +4,7 @@ import {
   capitalize,
   countWords,
   dropBoldLead,
+  limitToSentences,
   limitWords,
   makeHeadline,
   readBoldLead,
@@ -12,7 +13,11 @@ import {
   splitSentences,
   toPlainText,
 } from './markdown-text.mjs';
-import { OUTCOMES, listHardeningFindings } from './review-rounds.mjs';
+import {
+  OUTCOMES,
+  describeReviewState,
+  listHardeningFindings,
+} from './review-rounds.mjs';
 
 export const STORYBOARD_VERSION = 1;
 export const SHORT_COMMIT_LENGTH = 7;
@@ -37,15 +42,13 @@ const NEXT_STEP_WORDS_AT_MOST = 24;
 const SPEAKER_NOTES_LENGTH_AT_MOST = 4000;
 const SLIDE_ID_LENGTH_AT_MOST = 64;
 const RESERVED_SLIDE_IDS = ['cover'];
-const DISTINCTIVE_WORD_LENGTH = 4;
-const BENCH_WORDS = ['bench', 'runs', 'real', 'hardware', 'with', 'from'];
-const SOURCE_EXTENSION = /\.(ts|mjs|js|py)$/;
+const BENCH_LEAD = /^(?:\*\*)?Bench run on ([A-Za-z0-9_-]+)(?::\*\*|\*\*:|:)/;
+const CAPPED_REVIEW_NOTE = 'Review stopped at the round-3 cap';
 const CONVENTIONAL_PREFIX = /^\w+(\([^)]*\))?!?:\s*/;
 const CLOSING_KEYWORD =
   /^\s*(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#\d+\.?\s*$/i;
 const SCREENSHOT_KEY = /^(.+)-(desktop|phone)-(before|after)$/;
 const GATE_CHECK = /\bgate\b|run-many/i;
-const BENCH_RUN = /\bbench\b|real hardware/i;
 const CHECK_START = /^[A-Z0-9`]/;
 const SLIDE_ID_UNSAFE = /[^A-Za-z0-9_-]+/g;
 const PLAN_EVIDENCE_ID = 'showcase-plan';
@@ -641,12 +644,12 @@ function buildSafetyScenes(context) {
   });
 }
 
-// The plan is written before the work, so a proof counts only once the PR shows it ran.
+// The plan is written before the work, so a proof counts only once the PR shows it ran, never from prose.
 function findProofShown(context, proof) {
   const redGreenRun = findRedGreenRunAtHead(context, proof);
   if (redGreenRun) return redGreenRun;
-  if (isBenchProofShown(context, proof))
-    return 'a bench run in Verified locally';
+  const benchHost = findBenchHostNamed(context, proof);
+  if (benchHost) return `the bench run on ${benchHost} in Verified locally`;
   return null;
 }
 
@@ -670,28 +673,21 @@ function findRedGreenRunAtHead(context, proof) {
 }
 
 function isSameSpec(specPath, proof) {
-  const specName = specPath.split('/').at(-1).replace(SOURCE_EXTENSION, '');
-  return proof.includes(specName);
+  return proof.replaceAll('`', '').trim() === specPath;
 }
 
-function isBenchProofShown(context, proof) {
-  if (!BENCH_RUN.test(proof)) return false;
-  const distinctiveWords = listDistinctiveWords(proof);
-  return readCheckBullets(context)
-    .filter((bullet) => BENCH_RUN.test(bullet))
-    .some((bullet) =>
-      distinctiveWords.every((word) => bullet.toLowerCase().includes(word)),
-    );
+function findBenchHostNamed(context, proof) {
+  return (
+    listBenchHosts(context).find((host) =>
+      new RegExp(`\\b${host}\\b`, 'i').test(proof),
+    ) ?? null
+  );
 }
 
-function listDistinctiveWords(proof) {
-  return proof
-    .toLowerCase()
-    .split(/[^a-z0-9-]+/)
-    .filter(
-      (word) =>
-        word.length >= DISTINCTIVE_WORD_LENGTH && !BENCH_WORDS.includes(word),
-    );
+function listBenchHosts(context) {
+  return readBullets(readSection(context.pullRequest.body, 'Verified locally'))
+    .map((bullet) => BENCH_LEAD.exec(bullet)?.[1])
+    .filter(Boolean);
 }
 
 function narrateProofs(proofs) {
@@ -721,7 +717,10 @@ function buildVerifiedScenes(context) {
     .filter((bullet) => !isGateCheck(bullet))
     .map(describeCheck);
   const gate = context.gate ? describeGatePassed(context.gate) : null;
-  if (checks.length === 0 && !gate) return [];
+  const reviewNote = describeReviewState(context.comments).isCapped
+    ? CAPPED_REVIEW_NOTE
+    : null;
+  if (checks.length === 0 && !gate && !reviewNote) return [];
   const parts =
     checks.length === 0 ? [[]] : splitIntoChunks(checks, CHECKS_PER_SCENE);
   return parts.map((checksShown, part) =>
@@ -732,6 +731,9 @@ function buildVerifiedScenes(context) {
       onScreen: describeVerifiedHeadline(gate, checksShown),
       narration: [
         part === 0 && gate ? gate : '',
+        part === 0 && reviewNote
+          ? `${reviewNote}: its last blocking and important findings were fixed, but no further round reviewed those fixes.`
+          : '',
         ...checksShown.map((check) => `${check.lead}. ${check.detail}`.trim()),
       ]
         .filter((sentence) => sentence !== '')
@@ -745,6 +747,7 @@ function buildVerifiedScenes(context) {
       content: {
         gate: part === 0 ? gate : null,
         gateUrl: part === 0 ? (context.gate?.url ?? null) : null,
+        reviewNote: part === 0 ? reviewNote : null,
         checks: checksShown,
       },
     }),
@@ -758,7 +761,7 @@ function describeVerifiedHeadline(gate, checksShown) {
 }
 
 function describeGatePassed(gate) {
-  return `GitHub’s gate check passed at ${shortenCommit(gate.commit)}: lint, typecheck, tests, build, the migration round trip and server coverage.`;
+  return `GitHub’s gate check passed at ${shortenCommit(gate.commit)}.`;
 }
 
 function referToGate(context) {
@@ -785,7 +788,7 @@ function describeCheck(bullet) {
   return {
     lead: toPlainText(lead ?? readFirstSentence(bullet)).replace(/[.:]$/, ''),
     detail: lead ? readFirstSentence(rest.split('\n')[0]) : '',
-    isBench: BENCH_RUN.test(bullet),
+    isBench: BENCH_LEAD.test(bullet),
   };
 }
 
@@ -864,21 +867,12 @@ function buildNextScenes(context) {
       narration: steps.join(' '),
       evidence: [referToPullRequest(context, 'After merge')],
       content: {
-        steps: steps.map(shortenStep),
+        steps: steps.map((step) =>
+          limitToSentences(step, NEXT_STEP_WORDS_AT_MOST),
+        ),
       },
     }),
   ];
-}
-
-function shortenStep(step) {
-  const sentences = splitSentences(step);
-  let shortened = '';
-  for (const sentence of sentences) {
-    const longer = `${shortened} ${sentence}`.trim();
-    if (countWords(longer) > NEXT_STEP_WORDS_AT_MOST) break;
-    shortened = longer;
-  }
-  return shortened || limitWords(sentences[0] ?? step, NEXT_STEP_WORDS_AT_MOST);
 }
 
 function splitIntoChunks(list, size) {
