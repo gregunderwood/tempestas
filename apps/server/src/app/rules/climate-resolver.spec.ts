@@ -430,6 +430,39 @@ describe('staleness', () => {
     expect(staleRoles).toEqual([]);
   });
 
+  it('calls a node: override stale at the zone default maxAgeMs when it names none', () => {
+    const { staleRoles, climateByRole } = resolveClimate(
+      bothEnds(OLD),
+      config(
+        { source: 'mean', maxAgeMs: 120_000 },
+        { [DeviceRole.Co2Generator]: { source: 'node:elantris' } },
+      ),
+      NOW,
+    );
+    expect(staleRoles).toContain(DeviceRole.Co2Generator);
+    expect(climateByRole[DeviceRole.Co2Generator]).toMatchObject({
+      sourceNodeIds: ['elantris'],
+      observedAt: OLD.toISOString(),
+    });
+  });
+
+  it("keeps an override's own maxAgeMs rather than the zone default's", () => {
+    const { staleRoles } = resolveClimate(
+      bothEnds(OLD),
+      config(
+        { source: 'mean', maxAgeMs: 120_000 },
+        {
+          [DeviceRole.Co2Generator]: {
+            source: 'node:elantris',
+            maxAgeMs: 900_000,
+          },
+        },
+      ),
+      NOW,
+    );
+    expect(staleRoles).toEqual([DeviceRole.Lights, DeviceRole.ExhaustFan]);
+  });
+
   it('never goes stale when no maxAgeMs is configured', () => {
     const ancient = new Date('2020-01-01T00:00:00Z');
     const { staleRoles, climateByRole } = resolveClimate(
