@@ -304,8 +304,8 @@ tools/pr-video.sh 164                                             # every stack 
 tools/pr-video.sh 164 apps/web-e2e/src/stack/node-update.spec.ts  # only these
 ```
 
-Like the screenshots, it runs from the PR's pushed, clean head, and checks for the PR media
-bucket before recording. It then:
+Like the [screenshots](Testing.md#screenshots-on-a-pr), it runs from the PR's pushed, clean
+head, and checks for the PR media bucket before recording. It then:
 
 - **needs ffmpeg**: `$FFMPEG` if set, otherwise `ffmpeg` on the `PATH`. It stops before recording
   if there is neither. Install it with `sudo apt install ffmpeg`.

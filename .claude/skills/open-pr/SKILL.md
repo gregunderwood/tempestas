@@ -110,8 +110,8 @@ It records the Playwright stack specs and needs ffmpeg: `$FFMPEG`, or `ffmpeg` o
 
 ## 5. Name what was not captured
 
-Every planned item that has no comment on the PR goes under `## Not captured` in the PR body, with
-the reason: no tool for its kind yet, an AWS sign-in that has expired, a state that could not be
+Every planned item not shown on the PR, by its comment or a Verified locally bullet, goes under
+`## Not captured` in the PR body, with the reason: no tool for its kind yet, an AWS sign-in that has expired, a state that could not be
 reached. Update the body with `gh api -X PATCH repos/{owner}/{repo}/pulls/<pr> -F body=@<file>`,
 since `gh pr edit` fails here. The reviewer rates missing evidence with no reason as important.
 
