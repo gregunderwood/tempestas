@@ -60,6 +60,97 @@ labelled with its run directory, and its ports.
   command line names its run directory, and the containers labelled with it.
   It removes its passwords and its slot, and leaves its logs.
 
+## Scenarios: failures and edges, checked every time
+
+A scenario is a file in [scenarios/](scenarios/): a start, a weather curve, a
+timeline of events, and the expectations that must hold while it plays.
+`scenario.sh` brings up a virtual environment of its own (named `scenario` unless
+`--name` says otherwise), plays the scenario against it, prints pass or fail per
+expectation, takes the environment down and exits non-zero on any failure, so it
+can join CI later.
+
+```bash
+tools/sandbox/scenario.sh stale-co2
+tools/sandbox/scenario.sh cold-snap --from snapshots/<box>-<time>.jsonl.gz
+tools/sandbox/scenario.sh path/to/my-scenario.toml --name trial --speed 1
+```
+
+Each run leaves `run/<name>/scenarios/<scenario>-<time>/report.html`: the
+temperatures, the greenhouse CO2 and every relay against sim minutes, the roles
+the leader called stale, a dashed line at each event, and a mark where each
+expectation was decided. `run.json` beside it holds every observation.
+
+| Scenario    | What it plays                                            | What must hold                                                                                                          | Takes                    |
+| ----------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `stale-co2` | By day, every greenhouse sensor drops out at minute 5    | The burner runs below 1400 ppm; the leader calls it stale within 4 min; it **holds**; no retained command               | 11 sim min, plus `up.sh` |
+| `cold-snap` | At 02:00 the outdoors falls from -5 to -20 C in a minute | The burner and each pumphouse heat source run; every heated zone with heat wired stays above 1.7 C; no retained command | 9 sim min, plus `up.sh`  |
+
+- **Minutes count from the scene, not from `start`.** `up.sh` starts the world at
+  `start`, but builds the servers before the agents come up, so the timeline
+  begins once every node is online. The runner then sets the scene
+  (`[conditions]`) and the weather, and counts from there.
+- **At 1x a scenario plays in real time**, because timers do not scale with the
+  clock yet (see [One clock](#one-clock-for-the-whole-environment)). `--speed`
+  (or `SPEED`) is passed through for when they do. On a laptop each run is its
+  minutes plus about five for `up.sh` to build and start everything.
+- **Events go through the world**, never through a host: the runner only talks to
+  its own world, its own leader's `/api/health`, and its own broker as
+  `tempestas-observer`. It refuses to play against a leader whose health names
+  any other environment.
+- **One file fits many sites.** Sensors are chosen by `zone:<slug>`,
+  `node:<slug>` or `<node>/<sensor>`, and a `never-below` floor on a zone with
+  nothing wired is skipped, so `cold-snap` names the crawlspace for a site that
+  has one.
+
+```toml
+description = "What it plays and why"
+start = "2026-11-24T11:00"   # naive is Vancouver time
+duration_minutes = 11
+
+[conditions]                 # the scene, set when the timeline starts; all optional
+co2_ppm = 900
+temp_c = 20
+heated_zones = { pumphouse = 1.9 }
+
+[[weather]]                  # outdoor temperature, straight lines between points
+at_minutes = 0
+outdoor_c = 8
+
+[[events]]
+name = "co2-drops-out"
+kind = "sensor-drops-out"
+at_minutes = 5
+sensors = "zone:greenhouse"
+
+[[expectations]]
+kind = "holds"
+description = "the burner holds its last state while its sensor is stale"
+after = "co2-drops-out"      # the window opens at this event; the start if left out
+zone = "greenhouse"
+role = "co2_generator"
+```
+
+| Event              | Settings       | What the world does                                                 |
+| ------------------ | -------------- | ------------------------------------------------------------------- |
+| `sensor-drops-out` | `sensors`      | Answers a gap, so the agent publishes nothing and it goes stale     |
+| `sensor-flatlines` | `sensors`      | Repeats the reading it had, fresh-stamped, so nothing goes stale    |
+| `sensor-recovers`  | `sensors`      | Reads the air again                                                 |
+| `relay-sticks`     | `zone`, `role` | The contact keeps doing what it did, whatever the line is driven to |
+| `relay-frees`      | `zone`, `role` | The contact follows its line again                                  |
+
+| Expectation             | Settings                         | Passes when                                                            |
+| ----------------------- | -------------------------------- | ---------------------------------------------------------------------- |
+| `running-within`        | `zone`, `role`, `within_minutes` | Some line of the role runs inside the window                           |
+| `stale-reported-within` | `role`, `within_minutes`         | The leader's `/api/health` lists the role in `staleRoles` in time      |
+| `holds`                 | `zone`, `role`                   | The role does at the end what it did just before the window opened     |
+| `never-below`           | `floors_c` (zone to °C)          | No wired zone's air falls under its floor                              |
+| `no-retained-command`   |                                  | Every look at `gpio/set`, `update` and `config` finds nothing retained |
+
+The world takes the same changes over HTTP, for trying one by hand:
+`POST /conditions`, `POST /weather {"outdoor_c": -20}` (`null` returns to the
+daily curve), `POST /faults/sensor {"sensors": "zone:greenhouse", "fault": "drops-out"}`
+(`null` repairs) and `POST /faults/relay {"zone": "pumphouse", "role": "heater", "is_stuck": true}`.
+
 ## Built from a site snapshot
 
 `up.sh` loads the snapshot into a fresh database for each box, migrated forward to

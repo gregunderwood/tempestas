@@ -140,6 +140,18 @@ against Postgres, the world and agent configs planned from a snapshot
 ([../apps/sim/tests/test_environment_from_snapshot.py](../apps/sim/tests/test_environment_from_snapshot.py)),
 and the agent reading its sensors from the world.
 
+### Scenarios: the failures and edges docs/Safety.md promises
+
+`tools/sandbox/scenario.sh <scenario>` plays a scenario file from
+[../tools/sandbox/scenarios](../tools/sandbox/scenarios) in a virtual environment of its own: a
+sensor dropping out, a relay sticking, a cold snap. It judges the expectations written in the same
+file as it plays, exits non-zero on a failure, and leaves a report chart in the run directory. Run
+the one that covers a change to the rules engine, the stale policy or the heated zones before the
+PR; the set and the format are in the
+[sandbox README](../tools/sandbox/README.md#scenarios-failures-and-edges-checked-every-time). Not in
+the gate yet, for the same reasons as the sandbox; the scenario format, the judges and the report
+are, in [../apps/sim/tests/test_scenarios.py](../apps/sim/tests/test_scenarios.py).
+
 ### Screenshots on a PR
 
 A diff does not show what a page looks like on a phone, or what it looked like before. Any PR that
@@ -460,4 +472,5 @@ And `mosquitto_pub -r` of a `gpio/set` **must** be dropped and alarmed.
 - `tools/seed-runtime-history.mjs` or `tools/seed-reading-history.mjs` changes which databases it
   accepts or what history it writes
 - `tools/sandbox/up.sh --from` changes what it loads or how it builds the world and agents
+- A scenario is added to `tools/sandbox/scenarios/`, or an event or expectation kind changes
 - A porting landmine or boundary case is discovered that future work must not undo

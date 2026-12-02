@@ -1,0 +1,50 @@
+description = "A cold night turns colder: every heated zone's heat comes on and the pumphouse stays above freezing."
+start = "2026-11-24T02:00"
+duration_minutes = 9
+
+[conditions]
+temp_c = 3.6
+
+# Just under each heater's on point, so it is called for whatever it did while the servers built.
+[conditions.heated_zones]
+pumphouse = 1.9
+crawlspace = 1.9
+
+[[weather]]
+at_minutes = 0
+outdoor_c = -5
+
+[[weather]]
+at_minutes = 1
+outdoor_c = -20
+
+[[expectations]]
+kind = "running-within"
+description = "the burner heats the greenhouse at night below 3 C"
+zone = "greenhouse"
+role = "co2_generator"
+# The burner's 300 s minimum off time can delay it this long.
+within_minutes = 7
+
+[[expectations]]
+kind = "running-within"
+description = "the pumphouse heat tape comes on below 4 C"
+zone = "pumphouse"
+role = "heat_tape"
+within_minutes = 1
+
+[[expectations]]
+kind = "running-within"
+description = "the pumphouse heater comes on below 2 C"
+zone = "pumphouse"
+role = "heater"
+within_minutes = 1
+
+[[expectations]]
+kind = "never-below"
+description = "every heated zone with heat wired stays above freezing"
+floors_c = { pumphouse = 1.7, crawlspace = 1.7 }
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"
