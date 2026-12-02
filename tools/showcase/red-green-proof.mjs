@@ -178,7 +178,7 @@ function renderProblems(sideLabel, specRun) {
   return ['', `${sideLabel}, failing:`, '', ...listed, ...more];
 }
 
-function describeRun(specRun) {
+export function describeRun(specRun) {
   if (specRun === null) return 'not run';
   if (specRun.loadError !== null) return 'does not load';
   const failingCount = listFailingTests(specRun).length;
