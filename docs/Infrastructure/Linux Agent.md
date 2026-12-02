@@ -468,8 +468,8 @@ is a phantom one.
 ### A failed read skips the sample
 
 A read that raises `OSError`, from a loose wire, a NACK or a CRC mismatch, skips that sample and
-the agent carries on with its lines held. It used to stop the agent, and five stops in 300 s left
-the unit `failed` with every line at its failsafe level until someone restarted it by hand.
+the agent carries on with its lines held, so a loose wire never restarts the agent and drops its
+lines to failsafe.
 
 - It logs once when reads start failing and once when they recover, not every cycle, as the
   DS18B20 probes do.

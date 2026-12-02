@@ -333,7 +333,7 @@ class FailedReads:
         if self._failed_read_count == 0:
             return
         recovery = f"{self._sensor_name} reading again after {self._failed_read_count} failed reads"
-        log.warning(recovery)
+        log.info(recovery)
         if self._has_alarmed():
             self._pending_alarms.append(SensorAlarm(AlarmCode.I2C_NACK, recovery, is_cleared=True))
         self._failed_read_count = 0

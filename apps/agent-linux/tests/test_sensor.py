@@ -39,6 +39,7 @@ DATA_NOT_READY_WORD = 0x8000
 # 800 ppm, about 21.5 C and 55 %.
 MEASUREMENT_WORDS = [800, 0x6667, 0x8CCC]
 REMOTE_IO_ERROR = 121
+NOT_READY_READ_COUNT = 5
 
 
 def test_crc8_matches_the_datasheet_example():
@@ -255,10 +256,10 @@ class TestScd4xFailedReads:
         read_with_the_wire_loose(sensor, bus, read_count=FAILED_READS_BEFORE_ALARM)
         [raised] = sensor.take_alarms()
         bus.stop_measuring()
-        readings = [sensor.read() for _read_number in range(5)]
+        readings = [sensor.read() for _read_number in range(NOT_READY_READ_COUNT)]
 
         assert raised.is_cleared is False
-        assert readings == [None] * 5
+        assert readings == [None] * NOT_READY_READ_COUNT
         assert sensor.take_alarms() == []
 
     def test_a_run_too_short_to_alarm_clears_nothing(self, monkeypatch):
@@ -272,7 +273,7 @@ class TestScd4xFailedReads:
     def test_a_run_of_failed_reads_logs_as_it_starts_and_ends(self, monkeypatch, caplog):
         sensor, bus = start_flaky_sensor(monkeypatch)
 
-        with caplog.at_level(logging.WARNING, logger="tempestas.agent.sensor"):
+        with caplog.at_level(logging.INFO, logger="tempestas.agent.sensor"):
             read_with_the_wire_loose(sensor, bus, read_count=10)
             sensor.read()
 
