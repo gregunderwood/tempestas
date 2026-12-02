@@ -398,7 +398,8 @@ mosquitto_pub -r -t 'tempestas/v1/node/elantris/gpio/set' -m '{...}'   # MUST be
   fake driver deliberately reproduces this by announcing from `onApplicationBootstrap` rather than
   at construction. The leader announces `online`, and a follower asks for hellos, only after the
   broker acknowledges its subscribe to `tempestas/v1/node/#`, so the answering hellos cannot reach
-  the broker ahead of it.
+  the broker ahead of it. The leader announces `online` again, once per node per connect, for a
+  node it has known for 60 s without a hello, as no command goes to a node before its hello.
 - **A retained `status` for an unknown slug arrives before that node's `hello`.** Ignore it; do not
   half-create a node from it.
 - **Per-node credentials and ACLs are not optional.** Any MQTT client can otherwise publish as any
