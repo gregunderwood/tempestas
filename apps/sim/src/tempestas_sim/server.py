@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from .clock import SimClock
 from .replay import RecordedReading, Replay
+from .sensor_faults import SensorFaults, select_positions
 from .world import World
 
 LOCAL_TZ = ZoneInfo("America/Vancouver")
@@ -33,6 +34,7 @@ class Simulation:
         self.clock = clock
         # A replay still switches relays in the world; only the sensors read the recording.
         self.replay = replay
+        self.sensor_faults = SensorFaults()
         self._lock = threading.Lock()
         self._last_advanced_at: datetime = clock.now()
 
@@ -55,9 +57,54 @@ class Simulation:
             }
 
     def _read_locked(self, position: str) -> dict:
+        return self.sensor_faults.apply(position, self._read_unbroken_locked(position))
+
+    def _read_unbroken_locked(self, position: str) -> dict:
         if self.replay is None:
             return asdict(self.world.read(position))
         return describe_recorded_reading(self.replay.read(position, self.clock.now()))
+
+    def set_conditions(self, payload: dict) -> dict:
+        with self._lock:
+            self._advance_locked()
+            self.world.set_conditions(
+                co2_ppm=read_optional_number(payload, "co2_ppm"),
+                temp_c=read_optional_number(payload, "temp_c"),
+                heated_zone_temps_c={
+                    zone: float(temp_c)
+                    for zone, temp_c in (payload.get("heated_zones") or {}).items()
+                },
+            )
+            return {"applied": payload}
+
+    def set_weather(self, payload: dict) -> dict:
+        with self._lock:
+            self._advance_locked()
+            self.world.set_outdoor_temp(read_optional_number(payload, "outdoor_c"))
+            return {"outdoor_c": self.world.outdoor_override_c}
+
+    def set_sensor_fault(self, payload: dict) -> dict:
+        with self._lock:
+            self._advance_locked()
+            positions = select_positions(str(payload["sensors"]), self.world.describe_positions())
+            fault = payload.get("fault")
+            if fault is None:
+                self.sensor_faults.repair_sensors(positions)
+            else:
+                self.sensor_faults.break_sensors(positions, str(fault))
+            return {"positions": positions, "fault": fault}
+
+    def set_relay_fault(self, payload: dict) -> dict:
+        with self._lock:
+            self._advance_locked()
+            zone, role = str(payload["zone"]), str(payload["role"])
+            is_stuck = bool(payload["is_stuck"])
+            lines = (
+                self.world.stick_lines(zone, role)
+                if is_stuck
+                else self.world.free_lines(zone, role)
+            )
+            return {"lines": [describe_line(line) for line in lines], "is_stuck": is_stuck}
 
     def set_level(self, node_id: str, pin: int, level: int) -> dict:
         with self._lock:
@@ -83,6 +130,7 @@ class Simulation:
                 "outdoor_c": round(
                     world.calculate_outdoor_temp_c(self.clock.minute_of_day(LOCAL_TZ)), 2
                 ),
+                "outdoor_override_c": world.outdoor_override_c,
                 "in_flight_ppm": round(world.in_flight_ppm, 1),
                 "lines": [
                     {
@@ -94,6 +142,7 @@ class Simulation:
                         "contact": fixture.contact,
                         "level": world.levels[key],
                         "running": world.is_line_running(key),
+                        "is_stuck": key in world.stuck_running,
                     }
                     for key, fixture in sorted(world.fixtures.items())
                 ],
@@ -102,6 +151,7 @@ class Simulation:
                     name: round(temp_c, 2) for name, temp_c in world.heated_zone_temps_c.items()
                 },
                 "probes": {position: self._read_locked(position) for position in world.probes},
+                "sensor_faults": dict(self.sensor_faults.faults_by_position),
             }
 
     def _describe_replay(self) -> dict:
@@ -121,6 +171,11 @@ class Simulation:
         return {"sim_time": self.clock.now().isoformat(), "speed": self.clock.speed}
 
 
+def describe_line(line: tuple[str, int]) -> str:
+    node_id, pin = line
+    return f"{node_id}:{pin}"
+
+
 def describe_recorded_reading(reading: RecordedReading | None) -> dict:
     if reading is None:
         return {"is_gap": True}
@@ -133,7 +188,7 @@ def describe_recorded_reading(reading: RecordedReading | None) -> dict:
 
 
 def read_optional_number(payload: dict, field: str) -> float | None:
-    return float(payload[field]) if field in payload else None
+    return float(payload[field]) if payload.get(field) is not None else None
 
 
 def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler]:
@@ -193,6 +248,10 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
             routes: dict[str, Callable[[dict], None]] = {
                 "/relay": self._post_relay,
                 "/clock": self._post_clock,
+                "/conditions": self._post_conditions,
+                "/weather": self._post_weather,
+                "/faults/sensor": self._post_sensor_fault,
+                "/faults/relay": self._post_relay_fault,
             }
             try:
                 route = routes.get(url.path)
@@ -218,6 +277,18 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
                 jump_minutes=read_optional_number(payload, "jump_minutes"),
             )
             self._send(200, simulation.describe_clock())
+
+        def _post_conditions(self, payload: dict) -> None:
+            self._send(200, simulation.set_conditions(payload))
+
+        def _post_weather(self, payload: dict) -> None:
+            self._send(200, simulation.set_weather(payload))
+
+        def _post_sensor_fault(self, payload: dict) -> None:
+            self._send(200, simulation.set_sensor_fault(payload))
+
+        def _post_relay_fault(self, payload: dict) -> None:
+            self._send(200, simulation.set_relay_fault(payload))
 
     return SimulationRequestHandler
 
