@@ -1,3 +1,5 @@
+import { removeDevicesNamedFrom } from './test-devices';
+
 // Runs against tools/e2e-stack.sh, which admits the simulated nodes but creates no devices.
 const SIMULATED_PI_SLUG = 'sim-pi';
 const DEVICE_NAME_PREFIX = 'E2E';
@@ -9,24 +11,8 @@ const PIN_FROM_ANOTHER_PAGE = 5;
 const FIRST_RATING = '40000';
 const CHANGED_RATING = '60000';
 
-interface DeviceSummary {
-  id: string;
-  name: string;
-}
-
 function removeTestDevices(): void {
-  cy.request<DeviceSummary[]>('/api/devices').then(({ body: devices }) => {
-    devices
-      .filter((device) => device.name.startsWith(DEVICE_NAME_PREFIX))
-      .forEach((device) => {
-        cy.request({
-          method: 'POST',
-          url: `/api/devices/${device.id}/off`,
-          failOnStatusCode: false,
-        });
-        cy.request('DELETE', `/api/devices/${device.id}`);
-      });
-  });
+  removeDevicesNamedFrom(DEVICE_NAME_PREFIX);
 }
 
 function findField(label: string): Cypress.Chainable<JQuery<HTMLElement>> {

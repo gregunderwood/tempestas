@@ -2,6 +2,7 @@ import {
   describeSensorSettingsProblem,
   findFailsafeLevel,
   isHeaderPin,
+  isSameConfiguration,
 } from './node-configuration.model';
 import type { NodeConfigSensor } from '../hardware/mqtt-contract';
 
@@ -113,5 +114,43 @@ describe('describeSensorSettingsProblem', () => {
         sensor as Parameters<typeof describeSensorSettingsProblem>[0],
       ),
     ).toMatch(problem);
+  });
+});
+
+describe('isSameConfiguration', () => {
+  const lines = [
+    { pin: 20, failsafe: 1 as const },
+    { pin: 21, failsafe: 0 as const },
+  ];
+
+  it('counts settings written in another order, and lines listed in another order, as the same', () => {
+    expect(
+      isSameConfiguration(
+        {
+          sensor: { kind: 'scd4x', altitudeM: 640, sampleIntervalS: 10 },
+          lines,
+        },
+        {
+          sensor: { sampleIntervalS: 10, altitudeM: 640, kind: 'scd4x' },
+          lines: [...lines].reverse(),
+        },
+      ),
+    ).toBe(true);
+  });
+
+  it('tells apart a changed failsafe level and a changed sensor setting', () => {
+    const shown = { sensor: { kind: 'scd4x' as const }, lines };
+    expect(
+      isSameConfiguration(shown, {
+        ...shown,
+        lines: [{ pin: 20, failsafe: 0 }, lines[1]],
+      }),
+    ).toBe(false);
+    expect(
+      isSameConfiguration(shown, {
+        ...shown,
+        sensor: { kind: 'scd4x', altitudeM: 640 },
+      }),
+    ).toBe(false);
   });
 });

@@ -228,8 +228,12 @@ which names the sensor and lines the operator confirmed and is refused if the se
 send anything else. Each line comes from a device, whose failsafe choice has no default, and every
 send is kept with the node's answer in `node_configurations`; see
 [Configuring a node from the web](Infrastructure/Nodes.md#configuring-a-node-from-the-web). The
-confirmation itself, showing the hazard of an active-low line and the restart that drops every
-line to failsafe, belongs to the leader's web app.
+node page's confirmation lists each line claimed, changed or released, says a released line is
+held at its old failsafe level by the restart, with nothing to switch it, until the board restarts.
+It names each load whose pin rests at its on level from power-on (an active-low one on BCM 9–27, an
+active-high one on BCM 2–8), and says the restart drives every line to failsafe, naming each device
+with rules off and whether that leaves it on or off; see
+[the node screen](Web%20App.md#the-node-screen).
 
 ## The boot-window hazard
 

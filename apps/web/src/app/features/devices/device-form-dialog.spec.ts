@@ -70,6 +70,29 @@ function submit(rendered: RenderedDialog): void {
 }
 
 describe('DeviceFormDialog', () => {
+  it('keeps a device without a cut-off choice unchosen, and sends the choice once made', () => {
+    const rendered = renderDialog(device());
+    const component = rendered.fixture.componentInstance as unknown as {
+      form: DeviceFormDialog['form'];
+    };
+    expect(component.form.controls.isOnWhenCutOff.value).toBeNull();
+
+    component.form.controls.isOnWhenCutOff.setValue(false);
+    submit(rendered);
+
+    expect(rendered.updateDevice).toHaveBeenCalledWith(
+      'd-heater',
+      expect.objectContaining({ isOnWhenCutOff: false }),
+    );
+  });
+
+  it('asks what the load does while the node is cut off', () => {
+    const rendered = renderDialog(device());
+    expect(rendered.form.textContent).toContain(
+      'While the node is cut off from the server',
+    );
+  });
+
   it('saves an edited burner rating through the device update', () => {
     const rendered = renderDialog(device());
     typeInto(rendered.form, 'Input rating', '40000');
