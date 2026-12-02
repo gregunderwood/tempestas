@@ -142,6 +142,9 @@ and the agent reading its sensors from the world.
 
 ### Screenshots on a PR
 
+What a PR shows is planned when its issue starts, in a showcase plan on the issue. Screenshots and
+the video below are two of its evidence kinds; see [Showcase.md](Showcase.md).
+
 A diff does not show what a page looks like on a phone, or what it looked like before. Any PR that
 changes what a page shows posts before-and-after screenshots at desktop and phone width before
 review, and the reviewer compares them:
