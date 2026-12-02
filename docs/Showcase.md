@@ -14,8 +14,9 @@ Four pieces make a showcase:
    skill posts one plan comment on the issue.
 2. **Capture**, before review: each tool captures the plan's items of its kind and records them in
    the PR's manifest. Screenshots and the stack-spec video work today, through
-   [`open-pr`](../.claude/skills/open-pr/SKILL.md). The walkthrough recorder is coming in #258,
-   API examples and the red-green proof in #260.
+   [`open-pr`](../.claude/skills/open-pr/SKILL.md). [API examples and the red-green
+   proof](#capturing-api-examples-and-a-red-green-proof) work too, run by hand until #262 wires
+   them into `open-pr`. The walkthrough recorder is coming in #258.
 3. **Review**: the reviewer checks the evidence against the plan. Wiring this into
    [`review-round`](../.claude/skills/review-round/SKILL.md) is coming in #262.
 4. **Present**, after review: a deck built from the plan and the manifest is coming in #261, and a
@@ -26,6 +27,11 @@ Four pieces make a showcase:
 - [../.claude/skills/plan-showcase/SKILL.md](../.claude/skills/plan-showcase/SKILL.md) — how to decide an issue's evidence and post the plan
 - [../tools/showcase/plan-comment.mjs](../tools/showcase/plan-comment.mjs) — checks, renders, posts and reads a plan
 - [../tools/showcase/showcase-plan.mjs](../tools/showcase/showcase-plan.mjs) — parses, validates and renders a plan; import it rather than parsing the comment again
+- [../tools/showcase/api-capture.sh](../tools/showcase/api-capture.sh) — runs the plan's API requests at the merge-base and at head, and posts them
+- [../tools/showcase/api-examples.mjs](../tools/showcase/api-examples.mjs) — resolves braces, redacts secrets, picks the `ApiErrorCode` and renders the comment
+- [../tools/showcase/red-green.sh](../tools/showcase/red-green.sh) — runs the plan's regression specs at the merge-base and at head, and posts the proof
+- [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
+- [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
 - [../tools/showcase/known-routes.mjs](../tools/showcase/known-routes.mjs) — the web pages and API routes this checkout has, for the plan's check
 
 ## Evidence kinds
@@ -122,7 +128,7 @@ node tools/showcase/plan-comment.mjs read <issue>               # prints the iss
 
 ## The evidence manifest
 
-Coming with the capture tools in #258 and #260. Each capture tool adds or replaces its own items in
+Each capture tool adds or replaces its own items in
 `dist/showcase/<pr>/manifest.json`, matched by `id`, and keeps everyone else's:
 
 ```json
@@ -146,6 +152,64 @@ Coming with the capture tools in #258 and #260. Each capture tool adds or replac
 is captured again first. Media goes to S3 through
 [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh), like the screenshots: see
 [Testing.md, Where PR media is stored](Testing.md#where-pr-media-is-stored).
+
+## Capturing API examples and a red-green proof
+
+Both tools run from the PR's pushed, clean head, like the screenshots, and read the plan of the
+issue the PR body closes (`Closes #N`). `--plan <file>` reads a plan file instead. Each posts one
+comment, updated on a rerun, uploads its JSON to the PR media bucket and records its items in
+`dist/showcase/<pr>/manifest.json`. Sign in with `aws login` first.
+
+```bash
+tools/showcase/api-capture.sh <pr>                       # every api-examples item in the plan
+tools/showcase/red-green.sh <pr>                         # every red-green item in the plan
+tools/showcase/red-green.sh <pr> apps/server/src/app/rules/rules-config.spec.ts   # only these specs
+```
+
+To try either on the current checkout without posting or uploading anything, give a base with
+`--local`. The base is the merge-base of `HEAD` and that ref, so a branch or a fix's parent both
+work. The comment and the JSON go to `dist/showcase/local/`.
+
+```bash
+tools/showcase/api-capture.sh --local origin/main --plan dist/showcase/plans/<issue>.json
+tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-config.spec.ts
+```
+
+### API examples
+
+- **Each side runs on a throwaway server** with the fake driver: the merge-base in a temporary
+  worktree, then head. It uses ports 7050 (and keeps 4250 free for the web app it does not start)
+  and the databases `tempestas_showcase_<pr>_before` and `_after`, so it never collides with
+  `tools/e2e-stack.sh` or `tools/pr-screenshots.sh`. The stack is set up as for the screenshots:
+  zones copied from the dev database, both simulated nodes admitted, a device on each relay pin.
+- **A braced path segment is looked up** in the collection before it: `/api/nodes/{sim-pi}` lists
+  `/api/nodes` and takes the id of the entity whose slug, name or id is `sim-pi`. When nothing
+  matches, or that side has no such route, the text in the braces is used as it is.
+- **A route the base lacks answers 404**, and that is the "before" of a new endpoint.
+- **Each request records** the curl line (against the dev server on port 7000), the status, the
+  `ApiErrorCode` from the body's `code`, and the response as pretty JSON. A status other than the
+  plan's `expectStatus` is flagged in the comment and warned about, but does not stop the run.
+- **Secrets are redacted** in paths, bodies and responses: any field whose name has a whole word
+  from the secret columns the site snapshot refuses (see
+  [Site Snapshots](Infrastructure/Site%20Snapshots.md#what-keeps-secrets-out)), such as `pinCode`
+  or `MQTTPassword`, or an API key or authorization; any bearer token or JWT; and the password in a
+  URL.
+- **The comment**, marked `<!-- showcase-api-examples -->`, shows each request's status and code
+  before and after, then the responses, folded when long. `api.json` holds everything in full.
+
+### Red-green proof
+
+- **Each spec, as it is at head, is copied into a worktree at the merge-base** and run there with
+  its project's own Vitest config (the nearest `project.json`, then `vitest.config.*` or
+  `vite.config.*`). Then it is run at head.
+- **It must fail at the base**: a failing test, or a spec that does not load because what it tests
+  does not exist yet. **It must pass at head.** A spec red only because it does not load is
+  headed as such, so a reviewer checks the load error names what the PR adds.
+- **A spec that passes at the base proves nothing**, and so does one Vitest never ran at the base,
+  such as a spec outside its project's `include` there. One that fails at head is an error. In each
+  case the tool prints the report, posts nothing and exits 3.
+- **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
+  the failing tests at the base with the first line of each failure.
 
 ## When to update this file
 

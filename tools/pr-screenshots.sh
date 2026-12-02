@@ -21,6 +21,7 @@ source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/fake-stack.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
+source "$REPO_ROOT/tools/lib/base-checkout.sh"
 
 readonly TOOL_NAME="pr-screenshots"
 readonly PORT_VARIABLES="PR_SCREENSHOTS_SERVER_PORT and PR_SCREENSHOTS_WEB_PORT"
@@ -31,7 +32,6 @@ IS_AFTER_ONLY=false
 SHOULD_SEED_HISTORY=false
 WORK_DIR=""
 BASE_SHA=""
-BASE_CHECKOUT=""
 CHECKOUT=""
 DATABASE_NAME=""
 DESKTOP_WIDTH=""
@@ -79,32 +79,15 @@ parse_arguments() {
   PAGES=("$@")
 }
 
-require_databases_absent() {
-  local label
-  for label in before after; do
-    local database
-    database="$(database_name_for "$label")"
-    if run_sql "$DEV_DATABASE" "select 1 from pg_database where datname = '$database'" | grep -q 1; then
-      fail "database $database already exists, probably left by an interrupted run. Drop it with: docker exec $DATABASE_CONTAINER dropdb -U $DATABASE_USER --force $database"
-    fi
-  done
-}
-
 database_name_for() {
   echo "tempestas_pr_${PULL_REQUEST}_$1"
 }
 
-# The merge-base, not main's tip, so "before" differs from "after" only by this PR.
-# Beside the repo, not in /tmp: node_modules is hard-linked, which needs the same filesystem.
 check_out_base() {
-  local base_branch
-  base_branch="$(gh pr view "$PULL_REQUEST" --json baseRefName --jq .baseRefName)"
-  git -C "$REPO_ROOT" fetch --quiet origin "$base_branch"
-  BASE_SHA="$(git -C "$REPO_ROOT" merge-base HEAD "origin/$base_branch")"
+  BASE_SHA="$(find_pull_request_merge_base "$PULL_REQUEST")" ||
+    fail "cannot find PR #$PULL_REQUEST's merge-base, for the reason above"
   say "Checking out the base, ${BASE_SHA:0:7}, for the before screenshots"
-  BASE_CHECKOUT="$(mktemp -d "$(dirname "$REPO_ROOT")/.pr-screenshots-base.XXXXXX")"
-  git -C "$REPO_ROOT" worktree add --quiet --detach "$BASE_CHECKOUT" "$BASE_SHA"
-  cp -al "$REPO_ROOT/node_modules" "$BASE_CHECKOUT/node_modules"
+  check_out_base_worktree "$BASE_SHA" pr-screenshots
 }
 
 shoot_checkout() {
@@ -267,13 +250,6 @@ write_after_only_table() {
 image_tag() {
   local image_base=$1 page=$2 form_factor=$3 label=$4 width=$5
   echo "<img src=\"$image_base/$(image_name "$page" "$form_factor" "$label")\" width=\"$width\">"
-}
-
-remove_worktree() {
-  local worktree=$1
-  [[ -n "$worktree" ]] || return 0
-  git -C "$REPO_ROOT" worktree remove --force "$worktree" || true
-  rm -rf "$worktree"
 }
 
 tear_down() {

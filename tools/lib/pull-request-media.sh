@@ -1,4 +1,4 @@
-# Sourced by tools/pr-screenshots.sh, tools/pr-video.sh and tools/pr-media/deploy.sh: what the PR tools make goes to S3 and is posted on the PR.
+# Sourced by tools/pr-screenshots.sh, tools/pr-video.sh, the showcase capture tools and tools/pr-media/deploy.sh: what the PR tools make goes to S3 and is posted on the PR.
 # The PR tools set PULL_REQUEST, REPO_ROOT, TOOL_NAME and WORK_DIR, and define fail; deploy.sh reads only the constants.
 
 readonly MEDIA_STACK_NAME="tempestas-pr-media"
