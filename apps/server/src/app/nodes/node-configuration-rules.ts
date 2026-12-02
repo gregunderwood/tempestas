@@ -4,7 +4,7 @@ import {
   NodeConfigurationOutcome,
   NodeStatus,
   findFailsafeLevel,
-  type NodeConfigLine,
+  isSameConfiguration,
   type NodeConfigSensor,
   type NodeConfigurationLine,
   type NodeConfigurationRequest,
@@ -103,42 +103,6 @@ export function findSendRefusal(
   return null;
 }
 
-export function isSameConfiguration(
-  first: NodeConfigurationRequest,
-  second: NodeConfigurationRequest,
-): boolean {
-  return (
-    describeSensor(first.sensor) === describeSensor(second.sensor) &&
-    describeLines(first.lines) === describeLines(second.lines)
-  );
-}
-
-function describeSensor(sensor: NodeConfigSensor): string {
-  return JSON.stringify(sortKeysDeeply(sensor));
-}
-
-// Keys sorted at every depth, so settings that differ only in the order they were written compare equal.
-function sortKeysDeeply(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortKeysDeeply);
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort()
-      .map((key) => [
-        key,
-        sortKeysDeeply((value as Record<string, unknown>)[key]),
-      ]),
-  );
-}
-
-function describeLines(lines: NodeConfigLine[]): string {
-  return JSON.stringify(
-    [...lines]
-      .sort((first, second) => first.pin - second.pin)
-      .map((line) => [line.pin, line.failsafe]),
-  );
-}
-
 // Above what the node runs too: another leader's database, a promoted follower's or a rebuilt one, may have sent it.
 export function nextRevision(
   lastSentRevision: number | null,
@@ -195,14 +159,24 @@ export function markUnconfirmed(
   send.reason = `not confirmed sent: ${describeError(error)}`;
 }
 
-/** The node runs the send it names by id, so never another leader's same-numbered one, and nothing has changed since. */
+/** The send the node names by id, so never another leader's same-numbered one, at the revision it reports. */
+export function findRunningSend(
+  node: NodeEntity,
+  sendsById: ReadonlyMap<string, NodeConfigurationEntity>,
+): NodeConfigurationEntity | null {
+  if (node.configId === null) return null;
+  const send = sendsById.get(node.configId);
+  if (!send || send.revision !== node.configRevision) return null;
+  return send;
+}
+
+/** The node runs this server's send, and nothing has changed since. */
 export function isUpToDate(
   node: NodeEntity,
   lines: NodeConfigurationLine[],
   runningSend: NodeConfigurationEntity | null,
 ): boolean {
-  if (!runningSend || node.configRevision !== runningSend.revision)
-    return false;
+  if (!runningSend) return false;
   if (lines.some((line) => line.failsafe === null)) return false;
   return isSameConfiguration(
     buildIntendedConfiguration(node, lines),
