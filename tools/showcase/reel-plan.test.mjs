@@ -7,7 +7,9 @@ import {
 import {
   AFTER_ONLY_SECONDS,
   LEFT_OUT_REASONS,
+  FADE_SECONDS,
   REEL_SECONDS_AT_MOST,
+  cardSeconds,
   planReel,
   readingSeconds,
   screenshotSeconds,
@@ -29,8 +31,36 @@ function buildFullStoryboard() {
   return buildStoryboard({ ...inputs, evidence });
 }
 
-function clipLasting(seconds) {
-  return { [WALKTHROUGH_ITEM.files.mp4]: seconds };
+const STORYBOARD = buildFullStoryboard();
+const SCREENSHOTS_ID = 'pr-screenshots-nodes-sim-pi';
+
+function findScene(id) {
+  return STORYBOARD.scenes.find((scene) => scene.id === id);
+}
+
+function listMediaUrls() {
+  const { desktop } = findScene(SCREENSHOTS_ID).content;
+  return [desktop.before, desktop.after, WALKTHROUGH_ITEM.files.mp4];
+}
+
+// Everything downloaded, with the walkthrough this long, apart from the urls named as missing.
+function clipLasting(seconds, missingUrls = []) {
+  return Object.fromEntries(
+    listMediaUrls()
+      .filter((url) => !missingUrls.includes(url))
+      .map((url) => [
+        url,
+        { seconds: url === WALKTHROUGH_ITEM.files.mp4 ? seconds : null },
+      ]),
+  );
+}
+
+function withScenes(scenes) {
+  return { ...STORYBOARD, scenes };
+}
+
+function buildNextCard(id) {
+  return { ...findScene('next'), id };
 }
 
 function findSegment(plan, id) {
@@ -50,6 +80,10 @@ describe('reading time', () => {
     assert.equal(readingSeconds(30), 11.5);
   });
 
+  it('adds the fades on top, so the shortest card is wholly visible for four and a half seconds', () => {
+    assert.equal(cardSeconds(1), 4.5 + 2 * FADE_SECONDS);
+  });
+
   it('wipes a pair in nine and a half seconds, and pans a lone after shot for six', () => {
     assert.equal(screenshotSeconds(true), 9.5);
     assert.equal(screenshotSeconds(false), AFTER_ONLY_SECONDS);
@@ -57,7 +91,7 @@ describe('reading time', () => {
 });
 
 describe('the reel plan', () => {
-  const storyboard = buildFullStoryboard();
+  const storyboard = STORYBOARD;
 
   it('opens on the title, tells the story, and ends on the end card', () => {
     const plan = planReel(storyboard, clipLasting(30));
@@ -102,7 +136,7 @@ describe('the reel plan', () => {
   });
 
   it('stays under two minutes by dropping the least telling scenes first', () => {
-    const plan = planReel(storyboard, clipLasting(75));
+    const plan = planReel(storyboard, clipLasting(60));
     assert.ok(plan.totalSeconds <= REEL_SECONDS_AT_MOST);
     assert.equal(plan.isOverLength, false);
     const droppedForLength = plan.leftOut
@@ -116,6 +150,65 @@ describe('the reel plan', () => {
     const plan = planReel(storyboard, clipLasting(130));
     assert.equal(findSegment(plan, 'node-configuration').seconds, 130);
     assert.equal(plan.isOverLength, true);
+  });
+
+  it('tells the story in full before an optional scene takes the room', () => {
+    const plan = planReel(storyboard, clipLasting(80));
+    assert.equal(findSegment(plan, 'change').isDetailed, true);
+    assert.equal(findSegment(plan, SCREENSHOTS_ID), undefined);
+  });
+
+  it('keeps out a short, low-priority card once a higher-priority scene was dropped', () => {
+    const scenes = [
+      findScene('problem'),
+      findScene(SCREENSHOTS_ID),
+      findScene('node-configuration'),
+      buildNextCard('next'),
+    ];
+    const plan = planReel(withScenes(scenes), clipLasting(90));
+    const nextSeconds = findSegment(
+      planReel(withScenes([buildNextCard('next')]), {}),
+      'next',
+    ).seconds;
+    assert.ok(plan.totalSeconds + nextSeconds <= REEL_SECONDS_AT_MOST);
+    assert.equal(findSegment(plan, SCREENSHOTS_ID), undefined);
+    assert.equal(findSegment(plan, 'next'), undefined);
+    assert.deepEqual(
+      plan.leftOut.filter((item) => item.reason === LEFT_OUT_REASONS.forLength),
+      [
+        { id: SCREENSHOTS_ID, reason: LEFT_OUT_REASONS.forLength },
+        { id: 'next', reason: LEFT_OUT_REASONS.forLength },
+      ],
+    );
+  });
+
+  it('plays a walkthrough with time-lapses for its whole recorded length', () => {
+    const plan = planReel(storyboard, clipLasting(36.85));
+    const clip = findSegment(plan, 'node-configuration');
+    assert.equal(clip.kind, 'walkthrough');
+    assert.equal(clip.seconds, 36.9);
+    assert.equal(clip.clip.video, WALKTHROUGH_ITEM.files.mp4);
+  });
+
+  it('leaves out a screenshot whose after shot did not download', () => {
+    const { after } = findScene(SCREENSHOTS_ID).content.desktop;
+    const plan = planReel(storyboard, clipLasting(30, [after]));
+    assert.equal(findSegment(plan, SCREENSHOTS_ID), undefined);
+    assert.deepEqual(
+      plan.leftOut.find((item) => item.id === SCREENSHOTS_ID),
+      {
+        id: SCREENSHOTS_ID,
+        reason: LEFT_OUT_REASONS.noShotDownload,
+      },
+    );
+  });
+
+  it('pans the after shot alone when the before shot did not download', () => {
+    const { before } = findScene(SCREENSHOTS_ID).content.desktop;
+    const plan = planReel(storyboard, clipLasting(30, [before]));
+    const screenshots = findSegment(plan, SCREENSHOTS_ID);
+    assert.equal(screenshots.screenshots.before, null);
+    assert.equal(screenshots.seconds, AFTER_ONLY_SECONDS);
   });
 
   it('shows a story card’s details only when there is room for them', () => {
@@ -151,7 +244,7 @@ describe('the reel plan', () => {
     const plan = planReel(storyboard, clipLasting(30));
     assert.match(
       findSegment(plan, 'configuration-api').card.footer.staleNote,
-      /^Captured at 0ld0000, before head abc1234$/,
+      /^Captured at 0ld0000, not at head abc1234$/,
     );
     assert.equal(
       findSegment(plan, 'refused-send-proof').card.footer.staleNote,

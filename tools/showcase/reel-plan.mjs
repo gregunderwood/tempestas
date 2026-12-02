@@ -7,6 +7,7 @@ import {
   describeStaleNote,
   describeTitleCard,
   isCardScene,
+  listStaleCommits,
 } from './reel-cards.mjs';
 
 export const REEL_SECONDS_AT_MOST = 118;
@@ -22,6 +23,7 @@ export const LEFT_OUT_REASONS = {
   forLength: 'left out to keep the reel under two minutes',
   insideClip: 'shown inside the walkthrough clip',
   noDesktopShot: 'it has no desktop screenshot',
+  noShotDownload: 'its screenshot did not download',
   noClip: 'its video did not download',
   noLayout: 'the reel has no layout for it yet',
 };
@@ -54,6 +56,7 @@ const SCENE_CANDIDATE_BUILDERS = {
   chapter: () => ({ leftOut: LEFT_OUT_REASONS.insideClip }),
 };
 
+// How long a card's words are fully on screen, between its fades.
 export function readingSeconds(wordCount) {
   return roundUpToTenth(
     Math.max(
@@ -61,6 +64,11 @@ export function readingSeconds(wordCount) {
       READING_SETTLE_SECONDS + wordCount / READING_WORDS_PER_SECOND,
     ),
   );
+}
+
+// The fades come on top of the reading time, so even the shortest card is wholly visible for 4.5 s.
+export function cardSeconds(wordCount) {
+  return roundUpToTenth(readingSeconds(wordCount) + 2 * FADE_SECONDS);
 }
 
 export function screenshotSeconds(hasBefore) {
@@ -72,11 +80,11 @@ export function screenshotSeconds(hasBefore) {
   );
 }
 
-// clipSecondsByUrl holds the length of each walkthrough video that downloaded.
-export function planReel(storyboard, clipSecondsByUrl) {
-  const { candidates, leftOut } = listCandidates(storyboard, clipSecondsByUrl);
+// downloadedMedia has an entry for each picture or video that downloaded, with a video's length in seconds.
+export function planReel(storyboard, downloadedMedia) {
+  const { candidates, leftOut } = listCandidates(storyboard, downloadedMedia);
   const { chosen, leftOutForLength } = chooseWithinLength(candidates);
-  const totalSeconds = expandDetailsWhileRoom(chosen);
+  const totalSeconds = sumSeconds(chosen);
   return {
     pullRequest: storyboard.pullRequest,
     head: storyboard.head,
@@ -89,7 +97,7 @@ export function planReel(storyboard, clipSecondsByUrl) {
   };
 }
 
-function listCandidates(storyboard, clipSecondsByUrl) {
+function listCandidates(storyboard, downloadedMedia) {
   const candidates = [
     buildCardCandidate(describeTitleCard(storyboard), {
       id: 'title',
@@ -102,7 +110,7 @@ function listCandidates(storyboard, clipSecondsByUrl) {
   storyboard.scenes.forEach((scene, order) => {
     const outcome = buildSceneCandidate(storyboard, scene, {
       order,
-      clipSecondsByUrl,
+      downloadedMedia,
       isFirstWalkthrough,
     });
     if (outcome.leftOut) {
@@ -132,6 +140,7 @@ function buildSceneCandidate(storyboard, scene, context) {
         id: scene.id,
         title: card.heading,
         order: context.order,
+        staleCommits: listStaleCommits(scene.evidence),
       }),
     };
   }
@@ -140,36 +149,48 @@ function buildSceneCandidate(storyboard, scene, context) {
   return buildCandidate(storyboard, scene, context);
 }
 
-function buildCardCandidate(card, { id, title, order }) {
+function buildCardCandidate(card, { id, title, order, staleCommits = [] }) {
   return {
     order,
     isRequired: REQUIRED_LAYOUTS.has(card.layout),
+    isStory: card.layout === 'statement',
     priority: OPTIONAL_PRIORITIES[card.layout] ?? 0,
-    seconds: readingSeconds(countCardWords(card, false)),
-    detailedSeconds: readingSeconds(countCardWords(card, true)),
+    seconds: cardSeconds(countCardWords(card, false)),
+    detailedSeconds: cardSeconds(countCardWords(card, true)),
     isDetailed: false,
-    segment: { id, title, kind: 'card', card },
+    segment: { id, title, kind: 'card', staleCommits, card },
   };
 }
 
-function buildScreenshotsCandidate(storyboard, scene, { order }) {
+// A before shot that did not download leaves the after shot to pan alone.
+function buildScreenshotsCandidate(
+  storyboard,
+  scene,
+  { order, downloadedMedia },
+) {
   const { desktop, page } = scene.content;
   if (!desktop.after) return { leftOut: LEFT_OUT_REASONS.noDesktopShot };
+  if (!downloadedMedia[desktop.after]) {
+    return { leftOut: LEFT_OUT_REASONS.noShotDownload };
+  }
+  const before = downloadedMedia[desktop.before] ? desktop.before : null;
+  const staleCommits = listStaleCommits(scene.evidence);
   return {
     candidate: {
       order,
       isRequired: false,
       priority: OPTIONAL_PRIORITIES.screenshots,
-      seconds: screenshotSeconds(Boolean(desktop.before)),
+      seconds: screenshotSeconds(Boolean(before)),
       segment: {
         id: scene.id,
-        title: desktop.before ? `${page}, before and after` : page,
+        title: before ? `${page}, before and after` : page,
         kind: 'screenshots',
+        staleCommits,
         screenshots: {
           page,
-          before: desktop.before,
+          before,
           after: desktop.after,
-          staleNote: describeStaleNote(storyboard, scene.evidence),
+          staleNote: describeStaleNote(storyboard, staleCommits),
         },
       },
     },
@@ -179,11 +200,12 @@ function buildScreenshotsCandidate(storyboard, scene, { order }) {
 function buildWalkthroughCandidate(
   storyboard,
   scene,
-  { order, clipSecondsByUrl, isFirstWalkthrough },
+  { order, downloadedMedia, isFirstWalkthrough },
 ) {
   const video = scene.content.video;
-  const clipSeconds = video ? clipSecondsByUrl[video] : undefined;
+  const clipSeconds = video ? downloadedMedia[video]?.seconds : undefined;
   if (!clipSeconds) return { leftOut: LEFT_OUT_REASONS.noClip };
+  const staleCommits = listStaleCommits(scene.evidence);
   return {
     candidate: {
       order,
@@ -194,18 +216,20 @@ function buildWalkthroughCandidate(
         id: scene.id,
         title: scene.onScreen,
         kind: 'walkthrough',
+        staleCommits,
         clip: {
           video,
-          staleNote: describeStaleNote(storyboard, scene.evidence),
+          staleNote: describeStaleNote(storyboard, staleCommits),
         },
       },
     },
   };
 }
 
+// The story is told in full before anything optional takes the room.
 function chooseWithinLength(candidates) {
   const chosen = candidates.filter((candidate) => candidate.isRequired);
-  let totalSeconds = sumSeconds(chosen);
+  let totalSeconds = expandStoryWhileRoom(chosen);
   const leftOutForLength = [];
   const optional = candidates
     .filter((candidate) => !candidate.isRequired)
@@ -232,9 +256,10 @@ function chooseWithinLength(candidates) {
 }
 
 // A story card shows its heading alone when the reel is short of room, and its details when there is room.
-function expandDetailsWhileRoom(chosen) {
+function expandStoryWhileRoom(chosen) {
   let totalSeconds = sumSeconds(chosen);
-  for (const candidate of [...chosen].sort(byOrder)) {
+  const storyCards = chosen.filter((candidate) => candidate.isStory);
+  for (const candidate of storyCards.sort(byOrder)) {
     const extraSeconds = (candidate.detailedSeconds ?? 0) - candidate.seconds;
     if (extraSeconds <= 0) continue;
     if (totalSeconds + extraSeconds > REEL_SECONDS_AT_MOST) continue;

@@ -1,6 +1,4 @@
-// How every showcase video is encoded, so a walkthrough and a reel join without re-encoding.
-
-import { dirname, join } from 'node:path';
+// How every showcase video is encoded: the walkthrough recorder and the reel share one frame size, rate and set of H.264 options.
 
 export const FRAME_SIZE = { width: 1920, height: 1080 };
 export const FRAMES_PER_SECOND = 30;
@@ -22,9 +20,7 @@ export function readFfmpegPath(environment = process.env) {
   return environment['FFMPEG'] || 'ffmpeg';
 }
 
-// ffprobe ships beside ffmpeg, so a custom FFMPEG brings its own.
+// tools/lib/ffmpeg.sh picks the ffprobe that matches the ffmpeg in use and passes it here.
 export function readFfprobePath(environment = process.env) {
-  if (environment['FFPROBE']) return environment['FFPROBE'];
-  const ffmpeg = readFfmpegPath(environment);
-  return ffmpeg.includes('/') ? join(dirname(ffmpeg), 'ffprobe') : 'ffprobe';
+  return environment['FFPROBE'] || 'ffprobe';
 }

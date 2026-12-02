@@ -125,6 +125,25 @@ describe('segment command lines', () => {
     );
   });
 
+  it('passes a clip’s own frames through, time-lapse badges and all, adding only the overlay and fades', () => {
+    const ffmpegArguments = buildClipArguments({
+      clip: 'node-update.mp4',
+      overlay: 'note.png',
+      seconds: 36.9,
+      output: 'walk-segment.mp4',
+    });
+    assert.deepEqual(ffmpegArguments.slice(3, 7), [
+      '-i',
+      'node-update.mp4',
+      '-i',
+      'note.png',
+    ]);
+    assert.equal(
+      readFilter(ffmpegArguments),
+      '[0:v]fps=30,scale=1920:1080,setsar=1[clip];[clip][1:v]overlay=0:0,fade=t=in:st=0:d=0.4,fade=t=out:st=36.5:d=0.4,format=yuv420p[segment]',
+    );
+  });
+
   it('plays a walkthrough at its own pace, only fading and overlaying it', () => {
     const filter = readFilter(
       buildClipArguments({

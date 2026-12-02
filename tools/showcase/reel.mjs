@@ -21,7 +21,6 @@ import { renderCardPage, renderOverlayPage } from './reel-cards.mjs';
 import {
   buildCardArguments,
   buildClipArguments,
-  buildGifArguments,
   buildJoinArguments,
   buildPanArguments,
   buildPosterArguments,
@@ -31,12 +30,14 @@ import {
   renderConcatList,
 } from './reel-filters.mjs';
 import {
+  LEFT_OUT_REASONS,
   REEL_SECONDS_AT_LEAST,
   REEL_SECONDS_AT_MOST,
   SCREENSHOT_TIMING,
   planReel,
 } from './reel-plan.mjs';
 import { recordManifestItems } from './showcase-manifest.mjs';
+import { shortenCommit } from './storyboard.mjs';
 import { formatClock } from './walkthrough-media.mjs';
 import {
   FRAME_SIZE,
@@ -57,8 +58,7 @@ const PLAYER_FILES = {
   poster: 'reel-poster.png',
 };
 const GIF_WIDTH = 800;
-const SHORT_COMMIT_LENGTH = 7;
-const DOWNLOAD_ATTEMPTS = 3;
+const DOWNLOAD_ATTEMPTS = 2;
 const DOWNLOAD_RETRY_MILLISECONDS = 2000;
 const POSTER_SHARE_OF_TITLE_CARD = 0.6;
 
@@ -115,7 +115,7 @@ export function listReelMedia(storyboard) {
 export function buildPlayerData(plan) {
   return {
     pullRequest: plan.pullRequest,
-    commit: shortCommit(plan.head),
+    commit: shortenCommit(plan.head),
     kind: REEL_KIND,
     videos: [
       {
@@ -144,7 +144,8 @@ export function renderReelComment({
     marker,
     isOnOwnPullRequest ? '## Reel' : `## Reel of #${plan.pullRequest}`,
     '',
-    `A ${formatClock(plan.totalSeconds)} reel of ${subject} that plays by itself, made at \`${shortCommit(plan.head)}\` by \`tools/showcase/reel.sh\` from its storyboard. Each card is held long enough to read; the walkthrough plays at its recorded pace.`,
+    `A ${formatClock(plan.totalSeconds)} reel of ${subject} that plays by itself, made by \`tools/showcase/reel.sh\` from its storyboard at head \`${shortenCommit(plan.head)}\`. Each card is held long enough to read; the walkthrough plays at its recorded pace.`,
+    ...describeCapturedElsewhere(plan),
     '',
     ...plan.segments.map(
       (segment, index) =>
@@ -157,13 +158,27 @@ export function renderReelComment({
     '',
     `**[Download the mp4](${mediaUrlBase}/${PLAYER_FILES.video})**, ${FRAME_SIZE.width} × ${FRAME_SIZE.height}.`,
   ];
-  if (plan.leftOut.length > 0) {
+  const leftOut = plan.leftOut.filter(
+    (item) => item.reason !== LEFT_OUT_REASONS.insideClip,
+  );
+  if (leftOut.length > 0) {
     lines.push(
       '',
-      `Not in the reel: ${plan.leftOut.map((item) => `\`${item.id}\` (${item.reason})`).join(', ')}.`,
+      `Not in the reel: ${leftOut.map((item) => `\`${item.id}\` (${item.reason})`).join(', ')}.`,
     );
   }
   return lines.join('\n') + '\n';
+}
+
+function describeCapturedElsewhere(plan) {
+  const capturedElsewhere = plan.segments.filter(
+    (segment) => segment.staleCommits?.length > 0,
+  );
+  if (capturedElsewhere.length === 0) return [];
+  return [
+    '',
+    `Captured at another commit than head, and marked so on screen: ${capturedElsewhere.map((segment) => `\`${segment.id}\` at \`${segment.staleCommits.join('`, `')}\``).join(', ')}.`,
+  ];
 }
 
 export function buildReelManifestItem({
@@ -175,7 +190,7 @@ export function buildReelManifestItem({
   return {
     id: REEL_ITEM_ID,
     kind: REEL_KIND,
-    commit: shortCommit(plan.head),
+    commit: shortenCommit(plan.head),
     capturedAt,
     commentMarker: marker,
     files: {
@@ -193,7 +208,7 @@ async function renderReel(pullRequestNumber) {
   const storyboard = readStoryboard(paths, pullRequestNumber);
   prepareFolders(paths);
   const mediaFiles = await downloadMedia(listReelMedia(storyboard), paths);
-  const plan = planReel(storyboard, measureClips(mediaFiles));
+  const plan = planReel(storyboard, describeDownloadedMedia(mediaFiles));
   writeJson(paths.plan, plan);
   await renderPictures(plan, paths);
   const segmentFiles = plan.segments.map((segment, index) =>
@@ -242,19 +257,33 @@ async function downloadMedia(urls, paths) {
 // GitHub's raw screenshot links answer 503 now and then under load.
 async function fetchWithRetries(url) {
   for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
-    const response = await fetch(url);
-    if (response.ok) return Buffer.from(await response.arrayBuffer());
+    const bytes = await fetchOnce(url);
+    if (bytes) return bytes;
     if (attempt < DOWNLOAD_ATTEMPTS) await pause(DOWNLOAD_RETRY_MILLISECONDS);
   }
   return null;
 }
 
-function measureClips(mediaFiles) {
+async function fetchOnce(url) {
+  try {
+    const response = await fetch(url);
+    return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+  } catch {
+    return null;
+  }
+}
+
+function describeDownloadedMedia(mediaFiles) {
   return Object.fromEntries(
-    Object.entries(mediaFiles)
-      .filter(([, file]) => file.endsWith('.mp4'))
-      .map(([url, file]) => [url, measureVideoSeconds(file)]),
+    Object.entries(mediaFiles).map(([url, file]) => [
+      url,
+      { seconds: isVideo(file) ? measureVideoSeconds(file) : null },
+    ]),
   );
+}
+
+function isVideo(file) {
+  return file.endsWith('.mp4');
 }
 
 function measureVideoSeconds(file) {
@@ -394,12 +423,6 @@ function writePlayer(plan, segmentFiles, paths) {
   const video = join(paths.playerDir, PLAYER_FILES.video);
   runFfmpeg(buildJoinArguments({ listFile, output: video }));
   runFfmpeg(
-    buildGifArguments({
-      video,
-      output: join(paths.playerDir, PLAYER_FILES.gif),
-    }),
-  );
-  runFfmpeg(
     buildPosterArguments({
       video,
       atSeconds: plan.segments[0].seconds * POSTER_SHARE_OF_TITLE_CARD,
@@ -471,10 +494,6 @@ function runFfmpeg(ffmpegArguments) {
 
 function pause(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
-
-function shortCommit(commit) {
-  return commit.slice(0, SHORT_COMMIT_LENGTH);
 }
 
 function readJson(file) {

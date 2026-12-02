@@ -10,7 +10,7 @@ import {
 
 const MEDIA = 'https://media.example/pr/252/b52ac50-20261202T090000Z';
 const HEAD = 'b52ac5035bf3424d167749bc6b2c64a02aed8ba1';
-const MARKER = '<!-- showcase-reel -->';
+const MARKER = '<!-- showcase-reel:252 -->';
 
 const PLAN = {
   pullRequest: 252,
@@ -35,9 +35,14 @@ const PLAN = {
       title: 'Configuring a node',
       startsAt: 13.1,
       seconds: 89.7,
+      staleCommits: ['d78ff75'],
     },
   ],
   leftOut: [
+    {
+      id: 'node-configuration-chapter-1',
+      reason: 'shown inside the walkthrough clip',
+    },
     { id: 'verified', reason: 'left out to keep the reel under two minutes' },
   ],
 };
@@ -80,7 +85,7 @@ describe('the reel’s player, comment and manifest item', () => {
     assert.ok(comment.startsWith(`${MARKER}\n## Reel\n`));
     assert.match(
       comment,
-      /A 1:56 reel of this PR that plays by itself, made at `b52ac50`/,
+      /A 1:56 reel of this PR that plays by itself, made by `tools\/showcase\/reel.sh` from its storyboard at head `b52ac50`/,
     );
     assert.match(comment, /3\. 0:13 Configuring a node/);
     assert.ok(comment.includes(`<img src="${MEDIA}/reel.gif" width="800">`));
@@ -90,6 +95,20 @@ describe('the reel’s player, comment and manifest item', () => {
       comment,
       /Not in the reel: `verified` \(left out to keep the reel under two minutes\)\./,
     );
+  });
+
+  it('says which parts were captured at another commit than head', () => {
+    const comment = renderReelComment({
+      plan: PLAN,
+      mediaUrlBase: MEDIA,
+      marker: MARKER,
+      commentingPullRequest: 252,
+    });
+    assert.match(
+      comment,
+      /Captured at another commit than head, and marked so on screen: `node-configuration` at `d78ff75`\./,
+    );
+    assert.doesNotMatch(comment, /chapter-1/);
   });
 
   it('names the PR it shows when posted on another', () => {

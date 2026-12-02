@@ -7,9 +7,6 @@ import {
   H264_OPTIONS,
 } from './video-encoding.mjs';
 
-export const GIF_FILTER =
-  'fps=8,scale=800:-1:flags=lanczos,split[frames][copy];[frames]palettegen=max_colors=128[palette];[copy][palette]paletteuse=dither=bayer';
-
 const PAN_PIXELS_PER_SECOND = 150;
 const BACKDROP_COLOUR = '0x0f151e';
 const PNG_SIGNATURE = Buffer.from([
@@ -221,10 +218,6 @@ export function buildJoinArguments({ listFile, output }) {
     '+faststart',
     output,
   ];
-}
-
-export function buildGifArguments({ video, output }) {
-  return ['-v', 'error', '-y', '-i', video, '-vf', GIF_FILTER, output];
 }
 
 export function buildPosterArguments({ video, atSeconds, output }) {

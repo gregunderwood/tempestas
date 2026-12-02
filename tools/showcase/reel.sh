@@ -9,7 +9,6 @@ set -euo pipefail
 readonly USAGE="Usage: tools/showcase/reel.sh [--local | --comment-on <pr>] <pr>"
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly TOOL_NAME="reel"
-readonly COMMENT_MARKER="<!-- showcase-reel -->"
 readonly REEL_SCRIPT="$REPO_ROOT/tools/showcase/reel.mjs"
 
 source "$REPO_ROOT/tools/lib/console.sh"
@@ -22,17 +21,21 @@ COMMENT_ON=""
 IS_LOCAL=false
 WORK_DIR=""
 FFMPEG_PATH=""
+FFPROBE_PATH=""
+COMMENT_MARKER=""
 
 main() {
   parse_arguments "$@"
   cd "$REPO_ROOT"
   FFMPEG_PATH="$(find_ffmpeg)"
+  FFPROBE_PATH="$(find_ffprobe "$FFMPEG_PATH")"
   require_storyboard_at_head
   $IS_LOCAL || require_media_storage
   WORK_DIR="$(mktemp -d -t reel.XXXXXX)"
   trap tear_down EXIT
 
   render_reel
+  convert_reel_to_gif
   if $IS_LOCAL; then
     say "Nothing uploaded or posted. The reel is in $(player_folder)"
     return
@@ -55,6 +58,8 @@ parse_arguments() {
   PULL_REQUEST="$1"
   COMMENT_ON="${COMMENT_ON:-$PULL_REQUEST}"
   [[ "$COMMENT_ON" =~ ^[0-9]+$ ]] || usage_error
+  # Named for the PR shown, so reels of two PRs posted on one never overwrite each other.
+  COMMENT_MARKER="<!-- showcase-reel:$PULL_REQUEST -->"
 }
 
 usage_error() {
@@ -76,7 +81,12 @@ require_storyboard_at_head() {
 
 render_reel() {
   say "Rendering the reel of PR #$PULL_REQUEST"
-  FFMPEG="$FFMPEG_PATH" node "$REEL_SCRIPT" render "$PULL_REQUEST"
+  FFMPEG="$FFMPEG_PATH" FFPROBE="$FFPROBE_PATH" node "$REEL_SCRIPT" render "$PULL_REQUEST"
+}
+
+convert_reel_to_gif() {
+  say "Converting the reel to a GIF"
+  "$FFMPEG_PATH" -v error -y -i "$(player_folder)/reel.mp4" -vf "$SHOWCASE_GIF_FILTER" "$(player_folder)/reel.gif"
 }
 
 player_folder() {

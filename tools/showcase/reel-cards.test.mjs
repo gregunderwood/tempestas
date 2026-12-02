@@ -92,6 +92,31 @@ describe('reel cards', () => {
     assert.equal(card.table.rows[0].isGood, true);
   });
 
+  it('calls a safety proof proven only when the PR shows it ran', () => {
+    const scene = {
+      id: 'nothing-sent-unseen',
+      act: 'Proof',
+      layout: 'safety',
+      onScreen: 'Nothing is sent that the operator did not see',
+      narration: '',
+      evidence: [],
+      content: {
+        invariant: 'A send carries exactly what the card showed.',
+        provenBy: ['refusal.spec.ts', 'a bench run on taldain'],
+        isProven: false,
+        proofs: [
+          { proof: 'refusal.spec.ts', shownBy: 'green at head' },
+          { proof: 'a bench run on taldain', shownBy: null },
+        ],
+      },
+    };
+    assert.deepEqual(describeSceneCard(storyboard, scene).details, [
+      'A send carries exactly what the card showed.',
+      'Proven by refusal.spec.ts.',
+      'To be proven by a bench run on taldain.',
+    ]);
+  });
+
   it('opens on the PR’s title and ends on its link', () => {
     assert.equal(
       describeTitleCard(storyboard).heading,

@@ -2,8 +2,8 @@
 
 import { escapeHtml } from './deck.mjs';
 import { countWords, limitWords, splitSentences } from './markdown-text.mjs';
+import { shortenCommit } from './storyboard.mjs';
 
-const SHORT_COMMIT_LENGTH = 7;
 const DETAIL_WORDS_AT_MOST = 40;
 const HEADING_WORDS_AT_MOST = 24;
 const FINDING_WORDS_AT_MOST = 22;
@@ -100,8 +100,8 @@ function describeApiCard(scene) {
       header: [
         'Request',
         'Call',
-        `Before, ${shortCommit(content.base)}`,
-        `After, ${shortCommit(content.head)}`,
+        `Before, ${shortenCommit(content.base)}`,
+        `After, ${shortenCommit(content.head)}`,
       ],
       rows: content.requests.map((request) => ({
         cells: [
@@ -134,8 +134,8 @@ function describeRedGreenCard(scene) {
     table: {
       header: [
         'Spec',
-        `At the base, ${shortCommit(content.base)}`,
-        `At head, ${shortCommit(content.head)}`,
+        `At the base, ${shortenCommit(content.base)}`,
+        `At head, ${shortenCommit(content.head)}`,
       ],
       rows: content.specs.map((spec) => ({
         cells: [spec.spec.split('/').at(-1), spec.base, spec.head],
@@ -145,11 +145,20 @@ function describeRedGreenCard(scene) {
   };
 }
 
+// The plan names its proofs before the work, so only a proof the PR shows ran is called proven.
 function describeSafetyCard(scene) {
+  const { invariant, proofs } = scene.content;
+  const shown = proofs.filter((proof) => proof.shownBy !== null);
+  const planned = proofs.filter((proof) => proof.shownBy === null);
   return {
     details: [
-      scene.content.invariant,
-      `Proven by ${scene.content.provenBy.join('; ')}.`,
+      invariant,
+      ...(shown.length > 0
+        ? [`Proven by ${shown.map((proof) => proof.proof).join('; ')}.`]
+        : []),
+      ...(planned.length > 0
+        ? [`To be proven by ${planned.map((proof) => proof.proof).join('; ')}.`]
+        : []),
     ],
   };
 }
@@ -181,21 +190,25 @@ function describeNextCard(scene) {
 
 function describeFooter(storyboard, evidence) {
   return {
-    source: `#${storyboard.pullRequest} at ${shortCommit(storyboard.head)}`,
-    staleNote: describeStaleNote(storyboard, evidence),
+    source: `#${storyboard.pullRequest} at ${shortenCommit(storyboard.head)}`,
+    staleNote: describeStaleNote(storyboard, listStaleCommits(evidence)),
   };
 }
 
-export function describeStaleNote(storyboard, evidence) {
-  const staleCommits = [
+export function listStaleCommits(evidence) {
+  return [
     ...new Set(
       evidence
         .filter((reference) => reference.isStale && reference.commit)
-        .map((reference) => shortCommit(reference.commit)),
+        .map((reference) => shortenCommit(reference.commit)),
     ),
   ];
+}
+
+// Evidence from another commit may be older than head or from a later build, so the note says only that it differs.
+export function describeStaleNote(storyboard, staleCommits) {
   if (staleCommits.length === 0) return null;
-  return `Captured at ${staleCommits.join(', ')}, before head ${shortCommit(storyboard.head)}`;
+  return `Captured at ${staleCommits.join(', ')}, not at head ${shortenCommit(storyboard.head)}`;
 }
 
 export function countCardWords(card, isDetailed) {
@@ -269,8 +282,4 @@ function renderPage(body, background) {
 ${body}
 </body></html>
 `;
-}
-
-function shortCommit(commit) {
-  return String(commit ?? 'unknown').slice(0, SHORT_COMMIT_LENGTH);
 }
