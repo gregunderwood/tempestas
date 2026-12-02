@@ -216,6 +216,7 @@ line is claimed without a name:
   changing `sensorSettings` makes it false again; a rename does not. Each database numbers its own sends, so after a
   failover and back the node may run another leader's send under the same revision; the `id` tells
   them apart, and a send whose answer was lost still counts once the node names it.
+  `configuration.runningSend` is that send, so the web app can say what a new one changes.
 - **`SETTINGS_NOT_APPLIED`** is kept on the node as `configuration.settingsProblem`. Only a hello
   that reports a revision, or one from a restarted agent (a new `bootId`), clears it. The node
   says hello with no revision while it runs on a fallback, and raises the alarm again straight

@@ -1,4 +1,4 @@
-import { DeviceRole } from '@tempestas/domain';
+import { DeviceRole, NO_CONFIGURATION_SUMMARY } from '@tempestas/domain';
 import { device, heatTape, node } from '../zones/zone-fixtures';
 import {
   buildCreatePayload,
@@ -28,6 +28,10 @@ describe('a new device form', () => {
   it('leaves the on level unchosen, so nobody saves a guess', () => {
     expect(emptyDeviceForm().onLevel).toBeNull();
   });
+
+  it('leaves what the load does while cut off unchosen too', () => {
+    expect(emptyDeviceForm().isOnWhenCutOff).toBeNull();
+  });
 });
 
 describe('the payloads a device form sends', () => {
@@ -47,6 +51,7 @@ describe('the payloads a device form sends', () => {
       ...readDeviceForm(device()),
       inputBtuPerHour: 40_000,
       role: DeviceRole.HeatTape,
+      isOnWhenCutOff: true,
     } as CompleteDeviceFormValue);
     expect(edit).toEqual({
       zoneId: 'z-pump',
@@ -54,6 +59,7 @@ describe('the payloads a device form sends', () => {
       role: DeviceRole.HeatTape,
       gpio: 5,
       onLevel: 1,
+      isOnWhenCutOff: true,
       onDelayDuration: 300,
       inputBtuPerHour: 40_000,
     });
@@ -79,6 +85,20 @@ describe('the pins a device form offers', () => {
     expect(listPinChoices(undefined, [device()], device())).toEqual([
       { pin: 5, usedBy: null },
     ]);
+  });
+
+  it('offers every header pin on a node that takes its settings from the server', () => {
+    const configurable = {
+      ...patji,
+      capabilities: { ...patji.capabilities, gpio: undefined },
+      configuration: { ...NO_CONFIGURATION_SUMMARY, takesConfig: true },
+    };
+    const pins = listPinChoices(configurable, [device()], null).map(
+      (choice) => choice.pin,
+    );
+    expect(pins[0]).toBe(2);
+    expect(pins[pins.length - 1]).toBe(27);
+    expect(pins).toHaveLength(26);
   });
 
   it('offers nothing until a node is chosen', () => {

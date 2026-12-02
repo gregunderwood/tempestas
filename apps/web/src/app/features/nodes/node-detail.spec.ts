@@ -11,12 +11,15 @@ import type {
   Device,
   Node,
   QuietSensor,
+  NodeConfigurationRequest,
+  NodeConfigurationSend,
   Reading,
   SystemStatus,
   ReadingStats,
   SegmentStats,
 } from '@tempestas/domain';
 import {
+  NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
   NodeStatus,
   NodeUpdateOutcome,
@@ -31,6 +34,10 @@ import {
   type FakeRealtime,
 } from '../../testing/fake-realtime';
 import { NodeDetail, STATS_REFRESH_THROTTLE_MILLISECONDS } from './node-detail';
+import {
+  configurationSend,
+  configurationSummary,
+} from './node-configuration-fixtures';
 import { PageHeading } from '../../core/page-heading';
 
 const PAST_BOUNDARY_AND_SLACK_MILLISECONDS = 61_500;
@@ -137,6 +144,7 @@ function node(overrides: Partial<Node> = {}): Node {
     online: true,
     availableUpdate: null,
     updateSummary: NO_UPDATE_SUMMARY,
+    configuration: NO_CONFIGURATION_SUMMARY,
     ...overrides,
   } as unknown as Node;
 }
@@ -174,6 +182,13 @@ function renderNodeDetail(
     slug?: string;
     updateNode?: (id: string, request: NodeUpdateRequest) => Observable<Node>;
     quietSensors?: QuietSensor[];
+    sendNodeConfiguration?: (
+      id: string,
+      confirmed: NodeConfigurationRequest,
+    ) => Observable<Node>;
+    fetchNodeConfigurations?: (
+      id: string,
+    ) => Observable<NodeConfigurationSend[]>;
   } = {},
 ): HTMLElement {
   statsRequestCount = 0;
@@ -200,6 +215,9 @@ function renderNodeDetail(
           },
           fetchDevices: () => of(options.devices ?? []),
           updateNode: options.updateNode,
+          sendNodeConfiguration: options.sendNodeConfiguration,
+          fetchNodeConfigurations:
+            options.fetchNodeConfigurations ?? (() => of([])),
         },
       },
       {
@@ -258,6 +276,47 @@ describe('NodeDetail', () => {
     clickButton(page, 'Update to 1.1.1');
 
     expect(updateNode).toHaveBeenCalledWith('n1', { version: '1.1.1' });
+  });
+
+  it('sends the configuration the card showed, for this node', async () => {
+    const sendNodeConfiguration = vi.fn<
+      (id: string, confirmed: NodeConfigurationRequest) => Observable<Node>
+    >((nodeId) => of(node({ id: nodeId })));
+    const page = renderNodeDetail({
+      node: node({ configuration: configurationSummary() }),
+      sendNodeConfiguration,
+    });
+
+    clickButton(page, 'Send to node');
+    await TestBed.inject(ApplicationRef).whenStable();
+    clickButton(page, 'Send');
+
+    expect(sendNodeConfiguration).toHaveBeenCalledWith('n1', {
+      sensor: { kind: 'scd4x' },
+      lines: [{ pin: 20, failsafe: 1 }],
+    });
+  });
+
+  it("lists the node's sends once it has one", async () => {
+    const fetchNodeConfigurations = vi.fn(() =>
+      of([
+        configurationSend({ id: 'send-2', revision: 2 }),
+        configurationSend(),
+      ]),
+    );
+    const page = renderNodeDetail({
+      node: node({
+        configuration: configurationSummary({
+          lastSend: configurationSend({ id: 'send-2', revision: 2 }),
+        }),
+      }),
+      fetchNodeConfigurations,
+    });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(fetchNodeConfigurations).toHaveBeenCalledWith('n1');
+    expect(page.textContent).toContain('Revision 2: accepted');
+    expect(page.textContent).toContain('Revision 1: accepted');
   });
 
   async function confirmUpdate(page: HTMLElement): Promise<void> {

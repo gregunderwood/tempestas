@@ -1,0 +1,399 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import {
+  NodeConfigurationOutcome,
+  isSameConfiguration,
+  type Device,
+  type Node,
+  type NodeConfigurationRequest,
+  type NodeConfigurationSend,
+} from '@tempestas/domain';
+import {
+  SEND_OUTCOME_LABELS,
+  buildConfigurationRequest,
+  describeLineChange,
+  describeLineFailsafe,
+  describeSensor,
+  describeStanding,
+  hasSensorChanged,
+  joinNames,
+  listLineChanges,
+  listRunsWhileUnclaimedNames,
+} from './node-configuration-view';
+
+interface PendingConfirmation {
+  nodeId: string;
+  request: NodeConfigurationRequest;
+}
+
+export const SHOWN_SENDS = 5;
+
+@Component({
+  selector: 'temp-node-configuration-card',
+  imports: [
+    DatePipe,
+    RouterLink,
+    MatButtonModule,
+    MatCardModule,
+    MatProgressBarModule,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <mat-card appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>Configuration</mat-card-title>
+        <mat-card-subtitle>{{ standing() }}</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (!summary().takesConfig) {
+          <p class="quiet">
+            This node's sensor and relay lines are set on the node itself.
+          </p>
+        } @else {
+          @if (summary().settingsProblem; as problem) {
+            <p class="problem" role="alert">
+              The node could not apply its saved settings: {{ problem }}
+            </p>
+          }
+
+          <section class="part">
+            <div class="part__head">
+              <h3>Sensor</h3>
+              @if (!isFollower()) {
+                <button mat-button (click)="sensorEditRequested.emit()">
+                  Edit sensor
+                </button>
+              }
+            </div>
+            <p class="sensor">{{ sensor() }}</p>
+          </section>
+
+          <section class="part">
+            <h3>Relay lines</h3>
+            <ul class="lines">
+              @for (line of summary().lines; track line.deviceId) {
+                <li
+                  class="line"
+                  [class.line--undecided]="line.failsafe === null"
+                >
+                  <span class="line__name">{{ line.deviceName }}</span>
+                  <span class="line__facts">
+                    BCM {{ line.pin }} ·
+                    {{ line.onLevel === 0 ? 'active-low' : 'active-high' }} ·
+                    {{ describeLineFailsafe(line) }}
+                  </span>
+                </li>
+              } @empty {
+                <li class="quiet">
+                  No devices on this node, so it would claim no lines.
+                </li>
+              }
+            </ul>
+            @if (hasUndecidedLine()) {
+              <p class="quiet">
+                Choose what each load does while cut off on the
+                <a routerLink="/devices">devices page</a>.
+              </p>
+            }
+          </section>
+
+          @if (isSending()) {
+            <p class="progress" role="status">Sending…</p>
+            <mat-progress-bar mode="indeterminate" />
+          } @else if (isAwaitingAnswer()) {
+            <p class="progress" role="status">
+              Waiting for {{ node().displayName }} to answer…
+            </p>
+            <mat-progress-bar mode="indeterminate" />
+          } @else if (shownConfirmation()) {
+            <div class="confirm">
+              <p>Send this to {{ node().displayName }}?</p>
+              <ul>
+                @if (isSensorChanging()) {
+                  <li>Sets the sensor: {{ sensor() }}.</li>
+                }
+                @for (change of lineChanges(); track change.pin) {
+                  <li>{{ describeLineChange(change) }}</li>
+                }
+              </ul>
+              @if (runsWhileUnclaimedNames().length > 0) {
+                <p class="caution">
+                  {{ joinNames(runsWhileUnclaimedNames()) }}
+                  {{ runsWhileUnclaimedNames().length === 1 ? 'is' : 'are' }}
+                  active-low on a pin that rests low at power-on, so the relay
+                  runs from power-on until the agent claims the pin, unless a
+                  firmware gpio= line or a pull-up holds it off.
+                </p>
+              }
+              <p class="caution">
+                Applying any change restarts the agent, so every claimed line
+                drops to its failsafe level for a few seconds.
+                @if (manualDeviceNames().length > 0) {
+                  {{ joinNames(manualDeviceNames()) }}
+                  {{ manualDeviceNames().length === 1 ? 'has' : 'have' }}
+                  rules off, so
+                  {{
+                    manualDeviceNames().length === 1 ? 'it stays' : 'they stay'
+                  }}
+                  there until switched.
+                } @else {
+                  A device with rules off stays there until switched.
+                }
+              </p>
+              <div class="actions">
+                <button mat-flat-button (click)="confirm()">Send</button>
+                <button mat-button (click)="confirmation.set(null)">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          } @else if (!isFollower()) {
+            <div class="actions">
+              <button mat-flat-button [disabled]="!canSend()" (click)="ask()">
+                Send to node
+              </button>
+            </div>
+          }
+          @if (summary().cannotSendBecause; as reason) {
+            <p class="blocked">{{ reason }}</p>
+          }
+        }
+
+        @if (shownSends().length > 0) {
+          <section class="part">
+            <h3>Sends</h3>
+            <ul class="sends">
+              @for (send of shownSends(); track send.id) {
+                <li class="send" [class.send--bad]="isBadOutcome(send)">
+                  Revision {{ send.revision }}: {{ labelOutcome(send) }},
+                  {{ send.answeredAt ?? send.sentAt | date: 'MMM d, HH:mm' }}
+                  @if (send.reason) {
+                    <span class="reason">{{ send.reason }}</span>
+                  }
+                  @for (refused of send.refusedPins; track refused.pin) {
+                    <span class="reason"
+                      >Pin {{ refused.pin }}: {{ refused.reason }}</span
+                    >
+                  }
+                </li>
+              }
+            </ul>
+            @if (earlierSendCount() > 0) {
+              <p class="quiet">And {{ earlierSendCount() }} earlier.</p>
+            }
+          </section>
+        }
+      </mat-card-content>
+    </mat-card>
+  `,
+  styles: `
+    :host {
+      display: block;
+    }
+    mat-card {
+      margin-bottom: 1rem;
+      max-width: 46rem;
+    }
+    h3 {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 500;
+    }
+    .part {
+      margin-bottom: 0.75rem;
+    }
+    .part__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .sensor {
+      margin: 0.25rem 0 0;
+    }
+    .lines,
+    .sends {
+      list-style: none;
+      margin: 0.25rem 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .line {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0 1rem;
+    }
+    .line__name {
+      font-weight: 500;
+    }
+    .line__facts {
+      font-size: 0.85rem;
+      opacity: 0.8;
+    }
+    .line--undecided .line__facts {
+      color: var(--temp-gauge-orange);
+      opacity: 1;
+    }
+    .confirm ul {
+      margin: 0.25rem 0 0.5rem;
+      padding-left: 1.25rem;
+    }
+    .confirm p {
+      margin: 0 0 0.5rem;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 0.25rem 0 0.5rem;
+    }
+    .progress {
+      margin: 0 0 0.5rem;
+    }
+    .caution {
+      color: var(--temp-gauge-orange);
+    }
+    .problem {
+      margin: 0 0 0.75rem;
+      color: var(--mat-sys-error);
+    }
+    .blocked,
+    .quiet {
+      margin: 0.25rem 0 0;
+      font-size: 0.85rem;
+      opacity: 0.75;
+    }
+    .send {
+      font-size: 0.85rem;
+    }
+    .send--bad {
+      color: var(--mat-sys-error);
+    }
+    .reason {
+      display: block;
+      opacity: 0.85;
+    }
+  `,
+})
+export class NodeConfigurationCard {
+  readonly node = input.required<Node>();
+  readonly devices = input<readonly Device[]>([]);
+  readonly sends = input<readonly NodeConfigurationSend[]>([]);
+  readonly isFollower = input(false);
+  readonly isSending = input(false);
+  readonly confirmed = output<NodeConfigurationRequest>();
+  readonly sensorEditRequested = output<void>();
+
+  protected readonly confirmation = signal<PendingConfirmation | null>(null);
+
+  protected readonly summary = computed(() => this.node().configuration);
+  protected readonly standing = computed(() =>
+    describeStanding(this.summary()),
+  );
+  protected readonly sensor = computed(() =>
+    describeSensor(this.summary().sensor),
+  );
+  private readonly request = computed(() =>
+    buildConfigurationRequest(this.summary()),
+  );
+  protected readonly lineChanges = computed(() =>
+    listLineChanges(this.summary()),
+  );
+  protected readonly isSensorChanging = computed(() =>
+    hasSensorChanged(this.summary()),
+  );
+  protected readonly runsWhileUnclaimedNames = computed(() =>
+    listRunsWhileUnclaimedNames(this.summary()),
+  );
+  protected readonly manualDeviceNames = computed(() =>
+    this.devices()
+      .filter((device) => !device.rulesEnabled)
+      .map((device) => device.name),
+  );
+  protected readonly hasUndecidedLine = computed(() =>
+    this.summary().lines.some((line) => line.failsafe === null),
+  );
+  protected readonly canSend = computed(
+    () => this.summary().cannotSendBecause === null,
+  );
+  protected readonly isAwaitingAnswer = computed(
+    () => this.summary().lastSend?.outcome === NodeConfigurationOutcome.Sent,
+  );
+
+  protected readonly shownConfirmation = computed(() => {
+    const pending = this.confirmation();
+    return pending && this.isStillWhatWasAsked(pending) ? pending : null;
+  });
+
+  private readonly allSends = computed(() => {
+    const lastSend = this.summary().lastSend;
+    if (this.sends().length > 0 || !lastSend) return this.sends();
+    return [lastSend];
+  });
+  protected readonly shownSends = computed(() =>
+    this.allSends().slice(0, SHOWN_SENDS),
+  );
+  protected readonly earlierSendCount = computed(() =>
+    Math.max(0, this.allSends().length - SHOWN_SENDS),
+  );
+
+  protected readonly describeLineChange = describeLineChange;
+  protected readonly describeLineFailsafe = describeLineFailsafe;
+  protected readonly joinNames = joinNames;
+
+  constructor() {
+    effect(() => this.dropStaleConfirmation());
+  }
+
+  protected ask(): void {
+    this.confirmation.set({ nodeId: this.node().id, request: this.request() });
+  }
+
+  protected confirm(): void {
+    const pending = this.shownConfirmation();
+    this.confirmation.set(null);
+    if (pending) this.confirmed.emit(pending.request);
+  }
+
+  protected labelOutcome(send: NodeConfigurationSend): string {
+    return SEND_OUTCOME_LABELS[send.outcome];
+  }
+
+  protected isBadOutcome(send: NodeConfigurationSend): boolean {
+    return (
+      send.outcome === NodeConfigurationOutcome.Refused ||
+      send.outcome === NodeConfigurationOutcome.NoAnswer
+    );
+  }
+
+  // Dropped, not just hidden, so it does not come back unasked once the change is undone.
+  private dropStaleConfirmation(): void {
+    if (this.confirmation() && !this.shownConfirmation()) {
+      this.confirmation.set(null);
+    }
+  }
+
+  private isStillWhatWasAsked(pending: PendingConfirmation): boolean {
+    return (
+      !this.isFollower() &&
+      this.canSend() &&
+      pending.nodeId === this.node().id &&
+      isSameConfiguration(pending.request, this.request())
+    );
+  }
+}

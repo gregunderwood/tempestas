@@ -228,8 +228,9 @@ which names the sensor and lines the operator confirmed and is refused if the se
 send anything else. Each line comes from a device, whose failsafe choice has no default, and every
 send is kept with the node's answer in `node_configurations`; see
 [Configuring a node from the web](Infrastructure/Nodes.md#configuring-a-node-from-the-web). The
-confirmation itself, showing the hazard of an active-low line and the restart that drops every
-line to failsafe, belongs to the leader's web app.
+node page's confirmation lists each line claimed, changed or released, names each active-low load
+on a pin that rests low at power-on, and says the restart drops every line to failsafe, naming the
+devices with rules off that stay there; see [the node screen](Web%20App.md#the-node-screen).
 
 ## The boot-window hazard
 
