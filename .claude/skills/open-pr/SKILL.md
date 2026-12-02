@@ -1,6 +1,6 @@
 ---
 name: open-pr
-description: Open a pull request for tempestas the way this repo expects. Covers the gate, the PR body, before-and-after screenshots, and the video with its player. Use when a branch's work is done and is ready for a PR, or when a PR's screenshots or video need posting or refreshing.
+description: Open a pull request for tempestas the way this repo expects. Covers the gate, the PR body, capturing the evidence the issue's showcase plan lists, and naming what was not captured. Use when a branch's work is done and is ready for a PR, or when a PR's evidence needs capturing or refreshing.
 ---
 
 # Open a PR
@@ -48,39 +48,68 @@ Closes #N.
 
 <The gate, plus anything run on real hardware or a real stack.>
 
+## Not captured
+
+<Only when a planned item was not captured: one bullet per item, `**<id>**: <the reason>.`>
+
 ## After merge
 
 <Deploys and hardware steps still to do. Say what is deliberately left out and which issue tracks it.>
 ```
 
 If the branch has been deployed to elantris for a bench test, say so under Verified locally,
-because the box is then running code `main` does not have.
+because the box is then running code `main` does not have. Write a bench run as a bullet that
+opens `**Bench run on <host>:**`. That lead is the only way `present` counts a bench run as the
+proof of a planned safety item.
 
-## 4. Post screenshots if the PR changes what a page shows
+## 4. Capture what the showcase plan lists
 
-Shoot before and after, at desktop and phone width, before review starts. Run from the PR's
-pushed, clean head:
+Read the plan on the issue the PR closes:
 
 ```bash
-tools/pr-screenshots.sh <pr> <page>...                # e.g. 138 dashboard nodes
-tools/pr-screenshots.sh --after-only <pr> <page>...   # a page that did not exist before
-tools/pr-screenshots.sh --history <pr> <page>...      # with 30 days of simulated history
+node tools/showcase/plan-comment.mjs read <issue>
 ```
 
-A state the fake driver cannot produce, such as a follower or a failing node, is shot with the
-e2e smoke test's stubbed API and fake socket instead. Details: [docs/Testing.md, Screenshots on a
-PR](../../../docs/Testing.md#screenshots-on-a-pr).
+Run each item's tool from the PR's pushed, clean head. Each posts one comment on the PR and updates
+it on a rerun, so rerun it after pushing commits that change what it shows. The tools that read
+the plan find it through the PR body's `Closes #N`.
 
-## 5. Post a video if the PR is about interaction or touches a stack spec
+| `kind`                                              | Command                                                                                                                                                             |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshots`                                       | `tools/pr-screenshots.sh <pr> <page>...`, the `pages` from `details`. Add `--after-only` for `"mode": "after-only"` and `--history` for `"history": true`.          |
+| `walkthrough`                                       | `tools/showcase/walkthrough.sh <pr> <name>...`, each name the `script` file's name without `.walk.ts`.                                                              |
+| `api-examples`                                      | `tools/showcase/api-capture.sh <pr>`, for every `api-examples` item.                                                                                                |
+| `red-green`                                         | `tools/showcase/red-green.sh <pr>`, for every `red-green` item.                                                                                                     |
+| `safety`                                            | No tool. Its proof is the red-green spec it names, or a `**Bench run on <host>:**` bullet under Verified locally.                                                   |
+| `event-timeline`, `scenario-comparison`, `terminal` | No tool yet. Name the item under Not captured, and put anything checked by hand under Verified locally, such as `tools/sandbox/scenario.sh` run on base and branch. |
 
-Run `tools/pr-video.sh <pr>` from the PR's pushed, clean head. Add spec paths, such as
-`apps/web-e2e/src/stack/node-update.spec.ts`, to record only those. It records the Playwright stack
-specs and needs ffmpeg: `$FFMPEG`, or `ffmpeg` on the `PATH` (`sudo apt install ffmpeg`).
-It uploads the videos and a player page, and posts one comment linking both. Rerun it after pushing
-new commits; it updates the same comment. Details: [docs/Testing.md, Video of a PR](../../../docs/Testing.md#video-of-a-pr).
+- **A screenshot `setup` that starts with `Stub:`** is a state the fake driver cannot reach. Shoot
+  it from the e2e smoke test's stubbed API and fake socket: [docs/Testing.md, Screenshots on a
+  PR](../../../docs/Testing.md#screenshots-on-a-pr).
+- **Each stack's ports take one run at a time.** The walkthroughs and the video use the e2e stack's
+  7030 and 4230, like `tools/e2e-stack.sh`; the screenshots use 7020 and 4220, and the API examples 7050. Each tool refuses to start while its ports are in use.
+- **The uploads need AWS credentials.** Sign in first with `aws login`, and set `AWS_PROFILE` if
+  the profile is not the default. See [docs/Testing.md, Where PR media is
+  stored](../../../docs/Testing.md#where-pr-media-is-stored).
+- **What each tool does** is in [docs/Showcase.md](../../../docs/Showcase.md).
 
-Both this and the screenshots upload to the PR media bucket, so sign in first with `aws login`.
-See [docs/Testing.md, Where PR media is stored](../../../docs/Testing.md#where-pr-media-is-stored).
+**If the issue has no plan**, as for one started before plans, post screenshots before and after
+for a page the PR changes, as above, and a video if the PR is about interaction or adds or changes
+a stack spec:
+
+```bash
+tools/pr-video.sh <pr> [spec...]   # e.g. apps/web-e2e/src/stack/node-update.spec.ts
+```
+
+It records the Playwright stack specs and needs ffmpeg: `$FFMPEG`, or `ffmpeg` on the `PATH`. See
+[docs/Showcase.md, Video of a PR](../../../docs/Showcase.md#video-of-a-pr).
+
+## 5. Name what was not captured
+
+Every planned item that has no comment on the PR goes under `## Not captured` in the PR body, with
+the reason: no tool for its kind yet, an AWS sign-in that has expired, a state that could not be
+reached. Update the body with `gh api -X PATCH repos/{owner}/{repo}/pulls/<pr> -F body=@<file>`,
+since `gh pr edit` fails here. The reviewer rates missing evidence with no reason as important.
 
 ## 6. Hand over to review
 

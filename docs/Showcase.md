@@ -5,22 +5,21 @@
 A PR's showcase is the evidence that tells its story to developers and product owners: what hurt
 before, what changes, and why it can be trusted. It is decided when the issue starts, not when the
 PR opens, so the implementation can build what the evidence needs, such as a stubbed follower
-state the fake driver cannot reach. On #252 nothing had planned for the confirmation and follower
-states, and they had to be shot from stubs made by hand at the end.
+state the fake driver cannot reach. Left to the end, such a state has to be shot from stubs made by
+hand.
 
-Four pieces make a showcase:
+Four pieces make a showcase, each run by a skill:
 
-1. **Plan**, when the issue starts: the [`plan-showcase`](../.claude/skills/plan-showcase/SKILL.md)
-   skill posts one plan comment on the issue.
-2. **Capture**, before review: each tool captures the plan's items of its kind and records them in
-   the PR's manifest. Screenshots and the stack-spec video work today, through
-   [`open-pr`](../.claude/skills/open-pr/SKILL.md). [API examples and the red-green
-   proof](#capturing-api-examples-and-a-red-green-proof) work too, run by hand until #262 wires
-   them into `open-pr`. The walkthrough recorder is coming in #258.
-3. **Review**: the reviewer checks the evidence against the plan. Wiring this into
-   [`review-round`](../.claude/skills/review-round/SKILL.md) is coming in #262.
-4. **Present**, after review: the [`present`](../.claude/skills/present/SKILL.md) skill builds a
-   Slides deck from the plan and the evidence, and posts its link on the PR. See [Presenting a
+1. **Plan**, when the issue starts: [`plan-showcase`](../.claude/skills/plan-showcase/SKILL.md)
+   posts one plan comment on the issue.
+2. **Capture**, before review: [`open-pr`](../.claude/skills/open-pr/SKILL.md) runs the tool for
+   each planned item, which posts it on the PR. A planned item that was not captured is named in
+   the PR body with the reason.
+3. **Review**: [`review-round`](../.claude/skills/review-round/SKILL.md) checks the evidence
+   against the plan. Missing planned evidence is important, and evidence that shows wrong
+   behaviour is blocking. The reviewer may add items to the plan.
+4. **Present**, after review: [`present`](../.claude/skills/present/SKILL.md) builds a Slides deck
+   from the plan and the evidence, and posts its link on the PR. See [Presenting a
    PR](#presenting-a-pr). The same storyboard also renders to [a reel that plays by
    itself](#a-reel-that-plays-by-itself).
 
@@ -31,6 +30,8 @@ Four pieces make a showcase:
 - [../tools/showcase/showcase-plan.mjs](../tools/showcase/showcase-plan.mjs) — parses, validates and renders a plan; import it rather than parsing the comment again
 - [../tools/showcase/api-capture.sh](../tools/showcase/api-capture.sh) — runs the plan's API requests at the merge-base and at head, and posts them
 - [../tools/showcase/api-examples.mjs](../tools/showcase/api-examples.mjs) — resolves braces, redacts secrets, picks the `ApiErrorCode` and renders the comment
+- [../tools/showcase/walkthrough.sh](../tools/showcase/walkthrough.sh) — records the paced walkthroughs, and posts them with a player
+- [../tools/pr-video.sh](../tools/pr-video.sh) — records the stack specs, and posts them with a player
 - [../tools/showcase/red-green.sh](../tools/showcase/red-green.sh) — runs the plan's regression specs at the merge-base and at head, and posts the proof
 - [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
 - [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
@@ -227,6 +228,99 @@ tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-con
 - **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
   the failing tests at the base with the first line of each failure.
 
+## Recording what a PR does
+
+Both recorders run on the e2e stack, on ports 7030 and 4230, so only one can run at a time.
+
+### Paced walkthroughs
+
+A PR video is the stack specs at test speed: no captions, no pause on the result, and a wait for a
+node looks the same as a click. A walkthrough is a story for a person instead, with its own short
+script and a recorder paced for reading:
+
+```bash
+tools/showcase/walkthrough.sh 270                      # every walkthrough, posted on PR #270
+tools/showcase/walkthrough.sh 270 node-configuration   # only this one
+npx nx record-walkthroughs web-e2e                     # record them locally, post nothing
+WALKTHROUGH_TEMPO=present npx nx record-walkthroughs web-e2e   # slower, with larger captions
+```
+
+- **The scripts are `apps/web-e2e/src/walkthroughs/*.walk.ts`**: scenes of `caption`, `click`,
+  `type`, `choose`, `waitFor` and `emphasis`. How to write one is in
+  [../apps/web-e2e/src/walkthroughs/README.md](../apps/web-e2e/src/walkthroughs/README.md).
+- **Every wait comes from [../tools/showcase/pacing.mjs](../tools/showcase/pacing.mjs)**, which
+  has tests in the tools gate. The cursor glides 300–1000 ms by distance and rests 350 ms before
+  the click; typing runs at about 14 characters a second, and anything longer than 1.8 s of typing
+  is pasted; a caption is held `max(1.2 s, words × 280 ms + 800 ms)` after the page settles; an
+  emphasis holds 2.5 s; scrolling takes 600 ms; each scene opens on a 2 s chapter card. A scene
+  over 30 s or a walkthrough over 3 minutes is warned about. `present` slows all of it by 1.35×
+  and enlarges the captions. Authors never write a wait.
+- **The recording is a sharp 1920 × 1080 of the app's 1280-pixel layout.** The walkthrough config,
+  [../apps/web-e2e/playwright.walkthrough.config.ts](../apps/web-e2e/playwright.walkthrough.config.ts),
+  runs Chrome with `--force-device-scale-factor=1.5` as well as `deviceScaleFactor: 1.5` on a
+  1280 × 720 viewport. Without the flag, Playwright's screencast comes out at 1280 × 720 whatever
+  the scale factor; with it, the frames are rendered at 1.5×. The page is not zoomed, so menus,
+  dialogs and click points line up as in the app.
+- **Frames come from `page.screencast`**, as JPEGs, into `dist/showcase/walkthroughs/<name>/frames`.
+  Each output frame at 30 fps shows the newest frame that had arrived by its wall-clock time, so a
+  still page repeats its last frame. Frames of any other size, such as the first ones at the
+  window's size, are dropped. They are encoded after the run, with libx264 at CRF 18, so a slow
+  encoder never holds the screencast back.
+- **The cursor, captions and spotlight are overlays** through `page.screencast.showOverlay`, and
+  chapter cards are `showChapter`. Playwright's own `showActions` cursor is not used: it glides in
+  at most 400 ms, too short for a long move.
+- **A real wait is recorded in full, then squeezed.** A `waitFor` with `{ timelapse: true }` that
+  took 3 s or more is sped up to 2 s with ffmpeg's `trim` and `setpts`, under a "⏩ 8 s later"
+  badge giving the real seconds. A shorter wait plays at real speed. A time-lapse is never
+  unlabelled: latency is part of what the system does.
+- **Each walkthrough writes a folder**: `<name>.mp4`, `chapters.json`, `captions.vtt`,
+  `poster-<n>.png` (after each chapter card, and the end), `walkthrough.json`, and `timeline.json`,
+  which has every step's measured and planned times, for checking the pacing.
+- **`walkthrough.sh` posts them** the way `tools/pr-video.sh` posts videos: one player page from
+  [../tools/pr-video/player.html](../tools/pr-video/player.html), with each chapter as a step, the
+  mp4s, GIFs, captions and posters uploaded to the PR media bucket, and one comment marked
+  `<!-- showcase-walkthrough -->`, updated on a rerun. It also adds or replaces a `walkthrough`
+  item per walkthrough in `dist/showcase/<pr>/manifest.json`.
+- **`record-walkthroughs` is not in the gate.** It runs every walkthrough on the e2e stack, so a
+  walkthrough that no longer matches the app fails the next time anyone records it.
+
+### Video of a PR
+
+`tools/pr-video.sh` records the Playwright stack specs at test speed. A planned walkthrough is the
+better evidence for something the user does; this video stays for a PR whose issue has no plan,
+and for a reviewer to watch a stack spec the PR adds or changes:
+
+```bash
+tools/pr-video.sh 164                                             # every stack spec
+tools/pr-video.sh 164 apps/web-e2e/src/stack/node-update.spec.ts  # only these
+```
+
+Like the screenshots, it runs from the PR's pushed, clean head, and checks for the PR media
+bucket before recording. It then:
+
+- **needs ffmpeg**: `$FFMPEG` if set, otherwise `ffmpeg` on the `PATH`. It stops before recording
+  if there is neither. Install it with `sudo apt install ffmpeg`.
+- **records the specs** by running `tools/e2e-stack.sh` with `E2E_STACK_VIDEOS_FOLDER` set, which
+  turns on Playwright's video of each test at 1280 × 860. A failing spec stops it, so only a
+  passing run is posted. Playwright records with its own small LGPL ffmpeg build, which the script
+  fetches into Playwright's cache with `npx playwright install ffmpeg` the first time.
+- **joins each spec's tests into one mp4**. The reporter in
+  [../apps/web-e2e/src/support/test-videos-reporter.ts](../apps/web-e2e/src/support/test-videos-reporter.ts)
+  collects each test's webm in run order, and
+  [../tools/pr-video/join-test-videos.mjs](../tools/pr-video/join-test-videos.mjs) encodes them
+  with libx264, joins them, and writes `<spec>.test-starts.json`: where each test starts in the
+  joined video. The player and the comment list these as steps.
+- **converts each mp4 to a GIF** with the same ffmpeg. GitHub plays a GIF inline in a comment but
+  not an mp4 posted through the API.
+- **writes a player page to `dist/pr-video/<pr>/`**: `index.html` from
+  [../tools/pr-video/player.html](../tools/pr-video/player.html), `videos.json`, and the mp4s. It
+  plays each video with speed from 0.25× to 2×, frame stepping, and a jump to each test.
+- **uploads the player, the mp4s and the GIFs** to the PR media bucket, into one folder for this
+  run, and posts or updates one "Video" comment. For each spec, the comment gives its tests as
+  steps, the GIF inline, a link to the player, and a link to download the mp4.
+
+Anyone who can read the PR can open the player: it is served from the same folder as the videos.
+
 ## Presenting a PR
 
 Once review has ended, the [`present`](../.claude/skills/present/SKILL.md) skill builds a deck
@@ -328,5 +422,5 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, suc
 
 - An evidence kind is added, or its `details` change
 - The plan or manifest format changes
-- A capture tool or `present` is built, so its "coming in" note goes
+- A capture tool is added, or what one records or posts changes
 - The reel's timing, order or parts change

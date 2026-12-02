@@ -4,7 +4,7 @@ A walkthrough is a short, paced video of someone using the app, for a person rat
 Each `*.walk.ts` here is one walkthrough. `tools/showcase/walkthrough.sh <pr>` records them on the
 e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records them locally into
 `dist/showcase/walkthroughs/`. How the recorder works is in
-[docs/Testing.md](../../../../docs/Testing.md#paced-walkthroughs).
+[docs/Showcase.md](../../../../docs/Showcase.md#paced-walkthroughs).
 
 ## Writing one
 

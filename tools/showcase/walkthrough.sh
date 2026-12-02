@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/showcase/walkthrough.sh <pr> [walkthrough...]
 # Records the paced walkthroughs on the e2e stack, uploads them with a player page, and posts them on the PR.
-# When and how to use it: docs/Testing.md.
+# When and how to use it: docs/Showcase.md.
 
 set -euo pipefail
 
