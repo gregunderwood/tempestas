@@ -465,6 +465,23 @@ CO2 still yields a usable sample, because temperature is what most rules read â€
 with no valid _temperature_ is dropped whole, since half a sample is not a degraded reading, it
 is a phantom one.
 
+### A failed read skips the sample
+
+A read that raises `OSError`, from a loose wire, a NACK or a CRC mismatch, skips that sample and
+the agent carries on with its lines held. It used to stop the agent, and five stops in 300 s left
+the unit `failed` with every line at its failsafe level until someone restarted it by hand.
+
+- It logs once when reads start failing and once when they recover, not every cycle, as the
+  DS18B20 probes do.
+- After `FAILED_READS_BEFORE_ALARM` (3) failed reads in a row it raises `I2C_NACK` at `critical`
+  once. When a read succeeds again it sends `I2C_NACK` at `info` saying how many reads failed.
+  Each sensor set hands its alarms to the main loop after every sample cycle, so no topic or code
+  was added.
+- Only a read that raises counts. A sensor that answers but never has data ready is not caught
+  here.
+- `read_measurement()` still raises, for `tools/scd4x_check.py`, which counts bus errors apart
+  from not-ready.
+
 ### Configuration commands are NACKed while measuring
 
 Found on real hardware, not read in a datasheet: once `start_periodic_measurement` is running,

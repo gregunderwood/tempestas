@@ -17,6 +17,7 @@ from .sensor import (
     Measurement,
     RateGuard,
     Reading,
+    SensorAlarm,
     SensorInfo,
     invalid,
 )
@@ -144,6 +145,9 @@ class Ds18b20Sensors:
             self._note_success(probe)
             readings.append((probe.sensor_id, _temperature_only_reading(temperature)))
         return readings
+
+    def take_alarms(self) -> list[SensorAlarm]:
+        return []
 
     def stop(self) -> None:
         return None
