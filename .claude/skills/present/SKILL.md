@@ -17,9 +17,16 @@ Follow these steps in order.
 tools/showcase/present.sh <pr>
 ```
 
-It refuses to run until the review loop has ended (a `Nits addressed` comment, or a last `Review
-round N` with nothing blocking or important) and the PR's head is pushed, with no uncommitted
-changes on its branch here. Then it writes:
+It refuses to run until:
+
+- the review loop has ended: the last `Review round N` has nothing blocking or important, or a later
+  `Nits addressed` answers it, or `Round 3 addressed` answers the third and last round;
+- the `gate` check on GitHub has passed at the PR's head. If it has not, say so and stop;
+- the head is pushed, with no uncommitted changes on its branch here;
+- there is no `storyboard.json` yet. One that exists may hold your edited narration: use `render`
+  to rebuild the deck from it, or pass `--fresh` to rebuild it from the evidence and lose the edits.
+
+Then it writes:
 
 - `dist/showcase/<pr>/storyboard.json`: the scenes, each with its words on screen (12 at most), its
   narration, its evidence and its length;
@@ -41,8 +48,11 @@ expired, say so and present what there is: each stale slide's footer says when i
 The storyboard's narration is drafted from the plan, the PR body and the review comments. Rewrite
 each scene's `narration` in `storyboard.json` for developers and product owners: what the slide
 shows, why it matters, in plain sentences a presenter can say. Tighten `onScreen` too, and any card
-text in `content` that reads badly (a finding's `problem` and `fix`, the `gate`). Keep `onScreen`
-to 12 words; the render refuses more. Never add a claim the evidence does not show.
+text in `content` that reads badly: a finding's `problem` and `fix`, and each `checks` lead on the
+verified slide, which come straight from the PR body's bold leads. A lead that names what a check
+guards against ("A spec that proves nothing") reads like a defect on screen; say what was checked
+instead. Keep `onScreen` to 12 words; the render refuses more. Never add a claim the evidence does
+not show: a safety proof marked not shown stays planned.
 
 ## 4. Create the deck
 
@@ -51,6 +61,10 @@ Use the Artifact tool with the Slides type, once per PR:
 - `type_url`: `https://claude.ai/artifact/8jTsAFQMFDb2oA8MsPJ2eL`
 - `title`: `PR #<n>: <title>`, as in `deck.json`
 - `auto_open`: `after_first_write`
+
+First check for a default design system with the Artifact tool's `list`, `type: "Design System"`.
+The deck keeps its own look from `deck.css`, so if there is one, tell the user the deck does not
+use it.
 
 On a rerun, reuse the deck linked from the PR's Presentation comment instead.
 
@@ -82,8 +96,11 @@ again.
 
 Publish with `url` the deck, `root` the folder that holds `project/` (copy it to your scratchpad
 if it is outside your working directory), `file_path` its `project/deck.json`, and `files` mapping
-`project/deck.css` and every `project/slides/<id>.html` to themselves. On a rerun, send only the
-slides that changed, and the index only if the slides or their order did.
+`project/deck.css` and every `project/slides/<id>.html` to themselves.
+
+On a rerun, `read` the deck first: someone may have edited it. Keep its `deck.json`'s
+`createdOnFiles` (`render` writes a new one), keep any slide a person edited, and send only the
+slides that changed, with the index only if the slides or their order did.
 
 ## 7. Post the Presentation comment
 

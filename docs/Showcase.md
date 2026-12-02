@@ -228,14 +228,20 @@ with the claude.ai **Slides** artifact type, which exports to PowerPoint and PDF
 everything but publishing, which only Claude's Artifact tool can do:
 
 ```bash
-tools/showcase/present.sh <pr>                      # checks, then writes the storyboard, the deck files and the media to upload
+tools/showcase/present.sh <pr> [--fresh]            # checks, then writes the storyboard, the deck files and the media to upload
 tools/showcase/present.sh render <pr>               # renders again, after the narration is written or the assets are uploaded
 tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Presentation comment
 ```
 
-- **It runs only once review has ended**: a `Nits addressed` comment, or a last `Review round N`
-  with nothing blocking or important. The PR's head must be pushed, and its branch, if checked out
-  here, free of uncommitted changes.
+- **It runs only once review has ended, with the gate green at head.** Review has ended when the
+  last `Review round N` has nothing blocking or important, or a later `Nits addressed` answers it,
+  or `Round 3 addressed` answers the third and last round. A finding is rated inline
+  (`1. **blocking**: …`) or by the `### Blocking`, `### Important` or `### Nit` heading above it.
+  The `gate` check on GitHub must have passed at the PR's head; the deck's gate line comes from that
+  check, never from the body. The head must be pushed, and its branch, if checked out here, free of
+  uncommitted changes.
+- **It never overwrites a storyboard**, which may hold edited narration. `render` rebuilds the deck
+  from it; `--fresh` rebuilds it from the evidence and drops those edits.
 - **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
   "before"), Change, See it (screenshots before and after, the walkthrough and then each chapter by
   its still), Under the hood (the API examples), Proof (red-green, the safety invariant, the gate
@@ -245,7 +251,10 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   the speaker notes, its evidence and its length in seconds.
 - **A scene with no evidence is left out, never faked.** Planned items nothing captured are listed
   as left out, and so are kinds with no capture tool yet: event timelines, scenario comparisons and
-  terminal sessions.
+  terminal sessions. With no manifest in the checkout, the screenshots, walkthrough, API examples
+  and red-green proof are read from their marked PR comments; a walkthrough read that way has no
+  chapter stills. A safety proof the plan names is shown as **planned** until the PR shows it ran:
+  a red-green spec green at head, or a bench bullet under "Verified locally".
 - **Stale evidence is listed with the command that captures it again.** `present` does not
   recapture itself, since capture is slow and uses the shared stacks. A stale slide's footer says
   which commit it was captured at.

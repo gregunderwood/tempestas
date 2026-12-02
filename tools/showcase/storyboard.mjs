@@ -1,5 +1,5 @@
 import { isAsExpected } from './api-examples.mjs';
-import { describeRun } from './red-green-proof.mjs';
+import { VERDICTS, describeRun } from './red-green-proof.mjs';
 import {
   capitalize,
   countWords,
@@ -15,6 +15,7 @@ import {
 import { OUTCOMES, listHardeningFindings } from './review-rounds.mjs';
 
 export const STORYBOARD_VERSION = 1;
+export const SHORT_COMMIT_LENGTH = 7;
 export const ON_SCREEN_WORDS_AT_MOST = 12;
 export const ACTS = {
   problem: 'Problem',
@@ -26,7 +27,6 @@ export const ACTS = {
   next: 'What’s next',
 };
 
-const SHORTEST_COMMIT = 7;
 const WORDS_SPOKEN_PER_SECOND = 2.5;
 const SHORTEST_SCENE_SECONDS = 8;
 const REQUESTS_PER_SCENE = 6;
@@ -35,6 +35,11 @@ const FINDINGS_PER_SCENE = 3;
 const NEXT_STEPS_AT_MOST = 5;
 const NEXT_STEP_WORDS_AT_MOST = 24;
 const SPEAKER_NOTES_LENGTH_AT_MOST = 4000;
+const SLIDE_ID_LENGTH_AT_MOST = 64;
+const RESERVED_SLIDE_IDS = ['cover'];
+const DISTINCTIVE_WORD_LENGTH = 4;
+const BENCH_WORDS = ['bench', 'runs', 'real', 'hardware', 'with', 'from'];
+const SOURCE_EXTENSION = /\.(ts|mjs|js|py)$/;
 const CONVENTIONAL_PREFIX = /^\w+(\([^)]*\))?!?:\s*/;
 const CLOSING_KEYWORD =
   /^\s*(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#\d+\.?\s*$/i;
@@ -46,13 +51,14 @@ const SLIDE_ID_UNSAFE = /[^A-Za-z0-9_-]+/g;
 const PLAN_EVIDENCE_ID = 'showcase-plan';
 
 const RECAPTURE_COMMANDS = {
-  screenshots: (pullRequest, item, planItem) =>
-    `tools/pr-screenshots.sh ${describeScreenshotOptions(item, planItem)}${pullRequest} ${listScreenshotPages(item, planItem).join(' ')}`,
-  walkthrough: (pullRequest, item) =>
-    `tools/showcase/walkthrough.sh ${pullRequest} ${item.id}`,
-  'api-examples': (pullRequest) =>
-    `tools/showcase/api-capture.sh ${pullRequest}`,
-  'red-green': (pullRequest) => `tools/showcase/red-green.sh ${pullRequest}`,
+  screenshots: (context, item) =>
+    `tools/pr-screenshots.sh ${describeScreenshotOptions(context, item)}${context.pullRequest.number} ${listRecapturePages(context, item).join(' ')}`,
+  walkthrough: (context, item) =>
+    `tools/showcase/walkthrough.sh ${context.pullRequest.number} ${item.id}`,
+  'api-examples': (context) =>
+    `tools/showcase/api-capture.sh ${context.pullRequest.number}`,
+  'red-green': (context) =>
+    `tools/showcase/red-green.sh ${context.pullRequest.number}`,
 };
 
 const EVIDENCE_SCENE_BUILDERS = {
@@ -65,9 +71,15 @@ const EVIDENCE_SCENE_BUILDERS = {
 const CAPTURED_KINDS = Object.keys(EVIDENCE_SCENE_BUILDERS);
 
 // A capture tool names its items its own way, so a plan item is found by what it captures before its id.
-const PLAN_ITEM_MATCHERS = {
-  walkthrough: isSameWalkthroughScript,
-  screenshots: isSameScreenshotPage,
+const PLAN_ITEM_FINDERS = {
+  walkthrough: (context, item) =>
+    listPlanItemsOfKind(context, item.kind).filter((planItem) =>
+      isSameWalkthroughScript(planItem, item),
+    ),
+  screenshots: (context, item) =>
+    listPlanItemsOfKind(context, item.kind).filter((planItem) =>
+      listFilePages(item).some((filePage) => isPlannedPage(planItem, filePage)),
+    ),
 };
 
 export function buildStoryboard(inputs) {
@@ -81,7 +93,9 @@ export function buildStoryboard(inputs) {
     ...buildVerifiedScenes(context),
     ...buildReviewScenes(context),
     ...buildNextScenes(context),
-  ].map(withLength);
+  ]
+    .map(addLength)
+    .map(makeIdsUnique());
   const stale = listStaleEvidence(context);
   return {
     version: STORYBOARD_VERSION,
@@ -105,6 +119,7 @@ function createContext({
   evidence,
   evidenceData,
   comments,
+  gate,
 }) {
   return {
     pullRequest,
@@ -112,6 +127,7 @@ function createContext({
     evidence,
     evidenceData: evidenceData ?? {},
     comments: comments ?? [],
+    gate: gate ?? null,
     headSha: pullRequest.headSha,
   };
 }
@@ -125,7 +141,17 @@ export function isCapturedAt(item, headSha) {
   const [shorter, longer] = [item.commit, headSha].sort(
     (first, second) => first.length - second.length,
   );
-  return shorter.length >= SHORTEST_COMMIT && longer.startsWith(shorter);
+  return shorter.length >= SHORT_COMMIT_LENGTH && longer.startsWith(shorter);
+}
+
+export function shortenCommit(commit) {
+  return (commit ?? '').slice(0, SHORT_COMMIT_LENGTH);
+}
+
+export function describeExchangeStatus(exchange) {
+  return exchange.errorCode
+    ? `${exchange.status} ${exchange.errorCode}`
+    : String(exchange.status);
 }
 
 function listStaleEvidence(context) {
@@ -142,24 +168,33 @@ function listStaleEvidence(context) {
 function describeRecapture(context, item) {
   const command = RECAPTURE_COMMANDS[item.kind];
   if (!command) return `capture ${item.id} again by hand, at head`;
-  return command(context.pullRequest.number, item, findPlanItem(context, item));
+  return command(context, item);
 }
 
-function describeScreenshotOptions(item, planItem) {
-  const options = [];
+function describeScreenshotOptions(context, item) {
+  const planItems = listPlanItemsFor(context, item);
   const hasBefore = Object.keys(item.files ?? {}).some((key) =>
     key.endsWith('-before'),
   );
-  if (planItem?.details.mode === 'after-only' || !hasBefore) {
-    options.push('--after-only');
+  const isPlannedAfterOnly =
+    planItems.length > 0 &&
+    planItems.every((planItem) => planItem.details.mode === 'after-only');
+  const options = [];
+  if (isPlannedAfterOnly || !hasBefore) options.push('--after-only');
+  if (planItems.some((planItem) => planItem.details.history)) {
+    options.push('--history');
   }
-  if (planItem?.details.history) options.push('--history');
   return options.map((option) => `${option} `).join('');
 }
 
-function listScreenshotPages(item, planItem) {
-  if (planItem) return planItem.details.pages;
-  return groupScreenshotsByPage(item.files).map((group) => group.page);
+function listRecapturePages(context, item) {
+  const plannedPages = listPlanItemsFor(context, item).flatMap(
+    (planItem) => planItem.details.pages,
+  );
+  const unplannedPages = listFilePages(item)
+    .filter((filePage) => !findPagePlanItem(context, filePage))
+    .map((filePage) => findPageArgument(context, item, filePage));
+  return [...new Set([...plannedPages, ...unplannedPages])];
 }
 
 function listLeftOutEvidence(context) {
@@ -174,55 +209,81 @@ function listLeftOutEvidence(context) {
         },
       ];
     }
-    const isCaptured = context.evidence.some(
-      (item) => findPlanItem(context, item) === planItem,
+    const isCaptured = context.evidence.some((item) =>
+      listPlanItemsFor(context, item).includes(planItem),
     );
     if (isCaptured) return [];
     return [
       {
         id: planItem.id,
         kind: planItem.kind,
-        reason: 'planned, but not on the PR or in the manifest',
+        reason:
+          'planned, but nothing on the PR or in this checkout’s manifest captured it',
       },
     ];
   });
 }
 
+function listPlanItemsOfKind(context, kind) {
+  return (context.plan?.evidence ?? []).filter(
+    (planItem) => planItem.kind === kind,
+  );
+}
+
+function listPlanItemsFor(context, item) {
+  const matched = PLAN_ITEM_FINDERS[item.kind]?.(context, item) ?? [];
+  if (matched.length > 0) return matched;
+  return listPlanItemsOfKind(context, item.kind).filter(
+    (planItem) => planItem.id === item.id,
+  );
+}
+
 function findPlanItem(context, item) {
-  const sameKind = (context.plan?.evidence ?? []).filter(
-    (planItem) => planItem.kind === item.kind,
-  );
-  const isPlannedAs = PLAN_ITEM_MATCHERS[item.kind];
-  const matched = isPlannedAs
-    ? sameKind.find((planItem) => isPlannedAs(planItem, item))
-    : undefined;
-  return (
-    matched ?? sameKind.find((planItem) => planItem.id === item.id) ?? null
-  );
+  return listPlanItemsFor(context, item)[0] ?? null;
 }
 
 function isSameWalkthroughScript(planItem, item) {
   return Boolean(item.script) && planItem.details.script === item.script;
 }
 
-function isSameScreenshotPage(planItem, item) {
-  const pages = groupScreenshotsByPage(item.files).map((group) => group.page);
-  return planItem.details.pages.some((page) =>
-    pages.includes(toScreenshotFilePage(page)),
+function isPlannedPage(planItem, filePage) {
+  return planItem.details.pages.some(
+    (page) => toScreenshotFilePage(page) === filePage,
   );
 }
 
-// A file name has lost the page's slashes, so the plan's page argument names it when there is one.
-function describePagePath(filePage, planItem) {
-  const pageArgument = planItem?.details.pages.find(
-    (page) => toScreenshotFilePage(page) === filePage,
+function findPagePlanItem(context, filePage) {
+  return (
+    listPlanItemsOfKind(context, 'screenshots').find((planItem) =>
+      isPlannedPage(planItem, filePage),
+    ) ?? null
   );
-  return `/${pageArgument ? pageArgument.split('=').at(-1).replace(/^\//, '') : filePage}`;
+}
+
+function listFilePages(item) {
+  return groupScreenshotsByPage(item.files).map((group) => group.page);
+}
+
+// A file name has lost the page's slashes, so the page comes from the comment's headings or the plan.
+function findPageArgument(context, item, filePage) {
+  const knownPages = [
+    ...(item.pages ?? []),
+    ...listPlanItemsOfKind(context, 'screenshots').flatMap(
+      (planItem) => planItem.details.pages,
+    ),
+  ];
+  return (
+    knownPages.find((page) => toScreenshotFilePage(page) === filePage) ??
+    filePage
+  );
+}
+
+function describePagePath(pageArgument) {
+  return `/${pageArgument.split('=').at(-1).replace(/^\//, '')}`;
 }
 
 function toScreenshotFilePage(pageArgument) {
-  const afterPath = pageArgument.split('=').at(-1).replace(/^\//, '');
-  return afterPath.replaceAll('/', '-');
+  return describePagePath(pageArgument).slice(1).replaceAll('/', '-');
 }
 
 function createScene({
@@ -246,7 +307,23 @@ function createScene({
 }
 
 function toSlideId(text) {
-  return text.replace(SLIDE_ID_UNSAFE, '-').replace(/^-|-$/g, '');
+  return text
+    .replace(SLIDE_ID_UNSAFE, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, SLIDE_ID_LENGTH_AT_MOST);
+}
+
+function makeIdsUnique() {
+  const takenIds = new Set(RESERVED_SLIDE_IDS);
+  return (scene) => {
+    let id = scene.id;
+    for (let copy = 2; takenIds.has(id); copy += 1) {
+      const suffix = `-${copy}`;
+      id = `${scene.id.slice(0, SLIDE_ID_LENGTH_AT_MOST - suffix.length)}${suffix}`;
+    }
+    takenIds.add(id);
+    return { ...scene, id };
+  };
 }
 
 function limitNarration(narration) {
@@ -255,7 +332,7 @@ function limitNarration(narration) {
   return `${plain.slice(0, SPEAKER_NOTES_LENGTH_AT_MOST - 1)}…`;
 }
 
-function withLength(scene) {
+function addLength(scene) {
   const spokenSeconds = Math.ceil(
     countWords(scene.narration) / WORDS_SPOKEN_PER_SECOND,
   );
@@ -382,13 +459,15 @@ export function groupScreenshotsByPage(files) {
 }
 
 function buildScreenshotScenes(context, item) {
-  const planItem = findPlanItem(context, item);
   return groupScreenshotsByPage(item.files).map((group) => {
+    const planItem = findPagePlanItem(context, group.page);
     const hasBefore = Boolean(group.desktop.before || group.phone.before);
-    const pagePath = describePagePath(group.page, planItem);
+    const pagePath = describePagePath(
+      findPageArgument(context, item, group.page),
+    );
     const proves =
       planItem?.proves ??
-      `Screenshots of ${pagePath}, taken on this PR by tools/pr-screenshots.sh, though its showcase plan did not list them.`;
+      `Screenshots of ${pagePath}, taken on this PR by tools/pr-screenshots.sh${context.plan ? ', though its showcase plan did not list them' : ''}.`;
     const sides = hasBefore
       ? 'Before is the merge-base and after is this PR'
       : 'Taken at this PR’s head';
@@ -409,7 +488,7 @@ function buildScreenshotScenes(context, item) {
 function buildWalkthroughScenes(context, item) {
   const planItem = findPlanItem(context, item);
   const files = item.files ?? {};
-  const chapters = context.evidenceData[files.chapters] ?? [];
+  const chapters = context.evidenceData[files.chapters] ?? item.chapters ?? [];
   const stills = files.stills ?? [];
   const picture = files.poster ?? stills.at(-1) ?? files.gif ?? null;
   if (!files.mp4 && !picture) return [];
@@ -476,21 +555,22 @@ function buildApiScenes(context, item) {
     after: pickExchange(request.after),
     isAsExpected: isAsExpected(request),
   }));
-  return chunk(requests, REQUESTS_PER_SCENE).map((requestsShown, part) =>
-    createScene({
-      id: `${item.id}${part === 0 ? '' : `-${part + 1}`}`,
-      act: ACTS.underTheHood,
-      layout: 'api-examples',
-      onScreen: makeHeadline(captured.proves, ON_SCREEN_WORDS_AT_MOST),
-      narration: `${captured.proves} ${requestsShown.map(narrateRequest).join(' ')} Every request and response is in api.json.`,
-      evidence: [referToEvidence(context, item)],
-      content: {
-        base: capture.base,
-        head: capture.head,
-        dataUrl: item.files.data,
-        requests: requestsShown,
-      },
-    }),
+  return splitIntoChunks(requests, REQUESTS_PER_SCENE).map(
+    (requestsShown, part) =>
+      createScene({
+        id: `${item.id}${part === 0 ? '' : `-${part + 1}`}`,
+        act: ACTS.underTheHood,
+        layout: 'api-examples',
+        onScreen: makeHeadline(captured.proves, ON_SCREEN_WORDS_AT_MOST),
+        narration: `${captured.proves} ${requestsShown.map(narrateRequest).join(' ')} Every request and response is in api.json.`,
+        evidence: [referToEvidence(context, item)],
+        content: {
+          base: capture.base,
+          head: capture.head,
+          dataUrl: item.files.data,
+          requests: requestsShown,
+        },
+      }),
   );
 }
 
@@ -499,17 +579,11 @@ function pickExchange(exchange) {
 }
 
 function narrateRequest(request) {
-  const after = describeStatus(request.after);
-  const before = describeStatus(request.before);
+  const after = describeExchangeStatus(request.after);
+  const before = describeExchangeStatus(request.before);
   const change =
     before === after ? `${after}, as before` : `${after}, was ${before}`;
   return `${request.name}: ${request.method} ${request.path} answers ${change}.`;
-}
-
-function describeStatus(exchange) {
-  return exchange.errorCode
-    ? `${exchange.status} ${exchange.errorCode}`
-    : String(exchange.status);
 }
 
 function buildRedGreenScenes(context, item) {
@@ -536,16 +610,17 @@ function buildRedGreenScenes(context, item) {
 }
 
 function buildSafetyScenes(context) {
-  const safetyItems = (context.plan?.evidence ?? []).filter(
-    (planItem) => planItem.kind === 'safety',
-  );
-  return safetyItems.map((planItem) =>
-    createScene({
+  return listPlanItemsOfKind(context, 'safety').map((planItem) => {
+    const proofs = planItem.details.provenBy.map((proof) => ({
+      proof,
+      shownBy: findProofShown(context, proof),
+    }));
+    return createScene({
       id: planItem.id,
       act: ACTS.proof,
       layout: 'safety',
       onScreen: makeHeadline(planItem.proves, ON_SCREEN_WORDS_AT_MOST),
-      narration: `${planItem.details.invariant} Proven by ${planItem.details.provenBy.join('; ')}.`,
+      narration: `${planItem.details.invariant} ${narrateProofs(proofs)}`,
       evidence: [
         {
           id: planItem.id,
@@ -558,40 +633,140 @@ function buildSafetyScenes(context) {
       content: {
         invariant: planItem.details.invariant,
         provenBy: planItem.details.provenBy,
+        isProven: proofs.every((proof) => proof.shownBy !== null),
+        proofs,
       },
-    }),
-  );
+    });
+  });
 }
 
-function buildVerifiedScenes(context) {
-  const bullets = readBullets(
+// The plan is written before the work, so a proof counts only once the PR shows it ran.
+function findProofShown(context, proof) {
+  const redGreenRun = findRedGreenRunAtHead(context, proof);
+  if (redGreenRun) return redGreenRun;
+  if (isBenchProofShown(context, proof))
+    return 'a bench run in Verified locally';
+  return null;
+}
+
+function findRedGreenRunAtHead(context, proof) {
+  const redGreenItems = context.evidence.filter(
+    (item) => item.kind === 'red-green' && isCapturedAt(item, context.headSha),
+  );
+  for (const item of redGreenItems) {
+    const proven = context.evidenceData[item.files?.data]?.items?.find(
+      (candidate) => candidate.id === item.id,
+    );
+    const spec = proven?.specs.find(
+      (candidate) =>
+        isSameSpec(candidate.spec, proof) &&
+        candidate.verdict !== VERDICTS.failsAtHead,
+    );
+    if (spec)
+      return `green at head, ${shortenCommit(item.commit)}, in the red-green run`;
+  }
+  return null;
+}
+
+function isSameSpec(specPath, proof) {
+  const specName = specPath.split('/').at(-1).replace(SOURCE_EXTENSION, '');
+  return proof.includes(specName);
+}
+
+function isBenchProofShown(context, proof) {
+  if (!BENCH_RUN.test(proof)) return false;
+  const distinctiveWords = listDistinctiveWords(proof);
+  return readCheckBullets(context)
+    .filter((bullet) => BENCH_RUN.test(bullet))
+    .some((bullet) =>
+      distinctiveWords.every((word) => bullet.toLowerCase().includes(word)),
+    );
+}
+
+function listDistinctiveWords(proof) {
+  return proof
+    .toLowerCase()
+    .split(/[^a-z0-9-]+/)
+    .filter(
+      (word) =>
+        word.length >= DISTINCTIVE_WORD_LENGTH && !BENCH_WORDS.includes(word),
+    );
+}
+
+function narrateProofs(proofs) {
+  const shown = proofs.filter((proof) => proof.shownBy !== null);
+  const planned = proofs.filter((proof) => proof.shownBy === null);
+  return [
+    shown.length > 0
+      ? `Proven by ${shown.map((proof) => `${proof.proof} (${proof.shownBy})`).join('; ')}.`
+      : '',
+    planned.length > 0
+      ? `To be proven by ${planned.map((proof) => proof.proof).join('; ')}: the plan names it, but the PR does not show it ran yet.`
+      : '',
+  ]
+    .filter((sentence) => sentence !== '')
+    .join(' ');
+}
+
+function readCheckBullets(context) {
+  return readBullets(
     readSection(context.pullRequest.body, 'Verified locally'),
   ).filter(isCheckBullet);
-  if (bullets.length === 0) return [];
-  const gateBullet = bullets.find(isGateCheck) ?? null;
-  const checks = bullets
-    .filter((bullet) => bullet !== gateBullet)
+}
+
+// The gate is shown from GitHub's check at head, never from the body's prose, which may describe an older commit.
+function buildVerifiedScenes(context) {
+  const checks = readCheckBullets(context)
+    .filter((bullet) => !isGateCheck(bullet))
     .map(describeCheck);
-  const gate = gateBullet ? firstSentence(dropBoldLead(gateBullet)) : null;
-  const parts = checks.length === 0 ? [[]] : chunk(checks, CHECKS_PER_SCENE);
+  const gate = context.gate ? describeGatePassed(context.gate) : null;
+  if (checks.length === 0 && !gate) return [];
+  const parts =
+    checks.length === 0 ? [[]] : splitIntoChunks(checks, CHECKS_PER_SCENE);
   return parts.map((checksShown, part) =>
     createScene({
       id: `verified${part === 0 ? '' : `-${part + 1}`}`,
       act: ACTS.proof,
       layout: 'verified',
-      onScreen: gate
-        ? 'The gate passes, and it was checked for real'
-        : 'Checked for real',
+      onScreen: describeVerifiedHeadline(gate, checksShown),
       narration: [
-        part === 0 && gate ? `The gate: ${gate}` : '',
-        ...checksShown.map((check) => `${check.lead} ${check.detail}`),
+        part === 0 && gate ? gate : '',
+        ...checksShown.map((check) => `${check.lead}. ${check.detail}`.trim()),
       ]
         .filter((sentence) => sentence !== '')
         .join(' '),
-      evidence: [referToPullRequest(context, 'Verified locally')],
-      content: { gate: part === 0 ? gate : null, checks: checksShown },
+      evidence: [
+        ...(part === 0 && context.gate ? [referToGate(context)] : []),
+        ...(checksShown.length > 0
+          ? [referToPullRequest(context, 'Verified locally')]
+          : []),
+      ],
+      content: {
+        gate: part === 0 ? gate : null,
+        gateUrl: part === 0 ? (context.gate?.url ?? null) : null,
+        checks: checksShown,
+      },
     }),
   );
+}
+
+function describeVerifiedHeadline(gate, checksShown) {
+  if (!gate) return 'Checked for real';
+  if (checksShown.length === 0) return 'The gate passes at head';
+  return 'The gate passes at head, and it was checked for real';
+}
+
+function describeGatePassed(gate) {
+  return `GitHub’s gate check passed at ${shortenCommit(gate.commit)}: lint, typecheck, tests, build, the migration round trip and server coverage.`;
+}
+
+function referToGate(context) {
+  return {
+    id: 'gate',
+    kind: 'gate',
+    commit: context.gate.commit,
+    isStale: !isCapturedAt({ commit: context.gate.commit }, context.headSha),
+  };
 }
 
 // A check is written as a sentence; a lower-case bullet details the check above it, such as a failing test's name.
@@ -607,13 +782,13 @@ function describeCheck(bullet) {
   const lead = readBoldLead(bullet);
   const rest = dropBoldLead(bullet);
   return {
-    lead: toPlainText(lead ?? firstSentence(bullet)).replace(/[.:]$/, ''),
-    detail: lead ? firstSentence(rest.split('\n')[0]) : '',
+    lead: toPlainText(lead ?? readFirstSentence(bullet)).replace(/[.:]$/, ''),
+    detail: lead ? readFirstSentence(rest.split('\n')[0]) : '',
     isBench: BENCH_RUN.test(bullet),
   };
 }
 
-function firstSentence(markdown) {
+function readFirstSentence(markdown) {
   return splitSentences(toPlainText(markdown))[0] ?? '';
 }
 
@@ -621,27 +796,28 @@ function buildReviewScenes(context) {
   const findings = listHardeningFindings(context.comments);
   if (findings.length === 0) return [];
   const onScreen = describeFindingCount(findings);
-  return chunk(findings, FINDINGS_PER_SCENE).map((findingsShown, part, parts) =>
-    createScene({
-      id: `review${part === 0 ? '' : `-${part + 1}`}`,
-      act: ACTS.hardened,
-      layout: 'review',
-      onScreen,
-      narration: findingsShown.map(narrateFinding).join(' '),
-      evidence: [...new Set(findingsShown.map((finding) => finding.round))].map(
-        (round) => ({
+  return splitIntoChunks(findings, FINDINGS_PER_SCENE).map(
+    (findingsShown, part, parts) =>
+      createScene({
+        id: `review${part === 0 ? '' : `-${part + 1}`}`,
+        act: ACTS.hardened,
+        layout: 'review',
+        onScreen,
+        narration: findingsShown.map(narrateFinding).join(' '),
+        evidence: [
+          ...new Set(findingsShown.map((finding) => finding.round)),
+        ].map((round) => ({
           id: `review-round-${round}`,
           kind: 'review',
           commit: null,
           isStale: false,
-        }),
-      ),
-      content: {
-        part: part + 1,
-        partCount: parts.length,
-        findings: findingsShown,
-      },
-    }),
+        })),
+        content: {
+          part: part + 1,
+          partCount: parts.length,
+          findings: findingsShown,
+        },
+      }),
   );
 }
 
@@ -664,6 +840,7 @@ function narrateFinding(finding) {
   const where = finding.location ? ` in ${finding.location}` : '';
   const answer = {
     [OUTCOMES.fixed]: `Fixed: ${finding.fix}`,
+    [OUTCOMES.partlyFixed]: `Partly fixed: ${finding.fix}`,
     [OUTCOMES.declined]: `Declined: ${finding.fix}`,
     [OUTCOMES.unanswered]: 'Its answer is not on the PR.',
   }[finding.outcome];
@@ -686,13 +863,24 @@ function buildNextScenes(context) {
       narration: steps.join(' '),
       evidence: [referToPullRequest(context, 'After merge')],
       content: {
-        steps: steps.map((step) => limitWords(step, NEXT_STEP_WORDS_AT_MOST)),
+        steps: steps.map(shortenStep),
       },
     }),
   ];
 }
 
-function chunk(list, size) {
+function shortenStep(step) {
+  const sentences = splitSentences(step);
+  let shortened = '';
+  for (const sentence of sentences) {
+    const longer = `${shortened} ${sentence}`.trim();
+    if (countWords(longer) > NEXT_STEP_WORDS_AT_MOST) break;
+    shortened = longer;
+  }
+  return shortened || limitWords(sentences[0] ?? step, NEXT_STEP_WORDS_AT_MOST);
+}
+
+function splitIntoChunks(list, size) {
   const chunks = [];
   for (let start = 0; start < list.length; start += size) {
     chunks.push(list.slice(start, start + size));

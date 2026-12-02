@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   describeReviewState,
   listHardeningFindings,
+  parseAnswers,
   parseFindings,
 } from './review-rounds.mjs';
 import {
@@ -91,6 +93,127 @@ describe('reading review rounds', () => {
       asComments(ROUND_ONE, '## Nits addressed\n\n1. Fixed.'),
     );
     assert.equal(state.hasEnded, true);
+  });
+
+  it('opens again when a round with blocking findings follows a Nits addressed', () => {
+    const state = describeReviewState(
+      asComments(
+        ROUND_TWO_NITS_ONLY,
+        '## Nits addressed\n\n1. Fixed.',
+        ROUND_ONE.replace('Review round 1', 'Review round 3'),
+      ),
+    );
+    assert.equal(state.hasEnded, false);
+    assert.match(state.reason, /round 3 has 2 blocking or important/);
+  });
+
+  it('stays open when a round before the last allowed one is only answered', () => {
+    const state = describeReviewState(
+      asComments(ROUND_ONE, ROUND_ONE_ADDRESSED),
+    );
+    assert.equal(state.hasEnded, false);
+  });
+});
+
+function readRealComments(pullRequest, count) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: index + 1,
+    body: readFileSync(
+      new URL(
+        `./review-fixtures/pr-${pullRequest}-${index + 1}.md`,
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+  }));
+}
+
+describe('real review comments, rated under headings (#252)', () => {
+  const comments = readRealComments(252, 6);
+  const findings = listHardeningFindings(comments);
+
+  it('takes each rating from the heading above the item', () => {
+    assert.deepEqual(
+      parseFindings(comments[4].body).map((finding) => [
+        finding.number,
+        finding.rating,
+      ]),
+      [
+        [1, 'important'],
+        [2, 'nit'],
+        [3, 'nit'],
+        [4, 'nit'],
+        [5, 'nit'],
+        [6, 'nit'],
+        [7, 'nit'],
+        [8, 'nit'],
+      ],
+    );
+  });
+
+  it('finds the ten important findings across three rounds, each fixed', () => {
+    assert.deepEqual(
+      findings.map((finding) => `${finding.round}.${finding.number}`),
+      ['1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '2.1', '2.2', '3.1'],
+    );
+    assert.ok(findings.every((finding) => finding.outcome === 'fixed'));
+  });
+
+  it('uses the bold summary as the problem, and the answer after Fixed as the fix', () => {
+    assert.equal(
+      findings[1].problem,
+      'A released line is described as if releasing made it safe.',
+    );
+    assert.equal(
+      findings[1].fix,
+      "A released line now says it keeps its last level until the board restarts, then takes the pin's power-on level, with nothing left to switch it.",
+    );
+  });
+
+  it('reads a plain Left. answer to a nit as declined', () => {
+    const answers = parseAnswers(comments[5].body);
+    assert.equal(
+      answers.find((answer) => answer.number === 4).outcome,
+      'declined',
+    );
+    assert.equal(
+      answers.find((answer) => answer.number === 2).outcome,
+      'fixed',
+    );
+  });
+
+  it('has not ended at round 3 until it is answered', () => {
+    assert.equal(describeReviewState(comments.slice(0, 5)).hasEnded, false);
+  });
+
+  it('ends when the last round the loop allows is answered', () => {
+    const state = describeReviewState(comments);
+    assert.equal(state.hasEnded, true);
+    assert.match(state.reason, /Round 3 addressed/);
+  });
+});
+
+describe('real review comments, rated inline (#268)', () => {
+  const comments = readRealComments(268, 4);
+  const findings = listHardeningFindings(comments);
+
+  it('finds the blocking and important findings of round 1, each fixed', () => {
+    assert.deepEqual(
+      findings.map((finding) => [
+        finding.number,
+        finding.rating,
+        finding.outcome,
+      ]),
+      [
+        [1, 'blocking', 'fixed'],
+        [2, 'important', 'fixed'],
+        [3, 'important', 'fixed'],
+      ],
+    );
+  });
+
+  it('ends with a round of nits only', () => {
+    assert.equal(describeReviewState(comments.slice(0, 3)).hasEnded, true);
   });
 });
 
