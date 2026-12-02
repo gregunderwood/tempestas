@@ -36,9 +36,9 @@ export class StackApi {
 // Worker-scoped, so a spec's beforeAll and afterAll can use it as well as its tests.
 export const test = base.extend<object, StackFixtures>({
   stackApi: [
-    async ({ playwright }, use, workerInfo) => {
+    async ({ playwright }, use, { project }) => {
       const request = await playwright.request.newContext({
-        baseURL: workerInfo.project.use.baseURL,
+        baseURL: project.use.baseURL,
       });
       await use(new StackApi(request));
       await request.dispose();

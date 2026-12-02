@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { REALTIME_EVENTS } from '@tempestas/domain';
 import {
   NODE_DISPLAY_NAME,
@@ -34,11 +34,11 @@ async function shouldShowPage(page: Page, heading: string): Promise<void> {
   await expect(findPageHeading(page)).toHaveText(heading);
 }
 
-function findZoneName(page: Page): ReturnType<Page['locator']> {
+function findZoneName(page: Page): Locator {
   return page.locator('.zone__name').filter({ hasText: ZONE_DISPLAY_NAME });
 }
 
-function findNodeCard(page: Page): ReturnType<Page['locator']> {
+function findNodeCard(page: Page): Locator {
   return page.locator('mat-card').filter({ hasText: NODE_DISPLAY_NAME });
 }
 

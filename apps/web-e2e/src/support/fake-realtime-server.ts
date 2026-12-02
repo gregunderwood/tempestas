@@ -12,8 +12,6 @@ const HEARTBEAT_NEVER_DUE_MILLISECONDS = 3_600_000;
 
 // Engine.IO v4 packet types, then Socket.IO v5 packet types inside its message packet.
 const ENGINE_OPEN = '0';
-const ENGINE_PING = '2';
-const ENGINE_PONG = '3';
 const ENGINE_MESSAGE = '4';
 const SOCKET_CONNECT = '0';
 const SOCKET_EVENT = '2';
@@ -26,7 +24,6 @@ export async function installFakeRealtimeServer(
 ): Promise<void> {
   await page.routeWebSocket(SOCKET_IO_URLS, (socket) => {
     socket.onMessage((frame) => {
-      if (frame === ENGINE_PING) socket.send(ENGINE_PONG);
       if (frame === NAMESPACE_CONNECT_REQUEST) {
         acceptNamespace(socket, eventsOnConnect);
       }

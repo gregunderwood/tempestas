@@ -127,11 +127,14 @@ async function waitForUpToDate(
   baseURL: string | undefined,
 ): Promise<void> {
   const page = await browser.newPage({ baseURL });
-  await page.goto(`/nodes/${SIMULATED_PI}`);
-  await expect(findConfigurationCard(page)).toContainText('up to date', {
-    timeout: ANSWERED_WITHIN_MILLISECONDS,
-  });
-  await page.close();
+  try {
+    await page.goto(`/nodes/${SIMULATED_PI}`);
+    await expect(findConfigurationCard(page)).toContainText('up to date', {
+      timeout: ANSWERED_WITHIN_MILLISECONDS,
+    });
+  } finally {
+    await page.close();
+  }
 }
 
 test.describe('Configuring a node from its page', () => {
@@ -143,12 +146,8 @@ test.describe('Configuring a node from its page', () => {
     await addFan(stackApi);
   });
 
-  test.afterAll(({ stackApi, browser }, testInfo) =>
-    sendStartingPinsAndSensorBack(
-      stackApi,
-      browser,
-      testInfo.project.use.baseURL,
-    ),
+  test.afterAll(({ stackApi, browser }, { project }) =>
+    sendStartingPinsAndSensorBack(stackApi, browser, project.use.baseURL),
   );
 
   test('will not send until each load has a cut-off choice', async ({

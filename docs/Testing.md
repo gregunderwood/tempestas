@@ -92,8 +92,8 @@ npx nx e2e web-e2e     # starts nx serve web itself, or reuses one on :4200, run
   [../apps/web-e2e/playwright.config.ts](../apps/web-e2e/playwright.config.ts) points the Nx
   preset at them, because the stack specs fail without the server `tools/e2e-stack.sh` starts. The
   `e2e` target is inferred by `@nx/playwright` from that config.
-- **It is not in the gate.** Google Chrome has no arm64 Linux build (see Pitfalls), so the gate
-  would fail on the Pi, and a dev server start makes it the slowest target by far. The gate does
+- **It is not in the gate.** It needs Google Chrome, which the Pi does not have (see Pitfalls), so
+  the gate would fail there, and a dev server start makes it the slowest target by far. The gate does
   lint and typecheck every spec.
 
 ### Use cases on a real stack
@@ -476,8 +476,8 @@ left Jest configs behind after moving to Vitest and both runners half-work.
   `can_turn_on_at() < utcnow()` where the never-on branch internally returns _its own_ `utcnow()` —
   so `t0 < t1` is True. Ported with a single injected `now`, `now < now` is False and a freshly
   created device can never be turned on. The never-on branch uses `<=`, and it has a regression test.
-- **The e2e specs run in Google Chrome, which has no arm64 Linux build.** `npm ci` downloads no
-  browser, so the Pi installs fine, but e2e runs only on an x86-64 or Mac development machine.
+- **The e2e specs run in the installed Google Chrome.** `npm ci` downloads no browser, so the Pi
+  installs fine, but the Pi has no Chrome, so e2e runs only on a development machine.
 - **Nx caches test results.** A silent pass may be a cache hit. `--skip-nx-cache` when chasing a flake.
 - **A `vi.fn()` with no implementation resolves `undefined`.** For a repository `save` that the code
   reads back from, give it `async (row) => row` or the assertion fails somewhere unrelated.
