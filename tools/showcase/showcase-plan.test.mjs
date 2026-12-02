@@ -233,6 +233,19 @@ describe('validatePlan', () => {
     }
   });
 
+  it('refuses a key the plan, its story or an evidence item does not take', () => {
+    const plan = buildPlan({
+      captureNow: [],
+      story: { ...buildPlan().story, moral: 'x' },
+      evidence: [buildScreenshots({ setpu: 'oops' })],
+    });
+    assert.deepEqual(validatePlan(plan), [
+      'the plan has captureNow, but takes only version, issue, audience, noShowcase, story, evidence, buildObligations',
+      'story has moral, but takes only before, change, why',
+      'evidence[0] (configuration-card) has setpu, but takes only id, kind, proves, setup, capture, details',
+    ]);
+  });
+
   it('refuses a missing required field', () => {
     const itemWithoutProves = buildScreenshots();
     delete itemWithoutProves.proves;
@@ -424,6 +437,17 @@ describe('parsePlanComment', () => {
     assert.throws(
       () => parsePlanComment(`${PLAN_MARKER}\n\nA plan in prose only.`),
       /no ```json showcase-plan block/,
+    );
+  });
+
+  it('says it was the plan comment whose JSON could not be read', () => {
+    const broken = renderPlanComment(buildPlan()).replace(
+      '"version": 1,',
+      '"version": 1,,',
+    );
+    assert.throws(
+      () => parsePlanComment(broken),
+      /the plan comment's JSON cannot be read:/,
     );
   });
 

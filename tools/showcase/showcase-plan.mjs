@@ -57,6 +57,24 @@ const DETAILS_KEYS = {
   'scenario-comparison': [],
   terminal: [],
 };
+const PLAN_KEYS = [
+  'version',
+  'issue',
+  'audience',
+  'noShowcase',
+  'story',
+  'evidence',
+  'buildObligations',
+];
+const STORY_KEYS = ['before', 'change', 'why'];
+const EVIDENCE_ITEM_KEYS = [
+  'id',
+  'kind',
+  'proves',
+  'setup',
+  'capture',
+  'details',
+];
 const API_REQUEST_KEYS = ['name', 'method', 'path', 'body', 'expectStatus'];
 const ROUTE_PATTERN_SEGMENT = /(^|\/)(:[^/]*|\{[^}]*\})(\/|$)/;
 
@@ -131,7 +149,15 @@ export function parsePlanComment(commentBody) {
   if (!fence) {
     throw new Error(`the plan comment has no \`\`\`${PLAN_FENCE_TAG} block`);
   }
-  return assertValidPlan(JSON.parse(fence[1]));
+  return assertValidPlan(parsePlanJson(fence[1]));
+}
+
+function parsePlanJson(planJson) {
+  try {
+    return JSON.parse(planJson);
+  } catch (error) {
+    throw new Error(`the plan comment's JSON cannot be read: ${error.message}`);
+  }
 }
 
 export function isPlanComment(commentBody) {
@@ -147,7 +173,7 @@ export function isStubbedState(item) {
 }
 
 function checkPlanHeader(plan) {
-  const problems = [];
+  const problems = findUnexpectedKeys(plan, PLAN_KEYS, 'the plan');
   if (plan.version !== PLAN_VERSION) {
     problems.push(`version must be ${PLAN_VERSION}`);
   }
@@ -165,9 +191,12 @@ function checkPlanHeader(plan) {
 
 function checkStory(story) {
   if (!isPlainObject(story)) return ['story must have before, change and why'];
-  return ['before', 'change', 'why']
-    .filter((part) => !isFilledString(story[part]))
-    .map((part) => `story.${part} must be a sentence`);
+  return [
+    ...findUnexpectedKeys(story, STORY_KEYS, 'story'),
+    ...STORY_KEYS.filter((part) => !isFilledString(story[part])).map(
+      (part) => `story.${part} must be a sentence`,
+    ),
+  ];
 }
 
 function checkEvidenceList(plan) {
@@ -197,7 +226,7 @@ function findRepeatedIds(evidence) {
 function checkEvidenceItem(item, position) {
   const label = `evidence[${position}]${isFilledString(item?.id) ? ` (${item.id})` : ''}`;
   if (!isPlainObject(item)) return [`${label} must be an object`];
-  const problems = [];
+  const problems = findUnexpectedKeys(item, EVIDENCE_ITEM_KEYS, label);
   if (!isFilledString(item.id) || !KEBAB_CASE.test(item.id)) {
     problems.push(`${label}: id must be kebab-case, such as send-walkthrough`);
   }

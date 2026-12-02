@@ -163,6 +163,16 @@ describe('findUnknownRoutes', () => {
     ]);
   });
 
+  it('lets a looked-up value stand only where the route has a parameter', () => {
+    const plan = buildPlanWith([
+      buildApiExamples([
+        { method: 'GET', path: '/api/{anything}' },
+        { method: 'POST', path: '/api/{a}/{b}/{c}' },
+      ]),
+    ]);
+    assert.equal(findUnknownRoutes(plan, KNOWN_ROUTES).length, 2);
+  });
+
   it('names a request no controller handles, including the wrong method', () => {
     const plan = buildPlanWith([
       buildApiExamples([
@@ -187,6 +197,24 @@ describe('readKnownRoutes', () => {
         (route) =>
           route.method === 'POST' &&
           route.path === '/api/nodes/:id/configuration',
+      ),
+    );
+  });
+
+  it('reads at least one route from every controller in the checkout', () => {
+    const knownRoutes = readKnownRoutes(REPOSITORY_ROOT);
+    assert.deepEqual(knownRoutes.unreadableControllers, []);
+    assert.ok(knownRoutes.controllers.length > 0);
+    for (const controller of knownRoutes.controllers) {
+      assert.ok(
+        controller.routes.length > 0,
+        `${controller.file} yields no route`,
+      );
+    }
+    assert.ok(
+      knownRoutes.apiRoutes.some(
+        (route) =>
+          route.method === 'GET' && route.path === '/api/agent-releases',
       ),
     );
   });

@@ -189,11 +189,9 @@ function doesPathMatchRoute(concretePath, routePath) {
 }
 
 function doesSegmentMatch(concreteSegment, routeSegment) {
-  return (
-    ROUTE_PARAMETER.test(routeSegment) ||
-    LOOKED_UP_VALUE.test(concreteSegment) ||
-    routeSegment === concreteSegment
-  );
+  if (ROUTE_PARAMETER.test(routeSegment)) return true;
+  if (LOOKED_UP_VALUE.test(concreteSegment)) return false;
+  return routeSegment === concreteSegment;
 }
 
 function splitSegments(path) {
