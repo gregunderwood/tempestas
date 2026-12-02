@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .expectations import Judge, Observation, appoint_judges, has_any_failed
 from .scenario import (
+    EVENT_HEATED_ZONE_DROPS_TO,
     EVENT_RELAY_FREES,
     EVENT_RELAY_STICKS,
     EVENT_SENSOR_DROPS_OUT,
@@ -40,6 +41,8 @@ SECONDS_PER_MINUTE = 60.0
 RETAINED_LOOK_EVERY_MINUTES = 2.0
 RETAINED_LOOK_SECONDS = "2"
 COMMAND_TOPICS = ("gpio/set", "update", "config")
+# mosquitto_sub exits 0 when a live message ends a --retained-only look, 27 when -W runs out.
+LOOK_EXIT_CODES = (0, 27)
 EXIT_PASSED = 0
 EXIT_FAILED = 1
 EXIT_REFUSED = 2
@@ -102,11 +105,15 @@ class BrokerLook:
             )  # fmt: skip
         except (FileNotFoundError, OSError):
             return None
+        if finished.returncode not in LOOK_EXIT_CODES:
+            return None
         return tuple(line for line in finished.stdout.splitlines() if line)
 
 
 def describe_event_request(event: ScenarioEvent) -> tuple[str, dict]:
     settings = event.settings
+    if event.kind == EVENT_HEATED_ZONE_DROPS_TO:
+        return "/conditions", {"heated_zones": {settings["zone"]: settings["temp_c"]}}
     requests = {
         EVENT_SENSOR_DROPS_OUT: ("/faults/sensor", {**settings, "fault": FAULT_DROPS_OUT}),
         EVENT_SENSOR_FLATLINES: ("/faults/sensor", {**settings, "fault": FAULT_FLATLINES}),
@@ -172,15 +179,20 @@ class ScenarioRun:
             judge.finish(last_observation)
 
     def wait_for_every_node(self) -> None:
+        is_environment_confirmed = False
         deadline = time.monotonic() + SETTLE_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
             health = self.environment.read_health()
             if health is not None:
                 self.refuse_unless_expected_environment(health)
-                nodes = health["nodes"]
-                if nodes["total"] > 0 and nodes["online"] == nodes["total"]:
+                is_environment_confirmed = True
+                if is_every_node_online(health):
                     return
             time.sleep(SETTLE_POLL_SECONDS)
+        if not is_environment_confirmed:
+            raise ScenarioError(
+                "the leader never answered /api/health, so its environment was never confirmed"
+            )
         print("warning: not every node came online; playing the scenario anyway")
 
     def refuse_unless_expected_environment(self, health: dict) -> None:
@@ -249,6 +261,11 @@ class ScenarioRun:
             return None
         self.last_retained_look_minute = minute
         return self.broker.list_retained_commands()
+
+
+def is_every_node_online(health: dict) -> bool:
+    nodes = health["nodes"]
+    return nodes["total"] > 0 and nodes["online"] == nodes["total"]
 
 
 def print_verdicts(scenario: Scenario, judges: list[Judge]) -> None:
@@ -328,6 +345,12 @@ def main(arguments: list[str] | None = None) -> int:
         return run_scenario(parsed, scenario)
     except ScenarioError as error:
         print(f"scenario refused: {error}", file=sys.stderr)
+        return EXIT_REFUSED
+    except (urllib.error.URLError, TimeoutError) as error:
+        print(
+            f"scenario refused: the world at {parsed.world_url} did not answer: {error}",
+            file=sys.stderr,
+        )
         return EXIT_REFUSED
 
 

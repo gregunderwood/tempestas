@@ -1,14 +1,14 @@
-description = "A cold night turns colder: every heated zone's heat comes on and the pumphouse stays above freezing."
+description = "A cold night turns colder and the pumphouse loses its warmth: the heat that went off comes back on, and every heated zone stays above freezing."
 start = "2026-11-24T02:00"
 duration_minutes = 9
 
 [conditions]
 temp_c = 3.6
 
-# Just under each heater's on point, so it is called for whatever it did while the servers built.
+# Above every heat source's off point, so the leader turns the heat off before the cold arrives.
 [conditions.heated_zones]
-pumphouse = 1.9
-crawlspace = 1.9
+pumphouse = 7.0
+crawlspace = 7.0
 
 [[weather]]
 at_minutes = 0
@@ -17,6 +17,14 @@ outdoor_c = -5
 [[weather]]
 at_minutes = 1
 outdoor_c = -20
+
+# The model's 5.5 h time constant would take some 40 sim minutes to cool the air to the tape's on point.
+[[events]]
+name = "pumphouse-chills"
+kind = "heated-zone-drops-to"
+at_minutes = 4
+zone = "pumphouse"
+temp_c = 1.9
 
 [[expectations]]
 kind = "running-within"
@@ -27,15 +35,31 @@ role = "co2_generator"
 within_minutes = 7
 
 [[expectations]]
+kind = "off-within"
+description = "the pumphouse heat tape is off above 6 C"
+zone = "pumphouse"
+role = "heat_tape"
+within_minutes = 2
+
+[[expectations]]
+kind = "off-within"
+description = "the pumphouse heater is off above 5 C"
+zone = "pumphouse"
+role = "heater"
+within_minutes = 2
+
+[[expectations]]
 kind = "running-within"
-description = "the pumphouse heat tape comes on below 4 C"
+description = "the pumphouse heat tape comes back on below 4 C"
+after = "pumphouse-chills"
 zone = "pumphouse"
 role = "heat_tape"
 within_minutes = 1
 
 [[expectations]]
 kind = "running-within"
-description = "the pumphouse heater comes on below 2 C"
+description = "the pumphouse heater comes back on below 2 C"
+after = "pumphouse-chills"
 zone = "pumphouse"
 role = "heater"
 within_minutes = 1

@@ -8,6 +8,7 @@ from .scenario import (
     EXPECT_HOLDS,
     EXPECT_NEVER_BELOW,
     EXPECT_NO_RETAINED_COMMAND,
+    EXPECT_OFF_WITHIN,
     EXPECT_RUNNING_WITHIN,
     EXPECT_STALE_REPORTED_WITHIN,
     Expectation,
@@ -125,12 +126,12 @@ class WithinJudge(Judge):
         return self.opens_at_minute + float(self.settings["within_minutes"])
 
     def judge(self, observation: Observation) -> None:
+        if observation.minute > self.closes_at_minute:
+            self.fail(observation.minute, f"not {self.describe_condition()} in time")
+            return
         if self.is_met(observation):
             elapsed = observation.minute - self.opens_at_minute
             self.succeed(observation.minute, f"{self.describe_condition()} after {elapsed:.1f} min")
-            return
-        if observation.minute > self.closes_at_minute:
-            self.fail(observation.minute, f"not {self.describe_condition()} in time")
 
     def conclude(self, last_observation: Observation) -> None:
         self.fail(last_observation.minute, f"never {self.describe_condition()}")
@@ -148,6 +149,15 @@ class RunningWithinJudge(WithinJudge):
 
     def describe_condition(self) -> str:
         return f"{self.settings['zone']} {self.settings['role']} running"
+
+
+class OffWithinJudge(WithinJudge):
+    def is_met(self, observation: Observation) -> bool:
+        line = (self.settings["zone"], self.settings["role"])
+        return line in observation.running and not observation.running[line]
+
+    def describe_condition(self) -> str:
+        return f"every {self.settings['zone']} {self.settings['role']} off"
 
 
 class StaleReportedWithinJudge(WithinJudge):
@@ -228,6 +238,7 @@ def describe(is_running: bool) -> str:
 JUDGE_BY_EXPECTATION_KIND: dict[str, type[Judge]] = {
     EXPECT_NEVER_BELOW: NeverBelowJudge,
     EXPECT_RUNNING_WITHIN: RunningWithinJudge,
+    EXPECT_OFF_WITHIN: OffWithinJudge,
     EXPECT_HOLDS: HoldsJudge,
     EXPECT_STALE_REPORTED_WITHIN: StaleReportedWithinJudge,
     EXPECT_NO_RETAINED_COMMAND: NoRetainedCommandJudge,

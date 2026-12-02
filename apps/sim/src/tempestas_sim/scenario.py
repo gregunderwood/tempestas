@@ -18,6 +18,7 @@ EVENT_SENSOR_FLATLINES = "sensor-flatlines"
 EVENT_SENSOR_RECOVERS = "sensor-recovers"
 EVENT_RELAY_STICKS = "relay-sticks"
 EVENT_RELAY_FREES = "relay-frees"
+EVENT_HEATED_ZONE_DROPS_TO = "heated-zone-drops-to"
 
 SETTINGS_BY_EVENT_KIND: dict[str, tuple[str, ...]] = {
     EVENT_SENSOR_DROPS_OUT: ("sensors",),
@@ -25,10 +26,12 @@ SETTINGS_BY_EVENT_KIND: dict[str, tuple[str, ...]] = {
     EVENT_SENSOR_RECOVERS: ("sensors",),
     EVENT_RELAY_STICKS: ("zone", "role"),
     EVENT_RELAY_FREES: ("zone", "role"),
+    EVENT_HEATED_ZONE_DROPS_TO: ("zone", "temp_c"),
 }
 
 EXPECT_NEVER_BELOW = "never-below"
 EXPECT_RUNNING_WITHIN = "running-within"
+EXPECT_OFF_WITHIN = "off-within"
 EXPECT_HOLDS = "holds"
 EXPECT_STALE_REPORTED_WITHIN = "stale-reported-within"
 EXPECT_NO_RETAINED_COMMAND = "no-retained-command"
@@ -36,6 +39,7 @@ EXPECT_NO_RETAINED_COMMAND = "no-retained-command"
 SETTINGS_BY_EXPECTATION_KIND: dict[str, tuple[str, ...]] = {
     EXPECT_NEVER_BELOW: ("floors_c",),
     EXPECT_RUNNING_WITHIN: ("zone", "role", "within_minutes"),
+    EXPECT_OFF_WITHIN: ("zone", "role", "within_minutes"),
     EXPECT_HOLDS: ("zone", "role"),
     EXPECT_STALE_REPORTED_WITHIN: ("role", "within_minutes"),
     EXPECT_NO_RETAINED_COMMAND: (),

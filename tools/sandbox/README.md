@@ -80,16 +80,19 @@ temperatures, the greenhouse CO2 and every relay against sim minutes, the roles
 the leader called stale, a dashed line at each event, and a mark where each
 expectation was decided. `run.json` beside it holds every observation.
 
-| Scenario    | What it plays                                            | What must hold                                                                                                          | Takes                    |
-| ----------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `stale-co2` | By day, every greenhouse sensor drops out at minute 5    | The burner runs below 1400 ppm; the leader calls it stale within 4 min; it **holds**; no retained command               | 11 sim min, plus `up.sh` |
-| `cold-snap` | At 02:00 the outdoors falls from -5 to -20 C in a minute | The burner and each pumphouse heat source run; every heated zone with heat wired stays above 1.7 C; no retained command | 9 sim min, plus `up.sh`  |
+| Scenario    | What it plays                                                                                          | What must hold                                                                                                                                                   | Takes                    |
+| ----------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `stale-co2` | By day, every greenhouse sensor drops out at minute 5                                                  | The burner runs below 1400 ppm; the leader calls it stale within 4 min; it **holds**; no retained command                                                        | 11 sim min, plus `up.sh` |
+| `cold-snap` | At 02:00 the outdoors falls from -5 to -20 C in a minute; at minute 4 the pumphouse air drops to 1.9 C | The burner runs; the warm pumphouse's heat goes off, then comes back on after the drop; every heated zone with heat wired stays above 1.7 C; no retained command | 9 sim min, plus `up.sh`  |
 
 - **`stale-co2` fails on the sample site today, and is right to.** The burner's rule
   reads `node:north-pi` through its own `sensor` override, which carries no
   `maxAgeMs`, so the leader never calls it stale and it keeps acting on its last
   reading. That is #254; the scenario passes once an override inherits the zone's
   `maxAgeMs`.
+- **`mosquitto_sub` must be on the host's `PATH`.** `no-retained-command` looks at
+  the broker with it, and without it every look fails with "the broker was never
+  checked".
 - **Minutes count from the scene, not from `start`.** `up.sh` starts the world at
   `start`, but builds the servers before the agents come up, so the timeline
   begins once every node is online. The runner then sets the scene
@@ -135,17 +138,19 @@ zone = "greenhouse"
 role = "co2_generator"
 ```
 
-| Event              | Settings       | What the world does                                                 |
-| ------------------ | -------------- | ------------------------------------------------------------------- |
-| `sensor-drops-out` | `sensors`      | Answers a gap, so the agent publishes nothing and it goes stale     |
-| `sensor-flatlines` | `sensors`      | Repeats the reading it had, fresh-stamped, so nothing goes stale    |
-| `sensor-recovers`  | `sensors`      | Reads the air again                                                 |
-| `relay-sticks`     | `zone`, `role` | The contact keeps doing what it did, whatever the line is driven to |
-| `relay-frees`      | `zone`, `role` | The contact follows its line again                                  |
+| Event                  | Settings         | What the world does                                                  |
+| ---------------------- | ---------------- | -------------------------------------------------------------------- |
+| `sensor-drops-out`     | `sensors`        | Answers a gap, so the agent publishes nothing and it goes stale      |
+| `sensor-flatlines`     | `sensors`        | Repeats the reading it had, fresh-stamped, so nothing goes stale     |
+| `sensor-recovers`      | `sensors`        | Reads the air again                                                  |
+| `relay-sticks`         | `zone`, `role`   | The contact keeps doing what it did, whatever the line is driven to  |
+| `relay-frees`          | `zone`, `role`   | The contact follows its line again                                   |
+| `heated-zone-drops-to` | `zone`, `temp_c` | Sets that heated zone's air at once, as a door left open in the cold |
 
 | Expectation             | Settings                         | Passes when                                                            |
 | ----------------------- | -------------------------------- | ---------------------------------------------------------------------- |
 | `running-within`        | `zone`, `role`, `within_minutes` | Some line of the role runs inside the window                           |
+| `off-within`            | `zone`, `role`, `within_minutes` | The role is wired and none of its lines runs inside the window         |
 | `stale-reported-within` | `role`, `within_minutes`         | The leader's `/api/health` lists the role in `staleRoles` in time      |
 | `holds`                 | `zone`, `role`                   | The role does at the end what it did just before the window opened     |
 | `never-below`           | `floors_c` (zone to °C)          | No wired zone's air falls under its floor                              |
