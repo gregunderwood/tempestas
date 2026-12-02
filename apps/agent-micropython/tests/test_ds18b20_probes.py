@@ -6,6 +6,8 @@ from fakes import FakeBusSensors, RecordingLog
 AIR_ROM = binascii.unhexlify("28e86e43d4e13c66")
 AIR_LINUX_ID = "28-3ce1d4436ee8"
 STRAY_ROM = binascii.unhexlify("28aabbccddeeff01")
+PIPES_ROM = binascii.unhexlify("28a1000000000000")
+PIPES_LINUX_ID = format_rom_as_linux_id(PIPES_ROM)
 
 
 def build_probes(temperatures_by_rom, named_probes=None):
@@ -73,7 +75,7 @@ def test_a_bus_that_stops_answering_leaves_the_reading_out_instead_of_crashing()
     probes, log, _ = build_probes({AIR_ROM: 21.0})
     probes.bus_sensors.bus_failure = OneWireError()
     assert refusals_of(probes) == [("air", "READ_FAILED")]
-    assert "conversion failed" in log.lines[-1]
+    assert any("conversion failed" in line for line in log.lines)
     probes.bus_sensors.bus_failure = None
     assert temperatures_of(probes) == [("air", 21.0)]
 
@@ -83,6 +85,29 @@ def test_a_probe_missing_at_boot_is_read_once_it_is_plugged_in():
     assert refusals_of(probes) == [("air", "PROBE_MISSING")]
     probes.bus_sensors.temperatures_by_rom[AIR_ROM] = 4.5
     assert temperatures_of(probes) == [("air", 4.5)]
+
+
+def test_a_probe_unplugged_after_boot_is_refused_as_missing_not_unreadable():
+    probes, _, _ = build_probes(
+        {AIR_ROM: 21.0, PIPES_ROM: 4.0}, {AIR_LINUX_ID: "air", PIPES_LINUX_ID: "pipes"}
+    )
+    probes.bus_sensors.unplug(PIPES_ROM)
+    assert refusals_of(probes) == [("pipes", "PROBE_MISSING")]
+    assert refusals_of(probes) == [("pipes", "PROBE_MISSING")]
+    assert temperatures_of(probes) == [("air", 21.0)]
+
+
+def test_the_only_probe_unplugged_after_boot_is_refused_as_missing():
+    probes, _, _ = build_probes({AIR_ROM: 21.0})
+    probes.bus_sensors.unplug(AIR_ROM)
+    assert refusals_of(probes) == [("air", "PROBE_MISSING")]
+    assert refusals_of(probes) == [("air", "PROBE_MISSING")]
+
+
+def test_a_probe_still_on_the_bus_that_cannot_be_read_stays_unreadable():
+    probes, _, _ = build_probes({AIR_ROM: OSError("CRC error")})
+    assert refusals_of(probes) == [("air", "READ_FAILED")]
+    assert refusals_of(probes) == [("air", "READ_FAILED")]
 
 
 def test_a_failed_scan_at_boot_is_logged_not_raised():

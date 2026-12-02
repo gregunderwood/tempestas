@@ -84,6 +84,21 @@ class Ds18b20Probes:
     def read_all(self):
         if self.is_any_named_probe_missing():
             self.scan()
+        readings = self.read_named_probes()
+        if not any(is_read_failure(reading) for reading in readings):
+            return readings
+        self.scan()
+        sensor_ids_gone = self.sensor_ids_gone_from_the_bus()
+        return [refuse_as_missing_if_gone(reading, sensor_ids_gone) for reading in readings]
+
+    def sensor_ids_gone_from_the_bus(self):
+        return [
+            sensor_id
+            for linux_id, sensor_id in self.named_probes.items()
+            if linux_id not in self.roms_by_linux_id
+        ]
+
+    def read_named_probes(self):
         if not self.roms_by_linux_id:
             return self.refuse_all(PROBE_MISSING)
         if not self.convert_all():
@@ -120,6 +135,16 @@ class Ds18b20Probes:
         if implausibility is not None:
             return refuse(sensor_id, implausibility)
         return ProbeReading(sensor_id, temperature)
+
+
+def is_read_failure(reading):
+    return reading.refusal_reason == READ_FAILED
+
+
+def refuse_as_missing_if_gone(reading, sensor_ids_gone):
+    if is_read_failure(reading) and reading.sensor_id in sensor_ids_gone:
+        return refuse(reading.sensor_id, PROBE_MISSING)
+    return reading
 
 
 def is_all_zero(scratchpad):
