@@ -168,6 +168,7 @@ function describeVerifiedCard(scene) {
   return {
     details: [
       ...(content.gate ? [content.gate] : []),
+      ...(content.reviewNote ? [content.reviewNote] : []),
       ...content.checks.map(
         (check) => `${check.lead}${check.isBench ? ' (bench run)' : ''}.`,
       ),
