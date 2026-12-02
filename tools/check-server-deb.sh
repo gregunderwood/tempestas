@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# tools/check-server-deb.sh <tempestas-server amd64 .deb>
+# tools/check-server-deb.sh <tempestas-server amd64 .deb> <tempestas-archive-keyring .deb>
 # Boots trixie with systemd in a container and takes the package through install, reconfigure, update, refusal and removal.
 
 set -euo pipefail
 shopt -s inherit_errexit
 
 PACKAGE_FILE="$(realpath "$1")"
+KEYRING_PACKAGE_FILE="$(realpath "$2")"
 DEBIAN_RELEASE=trixie
 IMAGE="tempestas-check-systemd:$DEBIAN_RELEASE"
 CONTAINER="tempestas-server-check-$$"
@@ -22,7 +23,8 @@ DOCKERFILE
 boot_container() {
   docker run --detach --name "$CONTAINER" --privileged --cgroupns=private \
     --tmpfs /run --tmpfs /run/lock \
-    --volume "$PACKAGE_FILE:/srv/tempestas-server.deb:ro" "$IMAGE" >/dev/null
+    --volume "$PACKAGE_FILE:/srv/tempestas-server.deb:ro" \
+    --volume "$KEYRING_PACKAGE_FILE:/srv/tempestas-archive-keyring.deb:ro" "$IMAGE" >/dev/null
 }
 
 remove_container() {
@@ -189,6 +191,7 @@ ANSWERS
   wait_for_systemd
   apt-get update -qq
   run_broker_outside_host_apparmor
+  apt-get install -y -qq /srv/tempestas-archive-keyring.deb >>"$STEP_LOG" 2>&1 || fail "installing the keyring failed"
 
   announce "Installing with nobody to answer, which installs Postgres and leaves the server unconfigured"
   apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "installing failed"

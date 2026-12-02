@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 concurrency:
   group: gate-${{ github.ref }}
@@ -79,7 +80,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
 
       - name: Build the agent .deb and install it on bookworm and trixie
-        run: tools/check-agent-deb.sh "$(tools/build-agent-deb.sh)"
+        run: tools/check-agent-deb.sh "$(tools/build-agent-deb.sh)" "$(tools/build-keyring-deb.sh)"
 
   server-package:
     runs-on: ubuntu-24.04
@@ -100,7 +101,7 @@ jobs:
 
       # The runner is x86, so the amd64 build is the one a container can run; the arm64 build differs only in Node.
       - name: Build the server .deb for amd64, then set it up and serve it on trixie
-        run: tools/check-server-deb.sh "$(tools/build-server-deb.sh amd64)"
+        run: tools/check-server-deb.sh "$(tools/build-server-deb.sh amd64)" "$(tools/build-keyring-deb.sh)"
 
       - name: Build the server .deb for arm64
         run: tools/build-server-deb.sh arm64

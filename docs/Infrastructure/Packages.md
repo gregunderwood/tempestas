@@ -3,8 +3,10 @@
 ## What it is
 
 tempestas is installed with apt. Every box installs the same `.deb`s and gets new versions the same
-way. There are two packages: **`tempestas-agent`**, the Linux node agent, and **`tempestas-server`**,
-the server and the web app with the Node runtime they need. Still to come: an apt repository on the
+way. There are three packages: **`tempestas-agent`**, the Linux node agent, **`tempestas-server`**,
+the server and the web app with the Node runtime they need, and **`tempestas-archive-keyring`**,
+the release key's public half, which both depend on; [Releases](Releases.md) builds and signs
+them. Still to come: an apt repository on the
 LAN that every box installs from, and Linux nodes updating through apt from the Nodes page.
 
 Until that last one, a packaged node cannot be updated from the Nodes page. It refuses a bundle with
@@ -18,6 +20,7 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-agent-deb.sh](../../tools/check-agent-deb.sh) — installs it in clean bookworm and trixie containers, then removes it
 - [../../tools/build-server-deb.sh](../../tools/build-server-deb.sh) — builds `tempestas-server_<version>_<arm64|amd64>.deb`
 - [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — boots trixie with systemd in Docker and takes the amd64 build through install, reconfigure, update, refusals and removal
+- [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`, which both checks install first
 - [../../tools/lib/debian-version.sh](../../tools/lib/debian-version.sh) — an agent or product version as a Debian version
 - [../../apps/agent-linux/packaging/](../../apps/agent-linux/packaging/) — the agent's packaged unit and install scripts
 - [../../apps/server/packaging/](../../apps/server/packaging/) — the server's units, install scripts and debconf questions
@@ -75,8 +78,8 @@ unit.
 #### Installing it on a box
 
 ```bash
-scp dist/packages/tempestas-agent_*_all.deb <host>:
-ssh <host> sudo apt install ./tempestas-agent_*_all.deb
+scp dist/packages/tempestas-agent_*_all.deb dist/packages/tempestas-archive-keyring_*_all.deb <host>:
+ssh <host> sudo apt install ./tempestas-agent_*_all.deb ./tempestas-archive-keyring_*_all.deb
 ```
 
 Then, on the box, write its name and broker login, and start it. It runs bare:
@@ -160,8 +163,8 @@ record of applied migrations. Backups go to `/var/backups/tempestas`, as they do
 #### Installing it
 
 ```bash
-scp dist/packages/tempestas-server_*_arm64.deb <host>:
-ssh -t <host> sudo apt install ./tempestas-server_*_arm64.deb
+scp dist/packages/tempestas-server_*_arm64.deb dist/packages/tempestas-archive-keyring_*_all.deb <host>:
+ssh -t <host> sudo apt install ./tempestas-server_*_arm64.deb ./tempestas-archive-keyring_*_all.deb
 ```
 
 The install asks one question first, through debconf: **start a new system, or join an existing
