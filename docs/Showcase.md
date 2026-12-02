@@ -241,9 +241,9 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   unanswered blocking or important finding never ends review. A finding is a numbered item, a
   bullet, a `#### Blocking: …` heading or a table row, rated inline (`1. **blocking**: …`) or by
   the `### Blocking`, `### Important` or `### Nit` heading above it. An answer opens with
-  `Round N addressed` or `Answering review round N`, with or without a heading. A round whose
-  ratings `present` cannot read stops it with a message naming the round, rather than being
-  skipped.
+  `Round N addressed` or `Answering review round N`, with or without a heading. A round that rates
+  something blocking or important (in bold, or by a heading) that `present` cannot read as a
+  finding stops it with a message naming the round, rather than passing as clean.
   The `gate` check on GitHub must have passed at the PR's head; the deck's gate line comes from that
   check, never from the body. The head must be pushed, and its branch, if checked out here, free of
   uncommitted changes.
@@ -260,8 +260,8 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   as left out, and so are kinds with no capture tool yet: event timelines, scenario comparisons and
   terminal sessions. With no manifest in the checkout, the screenshots, walkthrough, API examples
   and red-green proof are read from their marked PR comments; a walkthrough read that way has no
-  chapter stills. With both, items are matched by id, and a comment's copy replaces the manifest's
-  only when it was captured at head and the manifest's was not. A safety proof the plan names is
+  chapter stills. With both, items are matched by id. A copy captured at head wins; between two
+  stale copies the later capture wins, and the comment's copy wins a tie. A safety proof the plan names is
   shown as **planned** until the PR shows it ran: the red-green spec at exactly the path the proof
   names, green at head, or a "Verified locally" bullet that opens `Bench run on <host>:` (the lead
   may be bold) for a proof that names that host. A proof is never read from other prose.
