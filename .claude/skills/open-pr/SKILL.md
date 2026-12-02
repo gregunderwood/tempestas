@@ -73,7 +73,9 @@ PR](../../../docs/Testing.md#screenshots-on-a-pr).
 
 ## 5. Post a video if the PR is about interaction or touches a stack spec
 
-Run `tools/pr-video.sh <pr>` from the PR's pushed, clean head. Add spec paths to record only those.
+Run `tools/pr-video.sh <pr>` from the PR's pushed, clean head. Add spec paths, such as
+`apps/web-e2e/src/stack/node-update.spec.ts`, to record only those. It records the Playwright stack
+specs and needs ffmpeg: `$FFMPEG`, or `ffmpeg` on the `PATH` (`sudo apt install ffmpeg`).
 It uploads the videos and a player page, and posts one comment linking both. Rerun it after pushing
 new commits; it updates the same comment. Details: [docs/Testing.md, Video of a PR](../../../docs/Testing.md#video-of-a-pr).
 

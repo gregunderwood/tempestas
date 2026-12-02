@@ -17,6 +17,9 @@ Check that screenshots are on the PR if it changes what a page shows, and a vide
 interaction or adds or changes a stack spec. Both are covered in [open-pr](../open-pr/SKILL.md).
 Compare before with after, and watch the video.
 
+If it adds or changes an e2e spec, run it, since the gate only lints and typechecks them:
+`npx nx e2e web-e2e` for the smoke spec, `tools/e2e-stack.sh <spec path>` for a Playwright stack spec.
+
 Rate each finding:
 
 | Rating        | Means                                                                                  |

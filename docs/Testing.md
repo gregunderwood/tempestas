@@ -67,33 +67,34 @@ Vitest globals are on: `describe`, `it`, `expect` and `vi` need no import.
 
 ### The e2e smoke test
 
-The smoke test is one Cypress spec, [../apps/web-e2e/src/e2e/smoke.cy.ts](../apps/web-e2e/src/e2e/smoke.cy.ts).
+The smoke test is one Playwright spec, [../apps/web-e2e/src/e2e/smoke.spec.ts](../apps/web-e2e/src/e2e/smoke.spec.ts).
 It checks that the shell loads, that the dashboard shows a node card, and that the rail and the
 phone menu both reach Zones and Nodes. It needs no server, broker or database:
 
 ```bash
-npx nx e2e web-e2e     # starts nx serve web itself, runs headless, 15 to 40 s
+npx nx e2e web-e2e     # starts nx serve web itself, or reuses one on :4200, runs headless, 15 to 40 s
 ```
 
-- **The API is stubbed with `cy.intercept`** in
+- **It runs in the installed Google Chrome**, `channel: 'chrome'`, so Playwright downloads no
+  browser. The screenshot tool drives the same Chrome.
+- **The API is stubbed with `page.route`** in
   [../apps/web-e2e/src/support/stub-api.ts](../apps/web-e2e/src/support/stub-api.ts). Any `/api`
   call it does not know gets a 501 instead of reaching the dev proxy, which has no server behind
   it.
-- **The socket is a fake `WebSocket`**, installed before the app loads, in
+- **The socket is answered with `page.routeWebSocket`**, set up before the app loads, in
   [../apps/web-e2e/src/support/fake-realtime-server.ts](../apps/web-e2e/src/support/fake-realtime-server.ts).
-  `cy.intercept` cannot answer a websocket, and Socket.IO tries the websocket transport first.
-  The fake speaks just enough Engine.IO and Socket.IO to connect and push the events it is given.
+  No server or proxy is asked. It speaks just enough Engine.IO v4 and Socket.IO v5 to connect and
+  push the events it is given.
   Readings reach the dashboard only over it, so the node card proves the socket path works.
 - **Fixtures are typed against `@tempestas/domain`**, so a contract change breaks
   `web-e2e:typecheck` in the gate even though the spec itself is not run there.
 - **It runs only the specs in `src/e2e/`.**
-  [../apps/web-e2e/cypress.config.ts](../apps/web-e2e/cypress.config.ts) narrows the Nx preset's
-  `src/**/*.cy.ts` to them, because the stack specs fail without the server `tools/e2e-stack.sh`
-  starts.
-- **It is not in the gate.** Cypress has no arm64 Linux binary (see Pitfalls), so the gate would
-  fail on the Pi, and a dev server start makes it the slowest target by far.
-- **From a VS Code terminal, unset `ELECTRON_RUN_AS_NODE`.** VS Code exports it, and Cypress then
-  fails to start with `bad option: --no-sandbox`. Use `env -u ELECTRON_RUN_AS_NODE npx nx e2e web-e2e`.
+  [../apps/web-e2e/playwright.config.ts](../apps/web-e2e/playwright.config.ts) points the Nx
+  preset at them, because the stack specs fail without the server `tools/e2e-stack.sh` starts. The
+  `e2e` target is inferred by `@nx/playwright` from that config.
+- **It is not in the gate.** It needs Google Chrome, which the Pi does not have (see Pitfalls), so
+  the gate would fail there, and a dev server start makes it the slowest target by far. The gate does
+  lint and typecheck every spec.
 
 ### Use cases on a real stack
 
@@ -103,7 +104,7 @@ use cases through the page against a real server instead:
 
 ```bash
 tools/e2e-stack.sh                         # every stack spec, headless, about 2 minutes in all
-tools/e2e-stack.sh --spec apps/web-e2e/src/stack/node-update.cy.ts --headed
+tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
 ```
 
 - **It starts the same throwaway stack as the PR screenshots**, from
@@ -114,13 +115,14 @@ tools/e2e-stack.sh --spec apps/web-e2e/src/stack/node-update.cy.ts --headed
 - **It offers fake `agent-linux` releases 1.2.0 and 1.2.1**, written by
   [../tools/lib/write-fake-agent-releases.mjs](../tools/lib/write-fake-agent-releases.mjs), with
   `AGENT_RELEASES_URL` set, so the simulated Pi is offered an update and then a roll back.
-- **The specs share one server**, so they run in order and leave it as they found it: the update
-  spec rolls the Pi back to 1.2.0.
+- **The specs share one server**, so they run one at a time, in order, and leave it as they found
+  it: the update spec rolls the Pi back to 1.2.0. Each spec is `serial`, so a failing test skips
+  the tests after it, which build on it. Each test still gets a fresh browser context.
 - **It runs only the specs in `src/stack/`**, with
-  [../apps/web-e2e/cypress.stack.config.ts](../apps/web-e2e/cypress.stack.config.ts).
-- **Options after the script name go to `cypress run`**, such as `--spec` or `--headed`. Cypress
-  reads a `--spec` path from the directory you run the script in, so from the repo root it starts
-  with `apps/web-e2e/`.
+  [../apps/web-e2e/playwright.stack.config.ts](../apps/web-e2e/playwright.stack.config.ts). The
+  script passes the web app's URL in `E2E_STACK_BASE_URL`.
+- **Options after the script name go to `playwright test`**, such as a spec path, `--grep` or
+  `--headed`. A path filters by match against each spec's full path.
 - **It is not in the gate**, for the same reasons as the smoke test, and it needs Docker.
 
 ### A virtual environment from a site snapshot
@@ -210,21 +212,26 @@ node working through an update, the reviewer watches the stack specs run instead
 
 ```bash
 tools/pr-video.sh 164                                             # every stack spec
-tools/pr-video.sh 164 apps/web-e2e/src/stack/node-update.cy.ts    # only these
+tools/pr-video.sh 164 apps/web-e2e/src/stack/node-update.spec.ts  # only these
 ```
 
 Like the screenshots, it runs from the PR's pushed, clean head, and checks for the PR media
 bucket before recording. It then:
 
-- **records the specs** with `tools/e2e-stack.sh --config video=true`. A failing spec stops it, so
-  only a passing run is posted. The video is 1920 × 1080, so the app shows at full size beside
-  Cypress's log of each command, and `scrollBehavior: 'center'` keeps what a step acts on in view.
-- **notes where each test starts** in its video. The support file in
-  [../apps/web-e2e/src/support/stack.ts](../apps/web-e2e/src/support/stack.ts) reports each test,
-  and the config writes `<spec>.test-starts.json` beside the video. The player and the comment
-  list these as steps.
-- **converts each mp4 to a GIF** with the ffmpeg Cypress ships with, or one on the `PATH`. GitHub
-  plays a GIF inline in a comment but not an mp4 posted through the API.
+- **needs ffmpeg**: `$FFMPEG` if set, otherwise `ffmpeg` on the `PATH`. It stops before recording
+  if there is neither. Install it with `sudo apt install ffmpeg`.
+- **records the specs** by running `tools/e2e-stack.sh` with `E2E_STACK_VIDEOS_FOLDER` set, which
+  turns on Playwright's video of each test at 1280 × 860. A failing spec stops it, so only a
+  passing run is posted. Playwright records with its own small LGPL ffmpeg build, which the script
+  fetches into Playwright's cache with `npx playwright install ffmpeg` the first time.
+- **joins each spec's tests into one mp4**. The reporter in
+  [../apps/web-e2e/src/support/test-videos-reporter.ts](../apps/web-e2e/src/support/test-videos-reporter.ts)
+  collects each test's webm in run order, and
+  [../tools/pr-video/join-test-videos.mjs](../tools/pr-video/join-test-videos.mjs) encodes them
+  with libx264, joins them, and writes `<spec>.test-starts.json`: where each test starts in the
+  joined video. The player and the comment list these as steps.
+- **converts each mp4 to a GIF** with the same ffmpeg. GitHub plays a GIF inline in a comment but
+  not an mp4 posted through the API.
 - **writes a player page to `dist/pr-video/<pr>/`**: `index.html` from
   [../tools/pr-video/player.html](../tools/pr-video/player.html), `videos.json`, and the mp4s. It
   plays each video with speed from 0.25× to 2×, frame stepping, and a jump to each test.
@@ -354,7 +361,7 @@ node tools/seed-reading-history.mjs tempestas
 
 A screenshot cannot show interaction, and the fake driver always leads. For a state reached by
 clicking (an open menu, a drag) or one the fake driver cannot produce (a follower), take the
-screenshots with Cypress against the e2e test's stubbed API and fake socket, on the base and on the
+screenshots with Playwright against the e2e test's stubbed API and fake socket, on the base and on the
 branch, and add them to the same branch the same way.
 
 ### The rule that makes the important tests possible
@@ -472,8 +479,8 @@ left Jest configs behind after moving to Vitest and both runners half-work.
   `can_turn_on_at() < utcnow()` where the never-on branch internally returns _its own_ `utcnow()` —
   so `t0 < t1` is True. Ported with a single injected `now`, `now < now` is False and a freshly
   created device can never be turned on. The never-on branch uses `<=`, and it has a regression test.
-- **Cypress ships no official arm64 Linux binary.** Set `CYPRESS_INSTALL_BINARY=0` on the Pi so
-  `npm ci` doesn't stall; e2e runs on the Mac only.
+- **The e2e specs run in the installed Google Chrome.** `npm ci` downloads no browser, so the Pi
+  installs fine, but the Pi has no Chrome, so e2e runs only on a development machine.
 - **Nx caches test results.** A silent pass may be a cache hit. `--skip-nx-cache` when chasing a flake.
 - **A `vi.fn()` with no implementation resolves `undefined`.** For a repository `save` that the code
   reads back from, give it `async (row) => row` or the assertion fails somewhere unrelated.
