@@ -15,6 +15,12 @@ export interface CaptionSpot {
   box: Box;
 }
 
+export interface CaptionPlacement {
+  text: string;
+  captionBox: Box;
+  subjectBox: Box | null;
+}
+
 export const CAPTION_EDGE_MARGIN_PIXELS: number;
 export const CAPTION_WIDEST_PIXELS: number;
 export function overlaps(first: Box, second: Box): boolean;
@@ -33,3 +39,6 @@ export function chooseCaptionSpot(
   spots: CaptionSpot[],
   obstacles: Box[],
 ): CaptionSpot;
+export function findCaptionsCoveringSubjects(
+  placements: CaptionPlacement[],
+): string[];

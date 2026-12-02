@@ -3,24 +3,25 @@ import {
   chooseCaptionSpot,
   findSideWidth,
   listCaptionSpots,
+  type CaptionPlacement,
   type CaptionSpot,
   type Size,
 } from '@tempestas/showcase/caption-placement.mjs';
 import type { Tempo } from '@tempestas/showcase/pacing.mjs';
 import type { RecordedCaption } from '@tempestas/showcase/walkthrough-timeline.mjs';
-import { describeCaptionBox, renderCaption, type Box } from './overlays';
-
-interface Disposable {
-  dispose(): Promise<void>;
-}
+import { findOpenDialog } from '../dialog';
+import {
+  describeCaptionBox,
+  renderCaption,
+  type Box,
+  type Disposable,
+} from './overlays';
 
 interface CaptionMeasure {
   text: string;
   boxStyle: string;
   widthPixels: number | null;
 }
-
-const OPEN_DIALOG = 'mat-dialog-container';
 
 // Runs inside the page, so it cannot use anything from outside its own body.
 function measureCaption({ text, boxStyle, widthPixels }: CaptionMeasure): Size {
@@ -43,6 +44,7 @@ export class CaptionStage {
   private shown: RecordedCaption | null = null;
   private spot: CaptionSpot | null = null;
   private readonly recorded: RecordedCaption[] = [];
+  private readonly placements: CaptionPlacement[] = [];
 
   constructor(
     private readonly page: Page,
@@ -50,19 +52,25 @@ export class CaptionStage {
     private readonly elapsedMilliseconds: () => number,
   ) {}
 
-  captions(): RecordedCaption[] {
+  listCaptions(): RecordedCaption[] {
     return this.recorded;
   }
 
-  async show(text: string): Promise<void> {
+  listPlacements(): CaptionPlacement[] {
+    return this.placements;
+  }
+
+  // The subject is what the caption describes, already on screen, so the caption sits clear of it.
+  async show(text: string, subjectBox: Box | null): Promise<void> {
     await this.hide();
     this.shown = {
       text,
       fromMilliseconds: this.elapsedMilliseconds(),
       toMilliseconds: 0,
     };
-    this.spot = await this.findClearSpot(text, []);
-    await this.draw();
+    this.spot = await this.findClearSpot(text, subjectBox ? [subjectBox] : []);
+    this.placements.push({ text, captionBox: this.spot.box, subjectBox });
+    await this.draw({ isEntering: true });
   }
 
   // Moves the caption off the target, and off any open dialog, if it is on them.
@@ -71,12 +79,12 @@ export class CaptionStage {
     const spot = await this.findClearSpot(this.shown.text, [target]);
     if (spot.name === this.spot?.name) return;
     this.spot = spot;
-    await this.draw();
+    await this.draw({ isEntering: false });
   }
 
   // Drawn again so it sits above an overlay added after it, such as the spotlight's shade.
   async raise(): Promise<void> {
-    if (this.shown) await this.draw();
+    if (this.shown) await this.draw({ isEntering: false });
   }
 
   async hide(): Promise<void> {
@@ -90,16 +98,19 @@ export class CaptionStage {
     this.shown = null;
   }
 
-  private async draw(): Promise<void> {
+  // The new caption is drawn before the old one goes, so a redraw never leaves a gap.
+  private async draw({ isEntering }: { isEntering: boolean }): Promise<void> {
     if (!this.shown || !this.spot) return;
-    await this.overlay?.dispose();
+    const previous = this.overlay;
     this.overlay = await this.page.screencast.showOverlay(
       renderCaption(
         this.shown.text,
         this.tempo.captionFontPixels,
         this.spot.box,
+        isEntering,
       ),
     );
+    await previous?.dispose();
   }
 
   private async findClearSpot(
@@ -118,7 +129,7 @@ export class CaptionStage {
   }
 
   private async findOpenDialogBox(): Promise<Box | null> {
-    const dialog = this.page.locator(OPEN_DIALOG).last();
+    const dialog = findOpenDialog(this.page);
     const isOpen = await dialog.isVisible();
     return isOpen ? dialog.boundingBox() : null;
   }

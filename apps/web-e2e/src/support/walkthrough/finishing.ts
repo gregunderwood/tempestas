@@ -1,3 +1,4 @@
+import { findCaptionsCoveringSubjects } from '@tempestas/showcase/caption-placement.mjs';
 import { execFileSync } from 'node:child_process';
 import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,7 +27,7 @@ import {
 export interface FinishedWalkthrough {
   videoFile: string;
   posterFiles: string[];
-  budgetWarnings: string[];
+  warnings: string[];
   durationSeconds: number;
 }
 
@@ -165,7 +166,10 @@ export async function finishWalkthrough(
     listPosterSeconds(chapters, cardSeconds, durationSeconds),
     folder,
   );
-  const budgetWarnings = findBudgetOverruns(measureScenes(timeline));
+  const warnings = [
+    ...findBudgetOverruns(measureScenes(timeline)),
+    ...findCaptionsCoveringSubjects(timeline.captionPlacements),
+  ];
 
   writeJson(join(folder, 'chapters.json'), chapters);
   writeFileSync(
@@ -181,7 +185,7 @@ export async function finishWalkthrough(
   writeJson(join(folder, 'timeline.json'), {
     tempo: tempo.name,
     ...timeline,
-    budgetWarnings,
+    warnings,
   });
-  return { videoFile, posterFiles, budgetWarnings, durationSeconds };
+  return { videoFile, posterFiles, warnings, durationSeconds };
 }

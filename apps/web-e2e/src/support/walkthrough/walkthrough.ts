@@ -67,7 +67,7 @@ async function recordWalkthrough(
   console.log(
     `${script.name}: ${finished.durationSeconds.toFixed(1)} s at the ${tempo.name} tempo, ${recorder.droppedFrames()} early frames dropped, in ${folder}`,
   );
-  finished.budgetWarnings.forEach((warning) => console.warn(`  ${warning}`));
+  finished.warnings.forEach((warning) => console.warn(`  ${warning}`));
 }
 
 // Each walkthrough is one Playwright test, so it runs on the e2e stack with the stack specs' fixtures.

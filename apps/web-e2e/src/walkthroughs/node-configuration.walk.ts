@@ -109,10 +109,12 @@ walkthrough({
       'The choice belongs to the device, so it is made on the devices page.',
       [
         caption('It is set on the devices page.'),
-        click((page) =>
-          findConfigurationCard(page).getByRole('link', {
-            name: 'devices page',
-          }),
+        click(
+          (page) =>
+            findConfigurationCard(page).getByRole('link', {
+              name: 'devices page',
+            }),
+          { navigates: true },
         ),
         click((page) =>
           page
@@ -124,8 +126,8 @@ walkthrough({
         caption('Off while cut off: the fan stops if sim-pi loses the server.'),
         choose('While the node is cut off', 'Off'),
         click(dialogButton('Save')),
-        click(linkTo('/nodes')),
-        click(linkTo(`/nodes/${SIMULATED_PI}`)),
+        click(linkTo('/nodes'), { navigates: true }),
+        click(linkTo(`/nodes/${SIMULATED_PI}`), { navigates: true }),
         caption(
           'Back on the node, the fan now says what it does when cut off.',
         ),

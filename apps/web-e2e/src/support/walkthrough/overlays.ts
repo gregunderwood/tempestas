@@ -16,6 +16,11 @@ export interface CursorMove {
   to: Point;
   glideMilliseconds: number;
   hoverMilliseconds: number;
+  isClicking: boolean;
+}
+
+export interface Disposable {
+  dispose(): Promise<void>;
 }
 
 const INK = 'rgba(15, 21, 30, 0.9)';
@@ -52,7 +57,11 @@ export function renderCaption(
   text: string,
   fontPixels: number,
   box: Box,
+  isEntering: boolean,
 ): string {
+  const entrance = isEntering
+    ? `animation: caption-in ${FADE_MILLISECONDS}ms ease-out;`
+    : '';
   return `
 <style>
   @keyframes caption-in { from { opacity: 0; } to { opacity: 1; } }
@@ -62,7 +71,7 @@ export function renderCaption(
     background: ${CAPTION_INK}; color: #fff;
     backdrop-filter: blur(6px);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-    animation: caption-in ${FADE_MILLISECONDS}ms ease-out;
+    ${entrance}
   }
 </style>
 <div class="caption">${escapeHtml(text)}</div>`;
@@ -94,7 +103,7 @@ export function renderCursor(move: CursorMove): string {
   }
 </style>
 <div class="cursor">
-  <div class="ripple"></div>
+  ${move.isClicking ? '<div class="ripple"></div>' : ''}
   <svg viewBox="0 0 12 18"><path d="M0 0 L0 15.8 L3.9 12.4 L6.6 18.6 L8.9 17.6 L6.2 11.4 L11.2 11.4 Z" fill="#111" stroke="#fff" stroke-width="1"/></svg>
 </div>`;
 }

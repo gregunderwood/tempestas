@@ -10,21 +10,23 @@ import {
   scrollMilliseconds,
   type Tempo,
 } from '@tempestas/showcase/pacing.mjs';
+import type { CaptionPlacement } from '@tempestas/showcase/caption-placement.mjs';
 import type {
   RecordedCaption,
   RecordedChapter,
   RecordedTimelapse,
 } from '@tempestas/showcase/walkthrough-timeline.mjs';
-import { findField, findOption } from '../dialog';
+import { findField, findOpenDialog, findOption } from '../dialog';
 import { findCaptionBandPixels } from '@tempestas/showcase/caption-placement.mjs';
 import { CaptionStage } from './caption-stage';
 import {
   renderCursor,
   renderSpotlight,
   type Box,
+  type Disposable,
   type Point,
 } from './overlays';
-import type { Scene, Step } from './script';
+import type { Scene, Step, Target } from './script';
 import { scrollIntoViewSmoothly } from './smooth-scroll';
 
 export interface LabelledTimelapse extends RecordedTimelapse {
@@ -47,14 +49,11 @@ export interface RecordedScene {
 export interface Timeline {
   chapters: RecordedChapter[];
   captions: RecordedCaption[];
+  captionPlacements: CaptionPlacement[];
   timelapses: LabelledTimelapse[];
   actions: RecordedAction[];
   scenes: RecordedScene[];
   endMilliseconds: number;
-}
-
-interface Disposable {
-  dispose(): Promise<void>;
 }
 
 interface View {
@@ -64,8 +63,12 @@ interface View {
 
 type Planned = Record<string, number>;
 type StepOf<Verb extends Step['verb']> = Extract<Step, { verb: Verb }>;
+type StepWithTarget = Extract<Step, { target: Target }>;
 type StepPlayers = {
-  [Verb in Step['verb']]: (step: StepOf<Verb>) => Promise<Planned>;
+  [Verb in Step['verb']]: (
+    step: StepOf<Verb>,
+    nextStep: Step | undefined,
+  ) => Promise<Planned>;
 };
 
 const SETTLE_CHECK_MILLISECONDS = 50;
@@ -73,7 +76,9 @@ const SETTLE_AT_MOST_MILLISECONDS = 2000;
 const STARTING_CURSOR_POINT: Point = { x: 640, y: 420 };
 // The app's header stays put over the top of the scrolling page.
 const PAGE_HEADER_PIXELS = 80;
-const OPEN_DIALOG = 'mat-dialog-container';
+// Far enough from a spotlit result that the cursor's arrow does not sit on it.
+const CURSOR_REST_OFFSET_PIXELS = 48;
+const VIEWPORT_EDGE_PIXELS = 24;
 
 function pause(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -87,11 +92,29 @@ function centreOf(box: Box): Point {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+function isInside(point: Point, box: Box): boolean {
+  return (
+    point.x >= box.x &&
+    point.x <= box.x + box.width &&
+    point.y >= box.y &&
+    point.y <= box.y + box.height
+  );
+}
+
+function hasTarget(step: Step | undefined): step is StepWithTarget {
+  return step !== undefined && 'target' in step;
+}
+
+function hasViewChanged(before: View, after: View): boolean {
+  return after.url !== before.url || after.hasDialog !== before.hasDialog;
+}
+
 // Plays a walkthrough's scenes on the page at reading pace, noting when each thing happens for the finished video.
 export class Director {
   private readonly timeline: Timeline = {
     chapters: [],
     captions: [],
+    captionPlacements: [],
     timelapses: [],
     actions: [],
     scenes: [],
@@ -101,8 +124,11 @@ export class Director {
   private cursorOverlay: Disposable | null = null;
   private readonly caption: CaptionStage;
   private readonly players: StepPlayers = {
-    caption: (step) => this.playCaption(step),
-    click: (step) => this.pointAndClick(step.target(this.page)),
+    caption: (step, nextStep) => this.playCaption(step, nextStep),
+    click: (step) =>
+      this.pointAndClick(step.target(this.page), {
+        isNavigating: step.isNavigating,
+      }),
     type: (step) => this.playType(step),
     choose: (step) => this.playChoose(step),
     waitFor: (step) => this.playWaitFor(step),
@@ -120,14 +146,17 @@ export class Director {
   async play(scenes: Scene[]): Promise<Timeline> {
     for (const scene of scenes) await this.playScene(scene);
     this.timeline.endMilliseconds = this.elapsedMilliseconds();
-    this.timeline.captions = this.caption.captions();
+    this.timeline.captions = this.caption.listCaptions();
+    this.timeline.captionPlacements = this.caption.listPlacements();
     return this.timeline;
   }
 
   private async playScene(scene: Scene): Promise<void> {
     const fromMilliseconds = this.elapsedMilliseconds();
     await this.showChapter(scene);
-    for (const step of scene.steps) await this.playStep(step);
+    for (const [index, step] of scene.steps.entries()) {
+      await this.playStep(step, scene.steps[index + 1]);
+    }
     await this.caption.hide();
     this.timeline.scenes.push({
       title: scene.title,
@@ -148,11 +177,17 @@ export class Director {
     });
   }
 
-  private async playStep(step: Step): Promise<void> {
+  private async playStep(
+    step: Step,
+    nextStep: Step | undefined,
+  ): Promise<void> {
     const startedAtMilliseconds = this.elapsedMilliseconds();
     // Each verb's player takes that verb's step, which the lookup cannot prove to the compiler.
-    const player = this.players[step.verb] as (step: Step) => Promise<Planned>;
-    const plannedMilliseconds = await player(step);
+    const player = this.players[step.verb] as (
+      step: Step,
+      nextStep: Step | undefined,
+    ) => Promise<Planned>;
+    const plannedMilliseconds = await player(step, nextStep);
     this.timeline.actions.push({
       verb: step.verb,
       startedAtMilliseconds,
@@ -161,12 +196,26 @@ export class Director {
     });
   }
 
-  private async playCaption(step: StepOf<'caption'>): Promise<Planned> {
+  private async playCaption(
+    step: StepOf<'caption'>,
+    nextStep: Step | undefined,
+  ): Promise<Planned> {
     await this.waitForPageToSettle();
-    await this.caption.show(step.text);
+    const subjectBox = await this.bringSubjectIntoView(nextStep);
+    await this.caption.show(step.text, subjectBox);
     const dwell = dwellMilliseconds(step.text, this.tempo);
     await pause(dwell);
     return { dwell };
+  }
+
+  // A caption describes the step after it, so that step's target is on screen while it is read.
+  private async bringSubjectIntoView(
+    nextStep: Step | undefined,
+  ): Promise<Box | null> {
+    if (!hasTarget(nextStep)) return null;
+    const subject = nextStep.target(this.page);
+    const isOnPage = await subject.isVisible();
+    return isOnPage ? this.bringIntoView(subject) : null;
   }
 
   private async playType(step: StepOf<'type'>): Promise<Planned> {
@@ -204,8 +253,8 @@ export class Director {
 
   // The wait is watched where it happens, and a time-lapse's badge says what the caption would.
   private async playWaitFor(step: StepOf<'waitFor'>): Promise<Planned> {
-    const fromMilliseconds = this.elapsedMilliseconds();
     const box = await this.bringIntoView(step.target(this.page));
+    const fromMilliseconds = this.elapsedMilliseconds();
     await this.caption.keepClearOf(box);
     if (step.isTimelapse) await this.caption.hide();
     await expect(step.target(this.page)).toContainText(step.text, {
@@ -230,6 +279,7 @@ export class Director {
     const box = await this.bringIntoView(step.target(this.page));
     await this.caption.keepClearOf(box);
     await this.waitForPageToSettle();
+    const glide = await this.moveCursorOutOf(box);
     const spotlight = await this.page.screencast.showOverlay(
       renderSpotlight(box),
     );
@@ -237,50 +287,95 @@ export class Director {
     const hold = emphasisHoldMilliseconds(this.tempo);
     await pause(hold);
     await spotlight.dispose();
-    return { hold };
+    return { glide, hold };
   }
 
-  private async pointAndClick(target: Locator): Promise<Planned> {
+  private async pointAndClick(
+    target: Locator,
+    { isNavigating }: { isNavigating: boolean } = { isNavigating: false },
+  ): Promise<Planned> {
     const box = await this.bringIntoView(target);
     await this.caption.keepClearOf(box);
-    const to = centreOf(box);
+    const hover = hoverMilliseconds(this.tempo);
+    const glide = await this.moveCursor(centreOf(box), {
+      hoverMilliseconds: hover,
+      isClicking: true,
+    });
+    await pause(hover);
+    const viewBefore = await this.readView();
+    await target.click();
+    if (isNavigating) await this.waitForUrlToChange(viewBefore.url);
+    await this.hideCaptionIfViewChanged(viewBefore);
+    return { glide, hover };
+  }
+
+  // Glides the cursor and waits for it to arrive, giving back how long the glide took.
+  private async moveCursor(
+    to: Point,
+    {
+      hoverMilliseconds,
+      isClicking,
+    }: { hoverMilliseconds: number; isClicking: boolean },
+  ): Promise<number> {
     const glide = glideMilliseconds(
       distanceBetween(this.cursorPoint, to),
       this.tempo,
     );
-    const hover = hoverMilliseconds(this.tempo);
-    await this.cursorOverlay?.dispose();
+    const previousCursor = this.cursorOverlay;
     this.cursorOverlay = await this.page.screencast.showOverlay(
       renderCursor({
         from: this.cursorPoint,
         to,
         glideMilliseconds: glide,
-        hoverMilliseconds: hover,
+        hoverMilliseconds,
+        isClicking,
       }),
     );
+    await previousCursor?.dispose();
     this.cursorPoint = to;
-    await pause(glide + hover);
-    const viewBefore = await this.readView();
-    await target.click();
-    await this.hideCaptionIfViewChanged(viewBefore);
-    return { glide, hover };
+    await pause(glide);
+    return glide;
+  }
+
+  private async moveCursorOutOf(box: Box): Promise<number> {
+    if (!isInside(this.cursorPoint, box)) return 0;
+    return this.moveCursor(this.findRestingPointBeside(box), {
+      hoverMilliseconds: 0,
+      isClicking: false,
+    });
+  }
+
+  // Below and to the right of the box, or above it when the box reaches the bottom of the screen.
+  private findRestingPointBeside(box: Box): Point {
+    const viewport = this.page.viewportSize() ?? { width: 0, height: 0 };
+    const below = box.y + box.height + CURSOR_REST_OFFSET_PIXELS;
+    const hasRoomBelow = below < viewport.height - VIEWPORT_EDGE_PIXELS;
+    return {
+      x: Math.min(
+        box.x + box.width + CURSOR_REST_OFFSET_PIXELS,
+        viewport.width - VIEWPORT_EDGE_PIXELS,
+      ),
+      y: hasRoomBelow ? below : box.y - CURSOR_REST_OFFSET_PIXELS,
+    };
   }
 
   private async readView(): Promise<View> {
     return {
       url: this.page.url(),
-      hasDialog: await this.page.locator(OPEN_DIALOG).isVisible(),
+      hasDialog: await findOpenDialog(this.page).isVisible(),
     };
+  }
+
+  private async waitForUrlToChange(urlBefore: string): Promise<void> {
+    await this.page.waitForURL((url) => url.href !== urlBefore);
   }
 
   // A caption describes what was on screen, so it goes when a click moves to another page or closes a dialog.
   private async hideCaptionIfViewChanged(viewBefore: View): Promise<void> {
     await this.waitForPageToSettle();
-    const viewAfter = await this.readView();
-    const hasViewChanged =
-      viewAfter.url !== viewBefore.url ||
-      viewAfter.hasDialog !== viewBefore.hasDialog;
-    if (hasViewChanged) await this.caption.hide();
+    if (hasViewChanged(viewBefore, await this.readView())) {
+      await this.caption.hide();
+    }
   }
 
   private async bringIntoView(target: Locator): Promise<Box> {

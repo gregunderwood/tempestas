@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   chooseCaptionSpot,
+  findCaptionsCoveringSubjects,
   findCaptionBandPixels,
   findSideWidth,
   listCaptionSpots,
@@ -112,5 +113,38 @@ describe('chooseCaptionSpot', () => {
     const everything = { x: 0, y: 0, width: 1280, height: 720 };
 
     assert.equal(chooseCaptionSpot(spots, [everything]).name, 'bottom');
+  });
+});
+
+describe('findCaptionsCoveringSubjects', () => {
+  const fanRow = { x: 296, y: 600, width: 700, height: 40 };
+  const bottomCaption = { x: 200, y: 626, width: 880, height: 58 };
+  const topCaption = { x: 200, y: 36, width: 880, height: 58 };
+
+  it('names a caption drawn over the subject it describes', () => {
+    const placements = [
+      {
+        text: 'A fan was added',
+        captionBox: bottomCaption,
+        subjectBox: fanRow,
+      },
+    ];
+
+    assert.deepEqual(findCaptionsCoveringSubjects(placements), [
+      'caption "A fan was added" covers what it describes',
+    ]);
+  });
+
+  it('passes a caption clear of its subject, or one with no subject', () => {
+    const placements = [
+      { text: 'A fan was added', captionBox: topCaption, subjectBox: fanRow },
+      {
+        text: 'Nothing to point at',
+        captionBox: bottomCaption,
+        subjectBox: null,
+      },
+    ];
+
+    assert.deepEqual(findCaptionsCoveringSubjects(placements), []);
   });
 });

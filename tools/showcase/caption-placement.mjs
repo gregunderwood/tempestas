@@ -34,7 +34,7 @@ export function findSideWidth(viewport, dialogBox) {
   return width >= NARROWEST_SIDE_CAPTION_PIXELS ? width : null;
 }
 
-function centredSpot(name, viewport, size, y) {
+function placeCentredSpot(name, viewport, size, y) {
   return {
     name,
     box: { x: (viewport.width - size.width) / 2, y, ...size },
@@ -43,13 +43,13 @@ function centredSpot(name, viewport, size, y) {
 
 export function listCaptionSpots(viewport, wideSize, sideSize, dialogBox) {
   const spots = [
-    centredSpot(
+    placeCentredSpot(
       'bottom',
       viewport,
       wideSize,
       viewport.height - CAPTION_EDGE_MARGIN_PIXELS - wideSize.height,
     ),
-    centredSpot('top', viewport, wideSize, CAPTION_EDGE_MARGIN_PIXELS),
+    placeCentredSpot('top', viewport, wideSize, CAPTION_EDGE_MARGIN_PIXELS),
   ];
   if (sideSize && dialogBox) {
     spots.push({
@@ -69,4 +69,15 @@ export function chooseCaptionSpot(spots, obstacles) {
   const isClear = (spot) =>
     obstacles.every((obstacle) => !overlaps(spot.box, obstacle));
   return spots.find(isClear) ?? spots[0];
+}
+
+// A caption shown with its subject on screen must not sit on it; each one that does is named.
+export function findCaptionsCoveringSubjects(placements) {
+  return placements
+    .filter(
+      (placement) =>
+        placement.subjectBox !== null &&
+        overlaps(placement.captionBox, placement.subjectBox),
+    )
+    .map((placement) => `caption "${placement.text}" covers what it describes`);
 }
