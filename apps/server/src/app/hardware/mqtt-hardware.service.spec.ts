@@ -1008,12 +1008,25 @@ describe('MqttHardwareService refusing a node from another environment', () => {
         await vi.advanceTimersByTimeAsync(HELLO_WAIT_BEFORE_ASKING_AGAIN_MS);
       }
 
+      async function waitOneHeartbeatShortOfHello(): Promise<void> {
+        await vi.advanceTimersByTimeAsync(
+          HELLO_WAIT_BEFORE_ASKING_AGAIN_MS - HEARTBEAT_INTERVAL_MS,
+        );
+      }
+
+      async function waitOneMoreHeartbeat(): Promise<void> {
+        await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS);
+      }
+
       beforeEach(() => {
         brokerClient.publishedServerStates.length = 0;
       });
 
       it('announces the server online again once, to draw the hello it missed', async () => {
-        await waitForHello();
+        await waitOneHeartbeatShortOfHello();
+        expect(brokerClient.publishedServerStates).toEqual([]);
+
+        await waitOneMoreHeartbeat();
         await waitForHello();
 
         expect(brokerClient.publishedServerStates).toEqual(['online']);
@@ -1042,8 +1055,10 @@ describe('MqttHardwareService refusing a node from another environment', () => {
         await connectToBroker();
         brokerClient.publishedServerStates.length = 0;
 
-        await waitForHello();
+        await waitOneHeartbeatShortOfHello();
+        expect(brokerClient.publishedServerStates).toEqual([]);
 
+        await waitOneMoreHeartbeat();
         expect(brokerClient.publishedServerStates).toEqual(['online']);
       });
     });

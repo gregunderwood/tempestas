@@ -927,7 +927,7 @@ export class MqttHardwareService
     if (overdueNodes.length === 0) return;
     for (const nodeId of overdueNodes) this.nodesAskedAgainForHello.add(nodeId);
     this.logger.warn(
-      `No hello from ${overdueNodes.join(', ')} ${HELLO_WAIT_BEFORE_ASKING_AGAIN_MS / 1000}s after connecting, and commands wait for one; announcing the server online again to draw it`,
+      `No hello from ${overdueNodes.join(', ')} for ${HELLO_WAIT_BEFORE_ASKING_AGAIN_MS / 1000}s, and commands wait for one; announcing the server online again to draw it`,
     );
     void this.announceServerStatus(client, 'online');
   }
