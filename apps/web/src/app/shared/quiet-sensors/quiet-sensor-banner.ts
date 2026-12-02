@@ -40,6 +40,9 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
                     since {{ sensor.lastReadingAt | date: 'HH:mm' }} ({{
                       sensor.quietFor
                     }})
+                    @if (sensor.reason; as reason) {
+                      <span class="banner__reason">{{ reason }}</span>
+                    }
                   </li>
                 }
               </ul>
@@ -103,6 +106,12 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
     .banner__sensors {
       margin: 0.15rem 0 0;
       padding-left: 1.25rem;
+    }
+    .banner__reason {
+      display: block;
+    }
+    .banner__reason::first-letter {
+      text-transform: uppercase;
     }
     .banner a {
       color: inherit;

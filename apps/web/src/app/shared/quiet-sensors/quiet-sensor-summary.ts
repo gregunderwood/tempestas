@@ -8,6 +8,7 @@ import {
 } from '@tempestas/domain';
 import { formatDuration } from '../../features/zones/zone-words';
 import { SECONDS_PER_MINUTE, secondsSince } from '../time';
+import { describeQuietReason } from './refusal-words';
 
 export interface QuietSensorLine {
   key: string;
@@ -15,6 +16,8 @@ export interface QuietSensorLine {
   sensorId: string;
   lastReadingAt: string;
   quietFor: string;
+  /** Why the node says it has no reading, in words; null while it says nothing. */
+  reason: string | null;
 }
 
 export interface QuietSensorSummary {
@@ -73,6 +76,7 @@ function describeQuietSensor(
     sensorId: sensor.sensorId,
     lastReadingAt: sensor.lastReadingAt,
     quietFor: describeQuietFor(secondsSince(sensor.lastReadingAt, now)),
+    reason: describeQuietReason(sensor),
   };
 }
 
@@ -132,7 +136,10 @@ function describeOutcome(outcome: DeviceOutcome, state: string): string {
 // lastReadingAt holds still through one outage and moves with the next, so a new failure reopens it.
 function buildSignature(status: SystemStatus): string {
   const sensors = status.quietSensors
-    .map((sensor) => `${buildSensorKey(sensor)}@${sensor.lastReadingAt}`)
+    .map(
+      (sensor) =>
+        `${buildSensorKey(sensor)}@${sensor.lastReadingAt}:${describeQuietReason(sensor) ?? ''}`,
+    )
     .sort();
   const devices = status.staleControls
     .flatMap((control) =>

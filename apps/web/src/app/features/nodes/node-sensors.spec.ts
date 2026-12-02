@@ -70,6 +70,43 @@ describe('buildNodeSensors', () => {
     expect(sensor.isQuiet).toBe(false);
   });
 
+  it("says why a quiet sensor is out, in words, from the server's status", () => {
+    const [sensor] = buildNodeSensors(
+      'patji',
+      declaring('pipes'),
+      [probe('pipes')],
+      [
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: probe('pipes').createdAt,
+          reason: 'PROBE_MISSING',
+        },
+      ],
+    );
+    expect(sensor).toMatchObject({
+      isQuiet: true,
+      reason: 'not found on the 1-wire bus: check its wiring',
+    });
+  });
+
+  it('drops the reason once a newer reading shows the sensor is back', () => {
+    const [sensor] = buildNodeSensors(
+      'patji',
+      declaring('pipes'),
+      [{ ...probe('pipes'), createdAt: '2026-12-01T19:50:00.000Z' }],
+      [
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: probe('pipes').createdAt,
+          reason: 'PROBE_MISSING',
+        },
+      ],
+    );
+    expect(sensor).toMatchObject({ isQuiet: false, reason: null });
+  });
+
   it('lists a declared sensor with no reading as quiet', () => {
     const [sensor] = buildNodeSensors('patji', declaring('pipes'), [], []);
     expect(sensor).toMatchObject({

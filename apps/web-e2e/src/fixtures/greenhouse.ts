@@ -15,6 +15,9 @@ export const NODE_SLUG = 'elantris';
 export const NODE_DISPLAY_NAME = 'Greenhouse controller';
 export const ZONE_DISPLAY_NAME = 'Greenhouse';
 const SENSOR_ID = 'scd4x';
+export const PROBE_SENSOR_ID = 'bench-probe';
+export const PROBE_OUT_REASON_WORDS = 'not found on the 1-wire bus';
+const PROBE_QUIET_FOR_MILLISECONDS = 14 * 60_000;
 
 export function buildNode(): Node {
   return {
@@ -41,6 +44,12 @@ export function buildNode(): Node {
           metrics: ['temperature', 'humidity', 'co2'],
           sampleIntervalMs: 10_000,
         },
+        {
+          sensorId: PROBE_SENSOR_ID,
+          kind: 'ds18b20',
+          metrics: ['temperature'],
+          sampleIntervalMs: 10_000,
+        },
       ],
       hasRtc: true,
     },
@@ -62,12 +71,36 @@ export function buildReading(now: Date): Reading {
   };
 }
 
+// The probe's last reading before it dropped off the bus.
+export function buildProbeReading(now: Date): Reading {
+  return {
+    id: 'reading-2',
+    nodeId: NODE_SLUG,
+    sensorId: PROBE_SENSOR_ID,
+    temperature: 18.6,
+    humidity: null,
+    co2: null,
+    createdAt: probeLastReadAt(now),
+  };
+}
+
+function probeLastReadAt(now: Date): string {
+  return new Date(now.getTime() - PROBE_QUIET_FOR_MILLISECONDS).toISOString();
+}
+
 export function buildSystemStatus(now: Date): SystemStatus {
   return {
     at: now.toISOString(),
     sensorStale: false,
     staleRoles: [],
-    quietSensors: [],
+    quietSensors: [
+      {
+        nodeId: NODE_SLUG,
+        sensorId: PROBE_SENSOR_ID,
+        lastReadingAt: probeLastReadAt(now),
+        reason: 'PROBE_MISSING',
+      },
+    ],
     staleControls: [],
     nodesOnline: 1,
     nodesTotal: 1,

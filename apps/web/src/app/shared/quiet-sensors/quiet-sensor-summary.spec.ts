@@ -53,6 +53,43 @@ describe('summarizeQuietSensors', () => {
     });
   });
 
+  it('says why a sensor is quiet, in words, when its node says so', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({ quietSensors: [{ ...PIPES_QUIET, reason: 'PROBE_MISSING' }] }),
+    );
+    expect(summary?.quietSensors[0].reason).toBe(
+      'not found on the 1-wire bus: check its wiring',
+    );
+  });
+
+  it('gives no reason when the node has given none', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({ quietSensors: [PIPES_QUIET] }),
+    );
+    expect(summary?.quietSensors[0].reason).toBeNull();
+  });
+
+  it('changes its signature when the node says why the sensor is out', () => {
+    const silent = summarizeQuietSensors(
+      statusOf({ quietSensors: [PIPES_QUIET] }),
+    );
+    const explained = summarizeQuietSensors(
+      statusOf({ quietSensors: [{ ...PIPES_QUIET, reason: 'PROBE_MISSING' }] }),
+    );
+    expect(explained?.signature).not.toBe(silent?.signature);
+  });
+
+  // A rate refusal carries its rate; the banner must not reopen for a number.
+  it('keeps its signature while only the numbers in a reason change', () => {
+    const withReason = (reason: string) =>
+      summarizeQuietSensors(
+        statusOf({ quietSensors: [{ ...PIPES_QUIET, reason }] }),
+      )?.signature;
+    expect(withReason('RATE_IMPLAUSIBLE (40 C/min > 10)')).toBe(
+      withReason('RATE_IMPLAUSIBLE (55 C/min > 10)'),
+    );
+  });
+
   it('says what each device is doing, by zone', () => {
     const summary = summarizeQuietSensors(
       statusOf({
