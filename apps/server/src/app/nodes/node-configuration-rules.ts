@@ -170,7 +170,6 @@ export function findRunningSend(
   return send;
 }
 
-/** The node runs this server's send, and nothing has changed since. */
 export function isUpToDate(
   node: NodeEntity,
   lines: NodeConfigurationLine[],

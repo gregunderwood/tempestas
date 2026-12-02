@@ -146,6 +146,7 @@ function node(overrides: Partial<Node> = {}): Node {
     availableUpdate: null,
     updateSummary: NO_UPDATE_SUMMARY,
     configuration: NO_CONFIGURATION_SUMMARY,
+    capabilities: {},
     ...overrides,
   } as unknown as Node;
 }

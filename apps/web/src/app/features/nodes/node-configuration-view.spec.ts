@@ -49,7 +49,7 @@ describe('the request a configuration card sends', () => {
 
 describe('the line changes a send makes', () => {
   it('claims every line when the node runs nothing this server sent', () => {
-    const changes = listLineChanges(configurationSummary());
+    const changes = listLineChanges(configurationSummary(), []);
 
     expect(changes.map((change) => change.kind)).toEqual([
       LineChangeKind.Claims,
@@ -69,7 +69,7 @@ describe('the line changes a send makes', () => {
     });
 
     expect(
-      listLineChanges(summary).map((change) => [change.pin, change.kind]),
+      listLineChanges(summary, []).map((change) => [change.pin, change.kind]),
     ).toEqual([
       [17, LineChangeKind.Releases],
       [20, LineChangeKind.Changes],
@@ -88,14 +88,14 @@ describe('the line changes a send makes', () => {
       }),
     });
 
-    expect(listLineChanges(summary).map(describeLineChange)).toEqual([
+    expect(listLineChanges(summary, []).map(describeLineChange)).toEqual([
       'Releases BCM 17, which no device names now. The restart leaves it held low, its old cut-off level, until the board restarts, then low, with nothing left to switch it.',
-      'Changes BCM 20 (Exhaust Fan): on while cut off, held low, instead of held high.',
+      'Changes BCM 20 (Exhaust Fan): on while cut off, held low, instead of held high, which the restart holds it at briefly first.',
     ]);
   });
 
   it('describes a new claim with its load and level', () => {
-    const [claim] = listLineChanges(configurationSummary());
+    const [claim] = listLineChanges(configurationSummary(), []);
 
     expect(describeLineChange(claim)).toBe(
       'Claims BCM 20 (Exhaust Fan): off while cut off, held high.',
@@ -214,17 +214,33 @@ describe('the words on a configuration card', () => {
 
   it('knows when the node runs settings this server did not send', () => {
     expect(
-      runsSettingsFromElsewhere(configurationSummary({ runningRevision: 3 })),
+      runsSettingsFromElsewhere(
+        configurationSummary({ runningRevision: 3 }),
+        [],
+      ),
     ).toBe(true);
-    expect(runsSettingsFromElsewhere(configurationSummary())).toBe(false);
+    expect(runsSettingsFromElsewhere(configurationSummary(), [])).toBe(false);
     expect(
       runsSettingsFromElsewhere(
         configurationSummary({
           runningRevision: 1,
           runningSend: configurationSend(),
         }),
+        [20],
       ),
     ).toBe(false);
+    expect(runsSettingsFromElsewhere(configurationSummary(), [20])).toBe(true);
+  });
+
+  it('compares with the pins a node on its fallback still holds, at levels not known here', () => {
+    const summary = configurationSummary({
+      settingsProblem: 'could not start the saved settings sensor',
+    });
+
+    expect(listLineChanges(summary, [17, 20]).map(describeLineChange)).toEqual([
+      'Releases BCM 17, which no device names now. The restart leaves it held at its old cut-off level, which is not known here, until the board restarts, then low, with nothing left to switch it.',
+      'Claims BCM 20 (Exhaust Fan) again: off while cut off, held high; the level it is held at now is not known here.',
+    ]);
   });
 
   it('joins names the way a sentence does', () => {

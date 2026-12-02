@@ -187,6 +187,26 @@ describe('NodeConfigurationCard', () => {
     },
   );
 
+  it('names the lines a node on its fallback holds, and says their levels are not known', () => {
+    const { card, findButton, render } = renderCard(
+      configurableNode(
+        { settingsProblem: 'could not start the saved settings sensor' },
+        { capabilities: { gpio: { pins: [17, 20] } } } as Partial<Node>,
+      ),
+    );
+
+    findButton('Send to node')?.click();
+    render();
+
+    expect(card.textContent).toContain(
+      'Releases BCM 17, which no device names now. The restart leaves it held at its old cut-off level, which is not known here',
+    );
+    expect(card.textContent).toContain('Claims BCM 20 (Exhaust Fan) again');
+    expect(card.textContent).toContain(
+      'runs settings this server did not send',
+    );
+  });
+
   it("says it cannot tell what changes on a node running another server's settings", () => {
     const { card, findButton, render } = renderCard(
       configurableNode({ runningRevision: 4 }),
@@ -196,11 +216,11 @@ describe('NodeConfigurationCard', () => {
     render();
 
     expect(card.textContent).toContain(
-      'Greenhouse runs revision 4, which this server did not send, so it cannot say what changes',
+      'Greenhouse runs settings this server did not send, so the levels its lines are held at now are not known here',
     );
   });
 
-  it('says a released line keeps its level with nothing to switch it', () => {
+  it('says a released line is held at its old cut-off level, with nothing to switch it', () => {
     const { card, findButton, render } = renderCard(
       configurableNode({
         runningRevision: 1,

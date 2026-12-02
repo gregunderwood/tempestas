@@ -127,10 +127,9 @@ export const SHOWN_SEND_COUNT = 5;
               </ul>
               @if (isFromElsewhere()) {
                 <p class="caution">
-                  {{ node().displayName }} runs revision
-                  {{ summary().runningRevision }}, which this server did not
-                  send, so it cannot say what changes. Lines the node holds now
-                  and this send leaves out are released.
+                  {{ node().displayName }} runs settings this server did not
+                  send, so the levels its lines are held at now are not known
+                  here. The lines above come from the pins it says it holds.
                 </p>
               }
               @if (runsWhileUnclaimedNames().length > 0) {
@@ -300,6 +299,9 @@ export class NodeConfigurationCard {
   protected readonly confirmation = signal<PendingConfirmation | null>(null);
 
   protected readonly summary = computed(() => this.node().configuration);
+  private readonly heldPins = computed(
+    () => this.node().capabilities.gpio?.pins ?? [],
+  );
   protected readonly standing = computed(() =>
     describeStanding(this.summary()),
   );
@@ -310,7 +312,7 @@ export class NodeConfigurationCard {
     buildConfigurationRequest(this.summary()),
   );
   protected readonly lineChanges = computed(() =>
-    listLineChanges(this.summary()),
+    listLineChanges(this.summary(), this.heldPins()),
   );
   protected readonly isSensorChanging = computed(() =>
     hasSensorChanged(this.summary()),
@@ -325,7 +327,7 @@ export class NodeConfigurationCard {
     this.summary().lines.some((line) => line.failsafe === null),
   );
   protected readonly isFromElsewhere = computed(() =>
-    runsSettingsFromElsewhere(this.summary()),
+    runsSettingsFromElsewhere(this.summary(), this.heldPins()),
   );
   protected readonly canSend = computed(
     () => this.summary().cannotSendBecause === null,

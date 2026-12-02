@@ -182,9 +182,10 @@ export const SENSOR_SETTINGS_DIALOG_SIZE = {
 export class SensorSettingsDialog {
   private readonly api = inject(ApiService);
   private readonly dialogRef = inject(MatDialogRef<SensorSettingsDialog, Node>);
-  private readonly data = inject<SensorSettingsDialogData>(MAT_DIALOG_DATA);
+  private readonly dialogInput =
+    inject<SensorSettingsDialogData>(MAT_DIALOG_DATA);
 
-  protected readonly node = this.data.node;
+  protected readonly node = this.dialogInput.node;
   protected readonly kinds = SETTABLE_SENSOR_KINDS;
   protected readonly kindChoices = SENSOR_KIND_CHOICES;
   protected readonly minSampleInterval = MIN_SAMPLE_INTERVAL_S;

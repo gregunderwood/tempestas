@@ -62,6 +62,7 @@ export function configurableNode(
     status: NodeStatus.Admitted,
     online: true,
     configuration: configurationSummary(configuration),
+    capabilities: {},
     ...overrides,
   } as unknown as Node;
 }

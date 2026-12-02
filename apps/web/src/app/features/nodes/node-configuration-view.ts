@@ -3,7 +3,6 @@ import {
   isSameSensorSettings,
   type Device,
   type GpioLevel,
-  type NodeConfigLine,
   type NodeConfigSensor,
   type NodeConfigurationLine,
   type NodeConfigurationRequest,
@@ -14,7 +13,13 @@ export enum LineChangeKind {
   Claims = 'claims',
   Changes = 'changes',
   Keeps = 'keeps',
+  Reclaims = 'reclaims',
   Releases = 'releases',
+}
+
+interface HeldLine {
+  pin: number;
+  failsafe: GpioLevel | null;
 }
 
 export interface LineChange {
@@ -63,10 +68,14 @@ export function buildConfigurationRequest(
   };
 }
 
+/** Without this server's send, the pins the node's hello lists stand in, at levels not known here. */
 export function listLineChanges(
   summary: NodeConfigurationSummary,
+  heldPins: readonly number[],
 ): LineChange[] {
-  const runningLines = summary.runningSend?.lines ?? [];
+  const runningLines: HeldLine[] =
+    summary.runningSend?.lines ??
+    heldPins.map((pin) => ({ pin, failsafe: null }));
   const intended = summary.lines.map((line) =>
     compareWithRunning(line, runningLines),
   );
@@ -92,11 +101,13 @@ export function describeLineChange(change: LineChange): string {
     case LineChangeKind.Claims:
       return `Claims ${subject}: ${describeCutOff(change.isOnWhenCutOff, change.failsafe)}.`;
     case LineChangeKind.Changes:
-      return `Changes ${subject}: ${describeCutOff(change.isOnWhenCutOff, change.failsafe)}, instead of held ${describeLevel(change.previousFailsafe)}.`;
+      return `Changes ${subject}: ${describeCutOff(change.isOnWhenCutOff, change.failsafe)}, instead of held ${describeLevel(change.previousFailsafe)}, which the restart holds it at briefly first.`;
     case LineChangeKind.Keeps:
-      return `Keeps ${subject} as it is.`;
+      return `Keeps ${subject}: ${describeCutOff(change.isOnWhenCutOff, change.failsafe)}, as now.`;
+    case LineChangeKind.Reclaims:
+      return `Claims ${subject} again: ${describeCutOff(change.isOnWhenCutOff, change.failsafe)}; the level it is held at now is not known here.`;
     case LineChangeKind.Releases:
-      return `Releases ${subject}, which no device names now. The restart leaves it held ${describeLevel(change.previousFailsafe)}, its old cut-off level, until the board restarts, then ${describeLevel(findPowerOnLevel(change.pin))}, with nothing left to switch it.`;
+      return `Releases ${subject}, which no device names now. The restart leaves it held ${describeOldCutOffLevel(change.previousFailsafe)} until the board restarts, then ${describeLevel(findPowerOnLevel(change.pin))}, with nothing left to switch it.`;
   }
 }
 
@@ -155,7 +166,6 @@ export interface RulesOffHolds {
   leftOff: readonly string[];
 }
 
-/** Each rules-off device by the state the restart leaves it in, since nothing switches it back. */
 export function findRulesOffHolds(
   summary: NodeConfigurationSummary,
   devices: readonly Device[],
@@ -184,11 +194,15 @@ export function describeRulesOffHolds(holds: RulesOffHolds): string {
     : sentences.join(' ');
 }
 
-/** Without the send the node runs, a line it holds that this send leaves out cannot be named. */
+/** A revision from elsewhere, or lines held on a fallback, mean the levels held now are not known here. */
 export function runsSettingsFromElsewhere(
   summary: NodeConfigurationSummary,
+  heldPins: readonly number[],
 ): boolean {
-  return summary.runningSend === null && summary.runningRevision !== null;
+  return (
+    summary.runningSend === null &&
+    (summary.runningRevision !== null || heldPins.length > 0)
+  );
 }
 
 export function describeStanding(summary: NodeConfigurationSummary): string {
@@ -212,7 +226,7 @@ export function joinNames(names: readonly string[]): string {
 
 function compareWithRunning(
   line: NodeConfigurationLine,
-  runningLines: readonly NodeConfigLine[],
+  runningLines: readonly HeldLine[],
 ): LineChange {
   const running = runningLines.find(
     (runningLine) => runningLine.pin === line.pin,
@@ -229,15 +243,16 @@ function compareWithRunning(
 
 function findChangeKind(
   failsafe: GpioLevel | null,
-  running: NodeConfigLine | undefined,
+  running: HeldLine | undefined,
 ): LineChangeKind {
   if (!running) return LineChangeKind.Claims;
+  if (running.failsafe === null) return LineChangeKind.Reclaims;
   return running.failsafe === failsafe
     ? LineChangeKind.Keeps
     : LineChangeKind.Changes;
 }
 
-function buildRelease(line: NodeConfigLine): LineChange {
+function buildRelease(line: HeldLine): LineChange {
   return {
     kind: LineChangeKind.Releases,
     pin: line.pin,
@@ -257,6 +272,12 @@ function describeCutOff(
   }
   const state = isOnWhenCutOff ? 'on' : 'off';
   return `${state} while cut off, held ${describeLevel(failsafe)}`;
+}
+
+function describeOldCutOffLevel(level: GpioLevel | null): string {
+  if (level === null)
+    return 'at its old cut-off level, which is not known here,';
+  return `${describeLevel(level)}, its old cut-off level,`;
 }
 
 function describeLevel(level: GpioLevel | null): string {

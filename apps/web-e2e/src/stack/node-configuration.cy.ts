@@ -26,7 +26,7 @@ interface StartingState {
   sensor: SensorSettings;
 }
 
-// A node claims only what it was last sent, so the spec sends sim-pi its starting lines and sensor back.
+// A node claims only what it was last sent, so the spec sends sim-pi its starting pins and sensor back.
 let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };
 
 function findConfigurationCard(): Cypress.Chainable<JQuery<HTMLElement>> {
@@ -67,7 +67,7 @@ function rememberStartingState(): void {
   });
 }
 
-function sendStartingStateBack(): void {
+function sendStartingPinsAndSensorBack(): void {
   removeTestDevices();
   startingState.pins.forEach((pin) =>
     cy.request('POST', '/api/devices', {
@@ -113,7 +113,7 @@ describe('Configuring a node from its page', () => {
       onDelayDuration: 0,
     });
   });
-  after(sendStartingStateBack);
+  after(sendStartingPinsAndSensorBack);
 
   it('will not send until each load has a cut-off choice', () => {
     cy.visit(`/nodes/${SIMULATED_PI}`);
