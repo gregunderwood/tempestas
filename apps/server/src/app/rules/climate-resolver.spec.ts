@@ -460,6 +460,7 @@ describe('staleness', () => {
       ),
       NOW,
     );
+    expect(staleRoles).not.toContain(DeviceRole.Co2Generator);
     expect(staleRoles).toEqual([DeviceRole.Lights, DeviceRole.ExhaustFan]);
   });
 
