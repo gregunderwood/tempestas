@@ -170,7 +170,9 @@ for a page whose URL the PR changes; the comment names both. Each report is its 
 `reports/freeze-margin`, so a report is shot by its path.
 
 Run it from a checkout of the PR's branch, committed and pushed: it refuses if `HEAD` is not the
-PR's head commit or if tracked files have changes. It then:
+PR's head commit or if tracked files have changes. It also refuses, before starting anything, if
+it cannot find the PR media bucket (see [Where PR media is stored](#where-pr-media-is-stored)). It
+then:
 
 - **checks out the base** for "before": the merge-base of the PR with its base branch, in a
   temporary worktree, so before and after differ only by this PR. `--after-only` skips it.
@@ -192,17 +194,11 @@ PR's head commit or if tracked files have changes. It then:
   `--virtual-time-budget` does: its clock runs for 8 s, paused while any request is pending. A
   long page makes a tall image; the comment shows it small and links to the full-size file. It
   needs Node 22.4 or later, for the built-in `WebSocket`.
-- **adds a commit to the `pr-screenshots` branch** with the images in `<pr>/`, through a temporary
-  worktree, so no checkout changes branch. If another run pushed first, it replays its commit on
-  top and tries again.
-- **posts one "Screenshots" comment**, a Before and After table per page, or updates it on a rerun,
-  with each image pinned to that commit.
-- **tears everything down**, even on failure: the processes stopped, both databases dropped, both
-  temporary worktrees removed.
-
-**Never delete or force-push `pr-screenshots`.** Each comment links its images by commit, and a
-commit that is no longer reachable breaks the images on every old PR. Prune old folders with a
-new commit instead.
+- **uploads the images to the PR media bucket**, into a folder of their own for this run.
+- **posts one "Screenshots" comment**, a Before and After table per page, or updates it on a rerun
+  to point at the new run's folder.
+- **tears everything down**, even on failure: the processes stopped, both databases dropped, the
+  base's temporary worktree removed.
 
 ### Video of a PR
 
@@ -212,10 +208,10 @@ node working through an update, the reviewer watches the stack specs run instead
 ```bash
 tools/pr-video.sh 164                                             # every stack spec
 tools/pr-video.sh 164 apps/web-e2e/src/stack/node-update.cy.ts    # only these
-tools/pr-video.sh --player-url https://claude.ai/artifact/... 164
 ```
 
-Like the screenshots, it runs from the PR's pushed, clean head. It then:
+Like the screenshots, it runs from the PR's pushed, clean head, and checks for the PR media
+bucket before recording. It then:
 
 - **records the specs** with `tools/e2e-stack.sh --config video=true`. A failing spec stops it, so
   only a passing run is posted. The video is 1920 × 1080, so the app shows at full size beside
@@ -226,21 +222,49 @@ Like the screenshots, it runs from the PR's pushed, clean head. It then:
   list these as steps.
 - **converts each mp4 to a GIF** with the ffmpeg Cypress ships with, or one on the `PATH`. GitHub
   plays a GIF inline in a comment but not an mp4 posted through the API.
-- **adds a commit to `pr-screenshots`** with the GIFs and mp4s in `<pr>/`, the same way as the
-  screenshots, and posts or updates one "Video" comment. For each spec, the comment gives its
-  tests as steps, the GIF inline, a slot for the player link, and a link to download the mp4.
 - **writes a player page to `dist/pr-video/<pr>/`**: `index.html` from
   [../tools/pr-video/player.html](../tools/pr-video/player.html), `videos.json`, and the mp4s. It
   plays each video with speed from 0.25× to 2×, frame stepping, and a jump to each test.
+- **uploads the player, the mp4s and the GIFs** to the PR media bucket, into one folder for this
+  run, and posts or updates one "Video" comment. For each spec, the comment gives its tests as
+  steps, the GIF inline, a link to the player, and a link to download the mp4.
 
-The script cannot publish the player, because it is a claude.ai artifact. Claude publishes
-`index.html` with `videos.json` and the mp4s as its files, then runs `--player-url`, which puts
-the link in the comment's slot. After a new recording, republish to the same artifact and run
-`--player-url` again, since the new comment has the slot back.
+Anyone who can read the PR can open the player: it is served from the same folder as the videos.
 
-The artifact is private: anyone else reviewing needs it shared from the page's Share menu.
-Nothing removes old videos from `pr-screenshots` or old player pages yet. That is fine while one
-person works on the project.
+### Where PR media is stored
+
+Screenshots, GIFs, mp4s and the player go to an S3 bucket and are served from S3's own HTTPS
+address. Nothing is committed to git, so clones do not grow with every PR. The bucket is defined
+in [../tools/pr-media/stack.yml](../tools/pr-media/stack.yml):
+
+- **Each run uploads to `pr/<pr>/<commit>-<time>/`.** No file is ever replaced, so a comment's
+  links keep showing what that run made, and browsers and GitHub's image proxy can cache every
+  file for good.
+- **A lifecycle rule deletes media `MEDIA_RETENTION_DAYS` days after upload**, 180 days now, set in
+  [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh) and passed to the stack
+  by the deploy. An older PR keeps its comments, but their images and links stop working.
+- **The media is public by URL.** GitHub fetches comment images through its own proxy, so the
+  bucket policy lets anyone read a file under `pr/` who has its link. Nothing can list the bucket.
+  Every recording runs on the fake driver; keep real hosts, addresses and names out of the frames.
+- **Uploading needs AWS credentials.** Sign in with `aws login`, and set `AWS_PROFILE` if the
+  account's profile is not the default. A sign-in that has expired stops the tools before they
+  record anything. For a dedicated user or a CI role, attach the stack's `PublisherPolicyArn`
+  output: it allows only uploads under `pr/` and reading the stack's outputs.
+
+The tools find the bucket and its address from the outputs of the `tempestas-pr-media` stack in
+`ca-central-1`. To create it, or to change it after editing the template:
+
+```bash
+tools/pr-media/deploy.sh
+```
+
+CloudFront is not used: this AWS account must be verified by AWS Support before it can create a
+distribution. The tools read the media's address from the stack's `MediaDomain` output, so putting
+CloudFront in front later is a change to the template alone.
+
+Earlier PRs stored their media on the `pr-screenshots` branch. That branch is frozen: nothing
+is added to it, and old comments still link to it. **Never delete or force-push it**, or the
+images on those PRs break.
 
 ### Simulated runtime history
 
@@ -469,6 +493,9 @@ And `mosquitto_pub -r` of a `gpio/set` **must** be dropped and alarmed.
 - A new class of test appears (fault injection, contract, e2e)
 - `tools/pr-screenshots.sh` changes how it starts its stack, how it captures a page or where it
   stores images
+- `tools/pr-video.sh` changes what it records or what its comment and player show
+- `tools/pr-media/stack.yml` or `tools/lib/pull-request-media.sh` changes where media is stored,
+  how long it is kept or what is public
 - `tools/seed-runtime-history.mjs` or `tools/seed-reading-history.mjs` changes which databases it
   accepts or what history it writes
 - `tools/sandbox/up.sh --from` changes what it loads or how it builds the world and agents

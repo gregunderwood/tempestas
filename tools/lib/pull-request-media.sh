@@ -1,11 +1,17 @@
-# Sourced by tools/pr-screenshots.sh and tools/pr-video.sh: both store what they make on one branch and post it on the PR.
-# The caller sets PULL_REQUEST, REPO_ROOT, WORK_DIR and TOOL_NAME, and defines fail.
+# Sourced by tools/pr-screenshots.sh, tools/pr-video.sh and tools/pr-media/deploy.sh: what the PR tools make goes to S3 and is posted on the PR.
+# The PR tools set PULL_REQUEST, REPO_ROOT, TOOL_NAME and WORK_DIR, and define fail; deploy.sh reads only the constants.
 
-readonly MEDIA_BRANCH="pr-screenshots"
-readonly PUSH_ATTEMPTS=3
+readonly MEDIA_STACK_NAME="tempestas-pr-media"
+readonly MEDIA_STACK_REGION="ca-central-1"
+readonly MEDIA_PREFIX="pr"
+readonly MEDIA_RETENTION_DAYS=180
+# Each run uploads to a folder of its own, so no file is ever replaced and each can be cached for good.
+readonly MEDIA_CACHE_CONTROL="public, max-age=31536000, immutable"
 
 HEAD_SHA=""
-MEDIA_CHECKOUT=""
+MEDIA_BUCKET=""
+MEDIA_DOMAIN=""
+MEDIA_FOLDER=""
 
 require_pull_request_checked_out() {
   local pull_request_head
@@ -19,41 +25,57 @@ require_pull_request_checked_out() {
   fi
 }
 
-# Only ever adds a commit: every posted comment pins its files to a commit on this branch.
-publish_media() {
-  local commit_subject=$1
-  shift
-  say "Pushing to $MEDIA_BRANCH"
-  git -C "$REPO_ROOT" fetch --quiet origin "$MEDIA_BRANCH"
-  MEDIA_CHECKOUT="$WORK_DIR/$MEDIA_BRANCH"
-  git -C "$REPO_ROOT" worktree add --quiet --detach "$MEDIA_CHECKOUT" "origin/$MEDIA_BRANCH"
-  mkdir -p "$MEDIA_CHECKOUT/$PULL_REQUEST"
-  cp "$@" "$MEDIA_CHECKOUT/$PULL_REQUEST/"
-  git -C "$MEDIA_CHECKOUT" add "$PULL_REQUEST"
-  if git -C "$MEDIA_CHECKOUT" diff --cached --quiet; then
-    return 0
+# Checked before anything is recorded, since a recording can take minutes and an expired sign-in is the usual failure.
+require_media_storage() {
+  MEDIA_BUCKET="$(read_media_stack_output BucketName)" || fail_to_find_media_storage
+  MEDIA_DOMAIN="$(read_media_stack_output MediaDomain)" || fail_to_find_media_storage
+  if is_missing_output "$MEDIA_BUCKET" || is_missing_output "$MEDIA_DOMAIN"; then
+    fail "the $MEDIA_STACK_NAME stack has no bucket or address in its outputs. Redeploy it with tools/pr-media/deploy.sh."
   fi
-  git -C "$MEDIA_CHECKOUT" commit --quiet \
-    -m "$commit_subject" \
-    -m "Made at ${HEAD_SHA:0:7} by tools/$TOOL_NAME.sh."
-  push_media_commit
+  MEDIA_FOLDER="$MEDIA_PREFIX/$PULL_REQUEST/${HEAD_SHA:0:7}-$(date -u +%Y%m%dT%H%M%SZ)"
 }
 
-# Another run may push first; replaying this one commit on top still only appends.
-push_media_commit() {
-  local attempt
-  for attempt in $(seq 1 "$PUSH_ATTEMPTS"); do
-    git -C "$MEDIA_CHECKOUT" push --quiet origin "HEAD:$MEDIA_BRANCH" && return 0
-    git -C "$MEDIA_CHECKOUT" fetch --quiet origin "$MEDIA_BRANCH"
-    git -C "$MEDIA_CHECKOUT" rebase --quiet "origin/$MEDIA_BRANCH"
-  done
-  fail "could not push to $MEDIA_BRANCH after $PUSH_ATTEMPTS attempts"
+fail_to_find_media_storage() {
+  fail "cannot read the $MEDIA_STACK_NAME stack, for the reason above. Sign in with aws login (with AWS_PROFILE set if needed), or deploy it with tools/pr-media/deploy.sh."
 }
 
-# "blob" for an image GitHub shows inline, "raw" for a file it should hand over as a download.
+# The CLI prints None for an output the stack does not have.
+is_missing_output() {
+  [[ -z "$1" || "$1" == "None" ]]
+}
+
+read_media_stack_output() {
+  local key=$1
+  aws cloudformation describe-stacks \
+    --region "$MEDIA_STACK_REGION" \
+    --stack-name "$MEDIA_STACK_NAME" \
+    --query "Stacks[0].Outputs[?OutputKey=='$key'].OutputValue" \
+    --output text
+}
+
+publish_media() {
+  say "Uploading to s3://$MEDIA_BUCKET/$MEDIA_FOLDER"
+  local staging_folder="$WORK_DIR/upload"
+  mkdir -p "$staging_folder"
+  cp "$@" "$staging_folder/"
+  upload_folder "$staging_folder" --exclude '*.mp4'
+  # An mp4 linked from a comment downloads, while the player's <video> still streams it.
+  upload_folder "$staging_folder" --exclude '*' --include '*.mp4' --content-disposition attachment
+}
+
+upload_folder() {
+  local folder=$1
+  shift
+  aws s3 cp --recursive --only-show-errors \
+    --region "$MEDIA_STACK_REGION" \
+    --cache-control "$MEDIA_CACHE_CONTROL" \
+    "$@" \
+    "$folder" "s3://$MEDIA_BUCKET/$MEDIA_FOLDER" ||
+    fail "could not upload to s3://$MEDIA_BUCKET/$MEDIA_FOLDER"
+}
+
 media_url_base() {
-  local kind=$1
-  echo "https://github.com/$(gh repo view --json nameWithOwner --jq .nameWithOwner)/$kind/$(git -C "$MEDIA_CHECKOUT" rev-parse HEAD)/$PULL_REQUEST"
+  echo "https://$MEDIA_DOMAIN/$MEDIA_FOLDER"
 }
 
 post_marked_comment() {
@@ -72,11 +94,4 @@ find_marked_comment() {
   local marker=$1
   gh api --paginate "repos/{owner}/{repo}/issues/$PULL_REQUEST/comments" \
     --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1
-}
-
-remove_worktree() {
-  local worktree=$1
-  [[ -n "$worktree" ]] || return 0
-  git -C "$REPO_ROOT" worktree remove --force "$worktree" || true
-  rm -rf "$worktree"
 }

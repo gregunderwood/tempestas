@@ -41,6 +41,7 @@ main() {
   parse_arguments "$@"
   cd "$REPO_ROOT"
   require_pull_request_checked_out
+  require_media_storage
   require_free_port "$SERVER_PORT"
   require_free_port "$WEB_PORT"
   require_databases_absent
@@ -209,7 +210,7 @@ page_heading() {
 }
 
 publish_screenshots() {
-  publish_media "chore: screenshots for #$PULL_REQUEST" "$WORK_DIR"/shots/*.png
+  publish_media "$WORK_DIR"/shots/*.png
 }
 
 post_comment() {
@@ -221,7 +222,7 @@ post_comment() {
 
 write_comment_body() {
   local image_base
-  image_base="$(media_url_base blob)"
+  image_base="$(media_url_base)"
   echo "$COMMENT_MARKER"
   echo "## Screenshots"
   echo
@@ -240,7 +241,7 @@ write_comment_body() {
 }
 
 describe_what_was_taken() {
-  local stack="on a local dev stack (fake hardware driver, simulated nodes), with headless Chrome, each the full height of the page. Stored on the \`$MEDIA_BRANCH\` branch."
+  local stack="on a local dev stack (fake hardware driver, simulated nodes), with headless Chrome, each the full height of the page. Stored in the PR media bucket, which keeps them for $MEDIA_RETENTION_DAYS days."
   if $IS_AFTER_ONLY; then
     echo "Taken at \`${HEAD_SHA:0:7}\` by \`tools/pr-screenshots.sh\` $stack"
   else
@@ -265,7 +266,14 @@ write_after_only_table() {
 
 image_tag() {
   local image_base=$1 page=$2 form_factor=$3 label=$4 width=$5
-  echo "<img src=\"$image_base/$(image_name "$page" "$form_factor" "$label")?raw=true\" width=\"$width\">"
+  echo "<img src=\"$image_base/$(image_name "$page" "$form_factor" "$label")\" width=\"$width\">"
+}
+
+remove_worktree() {
+  local worktree=$1
+  [[ -n "$worktree" ]] || return 0
+  git -C "$REPO_ROOT" worktree remove --force "$worktree" || true
+  rm -rf "$worktree"
 }
 
 tear_down() {
@@ -277,7 +285,6 @@ tear_down() {
   for database in "${CREATED_DATABASES[@]}"; do
     docker exec "$DATABASE_CONTAINER" dropdb -U "$DATABASE_USER" --if-exists --force "$database" || true
   done
-  remove_worktree "$MEDIA_CHECKOUT"
   remove_worktree "$BASE_CHECKOUT"
   rm -rf "$WORK_DIR"
   warn_if_still_listening "$SERVER_PORT"

@@ -1,6 +1,6 @@
 ---
 name: open-pr
-description: Open a pull request for tempestas the way this repo expects. Covers the gate, the PR body, before-and-after screenshots, and the video with its player artifact. Use when a branch's work is done and is ready for a PR, or when a PR's screenshots or video need posting or refreshing.
+description: Open a pull request for tempestas the way this repo expects. Covers the gate, the PR body, before-and-after screenshots, and the video with its player. Use when a branch's work is done and is ready for a PR, or when a PR's screenshots or video need posting or refreshing.
 ---
 
 # Open a PR
@@ -73,12 +73,12 @@ PR](../../../docs/Testing.md#screenshots-on-a-pr).
 
 ## 5. Post a video if the PR is about interaction or touches a stack spec
 
-1. Run `tools/pr-video.sh <pr>` from the PR's pushed, clean head. Add spec paths to record only those.
-2. Publish `dist/pr-video/<pr>/index.html` as an artifact, with `videos.json` and the mp4s as its files.
-3. Run `tools/pr-video.sh --player-url <artifact-url> <pr>` to put the player link into the comment.
+Run `tools/pr-video.sh <pr>` from the PR's pushed, clean head. Add spec paths to record only those.
+It uploads the videos and a player page, and posts one comment linking both. Rerun it after pushing
+new commits; it updates the same comment. Details: [docs/Testing.md, Video of a PR](../../../docs/Testing.md#video-of-a-pr).
 
-After a new recording, republish to the same artifact and run `--player-url` again. Details:
-[docs/Testing.md, Video of a PR](../../../docs/Testing.md#video-of-a-pr).
+Both this and the screenshots upload to the PR media bucket, so sign in first with `aws login`.
+See [docs/Testing.md, Where PR media is stored](../../../docs/Testing.md#where-pr-media-is-stored).
 
 ## 6. Hand over to review
 

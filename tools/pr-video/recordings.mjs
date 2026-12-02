@@ -1,6 +1,6 @@
 // Turns a stack run's videos into the player's videos.json, and that into the PR comment.
 // Usage: node tools/pr-video/recordings.mjs player <videos folder> <player folder> <pr> <commit>
-//        node tools/pr-video/recordings.mjs comment <player folder> <image url base> <download url base> <marker>
+//        node tools/pr-video/recordings.mjs comment <player folder> <media url base> <marker>
 
 import {
   copyFileSync,
@@ -14,7 +14,7 @@ import { basename, join } from 'node:path';
 const VIDEO_SUFFIX = '.mp4';
 const TEST_STARTS_SUFFIX = '.test-starts.json';
 const GIF_WIDTH = 800;
-const PLAYER_LINK_PLACEHOLDER = '<!-- player-link -->';
+const PLAYER_PAGE = 'index.html';
 
 function readTestStarts(videosFolder, spec) {
   const startsFile = join(videosFolder, `${spec}${TEST_STARTS_SUFFIX}`);
@@ -39,27 +39,27 @@ function writePlayerData(videosFolder, playerFolder, pullRequest, commit) {
   );
 }
 
-function describeRecording(video, imageUrlBase, downloadUrlBase) {
+function describeRecording(video, mediaUrlBase) {
   const gif = video.file.replace(VIDEO_SUFFIX, '.gif');
   return [
     `### \`${video.spec}\``,
     '',
     ...video.steps.map((step, index) => `${index + 1}. ${step.title}`),
     '',
-    `<img src="${imageUrlBase}/${gif}?raw=true" width="${GIF_WIDTH}">`,
+    `<img src="${mediaUrlBase}/${gif}" width="${GIF_WIDTH}">`,
     '',
-    PLAYER_LINK_PLACEHOLDER,
+    `**[Watch in the player](${mediaUrlBase}/${PLAYER_PAGE})**, with speed from 0.25× to 2×, frame stepping, and a jump to each step.`,
     '',
-    `**[Download the mp4](${downloadUrlBase}/${video.file})** to pause, seek or change the speed in any video player.`,
+    `**[Download the mp4](${mediaUrlBase}/${video.file})** to pause, seek or change the speed in any video player.`,
   ].join('\n');
 }
 
-function writeComment(playerFolder, imageUrlBase, downloadUrlBase, marker) {
+function writeComment(playerFolder, mediaUrlBase, marker) {
   const recordings = JSON.parse(
     readFileSync(join(playerFolder, 'videos.json'), 'utf8'),
   );
   const sections = recordings.videos.map((video) =>
-    describeRecording(video, imageUrlBase, downloadUrlBase),
+    describeRecording(video, mediaUrlBase),
   );
   return [
     marker,
@@ -74,11 +74,11 @@ function writeComment(playerFolder, imageUrlBase, downloadUrlBase, marker) {
 const [command, ...options] = process.argv.slice(2);
 if (command === 'player' && options.length === 4) {
   writePlayerData(...options);
-} else if (command === 'comment' && options.length === 4) {
+} else if (command === 'comment' && options.length === 3) {
   process.stdout.write(writeComment(...options));
 } else {
   console.error(
-    'Usage: recordings.mjs player <videos> <player> <pr> <commit> | comment <player> <image base> <download base> <marker>',
+    'Usage: recordings.mjs player <videos> <player> <pr> <commit> | comment <player> <media url base> <marker>',
   );
   process.exit(2);
 }
