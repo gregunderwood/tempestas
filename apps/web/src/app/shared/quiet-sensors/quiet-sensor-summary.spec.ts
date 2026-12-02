@@ -62,6 +62,22 @@ describe('summarizeQuietSensors', () => {
     );
   });
 
+  it('lists a sensor with no reading in the last day, with its reason', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({
+        quietSensors: [
+          { ...PIPES_QUIET, lastReadingAt: null, reason: 'PROBE_MISSING' },
+        ],
+      }),
+    );
+    expect(summary?.quietSensors[0]).toMatchObject({
+      key: 'patji/pipes',
+      lastReadingAt: null,
+      quietFor: null,
+      reason: 'not found on the 1-wire bus: check its wiring',
+    });
+  });
+
   it('gives no reason when the node has given none', () => {
     const summary = summarizeQuietSensors(
       statusOf({ quietSensors: [PIPES_QUIET] }),

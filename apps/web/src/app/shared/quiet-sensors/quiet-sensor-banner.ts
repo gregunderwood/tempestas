@@ -37,9 +37,13 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
                     <a [routerLink]="['/nodes', sensor.nodeId]">{{
                       sensor.key
                     }}</a>
-                    since {{ sensor.lastReadingAt | date: 'HH:mm' }} ({{
-                      sensor.quietFor
-                    }})
+                    @if (sensor.lastReadingAt; as lastReadingAt) {
+                      since {{ lastReadingAt | date: 'HH:mm' }} ({{
+                        sensor.quietFor
+                      }})
+                    } @else {
+                      with no reading in the last day
+                    }
                     @if (sensor.reason; as reason) {
                       <span class="banner__reason">{{ reason }}</span>
                     }

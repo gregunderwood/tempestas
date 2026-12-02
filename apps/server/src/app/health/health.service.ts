@@ -201,8 +201,12 @@ function secondsBefore(now: Date, seconds: number): Date {
 }
 
 function describeQuietSensor(sensor: QuietSensor, now: Date): string {
+  const sensorKey = buildSensorKey(sensor);
+  if (sensor.lastReadingAt === null) {
+    return `sensor ${sensorKey} has not reported in the last day: ${sensor.reason}`;
+  }
   const age = secondsSince(new Date(sensor.lastReadingAt), now);
-  return `sensor ${buildSensorKey(sensor)} has not reported for ${age}s`;
+  return `sensor ${sensorKey} has not reported for ${age}s`;
 }
 
 // Per zone, because two zones can each have a heater and the role alone does not say which.

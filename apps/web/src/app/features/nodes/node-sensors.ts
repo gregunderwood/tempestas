@@ -68,10 +68,11 @@ export function countQuietSensors(sensors: readonly NodeSensor[]): number {
 // A reading newer than the server's last word means the sensor is back, ahead of the next status.
 function isQuiet(
   reading: Reading | null,
-  quietSince: string | undefined,
+  quietSince: string | null | undefined,
 ): boolean {
   if (reading === null) return true;
   if (quietSince === undefined) return false;
+  if (quietSince === null) return true;
   return Date.parse(reading.createdAt) <= Date.parse(quietSince);
 }
 

@@ -14,8 +14,9 @@ export interface QuietSensorLine {
   key: string;
   nodeId: string;
   sensorId: string;
-  lastReadingAt: string;
-  quietFor: string;
+  /** Null when nothing came in the last day and only the node's reason lists it. */
+  lastReadingAt: string | null;
+  quietFor: string | null;
   /** Why the node says it has no reading, in words; null while it says nothing. */
   reason: string | null;
 }
@@ -75,7 +76,10 @@ function describeQuietSensor(
     nodeId: sensor.nodeId,
     sensorId: sensor.sensorId,
     lastReadingAt: sensor.lastReadingAt,
-    quietFor: describeQuietFor(secondsSince(sensor.lastReadingAt, now)),
+    quietFor:
+      sensor.lastReadingAt === null
+        ? null
+        : describeQuietFor(secondsSince(sensor.lastReadingAt, now)),
     reason: describeQuietReason(sensor),
   };
 }

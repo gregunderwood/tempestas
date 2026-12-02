@@ -117,6 +117,27 @@ describe('buildNodeSensors', () => {
     expect(sensor.metrics).toEqual([]);
   });
 
+  it('says why a declared sensor with no reading in the last day is out', () => {
+    const [sensor] = buildNodeSensors(
+      'patji',
+      declaring('pipes'),
+      [],
+      [
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: null,
+          reason: 'PROBE_MISSING',
+        },
+      ],
+    );
+    expect(sensor).toMatchObject({
+      reading: null,
+      isQuiet: true,
+      reason: 'not found on the 1-wire bus: check its wiring',
+    });
+  });
+
   it('ignores another node with a sensor of the same name', () => {
     const sensors = buildNodeSensors(
       'patji',

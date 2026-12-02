@@ -118,7 +118,8 @@ When the node says why a sensor has no reading, both the banner and the node pag
 words under the sensor, such as "Not found on the 1-wire bus: check its wiring". The words for each
 reason are one lookup table,
 [refusal-words.ts](../apps/web/src/app/shared/quiet-sensors/refusal-words.ts); an unknown reason is
-shown as the node gave it.
+shown as the node gave it. A probe out since boot or for over a day has no last reading to show, so
+the banner says "with no reading in the last day" and still gives the node's reason.
 
 The node page says the same from the node's side: a callout with how many of its sensors are not
 reporting, and each quiet sensor marked, its last value greyed out. A sensor the node declares in

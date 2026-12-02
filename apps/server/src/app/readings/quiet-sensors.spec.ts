@@ -174,5 +174,64 @@ describe('QuietSensors', () => {
       const [pipes] = await quietSensors.find(NOW);
       expect(pipes.reason).toBe('CRC_FAILED');
     });
+
+    it('lists a sensor out since boot, with no reading, while the node says why', async () => {
+      const { quietSensors } = makeQuietSensors();
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(0),
+      );
+      expect(await quietSensors.find(NOW)).toEqual([
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: null,
+          reason: 'PROBE_MISSING',
+        },
+      ]);
+    });
+
+    it('keeps a sensor out for over a day listed while the node says why', async () => {
+      const { quietSensors } = makeQuietSensors();
+      quietSensors.noteReading('patji', 'pipes', minutesAgo(3 * 24 * 60));
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(0),
+      );
+      expect(await quietSensors.find(NOW)).toEqual([
+        {
+          nodeId: 'patji',
+          sensorId: 'pipes',
+          lastReadingAt: null,
+          reason: 'PROBE_MISSING',
+        },
+      ]);
+    });
+
+    it('forgets a sensor with no reading once the node stops saying why', async () => {
+      const { quietSensors } = makeQuietSensors();
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(20),
+      );
+      expect(await quietSensors.find(NOW)).toEqual([]);
+    });
+
+    it('leaves out a refusing sensor on a node that is not admitted', async () => {
+      const { quietSensors } = makeQuietSensors({ admitted: [] });
+      quietSensors.noteRefusal(
+        'patji',
+        'pipes',
+        'PROBE_MISSING',
+        minutesAgo(0),
+      );
+      expect(await quietSensors.find(NOW)).toEqual([]);
+    });
   });
 });

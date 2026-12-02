@@ -61,7 +61,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   remembered (a day), and the node's `reason` while the node keeps refusing that sensor's
   temperature. A refusal is kept beside the last reading, never as one, so it cannot make a sensor
   look fresh; one older than two minutes is dropped, since a node gone offline has stopped saying
-  why. Each sensor's last reading is kept in memory from ingest, seeded once from the
+  why. A sensor the node is refusing with nothing remembered, out since boot or for over a day, is
+  listed too, with `lastReadingAt: null`, so the probe nobody has checked on still says why. Each
+  sensor's last reading is kept in memory from ingest, seeded once from the
   database, so the tick costs no scan of the readings. `staleControls` says, per zone and role, what
   the stale policy is doing to which devices, with each dispatch's outcome. A role with no device is
   left out. A follower sends `quietSensors` but no `staleControls`, since it evaluates nothing.
