@@ -205,16 +205,19 @@ Under Software, **Configuration** shows a node's sensor and each device's relay 
 whether it is active-low, and what the load does while the node is cut off, from the server's
 `configuration` summary. **Edit sensor** opens a dialog that saves `sensorSettings` with
 `PUT /api/nodes/:id`, checked first against the agent's own limits from `@tempestas/domain`,
-and shows only the settings the chosen sensor reads; saving sends nothing. **Send to node** first lists what the send changes against the send the node
-runs (`configuration.runningSend`), each line claimed, changed, kept or released, and warns:
+and shows only the settings the chosen sensor reads; saving sends nothing. **Send to node** first
+lists what the send changes against the send the node runs (`configuration.runningSend`), each
+line claimed, changed, kept or released, and warns:
 
 - a load whose on level is the level its pin rests at from power-on, low on BCM 9–27 and high on
   BCM 2–8, runs until the agent claims the pin;
-- a released line keeps its last level until the board restarts, then takes its power-on level,
-  with no device left to switch it;
-- a node running revision this server did not send cannot be compared, so the confirmation says so;
-- applying any change restarts the agent, so every claimed line drops to its failsafe level, and a
-  device with rules off, named, stays there until switched.
+- a released line is driven to its old cut-off level by the restart that applies the send, and is
+  held there until the board restarts, then at its power-on level, with no device left to switch it;
+- a node running a revision this server did not send cannot be compared, so the confirmation says
+  so;
+- applying any change restarts the agent, so every claimed line goes to its cut-off state, on or off
+  as chosen, and a load turned off waits out its on delay. Each device with rules off is named with
+  the state the restart leaves it in, since nothing switches it back.
 
 The request carries exactly what the card showed, and the confirmation goes away if that changes,
 so the server's `409 CONFIGURATION_CHANGED` is a backstop, not the usual path. Then the card says

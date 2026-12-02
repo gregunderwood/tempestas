@@ -1,6 +1,7 @@
 import {
   NodeConfigurationOutcome,
   isSameSensorSettings,
+  type Device,
   type GpioLevel,
   type NodeConfigLine,
   type NodeConfigSensor,
@@ -62,7 +63,6 @@ export function buildConfigurationRequest(
   };
 }
 
-/** Each line against the send the node runs; with none, every line is a new claim. */
 export function listLineChanges(
   summary: NodeConfigurationSummary,
 ): LineChange[] {
@@ -96,7 +96,7 @@ export function describeLineChange(change: LineChange): string {
     case LineChangeKind.Keeps:
       return `Keeps ${subject} as it is.`;
     case LineChangeKind.Releases:
-      return `Releases ${subject}, which no device names now. Its relay keeps its last level until the board restarts, then takes the pin's power-on level, with nothing left to switch it.`;
+      return `Releases ${subject}, which no device names now. The restart leaves it held ${describeLevel(change.previousFailsafe)}, its old cut-off level, until the board restarts, then ${describeLevel(findPowerOnLevel(change.pin))}, with nothing left to switch it.`;
   }
 }
 
@@ -128,7 +128,7 @@ export function describePolarity(line: NodeConfigurationLine): string {
   return POLARITY_NAMES[line.onLevel];
 }
 
-/** The BCM2711 pulls BCM 2–8 up and BCM 9–27 down at power-on; a load whose on level matches runs until claimed. */
+/** The Pi header pulls BCM 2–8 up and BCM 9–27 down at power-on, on every chip the agent runs on; a matching on level runs until claimed. */
 export function listRunsWhileUnclaimedNames(
   summary: NodeConfigurationSummary,
 ): string[] {
@@ -150,13 +150,38 @@ export function describeRunsWhileUnclaimed(names: readonly string[]): string {
   );
 }
 
-export function describeRulesOffHold(names: readonly string[]): string {
-  if (names.length === 0) {
-    return 'A device with rules off stays there until switched.';
-  }
-  const has = names.length === 1 ? 'has' : 'have';
-  const stays = names.length === 1 ? 'it stays' : 'they stay';
-  return `${joinNames(names)} ${has} rules off, so ${stays} there until switched.`;
+export interface RulesOffHolds {
+  leftOn: readonly string[];
+  leftOff: readonly string[];
+}
+
+/** Each rules-off device by the state the restart leaves it in, since nothing switches it back. */
+export function findRulesOffHolds(
+  summary: NodeConfigurationSummary,
+  devices: readonly Device[],
+): RulesOffHolds {
+  const rulesOffIds = new Set(
+    devices.filter((device) => !device.rulesEnabled).map((device) => device.id),
+  );
+  const held = summary.lines.filter((line) => rulesOffIds.has(line.deviceId));
+  return {
+    leftOn: held
+      .filter((line) => line.isOnWhenCutOff === true)
+      .map((line) => line.deviceName),
+    leftOff: held
+      .filter((line) => line.isOnWhenCutOff === false)
+      .map((line) => line.deviceName),
+  };
+}
+
+export function describeRulesOffHolds(holds: RulesOffHolds): string {
+  const sentences = [
+    describeHeld(holds.leftOn, 'on'),
+    describeHeld(holds.leftOff, 'off'),
+  ].filter((sentence) => sentence !== '');
+  return sentences.length === 0
+    ? 'A device with rules off is left at its cut-off state until switched.'
+    : sentences.join(' ');
 }
 
 /** Without the send the node runs, a line it holds that this send leaves out cannot be named. */
@@ -164,10 +189,6 @@ export function runsSettingsFromElsewhere(
   summary: NodeConfigurationSummary,
 ): boolean {
   return summary.runningSend === null && summary.runningRevision !== null;
-}
-
-function findPowerOnLevel(pin: number): GpioLevel {
-  return pin >= FIRST_PULLED_DOWN_PIN ? 0 : 1;
 }
 
 export function describeStanding(summary: NodeConfigurationSummary): string {
@@ -240,4 +261,14 @@ function describeCutOff(
 
 function describeLevel(level: GpioLevel | null): string {
   return level === null ? 'unknown' : LEVEL_NAMES[level];
+}
+
+function describeHeld(names: readonly string[], state: 'on' | 'off'): string {
+  if (names.length === 0) return '';
+  const verb = names.length === 1 ? 'has' : 'have';
+  return `${joinNames(names)} ${verb} rules off, so the restart leaves ${names.length === 1 ? 'it' : 'them'} ${state} until switched.`;
+}
+
+function findPowerOnLevel(pin: number): GpioLevel {
+  return pin >= FIRST_PULLED_DOWN_PIN ? 0 : 1;
 }

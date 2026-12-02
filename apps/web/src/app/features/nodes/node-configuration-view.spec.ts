@@ -1,10 +1,12 @@
+import type { Device } from '@tempestas/domain';
 import {
   LineChangeKind,
   buildConfigurationRequest,
   describeLineChange,
   describeLineFailsafe,
   describePolarity,
-  describeRulesOffHold,
+  describeRulesOffHolds,
+  findRulesOffHolds,
   describeRunsWhileUnclaimed,
   describeSensor,
   describeStanding,
@@ -87,7 +89,7 @@ describe('the line changes a send makes', () => {
     });
 
     expect(listLineChanges(summary).map(describeLineChange)).toEqual([
-      "Releases BCM 17, which no device names now. Its relay keeps its last level until the board restarts, then takes the pin's power-on level, with nothing left to switch it.",
+      'Releases BCM 17, which no device names now. The restart leaves it held low, its old cut-off level, until the board restarts, then low, with nothing left to switch it.',
       'Changes BCM 20 (Exhaust Fan): on while cut off, held low, instead of held high.',
     ]);
   });
@@ -173,12 +175,36 @@ describe('the words on a configuration card', () => {
     expect(describeRunsWhileUnclaimed(['Fan', 'Heater'])).toBe(
       'Fan and Heater run from power-on until the agent claims their pins: each pin rests at its on level until then, unless a firmware gpio= line or an external pull holds it off.',
     );
-    expect(describeRulesOffHold([])).toBe(
-      'A device with rules off stays there until switched.',
+    expect(describeRulesOffHolds({ leftOn: [], leftOff: [] })).toBe(
+      'A device with rules off is left at its cut-off state until switched.',
     );
-    expect(describeRulesOffHold(['Fan', 'Heater'])).toBe(
-      'Fan and Heater have rules off, so they stay there until switched.',
+    expect(
+      describeRulesOffHolds({ leftOn: ['Heater'], leftOff: ['Fan', 'Light'] }),
+    ).toBe(
+      'Heater has rules off, so the restart leaves it on until switched. Fan and Light have rules off, so the restart leaves them off until switched.',
     );
+  });
+
+  it('sorts the rules-off devices by the state the restart leaves them in', () => {
+    const heater = configurationLine({
+      deviceId: 'heater-id',
+      deviceName: 'Heater',
+      pin: 5,
+      isOnWhenCutOff: true,
+      failsafe: 0,
+    });
+    const devices = [
+      { id: 'fan-id', rulesEnabled: false },
+      { id: 'heater-id', rulesEnabled: false },
+      { id: 'light-id', rulesEnabled: true },
+    ] as Device[];
+
+    expect(
+      findRulesOffHolds(
+        configurationSummary({ lines: [configurationLine(), heater, LIGHT] }),
+        devices,
+      ),
+    ).toEqual({ leftOn: ['Heater'], leftOff: ['Exhaust Fan'] });
   });
 
   it('names a line by its polarity', () => {

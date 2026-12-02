@@ -70,15 +70,15 @@ export function buildSensorSettings(
   };
 }
 
-// A line with only a ROM keeps an empty sensor id, so the check names it rather than dropping the probe.
+// The rest of the line is the sensor id, so the check names a missing or spaced one rather than dropping words.
 function parseProbes(text: string): NodeConfigProbe[] {
   return text
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '')
     .map((line) => {
-      const [rom, sensorId = ''] = line.split(PROBE_SEPARATOR);
-      return { rom, sensorId };
+      const [rom, ...rest] = line.split(PROBE_SEPARATOR);
+      return { rom, sensorId: rest.join(' ') };
     });
 }
 

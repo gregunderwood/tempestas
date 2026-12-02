@@ -29,9 +29,10 @@ import {
   describeStanding,
   hasSensorChanged,
   describePolarity,
-  describeRulesOffHold,
+  describeRulesOffHolds,
   describeRunsWhileUnclaimed,
   listLineChanges,
+  findRulesOffHolds,
   listRunsWhileUnclaimedNames,
   runsSettingsFromElsewhere,
 } from './node-configuration-view';
@@ -139,8 +140,10 @@ export const SHOWN_SEND_COUNT = 5;
               }
               <p class="caution">
                 Applying any change restarts the agent, so every claimed line
-                drops to its failsafe level for a few seconds.
-                {{ describeRulesOffHold(manualDeviceNames()) }}
+                goes to its cut-off state for a few seconds, on or off as
+                chosen, and a load it turns off then waits out its on delay
+                before the rules can run it again.
+                {{ describeRulesOffHolds(rulesOffHolds()) }}
               </p>
               <div class="actions">
                 <button mat-flat-button (click)="confirm()">Send</button>
@@ -315,10 +318,8 @@ export class NodeConfigurationCard {
   protected readonly runsWhileUnclaimedNames = computed(() =>
     listRunsWhileUnclaimedNames(this.summary()),
   );
-  protected readonly manualDeviceNames = computed(() =>
-    this.devices()
-      .filter((device) => !device.rulesEnabled)
-      .map((device) => device.name),
+  protected readonly rulesOffHolds = computed(() =>
+    findRulesOffHolds(this.summary(), this.devices()),
   );
   protected readonly hasUndecidedLine = computed(() =>
     this.summary().lines.some((line) => line.failsafe === null),
@@ -354,7 +355,7 @@ export class NodeConfigurationCard {
   protected readonly describeLineFailsafe = describeLineFailsafe;
   protected readonly describePolarity = describePolarity;
   protected readonly describeRunsWhileUnclaimed = describeRunsWhileUnclaimed;
-  protected readonly describeRulesOffHold = describeRulesOffHold;
+  protected readonly describeRulesOffHolds = describeRulesOffHolds;
 
   constructor() {
     effect(() => this.dropStaleConfirmation());

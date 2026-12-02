@@ -87,6 +87,15 @@ describe('the sensor settings form', () => {
     expect(readsSetting('ds18b20', 'temperatureOffsetC')).toBe(false);
   });
 
+  it('keeps every word after the ROM, so the check refuses a spaced sensor id', () => {
+    expect(
+      buildSensorSettings({
+        ...readSensorSettingsForm({ kind: 'ds18b20' }),
+        probes: '28-0123456789ab floor pipe',
+      }).probes,
+    ).toEqual([{ rom: '28-0123456789ab', sensorId: 'floor pipe' }]);
+  });
+
   it('names a field by its label in a problem', () => {
     expect(nameFieldsByLabel('sampleIntervalS must be from 5 to 15 s')).toBe(
       'Sample every must be from 5 to 15 s',

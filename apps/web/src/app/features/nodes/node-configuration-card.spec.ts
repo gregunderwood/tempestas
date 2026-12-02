@@ -101,15 +101,33 @@ describe('NodeConfigurationCard', () => {
     const { card, findButton, render, setInput } =
       renderCard(configurableNode());
     setInput('devices', [
-      { name: 'Exhaust Fan', rulesEnabled: false } as Device,
-      { name: 'Heater', rulesEnabled: true } as Device,
+      { id: 'fan-id', name: 'Exhaust Fan', rulesEnabled: false } as Device,
+      { id: 'heater-id', name: 'Heater', rulesEnabled: true } as Device,
     ]);
 
     findButton('Send to node')?.click();
     render();
 
     expect(card.textContent).toContain(
-      'Exhaust Fan has rules off, so it stays there until switched',
+      'Exhaust Fan has rules off, so the restart leaves it off until switched',
+    );
+  });
+
+  it('says a rules-off load that runs while cut off is left on by the restart', () => {
+    const { card, findButton, render, setInput } = renderCard(
+      configurableNode({
+        lines: [configurationLine({ isOnWhenCutOff: true, failsafe: 0 })],
+      }),
+    );
+    setInput('devices', [
+      { id: 'fan-id', name: 'Exhaust Fan', rulesEnabled: false } as Device,
+    ]);
+
+    findButton('Send to node')?.click();
+    render();
+
+    expect(card.textContent).toContain(
+      'Exhaust Fan has rules off, so the restart leaves it on until switched',
     );
   });
 
@@ -199,7 +217,7 @@ describe('NodeConfigurationCard', () => {
     render();
 
     expect(card.textContent).toContain(
-      'Releases BCM 17, which no device names now. Its relay keeps its last level',
+      'Releases BCM 17, which no device names now. The restart leaves it held low, its old cut-off level, until the board restarts, then low',
     );
   });
 

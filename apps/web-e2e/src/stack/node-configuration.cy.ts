@@ -6,17 +6,28 @@ const DEVICE_NAME_PREFIX = 'E2E configured';
 const FAN = `${DEVICE_NAME_PREFIX} fan`;
 const FAN_PIN = 17;
 const ANSWERED_WITHIN_MILLISECONDS = 20_000;
-// The fake's starting lines; a node claims only what it was last sent, so the spec sends these back.
-const STARTING_PINS = [4, 5, 6];
+
+interface SensorSettings {
+  kind: string;
+}
 
 interface NodeSummary {
   id: string;
   slug: string;
+  capabilities: { gpio?: { pins: number[] } };
   configuration: {
-    sensor: unknown;
+    sensor: SensorSettings;
     lines: { pin: number; failsafe: number | null }[];
   };
 }
+
+interface StartingState {
+  pins: number[];
+  sensor: SensorSettings;
+}
+
+// A node claims only what it was last sent, so the spec sends sim-pi its starting lines and sensor back.
+let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };
 
 function findConfigurationCard(): Cypress.Chainable<JQuery<HTMLElement>> {
   return cy.contains('mat-card', 'Relay lines');
@@ -47,9 +58,18 @@ function findSimulatedPi(): Cypress.Chainable<NodeSummary> {
   });
 }
 
-function sendStartingLinesBack(): void {
+function rememberStartingState(): void {
+  findSimulatedPi().then(({ capabilities, configuration }) => {
+    startingState = {
+      pins: capabilities.gpio?.pins ?? [],
+      sensor: configuration.sensor,
+    };
+  });
+}
+
+function sendStartingStateBack(): void {
   removeTestDevices();
-  STARTING_PINS.forEach((pin) =>
+  startingState.pins.forEach((pin) =>
     cy.request('POST', '/api/devices', {
       nodeId: SIMULATED_PI,
       name: `${DEVICE_NAME_PREFIX} restore ${pin}`,
@@ -59,6 +79,12 @@ function sendStartingLinesBack(): void {
       onDelayDuration: 0,
     }),
   );
+  findSimulatedPi().then(({ id }) => {
+    cy.request('PUT', `/api/nodes/${id}`, {
+      sensorSettings:
+        startingState.sensor.kind === 'none' ? null : startingState.sensor,
+    });
+  });
   findSimulatedPi().then(({ id, configuration }) => {
     cy.request('POST', `/api/nodes/${id}/configuration`, {
       sensor: configuration.sensor,
@@ -78,6 +104,7 @@ function sendStartingLinesBack(): void {
 describe('Configuring a node from its page', () => {
   before(() => {
     removeTestDevices();
+    rememberStartingState();
     cy.request('POST', '/api/devices', {
       nodeId: SIMULATED_PI,
       name: FAN,
@@ -86,7 +113,7 @@ describe('Configuring a node from its page', () => {
       onDelayDuration: 0,
     });
   });
-  after(sendStartingLinesBack);
+  after(sendStartingStateBack);
 
   it('will not send until each load has a cut-off choice', () => {
     cy.visit(`/nodes/${SIMULATED_PI}`);
