@@ -82,6 +82,9 @@ const NODE_CONFIG_COMMAND_TTL_MS = 30_000;
 const COMMAND_PUBLISH_TIMEOUT_MS = 5_000;
 /** The node's dead-man counts these. Missing them is what makes it fail safe. */
 export const HEARTBEAT_INTERVAL_MS = 5_000;
+export const HELLO_WAIT_BEFORE_ASKING_AGAIN_MS = 60_000;
+const HEARTBEATS_BEFORE_ASKING_AGAIN_FOR_HELLO =
+  HELLO_WAIT_BEFORE_ASKING_AGAIN_MS / HEARTBEAT_INTERVAL_MS;
 const WARN_THROTTLE_MS = 5 * 60 * 1000;
 const CONFLICT_ALARM_WINDOW_MS = 10_000;
 const RECONNECT_PERIOD_MS = 2_000;
@@ -142,6 +145,8 @@ export class MqttHardwareService
   private readonly acceptedAgentVersionByNode = new Map<NodeId, string>();
   private readonly nodesFromAnotherEnvironment = new Set<NodeId>();
   private readonly nodesHelloedFromThisEnvironment = new Set<NodeId>();
+  private readonly heartbeatsAwaitingHelloByNode = new Map<NodeId, number>();
+  private readonly nodesAskedAgainForHello = new Set<NodeId>();
   private readonly lastActedAt = new Map<string, number>();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private commandCount = 0;
@@ -197,7 +202,7 @@ export class MqttHardwareService
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
     this.refuseIfFollower('set a pin');
-    this.refuseUnlessFromThisEnvironment(nodeId);
+    this.refuseUnlessHelloedFromThisEnvironment(nodeId);
     return this.dispatch(nodeId, [command]);
   }
 
@@ -298,6 +303,7 @@ export class MqttHardwareService
   ): void {
     client.on('connect', () => {
       this.logger.log(`Connected to ${url} as ${clientId}`);
+      this.restartHelloWaits();
       void this.subscribeThenAskForHellos(client);
       this.startHeartbeat();
     });
@@ -384,7 +390,7 @@ export class MqttHardwareService
     description: string,
     command: OwnedCommand,
   ): Promise<void> {
-    this.refuseUnlessFromThisEnvironment(nodeId);
+    this.refuseUnlessHelloedFromThisEnvironment(nodeId);
     const client = this.requireConnectedClient();
     this.refuseIfKnownOffline(nodeId);
     try {
@@ -449,22 +455,22 @@ export class MqttHardwareService
     return acknowledgement;
   }
 
-  private refuseUnlessFromThisEnvironment(nodeId: NodeId): void {
+  private refuseUnlessHelloedFromThisEnvironment(nodeId: NodeId): void {
     if (this.nodesFromAnotherEnvironment.has(nodeId)) {
       throw new HardwareError(
         ApiErrorCode.NodeFromAnotherEnvironment,
         `Node "${nodeId}" said hello from another environment than this server's "${this.environment.name}", so nothing is sent to it`,
       );
     }
-    if (this.mayCommand(nodeId)) return;
+    if (this.nodesHelloedFromThisEnvironment.has(nodeId)) return;
     throw new HardwareError(
-      ApiErrorCode.NodeFromAnotherEnvironment,
-      `Node "${nodeId}" has not yet said hello as "${this.environment.name}", so this virtual environment sends it nothing`,
+      ApiErrorCode.NodeAwaitingHello,
+      `Node "${nodeId}" has not said hello as "${this.environment.name}" since this server started, so it is sent no command until it does`,
     );
   }
 
-  // Production keeps heartbeating a node known before its hello: holding back would fail every real node safe if the hello were lost.
-  private mayCommand(nodeId: NodeId): boolean {
+  // Production heartbeats a node known before its hello: holding back would fail every real node safe if the hello were lost.
+  private mayHeartbeat(nodeId: NodeId): boolean {
     return (
       !this.environment.isVirtual ||
       this.nodesHelloedFromThisEnvironment.has(nodeId)
@@ -595,6 +601,7 @@ export class MqttHardwareService
       if (!isAcceptableHello) return;
       this.nodesFromAnotherEnvironment.delete(nodeId);
       this.nodesHelloedFromThisEnvironment.add(nodeId);
+      this.forgetHelloWait(nodeId);
       return;
     }
     if (this.nodesFromAnotherEnvironment.has(nodeId)) return;
@@ -610,6 +617,7 @@ export class MqttHardwareService
   private forgetRefusedNode(nodeId: NodeId, now: Date): void {
     this.knownNodes.delete(nodeId);
     this.nodesHelloedFromThisEnvironment.delete(nodeId);
+    this.forgetHelloWait(nodeId);
     this.isOnlineByNode.delete(nodeId);
     this.acceptedAgentVersionByNode.delete(nodeId);
     this.forgetLastReports(nodeId);
@@ -891,13 +899,54 @@ export class MqttHardwareService
     const client = this.client;
     if (!client) return;
     for (const nodeId of this.knownNodes) {
-      if (!this.mayCommand(nodeId)) continue;
+      if (!this.mayHeartbeat(nodeId)) continue;
       client.publish(
         mqttTopics.heartbeat(nodeId),
         JSON.stringify(this.buildHeartbeat(nodeId)),
         mqttQos.heartbeat,
       );
     }
+    this.countHeartbeatsAwaitingHello();
+    this.askAgainForOverdueHellos(client);
+  }
+
+  private countHeartbeatsAwaitingHello(): void {
+    for (const nodeId of this.knownNodes) {
+      if (this.nodesHelloedFromThisEnvironment.has(nodeId)) continue;
+      const counted = this.heartbeatsAwaitingHelloByNode.get(nodeId) ?? 0;
+      this.heartbeatsAwaitingHelloByNode.set(nodeId, counted + 1);
+    }
+  }
+
+  // Once per node per connect: a node known only from a stale retained status never answers, and must not draw an `online` every minute.
+  private askAgainForOverdueHellos(client: MqttClient): void {
+    if (!client.connected) return;
+    const overdueNodes = [...this.heartbeatsAwaitingHelloByNode]
+      .filter(([nodeId, heartbeats]) => this.isHelloOverdue(nodeId, heartbeats))
+      .map(([nodeId]) => nodeId);
+    if (overdueNodes.length === 0) return;
+    for (const nodeId of overdueNodes) this.nodesAskedAgainForHello.add(nodeId);
+    this.logger.warn(
+      `No hello from ${overdueNodes.join(', ')} for ${HELLO_WAIT_BEFORE_ASKING_AGAIN_MS / 1000}s, and commands wait for one; announcing the server online again to draw it`,
+    );
+    void this.announceServerStatus(client, 'online');
+  }
+
+  private isHelloOverdue(nodeId: NodeId, heartbeats: number): boolean {
+    return (
+      heartbeats >= HEARTBEATS_BEFORE_ASKING_AGAIN_FOR_HELLO &&
+      !this.nodesAskedAgainForHello.has(nodeId)
+    );
+  }
+
+  private restartHelloWaits(): void {
+    this.heartbeatsAwaitingHelloByNode.clear();
+    this.nodesAskedAgainForHello.clear();
+  }
+
+  private forgetHelloWait(nodeId: NodeId): void {
+    this.heartbeatsAwaitingHelloByNode.delete(nodeId);
+    this.nodesAskedAgainForHello.delete(nodeId);
   }
 
   private buildHeartbeat(nodeId: NodeId): HeartbeatPayload {
