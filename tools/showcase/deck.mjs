@@ -2,16 +2,17 @@ import {
   ACTS,
   findWordyScenes,
   ON_SCREEN_WORDS_AT_MOST,
+  describeExchangeStatus,
+  shortenCommit,
 } from './storyboard.mjs';
 import { limitWords } from './markdown-text.mjs';
+import { formatClock } from './walkthrough-media.mjs';
 
 export const DECK_FILES_FOLDER = 'project';
 export const SLIDE_VIDEO_BYTES_AT_MOST = 20 * 1024 * 1024;
 export const COVER_SLIDE_ID = 'cover';
 
 const DECK_INDEX_VERSION = 5;
-const SHORT_COMMIT_LENGTH = 7;
-const SECONDS_PER_MINUTE = 60;
 const FINDING_WORDS_AT_MOST = 28;
 const STALE_NOTE = 'older than head';
 
@@ -45,7 +46,7 @@ const IMAGE_BOXES = {
   phonePair: { width: 200, height: 500 },
   desktopAlone: { width: 960, height: 560 },
   phoneAlone: { width: 300, height: 560 },
-  video: { width: 1040, height: 585 },
+  video: { width: 996, height: 560 },
 };
 
 const SLIDE_RENDERERS = {
@@ -62,8 +63,8 @@ const SLIDE_RENDERERS = {
 };
 
 const STATEMENT_CLASSES = {
-  [ACTS.problem]: 'statement dark',
-  [ACTS.change]: 'statement accent',
+  [ACTS.problem]: 'dark',
+  [ACTS.change]: 'accent',
 };
 
 export function renderDeck(storyboard, assetUrls = {}) {
@@ -108,20 +109,26 @@ export function listDeckMedia(storyboard) {
 
 function listSceneMedia(scene) {
   const { content } = scene;
-  const image = (url) => ({ url, role: 'image' });
   if (scene.layout === 'screenshots') {
     return [
       content.desktop.before,
       content.phone.before,
       content.desktop.after,
       content.phone.after,
-    ].map(image);
+    ].map(describeImage);
   }
   if (scene.layout === 'walkthrough') {
-    return [image(content.picture), { url: content.video, role: 'video' }];
+    return [
+      describeImage(content.picture),
+      { url: content.video, role: 'video' },
+    ];
   }
-  if (scene.layout === 'chapter') return [image(content.still)];
+  if (scene.layout === 'chapter') return [describeImage(content.still)];
   return [];
+}
+
+function describeImage(url) {
+  return { url, role: 'image' };
 }
 
 function renderDeckIndex(storyboard, slides) {
@@ -174,7 +181,7 @@ function renderCover(storyboard) {
     body: [
       `<p class="eyebrow">PR #${storyboard.pullRequest}${closes}</p>`,
       `<h1 class="cover-title">${escapeHtml(storyboard.title)}</h1>`,
-      `<p class="cover-meta">For ${escapeHtml(storyboard.audience)} · head ${shortCommit(storyboard.head)}</p>`,
+      `<p class="cover-meta">For ${escapeHtml(storyboard.audience)} · head ${shortenCommit(storyboard.head)}</p>`,
     ],
     footer: null,
     notes: describeCoverNotes(storyboard),
@@ -240,19 +247,21 @@ function describeSource(storyboard, reference) {
   if (reference.kind === 'safety')
     return `safety, from the plan on #${reference.issue}`;
   if (reference.kind === 'pull-request') return reference.section;
+  if (reference.kind === 'gate')
+    return `GitHub gate check at ${shortenCommit(reference.commit)}`;
   if (reference.kind === 'review') return reference.id.replaceAll('-', ' ');
   const captured = reference.commit
-    ? `captured at ${shortCommit(reference.commit)}`
+    ? `captured at ${shortenCommit(reference.commit)}`
     : 'commit unknown';
   const staleNote = reference.isStale
-    ? `, ${STALE_NOTE} ${shortCommit(storyboard.head)}`
+    ? `, ${STALE_NOTE} ${shortenCommit(storyboard.head)}`
     : '';
   return `${reference.id}, ${captured}${staleNote}`;
 }
 
 function renderStatementBody(deck, scene) {
   return {
-    classes: STATEMENT_CLASSES[scene.act] ?? 'statement',
+    classes: STATEMENT_CLASSES[scene.act] ?? '',
     body: [],
   };
 }
@@ -370,8 +379,8 @@ function renderApiBody(deck, scene) {
         [
           'Request',
           'Call',
-          `Before, ${shortCommit(content.base)}`,
-          `After, ${shortCommit(content.head)}`,
+          `Before, ${shortenCommit(content.base)}`,
+          `After, ${shortenCommit(content.head)}`,
         ],
         'th',
       ),
@@ -388,9 +397,7 @@ function describeAfterStatus(request) {
 }
 
 function describeStatus(exchange) {
-  return exchange.errorCode
-    ? `${exchange.status} ${escapeHtml(exchange.errorCode)}`
-    : String(exchange.status);
+  return escapeHtml(describeExchangeStatus(exchange));
 }
 
 function renderRedGreenBody(deck, scene) {
@@ -401,8 +408,8 @@ function renderRedGreenBody(deck, scene) {
       renderRow(
         [
           'Spec',
-          `At the base, ${shortCommit(content.base)}`,
-          `At head, ${shortCommit(content.head)}`,
+          `At the base, ${shortenCommit(content.base)}`,
+          `At head, ${shortenCommit(content.head)}`,
         ],
         'th',
       ),
@@ -423,12 +430,17 @@ function renderSafetyBody(deck, scene) {
   return {
     body: [
       `<div class="card invariant"><p class="invariant-text">${escapeHtml(content.invariant)}</p></div>`,
-      '<h3 class="list-title">Proven by</h3>',
+      `<h3 class="list-title">${content.isProven ? 'Proven by' : 'Planned proof'}</h3>`,
       '<ul class="plain-list">',
-      ...content.provenBy.map((proof) => `<li>${escapeHtml(proof)}</li>`),
+      ...content.proofs.map(renderProof),
       '</ul>',
     ],
   };
+}
+
+function renderProof({ proof, shownBy }) {
+  const status = shownBy ?? 'not shown on the PR yet';
+  return `<li>${escapeHtml(proof)} <span class="proof-status">(${escapeHtml(status)})</span></li>`;
 }
 
 function renderVerifiedBody(deck, scene) {
@@ -505,16 +517,6 @@ function renderImage(deck, { url, video, alt, box, classes }) {
 function renderRow(cells, cellTag = 'td') {
   const rowClass = cellTag === 'th' ? ' class="header-row"' : '';
   return `<tr${rowClass}>${cells.map((cell) => `<${cellTag}>${cell}</${cellTag}>`).join('')}</tr>`;
-}
-
-function formatClock(seconds) {
-  const wholeSeconds = Math.floor(seconds);
-  const minutes = Math.floor(wholeSeconds / SECONDS_PER_MINUTE);
-  return `${minutes}:${String(wholeSeconds % SECONDS_PER_MINUTE).padStart(2, '0')}`;
-}
-
-function shortCommit(commit) {
-  return (commit ?? '').slice(0, SHORT_COMMIT_LENGTH);
 }
 
 export function escapeHtml(text) {
@@ -754,6 +756,10 @@ section {
 
 .next-steps {
   font-size: 34px;
+}
+
+.proof-status {
+  color: var(--muted);
 }
 
 .finding {

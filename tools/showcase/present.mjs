@@ -21,39 +21,50 @@ import {
 import { fetchPlan, gitHubIssueComments } from './plan-comment.mjs';
 import { describeReviewState } from './review-rounds.mjs';
 import { manifestPath } from './showcase-manifest.mjs';
-import { buildStoryboard } from './storyboard.mjs';
+import { buildStoryboard, shortenCommit } from './storyboard.mjs';
 
 export const PRESENTATION_MARKER = '<!-- showcase-presentation -->';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const SHORT_COMMIT_LENGTH = 7;
 const SECONDS_PER_MINUTE = 60;
 const EVIDENCE_DATA_FILES = ['data', 'chapters'];
+const GATE_CHECK_NAME = 'gate';
+const FRESH_OPTION = '--fresh';
+const SUCCESS = 'success';
+const COMPLETED = 'completed';
 
 const USAGE = `Usage, from tools/showcase/present.sh:
-  present.mjs gather <pr>               check review has ended and head is pushed, then write the storyboard, the deck and the media to upload
+  present.mjs gather <pr> [--fresh]     check review has ended, the gate is green at head and head is pushed, then write the storyboard, the deck and the media to upload
   present.mjs render <pr>               render the deck again from storyboard.json and assets.json
   present.mjs comment <pr> <deck url>   post or update the Presentation comment`;
 
 const COMMANDS = {
-  gather: { argumentCount: 1, run: gatherAndRender },
-  render: { argumentCount: 1, run: renderFromStoryboard },
-  comment: { argumentCount: 2, run: postPresentationComment },
+  gather: { argumentCount: 1, options: [FRESH_OPTION], run: gatherAndRender },
+  render: { argumentCount: 1, options: [], run: renderFromStoryboard },
+  comment: { argumentCount: 2, options: [], run: postPresentationComment },
 };
 
 export function parseArguments(commandLine) {
-  const [commandName, pullRequestArgument, ...rest] = commandLine;
+  const [commandName, pullRequestArgument, ...afterPullRequest] = commandLine;
   const command = COMMANDS[commandName];
   const pullRequest = Number(pullRequestArgument);
+  const options = afterPullRequest.filter((part) => part.startsWith('--'));
+  const rest = afterPullRequest.filter((part) => !part.startsWith('--'));
   if (
     !command ||
     !Number.isInteger(pullRequest) ||
     pullRequest < 1 ||
-    rest.length !== command.argumentCount - 1
+    rest.length !== command.argumentCount - 1 ||
+    options.some((option) => !command.options.includes(option))
   ) {
     throw new Error(USAGE);
   }
-  return { command, pullRequest, rest };
+  return {
+    command,
+    pullRequest,
+    rest,
+    isFresh: options.includes(FRESH_OPTION),
+  };
 }
 
 export function describePresentPaths(pullRequest) {
@@ -76,12 +87,54 @@ export function describeHeadProblem({
   hasUncommittedChanges,
 }) {
   if (localBranchCommit && localBranchCommit !== pullRequestHead) {
-    return `the local branch ${headBranch} is at ${shortCommit(localBranchCommit)}, but the PR is at ${shortCommit(pullRequestHead)}. Push it, or pull, first.`;
+    return `the local branch ${headBranch} is at ${shortenCommit(localBranchCommit)}, but the PR is at ${shortenCommit(pullRequestHead)}. Push it, or pull, first.`;
   }
   if (currentBranch === headBranch && hasUncommittedChanges) {
     return `${headBranch} is checked out here with uncommitted changes, so the deck would not show what is pushed. Commit and push them first.`;
   }
   return null;
+}
+
+export function findGateRun(checkRuns) {
+  const gateRuns = checkRuns.filter((run) => run.name === GATE_CHECK_NAME);
+  return gateRuns.sort((first, second) => second.id - first.id)[0] ?? null;
+}
+
+export function describeGateProblem(gateRun, headSha) {
+  const head = shortenCommit(headSha);
+  if (!gateRun) {
+    return `no "${GATE_CHECK_NAME}" check has run at head ${head}. Wait for the Gate workflow, then present.`;
+  }
+  if (gateRun.status !== COMPLETED) {
+    return `the gate is still running at head ${head}: ${gateRun.html_url}. Present once it passes.`;
+  }
+  if (gateRun.conclusion !== SUCCESS) {
+    return `the gate ended ${gateRun.conclusion} at head ${head}: ${gateRun.html_url}. Fix it, then present.`;
+  }
+  return null;
+}
+
+export function describeGate(gateRun) {
+  return {
+    name: gateRun.name,
+    commit: gateRun.head_sha,
+    conclusion: gateRun.conclusion,
+    url: gateRun.html_url,
+  };
+}
+
+export function describeStoryboardProblem(
+  existingStoryboard,
+  headSha,
+  isFresh,
+) {
+  if (!existingStoryboard || isFresh) return null;
+  const builtAt = shortenCommit(existingStoryboard.head);
+  const sameHead =
+    existingStoryboard.head === headSha
+      ? 'at this same head'
+      : `at ${builtAt}, before head ${shortenCommit(headSha)}`;
+  return `storyboard.json is already built, ${sameHead}, and may hold edited narration. Run present.sh render to rebuild the deck from it, or present.sh <pr> --fresh to rebuild it from the evidence and lose those edits.`;
 }
 
 export function mediaFileName(url) {
@@ -105,14 +158,14 @@ export function renderPresentationComment(storyboard, deckUrl) {
     PRESENTATION_MARKER,
     '## Presentation',
     '',
-    `**[Open the deck](${deckUrl})**: ${storyboard.scenes.length + 1} slides with speaker notes that tell this PR's story for ${storyboard.audience}. Built at \`${shortCommit(storyboard.head)}\` from ${source}, by the \`present\` skill. It exports to PowerPoint and PDF.`,
+    `**[Open the deck](${deckUrl})**: ${storyboard.scenes.length + 1} slides with speaker notes that tell this PR's story for ${storyboard.audience}. Built at \`${shortenCommit(storyboard.head)}\` from ${source}, by the \`present\` skill. It exports to PowerPoint and PDF.`,
     '',
     'The deck is private until it is shared from its Share menu, so until then the link opens only for its owner.',
   ];
   if (storyboard.stale.length > 0) {
     lines.push(
       '',
-      `Captured before head and not recaptured: ${storyboard.stale.map((item) => `\`${item.id}\` at \`${shortCommit(item.commit ?? 'unknown')}\``).join(', ')}.`,
+      `Captured before head and not recaptured: ${storyboard.stale.map((item) => `\`${item.id}\` at \`${shortenCommit(item.commit ?? 'unknown')}\``).join(', ')}.`,
     );
   }
   if (storyboard.leftOut.length > 0) {
@@ -141,11 +194,14 @@ export async function publishMarkedComment(
   return { action: 'posted', commentId: createdComment.id };
 }
 
-async function gatherAndRender(pullRequestNumber) {
+async function gatherAndRender(pullRequestNumber, { isFresh }) {
   const pullRequest = readPullRequest(pullRequestNumber);
   const comments = await gitHubIssueComments.list(pullRequestNumber);
+  const paths = describePresentPaths(pullRequestNumber);
   requireReviewEnded(comments);
+  const gate = requireGateGreenAtHead(pullRequest);
   requireHeadPushedAndClean(pullRequest);
+  requireNoEditedStoryboard(paths, pullRequest, isFresh);
   const plan = await readPlanIfAny(pullRequest.body);
   const evidence = combineEvidence(
     readManifestItems(pullRequestNumber),
@@ -157,9 +213,9 @@ async function gatherAndRender(pullRequestNumber) {
     evidence,
     evidenceData: await fetchEvidenceData(evidence),
     comments,
+    gate,
     builtAt: new Date().toISOString(),
   });
-  const paths = describePresentPaths(pullRequestNumber);
   writeJson(paths.storyboard, storyboard);
   const media = await downloadMedia(listDeckMedia(storyboard), paths);
   writeJson(paths.mediaList, media);
@@ -197,6 +253,36 @@ function requireReviewEnded(comments) {
   console.log(`Review has ended: ${reviewState.reason}.`);
 }
 
+function requireGateGreenAtHead(pullRequest) {
+  const checkRuns = JSON.parse(
+    runCommand('gh', [
+      'api',
+      `repos/{owner}/{repo}/commits/${pullRequest.headSha}/check-runs?check_name=${GATE_CHECK_NAME}`,
+      '--jq',
+      '.check_runs',
+    ]),
+  );
+  const gateRun = findGateRun(checkRuns);
+  const gateProblem = describeGateProblem(gateRun, pullRequest.headSha);
+  if (gateProblem) throw new Error(gateProblem);
+  console.log(
+    `The gate passed at head ${shortenCommit(pullRequest.headSha)}: ${gateRun.html_url}`,
+  );
+  return describeGate(gateRun);
+}
+
+function requireNoEditedStoryboard(paths, pullRequest, isFresh) {
+  const existingStoryboard = existsSync(paths.storyboard)
+    ? readJson(paths.storyboard)
+    : null;
+  const storyboardProblem = describeStoryboardProblem(
+    existingStoryboard,
+    pullRequest.headSha,
+    isFresh,
+  );
+  if (storyboardProblem) throw new Error(storyboardProblem);
+}
+
 function requireHeadPushedAndClean(pullRequest) {
   const headProblem = describeHeadProblem({
     pullRequestHead: pullRequest.headSha,
@@ -207,7 +293,7 @@ function requireHeadPushedAndClean(pullRequest) {
   });
   if (headProblem) throw new Error(headProblem);
   console.log(
-    `Presenting head ${shortCommit(pullRequest.headSha)}, as pushed.`,
+    `Presenting head ${shortenCommit(pullRequest.headSha)}, as pushed.`,
   );
 }
 
@@ -314,7 +400,7 @@ function writeDeckFiles(storyboard, media, paths) {
 
 function reportGathered(storyboard, media, paths) {
   console.log(
-    `\nThe storyboard: ${storyboard.scenes.length} scenes, about ${totalMinutes(storyboard)} minutes.`,
+    `\nThe storyboard: ${storyboard.scenes.length} scenes, about ${countTotalMinutes(storyboard)} minutes.`,
   );
   console.log(`  ${paths.storyboard}`);
   console.log(
@@ -347,7 +433,7 @@ function reportStale(storyboard) {
   );
   for (const item of storyboard.stale) {
     console.log(
-      `  ${item.id} (${item.kind}) at ${shortCommit(item.commit ?? 'unknown')}`,
+      `  ${item.id} (${item.kind}) at ${shortenCommit(item.commit ?? 'unknown')}`,
     );
   }
   for (const command of storyboard.recaptureCommands) {
@@ -355,7 +441,7 @@ function reportStale(storyboard) {
   }
 }
 
-function totalMinutes(storyboard) {
+function countTotalMinutes(storyboard) {
   const seconds = storyboard.scenes.reduce(
     (sum, scene) => sum + scene.seconds,
     0,
@@ -391,10 +477,6 @@ async function postPresentationComment(pullRequestNumber, deckUrl) {
   );
 }
 
-function shortCommit(commit) {
-  return commit.slice(0, SHORT_COMMIT_LENGTH);
-}
-
 function runGit(gitArguments) {
   return runCommand('git', gitArguments);
 }
@@ -417,8 +499,10 @@ function writeJson(file, value) {
 }
 
 async function main() {
-  const { command, pullRequest, rest } = parseArguments(process.argv.slice(2));
-  await command.run(pullRequest, ...rest);
+  const { command, pullRequest, rest, isFresh } = parseArguments(
+    process.argv.slice(2),
+  );
+  await command.run(pullRequest, ...rest, { isFresh });
 }
 
 function isRunAsScript() {

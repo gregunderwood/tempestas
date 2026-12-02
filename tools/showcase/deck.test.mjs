@@ -106,6 +106,29 @@ describe('the deck files', () => {
     );
   });
 
+  it('heads a proof the PR does not show yet as planned', () => {
+    const safety = files['project/slides/nothing-sent-unseen.html'];
+    assert.match(safety, /<h3 class="list-title">Planned proof<\/h3>/);
+    assert.match(
+      safety,
+      /node-configurations.service.spec.ts <span class="proof-status">\(not shown on the PR yet\)/,
+    );
+  });
+
+  it('cites the GitHub gate check on the verified slide', () => {
+    assert.match(
+      files['project/slides/verified.html'],
+      /GitHub gate check at abc1234 · Verified locally/,
+    );
+  });
+
+  it('gives a statement slide its class once', () => {
+    assert.match(
+      files['project/slides/problem.html'],
+      /<section id="problem" class="statement dark"/,
+    );
+  });
+
   it('says an unexpected status in the API table', () => {
     assert.ok(
       files['project/slides/configuration-api.html'].includes(

@@ -2,7 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PRESENTATION_MARKER,
+  describeGateProblem,
   describeHeadProblem,
+  describeStoryboardProblem,
+  findGateRun,
   mediaFileName,
   parseArguments,
   publishMarkedComment,
@@ -170,7 +173,7 @@ describe('the Presentation comment', () => {
 
   it('names stale and left-out evidence', () => {
     assert.match(body, /`configuration-api` at `0ld0000`/);
-    assert.match(body, /`send-walkthrough` \(planned, but not on the PR/);
+    assert.match(body, /`send-walkthrough` \(planned, but nothing on the PR/);
   });
 
   it('updates the marked comment, or posts one', async () => {
@@ -218,5 +221,71 @@ describe('arguments', () => {
     assert.throws(() => parseArguments(['gather']), /Usage/);
     assert.throws(() => parseArguments(['comment', '268']), /Usage/);
     assert.throws(() => parseArguments(['publish', '268']), /Usage/);
+  });
+
+  it('takes --fresh for gather only', () => {
+    assert.equal(parseArguments(['gather', '268', '--fresh']).isFresh, true);
+    assert.equal(parseArguments(['gather', '268']).isFresh, false);
+    assert.throws(() => parseArguments(['render', '268', '--fresh']), /Usage/);
+    assert.throws(() => parseArguments(['gather', '268', '--force']), /Usage/);
+  });
+});
+
+describe('the gate at head', () => {
+  const head = 'abc1234def5678';
+  const passed = {
+    id: 2,
+    name: 'gate',
+    head_sha: head,
+    status: 'completed',
+    conclusion: 'success',
+    html_url: 'https://github.com/run/2',
+  };
+
+  it('takes the latest gate run, ignoring other checks', () => {
+    const failedEarlier = { ...passed, id: 1, conclusion: 'failure' };
+    const otherCheck = { ...passed, id: 3, name: 'server-package' };
+    assert.equal(findGateRun([failedEarlier, passed, otherCheck]), passed);
+    assert.equal(findGateRun([otherCheck]), null);
+  });
+
+  it('accepts a gate that passed', () => {
+    assert.equal(describeGateProblem(passed, head), null);
+  });
+
+  it('refuses when no gate ran, it is running, or it failed', () => {
+    assert.match(
+      describeGateProblem(null, head),
+      /no "gate" check has run at head abc1234/,
+    );
+    assert.match(
+      describeGateProblem(
+        { ...passed, status: 'in_progress', conclusion: null },
+        head,
+      ),
+      /still running/,
+    );
+    assert.match(
+      describeGateProblem({ ...passed, conclusion: 'failure' }, head),
+      /the gate ended failure at head abc1234/,
+    );
+  });
+});
+
+describe('an existing storyboard', () => {
+  it('is never overwritten without --fresh, since it may hold edited narration', () => {
+    assert.match(
+      describeStoryboardProblem({ head: 'abc1234def' }, 'abc1234def', false),
+      /already built, at this same head/,
+    );
+    assert.match(
+      describeStoryboardProblem({ head: '0ld0000aaa' }, 'abc1234def', false),
+      /at 0ld0000, before head abc1234/,
+    );
+    assert.equal(
+      describeStoryboardProblem({ head: 'abc1234def' }, 'abc1234def', true),
+      null,
+    );
+    assert.equal(describeStoryboardProblem(null, 'abc1234def', false), null);
   });
 });

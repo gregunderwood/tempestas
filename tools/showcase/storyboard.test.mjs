@@ -14,11 +14,14 @@ import {
 } from './evidence-comments.mjs';
 import {
   API_ITEM,
+  CHAPTERS,
   HEAD,
   MEDIA,
   OLD_COMMIT,
   RED_GREEN_ITEM,
+  PLAN,
   SCREENSHOTS_COMMENT,
+  WALKTHROUGH_COMMENT,
   WALKTHROUGH_ITEM,
   buildInputs,
 } from './storyboard-fixtures.mjs';
@@ -133,19 +136,31 @@ describe('the storyboard', () => {
     assert.equal(spec.head, '2 of 2 tests pass');
   });
 
-  it('takes the safety invariant from the plan', () => {
+  it('says a planned proof is still to come until the PR shows it ran', () => {
     const safety = findScene(storyboard, 'nothing-sent-unseen');
-    assert.deepEqual(safety.content.provenBy, [
-      'node-configurations.service.spec.ts',
-      'taldain bench run',
+    assert.deepEqual(safety.content.proofs, [
+      { proof: 'node-configurations.service.spec.ts', shownBy: null },
+      {
+        proof: 'taldain bench run',
+        shownBy: 'a bench run in Verified locally',
+      },
     ]);
+    assert.equal(safety.content.isProven, false);
+    assert.match(
+      safety.narration,
+      /To be proven by node-configurations.service.spec.ts: the plan names it, but the PR does not show it ran yet/,
+    );
   });
 
-  it('takes the gate and the checks from Verified locally, skipping detail bullets', () => {
+  it('takes the gate from GitHub’s check at head, and the checks from Verified locally', () => {
     const verified = findScene(storyboard, 'verified');
     assert.equal(
       verified.content.gate,
-      'nx run-many passes for all 8 projects.',
+      'GitHub’s gate check passed at abc1234: lint, typecheck, tests, build, the migration round trip and server coverage.',
+    );
+    assert.equal(
+      verified.onScreen,
+      'The gate passes at head, and it was checked for real',
     );
     assert.deepEqual(verified.content.checks, [
       {
@@ -205,6 +220,7 @@ describe('a scene with no evidence', () => {
         comments: [],
         evidenceData: {},
         evidence: [API_ITEM],
+        gate: null,
         pullRequest: {
           number: 270,
           title: 'fix: x',
@@ -277,13 +293,186 @@ describe('finding a walkthrough in the plan', () => {
       {
         id: 'send-walkthrough',
         kind: 'walkthrough',
-        reason: 'planned, but not on the PR or in the manifest',
+        reason:
+          'planned, but nothing on the PR or in this checkout’s manifest captured it',
       },
     );
     assert.equal(
       storyboard.stale[0].command,
       'tools/showcase/walkthrough.sh 270 node-configuration',
     );
+  });
+});
+
+describe('the gate', () => {
+  it('never comes from the body’s prose', () => {
+    const storyboard = buildStoryboard({ ...buildInputs(), gate: null });
+    const verified = findScene(storyboard, 'verified');
+    assert.equal(verified.content.gate, null);
+    assert.equal(verified.onScreen, 'Checked for real');
+    assert.ok(!verified.narration.includes('run-many'));
+  });
+});
+
+describe('a safety proof the PR shows', () => {
+  it('counts a red-green spec that is green at head', () => {
+    const plan = structuredClone(PLAN);
+    plan.evidence.find((item) => item.kind === 'safety').details.provenBy = [
+      'refusal.spec.ts',
+    ];
+    const storyboard = buildStoryboard({
+      ...buildInputs({ plan }),
+      evidence: [RED_GREEN_ITEM],
+    });
+    const safety = findScene(storyboard, 'nothing-sent-unseen');
+    assert.equal(safety.content.isProven, true);
+    assert.match(safety.narration, /Proven by refusal.spec.ts \(green at head/);
+  });
+});
+
+describe('screenshots of two planned items', () => {
+  const plan = structuredClone(PLAN);
+  plan.evidence.push({
+    id: 'zones-page',
+    kind: 'screenshots',
+    proves: 'The zones page lists every zone with its rules.',
+    setup: '',
+    capture: 'pre-review',
+    details: { pages: ['zones'], mode: 'before-after', history: false },
+  });
+  const twoPagesComment = `${SCREENSHOTS_COMMENT}
+### \`/zones\`
+
+| | Before | After |
+| --- | --- | --- |
+| Desktop, 1280 px | <img src="${MEDIA}/zones-desktop-before.png" width="400"> | <img src="${MEDIA}/zones-desktop-after.png" width="400"> |
+| Phone, 390 px | <img src="${MEDIA}/zones-phone-before.png" width="180"> | <img src="${MEDIA}/zones-phone-after.png" width="180"> |
+`;
+
+  function buildTwoPageStoryboard(comment) {
+    return buildStoryboard({
+      ...buildInputs({ plan }),
+      evidence: readEvidenceFromComments([{ body: comment }]),
+    });
+  }
+
+  it('headlines each page with its own planned item', () => {
+    const storyboard = buildTwoPageStoryboard(twoPagesComment);
+    assert.equal(
+      findScene(storyboard, 'pr-screenshots-nodes-sim-pi').onScreen,
+      'The node page shows each line with its cut-off level',
+    );
+    assert.equal(
+      findScene(storyboard, 'pr-screenshots-zones').onScreen,
+      'The zones page lists every zone with its rules',
+    );
+    assert.ok(!storyboard.leftOut.some((item) => item.kind === 'screenshots'));
+  });
+
+  it('recaptures every planned page together', () => {
+    const storyboard = buildTwoPageStoryboard(
+      twoPagesComment.replaceAll(HEAD.slice(0, 7), OLD_COMMIT),
+    );
+    assert.equal(
+      storyboard.stale[0].command,
+      'tools/pr-screenshots.sh 270 nodes/sim-pi zones',
+    );
+  });
+});
+
+describe('screenshots no plan lists', () => {
+  it('keep the page’s slashes, read from the comment’s headings', () => {
+    const [screenshots] = readEvidenceFromComments([
+      { body: SCREENSHOTS_COMMENT.replaceAll(HEAD.slice(0, 7), OLD_COMMIT) },
+    ]);
+    const storyboard = buildStoryboard({
+      ...buildInputs({ plan: null }),
+      evidence: [screenshots],
+    });
+    const scene = findScene(storyboard, 'pr-screenshots-nodes-sim-pi');
+    assert.equal(scene.content.page, '/nodes/sim-pi');
+    assert.equal(scene.onScreen, '/nodes/sim-pi, before and after');
+    assert.equal(
+      storyboard.stale[0].command,
+      'tools/pr-screenshots.sh 270 nodes/sim-pi',
+    );
+  });
+});
+
+describe('a moved page', () => {
+  it('is read back in pr-screenshots.sh’s before=after form', () => {
+    const [screenshots] = readEvidenceFromComments([
+      {
+        body: SCREENSHOTS_COMMENT.replace(
+          '### `/nodes/sim-pi`',
+          '### `/nodes/sim-pi`, before at `/nodes`',
+        ),
+      },
+    ]);
+    assert.deepEqual(screenshots.pages, ['nodes=nodes/sim-pi']);
+  });
+});
+
+describe('a walkthrough read from its PR comment', () => {
+  const evidence = readEvidenceFromComments([{ body: WALKTHROUGH_COMMENT }]);
+  const storyboard = buildStoryboard({
+    ...buildInputs({ comments: [] }),
+    evidence,
+  });
+
+  it('is matched to the plan by its script', () => {
+    assert.equal(evidence[0].script, WALKTHROUGH_ITEM.script);
+    assert.ok(!storyboard.leftOut.some((item) => item.kind === 'walkthrough'));
+  });
+
+  it('shows the overview with its chapters, on the GIF, without chapter stills', () => {
+    const overview = findScene(storyboard, 'node-configuration');
+    assert.equal(overview.content.video, WALKTHROUGH_ITEM.files.mp4);
+    assert.equal(overview.content.picture, WALKTHROUGH_ITEM.files.gif);
+    assert.equal(overview.content.player, WALKTHROUGH_ITEM.files.player);
+    assert.deepEqual(
+      overview.content.chapters,
+      CHAPTERS.map(({ title, seconds }) => ({ title, seconds })),
+    );
+    assert.ok(!storyboard.scenes.some((scene) => scene.layout === 'chapter'));
+  });
+});
+
+describe('slide ids', () => {
+  it('are unique and at most 64 characters', () => {
+    const plan = structuredClone(PLAN);
+    plan.evidence.find((item) => item.kind === 'safety').id =
+      'refused-send-proof';
+    const longPage = `nodes/${'a'.repeat(80)}`;
+    const longComment = SCREENSHOTS_COMMENT.replaceAll(
+      'nodes/sim-pi',
+      longPage,
+    ).replaceAll('nodes-sim-pi', longPage.replace('/', '-'));
+    const storyboard = buildStoryboard({
+      ...buildInputs({ plan, comments: [{ id: 1, body: longComment }] }),
+      evidence: combineEvidence(
+        [RED_GREEN_ITEM],
+        readEvidenceFromComments([{ body: longComment }]),
+      ),
+    });
+    const ids = storyboard.scenes.map((scene) => scene.id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.ok(ids.every((id) => id.length <= 64));
+    assert.ok(ids.includes('refused-send-proof-2'));
+  });
+});
+
+describe('what happens after merge', () => {
+  it('ends a long step at a sentence', () => {
+    const body = `Closes #244.\n\nWhy.\n\n## After merge\n\n- Deploy to elantris and watch the node card for a day. That waits on the bench test on taldain, which needs the heat tape wired and a cold night to prove anything.`;
+    const storyboard = buildStoryboard(
+      buildInputs({
+        pullRequest: { ...buildInputs().pullRequest, body },
+      }),
+    );
+    assert.deepEqual(findScene(storyboard, 'next').content.steps, [
+      'Deploy to elantris and watch the node card for a day.',
+    ]);
   });
 });
 

@@ -1,4 +1,8 @@
-import { buildManifestItems, buildPlayerEntry } from './walkthrough-media.mjs';
+import {
+  buildManifestItems,
+  buildPlayerEntry,
+  renderWalkthroughComment,
+} from './walkthrough-media.mjs';
 import { buildChapters } from './walkthrough-timeline.mjs';
 
 export const HEAD = 'abc1234def5678abc1234def5678abc1234def56';
@@ -111,17 +115,25 @@ const PLAYER_ENTRY = buildPlayerEntry(
   CHAPTERS.length + 1,
 );
 
+const PLAYER_DATA = {
+  pullRequest: 270,
+  commit: HEAD,
+  kind: 'walkthrough',
+  videos: [PLAYER_ENTRY],
+};
+
 export const WALKTHROUGH_ITEM = buildManifestItems(
-  {
-    pullRequest: 270,
-    commit: HEAD,
-    kind: 'walkthrough',
-    videos: [PLAYER_ENTRY],
-  },
+  PLAYER_DATA,
   MEDIA,
   '<!-- showcase-walkthrough -->',
   '2026-12-02T07:00:00Z',
 )[0];
+
+export const WALKTHROUGH_COMMENT = renderWalkthroughComment(
+  PLAYER_DATA,
+  MEDIA,
+  '<!-- showcase-walkthrough -->',
+);
 
 export const API_ITEM = {
   id: 'configuration-api',
@@ -252,6 +264,13 @@ Nodes were configured by hand.
 - Run the bench test on taldain again.
 `;
 
+export const GATE = {
+  name: 'gate',
+  commit: HEAD,
+  conclusion: 'success',
+  url: 'https://github.com/owner/repo/actions/runs/1/job/2',
+};
+
 export function buildInputs(overrides = {}) {
   return {
     pullRequest: {
@@ -274,6 +293,7 @@ export function buildInputs(overrides = {}) {
       { id: 3, body: ADDRESSED_COMMENT },
       { id: 4, body: '## Nits addressed\n\nNone.' },
     ],
+    gate: GATE,
     builtAt: '2026-12-02T08:00:00Z',
     ...overrides,
   };
