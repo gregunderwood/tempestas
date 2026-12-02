@@ -271,6 +271,7 @@ describe('MqttHardwareService updates', () => {
   it('publishes the update on the node topic, never retained', async () => {
     const service = startService('leader');
     brokerClient.connected = true;
+    brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
 
     await service.sendUpdate('patji', ORDER);
 
@@ -299,6 +300,7 @@ describe('MqttHardwareService updates', () => {
 
   it('refuses while the broker is disconnected, as mqtt.js would hold the command and send it late', async () => {
     const service = startService('leader');
+    brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
 
     await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
       code: ApiErrorCode.HardwareUnreachable,
@@ -311,6 +313,7 @@ describe('MqttHardwareService updates', () => {
     vi.useFakeTimers();
     const service = startService('leader');
     brokerClient.connected = true;
+    brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
     brokerClient.publishAsync.mockImplementationOnce(
       () => new Promise(() => undefined),
     );
@@ -378,6 +381,10 @@ describe('MqttHardwareService node configuration', () => {
   it('publishes the configuration on the node topic, never retained', async () => {
     const service = startService('leader');
     brokerClient.connected = true;
+    brokerClient.deliver(
+      mqttTopics.hello('taldain'),
+      buildHelloPayload({ node: 'taldain' }),
+    );
 
     await service.sendNodeConfig('taldain', CONFIG_ORDER);
 
@@ -891,11 +898,11 @@ describe('MqttHardwareService refusing a node from another environment', () => {
     await expect(
       service.setPin('patji', { pin: 20, level: 0 }),
     ).rejects.toMatchObject({
-      code: ApiErrorCode.NodeFromAnotherEnvironment,
-      message: expect.stringContaining('has not yet said hello as "staging"'),
+      code: ApiErrorCode.NodeAwaitingHello,
+      message: expect.stringContaining('has not said hello as "staging"'),
     });
     await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
-      code: ApiErrorCode.NodeFromAnotherEnvironment,
+      code: ApiErrorCode.NodeAwaitingHello,
     });
 
     brokerClient.deliver(
@@ -906,18 +913,91 @@ describe('MqttHardwareService refusing a node from another environment', () => {
     expect(await heartbeatTargets()).toContain(mqttTopics.heartbeat('patji'));
   });
 
-  it('heartbeats a node in production before its hello, as agents that predate the hello request need', async () => {
-    startService('production');
-    await connectToBroker();
-    brokerClient.deliver(mqttTopics.gpioState('patji', 20), {
-      schema: MQTT_SCHEMAS.gpioState,
-      node: 'patji',
-      ts: NOW.toISOString(),
-      pin: 20,
-      level: 1,
-      known: true,
+  describe('in production before a node says hello', () => {
+    function deliverRetainedPinState(): void {
+      brokerClient.deliver(mqttTopics.gpioState('patji', 20), {
+        schema: MQTT_SCHEMAS.gpioState,
+        node: 'patji',
+        ts: NOW.toISOString(),
+        pin: 20,
+        level: 1,
+        known: true,
+      });
+    }
+
+    function sendPinCommandWithoutWaiting(): void {
+      service.setPin('patji', { pin: 20, level: 0 }).catch(() => undefined);
+    }
+
+    function publishedCommandTopics(): string[] {
+      return brokerClient.publishAsync.mock.calls
+        .map(([topic]) => topic)
+        .filter((topic) => topic !== mqttTopics.serverStatus);
+    }
+
+    beforeEach(async () => {
+      startService('production');
+      await connectToBroker();
+      deliverRetainedPinState();
     });
 
-    expect(await heartbeatTargets()).toContain(mqttTopics.heartbeat('patji'));
+    it('keeps heartbeating a node it knows only from its retained state, so a lost hello never fails it safe', async () => {
+      for (let interval = 0; interval < 3; interval++) {
+        expect(await heartbeatTargets()).toContain(
+          mqttTopics.heartbeat('patji'),
+        );
+      }
+    });
+
+    it('sends it no command, and says why', async () => {
+      await expect(
+        service.setPin('patji', { pin: 20, level: 0 }),
+      ).rejects.toMatchObject({
+        code: ApiErrorCode.NodeAwaitingHello,
+        message: expect.stringContaining('has not said hello as "production"'),
+      });
+      await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
+        code: ApiErrorCode.NodeAwaitingHello,
+      });
+      await expect(
+        service.sendNodeConfig('patji', CONFIG_ORDER),
+      ).rejects.toMatchObject({ code: ApiErrorCode.NodeAwaitingHello });
+      expect(publishedCommandTopics()).toEqual([]);
+    });
+
+    it("commands it once it says hello, which with no environment is production's, as every agent before contract 1.4 sends", async () => {
+      brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
+
+      sendPinCommandWithoutWaiting();
+      await service.sendUpdate('patji', ORDER);
+
+      expect(publishedCommandTopics()).toEqual([
+        mqttTopics.gpioSet('patji'),
+        mqttTopics.update('patji'),
+      ]);
+    });
+
+    it('commands it once its hello names production', async () => {
+      brokerClient.deliver(
+        mqttTopics.hello('patji'),
+        buildHelloPayload({ environment: 'production' }),
+      );
+
+      sendPinCommandWithoutWaiting();
+
+      expect(publishedCommandTopics()).toEqual([mqttTopics.gpioSet('patji')]);
+    });
+
+    it('still sends it no command after a hello the server rejects, and keeps heartbeating it', async () => {
+      brokerClient.deliver(
+        mqttTopics.hello('patji'),
+        buildHelloPayload({ schema: 'not-a-hello' }),
+      );
+
+      await expect(
+        service.setPin('patji', { pin: 20, level: 0 }),
+      ).rejects.toMatchObject({ code: ApiErrorCode.NodeAwaitingHello });
+      expect(await heartbeatTargets()).toContain(mqttTopics.heartbeat('patji'));
+    });
   });
 });

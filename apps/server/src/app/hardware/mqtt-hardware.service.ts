@@ -197,7 +197,7 @@ export class MqttHardwareService
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
     this.refuseIfFollower('set a pin');
-    this.refuseUnlessFromThisEnvironment(nodeId);
+    this.refuseUnlessHelloedFromThisEnvironment(nodeId);
     return this.dispatch(nodeId, [command]);
   }
 
@@ -384,7 +384,7 @@ export class MqttHardwareService
     description: string,
     command: OwnedCommand,
   ): Promise<void> {
-    this.refuseUnlessFromThisEnvironment(nodeId);
+    this.refuseUnlessHelloedFromThisEnvironment(nodeId);
     const client = this.requireConnectedClient();
     this.refuseIfKnownOffline(nodeId);
     try {
@@ -449,22 +449,22 @@ export class MqttHardwareService
     return acknowledgement;
   }
 
-  private refuseUnlessFromThisEnvironment(nodeId: NodeId): void {
+  private refuseUnlessHelloedFromThisEnvironment(nodeId: NodeId): void {
     if (this.nodesFromAnotherEnvironment.has(nodeId)) {
       throw new HardwareError(
         ApiErrorCode.NodeFromAnotherEnvironment,
         `Node "${nodeId}" said hello from another environment than this server's "${this.environment.name}", so nothing is sent to it`,
       );
     }
-    if (this.mayCommand(nodeId)) return;
+    if (this.nodesHelloedFromThisEnvironment.has(nodeId)) return;
     throw new HardwareError(
-      ApiErrorCode.NodeFromAnotherEnvironment,
-      `Node "${nodeId}" has not yet said hello as "${this.environment.name}", so this virtual environment sends it nothing`,
+      ApiErrorCode.NodeAwaitingHello,
+      `Node "${nodeId}" has not said hello as "${this.environment.name}" since this server started, so it is sent no command until it does`,
     );
   }
 
-  // Production keeps heartbeating a node known before its hello: holding back would fail every real node safe if the hello were lost.
-  private mayCommand(nodeId: NodeId): boolean {
+  // Production heartbeats a node known before its hello: holding back would fail every real node safe if the hello were lost.
+  private mayHeartbeat(nodeId: NodeId): boolean {
     return (
       !this.environment.isVirtual ||
       this.nodesHelloedFromThisEnvironment.has(nodeId)
@@ -891,7 +891,7 @@ export class MqttHardwareService
     const client = this.client;
     if (!client) return;
     for (const nodeId of this.knownNodes) {
-      if (!this.mayCommand(nodeId)) continue;
+      if (!this.mayHeartbeat(nodeId)) continue;
       client.publish(
         mqttTopics.heartbeat(nodeId),
         JSON.stringify(this.buildHeartbeat(nodeId)),

@@ -496,13 +496,19 @@ on its own:
    would otherwise switch a real heater. What the node said before is forgotten too: it is reported
    offline and its pins become unknown, never left at their last level. It is taken back only by a
    hello naming the server's own environment that the server accepts. Before a node's first hello
-   since the server started, its readings are ingested by either kind of server. A virtual server
-   sends such a node no heartbeat and no command until an accepted hello names its environment, so
-   a real agent pointed at a virtual broker is never bound or switched. A production server keeps
-   heartbeating and commanding a node it knows from its retained status, as before: heartbeats are
-   what keep real nodes out of failsafe, so holding them back for a hello that was lost (the
-   server's `online` publish failing, say) would fail every real node safe. Tightening that is a
-   change to production's heartbeat path, and is left for its own issue.
+   since the server started, its readings are ingested by either kind of server, and neither kind
+   sends it a command: a `gpio/set`, an update or a configuration is refused with
+   `NODE_AWAITING_HELLO`, never queued, until an accepted hello names the server's environment (a
+   hello with no `environment` names production). The leader's `online` draws a hello from every
+   node within seconds of a start or reconnect, so the rules engine's next evaluation, or the
+   operator's next click, goes through. A hello once since start is enough: a node says hello again
+   on each of its own reconnects, and one that moves to another environment is refused by that
+   hello. A virtual server sends such a node no heartbeat either, so a real agent pointed at a
+   virtual broker is never bound. **A production server keeps heartbeating every node it knows**,
+   from its retained status or state, hello or not: heartbeats are what keep real nodes out of
+   failsafe, so holding them back for a hello that was lost (the server's `online` publish
+   failing, say) would fail every real node safe. A heartbeat feeds a node's dead-man and drives
+   no pin.
 4. **A virtual agent drives no hardware.** A Linux agent in a virtual environment refuses to start
    with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
    `--simulated`. Every pin and probe on a MicroPython board is real, so a board whose `ENVIRONMENT`
