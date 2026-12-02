@@ -65,7 +65,7 @@ function writeComment(playerFolder, mediaUrlBase, marker) {
     marker,
     '## Video',
     '',
-    `Recorded at \`${recordings.commit}\` by \`tools/pr-video.sh\`, which runs the Cypress specs in \`apps/web-e2e/src/stack\` on a real server with the fake driver. GitHub plays the GIF inline. The player and the mp4 can be paused, sought and slowed down.`,
+    `Recorded at \`${recordings.commit}\` by \`tools/pr-video.sh\`, which runs the Playwright specs in \`apps/web-e2e/src/stack\` on a real server with the fake driver. GitHub plays the GIF inline. The player and the mp4 can be paused, sought and slowed down.`,
     '',
     ...sections.flatMap((section) => [section, '']),
   ].join('\n');

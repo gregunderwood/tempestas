@@ -1,13 +1,15 @@
-type Found<Element extends HTMLElement> = Cypress.Chainable<JQuery<Element>>;
+import type { Locator, Page } from '@playwright/test';
 
-export const findPageHeading = (): Found<HTMLHeadingElement> => cy.get('h1');
+export const findPageHeading = (page: Page): Locator => page.locator('h1');
 
-export const findNavLink = (label: string): Found<HTMLAnchorElement> =>
-  cy.get('nav[aria-label="Main"]').contains('a', label);
+export const findNavLink = (page: Page, label: string): Locator =>
+  page.locator('nav[aria-label="Main"] a').filter({ hasText: label });
 
-export const findMenuButton = (): Found<HTMLButtonElement> =>
-  cy.get('button[aria-controls="temp-nav"]');
+export const findMenuButton = (page: Page): Locator =>
+  page.locator('button[aria-controls="temp-nav"]');
 
 // The shell renders the indicator twice, in the rail foot and the top bar, and shows one per width.
-export const findLiveIndicator = (): Found<HTMLElement> =>
-  cy.contains('.temp-link-label:visible', /^(live|offline)$/);
+export const findLiveIndicator = (page: Page): Locator =>
+  page
+    .locator('.temp-link-label')
+    .filter({ visible: true, hasText: /^(live|offline)$/ });

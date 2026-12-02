@@ -589,8 +589,8 @@ Answer each before its stage, not before starting.
 ## Known platform risks
 
 - **Never build or `nx serve` on the Pi.** See [Development setup](Getting%20Started/Development%20setup.md).
-- **Cypress ships no official arm64 Linux binary.** `CYPRESS_INSTALL_BINARY=0` on the Pi; e2e on the
-  Mac only.
+- **The e2e specs run in Google Chrome, which has no arm64 Linux build.** e2e runs on a development
+  machine only, never on the Pi.
 - **Angular Material 20 is M3 and dropped `deeppurple-amber`**, the theme the current app uses.
   Take a prebuilt (`azure-blue`) or define a custom M3 theme. Budget an hour; don't discover it in
   phase 9.

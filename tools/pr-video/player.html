@@ -204,8 +204,9 @@
   </header>
   <div class="videos" id="videos"></div>
   <p class="note">
-    The left of each video is Cypress's own log of every command and check. Step
-    times come from the run itself.
+    Each test runs in a fresh browser and is recorded on its own, then a spec's
+    tests are joined into one video. A step starts where its test's recording
+    starts.
   </p>
 </main>
 

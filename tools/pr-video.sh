@@ -9,9 +9,10 @@ readonly USAGE="Usage: tools/pr-video.sh <pr> [spec...]"
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly TOOL_NAME="pr-video"
 readonly COMMENT_MARKER="<!-- pr-video -->"
-readonly VIDEOS_FOLDER="$REPO_ROOT/dist/cypress/apps/web-e2e/stack/videos"
+readonly VIDEOS_FOLDER="$REPO_ROOT/dist/.playwright/apps/web-e2e/stack/videos"
 readonly PLAYER_TEMPLATE="$REPO_ROOT/tools/pr-video/player.html"
 readonly RECORDINGS_SCRIPT="$REPO_ROOT/tools/pr-video/recordings.mjs"
+readonly JOIN_SCRIPT="$REPO_ROOT/tools/pr-video/join-test-videos.mjs"
 readonly GIF_FILTER="fps=8,scale=960:-1:flags=lanczos,split[frames][copy];[frames]palettegen=max_colors=128[palette];[copy][palette]paletteuse=dither=bayer"
 
 source "$REPO_ROOT/tools/lib/console.sh"
@@ -22,16 +23,20 @@ PULL_REQUEST=""
 SPECS=()
 WORK_DIR=""
 PLAYER_FOLDER=""
+FFMPEG_PATH=""
 
 main() {
   parse_arguments "$@"
   cd "$REPO_ROOT"
   require_pull_request_checked_out
   require_media_storage
+  FFMPEG_PATH="$(find_ffmpeg)"
   WORK_DIR="$(mktemp -d -t pr-video.XXXXXX)"
   trap tear_down EXIT
 
+  install_playwright_video_encoder
   record_stack_specs
+  join_test_videos
   convert_videos_to_gifs
   write_player
   publish_media "$PLAYER_FOLDER"/* "$VIDEOS_FOLDER"/*.gif
@@ -50,38 +55,44 @@ usage_error() {
   exit 2
 }
 
+# Playwright records with its own LGPL ffmpeg build, kept in its browser cache; this fetches it once.
+install_playwright_video_encoder() {
+  say "Checking Playwright's video encoder"
+  npx playwright install ffmpeg >"$WORK_DIR/playwright-install.log" 2>&1 ||
+    fail_with_log "Playwright could not install its video encoder" playwright-install.log
+}
+
 # Cleared first, so a spec left out of this run cannot be posted from an older one.
 record_stack_specs() {
   say "Recording the stack specs"
   rm -rf "$VIDEOS_FOLDER"
-  local spec_option=()
-  if [[ ${#SPECS[@]} -gt 0 ]]; then
-    spec_option=(--spec "$(IFS=,; echo "${SPECS[*]}")")
-  fi
-  "$REPO_ROOT/tools/e2e-stack.sh" --config video=true "${spec_option[@]}" >"$WORK_DIR/stack.log" 2>&1 ||
+  E2E_STACK_VIDEOS_FOLDER="$VIDEOS_FOLDER" "$REPO_ROOT/tools/e2e-stack.sh" "${SPECS[@]}" >"$WORK_DIR/stack.log" 2>&1 ||
     fail_with_log "the stack specs failed, so there is nothing worth posting" stack.log
+}
+
+# Playwright records each test on its own, so each spec's tests are joined into one video.
+join_test_videos() {
+  say "Joining each spec's test videos"
+  node "$JOIN_SCRIPT" "$VIDEOS_FOLDER" "$FFMPEG_PATH"
 }
 
 convert_videos_to_gifs() {
   say "Converting the videos to GIFs"
-  local ffmpeg video
-  ffmpeg="$(find_ffmpeg)"
+  local video
   for video in "$VIDEOS_FOLDER"/*.mp4; do
-    "$ffmpeg" -v error -y -i "$video" -vf "$GIF_FILTER" "${video%.mp4}.gif"
+    "$FFMPEG_PATH" -v error -y -i "$video" -vf "$GIF_FILTER" "${video%.mp4}.gif"
     echo "  $(basename "${video%.mp4}.gif")"
   done
 }
 
-# Cypress ships its own ffmpeg to record with, so nothing else needs installing.
 find_ffmpeg() {
-  local cypress_ffmpeg
-  cypress_ffmpeg="$(npx cypress cache path)/$(npx cypress version --component package)/Cypress/resources/app/node_modules/@ffmpeg-installer/linux-x64/ffmpeg"
-  if [[ -x "$cypress_ffmpeg" ]]; then
-    echo "$cypress_ffmpeg"
+  if [[ -n "${FFMPEG:-}" ]]; then
+    [[ -x "$FFMPEG" ]] || fail "FFMPEG is set to $FFMPEG, which is not an executable file"
+    echo "$FFMPEG"
   elif command -v ffmpeg >/dev/null; then
     command -v ffmpeg
   else
-    fail "found no ffmpeg, neither Cypress's at $cypress_ffmpeg nor one on the PATH"
+    fail "found no ffmpeg on the PATH. Install it with: sudo apt install ffmpeg (or set FFMPEG to one)"
   fi
 }
 
