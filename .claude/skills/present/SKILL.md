@@ -46,14 +46,17 @@ evidence captured before head as **stale**, and any planned evidence it left out
 Run each command it prints, from a clean checkout of the PR's head, with `AWS_PROFILE=wayfinder`.
 They post fresh comments, so run step 1 again afterwards and check nothing is stale. Present does
 not recapture by itself: capture is slow and uses the shared stacks. If the AWS sign-in has
-expired, say so and present what there is: each stale slide's footer says when it was captured.
+expired, or you were asked not to recapture, say so and present what there is: each stale slide's
+footer says when it was captured. If the PR says why a capture taken before head still shows head,
+such as a later commit that does not touch the recorded flow, say that in the slide's narration.
 
 ## 3. Write the narration
 
 The storyboard's narration is drafted from the plan, the PR body and the review comments. Rewrite
 each scene's `narration` in `storyboard.json` for developers and product owners: what the slide
 shows, why it matters, in plain sentences a presenter can say. Tighten `onScreen` too, and any card
-text in `content` that reads badly: a finding's `problem` and `fix`, and each `checks` lead on the
+text in `content` that reads badly: a finding's `problem`, `fix` and `location` (a finding that
+names no file reads "the PR", so name what it is about, such as `#258 done-when`), and each `checks` lead on the
 verified slide, which come straight from the PR body's bold leads. A lead that names what a check
 guards against ("A spec that proves nothing") reads like a defect on screen; say what was checked
 instead. Keep `onScreen` to 12 words; the render refuses more. Never add a claim the evidence does
@@ -107,9 +110,11 @@ slides before publishing; render each to a PNG, or preview them as the Slides ty
 `artifact-type/reference/viewer.md` says, and fix what reads badly in the storyboard, then render
 again.
 
-Publish with `url` the deck, `root` the folder that holds `project/` (copy it to your scratchpad
-if it is outside your working directory), `file_path` its `project/deck.json`, and `files` mapping
-`project/deck.css` and every `project/slides/<id>.html` to themselves.
+Publish with `url` the deck and `root` the folder that holds `project/` (copy it to your scratchpad
+if it is outside your working directory). On a new deck the Slides type wants two calls: first
+`file_path` its `project/deck.json` with `files` mapping `project/deck.css` and
+`project/slides/cover.html` to themselves, then one call with every other `project/slides/<id>.html`.
+Read one walkthrough or screenshot slide back to check its pictures are `/_blob/` urls.
 
 On a rerun, `read` the deck first: someone may have edited it. Keep its `deck.json`'s
 `createdOnFiles` (`render` writes a new one), keep any slide a person edited, and send only the
