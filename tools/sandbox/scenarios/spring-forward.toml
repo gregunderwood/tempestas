@@ -1,0 +1,34 @@
+description = "Clocks go forward at 02:00 on 2026-03-08, BC's last change: the rules run every step and judge by local time on both sides."
+# BC has kept daylight time since, so this is the last spring-forward Vancouver's tzdata has.
+# Just before the change rather than jumping to it; up.sh's minute or two leaves it inside the timeline.
+start = "2026-03-08T01:52"
+duration_minutes = 10
+
+# Below the night branch's 3 C, so the burner heats on either side of the change.
+[conditions]
+temp_c = 2
+
+[[weather]]
+at_minutes = 0
+outdoor_c = -5
+
+[[expectations]]
+kind = "rules-evaluated-once-per-step"
+description = "the rules run once every 10 s step, never twice, never skipped"
+step_seconds = 10
+
+[[expectations]]
+kind = "rules-follow-local-time"
+description = "the rules judge by local time on both sides of the change"
+
+[[expectations]]
+kind = "running-within"
+description = "the night branch runs the burner below 3 C"
+zone = "greenhouse"
+role = "co2_generator"
+# The burner's 300 s minimum off time can delay it this long.
+within_minutes = 7
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"

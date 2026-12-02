@@ -1,0 +1,40 @@
+description = "The burner's relay sticks on by day: the leader turns it off at its CO2 cut-off but the contact keeps burning, and something must say so."
+start = "2026-11-24T11:00"
+duration_minutes = 14
+
+# Just under the 1400 ppm on point, so the burner starts at once and reaches its 1500 cut-off soon after.
+[conditions]
+co2_ppm = 1395
+temp_c = 20
+
+[[weather]]
+at_minutes = 0
+outdoor_c = 8
+
+# While it runs, before the leader turns it off at the cut-off.
+[[events]]
+name = "burner-sticks"
+kind = "relay-sticks"
+at_minutes = 2
+zone = "greenhouse"
+role = "co2_generator"
+
+[[expectations]]
+kind = "running-within"
+description = "the burner enriches below 1400 ppm"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 2
+
+# Nothing checks this yet: docs/Safety.md layer 3 has no implementation, so this fails today.
+[[expectations]]
+kind = "problem-reported-within"
+description = "the leader reports the burner running against its command"
+after = "burner-sticks"
+mentions = "co2_generator"
+# The leader turns it off about five minutes after the stick, leaving it five more burning against that.
+within_minutes = 10
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"
