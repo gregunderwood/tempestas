@@ -66,8 +66,9 @@ A scenario is a file in [scenarios/](scenarios/): a start, a weather curve, a
 timeline of events, and the expectations that must hold while it plays.
 `scenario.sh` brings up a virtual environment of its own (named `scenario` unless
 `--name` says otherwise), plays the scenario against it, prints pass or fail per
-expectation, takes the environment down and exits non-zero on any failure, so it
-can join CI later.
+expectation and takes the environment down. It exits 1 when an expectation fails
+and 2 when it refused to play or the environment did not answer, so CI can tell a
+broken rule from a broken environment.
 
 ```bash
 tools/sandbox/scenario.sh stale-co2

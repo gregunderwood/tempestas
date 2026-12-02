@@ -347,11 +347,15 @@ def main(arguments: list[str] | None = None) -> int:
         print(f"scenario refused: {error}", file=sys.stderr)
         return EXIT_REFUSED
     except (urllib.error.URLError, TimeoutError) as error:
-        print(
-            f"scenario refused: the world at {parsed.world_url} did not answer: {error}",
-            file=sys.stderr,
-        )
+        print(f"scenario refused: {describe_world_error(parsed.world_url, error)}", file=sys.stderr)
         return EXIT_REFUSED
+
+
+def describe_world_error(world_url: str, error: Exception) -> str:
+    if isinstance(error, urllib.error.HTTPError):
+        body = error.read().decode(errors="replace").strip()
+        return f"the world at {world_url} refused with {error.code}: {body}"
+    return f"the world at {world_url} did not answer: {error}"
 
 
 if __name__ == "__main__":

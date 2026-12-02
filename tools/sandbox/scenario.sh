@@ -53,7 +53,7 @@ refuse_a_running_environment() {
   is_environment_running || return 0
   echo "$ENVIRONMENT_NAME is already running; take it down with $HERE/down.sh --name $ENVIRONMENT_NAME,"
   echo "or play the scenario under another --name"
-  exit 1
+  exit 2
 }
 
 scenario_tool() { (cd "$ROOT/apps/sim" && uv run tempestas-scenario "$@"); }

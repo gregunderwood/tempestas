@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
 import urllib.error
 from datetime import datetime, timedelta
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -420,3 +422,19 @@ def test_the_start_command_prints_what_up_sh_takes_as_start(
 ) -> None:
     assert scenario_runner.main(["start", str(SCENARIOS_DIR / "cold-snap.toml")]) == EXIT_PASSED
     assert capsys.readouterr().out.startswith("2026-11-24T02:00:00")
+
+
+class RefusingWorld(FakeEnvironment):
+    def read_sim_time(self) -> datetime:
+        raise urllib.error.HTTPError(
+            "http://world/clock", 400, "Bad Request", Message(), io.BytesIO(b"no zone named attic")
+        )
+
+
+def test_a_world_that_refuses_is_reported_with_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(scenario_runner, "EnvironmentClient", lambda *_urls: RefusingWorld())
+    monkeypatch.setattr(scenario_runner, "BrokerLook", lambda *_settings: FakeBroker())
+    assert run_main_against(tmp_path, SCENARIOS_DIR / "stale-co2.toml") == EXIT_REFUSED
+    assert "refused with 400: no zone named attic" in capsys.readouterr().err
