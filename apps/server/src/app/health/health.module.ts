@@ -4,6 +4,7 @@ import { SystemClock } from '../common/clock';
 import { NodesModule } from '../nodes/nodes.module';
 import { SensorReadingEntity } from '../readings/models';
 import { RulesModule } from '../rules/rules.module';
+import { QuietSensorsModule } from '../readings/quiet-sensors.module';
 import { ZoneEntity } from '../zones/models';
 import { HealthController } from './health.controller';
 import { HealthService } from './health.service';
@@ -19,6 +20,7 @@ import {
     TypeOrmModule.forFeature([SensorReadingEntity, ZoneEntity]),
     NodesModule,
     RulesModule,
+    QuietSensorsModule,
   ],
   controllers: [HealthController],
   providers: [

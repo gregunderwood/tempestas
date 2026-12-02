@@ -1,3 +1,5 @@
+import { QuietSensors } from '../readings/quiet-sensors';
+import type { NodeEntity } from '../nodes/models';
 import { ConflictException, Logger } from '@nestjs/common';
 import type { Repository } from 'typeorm';
 import {
@@ -26,6 +28,7 @@ import {
 // 20:04Z is 12:04 PST, inside the 06:30-18:30 day window.
 const NOW = new Date('2026-01-10T20:04:00Z');
 const OBSERVED = new Date('2026-01-10T20:03:30Z');
+const QUIET_SINCE = new Date('2026-01-10T19:50:00Z');
 
 function rulesConfig(
   overrides: Partial<ZoneRulesConfig> = {},
@@ -63,6 +66,19 @@ function rulesConfig(
   };
 }
 
+function failOnConfig(): ZoneRulesConfig {
+  const defaults = rulesConfig();
+  const burnerRule = defaults.rules[DeviceRole.Co2Generator];
+  if (!burnerRule) throw new Error('the default config has no burner rule');
+  return {
+    ...defaults,
+    rules: {
+      ...defaults.rules,
+      [DeviceRole.Co2Generator]: { ...burnerRule, onStale: 'on' },
+    },
+  };
+}
+
 function zone(overrides: Partial<ZoneEntity> = {}): ZoneEntity {
   return {
     id: 'zone-1',
@@ -97,6 +113,8 @@ interface Setup {
     co2: number | null;
     observedAt: Date;
   }[];
+  latestReadingsBySensor?: { slug: string; sensorId: string; latest: Date }[];
+  quietSensors?: QuietSensors;
   devicesByRole?: Partial<Record<DeviceRole, DeviceEntity[]>>;
   turnOn?: ReturnType<typeof vi.fn>;
   turnOff?: ReturnType<typeof vi.fn>;
@@ -130,9 +148,20 @@ function makeService(setup: Setup = {}) {
   ]) {
     queryBuilder[method] = () => queryBuilder;
   }
-  queryBuilder['getRawMany'] = async () => samples;
+  // Only the quiet-sensor query groups, which is how this one builder answers both.
+  let isGrouped = false;
+  queryBuilder['groupBy'] = () => {
+    isGrouped = true;
+    return queryBuilder;
+  };
+  queryBuilder['addGroupBy'] = () => queryBuilder;
+  queryBuilder['getRawMany'] = async () =>
+    isGrouped ? (setup.latestReadingsBySensor ?? []) : samples;
   const readings = {
-    createQueryBuilder: () => queryBuilder,
+    createQueryBuilder: () => {
+      isGrouped = false;
+      return queryBuilder;
+    },
   } as unknown as Repository<SensorReadingEntity>;
 
   const turnOn = setup.turnOn ?? vi.fn().mockResolvedValue(undefined);
@@ -170,6 +199,13 @@ function makeService(setup: Setup = {}) {
     hardware as HardwareService,
     setup.staleSensorPeriodLog ??
       new StaleSensorPeriodLog(staleSensorPeriodTable.repository),
+    setup.quietSensors ??
+      new QuietSensors(readings, {
+        find: async () =>
+          (setup.latestReadingsBySensor ?? []).map((row) => ({
+            slug: row.slug,
+          })),
+      } as unknown as Repository<NodeEntity>),
   );
   return {
     service,
@@ -589,12 +625,73 @@ describe('system status fan-out', () => {
       at: NOW.toISOString(),
       sensorStale: false,
       staleRoles: [],
+      quietSensors: [],
+      staleControls: [],
       nodesOnline: 2,
       nodesTotal: 2,
       nodesPending: 0,
       isLeading: true,
       lastEvaluationAt: NOW.toISOString(),
     });
+  });
+
+  it('names each quiet sensor with its last reading, even while the rules have others', async () => {
+    const { service, publishSystemStatus } = makeService({
+      latestReadingsBySensor: [
+        { slug: 'patji', sensorId: 'pipes', latest: QUIET_SINCE },
+        { slug: 'patji', sensorId: 'air-1', latest: OBSERVED },
+      ],
+    });
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sensorStale: false,
+        quietSensors: [
+          {
+            nodeId: 'patji',
+            sensorId: 'pipes',
+            lastReadingAt: QUIET_SINCE.toISOString(),
+          },
+        ],
+      }),
+    );
+  });
+
+  // The role alone cannot say which zone's heater, nor what the policy did to it.
+  it('says what each zone is doing on its stale policy, device by device', async () => {
+    const { service, publishSystemStatus } = makeService({
+      samples: [
+        {
+          slug: 'elantris',
+          temperature: 20,
+          co2: 800,
+          observedAt: new Date('2026-01-10T19:00:00Z'),
+        },
+      ],
+      devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
+    });
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staleControls: [
+          {
+            zoneSlug: 'greenhouse',
+            zoneName: 'Greenhouse',
+            role: DeviceRole.Co2Generator,
+            desired: 'noop',
+            devices: [
+              {
+                deviceId: device().id,
+                deviceName: device().name,
+                outcome: null,
+              },
+            ],
+          },
+        ],
+      }),
+    );
   });
 
   it('raises sensorStale so the dashboard can raise its banner', async () => {
@@ -620,6 +717,82 @@ describe('system status fan-out', () => {
           DeviceRole.ExhaustFan,
         ],
       }),
+    );
+  });
+
+  // All of a node's probes going quiet often means the node is unreachable, so its relay too.
+  it('says when a stale policy could not reach its device', async () => {
+    const { service, publishSystemStatus } = makeService({
+      zones: [zone({ rulesConfig: failOnConfig() })],
+      samples: [
+        {
+          slug: 'elantris',
+          temperature: 20,
+          co2: 800,
+          observedAt: new Date('2026-01-10T19:00:00Z'),
+        },
+      ],
+      devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
+      turnOn: vi.fn().mockRejectedValue(new Error('node offline')),
+    });
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staleControls: [
+          expect.objectContaining({
+            desired: 'on',
+            devices: [
+              {
+                deviceId: device().id,
+                deviceName: device().name,
+                outcome: 'failed',
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
+  // The alarm is sensorStale; the quiet-sensor list only describes it.
+  it('still raises sensorStale when the quiet sensors cannot be listed', async () => {
+    const { service, publishSystemStatus } = makeService({
+      samples: [
+        {
+          slug: 'elantris',
+          temperature: 20,
+          co2: 800,
+          observedAt: new Date('2026-01-10T19:00:00Z'),
+        },
+      ],
+      quietSensors: {
+        find: vi.fn().mockRejectedValue(new Error('db gone')),
+      } as unknown as QuietSensors,
+    });
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ sensorStale: true, quietSensors: [] }),
+    );
+  });
+
+  it('still raises sensorStale when a held role cannot look up its devices', async () => {
+    const { service, publishSystemStatus, findByRole } = makeService({
+      samples: [
+        {
+          slug: 'elantris',
+          temperature: 20,
+          co2: 800,
+          observedAt: new Date('2026-01-10T19:00:00Z'),
+        },
+      ],
+    });
+    findByRole.mockRejectedValue(new Error('db gone'));
+    await service.evaluateAll();
+
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ sensorStale: true, staleControls: [] }),
     );
   });
 

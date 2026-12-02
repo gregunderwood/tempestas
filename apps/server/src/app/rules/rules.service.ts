@@ -17,6 +17,9 @@ import {
   type RuleReason,
   type RulesEvaluation,
   type RulesCycle,
+  type QuietSensor,
+  type StaleControl,
+  type StaleControlDevice,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
@@ -31,7 +34,8 @@ import { resolveClimate, type NodeSample } from './climate-resolver';
 import { evaluateRules } from './rules.engine';
 import { parseZoneRulesConfig } from './rules-config';
 import { localTimeLabel, minutesSinceMidnight } from './local-time';
-import { collectStaleRoles } from './stale-roles';
+import { QuietSensors } from '../readings/quiet-sensors';
+import { collectStaleRoles, isOnStalePolicy } from './stale-roles';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
 
 // One evaluation per sensor sample: 8,640 a day.
@@ -80,6 +84,7 @@ export class RulesService implements OnApplicationBootstrap {
     private readonly clock: Clock,
     private readonly hardware: HardwareService,
     private readonly staleSensorPeriods: StaleSensorPeriodLog,
+    private readonly quietSensors: QuietSensors,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -155,7 +160,7 @@ export class RulesService implements OnApplicationBootstrap {
       return evaluations;
     }
     this.publishCycle(evaluations);
-    await this.publishStatus(evaluations);
+    await this.publishStatus(evaluations, zones);
     return evaluations;
   }
 
@@ -196,24 +201,110 @@ export class RulesService implements OnApplicationBootstrap {
   }
 
   // One status per cycle, not per zone: the banner it drives belongs to the installation.
-  private async publishStatus(evaluations: RulesEvaluation[]): Promise<void> {
+  private async publishStatus(
+    evaluations: RulesEvaluation[],
+    zones: readonly ZoneEntity[] = [],
+  ): Promise<void> {
+    const now = this.clock.now();
     const staleRoles = collectStaleRoles(evaluations);
     const counts = await this.nodes.countNodes();
+    const zoneNamesBySlug = new Map(
+      zones.map((zone) => [zone.slug, zone.displayName]),
+    );
     const lastEvaluationAt = evaluations
       .map((evaluation) => evaluation.evaluatedAt)
       .sort()
       .at(-1);
 
     this.realtime.publishSystemStatus({
-      at: this.clock.now().toISOString(),
+      at: now.toISOString(),
       sensorStale: staleRoles.length > 0,
       staleRoles,
+      quietSensors: await this.findQuietSensorsOrNone(now),
+      staleControls: await this.collectStaleControlsOrNone(
+        evaluations,
+        zoneNamesBySlug,
+      ),
       nodesOnline: counts.online,
       nodesTotal: counts.total,
       nodesPending: counts.pending,
       isLeading: this.hardware.isLeader,
       lastEvaluationAt: lastEvaluationAt ?? null,
     });
+  }
+
+  // The alarm must not wait on the detail that describes it: sensorStale goes out regardless.
+  private async findQuietSensorsOrNone(now: Date): Promise<QuietSensor[]> {
+    try {
+      return await this.quietSensors.find(now);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not list quiet sensors for the status: ${describeError(error)}`,
+      );
+      return [];
+    }
+  }
+
+  // As with the quiet sensors: without the devices the banner still names the stale roles.
+  private async collectStaleControlsOrNone(
+    evaluations: readonly RulesEvaluation[],
+    zoneNamesBySlug: ReadonlyMap<string, string>,
+  ): Promise<StaleControl[]> {
+    try {
+      return await this.collectStaleControls(evaluations, zoneNamesBySlug);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not list what the stale policies did for the status: ${describeError(error)}`,
+      );
+      return [];
+    }
+  }
+
+  // Per zone and with each device, so the banner can say which heater is doing what.
+  private async collectStaleControls(
+    evaluations: readonly RulesEvaluation[],
+    zoneNamesBySlug: ReadonlyMap<string, string>,
+  ): Promise<StaleControl[]> {
+    const controls: StaleControl[] = [];
+    for (const evaluation of evaluations) {
+      for (const decision of evaluation.decisions.filter(isOnStalePolicy)) {
+        const devices = await this.listAffectedDevices(evaluation, decision);
+        // A role the zone owns with no device on it switches nothing, so it is not news.
+        if (devices.length === 0) continue;
+        controls.push({
+          zoneSlug: evaluation.zoneSlug,
+          zoneName:
+            zoneNamesBySlug.get(evaluation.zoneSlug) ?? evaluation.zoneSlug,
+          role: decision.role,
+          desired: decision.desired,
+          devices,
+        });
+      }
+    }
+    return controls;
+  }
+
+  // A hold dispatches nothing, so its devices are looked up rather than read off the dispatch.
+  private async listAffectedDevices(
+    evaluation: RulesEvaluation,
+    decision: DecisionOutcome,
+  ): Promise<StaleControlDevice[]> {
+    if (decision.dispatched.length > 0) {
+      return decision.dispatched.map((dispatch) => ({
+        deviceId: dispatch.deviceId,
+        deviceName: dispatch.deviceName,
+        outcome: dispatch.outcome,
+      }));
+    }
+    const devices = await this.devices.findByRole(
+      evaluation.zoneId,
+      decision.role,
+    );
+    return devices.map((device) => ({
+      deviceId: device.id,
+      deviceName: device.name,
+      outcome: null,
+    }));
   }
 
   async evaluateZone(zone: ZoneEntity): Promise<RulesEvaluation> {

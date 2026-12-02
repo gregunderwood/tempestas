@@ -14,6 +14,7 @@ import {
   type SensorSample,
 } from '../hardware/hardware.service';
 import { NodesService, type SampleRejection } from '../nodes/nodes.service';
+import { QuietSensors } from './quiet-sensors';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { NodeEntity } from '../nodes/models';
 import { SensorReadingEntity } from './models';
@@ -47,6 +48,7 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
     private readonly hardware: HardwareService,
     private readonly clock: Clock,
     private readonly realtime: RealtimeGateway,
+    private readonly quietSensors: QuietSensors,
   ) {}
 
   onModuleInit(): void {
@@ -79,6 +81,11 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
     }
 
     this.publishPersisted(sample, persistedRow);
+    this.quietSensors.noteReading(
+      sample.nodeId,
+      sample.sensorId,
+      new Date(persistedRow.created_at),
+    );
     // Not awaited: ingest must not wait behind hello or status work in the node registry's queue.
     void this.nodes.noteReading(
       resolution.node.id,

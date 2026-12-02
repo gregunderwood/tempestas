@@ -105,16 +105,7 @@
       </span>
     </header>
 
-    @if (sensorStale()) {
-    <div class="temp-banner" role="alert">
-      <span class="temp-banner-mark" aria-hidden="true">&#9888;</span>
-      <div>
-        <strong>Sensors have gone quiet.</strong>
-        Automation is holding its last state rather than guessing — nothing is
-        being switched on or off. Affected: {{ staleRoles() }}.
-      </div>
-    </div>
-    }
+    <temp-quiet-sensor-banner [status]="status()" />
 
     <main class="tempestas-page">
       <router-outlet />

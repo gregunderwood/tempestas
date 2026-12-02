@@ -1,0 +1,146 @@
+import {
+  buildSensorKey,
+  type DesiredState,
+  type QuietSensor,
+  type StaleControl,
+  type StaleControlDevice,
+  type SystemStatus,
+} from '@tempestas/domain';
+import { formatDuration } from '../../features/zones/zone-words';
+import { SECONDS_PER_MINUTE, secondsSince } from '../time';
+
+export interface QuietSensorLine {
+  key: string;
+  nodeId: string;
+  sensorId: string;
+  lastReadingAt: string;
+  quietFor: string;
+}
+
+export interface QuietSensorSummary {
+  /** Changes only with the news, never with the clock, so it is safe in a live region. */
+  headline: string;
+  quietSensors: QuietSensorLine[];
+  hasRulesStillCovered: boolean;
+  /** Changes whenever what the banner says changes, so a hide never outlives its news. */
+  signature: string;
+}
+
+type DeviceOutcome = StaleControlDevice['outcome'];
+
+const DRIVEN_STATE_WORDS: Record<Exclude<DesiredState, 'noop'>, string> = {
+  on: 'ON',
+  off: 'off',
+};
+
+const OUTCOME_WORDS: Record<
+  NonNullable<DeviceOutcome>,
+  (state: string) => string
+> = {
+  applied: (state) => `turned ${state}`,
+  'already-in-state': (state) => `turned ${state}`,
+  failed: (state) => `could not be turned ${state}`,
+  cooldown: (state) => `waiting out its cooldown before turning ${state}`,
+  'rules-disabled': (state) => `under manual control, not turned ${state}`,
+};
+
+export function summarizeQuietSensors(
+  status: SystemStatus | null,
+): QuietSensorSummary | null {
+  if (status === null || !hasAnythingQuiet(status)) return null;
+  const now = Date.parse(status.at);
+  return {
+    headline: buildHeadline(status),
+    quietSensors: status.quietSensors.map((sensor) =>
+      describeQuietSensor(sensor, now),
+    ),
+    hasRulesStillCovered: !status.sensorStale && status.isLeading,
+    signature: buildSignature(status),
+  };
+}
+
+function hasAnythingQuiet(status: SystemStatus): boolean {
+  return status.sensorStale || status.quietSensors.length > 0;
+}
+
+function describeQuietSensor(
+  sensor: QuietSensor,
+  now: number,
+): QuietSensorLine {
+  return {
+    key: buildSensorKey(sensor),
+    nodeId: sensor.nodeId,
+    sensorId: sensor.sensorId,
+    lastReadingAt: sensor.lastReadingAt,
+    quietFor: describeQuietFor(secondsSince(sensor.lastReadingAt, now)),
+  };
+}
+
+// Whole minutes: a banner that ticks through seconds reads as a countdown.
+function describeQuietFor(seconds: number): string {
+  if (seconds < SECONDS_PER_MINUTE) return formatDuration(seconds);
+  return formatDuration(
+    Math.floor(seconds / SECONDS_PER_MINUTE) * SECONDS_PER_MINUTE,
+  );
+}
+
+function buildHeadline(status: SystemStatus): string {
+  const zoneActions = describeZoneActions(status.staleControls);
+  const staleRolesWithoutDevices =
+    zoneActions.length === 0 && status.sensorStale
+      ? [`stale: ${status.staleRoles.join(', ')}`]
+      : [];
+  return [
+    describeSensorCount(status.quietSensors.length),
+    ...zoneActions,
+    ...staleRolesWithoutDevices,
+  ].join(' · ');
+}
+
+function describeSensorCount(count: number): string {
+  if (count === 0) return 'Sensors have gone quiet';
+  return count === 1 ? '1 sensor quiet' : `${count} sensors quiet`;
+}
+
+function describeZoneActions(controls: readonly StaleControl[]): string[] {
+  const actionsByZone = new Map<string, string[]>();
+  for (const control of controls) {
+    const actions = actionsByZone.get(control.zoneName) ?? [];
+    actions.push(
+      ...control.devices.map((device) => describeDevice(control, device)),
+    );
+    actionsByZone.set(control.zoneName, actions);
+  }
+  return [...actionsByZone].map(
+    ([zoneName, actions]) => `${zoneName}: ${actions.join(', ')}`,
+  );
+}
+
+function describeDevice(
+  control: StaleControl,
+  device: StaleControlDevice,
+): string {
+  if (control.desired === 'noop') return `${device.deviceName} held as it was`;
+  const state = DRIVEN_STATE_WORDS[control.desired];
+  return `${device.deviceName} ${describeOutcome(device.outcome, state)}`;
+}
+
+function describeOutcome(outcome: DeviceOutcome, state: string): string {
+  return outcome === null ? `turned ${state}` : OUTCOME_WORDS[outcome](state);
+}
+
+// lastReadingAt holds still through one outage and moves with the next, so a new failure reopens it.
+function buildSignature(status: SystemStatus): string {
+  const sensors = status.quietSensors
+    .map((sensor) => `${buildSensorKey(sensor)}@${sensor.lastReadingAt}`)
+    .sort();
+  const devices = status.staleControls
+    .flatMap((control) =>
+      control.devices.map(
+        (device) =>
+          `${control.zoneSlug}:${device.deviceId}:${describeDevice(control, device)}`,
+      ),
+    )
+    .sort();
+  return JSON.stringify([sensors, devices, status.staleRoles]);
+}

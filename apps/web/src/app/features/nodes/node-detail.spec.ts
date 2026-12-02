@@ -10,7 +10,9 @@ import type {
   DayNightStats,
   Device,
   Node,
+  QuietSensor,
   Reading,
+  SystemStatus,
   ReadingStats,
   SegmentStats,
 } from '@tempestas/domain';
@@ -171,10 +173,14 @@ function renderNodeDetail(
     fetchNode?: () => Node;
     slug?: string;
     updateNode?: (id: string, request: NodeUpdateRequest) => Observable<Node>;
+    quietSensors?: QuietSensor[];
   } = {},
 ): HTMLElement {
   statsRequestCount = 0;
-  realtime = createFakeRealtime({ readings: signal(options.live ?? {}) });
+  realtime = createFakeRealtime({
+    readings: signal(options.live ?? {}),
+    status: signal(statusWith(options.quietSensors ?? [])),
+  });
   // Some tests render twice, and TestBed refuses to be reconfigured once instantiated.
   TestBed.resetTestingModule();
   TestBed.configureTestingModule({
@@ -206,6 +212,22 @@ function renderNodeDetail(
   fixture.componentRef.setInput('slug', options.slug ?? 'elantris');
   fixture.detectChanges();
   return fixture.nativeElement as HTMLElement;
+}
+
+function statusWith(quietSensors: QuietSensor[]): SystemStatus {
+  return {
+    at: '2026-09-10T22:40:00.000Z',
+    sensorStale: false,
+    staleRoles: [],
+    quietSensors,
+    staleControls: [],
+    nodesOnline: 1,
+    nodesTotal: 1,
+    nodesPending: 0,
+    isLeading: true,
+    lastEvaluationAt: '2026-09-10T22:40:00.000Z',
+    sentAt: '2026-09-10T22:40:00.000Z',
+  };
 }
 
 function firstBlockRows(page: HTMLElement): HTMLElement[] {
@@ -413,6 +435,65 @@ describe('NodeDetail', () => {
     const text = renderNodeDetail().textContent ?? '';
     expect(text).toContain('06:30');
     expect(text).toContain('America/Vancouver');
+  });
+
+  it('says how many of its sensors are not reporting, and marks each one', () => {
+    const page = renderNodeDetail({
+      quietSensors: [
+        {
+          nodeId: 'elantris',
+          sensorId: 'scd4x-0',
+          lastReadingAt: reading().createdAt,
+        },
+      ],
+    });
+    expect(page.querySelector('.quiet-callout')?.textContent).toContain(
+      '1 of 1 sensor not reporting',
+    );
+    const sensor = page.querySelector('.sensor');
+    expect(sensor?.classList).toContain('sensor--quiet');
+    expect(sensor?.querySelector('.sensor__quiet')?.textContent).toContain(
+      'Not reporting since',
+    );
+    expect(sensor?.querySelector('.taken')).toBeNull();
+  });
+
+  it('raises no callout while every sensor reports', () => {
+    const page = renderNodeDetail();
+    expect(page.querySelector('.quiet-callout')).toBeNull();
+    expect(page.querySelector('.sensor--quiet')).toBeNull();
+  });
+
+  // After a day the reading is forgotten, and a missing probe must not vanish from the page with it.
+  it('lists a declared sensor with no recent reading as not reporting', () => {
+    const page = renderNodeDetail({
+      node: node({
+        capabilities: {
+          contractVersion: 1,
+          hasRtc: true,
+          sensors: [
+            {
+              sensorId: 'scd4x-0',
+              kind: 'scd4x',
+              metrics: ['temperature', 'humidity', 'co2'],
+              sampleIntervalMs: 10_000,
+            },
+            {
+              sensorId: 'pipes',
+              kind: 'ds18b20',
+              metrics: ['temperature'],
+              sampleIntervalMs: 10_000,
+            },
+          ],
+        },
+      }),
+    });
+    expect(page.querySelector('.quiet-callout')?.textContent).toContain(
+      '1 of 2 sensors not reporting',
+    );
+    expect(page.querySelector('.sensor--quiet')?.textContent).toContain(
+      'no reading in the last day',
+    );
   });
 
   it('prefers a live reading over the fetched one', () => {

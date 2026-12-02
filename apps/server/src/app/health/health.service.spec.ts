@@ -1,3 +1,5 @@
+import { QuietSensors } from '../readings/quiet-sensors';
+import type { NodeEntity } from '../nodes/models';
 import type { DataSource, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import { DeviceRole, type RulesEvaluation } from '@tempestas/domain';
@@ -89,7 +91,14 @@ function makeService(setup: Setup = {}) {
     new EnvironmentSetting(
       new ConfigService({ TEMPESTAS_ENVIRONMENT: setup.environment }),
     ),
+    new QuietSensors(readings, admittedNodes(setup.latestReadingPerSensor)),
   );
+}
+
+function admittedNodes(rows: { slug: string }[] = []): Repository<NodeEntity> {
+  return {
+    find: async () => rows.map((row) => ({ slug: row.slug })),
+  } as unknown as Repository<NodeEntity>;
 }
 
 describe('HealthService', () => {
@@ -201,6 +210,18 @@ describe('HealthService', () => {
     }).check();
     expect(report.status).toBe('degraded');
     expect(report.rules.staleRoles).toEqual([DeviceRole.Co2Generator]);
+  });
+
+  // Two zones can each have a heater, so the role alone does not say which one lost its readings.
+  it('names the zone whose roles are stale', async () => {
+    const report = await makeService({
+      evaluations: [
+        evaluation({ zoneSlug: 'pumphouse', staleRoles: [DeviceRole.Heater] }),
+      ],
+    }).check();
+    expect(report.problems).toContainEqual(
+      'stale sensors in zone "pumphouse" for: heater',
+    );
   });
 
   it('reports a pending node without calling the system degraded', async () => {
