@@ -30,7 +30,7 @@ export const LEFT_OUT_REASONS = {
 
 const CARD_SHORTEST_SECONDS = 4.5;
 const READING_SETTLE_SECONDS = 1.5;
-const READING_WORDS_PER_SECOND = 3;
+const READING_WORDS_PER_SECOND = 3.5;
 const TENTHS_PER_SECOND = 10;
 const FLOATING_POINT_SLACK = 1e-9;
 const TITLE_ORDER = -1;
@@ -53,7 +53,10 @@ const REQUIRED_LAYOUTS = new Set(['title', 'statement', 'end']);
 const SCENE_CANDIDATE_BUILDERS = {
   screenshots: buildScreenshotsCandidate,
   walkthrough: buildWalkthroughCandidate,
-  chapter: () => ({ leftOut: LEFT_OUT_REASONS.insideClip }),
+  chapter: (storyboard, scene) => ({
+    leftOut: LEFT_OUT_REASONS.insideClip,
+    walkthroughId: scene.evidence[0]?.id ?? null,
+  }),
 };
 
 // How long a card's words are fully on screen, between its fades.
@@ -90,7 +93,7 @@ export function planReel(storyboard, downloadedMedia) {
     head: storyboard.head,
     title: storyboard.title,
     segments: placeInOrder(chosen),
-    leftOut: [...leftOut, ...leftOutForLength],
+    leftOut: explainChapters([...leftOut, ...leftOutForLength], chosen),
     totalSeconds: roundUpToTenth(totalSeconds),
     isOverLength: totalSeconds > REEL_SECONDS_AT_MOST,
     isShort: totalSeconds < REEL_SECONDS_AT_LEAST,
@@ -114,7 +117,13 @@ function listCandidates(storyboard, downloadedMedia) {
       isFirstWalkthrough,
     });
     if (outcome.leftOut) {
-      leftOut.push({ id: scene.id, reason: outcome.leftOut });
+      leftOut.push({
+        id: scene.id,
+        reason: outcome.leftOut,
+        ...(outcome.walkthroughId
+          ? { walkthroughId: outcome.walkthroughId }
+          : {}),
+      });
       return;
     }
     if (outcome.candidate.segment.kind === 'walkthrough') {
@@ -268,6 +277,16 @@ function expandStoryWhileRoom(chosen) {
     totalSeconds += extraSeconds;
   }
   return totalSeconds;
+}
+
+// A chapter plays inside its walkthrough only when that walkthrough is in the reel; otherwise it shares the walkthrough's reason.
+function explainChapters(leftOut, chosen) {
+  const chosenIds = new Set(chosen.map((candidate) => candidate.segment.id));
+  const reasonsById = new Map(leftOut.map((item) => [item.id, item.reason]));
+  return leftOut.map(({ walkthroughId, ...item }) => {
+    if (!walkthroughId || chosenIds.has(walkthroughId)) return item;
+    return { ...item, reason: reasonsById.get(walkthroughId) ?? item.reason };
+  });
 }
 
 function placeInOrder(chosen) {

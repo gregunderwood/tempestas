@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/showcase/reel.sh <pr>                       render the PR's storyboard into a reel, upload it with a player page, and post it on the PR
 # tools/showcase/reel.sh --comment-on <other> <pr>  the same, posted on another PR, such as the one building the reel tool
-# tools/showcase/reel.sh --local <pr>               render it only, into dist/showcase/<pr>/reel/player
+# tools/showcase/reel.sh --local <pr>               render it only, into dist/showcase/<pr>/reel/player, leaving out a part whose media fails to download
 # Run tools/showcase/present.sh <pr> first: the reel is made from its storyboard. When and how: docs/Showcase.md.
 
 set -euo pipefail
@@ -49,7 +49,10 @@ parse_arguments() {
   while [[ "${1:-}" == --* ]]; do
     case "$1" in
       --local) IS_LOCAL=true ;;
-      --comment-on) COMMENT_ON="${2:-}" && shift ;;
+      --comment-on)
+        [[ $# -ge 2 ]] || usage_error
+        COMMENT_ON="$2" && shift
+        ;;
       *) usage_error ;;
     esac
     shift
@@ -71,17 +74,22 @@ usage_error() {
 require_storyboard_at_head() {
   local storyboard="$REPO_ROOT/dist/showcase/$PULL_REQUEST/storyboard.json"
   [[ -f "$storyboard" ]] || fail "there is no $storyboard. Run tools/showcase/present.sh $PULL_REQUEST first."
-  HEAD_SHA="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).head)' "$storyboard")"
+  local head_sha
+  head_sha="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).head)' "$storyboard")"
   local pull_request_head
   pull_request_head="$(gh pr view "$PULL_REQUEST" --json headRefOid --jq .headRefOid)"
-  if [[ "$HEAD_SHA" != "$pull_request_head" ]]; then
-    fail "the storyboard was built at ${HEAD_SHA:0:7}, but PR #$PULL_REQUEST is at ${pull_request_head:0:7}. Run tools/showcase/present.sh $PULL_REQUEST again first."
+  if [[ "$head_sha" != "$pull_request_head" ]]; then
+    fail "the storyboard was built at ${head_sha:0:7}, but PR #$PULL_REQUEST is at ${pull_request_head:0:7}. Run tools/showcase/present.sh $PULL_REQUEST again first."
   fi
+  # pull-request-media.sh names the upload folder after HEAD_SHA, which here is the storyboard's head, not this checkout's.
+  HEAD_SHA="$head_sha"
 }
 
 render_reel() {
   say "Rendering the reel of PR #$PULL_REQUEST"
-  FFMPEG="$FFMPEG_PATH" FFPROBE="$FFPROBE_PATH" node "$REEL_SCRIPT" render "$PULL_REQUEST"
+  local render_command=render
+  if $IS_LOCAL; then render_command=preview; fi
+  FFMPEG="$FFMPEG_PATH" FFPROBE="$FFPROBE_PATH" node "$REEL_SCRIPT" "$render_command" "$PULL_REQUEST"
 }
 
 convert_reel_to_gif() {

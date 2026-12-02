@@ -1,6 +1,7 @@
 // Renders a PR's storyboard into a reel that plays by itself, and writes its comment and manifest item.
 // Usage, from tools/showcase/reel.sh:
-//   reel.mjs render <pr>                                          render dist/showcase/<pr>/storyboard.json into dist/showcase/<pr>/reel/
+//   reel.mjs render <pr>                                          render dist/showcase/<pr>/storyboard.json into dist/showcase/<pr>/reel/, refusing if any media fails to download
+//   reel.mjs preview <pr>                                         the same, leaving out a part whose media fails to download
 //   reel.mjs comment <pr> <media url base> <marker> <commenting pr>   print the Reel comment
 //   reel.mjs manifest <pr> <media url base> <marker>              record the reel in dist/showcase/<pr>/manifest.json
 
@@ -58,17 +59,27 @@ const PLAYER_FILES = {
   poster: 'reel-poster.png',
 };
 const GIF_WIDTH = 800;
-const DOWNLOAD_ATTEMPTS = 2;
-const DOWNLOAD_RETRY_MILLISECONDS = 2000;
+const DOWNLOAD_ATTEMPTS = 3;
+const DOWNLOAD_FIRST_PAUSE_MILLISECONDS = 2000;
 const POSTER_SHARE_OF_TITLE_CARD = 0.6;
 
 const USAGE = `Usage, from tools/showcase/reel.sh:
   reel.mjs render <pr>
+  reel.mjs preview <pr>
   reel.mjs comment <pr> <media url base> <marker> <commenting pr>
   reel.mjs manifest <pr> <media url base> <marker>`;
 
 const COMMANDS = {
-  render: { argumentCount: 1, run: renderReel },
+  render: {
+    argumentCount: 1,
+    run: (pullRequest) =>
+      renderReel(pullRequest, { isMissingMediaAllowed: false }),
+  },
+  preview: {
+    argumentCount: 1,
+    run: (pullRequest) =>
+      renderReel(pullRequest, { isMissingMediaAllowed: true }),
+  },
   comment: { argumentCount: 4, run: printReelComment },
   manifest: { argumentCount: 3, run: recordReelInManifest },
 };
@@ -144,7 +155,7 @@ export function renderReelComment({
     marker,
     isOnOwnPullRequest ? '## Reel' : `## Reel of #${plan.pullRequest}`,
     '',
-    `A ${formatClock(plan.totalSeconds)} reel of ${subject} that plays by itself, made by \`tools/showcase/reel.sh\` from its storyboard at head \`${shortenCommit(plan.head)}\`. Each card is held long enough to read; the walkthrough plays at its recorded pace.`,
+    `A ${formatClock(plan.totalSeconds)} reel of ${subject} that plays by itself, made by \`tools/showcase/reel.sh\` from its storyboard at head \`${shortenCommit(plan.head)}\`. ${describePace(plan)}`,
     ...describeCapturedElsewhere(plan),
     '',
     ...plan.segments.map(
@@ -168,6 +179,18 @@ export function renderReelComment({
     );
   }
   return lines.join('\n') + '\n';
+}
+
+function describePace(plan) {
+  const walkthroughCount = plan.segments.filter(
+    (segment) => segment.kind === 'walkthrough',
+  ).length;
+  const cards = 'Each card is held long enough to read';
+  if (walkthroughCount === 0) return `${cards}.`;
+  if (walkthroughCount === 1) {
+    return `${cards}; the walkthrough plays at its recorded pace.`;
+  }
+  return `${cards}; each walkthrough plays at its recorded pace.`;
 }
 
 function describeCapturedElsewhere(plan) {
@@ -203,11 +226,14 @@ export function buildReelManifestItem({
   };
 }
 
-async function renderReel(pullRequestNumber) {
+// A posted reel must hold everything the storyboard allows, so only a preview may lose a part to a failed download.
+async function renderReel(pullRequestNumber, { isMissingMediaAllowed }) {
   const paths = describeReelPaths(pullRequestNumber);
   const storyboard = readStoryboard(paths, pullRequestNumber);
   prepareFolders(paths);
-  const mediaFiles = await downloadMedia(listReelMedia(storyboard), paths);
+  const mediaUrls = listReelMedia(storyboard);
+  const mediaFiles = await downloadMedia(mediaUrls, paths);
+  if (!isMissingMediaAllowed) requireEveryDownload(mediaUrls, mediaFiles);
   const plan = planReel(storyboard, describeDownloadedMedia(mediaFiles));
   writeJson(paths.plan, plan);
   await renderPictures(plan, paths);
@@ -254,12 +280,22 @@ async function downloadMedia(urls, paths) {
   return mediaFiles;
 }
 
-// GitHub's raw screenshot links answer 503 now and then under load.
+function requireEveryDownload(mediaUrls, mediaFiles) {
+  const missingUrls = mediaUrls.filter((url) => !mediaFiles[url]);
+  if (missingUrls.length === 0) return;
+  throw new Error(
+    `${missingUrls.join(', ')} did not download, so the reel would lose a part. Run it again, or preview it with --local.`,
+  );
+}
+
+// GitHub's raw screenshot links answer 503 now and then under load, so each retry waits longer.
 async function fetchWithRetries(url) {
   for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
     const bytes = await fetchOnce(url);
     if (bytes) return bytes;
-    if (attempt < DOWNLOAD_ATTEMPTS) await pause(DOWNLOAD_RETRY_MILLISECONDS);
+    if (attempt < DOWNLOAD_ATTEMPTS) {
+      await pause(DOWNLOAD_FIRST_PAUSE_MILLISECONDS * attempt);
+    }
   }
   return null;
 }

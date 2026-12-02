@@ -76,8 +76,8 @@ describe('reading time', () => {
     assert.equal(readingSeconds(1), 4.5);
   });
 
-  it('gives a wordier card a second for every three words, after a moment to find them', () => {
-    assert.equal(readingSeconds(30), 11.5);
+  it('gives a wordier card a second for every three and a half words, after a moment to find them', () => {
+    assert.equal(readingSeconds(35), 11.5);
   });
 
   it('adds the fades on top, so the shortest card is wholly visible for four and a half seconds', () => {
@@ -222,6 +222,23 @@ describe('the reel plan', () => {
     );
   });
 
+  it('gives a dropped walkthrough’s chapters the walkthrough’s own reason', () => {
+    const plan = planReel(storyboard, clipLasting(130));
+    const shown = planReel(storyboard, clipLasting(30));
+    const reasonOf = (reel, id) =>
+      reel.leftOut.find((item) => item.id === id)?.reason;
+    assert.equal(
+      reasonOf(shown, 'node-configuration-chapter-1'),
+      LEFT_OUT_REASONS.insideClip,
+    );
+    const missing = planReel(storyboard, {});
+    assert.equal(
+      reasonOf(missing, 'node-configuration-chapter-1'),
+      LEFT_OUT_REASONS.noClip,
+    );
+    assert.ok(!plan.leftOut.some((item) => 'walkthroughId' in item));
+  });
+
   it('leaves out a walkthrough whose video did not download', () => {
     const plan = planReel(storyboard, {});
     assert.equal(findSegment(plan, 'node-configuration'), undefined);
@@ -240,7 +257,7 @@ describe('the reel plan', () => {
     assert.equal(screenshots.seconds, screenshotSeconds(true));
   });
 
-  it('notes on a part when its evidence was captured before head', () => {
+  it('notes on a part when its evidence was captured at another commit than head', () => {
     const plan = planReel(storyboard, clipLasting(30));
     assert.match(
       findSegment(plan, 'configuration-api').card.footer.staleNote,

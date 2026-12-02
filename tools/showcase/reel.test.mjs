@@ -20,18 +20,21 @@ const PLAN = {
   segments: [
     {
       id: 'title',
+      kind: 'card',
       title: 'Configure a node from its page',
       startsAt: 0,
       seconds: 5.2,
     },
     {
       id: 'problem',
+      kind: 'card',
       title: 'Nodes were configured by hand.',
       startsAt: 5.2,
       seconds: 7.9,
     },
     {
       id: 'node-configuration',
+      kind: 'walkthrough',
       title: 'Configuring a node',
       startsAt: 13.1,
       seconds: 89.7,
@@ -85,7 +88,7 @@ describe('the reel’s player, comment and manifest item', () => {
     assert.ok(comment.startsWith(`${MARKER}\n## Reel\n`));
     assert.match(
       comment,
-      /A 1:56 reel of this PR that plays by itself, made by `tools\/showcase\/reel.sh` from its storyboard at head `b52ac50`/,
+      /A 1:56 reel of this PR that plays by itself, made by `tools\/showcase\/reel.sh` from its storyboard at head `b52ac50`\. Each card is held long enough to read; the walkthrough plays at its recorded pace\./,
     );
     assert.match(comment, /3\. 0:13 Configuring a node/);
     assert.ok(comment.includes(`<img src="${MEDIA}/reel.gif" width="800">`));
@@ -109,6 +112,20 @@ describe('the reel’s player, comment and manifest item', () => {
       /Captured at another commit than head, and marked so on screen: `node-configuration` at `d78ff75`\./,
     );
     assert.doesNotMatch(comment, /chapter-1/);
+  });
+
+  it('speaks of a walkthrough’s pace only when the reel has one', () => {
+    const comment = renderReelComment({
+      plan: {
+        ...PLAN,
+        segments: PLAN.segments.filter((segment) => segment.kind === 'card'),
+      },
+      mediaUrlBase: MEDIA,
+      marker: MARKER,
+      commentingPullRequest: 252,
+    });
+    assert.match(comment, /Each card is held long enough to read\.\n/);
+    assert.doesNotMatch(comment, /recorded pace/);
   });
 
   it('names the PR it shows when posted on another', () => {

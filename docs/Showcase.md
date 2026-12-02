@@ -280,9 +280,9 @@ mp4 of about one to two minutes, made from the storyboard `present` wrote.
 
 ```bash
 tools/showcase/present.sh <pr>                     # first: writes dist/showcase/<pr>/storyboard.json
-tools/showcase/reel.sh --local <pr>                # renders it only, into dist/showcase/<pr>/reel/player/
+tools/showcase/reel.sh --local <pr>                # previews it only, into dist/showcase/<pr>/reel/player/
 tools/showcase/reel.sh <pr>                        # renders, uploads, and posts the Reel comment
-tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR instead, such as a merged PR's follow-up
+tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, such as a merged PR's follow-up
 ```
 
 - **It opens on a title card**, then the story cards (the problem, then the change and why), the
@@ -290,20 +290,25 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR inst
   checks, the review findings and the steps after merge, in the storyboard's order, and ends on a
   card linking the PR. Chapter scenes are left out, since the walkthrough clip shows them.
 - **Every card is held long enough to read**: 1.5 s to find the words, then a second for every
-  three, and never under 4.5 s, all of it fully on screen. The 0.4 s fades in and out come on top.
+  three and a half, and never under 4.5 s, all of it fully on screen. The 0.4 s fades in and out
+  come on top.
 - **The story is told first.** A story card shows its whole first sentence, and the sentences after
   it as long as the required parts leave room, before any optional scene is considered.
 - **A screenshot pair pans and wipes.** The before shot pans slowly down the page for 4 s, a 1.5 s
   wipe brings in the after shot at the same place, and it pans back up for 4 s. A shot with no
-  before, or whose before did not download, only pans. One whose after did not download is left
-  out. Phone shots stay in the deck.
+  before only pans. Phone shots stay in the deck.
+- **A failed download stops a posted reel.** Each file is tried three times, waiting longer each
+  time. If one still fails, `reel.sh <pr>` stops rather than post a reel with a part missing.
+  `--local` renders a preview anyway: a screenshot whose before shot failed only pans, one whose
+  after shot failed is left out, and so is a walkthrough whose video failed.
 - **The walkthrough plays as recorded**, with its captions, chapter cards and time-lapse badges.
   The reel only fades it in and out.
 - **It stays under two minutes** (118 s). Required are the title, the story, the first walkthrough
-  and the end card. The rest goes in by priority, in the room the story leaves: screenshots and other walkthroughs, then the API,
-  red-green and safety cards, then the checks, the findings, and the steps after merge. Once one is
-  dropped, nothing of a lower priority goes in. A walkthrough longer than the budget is still played
-  whole, and the tool warns. What is left out is printed and listed in the comment.
+  and the end card. The rest goes in by priority, in the room the story leaves: screenshots and
+  other walkthroughs, then the API, red-green and safety cards, then the checks, the findings, and
+  the steps after merge. Once one is dropped, nothing of a lower priority goes in. A walkthrough
+  longer than the budget is still played whole, and the tool warns. What is left out is printed and
+  listed in the comment.
 - **Evidence captured at another commit says so**, as "Captured at `<commit>`, not at head
   `<head>`", on its card or in the corner of its picture, and the comment lists it. The other commit
   may be older than head or a later build, such as a walkthrough recorded on another branch.
