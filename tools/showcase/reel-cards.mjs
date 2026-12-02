@@ -15,6 +15,20 @@ const MUTED = '#a9b4c2';
 const PASS = '#5fd38d';
 const FAIL = '#ff7b72';
 const FONT = `'Inter', 'Noto Sans', system-ui, sans-serif`;
+const REVIEW_NOTE_EXPLANATION =
+  'Its last findings were fixed, but no later round reviewed the fixes.';
+
+// Measured in the reel's Chrome; the details stop a line above the footer, so one line wrapped more than estimated still clears it.
+export const CARD_SPACE = {
+  headingTop: 224,
+  headingLinePixels: 83,
+  headingGapPixels: 44,
+  charactersPerHeadingLine: 36,
+  detailLinePixels: 59,
+  detailGapPixels: 22,
+  charactersPerDetailLine: 64,
+  detailsBottom: 950,
+};
 
 const CARD_DESCRIBERS = {
   statement: describeStatementCard,
@@ -55,7 +69,7 @@ export function describeEndCard(storyboard) {
 }
 
 export function describeSceneCard(storyboard, scene) {
-  return {
+  const card = {
     layout: scene.layout,
     eyebrow: scene.act,
     heading: scene.onScreen,
@@ -63,8 +77,52 @@ export function describeSceneCard(storyboard, scene) {
     table: null,
     areDetailsOptional: false,
     ...CARD_DESCRIBERS[scene.layout](scene),
+  };
+  return {
+    ...card,
+    details: fitDetailsOnCard(card.heading, card.details),
     footer: describeFooter(storyboard, scene.evidence),
   };
+}
+
+// A detail that would reach the footer is dropped, with the ones after it, and a last line says how many the PR still holds.
+export function fitDetailsOnCard(heading, details) {
+  const room = measureDetailsRoom(heading);
+  const fitted = [];
+  let usedPixels = 0;
+  for (const [index, detail] of details.entries()) {
+    const isLast = index === details.length - 1;
+    const roomForThis = isLast ? room : room - measureDetailPixels('');
+    const detailPixels = measureDetailPixels(detail);
+    if (usedPixels + detailPixels > roomForThis) {
+      return [...fitted, describeMoreOnPullRequest(details.length - index)];
+    }
+    fitted.push(detail);
+    usedPixels += detailPixels;
+  }
+  return fitted;
+}
+
+function measureDetailsRoom(heading) {
+  const headingLines = countLines(heading, CARD_SPACE.charactersPerHeadingLine);
+  const detailsTop =
+    CARD_SPACE.headingTop +
+    headingLines * CARD_SPACE.headingLinePixels +
+    CARD_SPACE.headingGapPixels;
+  return CARD_SPACE.detailsBottom - detailsTop;
+}
+
+export function measureDetailPixels(detail) {
+  const lines = countLines(detail, CARD_SPACE.charactersPerDetailLine);
+  return lines * CARD_SPACE.detailLinePixels + CARD_SPACE.detailGapPixels;
+}
+
+function countLines(text, charactersPerLine) {
+  return Math.max(1, Math.ceil(text.length / charactersPerLine));
+}
+
+function describeMoreOnPullRequest(count) {
+  return `And ${count} more on the PR.`;
 }
 
 // The deck's 12-word headline cuts a sentence short; a card has room for the whole first sentence.
@@ -168,7 +226,9 @@ function describeVerifiedCard(scene) {
   return {
     details: [
       ...(content.gate ? [content.gate] : []),
-      ...(content.reviewNote ? [content.reviewNote] : []),
+      ...(content.reviewNote
+        ? [`${content.reviewNote}. ${REVIEW_NOTE_EXPLANATION}`]
+        : []),
       ...content.checks.map(
         (check) => `${check.lead}${check.isBench ? ' (bench run)' : ''}.`,
       ),
@@ -186,7 +246,9 @@ function describeReviewCard(scene) {
 }
 
 function describeNextCard(scene) {
-  return { details: scene.content.steps };
+  return {
+    details: scene.content.steps.map((step) => splitSentences(step)[0] ?? step),
+  };
 }
 
 function describeFooter(storyboard, evidence) {

@@ -70,6 +70,8 @@ const INLINE_RATING = /^\*\*(blocking|important|nits?)\b/i;
 const BARE_RATING = /^\*\*(blocking|important|nits?)\*\*[:,]?\s*/i;
 const RATING_INSIDE_BOLD = /^\*\*(blocking|important|nits?)\s*[—:,-]\s*/i;
 const RATED_ITEM_LINE = /^\s*(?:[-*]|\d+\.)\s+\*\*(blocking|important)\b/gim;
+const HARDENING_RATING_MENTION =
+  /\*\*(?:blocking|important)\b|^#{2,6}\s*(?:blocking|important)\b/im;
 const ROUND_COUNT = /Count:\s*(\d+) blocking,\s*(\d+) important/i;
 const RATING_LABEL =
   /^(?:#{2,6} +(blocking|important|nits?)|\*\*(blocking|important|nits?)\*\*:?)$/i;
@@ -170,6 +172,9 @@ function describeUnreadFindings(commentBody) {
   ).length;
   if (ratedLineCount > inlineHardeningCount) {
     return `${ratedLineCount} items are rated blocking or important, but only ${inlineHardeningCount} could be read`;
+  }
+  if (hardeningCount === 0 && HARDENING_RATING_MENTION.test(commentBody)) {
+    return 'it rates something blocking or important, but no such finding could be read';
   }
   const count = ROUND_COUNT.exec(commentBody);
   const countedHardening = count ? Number(count[1]) + Number(count[2]) : null;

@@ -121,6 +121,33 @@ describe('reading review rounds', () => {
     assert.match(state.reason, /cannot read review round 1's findings/);
   });
 
+  it('refuses a round that rates something blocking it could not read', () => {
+    const roundsRatedOutsideItems = {
+      'a bold label paragraph':
+        '**Blocking:** `foo.ts:12` energises the relay on boot.',
+      'a Blocking heading over a paragraph':
+        '### Blocking\n\n**`foo.ts:12`.** The relay energises on boot.',
+      'a Blocking heading with no summary':
+        '#### Blocking\n\nThe relay energises on boot (`foo.ts:12`).',
+      'a bold paragraph after a list of nits':
+        '1. **nit**: naming.\n\n**Blocking.** `foo.ts:12` energises the relay on boot.',
+    };
+    for (const [format, findings] of Object.entries(roundsRatedOutsideItems)) {
+      const state = describeReviewState(
+        asComments(
+          `## Review round 1\n\n${findings}\n`,
+          '## Round 1 addressed\n\n1. **Blocking, fixed.** ok',
+        ),
+      );
+      assert.equal(state.hasEnded, false, format);
+      assert.match(
+        state.reason,
+        /cannot read review round 1's findings: it rates something blocking or important/,
+        format,
+      );
+    }
+  });
+
   it('refuses a round whose count disagrees with what it read', () => {
     const state = describeReviewState(
       asComments(ROUND_TWO_NITS_ONLY.replace('0 blocking', '1 blocking')),

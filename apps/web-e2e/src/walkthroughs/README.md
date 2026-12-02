@@ -22,8 +22,8 @@ e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records t
 
    | Verb                                         | What it does                                                                                |
    | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
-   | `caption(text)`                              | Shows a lower-third caption and holds it long enough to read.                               |
-   | `click(target)`                              | Glides the cursor to the target, rests, and clicks.                                         |
+   | `caption(text)`                              | Brings the next step's target into view, shows a caption clear of it, and holds it to read. |
+   | `click(target, { navigates: true })`         | Glides the cursor to the target, rests, and clicks. Say when it moves to another page.      |
    | `type(target, text)`                         | Clicks the field and types at a human pace, or pastes long text.                            |
    | `choose(label, option)`                      | Opens the select labelled `label` in the open dialog and picks `option`.                    |
    | `waitFor(target, text, { timelapse: true })` | Waits until the target shows the text. A long wait is sped up under a "⏩ 8 s later" badge. |
@@ -39,7 +39,8 @@ e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records t
    what it needs and leaves the simulated nodes as it found them, as the stack specs do.
 
 5. **Record it and watch it.** Check every caption reads before the next action, and look at the
-   warnings: a scene over 30 s or a walkthrough over 3 minutes should be split.
+   warnings: a scene over 30 s or a walkthrough over 3 minutes should be split, and a caption that
+   covers what it describes needs its subject moved or the caption shortened.
 
 Keep a walkthrough to one story of a minute or two. Name the file after the story, in kebab case:
 the name is the walkthrough's id in the PR's evidence manifest.

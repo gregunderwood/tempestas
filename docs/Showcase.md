@@ -269,18 +269,27 @@ WALKTHROUGH_TEMPO=present npx nx record-walkthroughs web-e2e   # slower, with la
 - **The cursor, captions and spotlight are overlays** through `page.screencast.showOverlay`, and
   chapter cards are `showChapter`. Playwright's own `showActions` cursor is not used: it glides in
   at most 400 ms, too short for a long move.
-- **A real wait is recorded in full, then squeezed.** A `waitFor` with `{ timelapse: true }` that
+- **A caption never covers what is being shown.** A caption describes the step after it, so that
+  step's target is scrolled into view first. The caption is measured in the page and placed at the
+  bottom, at the top, or beside an open dialog, whichever clears both that target and any dialog;
+  [../tools/showcase/caption-placement.mjs](../tools/showcase/caption-placement.mjs) chooses, with
+  tests, and the run warns about any caption that still lands on its subject. A click that moves
+  to another page or opens or closes a dialog takes the caption away, since it described what was
+  on screen before. The cursor moves off anything spotlighted.
+- **A real wait is recorded in full, on screen, then squeezed.** `waitFor` first brings its
+  target into view, and the wait is timed from there. A `waitFor` with `{ timelapse: true }` that
   took 3 s or more is sped up to 2 s with ffmpeg's `trim` and `setpts`, under a "⏩ 8 s later"
-  badge giving the real seconds. A shorter wait plays at real speed. A time-lapse is never
-  unlabelled: latency is part of what the system does.
+  badge giving the real seconds. A shorter wait plays at real speed, and with no time-lapse the
+  real-time video is the final one, not encoded twice. A time-lapse is never unlabelled: latency
+  is part of what the system does.
 - **Each walkthrough writes a folder**: `<name>.mp4`, `chapters.json`, `captions.vtt`,
   `poster-<n>.png` (after each chapter card, and the end), `walkthrough.json`, and `timeline.json`,
   which has every step's measured and planned times, for checking the pacing.
 - **`walkthrough.sh` posts them** the way `tools/pr-video.sh` posts videos: one player page from
   [../tools/pr-video/player.html](../tools/pr-video/player.html), with each chapter as a step, the
-  mp4s, GIFs, captions and posters uploaded to the PR media bucket, and one comment marked
-  `<!-- showcase-walkthrough -->`, updated on a rerun. It also adds or replaces a `walkthrough`
-  item per walkthrough in `dist/showcase/<pr>/manifest.json`.
+  mp4s, GIFs, captions, posters and `<name>.timeline.json` uploaded to the PR media bucket, and
+  one comment marked `<!-- showcase-walkthrough -->`, updated on a rerun. It also adds or replaces
+  a `walkthrough` item per walkthrough in `dist/showcase/<pr>/manifest.json`.
 - **`record-walkthroughs` is not in the gate.** It runs every walkthrough on the e2e stack, so a
   walkthrough that no longer matches the app fails the next time anyone records it.
 
@@ -341,9 +350,9 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   unanswered blocking or important finding never ends review. A finding is a numbered item, a
   bullet, a `#### Blocking: …` heading or a table row, rated inline (`1. **blocking**: …`) or by
   the `### Blocking`, `### Important` or `### Nit` heading above it. An answer opens with
-  `Round N addressed` or `Answering review round N`, with or without a heading. A round whose
-  ratings `present` cannot read stops it with a message naming the round, rather than being
-  skipped.
+  `Round N addressed` or `Answering review round N`, with or without a heading. A round that rates
+  something blocking or important (in bold, or by a heading) that `present` cannot read as a
+  finding stops it with a message naming the round, rather than passing as clean.
   The `gate` check on GitHub must have passed at the PR's head; the deck's gate line comes from that
   check, never from the body. The head must be pushed, and its branch, if checked out here, free of
   uncommitted changes.
@@ -360,8 +369,8 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   as left out, and so are kinds with no capture tool yet: event timelines, scenario comparisons and
   terminal sessions. With no manifest in the checkout, the screenshots, walkthrough, API examples
   and red-green proof are read from their marked PR comments; a walkthrough read that way has no
-  chapter stills. With both, items are matched by id, and a comment's copy replaces the manifest's
-  only when it was captured at head and the manifest's was not. A safety proof the plan names is
+  chapter stills. With both, items are matched by id. A copy captured at head wins; between two
+  stale copies the later capture wins, and the comment's copy wins a tie. A safety proof the plan names is
   shown as **planned** until the PR shows it ran: the red-green spec at exactly the path the proof
   names, green at head, or a "Verified locally" bullet that opens `Bench run on <host>:` (the lead
   may be bold) for a proof that names that host. A proof is never read from other prose.
@@ -396,6 +405,9 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, suc
 - **Every card is held long enough to read**: 1.5 s to find the words, then a second for every
   three and a half, and never under 4.5 s, all of it fully on screen. The 0.4 s fades in and out
   come on top.
+- **A card stops above its footer.** Each step after merge shows its first sentence. When the
+  checks, findings or steps would run into the footer, the card shows as many as fit and ends on
+  "And N more on the PR."
 - **The story is told first.** A story card shows its whole first sentence, and the sentences after
   it as long as the required parts leave room, before any optional scene is considered.
 - **A screenshot pair pans and wipes.** The before shot pans slowly down the page for 4 s, a 1.5 s
