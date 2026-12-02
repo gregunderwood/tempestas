@@ -1,3 +1,5 @@
+import { HISTORY_DAYS } from '../lib/history-window.mjs';
+
 export const PLAN_MARKER = '<!-- showcase-plan -->';
 export const PLAN_FENCE_TAG = 'json showcase-plan';
 export const PLAN_VERSION = 1;
@@ -44,6 +46,19 @@ const CAPTURE_TIMING_LABELS = {
   'pre-review': 'before review',
   now: '**now**, before building',
 };
+
+const DETAILS_KEYS = {
+  screenshots: ['pages', 'mode', 'history'],
+  walkthrough: ['script'],
+  'api-examples': ['requests'],
+  'red-green': ['specs'],
+  safety: ['invariant', 'provenBy'],
+  'event-timeline': [],
+  'scenario-comparison': [],
+  terminal: [],
+};
+const API_REQUEST_KEYS = ['name', 'method', 'path', 'body', 'expectStatus'];
+const ROUTE_PATTERN_SEGMENT = /(^|\/)(:[^/]*|\{[^}]*\})(\/|$)/;
 
 const DETAILS_CHECKERS = {
   screenshots: checkScreenshotDetails,
@@ -170,10 +185,13 @@ function checkEvidenceList(plan) {
 }
 
 function findRepeatedIds(evidence) {
-  const ids = evidence.map((item) => item?.id);
-  return ids
-    .filter((id, position) => ids.indexOf(id) !== position)
-    .map((id) => `evidence id "${id}" is used more than once`);
+  const ids = evidence.map((item) => item?.id).filter(isFilledString);
+  const repeatedIds = ids.filter(
+    (id, position) => ids.indexOf(id) !== position,
+  );
+  return [...new Set(repeatedIds)].map(
+    (id) => `evidence id "${id}" is used more than once`,
+  );
 }
 
 function checkEvidenceItem(item, position) {
@@ -203,8 +221,12 @@ function checkEvidenceItem(item, position) {
     );
     return problems;
   }
+  if (!EVIDENCE_KINDS.includes(item.kind)) return problems;
   const checkDetails = DETAILS_CHECKERS[item.kind];
-  const detailProblems = checkDetails ? checkDetails(item.details) : [];
+  const detailProblems = [
+    ...findUnexpectedKeys(item.details, DETAILS_KEYS[item.kind], 'details'),
+    ...(checkDetails ? checkDetails(item.details) : []),
+  ];
   return [
     ...problems,
     ...detailProblems.map((problem) => `${label}: ${problem}`),
@@ -215,6 +237,10 @@ function checkScreenshotDetails(details) {
   const problems = [];
   if (!isListOfFilledStrings(details.pages)) {
     problems.push('details.pages must list at least one page path');
+  } else if (details.pages.some(isRoutePattern)) {
+    problems.push(
+      'details.pages must be concrete paths, such as nodes/sim-pi, not route patterns',
+    );
   }
   if (!SCREENSHOT_MODES.includes(details.mode)) {
     problems.push(`details.mode must be one of ${SCREENSHOT_MODES.join(', ')}`);
@@ -247,7 +273,7 @@ function checkApiExampleDetails(details) {
 function checkApiRequest(request, position) {
   const label = `details.requests[${position}]`;
   if (!isPlainObject(request)) return [`${label} must be an object`];
-  const problems = [];
+  const problems = findUnexpectedKeys(request, API_REQUEST_KEYS, label);
   if (!isFilledString(request.name)) problems.push(`${label}: name is missing`);
   if (!HTTP_METHODS.includes(request.method)) {
     problems.push(`${label}: method must be one of ${HTTP_METHODS.join(', ')}`);
@@ -383,7 +409,9 @@ function describeCapture(item) {
 function describeScreenshots(details) {
   const mode =
     details.mode === 'after-only' ? 'after only' : 'before and after';
-  const history = details.history ? ', with 30 days of seeded history' : '';
+  const history = details.history
+    ? `, with ${HISTORY_DAYS} days of seeded history`
+    : '';
   return `${formatCodeList(details.pages)} at desktop and phone, ${mode}${history}`;
 }
 
@@ -410,6 +438,20 @@ function formatIfPath(proof) {
 
 function escapeTableCell(text) {
   return text.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+}
+
+function findUnexpectedKeys(candidate, allowedKeys, label) {
+  return Object.keys(candidate)
+    .filter((key) => !allowedKeys.includes(key))
+    .map((key) =>
+      allowedKeys.length === 0
+        ? `${label} must be {} for this kind, but has ${key}`
+        : `${label} has ${key}, but takes only ${allowedKeys.join(', ')}`,
+    );
+}
+
+function isRoutePattern(pagePath) {
+  return ROUTE_PATTERN_SEGMENT.test(pagePath);
 }
 
 function isPlainObject(candidate) {

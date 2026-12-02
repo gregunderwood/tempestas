@@ -93,6 +93,7 @@ describe('publishPlan', () => {
     const issueComments = createFakeIssueComments([]);
     await assert.rejects(
       publishPlan(ISSUE, { ...buildPlan(), evidence: [] }, issueComments),
+      /at least one evidence item/,
     );
     assert.equal(issueComments.comments.length, 0);
   });

@@ -78,7 +78,10 @@ These rules are not optional:
   value the capture tool looks up in braces, such as `/api/nodes/{sim-pi}/configuration` for that
   node's id.
 - **Use only page paths and API routes that exist**, or that the issue adds. Step 7's check
-  warns about any it cannot find on this checkout.
+  warns about any it cannot find on this checkout. A screenshot page is a concrete path, such as
+  `nodes/sim-pi`, never a pattern like `nodes/:slug`.
+- **On a rerun, keep the id of every item that still exists**, and only add or remove ids. The
+  manifest matches captures to items by id, so a renamed item loses its capture.
 
 ## 6. List the build obligations
 

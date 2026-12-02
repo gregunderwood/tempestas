@@ -108,9 +108,13 @@ node tools/showcase/plan-comment.mjs read <issue>               # prints the iss
 - **Both halves of the comment are rendered from the JSON**, so they cannot disagree. Change the
   plan by changing the file and posting again, never by editing the comment.
 - **The check refuses** an unknown kind, a missing field, an id that is not kebab-case or is
-  repeated, and `details` its kind cannot use.
-- **It warns** about a screenshot page with no route in `apps/web/src/app` and a request no
-  controller in `apps/server` handles. That is right only when the issue adds the page or route.
+  repeated, a `details` or request key its kind does not take, and a screenshot page written as a
+  route pattern, such as `nodes/:slug`, since a page must be concrete to be shot.
+- **It warns** about a screenshot page with no route in `apps/web/src/app/app.routes.ts` or the
+  report tabs in `apps/web/src/app/features/reports/report-tabs.ts`, and a request no
+  `apps/server` controller handles. That is right only when the issue adds the page or route.
+  Child routes of other features are not followed. A controller whose paths it cannot read, even
+  through the string constants in its own folder, is named in a warning rather than skipped.
 - **A tool reads the plan** by importing `fetchPlan` from `plan-comment.mjs`, or by finding the
   comment that starts with the marker in `gh api repos/{owner}/{repo}/issues/<n>/comments` and
   passing its body to `parsePlanComment` from `showcase-plan.mjs`.

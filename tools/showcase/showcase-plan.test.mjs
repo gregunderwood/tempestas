@@ -165,6 +165,74 @@ describe('validatePlan', () => {
     ]);
   });
 
+  it('reports an id used three times once, and ignores items without an id', () => {
+    const withoutId = buildScreenshots();
+    delete withoutId.id;
+    const problems = validatePlan(
+      buildPlan({
+        evidence: [
+          buildScreenshots(),
+          buildScreenshots(),
+          buildScreenshots(),
+          withoutId,
+          { ...withoutId },
+        ],
+      }),
+    );
+    assert.equal(
+      problems.filter((problem) => problem.includes('more than once')).length,
+      1,
+    );
+    assert.doesNotMatch(problems.join('\n'), /"undefined"/);
+  });
+
+  it('refuses a details key its kind does not take, such as a misspelling', () => {
+    const misspelt = buildScreenshots({
+      details: {
+        pages: ['nodes/sim-pi'],
+        mode: 'before-after',
+        history: false,
+        histroy: true,
+      },
+    });
+    assert.deepEqual(validatePlan(buildPlan({ evidence: [misspelt] })), [
+      'evidence[0] (configuration-card): details has histroy, but takes only pages, mode, history',
+    ]);
+  });
+
+  it('refuses details on a kind that takes none', () => {
+    const terminal = buildEvidenceOfEveryKind()[7];
+    terminal.details = { pages: ['x'] };
+    assert.match(
+      validatePlan(buildPlan({ evidence: [terminal] })).join('\n'),
+      /details must be \{\} for this kind, but has pages/,
+    );
+  });
+
+  it('refuses a key an API request does not take', () => {
+    const apiExamples = buildEvidenceOfEveryKind()[2];
+    apiExamples.details.requests[0].headers = {};
+    assert.match(
+      validatePlan(buildPlan({ evidence: [apiExamples] })).join('\n'),
+      /requests\[0\] has headers/,
+    );
+  });
+
+  it('refuses a screenshot page written as a route pattern, which cannot be shot', () => {
+    for (const pattern of ['nodes/:slug', 'nodes/{sim-pi}']) {
+      const problems = validatePlan(
+        buildPlan({
+          evidence: [
+            buildScreenshots({
+              details: { pages: [pattern], mode: 'after-only', history: false },
+            }),
+          ],
+        }),
+      );
+      assert.match(problems.join('\n'), /concrete paths/);
+    }
+  });
+
   it('refuses a missing required field', () => {
     const itemWithoutProves = buildScreenshots();
     delete itemWithoutProves.proves;

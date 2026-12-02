@@ -122,7 +122,15 @@ function runGitHub(ghArguments, requestBody) {
 }
 
 function readPlanFile(planFile) {
-  return assertValidPlan(JSON.parse(readFileSync(planFile, 'utf8')));
+  return assertValidPlan(parsePlanFile(planFile));
+}
+
+function parsePlanFile(planFile) {
+  try {
+    return JSON.parse(readFileSync(planFile, 'utf8'));
+  } catch (error) {
+    throw new Error(`cannot read ${planFile} as JSON: ${error.message}`);
+  }
 }
 
 function checkPlanFile(planFile) {
