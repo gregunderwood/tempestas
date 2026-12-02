@@ -50,8 +50,12 @@ function confirmation(page: Page): Locator {
   return findConfigurationCard(page).locator('.confirm');
 }
 
-function sends(page: Page): Locator {
-  return findConfigurationCard(page).locator('.sends');
+function configurationStatus(page: Page): Locator {
+  return findConfigurationCard(page).locator('mat-card-subtitle');
+}
+
+function latestSend(page: Page): Locator {
+  return findConfigurationCard(page).locator('.sends li').first();
 }
 
 function dialogButton(label: string): (page: Page) => Locator {
@@ -146,7 +150,7 @@ walkthrough({
       ],
     ),
     scene(
-      'Send, after seeing what it claims',
+      'See what a send claims',
       'A confirmation lists every line the node will claim and what each risks.',
       [
         click(inConfigurationCard('Send to node')),
@@ -154,16 +158,24 @@ walkthrough({
           'Before anything is sent, the page says exactly what sim-pi will claim and what it risks.',
         ),
         emphasis(confirmation),
+      ],
+    ),
+    scene(
+      'Send, and follow it to up to date',
+      'The node answers when its new settings run.',
+      [
         caption(
           'Sending restarts the agent on sim-pi, which answers once the new settings run.',
         ),
         click(inConfigurationCard('Send')),
-        waitFor(findConfigurationCard, 'up to date', {
+        waitFor(configurationStatus, 'up to date', {
           timelapse: true,
           timeoutMilliseconds: ANSWER_TIMEOUT_MILLISECONDS,
         }),
-        caption('sim-pi accepted the settings and is up to date.'),
-        emphasis(sends),
+        caption('sim-pi now runs the new revision: up to date.'),
+        emphasis(configurationStatus),
+        caption('The send is listed as accepted.'),
+        emphasis(latestSend),
       ],
     ),
   ],

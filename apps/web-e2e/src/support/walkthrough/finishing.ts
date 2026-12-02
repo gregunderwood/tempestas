@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser } from '@playwright/test';
 import {
@@ -87,6 +87,22 @@ function squeezeTimelapses(
   ]);
 }
 
+// With nothing to squeeze, the real-time video is the final one, not encoded a second time.
+async function makeFinalVideo(
+  browser: Browser,
+  timeline: Timeline,
+  folder: string,
+  realtimeVideo: string,
+  videoFile: string,
+): Promise<void> {
+  if (timeline.timelapses.length === 0) {
+    renameSync(realtimeVideo, videoFile);
+    return;
+  }
+  const badgeFiles = await renderBadges(browser, timeline, folder);
+  squeezeTimelapses(realtimeVideo, badgeFiles, timeline, videoFile);
+}
+
 function capturePosters(
   videoFile: string,
   posterSeconds: number[],
@@ -135,8 +151,7 @@ export async function finishWalkthrough(
   tempo: Tempo,
 ): Promise<FinishedWalkthrough> {
   const videoFile = join(folder, `${name}.mp4`);
-  const badgeFiles = await renderBadges(browser, timeline, folder);
-  squeezeTimelapses(realtimeVideo, badgeFiles, timeline, videoFile);
+  await makeFinalVideo(browser, timeline, folder, realtimeVideo, videoFile);
 
   const chapters = buildChapters(timeline.chapters, timeline.timelapses);
   const durationSeconds =

@@ -1,3 +1,4 @@
+import { CAPTION_WIDEST_PIXELS } from '@tempestas/showcase/caption-placement.mjs';
 import { CURSOR_EASING } from '@tempestas/showcase/pacing.mjs';
 
 export interface Point {
@@ -18,6 +19,7 @@ export interface CursorMove {
 }
 
 const INK = 'rgba(15, 21, 30, 0.9)';
+const CAPTION_INK = 'rgba(15, 21, 30, 0.96)';
 const ACCENT = '#f2b33d';
 const FONT = `'Inter', 'Noto Sans', system-ui, sans-serif`;
 const SPOTLIGHT_PADDING_PIXELS = 8;
@@ -32,22 +34,33 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export type CaptionEdge = 'top' | 'bottom';
+// Shared by the caption and by measuring it, so the measured box is the box drawn.
+export function describeCaptionBox(fontPixels: number): string {
+  return [
+    'box-sizing: border-box',
+    'width: max-content',
+    `max-width: ${CAPTION_WIDEST_PIXELS}px`,
+    'padding: 14px 24px',
+    'border-radius: 12px',
+    `border-left: 4px solid ${ACCENT}`,
+    `font: 500 ${fontPixels}px/1.4 ${FONT}`,
+    'letter-spacing: 0.005em',
+  ].join('; ');
+}
 
 export function renderCaption(
   text: string,
   fontPixels: number,
-  edge: CaptionEdge,
+  box: Box,
 ): string {
   return `
 <style>
-  @keyframes caption-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes caption-in { from { opacity: 0; } to { opacity: 1; } }
   .caption {
-    position: fixed; left: 50%; ${edge}: 36px; transform: translate(-50%, 0);
-    max-width: 920px; width: max-content; box-sizing: border-box;
-    padding: 14px 24px; border-radius: 12px;
-    background: ${INK}; color: #fff; border-left: 4px solid ${ACCENT};
-    font: 500 ${fontPixels}px/1.4 ${FONT}; letter-spacing: 0.005em;
+    ${describeCaptionBox(fontPixels)};
+    position: fixed; left: ${box.x}px; top: ${box.y}px; width: ${box.width}px;
+    background: ${CAPTION_INK}; color: #fff;
+    backdrop-filter: blur(6px);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
     animation: caption-in ${FADE_MILLISECONDS}ms ease-out;
   }

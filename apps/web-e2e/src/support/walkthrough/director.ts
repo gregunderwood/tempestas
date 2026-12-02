@@ -16,9 +16,9 @@ import type {
   RecordedTimelapse,
 } from '@tempestas/showcase/walkthrough-timeline.mjs';
 import { findField, findOption } from '../dialog';
+import { findCaptionBandPixels } from '@tempestas/showcase/caption-placement.mjs';
+import { CaptionStage } from './caption-stage';
 import {
-  renderCaption,
-  type CaptionEdge,
   renderCursor,
   renderSpotlight,
   type Box,
@@ -57,6 +57,11 @@ interface Disposable {
   dispose(): Promise<void>;
 }
 
+interface View {
+  url: string;
+  hasDialog: boolean;
+}
+
 type Planned = Record<string, number>;
 type StepOf<Verb extends Step['verb']> = Extract<Step, { verb: Verb }>;
 type StepPlayers = {
@@ -66,7 +71,9 @@ type StepPlayers = {
 const SETTLE_CHECK_MILLISECONDS = 50;
 const SETTLE_AT_MOST_MILLISECONDS = 2000;
 const STARTING_CURSOR_POINT: Point = { x: 640, y: 420 };
-const KEEP_CLEAR_OF_CAPTION_PIXELS = 140;
+// The app's header stays put over the top of the scrolling page.
+const PAGE_HEADER_PIXELS = 80;
+const OPEN_DIALOG = 'mat-dialog-container';
 
 function pause(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -92,9 +99,7 @@ export class Director {
   };
   private cursorPoint = STARTING_CURSOR_POINT;
   private cursorOverlay: Disposable | null = null;
-  private captionOverlay: Disposable | null = null;
-  private shownCaption: RecordedCaption | null = null;
-  private captionEdge: CaptionEdge = 'bottom';
+  private readonly caption: CaptionStage;
   private readonly players: StepPlayers = {
     caption: (step) => this.playCaption(step),
     click: (step) => this.pointAndClick(step.target(this.page)),
@@ -108,11 +113,14 @@ export class Director {
     private readonly page: Page,
     private readonly tempo: Tempo,
     private readonly elapsedMilliseconds: () => number,
-  ) {}
+  ) {
+    this.caption = new CaptionStage(page, tempo, elapsedMilliseconds);
+  }
 
   async play(scenes: Scene[]): Promise<Timeline> {
     for (const scene of scenes) await this.playScene(scene);
     this.timeline.endMilliseconds = this.elapsedMilliseconds();
+    this.timeline.captions = this.caption.captions();
     return this.timeline;
   }
 
@@ -120,7 +128,7 @@ export class Director {
     const fromMilliseconds = this.elapsedMilliseconds();
     await this.showChapter(scene);
     for (const step of scene.steps) await this.playStep(step);
-    await this.hideCaption();
+    await this.caption.hide();
     this.timeline.scenes.push({
       title: scene.title,
       fromMilliseconds,
@@ -154,8 +162,8 @@ export class Director {
   }
 
   private async playCaption(step: StepOf<'caption'>): Promise<Planned> {
-    await this.showCaption(step.text);
     await this.waitForPageToSettle();
+    await this.caption.show(step.text);
     const dwell = dwellMilliseconds(step.text, this.tempo);
     await pause(dwell);
     return { dwell };
@@ -194,9 +202,12 @@ export class Director {
     };
   }
 
+  // The wait is watched where it happens, and a time-lapse's badge says what the caption would.
   private async playWaitFor(step: StepOf<'waitFor'>): Promise<Planned> {
-    if (step.isTimelapse) await this.hideCaption();
     const fromMilliseconds = this.elapsedMilliseconds();
+    const box = await this.bringIntoView(step.target(this.page));
+    await this.caption.keepClearOf(box);
+    if (step.isTimelapse) await this.caption.hide();
     await expect(step.target(this.page)).toContainText(step.text, {
       timeout: step.timeoutMilliseconds,
     });
@@ -217,12 +228,12 @@ export class Director {
 
   private async playEmphasis(step: StepOf<'emphasis'>): Promise<Planned> {
     const box = await this.bringIntoView(step.target(this.page));
-    await this.keepCaptionClearOf(box);
+    await this.caption.keepClearOf(box);
     await this.waitForPageToSettle();
     const spotlight = await this.page.screencast.showOverlay(
       renderSpotlight(box),
     );
-    await this.raiseCaption();
+    await this.caption.raise();
     const hold = emphasisHoldMilliseconds(this.tempo);
     await pause(hold);
     await spotlight.dispose();
@@ -231,7 +242,7 @@ export class Director {
 
   private async pointAndClick(target: Locator): Promise<Planned> {
     const box = await this.bringIntoView(target);
-    await this.keepCaptionClearOf(box);
+    await this.caption.keepClearOf(box);
     const to = centreOf(box);
     const glide = glideMilliseconds(
       distanceBetween(this.cursorPoint, to),
@@ -249,67 +260,42 @@ export class Director {
     );
     this.cursorPoint = to;
     await pause(glide + hover);
+    const viewBefore = await this.readView();
     await target.click();
+    await this.hideCaptionIfViewChanged(viewBefore);
     return { glide, hover };
+  }
+
+  private async readView(): Promise<View> {
+    return {
+      url: this.page.url(),
+      hasDialog: await this.page.locator(OPEN_DIALOG).isVisible(),
+    };
+  }
+
+  // A caption describes what was on screen, so it goes when a click moves to another page or closes a dialog.
+  private async hideCaptionIfViewChanged(viewBefore: View): Promise<void> {
+    await this.waitForPageToSettle();
+    const viewAfter = await this.readView();
+    const hasViewChanged =
+      viewAfter.url !== viewBefore.url ||
+      viewAfter.hasDialog !== viewBefore.hasDialog;
+    if (hasViewChanged) await this.caption.hide();
   }
 
   private async bringIntoView(target: Locator): Promise<Box> {
     await target.waitFor({ state: 'visible' });
     const hasScrolled = await target.evaluate(scrollIntoViewSmoothly, {
       milliseconds: scrollMilliseconds(this.tempo),
-      bottomClearancePixels: KEEP_CLEAR_OF_CAPTION_PIXELS,
+      topClearancePixels: PAGE_HEADER_PIXELS,
+      bottomClearancePixels: findCaptionBandPixels(
+        this.tempo.captionFontPixels,
+      ),
     });
     if (hasScrolled) await this.waitForPageToSettle();
     const box = await target.boundingBox();
     if (!box) throw new Error('the walkthrough target has no box on the page');
     return box;
-  }
-
-  private async showCaption(text: string): Promise<void> {
-    await this.hideCaption();
-    this.captionOverlay = await this.page.screencast.showOverlay(
-      renderCaption(text, this.tempo.captionFontPixels, this.captionEdge),
-    );
-    this.shownCaption = {
-      text,
-      fromMilliseconds: this.elapsedMilliseconds(),
-      toMilliseconds: 0,
-    };
-  }
-
-  // A target the caption would cover, such as a dialog's buttons, moves the caption to the top.
-  private async keepCaptionClearOf(box: Box): Promise<void> {
-    const viewportHeight = this.page.viewportSize()?.height ?? 0;
-    const isUnderCaption =
-      box.y + box.height > viewportHeight - KEEP_CLEAR_OF_CAPTION_PIXELS;
-    const edge: CaptionEdge = isUnderCaption ? 'top' : 'bottom';
-    if (edge === this.captionEdge) return;
-    this.captionEdge = edge;
-    await this.raiseCaption();
-  }
-
-  // Shown again so it sits above the spotlight's shade, or on its new edge.
-  private async raiseCaption(): Promise<void> {
-    if (!this.shownCaption) return;
-    await this.captionOverlay?.dispose();
-    this.captionOverlay = await this.page.screencast.showOverlay(
-      renderCaption(
-        this.shownCaption.text,
-        this.tempo.captionFontPixels,
-        this.captionEdge,
-      ),
-    );
-  }
-
-  private async hideCaption(): Promise<void> {
-    if (!this.shownCaption) return;
-    await this.captionOverlay?.dispose();
-    this.captionOverlay = null;
-    this.timeline.captions.push({
-      ...this.shownCaption,
-      toMilliseconds: this.elapsedMilliseconds(),
-    });
-    this.shownCaption = null;
   }
 
   // Settled once no finite animation is running; spinners run forever, so they do not count.

@@ -275,16 +275,22 @@ WALKTHROUGH_TEMPO=present npx nx record-walkthroughs web-e2e   # slower, with la
 - **The cursor, captions and spotlight are overlays** through `page.screencast.showOverlay`, and
   chapter cards are `showChapter`. Playwright's own `showActions` cursor is not used: it glides in
   at most 400 ms, too short for a long move.
-- **A real wait is recorded in full, then squeezed.** A `waitFor` with `{ timelapse: true }` that
-  took 3 s or more is sped up to 2 s with ffmpeg's `trim` and `setpts`, under a "⏩ 8 s later"
-  badge giving the real seconds. A shorter wait plays at real speed. A time-lapse is never
+- **A caption never covers what is being shown.** It is measured in the page and placed at the
+  bottom, at the top, or beside an open dialog, whichever clears both the next target and any
+  dialog; [../tools/showcase/caption-placement.mjs](../tools/showcase/caption-placement.mjs)
+  chooses, with tests. A click that moves to another page or opens or closes a dialog takes the
+  caption away, since it described what was on screen before.
+- **A real wait is recorded in full, on screen, then squeezed.** `waitFor` first brings its
+  target into view. A `waitFor` with `{ timelapse: true }` that took 3 s or more is sped up to 2 s with ffmpeg's `trim` and `setpts`, under a "⏩ 8 s later"
+  badge giving the real seconds. A shorter wait plays at real speed, and with no time-lapse the
+  real-time video is the final one, not encoded twice. A time-lapse is never
   unlabelled: latency is part of what the system does.
 - **Each walkthrough writes a folder**: `<name>.mp4`, `chapters.json`, `captions.vtt`,
   `poster-<n>.png` (after each chapter card, and the end), `walkthrough.json`, and `timeline.json`,
   which has every step's measured and planned times, for checking the pacing.
 - **`walkthrough.sh` posts them** the way `tools/pr-video.sh` posts videos: one player page from
   [../tools/pr-video/player.html](../tools/pr-video/player.html), with each chapter as a step, the
-  mp4s, GIFs, captions and posters uploaded to the PR media bucket, and one comment marked
+  mp4s, GIFs, captions, posters and `<name>.timeline.json` uploaded to the PR media bucket, and one comment marked
   `<!-- showcase-walkthrough -->`, updated on a rerun. It also adds or replaces a `walkthrough`
   item per walkthrough in `dist/showcase/<pr>/manifest.json`.
 - **`record-walkthroughs` is not in the gate.** It runs every walkthrough on the e2e stack, so a
