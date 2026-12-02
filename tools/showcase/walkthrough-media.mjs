@@ -33,6 +33,7 @@ export function describeWalkthroughFiles(name, posterCount) {
     gif: `${name}.gif`,
     chapters: `${name}.chapters.json`,
     captions: `${name}.captions.vtt`,
+    timeline: `${name}.timeline.json`,
     posters: [...Array(posterCount).keys()].map(
       (index) => `${name}.poster-${index + 1}.png`,
     ),
@@ -69,7 +70,7 @@ function describeWalkthrough(video, mediaUrlBase) {
     '',
     `**[Watch in the player](${mediaUrlBase}/${PLAYER_PAGE})**, with a jump to each chapter, speed from 0.25× to 2×, and frame stepping.`,
     '',
-    `**[Download the mp4](${mediaUrlBase}/${video.file})**, 1920 × 1080. Captions: [${video.captions}](${mediaUrlBase}/${video.captions}).`,
+    `**[Download the mp4](${mediaUrlBase}/${video.file})**, 1920 × 1080. Captions: [${video.captions}](${mediaUrlBase}/${video.captions}). Every step's measured and planned times: [${video.timeline}](${mediaUrlBase}/${video.timeline}).`,
   ].join('\n');
 }
 
@@ -139,6 +140,10 @@ function copyWalkthroughFiles(sourceFolder, playerFolder, entry) {
   copyFileSync(
     join(sourceFolder, 'captions.vtt'),
     join(playerFolder, entry.captions),
+  );
+  copyFileSync(
+    join(sourceFolder, 'timeline.json'),
+    join(playerFolder, entry.timeline),
   );
   entry.posters.forEach((poster, index) =>
     copyFileSync(

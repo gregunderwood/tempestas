@@ -67,7 +67,7 @@ export function readEvidenceFromComments(comments) {
   });
 }
 
-// Each source keeps its own items, matched by what they capture; a copy taken at head wins over an older one.
+// A copy taken at head wins; between two stale copies the later capture wins, and the comment, posted after its capture, wins a tie.
 export function combineEvidence(manifestItems, commentItems, headSha) {
   const itemsByKey = new Map(
     manifestItems.map((item) => [describeEvidenceKey(item), item]),
@@ -88,8 +88,15 @@ function describeEvidenceKey(item) {
   return `${item.kind}:${name}`;
 }
 
-function isFresherCopy(candidate, current, headSha) {
-  return isCapturedAt(candidate, headSha) && !isCapturedAt(current, headSha);
+function isFresherCopy(commentItem, manifestItem, headSha) {
+  if (isCapturedAt(manifestItem, headSha)) return false;
+  if (isCapturedAt(commentItem, headSha)) return true;
+  return !isCapturedEarlier(commentItem, manifestItem);
+}
+
+function isCapturedEarlier(item, otherItem) {
+  if (!item.capturedAt || !otherItem.capturedAt) return false;
+  return Date.parse(item.capturedAt) < Date.parse(otherItem.capturedAt);
 }
 
 function readScreenshotsComment(body) {

@@ -480,6 +480,27 @@ describe('walkthroughs from the manifest and the PR', () => {
     assert.ok(!storyboard.leftOut.some((item) => item.kind === 'walkthrough'));
     assert.ok(!storyboard.stale.some((item) => item.kind === 'walkthrough'));
   });
+
+  it('keeps the later of two stale copies, and the comment on a tie', () => {
+    const stale = { ...API_ITEM, commit: OLD_COMMIT };
+    const earlier = { ...stale, capturedAt: '2026-12-01T07:00:00Z' };
+    const later = { ...stale, capturedAt: '2026-12-01T09:00:00Z' };
+    const keptCopy = (manifestItem, commentItem) =>
+      combineEvidence([manifestItem], [commentItem], HEAD)[0];
+    assert.equal(keptCopy(earlier, later), later);
+    assert.equal(keptCopy(later, earlier), later);
+    const commentCopy = { ...earlier };
+    assert.equal(keptCopy(earlier, commentCopy), commentCopy);
+  });
+
+  it('keeps the manifest copy when both were captured at head', () => {
+    const manifestItem = { ...API_ITEM, commit: HEAD };
+    const commentItem = { ...API_ITEM, commit: HEAD };
+    assert.equal(
+      combineEvidence([manifestItem], [commentItem], HEAD)[0],
+      manifestItem,
+    );
+  });
 });
 
 describe('a bench proof', () => {

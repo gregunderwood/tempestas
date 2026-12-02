@@ -86,7 +86,6 @@ export function limitWords(text, wordLimit) {
   return `${words.slice(0, wordLimit).join(' ')}${ELLIPSIS}`;
 }
 
-// A headline is the sentence's first clause that can stand alone, so it reads as a statement, not a cut-off.
 export function limitToSentences(text, wordLimit) {
   const sentences = splitSentences(text);
   let kept = '';
@@ -98,6 +97,7 @@ export function limitToSentences(text, wordLimit) {
   return kept || limitWords(sentences[0] ?? text, wordLimit);
 }
 
+// A headline is the sentence's first clause that can stand alone, so it reads as a statement, not a cut-off.
 export function makeHeadline(sentence, wordLimit) {
   let headline = toPlainText(sentence).replace(/[.!?]$/, '');
   for (const clauseBreak of CLAUSE_BREAKS) {
