@@ -243,8 +243,9 @@ export function buildScenarioManifestItems(comparison, { dataUrl, mediaUrl }) {
 function listItemFiles(item, { dataUrl, mediaUrl }) {
   if (!dataUrl) return {};
   const files = { data: dataUrl };
-  for (const { scenario } of item.scenarios) {
-    for (const label of SIDES) {
+  for (const compared of item.scenarios) {
+    const { scenario } = compared;
+    for (const label of listPlayedSides(compared)) {
       files[`${scenario}-${label}-report`] =
         `${mediaUrl}/${mediaFileName(scenario, label, 'report.html')}`;
       files[`${scenario}-${label}-run`] =
@@ -252,6 +253,11 @@ function listItemFiles(item, { dataUrl, mediaUrl }) {
     }
   }
   return files;
+}
+
+/** A side that did not play uploaded nothing, so it has no files to link. */
+function listPlayedSides(compared) {
+  return SIDES.filter((label) => compared[label].hasPlayed);
 }
 
 export function summarizeScenario(compared) {
@@ -381,12 +387,10 @@ function formatTimeInRange(zone) {
 
 function renderReportLinks(compared, mediaUrl) {
   if (!mediaUrl) return [];
-  const links = SIDES.filter((label) => compared[label].hasPlayed).map(
-    (label) => {
-      const sideName = label === 'base' ? 'Merge-base' : 'Head';
-      return `${sideName}: [chart](${mediaUrl}/${mediaFileName(compared.scenario, label, 'report.html')}), [run.json](${mediaUrl}/${mediaFileName(compared.scenario, label, 'run.json')})`;
-    },
-  );
+  const links = listPlayedSides(compared).map((label) => {
+    const sideName = label === 'base' ? 'Merge-base' : 'Head';
+    return `${sideName}: [chart](${mediaUrl}/${mediaFileName(compared.scenario, label, 'report.html')}), [run.json](${mediaUrl}/${mediaFileName(compared.scenario, label, 'run.json')})`;
+  });
   return links.length === 0 ? [] : ['', links.join(' · ')];
 }
 

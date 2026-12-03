@@ -267,10 +267,12 @@ tools/showcase/scenarios.sh --local origin/main broker-restart    # post and upl
   shows too. Both play head's scenario file, so they are judged by the same expectations, and a
   scenario the PR adds is tried on the base as well: a base that cannot play it says so.
 - **It is slow.** At 1x a scenario plays in real time, plus about five minutes for `up.sh` on each
-  side, so `broker-restart` takes about 13 minutes in all. Run it in the background. It needs what
-  the sandbox needs, `mosquitto` and `mosquitto_sub` on the `PATH` among them.
+  side, so `broker-restart` takes about 13 minutes in all and the safety set about three and a
+  quarter hours. Run it in the background. It needs what the sandbox needs, `mosquitto` and
+  `mosquitto_sub` on the `PATH` among them.
 - **It takes the `scenarios` stack lock** for the whole run, so two runs queue rather than compete
-  for the sandbox's slots: see [Waiting for a stack](#waiting-for-a-stack).
+  for the sandbox's slots: see [Waiting for a stack](#waiting-for-a-stack). A queued run waits up
+  to 4 hours, long enough for a safety set ahead of it, unless `SHOWCASE_LOCK_WAIT` says otherwise.
 - **The comment**, marked `<!-- showcase-scenarios -->`, shows for each planned item and scenario
   pass or fail per expectation on each side, how long each side took with `up.sh`, the runtime of
   every wired relay with a role, and each zone's time in range and lowest temperature, with how far
@@ -285,6 +287,19 @@ tools/showcase/scenarios.sh --local origin/main broker-restart    # post and upl
 - **An expectation that fails at head is still posted**, since a reviewer must see it, and the tool
   exits 1. A scenario head could not play is not evidence: the report is printed, nothing is
   posted, and it exits 3. A merge-base that could not play is posted as such.
+
+### The safety set
+
+A change under `apps/server/src/app/rules` or the hardware seam, `apps/server/src/app/hardware`,
+plans these scenarios in a `scenario-comparison` item, whatever else it picks, since each checks a
+promise in [Safety.md](Safety.md) that such a change could break:
+
+```json
+{ "scenarios": ["stale-co2", "cold-snap", "node-stops-cleanly", "node-killed", "broker-restart", "spring-forward", "fall-back"] }
+```
+
+`burner-sticks-on` is left out while it fails on every checkout: nothing yet notices a burner that
+keeps burning after the leader turned it off. Add it once that check exists.
 
 ## Waiting for a stack
 
@@ -312,8 +327,8 @@ refusing, so an agent runs each tool once and waits for it.
   process group, the next run to take the lock clears what is still listed before it starts. The
   watcher ignores SIGTERM and SIGHUP, so a run whose whole group is told to stop keeps the stack
   until its own tear-down has finished.
-- **It gives up after 45 minutes**, or `SHOWCASE_LOCK_WAIT` seconds, and refuses with the holder
-  named, so a hung run never blocks the rest forever.
+- **It gives up after 45 minutes**, 4 hours for the `scenarios` stack, or `SHOWCASE_LOCK_WAIT`
+  seconds, and refuses with the holder named, so a hung run never blocks the rest forever.
 - **The port check still follows the lock**, for anything outside the tools holding a port, such as
   a dev server or a stray process: the tool refuses and names the port, as before.
 - **A tool started by another, such as `tools/e2e-stack.sh` under the recorders**, runs in its

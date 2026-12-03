@@ -72,6 +72,9 @@ These rules are not optional:
   specs or bench run that prove it.
 - **A rule or control change gets a scenario comparison**: the same scenarios run on the base and
   the branch, named in `details.scenarios` from `tools/sandbox/scenarios`.
+- **A change under `apps/server/src/app/rules` or the hardware seam, `apps/server/src/app/hardware`,
+  plays the safety set** listed in [docs/Showcase.md](../../../docs/Showcase.md#the-safety-set),
+  whatever else it picks.
 - **A walkthrough for anything the user does**, with its script under
   `apps/web-e2e/src/walkthroughs/<name>.walk.ts`.
 - **API examples cover the happy path and each `ApiErrorCode`** the endpoint can answer. Write a

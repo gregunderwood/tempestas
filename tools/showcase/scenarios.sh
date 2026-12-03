@@ -17,6 +17,8 @@ readonly SAMPLE_SITE="tools/sandbox/sample-site.jsonl.gz"
 readonly DATA_FILE="scenarios.json"
 readonly SIDE_FILES=(report.html run.json)
 readonly EXIT_FAILS_AT_HEAD=4
+# The safety set plays for about three hours, so a queued run waits out a whole one.
+readonly SCENARIOS_LOCK_WAIT_SECONDS=14400
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
@@ -37,11 +39,12 @@ main() {
   cd "$REPO_ROOT"
   WORK_DIR="$(mktemp -d -t scenarios.XXXXXX)"
   mkdir -p "$WORK_DIR/sides" "$WORK_DIR/media"
-  trap tear_down EXIT
+  trap remove_work_dir EXIT
 
   find_head_and_base
   read_scenarios
-  take_stack_lock "$STACK_NAME"
+  SHOWCASE_LOCK_WAIT="${SHOWCASE_LOCK_WAIT:-$SCENARIOS_LOCK_WAIT_SECONDS}" take_stack_lock "$STACK_NAME"
+  trap tear_down EXIT
   check_out_base_worktree "$BASE_SHA" scenarios
   play_each_scenario_on_both_sides
   if $IS_LOCAL; then
@@ -180,6 +183,13 @@ take_down_environment() {
   local checkout=$1 label=$2
   [[ -n "$checkout" && -x "$checkout/tools/sandbox/down.sh" ]] || return 0
   "$checkout/tools/sandbox/down.sh" --name "$ENVIRONMENT_PREFIX-$label" >/dev/null 2>&1 || true
+}
+
+# Before the stack is held, the environments may be another run's in this checkout, so only the work dir goes.
+remove_work_dir() {
+  local exit_status=$?
+  rm -rf "$WORK_DIR"
+  exit "$exit_status"
 }
 
 tear_down() {

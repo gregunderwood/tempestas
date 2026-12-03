@@ -334,6 +334,22 @@ describe('buildScenarioManifestItems', () => {
       'broker-restart: 2 of 2 expectations pass on the merge-base in 6 min 22 s, 2 of 2 expectations pass at head in 6 min 22 s',
     );
   });
+
+  it('links no files for a side that did not play, since it uploaded none', () => {
+    const mediaUrl = 'https://media.example/run';
+    const [item] = buildScenarioManifestItems(
+      compare(
+        buildSide('base', { runRecord: null, exitCode: 2 }),
+        buildSide('head'),
+      ),
+      { dataUrl: `${mediaUrl}/scenarios.json`, mediaUrl },
+    );
+    assert.deepEqual(Object.keys(item.files), [
+      'data',
+      'broker-restart-head-report',
+      'broker-restart-head-run',
+    ]);
+  });
 });
 
 describe('formatting', () => {
