@@ -18,7 +18,7 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 - [../../tools/sign-release.sh](../../tools/sign-release.sh) — signs `SHA256SUMS`, then checks the signature against the committed public key
 - [../../tools/verify-release.sh](../../tools/verify-release.sh) — the check a box runs: the signature, then every file
 - [../../tools/check-release-tampering.sh](../../tools/check-release-tampering.sh) — proves the check refuses a changed package, a rewritten `SHA256SUMS` and a package it does not list
-- [../../tools/publish-release.sh](../../tools/publish-release.sh) — publishes the signed folder as the tag's GitHub Release
+- [../../tools/publish-release.sh](../../tools/publish-release.sh) — publishes the signed folder as a draft, verifies the draft as downloaded, then makes it public
 - [../../tools/lib/release-files.sh](../../tools/lib/release-files.sh) — the file and key names the release scripts share
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`
 - [../../tools/create-release-key.sh](../../tools/create-release-key.sh) — makes the release key, once
@@ -37,6 +37,10 @@ tempestas-server_<product version>_amd64.deb
 SHA256SUMS        # sha256sum of every .deb
 SHA256SUMS.asc    # a detached, armoured signature of SHA256SUMS
 ```
+
+A pre-release's file names have `.` where the package version has `~`, as in
+`tempestas-agent_1.5.8.dev+896bde6_all.deb`, because GitHub renames a `~` on upload. The name is
+only the file's; dpkg reads the version from inside the package.
 
 The agent package carries the agent's contract version, not the product version, as
 [Packages](Packages.md) describes. The notes are GitHub's, from the pull requests merged since the
@@ -67,7 +71,8 @@ The workflow refuses a tag that is not the product version its packages would ca
 commit behind a higher tag, say. It also refuses a final tag whose agent package would be a dev
 build, which is any commit not on `main`. A tag with a `-`, such as `v0.2.0-rc.1`, is published as
 a pre-release, and may be on a branch; its agent package is then a dev build, which sorts below
-the release it leads to. A failed release leaves no GitHub Release behind; delete the tag, fix, and tag again.
+the release it leads to. A release that fails before upload leaves no GitHub Release behind, and one whose download
+does not verify stays a draft only you can see. Delete the draft and the tag, fix, and tag again.
 
 ### Checking one on a box
 
@@ -144,6 +149,10 @@ secret that does not match the key the boxes trust stops the release.
   verify script dearmours an `.asc` itself. apt's `signed-by=` takes either.
 - **Two packages cannot install the same file.** dpkg refuses even an identical one, and elantris
   installs both the agent and the server. That is why the key is a package of its own.
+- **GitHub renames some characters in an uploaded file's name**, `~` to `.` among them, and the
+  signed `SHA256SUMS` must list the names a box downloads. `build-release.sh` names the packages
+  as GitHub serves them and refuses any other unusual character; the publish step checks the
+  draft as downloaded, so a mismatch never goes public.
 - **A stale Nx daemon writes the server a lock with only its direct dependencies.** After
   `npm ci` changes Nx, run `npx nx reset` before `tools/build-release.sh`, or the server build's
   own `npm ci` fails with `Missing: … from lock file`.

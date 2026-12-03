@@ -140,4 +140,4 @@ jobs:
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: tools/publish-release.sh "$GITHUB_REF_NAME" "$RELEASE_FOLDER"
+        run: tools/publish-release.sh "$GITHUB_REF_NAME" "$RELEASE_FOLDER" "$PUBLIC_KEY_FILE"
