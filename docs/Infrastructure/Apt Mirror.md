@@ -38,8 +38,10 @@ keeps only final ones; a pre-release keeps pre-releases too.
 
 Builds are not byte for byte reproducible, so a release that rebuilds a package version an earlier
 release carries, such as an agent that did not change, takes the earlier release's file in place
-of its own before `SHA256SUMS` is written again. A box never sees one version with two hashes, and
-every package in the release is in its index.
+of its own before `SHA256SUMS` is written again. Every package in the release is in its index, and
+the final releases never give one version two hashes. A final release does not keep its release
+candidates, so a mirror serving pre-releases may offer a version from both with different bytes;
+apt takes them as the same version.
 
 The `build` job writes the index, after downloading the earlier releases and checking each against
 the committed key. `publish` signs it as `InRelease`, and refuses a `Packages` with no `Release`

@@ -41,7 +41,7 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/gate.yml
 
-  # Holds no secret and cannot write, since it runs npm ci and every build script.
+  # Holds no secret and cannot write, since it runs npm ci and every build script; the index step reads releases with a read-only token.
   build:
     needs: gate
     # A tag waits for the gate; a branch build and a pull request run without it.

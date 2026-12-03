@@ -17,7 +17,7 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 - [../../tools/build-release.sh](../../tools/build-release.sh) — builds every package into one folder and writes `SHA256SUMS`
 - [../../tools/sign-release.sh](../../tools/sign-release.sh) — signs `SHA256SUMS`, then checks the signature against the committed public key
 - [../../tools/verify-release.sh](../../tools/verify-release.sh) — the check a box runs: the signature, then every file
-- [../../tools/check-release-tampering.sh](../../tools/check-release-tampering.sh) — proves the check refuses a changed package, a rewritten `SHA256SUMS` and a package it does not list
+- [../../tools/check-release-tampering.sh](../../tools/check-release-tampering.sh) — proves the check refuses a changed package, a rewritten `SHA256SUMS`, a package it does not list and a changed `Packages`
 - [../../tools/publish-release.sh](../../tools/publish-release.sh) — publishes the signed folder as a draft, verifies the draft as downloaded, then makes it public
 - [../../tools/lib/release-files.sh](../../tools/lib/release-files.sh) — the file and key names the release scripts share
 - [../../tools/build-apt-index.sh](../../tools/build-apt-index.sh) — writes the release's `Packages` and `Release`, which `sign-release.sh` signs as `InRelease`; a version an earlier release carries keeps that release's file, so it writes `SHA256SUMS` again
@@ -55,12 +55,12 @@ last final release, so `v0.2.0`'s notes include what its release candidates had.
 
 ### The jobs
 
-| Job       | Runs on               | Holds                                                        |
-| --------- | --------------------- | ------------------------------------------------------------ |
-| `gate`    | a tag                 | the gate, as on every pull request                           |
-| `build`   | a tag, a branch, a PR | `npm ci`, every build and the apt index; no secret, no write |
-| `dry-run` | a pull request        | a throwaway key                                              |
-| `publish` | a tag, after `build`  | the release key and write access                             |
+| Job       | Runs on               | Holds                                                                |
+| --------- | --------------------- | -------------------------------------------------------------------- |
+| `gate`    | a tag                 | the gate, as on every pull request                                   |
+| `build`   | a tag, a branch, a PR | `npm ci`, every build and the apt index; a read-only token, no write |
+| `dry-run` | a pull request        | a throwaway key                                                      |
+| `publish` | a tag, after `build`  | the release key and write access                                     |
 
 The key is only in `publish`, which runs no npm and uses actions pinned to a commit, so nothing a
 dependency's install script does can reach it. `build` hands the packages over as a workflow
