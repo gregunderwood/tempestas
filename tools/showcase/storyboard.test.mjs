@@ -193,6 +193,7 @@ describe('the storyboard', () => {
         id: 'configuration-api',
         kind: 'api-examples',
         commit: OLD_COMMIT,
+        reason: 'the changes since 0ld0000 are unknown',
         command: 'tools/showcase/api-capture.sh 270',
       },
     ]);
@@ -645,6 +646,281 @@ describe('freshness', () => {
     assert.equal(
       storyboard.stale[0].command,
       'tools/pr-screenshots.sh 270 nodes/sim-pi',
+    );
+  });
+});
+
+describe('evidence captured before head', () => {
+  const NITS_CLEAN_UP = [
+    'apps/server/src/app/nodes/node-configurations.service.spec.ts',
+    'docs/Showcase.md',
+  ];
+  const DOCS_ONLY = ['docs/Safety.md', 'README.md', 'apps/web/README.md'];
+  const NODE_CARD_FIX = ['apps/web/src/app/nodes/node-card.component.ts'];
+  const SCREENSHOTS_COMMIT = 'fed4321';
+
+  function buildCapturedEarlier(changedFiles, plan = PLAN) {
+    const inputs = buildInputs({ plan });
+    const screenshots = readEvidenceFromComments([
+      {
+        body: SCREENSHOTS_COMMENT.replaceAll(
+          HEAD.slice(0, 7),
+          SCREENSHOTS_COMMIT,
+        ),
+      },
+    ]);
+    const evidence = [
+      ...screenshots,
+      { ...WALKTHROUGH_ITEM, commit: OLD_COMMIT },
+      API_ITEM,
+      { ...RED_GREEN_ITEM, commit: OLD_COMMIT },
+    ];
+    return buildStoryboard({
+      ...inputs,
+      evidence,
+      changedFilesSinceCapture: {
+        [OLD_COMMIT]: changedFiles,
+        [SCREENSHOTS_COMMIT]: changedFiles,
+      },
+    });
+  }
+
+  function listStaleIds(storyboard) {
+    return storyboard.stale.map((item) => item.id);
+  }
+
+  it('stays current when the clean-up touched only a spec constant and a docs file', () => {
+    const storyboard = buildCapturedEarlier(NITS_CLEAN_UP);
+    assert.deepEqual(storyboard.stale, []);
+    assert.deepEqual(storyboard.recaptureCommands, []);
+  });
+
+  it('stays current after a docs-only commit', () => {
+    const storyboard = buildCapturedEarlier(DOCS_ONLY);
+    assert.deepEqual(storyboard.stale, []);
+  });
+
+  it('lists the screenshots and walkthrough when a component on their page changed', () => {
+    const storyboard = buildCapturedEarlier(NODE_CARD_FIX);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+    ]);
+    assert.deepEqual(storyboard.stale[0], {
+      id: 'pr-screenshots',
+      kind: 'screenshots',
+      commit: SCREENSHOTS_COMMIT,
+      reason:
+        'changed since fed4321: apps/web/src/app/nodes/node-card.component.ts',
+      command: 'tools/pr-screenshots.sh 270 nodes/sim-pi',
+    });
+    assert.deepEqual(storyboard.recaptureCommands, [
+      'tools/pr-screenshots.sh 270 nodes/sim-pi',
+      'tools/showcase/walkthrough.sh 270 node-configuration',
+    ]);
+  });
+
+  it('lists the API examples, and the proof whose project it is, when the server changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/server/src/app/nodes/nodes.controller.ts',
+      'libs/contracts/src/node.ts',
+      'libs/contracts/src/zone.ts',
+      'libs/contracts/src/index.ts',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+      'refused-send-proof',
+    ]);
+    assert.equal(
+      storyboard.stale[2].reason,
+      'changed since 0ld0000: apps/server/src/app/nodes/nodes.controller.ts, libs/contracts/src/node.ts, libs/contracts/src/zone.ts and 1 more',
+    );
+  });
+
+  it('counts the screenshots and walkthrough stale when the web app outside its source changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web/public/favicon.ico',
+      'apps/web/project.json',
+      'apps/web/proxy.conf.json',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+    ]);
+  });
+
+  it('counts what the server shows stale when its build config changed', () => {
+    const storyboard = buildCapturedEarlier(['apps/server/webpack.config.js']);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+      'refused-send-proof',
+    ]);
+  });
+
+  it('keeps the screenshots current after a lint or tsconfig edit in the web app', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web/eslint.config.mjs',
+      'apps/web/tsconfig.app.json',
+    ]);
+    assert.deepEqual(storyboard.stale, []);
+  });
+
+  it('lists a red-green proof when its own spec changed, and only that', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/server/src/app/nodes/refusal.spec.ts',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['refused-send-proof']);
+  });
+
+  it('lists a red-green proof when its project changed outside the app source', () => {
+    const storyboard = buildCapturedEarlier(['apps/server/vite.config.mts']);
+    assert.deepEqual(listStaleIds(storyboard), ['refused-send-proof']);
+  });
+
+  it('counts a walkthrough stale when its own script changed', () => {
+    const storyboard = buildCapturedEarlier([WALKTHROUGH_ITEM.script]);
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+  });
+
+  it('counts a walkthrough stale when its recorder changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web-e2e/src/support/walkthrough/overlays.ts',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+  });
+
+  it('counts a walkthrough stale when a helper its script imports changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web-e2e/src/support/simulated-pi.ts',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+  });
+
+  it('counts a walkthrough stale when its stack setup changed, but not for a stack spec', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web-e2e/src/stack/test-devices.ts',
+      'apps/web-e2e/src/stack/device-form.spec.ts',
+    ]);
+    assert.deepEqual(
+      storyboard.stale[0].reason,
+      'changed since 0ld0000: apps/web-e2e/src/stack/test-devices.ts',
+    );
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+  });
+
+  it('counts everything captured on a stack stale when the readings it is seeded with changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'tools/lib/simulated-readings.mjs',
+      'tools/lib/simulated-readings.test.mjs',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+    ]);
+    assert.equal(
+      storyboard.stale[0].reason,
+      'changed since fed4321: tools/lib/simulated-readings.mjs',
+    );
+  });
+
+  it('counts the screenshots stale when their capture tool changed', () => {
+    const storyboard = buildCapturedEarlier(['tools/pr-screenshots.sh']);
+    assert.deepEqual(listStaleIds(storyboard), ['pr-screenshots']);
+  });
+
+  it('counts a walkthrough stale when its pacing or captions changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'tools/showcase/pacing.mjs',
+      'tools/showcase/caption-placement.mjs',
+      'tools/showcase/pacing.test.mjs',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+    assert.equal(
+      storyboard.stale[0].reason,
+      'changed since 0ld0000: tools/showcase/pacing.mjs, tools/showcase/caption-placement.mjs',
+    );
+  });
+
+  it('counts a walkthrough stale when the tool and stack that record it changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'tools/showcase/walkthrough.sh',
+      'apps/web-e2e/playwright.walkthrough.config.ts',
+      'tools/e2e-stack.sh',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+  });
+
+  it('counts the API examples stale when the fake stack they run on changed', () => {
+    const storyboard = buildCapturedEarlier(['tools/lib/fake-stack.sh']);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+    ]);
+  });
+
+  it('counts the API examples stale when their capture tool changed', () => {
+    const storyboard = buildCapturedEarlier(['tools/showcase/api-capture.mjs']);
+    assert.deepEqual(listStaleIds(storyboard), ['configuration-api']);
+  });
+
+  it('counts every item stale when the installed packages changed', () => {
+    const storyboard = buildCapturedEarlier(['package-lock.json']);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+      'refused-send-proof',
+    ]);
+  });
+
+  it('lists a red-green proof when only a shared library its spec imports changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'libs/domain/src/lib/thermostat.ts',
+    ]);
+    assert.ok(listStaleIds(storyboard).includes('refused-send-proof'));
+    assert.equal(
+      storyboard.stale.find((item) => item.id === 'refused-send-proof').reason,
+      'changed since 0ld0000: libs/domain/src/lib/thermostat.ts',
+    );
+  });
+
+  it('counts an item stale, with the reason, when its capture commit cannot be found', () => {
+    const storyboard = buildCapturedEarlier(null);
+    assert.deepEqual(
+      storyboard.stale.map((item) => item.reason),
+      [
+        'capture commit fed4321 cannot be found',
+        'capture commit 0ld0000 cannot be found',
+        'capture commit 0ld0000 cannot be found',
+        'capture commit 0ld0000 cannot be found',
+      ],
+    );
+  });
+
+  it('marks current evidence as captured before head, not as stale', () => {
+    const storyboard = buildCapturedEarlier(NITS_CLEAN_UP);
+    const [reference] = findScene(storyboard, 'configuration-api').evidence;
+    assert.equal(reference.isStale, false);
+    assert.equal(reference.isCapturedAtHead, false);
+  });
+
+  it('shows a proof as run when nothing it runs changed since', () => {
+    const plan = structuredClone(PLAN);
+    plan.evidence.find((item) => item.kind === 'safety').details.provenBy = [
+      'apps/server/src/app/nodes/refusal.spec.ts',
+    ];
+    const storyboard = buildCapturedEarlier(NITS_CLEAN_UP, plan);
+    const safety = findScene(storyboard, 'nothing-sent-unseen');
+    assert.equal(safety.content.isProven, true);
+    assert.match(
+      safety.narration,
+      /green at 0ld0000 in the red-green run, and nothing it runs has changed since/,
     );
   });
 });

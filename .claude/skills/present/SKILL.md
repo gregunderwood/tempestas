@@ -40,8 +40,9 @@ Then it writes:
   still and video straight from the PR's media folder.
 
 It reads the manifest in this checkout, or the PR's marked comments when there is none. It prints
-evidence captured before head as **stale**, any planned evidence it left out, and a warning for any
-picture or video the media folder does not answer for.
+as **stale** the evidence a commit since its capture changed a file of, with why, any planned
+evidence it left out, and a warning for any picture or video the media folder does not answer for.
+Evidence captured before head that nothing since has touched stays current.
 
 ## 2. Recapture stale evidence
 
@@ -49,8 +50,7 @@ Run each command it prints, from a clean checkout of the PR's head, with `AWS_PR
 They post fresh comments, so run step 1 again afterwards and check nothing is stale. Present does
 not recapture by itself: capture is slow and uses the shared stacks. If the AWS sign-in has
 expired, or you were asked not to recapture, say so and present what there is: each stale slide's
-footer says when it was captured. If the PR says why a capture taken before head still shows head,
-such as a later commit that does not touch the recorded flow, say that in the slide's narration.
+footer says when it was captured.
 
 ## 3. Write the narration
 

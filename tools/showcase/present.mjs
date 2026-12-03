@@ -12,6 +12,7 @@ import {
 import { fetchPlan, gitHubIssueComments } from './plan-comment.mjs';
 import { describeReviewState } from './review-rounds.mjs';
 import { manifestPath } from './showcase-manifest.mjs';
+import { readChangedFilesSinceCapture } from './capture-changes.mjs';
 import { buildStoryboard, shortenCommit } from './storyboard.mjs';
 
 export const PRESENTATION_MARKER = '<!-- showcase-presentation -->';
@@ -27,11 +28,13 @@ const COMPLETED = 'completed';
 
 const USAGE = `Usage, from tools/showcase/present.sh:
   present.mjs gather <pr> [--fresh]     check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
+  present.mjs stale <pr>                list the evidence that changed since its capture, with the commands that capture it again, at any point in review
   present.mjs render <pr>               render the deck page again from storyboard.json
   present.mjs comment <pr> <deck url>   post or update the Presentation comment`;
 
 const COMMANDS = {
   gather: { argumentCount: 1, options: [FRESH_OPTION], run: gatherAndRender },
+  stale: { argumentCount: 1, options: [], run: listStaleEvidence },
   render: { argumentCount: 1, options: [], run: renderFromStoryboard },
   comment: { argumentCount: 2, options: [], run: postPresentationComment },
 };
@@ -148,7 +151,7 @@ export function renderPresentationComment(storyboard, deckUrl) {
   if (storyboard.stale.length > 0) {
     lines.push(
       '',
-      `Captured before head and not recaptured: ${storyboard.stale.map((item) => `\`${item.id}\` at \`${shortenCommit(item.commit ?? 'unknown')}\``).join(', ')}.`,
+      `Changed since capture and not recaptured: ${storyboard.stale.map((item) => `\`${item.id}\` at \`${shortenCommit(item.commit ?? 'unknown')}\``).join(', ')}.`,
     );
   }
   if (storyboard.leftOut.length > 0) {
@@ -185,25 +188,44 @@ async function gatherAndRender(pullRequestNumber, { isFresh }) {
   const gate = requireGateGreenAtHead(pullRequest);
   requireHeadPushedAndClean(pullRequest);
   requireNoEditedStoryboard(paths, pullRequest, isFresh);
-  const plan = await readPlanIfAny(pullRequest.body);
-  const evidence = combineEvidence(
-    readManifestItems(pullRequestNumber),
-    readEvidenceFromComments(comments),
-    pullRequest.headSha,
-  );
-  const storyboard = buildStoryboard({
+  const storyboard = await buildStoryboardFromEvidence(
     pullRequest,
-    plan,
-    evidence,
-    evidenceData: await fetchEvidenceData(evidence),
     comments,
     gate,
-    builtAt: new Date().toISOString(),
-  });
+  );
   await warnOfUnreachableMedia(listDeckMedia(storyboard));
   writeJson(paths.storyboard, storyboard);
   writeDeckFiles(storyboard, paths);
   reportGathered(storyboard, paths);
+}
+
+async function listStaleEvidence(pullRequestNumber) {
+  const pullRequest = readPullRequest(pullRequestNumber);
+  const comments = await gitHubIssueComments.list(pullRequestNumber);
+  requireHeadPushedAndClean(pullRequest);
+  reportStale(await buildStoryboardFromEvidence(pullRequest, comments, null));
+}
+
+async function buildStoryboardFromEvidence(pullRequest, comments, gate) {
+  const plan = await readPlanIfAny(pullRequest.body);
+  const evidence = combineEvidence(
+    readManifestItems(pullRequest.number),
+    readEvidenceFromComments(comments),
+    pullRequest.headSha,
+  );
+  return buildStoryboard({
+    pullRequest,
+    plan,
+    evidence,
+    evidenceData: await fetchEvidenceData(evidence),
+    changedFilesSinceCapture: readChangedFilesSinceCapture(
+      evidence,
+      pullRequest,
+    ),
+    comments,
+    gate,
+    builtAt: new Date().toISOString(),
+  });
 }
 
 function readPullRequest(pullRequestNumber) {
@@ -377,16 +399,16 @@ function reportGathered(storyboard, paths) {
 
 function reportStale(storyboard) {
   if (storyboard.stale.length === 0) {
-    console.log('Every evidence item was captured at head.');
+    console.log(
+      'Every evidence item is current: nothing it shows has changed since its capture.',
+    );
     return;
   }
   console.log(
-    '\nStale: captured before head. Recapture, then run present again:',
+    '\nStale: something it shows changed since its capture. Recapture, then run present again:',
   );
   for (const item of storyboard.stale) {
-    console.log(
-      `  ${item.id} (${item.kind}) at ${shortenCommit(item.commit ?? 'unknown')}`,
-    );
+    console.log(`  ${item.id} (${item.kind}): ${item.reason}`);
   }
   for (const command of storyboard.recaptureCommands) {
     console.log(`  $ ${command}`);

@@ -240,6 +240,11 @@ describe('arguments', () => {
     assert.throws(() => parseArguments(['render', '268', '--fresh']), /Usage/);
     assert.throws(() => parseArguments(['gather', '268', '--force']), /Usage/);
   });
+
+  it('takes stale with a PR number, to list what to capture again during review', () => {
+    assert.equal(parseArguments(['stale', '268']).pullRequest, 268);
+    assert.throws(() => parseArguments(['stale', '268', '--fresh']), /Usage/);
+  });
 });
 
 describe('the gate at head', () => {

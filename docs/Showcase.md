@@ -164,13 +164,27 @@ Each capture tool adds or replaces its own items in
 }
 ```
 
-`present` reads the plan and the manifest. Any item whose `commit` is not the PR head is stale and
-is captured again first. The manifest lives only in the checkout that captured, so `present`
-elsewhere reads the same items back from the PR's marked comments, and it always reads the
-screenshots from the `<!-- pr-screenshots -->` comment, since `tools/pr-screenshots.sh` writes no
-manifest items. Media goes to S3 through
-[../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh), like the screenshots: see
-[Testing.md, Where PR media is stored](Testing.md#where-pr-media-is-stored).
+`present` reads the plan and the manifest. An item is stale only when a commit since its capture
+changed a file it shows, read from `git diff --name-only --no-renames <capture> <head>`. Every kind
+counts `package-lock.json`, since a dependency bump changes what the app does. For screenshots, that
+is anything under `apps/web/src`, `apps/web/public`, `apps/server/src` or `libs/`, the web app's
+`project.json` and `proxy.conf.json`, the server's `webpack.config.js`, plus
+`tools/pr-screenshots.sh`, its seeders and `tools/lib/`. For a walkthrough, it is the same app
+sources, its own script, everything its script builds on under `apps/web-e2e/src/support/` and
+`apps/web-e2e/src/stack/`, and what records it: `tools/showcase/walkthrough.sh`, its Playwright
+config, the pacing, caption, cursor, timeline and encoding modules, `tools/e2e-stack.sh` and
+`tools/lib/`. For API examples, it is `apps/server/src`, the server's `webpack.config.js`, `libs/`,
+`tools/showcase/api-capture.sh` and the modules it runs, and `tools/lib/`. For a red-green proof, it
+is the spec itself, anything else in its project, and `libs/`. Markdown files never count, and other
+specs count only for the red-green proof that runs them. The rules are one table,
+`EVIDENCE_DEPENDENCIES` in `storyboard.mjs`. A capture commit missing here is fetched from the PR;
+one that cannot be found leaves its item stale, with that reason. Only a stale item is captured
+again: `tools/showcase/present.sh stale <pr>` lists them, with why and the command for each, at any
+point in review. The manifest lives only in the checkout that captured, so `present` elsewhere reads
+the same items back from the PR's marked comments, and it always reads the screenshots from the
+`<!-- pr-screenshots -->` comment, since `tools/pr-screenshots.sh` writes no manifest items. Media
+goes to S3 through [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh), like
+the screenshots: see [Testing.md, Where PR media is stored](Testing.md#where-pr-media-is-stored).
 
 ## Capturing API examples and a red-green proof
 
@@ -409,9 +423,10 @@ tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/
   shown as **planned** until the PR shows it ran: the red-green spec at exactly the path the proof
   names, green at head, or a "Verified locally" bullet that opens `Bench run on <host>:` (the lead
   may be bold) for a proof that names that host. A proof is never read from other prose.
-- **Stale evidence is listed with the command that captures it again.** `present` does not
-  recapture itself, since capture is slow and uses the shared stacks. A stale slide's footer says
-  which commit it was captured at.
+- **Stale evidence is listed with why and the command that captures it again.** `present` does
+  not recapture itself, since capture is slow and uses the shared stacks. A slide's footer says
+  which commit its evidence was captured at, and either "nothing it shows has changed since" or,
+  when stale, that it is older than head.
 - **The deck page** is `dist/showcase/<pr>/deck/index.html` with `deck.css`: one `<section>` per
   slide, 1920 × 1080, its speaker notes in an `<aside>`. Slides link each screenshot, still and
   walkthrough video by its media bucket URL, so nothing is uploaded with the deck but the page and
@@ -471,9 +486,10 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, suc
   the steps after merge. Once one is dropped, nothing of a lower priority goes in. A walkthrough
   longer than the budget is still played whole, and the tool warns. What is left out is printed and
   listed in the comment.
-- **Evidence captured at another commit says so**, as "Captured at `<commit>`, not at head
-  `<head>`", on its card or in the corner of its picture, and the comment lists it. The other commit
-  may be older than head or a later build, such as a walkthrough recorded on another branch.
+- **Stale evidence says so**, as "Captured at `<commit>`, not at head `<head>`", on its card or in
+  the corner of its picture, and the comment lists it. Evidence captured before head that nothing
+  since has changed carries no note. The other commit may be older than head or a later build, such
+  as a walkthrough recorded on another branch.
 - **Cards are HTML** shot by the same Chrome the walkthroughs record with, so the fonts match. The
   reel encodes every part itself, walkthrough included, with the H.264 settings in
   `video-encoding.mjs`, so the parts join without encoding again. It needs the system ffmpeg and

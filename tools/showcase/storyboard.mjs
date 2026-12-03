@@ -52,6 +52,53 @@ const GATE_CHECK = /\bgate\b|run-many/i;
 const CHECK_START = /^[A-Z0-9`]/;
 const SLIDE_ID_UNSAFE = /[^A-Za-z0-9_-]+/g;
 const PLAN_EVIDENCE_ID = 'showcase-plan';
+const INSTALLED_PACKAGES = 'package-lock.json';
+const SHARED_LIBRARIES = 'libs/';
+const CAPTURE_LIBRARIES = 'tools/lib/';
+const SERVER_SOURCES = [
+  'apps/server/src/',
+  'apps/server/webpack.config.js',
+  SHARED_LIBRARIES,
+];
+const WEB_SOURCES = [
+  'apps/web/src/',
+  'apps/web/public/',
+  'apps/web/project.json',
+  'apps/web/proxy.conf.json',
+];
+const APP_SOURCES = [...WEB_SOURCES, ...SERVER_SOURCES];
+const ALL_PROJECTS = ['apps/', SHARED_LIBRARIES, INSTALLED_PACKAGES];
+const SCREENSHOT_SETUP = [
+  'tools/pr-screenshots.sh',
+  'tools/seed-reading-history.mjs',
+  'tools/seed-runtime-history.mjs',
+  CAPTURE_LIBRARIES,
+];
+const WALKTHROUGH_SETUP = [
+  'apps/web-e2e/src/support/',
+  'apps/web-e2e/src/stack/',
+  'apps/web-e2e/playwright.walkthrough.config.ts',
+  'tools/showcase/walkthrough.sh',
+  'tools/showcase/walkthrough-media.mjs',
+  'tools/showcase/pacing.mjs',
+  'tools/showcase/caption-placement.mjs',
+  'tools/showcase/cursor-placement.mjs',
+  'tools/showcase/walkthrough-timeline.mjs',
+  'tools/showcase/video-encoding.mjs',
+  'tools/showcase/frame-timeline.mjs',
+  'tools/e2e-stack.sh',
+  CAPTURE_LIBRARIES,
+];
+const API_EXAMPLE_SETUP = [
+  'tools/showcase/api-capture.sh',
+  'tools/showcase/api-capture.mjs',
+  'tools/showcase/api-examples.mjs',
+  CAPTURE_LIBRARIES,
+];
+const NEVER_SHOWN_FILE = /\.md$/i;
+const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
+const PROJECT_ROOT = /^((?:apps|libs)\/[^/]+\/)/;
+const CHANGED_FILES_NAMED_AT_MOST = 3;
 
 const RECAPTURE_COMMANDS = {
   screenshots: (context, item) =>
@@ -63,6 +110,23 @@ const RECAPTURE_COMMANDS = {
   'red-green': (context) =>
     `tools/showcase/red-green.sh ${context.pullRequest.number}`,
   reel: (context) => `tools/showcase/reel.sh ${context.pullRequest.number}`,
+};
+
+// A path ending in a slash covers everything under it but tests, which change nothing on screen; any other path is one file.
+const EVIDENCE_DEPENDENCIES = {
+  screenshots: () => [...APP_SOURCES, INSTALLED_PACKAGES, ...SCREENSHOT_SETUP],
+  walkthrough: (context, item) => [
+    ...APP_SOURCES,
+    INSTALLED_PACKAGES,
+    ...WALKTHROUGH_SETUP,
+    ...listWalkthroughScripts(context, item),
+  ],
+  'api-examples': () => [
+    ...SERVER_SOURCES,
+    INSTALLED_PACKAGES,
+    ...API_EXAMPLE_SETUP,
+  ],
+  'red-green': (context, item) => listRedGreenDependencies(context, item),
 };
 
 const EVIDENCE_SCENE_BUILDERS = {
@@ -122,6 +186,7 @@ function createContext({
   plan,
   evidence,
   evidenceData,
+  changedFilesSinceCapture,
   comments,
   gate,
 }) {
@@ -130,6 +195,7 @@ function createContext({
     plan,
     evidence,
     evidenceData: evidenceData ?? {},
+    changedFilesSinceCapture: changedFilesSinceCapture ?? {},
     comments: comments ?? [],
     gate: gate ?? null,
     headSha: pullRequest.headSha,
@@ -158,15 +224,92 @@ export function describeExchangeStatus(exchange) {
     : String(exchange.status);
 }
 
+// changedFilesSinceCapture maps each capture commit to `git diff --name-only <capture> <head>`, or to null when the commit cannot be found.
+export function findStaleReason(context, item) {
+  if (isCapturedAt(item, context.headSha)) return null;
+  if (!item.commit) return 'no capture commit is recorded';
+  const capturedAt = shortenCommit(item.commit);
+  const listDependencies = EVIDENCE_DEPENDENCIES[item.kind];
+  if (!listDependencies) return `captured at ${capturedAt}, not at head`;
+  const changedFiles = context.changedFilesSinceCapture[item.commit];
+  if (changedFiles === undefined)
+    return `the changes since ${capturedAt} are unknown`;
+  if (changedFiles === null)
+    return `capture commit ${capturedAt} cannot be found`;
+  const dependencies = listDependencies(context, item);
+  const changedDependencies = changedFiles.filter(
+    (file) => !NEVER_SHOWN_FILE.test(file) && isCoveredBy(dependencies, file),
+  );
+  if (changedDependencies.length === 0) return null;
+  return `changed since ${capturedAt}: ${summarizeFiles(changedDependencies)}`;
+}
+
+export function isStale(context, item) {
+  return findStaleReason(context, item) !== null;
+}
+
+function isCoveredBy(dependencies, file) {
+  return dependencies.some((dependency) =>
+    dependency.endsWith('/')
+      ? file.startsWith(dependency) && !TEST_FILE.test(file)
+      : file === dependency,
+  );
+}
+
+function summarizeFiles(files) {
+  const named = files.slice(0, CHANGED_FILES_NAMED_AT_MOST).join(', ');
+  const unnamedCount = files.length - CHANGED_FILES_NAMED_AT_MOST;
+  return unnamedCount > 0 ? `${named} and ${unnamedCount} more` : named;
+}
+
+function listWalkthroughScripts(context, item) {
+  const plannedScripts = listPlanItemsFor(context, item).map(
+    (planItem) => planItem.details.script,
+  );
+  return [item.script, ...plannedScripts].filter(Boolean);
+}
+
+// A spec is judged with its whole project and the shared libraries, since a change to a helper or config there can turn it red.
+function listRedGreenDependencies(context, item) {
+  const specs = listRedGreenSpecs(context, item);
+  if (specs.length === 0) return ALL_PROJECTS;
+  return [
+    ...specs.flatMap((spec) => [spec, spec.match(PROJECT_ROOT)?.[1] ?? spec]),
+    SHARED_LIBRARIES,
+    INSTALLED_PACKAGES,
+  ];
+}
+
+function listRedGreenSpecs(context, item) {
+  const proven = findProvenItem(context, item);
+  if (proven) return proven.specs.map((spec) => spec.spec);
+  return listPlanItemsFor(context, item).flatMap(
+    (planItem) => planItem.details.specs ?? [],
+  );
+}
+
+function findProvenItem(context, item) {
+  return (
+    context.evidenceData[item.files?.data]?.items?.find(
+      (candidate) => candidate.id === item.id,
+    ) ?? null
+  );
+}
+
 function listStaleEvidence(context) {
-  return context.evidence
-    .filter((item) => !isCapturedAt(item, context.headSha))
-    .map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      commit: item.commit ?? null,
-      command: describeRecapture(context, item),
-    }));
+  return context.evidence.flatMap((item) => {
+    const reason = findStaleReason(context, item);
+    if (reason === null) return [];
+    return [
+      {
+        id: item.id,
+        kind: item.kind,
+        commit: item.commit ?? null,
+        reason,
+        command: describeRecapture(context, item),
+      },
+    ];
+  });
 }
 
 function describeRecapture(context, item) {
@@ -355,7 +498,8 @@ function referToEvidence(context, item) {
     id: item.id,
     kind: item.kind,
     commit: item.commit ?? null,
-    isStale: !isCapturedAt(item, context.headSha),
+    isStale: isStale(context, item),
+    isCapturedAtHead: isCapturedAt(item, context.headSha),
   };
 }
 
@@ -646,30 +790,33 @@ function buildSafetyScenes(context) {
 
 // The plan is written before the work, so a proof counts only once the PR shows it ran, never from prose.
 function findProofShown(context, proof) {
-  const redGreenRun = findRedGreenRunAtHead(context, proof);
+  const redGreenRun = findCurrentRedGreenRun(context, proof);
   if (redGreenRun) return redGreenRun;
   const benchHost = findBenchHostNamed(context, proof);
   if (benchHost) return `the bench run on ${benchHost} in Verified locally`;
   return null;
 }
 
-function findRedGreenRunAtHead(context, proof) {
+function findCurrentRedGreenRun(context, proof) {
   const redGreenItems = context.evidence.filter(
-    (item) => item.kind === 'red-green' && isCapturedAt(item, context.headSha),
+    (item) => item.kind === 'red-green' && !isStale(context, item),
   );
   for (const item of redGreenItems) {
-    const proven = context.evidenceData[item.files?.data]?.items?.find(
-      (candidate) => candidate.id === item.id,
-    );
-    const spec = proven?.specs.find(
+    const spec = findProvenItem(context, item)?.specs.find(
       (candidate) =>
         isSameSpec(candidate.spec, proof) &&
         candidate.verdict !== VERDICTS.failsAtHead,
     );
-    if (spec)
-      return `green at head, ${shortenCommit(item.commit)}, in the red-green run`;
+    if (spec) return describeGreenRun(context, item);
   }
   return null;
+}
+
+function describeGreenRun(context, item) {
+  const capturedAt = shortenCommit(item.commit);
+  if (isCapturedAt(item, context.headSha))
+    return `green at head, ${capturedAt}, in the red-green run`;
+  return `green at ${capturedAt} in the red-green run, and nothing it runs has changed since`;
 }
 
 function isSameSpec(specPath, proof) {
