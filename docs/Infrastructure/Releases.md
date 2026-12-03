@@ -20,6 +20,7 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 - [../../tools/check-release-tampering.sh](../../tools/check-release-tampering.sh) — proves the check refuses a changed package, a rewritten `SHA256SUMS` and a package it does not list
 - [../../tools/publish-release.sh](../../tools/publish-release.sh) — publishes the signed folder as a draft, verifies the draft as downloaded, then makes it public
 - [../../tools/lib/release-files.sh](../../tools/lib/release-files.sh) — the file and key names the release scripts share
+- [../../tools/build-apt-index.sh](../../tools/build-apt-index.sh) — writes the release's `Packages` and `Release`, which `sign-release.sh` signs as `InRelease`
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`
 - [../../tools/create-release-key.sh](../../tools/create-release-key.sh) — makes the release key, once
 - [../../tools/protect-releases.sh](../../tools/protect-releases.sh) — keeps the key to `v*` tags: an environment, a tag ruleset
@@ -32,11 +33,17 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 ```
 tempestas-archive-keyring_<product version>_all.deb
 tempestas-agent_<agent version>_all.deb
+tempestas-mirror_<product version>_all.deb
 tempestas-server_<product version>_arm64.deb
 tempestas-server_<product version>_amd64.deb
 SHA256SUMS        # sha256sum of every .deb
 SHA256SUMS.asc    # a detached, armoured signature of SHA256SUMS
+Packages          # the apt index: these packages and the earlier releases it keeps
+InRelease         # the apt Release, giving the hash of Packages, signed inline
 ```
+
+`Packages` and `InRelease` make the release a flat apt repository, which the
+[Apt Mirror](Apt%20Mirror.md) serves to the LAN.
 
 A pre-release's file names have `.` where the package version has `~`, as in
 `tempestas-agent_1.5.8.dev+896bde6_all.deb`, because GitHub renames a `~` on upload. The name is
@@ -48,12 +55,12 @@ last final release, so `v0.2.0`'s notes include what its release candidates had.
 
 ### The jobs
 
-| Job       | Runs on               | Holds                                         |
-| --------- | --------------------- | --------------------------------------------- |
-| `gate`    | a tag                 | the gate, as on every pull request            |
-| `build`   | a tag, a branch, a PR | `npm ci` and every build; no secret, no write |
-| `dry-run` | a pull request        | a throwaway key                               |
-| `publish` | a tag, after `build`  | the release key and write access              |
+| Job       | Runs on               | Holds                                                        |
+| --------- | --------------------- | ------------------------------------------------------------ |
+| `gate`    | a tag                 | the gate, as on every pull request                           |
+| `build`   | a tag, a branch, a PR | `npm ci`, every build and the apt index; no secret, no write |
+| `dry-run` | a pull request        | a throwaway key                                              |
+| `publish` | a tag, after `build`  | the release key and write access                             |
 
 The key is only in `publish`, which runs no npm and uses actions pinned to a commit, so nothing a
 dependency's install script does can reach it. `build` hands the packages over as a workflow
@@ -88,7 +95,9 @@ It needs `gpgv` and coreutils, not `gpg`: it unwraps an armoured key with `base6
 checks signatures with `sqv`, so a minimal trixie box may lack `gpgv`; the keyring package depends
 on it, and the script names it when it is missing. It stops with `REFUSED:` and a non-zero exit
 when the signature or a listed file does not match, or a `.deb` in the folder is not listed, since
-an install of `./*.deb` would take that too. The first install on a box has no key to check
+an install of `./*.deb` would take that too. When the release has an apt index it also checks
+`InRelease` against the key, `Packages` against `InRelease`, and that every package is in
+`Packages`. The first install on a box has no key to check
 against yet, so it trusts the one in this repository.
 
 ### A branch build
@@ -136,8 +145,8 @@ token bypasses the ruleset. A required reviewer on the `release` environment wou
 signing wait for a person's approval in the Actions page.
 
 **A pre-release is signed by the same key**, so a box that checks signatures trusts it as much as
-a final release. Whatever installs releases (#113, #184) takes only final ones unless told
-otherwise.
+a final release. Whatever installs releases takes only final ones unless told otherwise: the
+[Apt Mirror](Apt%20Mirror.md) serves pre-releases only with `TEMPESTAS_MIRROR_PRERELEASES=yes`.
 
 `sign-release.sh` checks every signature against the committed public half before publishing, so a
 secret that does not match the key the boxes trust stops the release.

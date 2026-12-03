@@ -1,0 +1,32 @@
+#!/bin/sh
+set -e
+
+SERVICE_USER=tempestas-mirror
+STATE_DIRECTORY=/var/lib/tempestas-mirror
+UNITS="tempestas-mirror-sync.timer tempestas-mirror-http.service"
+
+create_service_user() {
+  if ! getent passwd "$SERVICE_USER" >/dev/null; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$SERVICE_USER"
+  fi
+}
+
+# The HTTP server needs its folder before the first sync has filled it.
+create_state_directory() {
+  install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY" "$STATE_DIRECTORY/www"
+}
+
+start_mirror() {
+  systemctl daemon-reload
+  systemctl enable $UNITS >/dev/null
+  systemctl restart $UNITS
+  systemctl start --no-block tempestas-mirror-sync.service
+}
+
+if [ "$1" = configure ]; then
+  create_service_user
+  create_state_directory
+  if [ -d /run/systemd/system ]; then
+    start_mirror
+  fi
+fi

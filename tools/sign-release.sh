@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/sign-release.sh <release folder> <public key>
-# Signs the folder's SHA256SUMS with the private key in RELEASE_SIGNING_KEY, then checks it against the public key,
+# Signs the folder's SHA256SUMS, and its apt Release as InRelease, with the private key in RELEASE_SIGNING_KEY,
+# then checks both against the public key,
 # so a secret that does not match the key the packages carry stops the release before it is published.
 
 set -euo pipefail
@@ -24,4 +25,9 @@ trap 'rm -rf "${GNUPGHOME:?}"' EXIT
 printf '%s\n' "$RELEASE_SIGNING_KEY" | gpg --batch --quiet --import
 gpg --batch --yes --armor --detach-sign \
   --output "$RELEASE_FOLDER/$SIGNATURE_FILE" "$RELEASE_FOLDER/$SUMS_FILE"
+if [ -f "$RELEASE_FOLDER/$UNSIGNED_RELEASE_FILE" ]; then
+  gpg --batch --yes --clearsign \
+    --output "$RELEASE_FOLDER/$SIGNED_RELEASE_FILE" "$RELEASE_FOLDER/$UNSIGNED_RELEASE_FILE"
+  rm "$RELEASE_FOLDER/$UNSIGNED_RELEASE_FILE"
+fi
 "$HERE/tools/verify-release.sh" "$RELEASE_FOLDER" "$PUBLIC_KEY_FILE"

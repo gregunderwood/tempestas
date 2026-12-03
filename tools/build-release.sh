@@ -24,6 +24,7 @@ build_packages() {
   local architecture
   "$HERE/tools/build-keyring-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   "$HERE/tools/build-agent-deb.sh" "$OUTPUT_FOLDER" >/dev/null
+  "$HERE/tools/build-mirror-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   for architecture in "${SERVER_ARCHITECTURES[@]}"; do
     "$HERE/tools/build-server-deb.sh" "$architecture" "$OUTPUT_FOLDER" >/dev/null
   done

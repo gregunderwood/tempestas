@@ -1,0 +1,10 @@
+[Unit]
+Description=tempestas mirror: look for a new release every few hours
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=4h
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target
