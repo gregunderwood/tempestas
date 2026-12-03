@@ -19,7 +19,7 @@ CHECK_NAME="tempestas-lan-mirror-check-$$"
 NETWORK="$CHECK_NAME-lan"
 FORWARDER="$CHECK_NAME-forwarder"
 BOX_RELEASES=(bookworm trixie)
-AGENT_PACKAGE="${7:-tempestas-agent}"
+CHECKED_PACKAGE="${7:-tempestas-agent}"
 
 source "$HERE/tools/lib/console.sh"
 
@@ -67,9 +67,9 @@ show_github_out_of_reach() {
   echo "  $debian_release: github.com:443 is out of reach"
 }
 
-show_agent() {
+show_installed_version() {
   local debian_release="$1" step="$2"
-  echo "  $debian_release, $step: $(on_box "$debian_release" "dpkg-query -W -f '\${Package} \${Version}' $AGENT_PACKAGE")"
+  echo "  $debian_release, $step: $(on_box "$debian_release" "dpkg-query -W -f '\${Package} \${Version}' $CHECKED_PACKAGE")"
 }
 
 # Two dev agents built from the same agent code differ only by commit, which apt orders by hash, not by date.
@@ -89,14 +89,14 @@ for debian_release in "${BOX_RELEASES[@]}"; do
   say "A $debian_release box whose only way out is $MIRROR_HOST:$MIRROR_PORT"
   start_box "$debian_release"
   show_github_out_of_reach "$debian_release"
-  on_box "$debian_release" "apt-get update 2>&1 | sed 's/^/    /'; apt-cache policy $AGENT_PACKAGE | sed 's/^/    /'"
-  on_box "$debian_release" "apt-get install -y -qq $AGENT_PACKAGE=$OLDER_VERSION >/dev/null"
-  show_agent "$debian_release" "installed with apt"
+  on_box "$debian_release" "apt-get update 2>&1 | sed 's/^/    /'; apt-cache policy $CHECKED_PACKAGE | sed 's/^/    /'"
+  on_box "$debian_release" "apt-get install -y -qq $CHECKED_PACKAGE=$OLDER_VERSION >/dev/null"
+  show_installed_version "$debian_release" "installed with apt"
   on_box "$debian_release" "apt-get upgrade -y -qq >/dev/null"
-  show_agent "$debian_release" "after apt upgrade"
-  [ "$(on_box "$debian_release" "dpkg-query -W -f '\${Version}' $AGENT_PACKAGE")" = "$NEWER_VERSION" ] ||
+  show_installed_version "$debian_release" "after apt upgrade"
+  [ "$(on_box "$debian_release" "dpkg-query -W -f '\${Version}' $CHECKED_PACKAGE")" = "$NEWER_VERSION" ] ||
     fail "$debian_release did not upgrade to $NEWER_VERSION"
-  on_box "$debian_release" "apt-get install -y -qq --allow-downgrades $AGENT_PACKAGE=$OLDER_VERSION >/dev/null"
-  show_agent "$debian_release" "gone back with apt"
+  on_box "$debian_release" "apt-get install -y -qq --allow-downgrades $CHECKED_PACKAGE=$OLDER_VERSION >/dev/null"
+  show_installed_version "$debian_release" "gone back with apt"
 done
 echo "Bookworm and trixie installed, upgraded and went back from $MIRROR_HOST:$MIRROR_PORT with no route to GitHub"

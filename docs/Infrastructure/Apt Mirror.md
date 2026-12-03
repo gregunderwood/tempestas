@@ -44,7 +44,8 @@ candidates, so a mirror serving pre-releases may offer a version from both with 
 apt takes them as the same version.
 
 The `build` job writes the index, after downloading the earlier releases and checking each against
-the committed key. `publish` signs it as `InRelease`, and refuses a `Packages` with no `Release`
+the committed key. It refuses while an earlier tag it would keep is not yet a public release, so an
+index never leaves one out. `publish` signs it as `InRelease`, and refuses a `Packages` with no `Release`
 beside it. A branch build's index has no earlier releases and no signature.
 
 ### What the mirror does
@@ -66,7 +67,8 @@ beside it. A branch build's index has no earlier releases and no signature.
 6. deletes every file the new index does not list.
 
 Anything that does not check out stops the sync with `REFUSED:` and a non-zero exit, and the mirror
-keeps serving what it had. `journalctl -u tempestas-mirror-sync` shows each run.
+keeps serving what it had. A sync that cannot reach GitHub stops with `FAILED:` and the URL, and
+tries again on the next timer. `journalctl -u tempestas-mirror-sync` shows each run.
 
 `tempestas-mirror-http.service` serves `/var/lib/tempestas-mirror/www` on port 8642, with
 Python's own HTTP server: the files are public and every box checks them, so it needs no more. It

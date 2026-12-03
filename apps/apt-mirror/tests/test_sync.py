@@ -1,12 +1,18 @@
 import dataclasses
 import shutil
+import socket
 from datetime import UTC, datetime
 
 import pytest
 
 from conftest import make_release, read_served_packages
 from tempestas_mirror.apt_index import PACKAGES_FILE
-from tempestas_mirror.sync import MirrorRefusal, sync_mirror
+from tempestas_mirror.sync import (
+    DownloadFailure,
+    MirrorRefusal,
+    download_over_http,
+    sync_mirror,
+)
 
 
 def list_served_files(settings):
@@ -226,3 +232,16 @@ def test_stops_a_package_download_at_its_signed_size(tmp_path, settings, fake_gi
     with pytest.raises(MirrorRefusal, match="larger than the .* bytes expected of it"):
         sync_mirror(settings, fake_github.download)
     assert_still_serving_the_good_release(settings)
+
+
+def find_closed_port():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def test_names_the_url_it_could_not_reach(tmp_path):
+    unreachable_url = f"http://127.0.0.1:{find_closed_port()}/releases"
+
+    with pytest.raises(DownloadFailure, match=f"Could not download {unreachable_url}"):
+        download_over_http(unreachable_url, tmp_path / "releases.json", 1024)

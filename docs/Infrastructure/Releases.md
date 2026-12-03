@@ -83,6 +83,10 @@ draft exists, a partial upload or a download that does not verify, leaves that d
 only to you. Delete it before re-running the job or tagging again: a second draft for the same tag
 means gh may publish either one.
 
+Push the next tag only once the previous release is public. A release's index lists the two newest
+earlier releases of its kind, so `build` refuses while one of those is tagged but not yet public,
+such as two tags pushed together; run the refused job again once the earlier release is out.
+
 ### Checking one on a box
 
 ```bash

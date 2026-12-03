@@ -8,8 +8,18 @@ from pathlib import Path
 
 from tempestas_mirror.bench import add_bench_builds, clear_bench_builds
 from tempestas_mirror.release_index import write_release_index
-from tempestas_mirror.releases import choose_earlier_releases, parse_releases
-from tempestas_mirror.sync import MirrorRefusal, MirrorSettings, read_settings, sync_mirror
+from tempestas_mirror.releases import (
+    choose_earlier_releases,
+    find_unpublished_earlier_tags,
+    parse_releases,
+)
+from tempestas_mirror.sync import (
+    DownloadFailure,
+    MirrorRefusal,
+    MirrorSettings,
+    read_settings,
+    sync_mirror,
+)
 
 KEPT_EARLIER_RELEASES = 2
 
@@ -36,6 +46,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     choose_earlier.add_argument("tag")
     choose_earlier.add_argument("releases_json", type=Path, help="the GitHub Releases list")
+    choose_earlier.add_argument(
+        "git_tags", type=Path, help="the release tags in this tag's history, one per line"
+    )
     add_bench = commands.add_parser(
         "add-bench-builds", help="serve branch builds, unsigned, to bench boxes"
     )
@@ -51,6 +64,16 @@ def write_index(settings: MirrorSettings, arguments: argparse.Namespace) -> str:
 
 def print_earlier_releases(settings: MirrorSettings, arguments: argparse.Namespace) -> str:
     releases = parse_releases(arguments.releases_json.read_text())
+    git_tags = arguments.git_tags.read_text().split()
+    unpublished = find_unpublished_earlier_tags(
+        releases, arguments.tag, git_tags, KEPT_EARLIER_RELEASES
+    )
+    if unpublished:
+        raise MirrorRefusal(
+            f"{', '.join(unpublished)} is tagged but not yet a public release with an apt index, "
+            f"so {arguments.tag}'s index would leave it out. Run this job again once it is public, "
+            "or delete the tag of a release that was withdrawn."
+        )
     kept = choose_earlier_releases(releases, arguments.tag, KEPT_EARLIER_RELEASES)
     return "\n".join(release.tag for release in kept)
 
@@ -75,6 +98,9 @@ def main() -> int:
         print(run_command(build_parser().parse_args()))
     except MirrorRefusal as refusal:
         print(f"REFUSED: {refusal}", file=sys.stderr)
+        return 1
+    except DownloadFailure as failure:
+        print(f"FAILED: {failure}", file=sys.stderr)
         return 1
     return 0
 

@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -58,6 +59,10 @@ class MirrorRefusal(Exception):
     """A release the mirror will not serve; it keeps serving the one it had."""
 
 
+class DownloadFailure(Exception):
+    """GitHub could not be reached; the mirror keeps serving what it had and tries again later."""
+
+
 @dataclass(frozen=True)
 class MirrorSettings:
     state_folder: Path
@@ -89,11 +94,14 @@ def copy_at_most(source: BinaryIO, destination: BinaryIO, byte_limit: int, url: 
 
 def download_over_http(url: str, destination: Path, byte_limit: int) -> None:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with (
-        urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response,
-        destination.open("wb") as stream,
-    ):
-        copy_at_most(response, stream, byte_limit, url)
+    try:
+        with (
+            urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response,
+            destination.open("wb") as stream,
+        ):
+            copy_at_most(response, stream, byte_limit, url)
+    except (urllib.error.URLError, TimeoutError) as problem:
+        raise DownloadFailure(f"Could not download {url}: {problem}") from problem
 
 
 def require_release_download(settings: MirrorSettings, url: str) -> str:

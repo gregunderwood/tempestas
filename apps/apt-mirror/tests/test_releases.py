@@ -6,6 +6,7 @@ from tempestas_mirror.releases import (
     PublishedRelease,
     choose_earlier_releases,
     choose_release_to_serve,
+    find_unpublished_earlier_tags,
     make_version_sort_key,
     parse_releases,
 )
@@ -94,3 +95,21 @@ def test_a_pre_release_keeps_earlier_pre_releases_too():
     ]
     kept = choose_earlier_releases(releases, "v0.2.0-rc.3", count=2)
     assert [release.tag for release in kept] == ["v0.2.0-rc.1", "v0.2.0-rc.2"]
+
+
+def test_finds_an_earlier_tag_not_yet_public():
+    releases = [describe_release("v0.1.0")]
+    git_tags = ["v0.1.0", "v0.1.1", "v0.1.2"]
+    assert find_unpublished_earlier_tags(releases, "v0.1.2", git_tags, count=2) == ["v0.1.1"]
+
+
+def test_finds_no_unpublished_tag_once_each_kept_one_is_public():
+    releases = [describe_release("v0.1.0"), describe_release("v0.1.1")]
+    git_tags = ["v0.0.1", "v0.1.0", "v0.1.1", "v0.1.2", "v0.2.0-rc.1"]
+    assert find_unpublished_earlier_tags(releases, "v0.1.2", git_tags, count=2) == []
+
+
+def test_a_final_release_does_not_wait_for_a_release_candidate():
+    releases = [describe_release("v0.1.0")]
+    git_tags = ["v0.1.0", "v0.2.0-rc.1"]
+    assert find_unpublished_earlier_tags(releases, "v0.2.0", git_tags, count=2) == []

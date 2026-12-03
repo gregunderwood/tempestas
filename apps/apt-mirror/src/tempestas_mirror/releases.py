@@ -73,17 +73,36 @@ def is_final_tag(tag: str) -> bool:
 
 
 # A final release keeps only final ones, so a release candidate never outlives its release.
+def is_kept_by(earlier_tag: str, tag: str) -> bool:
+    return make_version_sort_key(earlier_tag) < make_version_sort_key(tag) and (
+        is_final_tag(earlier_tag) or not is_final_tag(tag)
+    )
+
+
+def choose_earlier_tags(tags: list[str], tag: str, count: int) -> list[str]:
+    earlier = sorted(
+        {
+            earlier_tag
+            for earlier_tag in tags
+            if RELEASE_TAG_PATTERN.fullmatch(earlier_tag) and is_kept_by(earlier_tag, tag)
+        },
+        key=make_version_sort_key,
+    )
+    return earlier[len(earlier) - count :] if count else []
+
+
 def choose_earlier_releases(
     releases: list[PublishedRelease], tag: str, count: int
 ) -> list[PublishedRelease]:
-    earlier = [
-        release
-        for release in releases
-        if has_apt_index(release)
-        and make_version_sort_key(release.tag) < make_version_sort_key(tag)
-        and (is_final_tag(release.tag) or not is_final_tag(tag))
-    ]
-    newest_first = sorted(
-        earlier, key=lambda release: make_version_sort_key(release.tag), reverse=True
-    )
-    return list(reversed(newest_first[:count]))
+    indexed_releases = {release.tag: release for release in releases if has_apt_index(release)}
+    kept_tags = choose_earlier_tags(list(indexed_releases), tag, count)
+    return [indexed_releases[kept_tag] for kept_tag in kept_tags]
+
+
+# A tag still in its gate is not public yet, and an index written now would leave it out for good.
+def find_unpublished_earlier_tags(
+    releases: list[PublishedRelease], tag: str, git_tags: list[str], count: int
+) -> list[str]:
+    indexed_tags = {release.tag for release in releases if has_apt_index(release)}
+    kept_tags = choose_earlier_tags([*indexed_tags, *git_tags], tag, count)
+    return [kept_tag for kept_tag in kept_tags if kept_tag not in indexed_tags]
