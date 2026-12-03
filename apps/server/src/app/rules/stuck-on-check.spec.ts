@@ -9,6 +9,7 @@ import {
   MINIMUM_RISING_SAMPLES,
   RISE_THRESHOLDS,
   StuckOnCheck,
+  measureRiseKeepingAlarm,
   measureSustainedRise,
   type StuckOnInput,
 } from './stuck-on-check';
@@ -128,13 +129,39 @@ function feedNightWarming(
       input({
         minutesSinceMidnightLocal: TWO_AM_MINUTES,
         climate: climate(observedAt, {
-          temperatureC: 4 + index * 0.01,
+          temperatureC: 4 + index * NIGHT_WARMING_STEP_C,
           co2Ppm: 900 - index,
         }),
         ...overrides,
       }),
     );
   }
+}
+
+// Within the SCD4x's repeatability of ±10 ppm.
+const CO2_NOISE_PPM = 5;
+const TEMPERATURE_NOISE_C = 0.02;
+const NIGHT_WARMING_STEP_C = 0.01;
+
+function addAlternatingNoise(
+  series: readonly number[],
+  noise: number,
+): number[] {
+  return series.map((value, index) =>
+    index % 2 === 0 ? value + noise : value - noise,
+  );
+}
+
+// Whether the check reports the burner after each sample, fed as feedCo2 does.
+function feedCo2NoticingEach(
+  check: StuckOnCheck,
+  co2Series: readonly number[],
+  startSeconds: number,
+): boolean[] {
+  return co2Series.map((co2Ppm, index) => {
+    feedCo2(check, [co2Ppm], startSeconds + index * SAMPLE_SPACING_SECONDS);
+    return check.findStuckOnControls().length === 1;
+  });
 }
 
 function stuckCo2Series(fromPpm: number, sampleCount: number): number[] {
@@ -405,6 +432,70 @@ describe('an alarm raised past its watch', () => {
     ]);
   });
 
+  it('outlasts sensor noise on a burner still stuck by day', () => {
+    const check = new StuckOnCheck();
+    const sampleCount =
+      (2 * RISE_THRESHOLDS.co2.watchSeconds) / SAMPLE_SPACING_SECONDS;
+    const noisyStuckSeries = addAlternatingNoise(
+      stuckCo2Series(1600, sampleCount),
+      CO2_NOISE_PPM,
+    ).map(Math.round);
+
+    const raisedAfterWatch = feedCo2NoticingEach(
+      check,
+      noisyStuckSeries,
+      DRAIN_SECONDS,
+    ).slice(CO2_SAMPLES_TO_PAST_WATCH);
+
+    expect(raisedAfterWatch).not.toContain(false);
+  });
+
+  it('outlasts sensor noise on a burner still stuck by night', () => {
+    const check = new StuckOnCheck();
+    const nightDrainSeconds = RISE_THRESHOLDS.temperature.drainSeconds;
+    const sampleCount =
+      (2 * RISE_THRESHOLDS.temperature.watchSeconds) / SAMPLE_SPACING_SECONDS;
+    const noisyWarming = addAlternatingNoise(
+      Array.from(
+        { length: sampleCount },
+        (_unused, index) => 4 + index * NIGHT_WARMING_STEP_C,
+      ),
+      TEMPERATURE_NOISE_C,
+    );
+
+    const raisedEachSample = noisyWarming.map((temperatureC, index) => {
+      check.observe(
+        input({
+          minutesSinceMidnightLocal: TWO_AM_MINUTES,
+          climate: climate(
+            secondsAfterTurnOff(
+              nightDrainSeconds + index * SAMPLE_SPACING_SECONDS,
+            ),
+            { temperatureC },
+          ),
+        }),
+      );
+      return check.findStuckOnControls().length === 1;
+    });
+
+    expect(raisedEachSample.slice(NIGHT_SAMPLES_PER_WINDOW)).not.toContain(
+      false,
+    );
+  });
+
+  it('clears once a noisy reading levels off', () => {
+    const check = new StuckOnCheck();
+    raiseByDayPastWatch(check);
+
+    const noisyPlateau = addAlternatingNoise(
+      Array.from({ length: SAMPLES_PER_WINDOW }, () => LAST_STUCK_CO2_PPM),
+      CO2_NOISE_PPM,
+    );
+    feedCo2(check, noisyPlateau, PAST_WATCH_SECONDS);
+
+    expect(check.findStuckOnControls()).toEqual([]);
+  });
+
   it('clears on a new off command', () => {
     const check = new StuckOnCheck();
     raiseByDayPastWatch(check);
@@ -524,5 +615,34 @@ describe('measureSustainedRise', () => {
     ];
 
     expect(measureSustainedRise(samples, thresholds)).toBeNull();
+  });
+});
+
+describe('measureRiseKeepingAlarm', () => {
+  const thresholds = RISE_THRESHOLDS.co2;
+
+  function windowOf(values: readonly number[]) {
+    return values.map((value, index) => ({
+      observedAt: secondsAfterTurnOff(index * SAMPLE_SPACING_SECONDS),
+      value,
+    }));
+  }
+
+  it('keeps a stuck rise whose newest reading came in low', () => {
+    const rising = stuckCo2Series(1600, SAMPLES_PER_WINDOW);
+    const lowNewest = [...rising.slice(0, -1), rising[rising.length - 1] - 30];
+
+    expect(
+      measureRiseKeepingAlarm(windowOf(lowNewest), thresholds),
+    ).not.toBeNull();
+  });
+
+  it('lets go of a window that rises well short of the minimum', () => {
+    const slowRise = Array.from(
+      { length: SAMPLES_PER_WINDOW },
+      (_unused, index) => 1600 + index,
+    );
+
+    expect(measureRiseKeepingAlarm(windowOf(slowRise), thresholds)).toBeNull();
   });
 });

@@ -377,8 +377,10 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   command, so by 2 min what is left of the rise is slowing toward nothing: in the greenhouse model,
   the longest burn adds about 10 ppm in the minute after, where a stuck burner still nets some
   +45 ppm/min past its cut-off. A rise must also hold through both halves of the window and never
-  fall below where the window started, so one high reading cannot raise it. The figures are in
-  `RISE_THRESHOLDS` in `apps/server/src/app/rules/stuck-on-check.ts`.
+  fall below where the window started, so one high reading cannot raise it. Once raised, it clears
+  only when a whole window's trend, fitted across all its samples, rises less than half that
+  minimum, so a few ppm of sensor noise cannot drop the alarm while the burner still burns. The
+  figures are in `RISE_THRESHOLDS` in `apps/server/src/app/rules/stuck-on-check.ts`.
 
 The residual combustion concern is **CO from incomplete combustion**, not CO2 — a different gas with
 a limit three orders of magnitude lower. A CO alarm in the greenhouse is cheap and independent of

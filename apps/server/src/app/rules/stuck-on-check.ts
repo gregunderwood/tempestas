@@ -39,6 +39,8 @@ export const RISE_THRESHOLDS: Readonly<Record<RisingMetric, RiseThresholds>> = {
 // Several samples, and a rise in each half of the window, so a single high reading cannot raise the alarm.
 export const MINIMUM_RISING_SAMPLES = 4;
 const MINIMUM_SHARE_OF_RISE_PER_HALF = 1 / 3;
+// A raised alarm stays while the window's trend keeps half the rise, so sensor noise cannot clear it.
+const MINIMUM_SHARE_OF_RISE_TO_KEEP_ALARM = 1 / 2;
 
 const WATCHED_ROLE = DeviceRole.Co2Generator;
 
@@ -124,7 +126,9 @@ export class StuckOnCheck {
     addIfNewer(watched.samples, sample);
     dropSamplesBeforeBaseline(watched.samples, thresholds);
     if (!hasWholeWindow(watched.samples, thresholds)) return;
-    const risenBy = measureSustainedRise(watched.samples, thresholds);
+    const risenBy = this.isRaised(input.zoneSlug)
+      ? measureRiseKeepingAlarm(watched.samples, thresholds)
+      : measureSustainedRise(watched.samples, thresholds);
     if (risenBy === null) {
       this.stuckOnControls.delete(input.zoneSlug);
       return;
@@ -139,9 +143,13 @@ export class StuckOnCheck {
     });
   }
 
+  private isRaised(zoneSlug: string): boolean {
+    return this.stuckOnControls.has(zoneSlug);
+  }
+
   // An alarm already raised keeps watching; past the watch, a new rise has some other cause.
   private isPastWatch(zoneSlug: string, reading: WatchedReading): boolean {
-    if (this.stuckOnControls.has(zoneSlug)) return false;
+    if (this.isRaised(zoneSlug)) return false;
     const watchEndsAt =
       reading.turnedOffAt.getTime() +
       reading.thresholds.watchSeconds * MILLISECONDS_PER_SECOND;
@@ -317,4 +325,46 @@ export function measureSustainedRise(
     return null;
   }
   return risenBy;
+}
+
+/** The window's rise along its least-squares trend, or null when that falls well short of the minimum. */
+export function measureRiseKeepingAlarm(
+  samples: readonly MetricSample[],
+  thresholds: RiseThresholds,
+): number | null {
+  if (!hasWholeWindow(samples, thresholds)) return null;
+  const windowSamples = samples.slice(findBaselineIndex(samples, thresholds));
+  const risenBy = measureTrendRise(windowSamples);
+  const minimumRiseToKeepAlarm =
+    thresholds.minimumRise * MINIMUM_SHARE_OF_RISE_TO_KEEP_ALARM;
+  return risenBy < minimumRiseToKeepAlarm ? null : risenBy;
+}
+
+function measureTrendRise(windowSamples: readonly MetricSample[]): number {
+  const baselineTime = windowSamples[0].observedAt.getTime();
+  const points = windowSamples.map((sample) => ({
+    elapsed: sample.observedAt.getTime() - baselineTime,
+    value: sample.value,
+  }));
+  const meanElapsed = mean(points.map((point) => point.elapsed));
+  const meanValue = mean(points.map((point) => point.value));
+  const covariance = sum(
+    points.map(
+      (point) => (point.elapsed - meanElapsed) * (point.value - meanValue),
+    ),
+  );
+  const elapsedVariance = sum(
+    points.map((point) => (point.elapsed - meanElapsed) ** 2),
+  );
+  const slope = covariance / elapsedVariance;
+  const windowElapsed = points[points.length - 1].elapsed;
+  return slope * windowElapsed;
+}
+
+function sum(values: readonly number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
+
+function mean(values: readonly number[]): number {
+  return sum(values) / values.length;
 }
