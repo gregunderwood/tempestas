@@ -1,4 +1,4 @@
-# Sourced by tools/pr-screenshots.sh, tools/e2e-stack.sh and tools/showcase/api-capture.sh, after tools/lib/failure.sh: a throwaway server, fake driver and web app.
+# Sourced by tools/pr-screenshots.sh, tools/e2e-stack.sh and tools/showcase/api-capture.sh, with tools/lib/failure.sh and tools/lib/stack-lock.sh: a throwaway server, fake driver and web app.
 # The caller sets TOOL_NAME, PORT_VARIABLES, SERVER_PORT, WEB_PORT, DATABASE_NAME, CHECKOUT and WORK_DIR.
 
 readonly DATABASE_CONTAINER="tempestas-db"
@@ -38,6 +38,7 @@ require_databases_absent() {
 }
 
 create_database() {
+  remember_stack_database "$DATABASE_CONTAINER" "$DATABASE_USER" "$DATABASE_NAME"
   docker exec "$DATABASE_CONTAINER" createdb -U "$DATABASE_USER" "$DATABASE_NAME"
   CREATED_DATABASES+=("$DATABASE_NAME")
 }
@@ -71,6 +72,7 @@ start_server() {
   (cd "${SERVER_DIRECTORY:-$PWD}" && exec setsid env "${environment[@]}" node "$CHECKOUT/dist/apps/server/main.js") \
     >"$WORK_DIR/$label-server.log" 2>&1 &
   SERVER_PROCESS=$!
+  remember_stack_process_group "$SERVER_PROCESS"
   wait_until_answering "http://127.0.0.1:$SERVER_PORT/api/nodes" "$SERVER_PROCESS" "$label-server.log"
 }
 
@@ -204,6 +206,7 @@ start_web() {
     --port "$WEB_PORT" --proxy-config "$WORK_DIR/proxy.json" \
     >"$WORK_DIR/$label-web.log" 2>&1 &
   WEB_PROCESS=$!
+  remember_stack_process_group "$WEB_PROCESS"
   wait_until_answering "http://localhost:$WEB_PORT/" "$WEB_PROCESS" "$label-web.log"
 }
 
@@ -244,18 +247,6 @@ warn_if_still_listening() {
   if is_port_listening "$port"; then
     echo "$TOOL_NAME: something still listens on port $port after tear-down; stop it by hand." >&2
   fi
-}
-
-stop_process_group() {
-  local process=$1
-  [[ -n "$process" ]] || return 0
-  kill -TERM -- "-$process" 2>/dev/null || return 0
-  local attempt
-  for attempt in $(seq 1 20); do
-    kill -0 -- "-$process" 2>/dev/null || return 0
-    sleep 0.5
-  done
-  kill -KILL -- "-$process" 2>/dev/null || true
 }
 
 run_nx() {

@@ -22,6 +22,7 @@ source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/fake-stack.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
 source "$REPO_ROOT/tools/lib/base-checkout.sh"
+source "$REPO_ROOT/tools/lib/stack-lock.sh"
 
 readonly TOOL_NAME="pr-screenshots"
 readonly PORT_VARIABLES="PR_SCREENSHOTS_SERVER_PORT and PR_SCREENSHOTS_WEB_PORT"
@@ -42,6 +43,7 @@ main() {
   cd "$REPO_ROOT"
   require_pull_request_checked_out
   require_media_storage
+  take_stack_lock "screenshots-$SERVER_PORT"
   require_free_port "$SERVER_PORT"
   require_free_port "$WEB_PORT"
   require_databases_absent
@@ -265,6 +267,7 @@ tear_down() {
   rm -rf "$WORK_DIR"
   warn_if_still_listening "$SERVER_PORT"
   warn_if_still_listening "$WEB_PORT"
+  forget_stack_leftovers
   exit "$exit_status"
 }
 
