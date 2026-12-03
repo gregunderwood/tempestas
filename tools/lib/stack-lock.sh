@@ -20,7 +20,10 @@ take_stack_lock() {
   exec {lock_descriptor}>>"$lock_file"
   wait_for_stack_lock "$stack" "$lock_file" "$lock_descriptor"
   describe_this_run >"$lock_file"
-  start_leftovers_list "$(stack_lock_dir)/$stack.leftovers"
+  local leftovers_file
+  leftovers_file="$(stack_lock_dir)/$stack.leftovers"
+  clear_stack_leftovers "$leftovers_file"
+  start_leftovers_list "$leftovers_file"
   hand_stack_lock_to_watcher "$lock_file" "$lock_descriptor"
   export TEMPESTAS_HELD_STACK_LOCKS="${TEMPESTAS_HELD_STACK_LOCKS:-} $stack"
 }
@@ -111,21 +114,34 @@ hand_stack_lock_to_watcher() {
   exec {lock_descriptor}>&-
 }
 
-# Servers first, so no connection holds a database open while it is dropped.
+# Run by the watcher, and by the next holder in case the watcher was killed along with its run.
 clear_stack_leftovers() {
   local leftovers_file=$1
-  local kind first second third
-  while read -r kind first second third; do
-    if [[ "$kind" == process-group ]]; then
-      stop_process_group "$first"
-    fi
-  done <"$leftovers_file"
-  while read -r kind first second third; do
-    if [[ "$kind" == database ]]; then
-      drop_leftover_database "$first" "$second" "$third"
-    fi
-  done <"$leftovers_file"
+  [[ -s "$leftovers_file" ]] || return 0
+  stop_leftover_process_groups "$leftovers_file"
+  drop_leftover_databases "$leftovers_file"
   : >"$leftovers_file"
+}
+
+# Servers before databases, so no connection holds a database open while it is dropped.
+stop_leftover_process_groups() {
+  local leftovers_file=$1
+  local kind process_group
+  while read -r kind process_group; do
+    if [[ "$kind" == process-group ]]; then
+      stop_process_group "$process_group"
+    fi
+  done <"$leftovers_file"
+}
+
+drop_leftover_databases() {
+  local leftovers_file=$1
+  local kind container user database
+  while read -r kind container user database; do
+    if [[ "$kind" == database ]]; then
+      drop_leftover_database "$container" "$user" "$database"
+    fi
+  done <"$leftovers_file"
 }
 
 drop_leftover_database() {

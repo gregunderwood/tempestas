@@ -158,6 +158,57 @@ function serverGroupOf(run) {
   return line && Number(line.split(' ').at(-1));
 }
 
+async function assertKilledRunLeavesAClearStack(context, killHolder) {
+  const killedRun = startDummyCapture({
+    pullRequest: 258,
+    worktree: '258-walkthrough-recorder',
+    holdSeconds: HOLD_SECONDS_UNTIL_KILLED,
+    extraEnvironment: { START_SERVER_AND_DATABASE: 'yes' },
+  });
+  await waitUntil(() => hasStarted(killedRun));
+  const serverGroup = serverGroupOf(killedRun);
+  leftoverProcessGroups.push(serverGroup);
+  const nextRun = startDummyCapture({
+    pullRequest: 259,
+    worktree: '259-next-in-line',
+    holdSeconds: 0,
+    extraEnvironment: { EARLIER_SERVER_GROUP: String(serverGroup) },
+  });
+  await waitUntil(() => waitingLines(nextRun).length > 0);
+
+  const killedAt = Date.now();
+  killHolder(killedRun);
+  const nextExitCode = await nextRun.exited;
+  const handoverMs = nextRun.startedAt - killedAt;
+  context.diagnostic(
+    `the next run started ${handoverMs} ms after the holder was killed`,
+  );
+  context.diagnostic(`docker was asked to: ${fakeDockerLog().trim()}`);
+  showOutput(context, [killedRun, nextRun]);
+
+  assert.equal(nextExitCode, 0);
+  assert.ok(
+    !isProcessGroupRunning(serverGroup),
+    "the killed run's server is still running",
+  );
+  assert.ok(
+    !nextRun.output.some((line) =>
+      line.includes("the earlier run's server is still running"),
+    ),
+    "the next run started while the killed run's server was still running",
+  );
+  assert.match(
+    fakeDockerLog(),
+    new RegExp(
+      `exec tempestas-db dropdb -U tempestas --if-exists --force ${LEFTOVER_DATABASE}`,
+    ),
+  );
+  assert.ok(
+    handoverMs < LONGEST_HANDOVER_AFTER_A_KILL_MS,
+    `the handover took ${handoverMs} ms`,
+  );
+}
+
 describe('the stack lock', () => {
   beforeEach(() => {
     runtimeDir = mkdtempSync(join(tmpdir(), 'stack-lock-'));
@@ -203,56 +254,15 @@ describe('the stack lock', () => {
     }
   });
 
-  it('killed-run-frees-the-stack: a run killed while its server runs has that server stopped and its database dropped before the next one starts', async (context) => {
-    const killedRun = startDummyCapture({
-      pullRequest: 258,
-      worktree: '258-walkthrough-recorder',
-      holdSeconds: HOLD_SECONDS_UNTIL_KILLED,
-      extraEnvironment: { START_SERVER_AND_DATABASE: 'yes' },
-    });
-    await waitUntil(() => hasStarted(killedRun));
-    const serverGroup = serverGroupOf(killedRun);
-    leftoverProcessGroups.push(serverGroup);
-    const nextRun = startDummyCapture({
-      pullRequest: 259,
-      worktree: '259-next-in-line',
-      holdSeconds: 0,
-      extraEnvironment: { EARLIER_SERVER_GROUP: String(serverGroup) },
-    });
-    await waitUntil(() => waitingLines(nextRun).length > 0);
+  it('killed-run-frees-the-stack: a run killed while its server runs has that server stopped and its database dropped before the next one starts', (context) =>
+    assertKilledRunLeavesAClearStack(context, (run) =>
+      run.child.kill('SIGKILL'),
+    ));
 
-    const killedAt = Date.now();
-    killedRun.child.kill('SIGKILL');
-    const nextExitCode = await nextRun.exited;
-    const handoverMs = nextRun.startedAt - killedAt;
-    context.diagnostic(
-      `the next run started ${handoverMs} ms after the holder was killed`,
-    );
-    context.diagnostic(`docker was asked to: ${fakeDockerLog().trim()}`);
-    showOutput(context, [killedRun, nextRun]);
-
-    assert.equal(nextExitCode, 0);
-    assert.ok(
-      !isProcessGroupRunning(serverGroup),
-      "the killed run's server is still running",
-    );
-    assert.ok(
-      !nextRun.output.some((line) =>
-        line.includes("the earlier run's server is still running"),
-      ),
-      "the next run started while the killed run's server was still running",
-    );
-    assert.match(
-      fakeDockerLog(),
-      new RegExp(
-        `exec tempestas-db dropdb -U tempestas --if-exists --force ${LEFTOVER_DATABASE}`,
-      ),
-    );
-    assert.ok(
-      handoverMs < LONGEST_HANDOVER_AFTER_A_KILL_MS,
-      `the handover took ${handoverMs} ms`,
-    );
-  });
+  it('killed-run-frees-the-stack: a run killed with its whole process group, watcher and all, has its server stopped and its database dropped by the next run before it starts', (context) =>
+    assertKilledRunLeavesAClearStack(context, (run) =>
+      stopProcessGroup(run.child.pid),
+    ));
 
   it('wait-limit-names-the-holder: a run that waits past SHOWCASE_LOCK_WAIT refuses, naming the PR and worktree holding the stack', async (context) => {
     const holdingRun = startDummyCapture({
