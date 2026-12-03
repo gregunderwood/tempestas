@@ -199,16 +199,15 @@ describe('the deck page', () => {
 
   it('says evidence captured before head is current when nothing it shows changed since', () => {
     const inputs = buildInputs();
-    const current = renderDeck(
+    const currentPage = renderDeck(
       buildStoryboard({
         ...inputs,
         evidence: [API_ITEM],
         changedFilesSinceCapture: { [OLD_COMMIT]: ['docs/Showcase.md'] },
       }),
-      {},
-    );
+    )['index.html'];
     assert.match(
-      current['project/slides/configuration-api.html'],
+      findSlide(currentPage, 'configuration-api'),
       /configuration-api, captured at 0ld0000; nothing it shows has changed since/,
     );
   });

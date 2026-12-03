@@ -2,11 +2,12 @@
 # tools/showcase/present.sh <pr> [--fresh]          check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
 # tools/showcase/present.sh publish <pr>            render the deck page from the storyboard, upload it to the PR's deck folder and post the Presentation comment
 # tools/showcase/present.sh publish --local <pr>    render it only, into dist/showcase/<pr>/deck/, uploading and posting nothing
+# tools/showcase/present.sh stale <pr>              list the evidence that changed since its capture, with the commands that capture it again, at any point in review
 # The present skill runs these in order: .claude/skills/present/SKILL.md. When and how: docs/Showcase.md.
 
 set -euo pipefail
 
-readonly USAGE="Usage: tools/showcase/present.sh <pr> [--fresh]   or   tools/showcase/present.sh publish [--local] <pr>"
+readonly USAGE="Usage: tools/showcase/present.sh <pr> [--fresh]   or   tools/showcase/present.sh publish [--local] <pr>   or   tools/showcase/present.sh stale <pr>"
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly TOOL_NAME="present"
 readonly PRESENT="$REPO_ROOT/tools/showcase/present.mjs"
