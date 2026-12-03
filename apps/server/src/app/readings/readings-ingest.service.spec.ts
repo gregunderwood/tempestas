@@ -4,6 +4,7 @@ import type { Repository } from 'typeorm';
 import { FixedClock } from '../common/clock';
 import type {
   HardwareService,
+  SensorRefusal,
   SensorSample,
 } from '../hardware/hardware.service';
 import type { NodesService, SampleResolution } from '../nodes/nodes.service';
@@ -48,12 +49,17 @@ function makeService(
     resolveForSample: vi.fn().mockResolvedValue(resolution),
     noteReading: vi.fn().mockResolvedValue(undefined),
   } as unknown as NodesService;
-  const hardware = { samples$: NEVER } as unknown as HardwareService;
+  const hardware = {
+    samples$: NEVER,
+    sensorRefusals$: NEVER,
+  } as unknown as HardwareService;
 
   const publishReading = vi.fn();
   const noteSensorReading = vi.fn();
+  const noteSensorRefusal = vi.fn();
   const quietSensors = {
     noteReading: noteSensorReading,
+    noteRefusal: noteSensorRefusal,
   } as unknown as QuietSensors;
   const realtime = { publishReading } as unknown as RealtimeGateway;
 
@@ -73,6 +79,7 @@ function makeService(
     publishReading,
     nodes,
     noteSensorReading,
+    noteSensorRefusal,
   };
 }
 
@@ -154,6 +161,46 @@ describe('ReadingsIngestService', () => {
     const { service, values } = makeService(ADMITTED);
     await service.ingest(sample({ co2: 812.6 }));
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ co2: 813 }));
+  });
+});
+
+describe('a refused probe', () => {
+  const refusal: SensorRefusal = {
+    nodeId: 'patji',
+    sensorId: 'pipes',
+    receivedAt: new Date('2020-01-01T00:00:00Z'),
+    reason: 'PROBE_MISSING',
+  };
+
+  it("keeps the node's reason, stamped with the server's clock", async () => {
+    const { service, noteSensorRefusal } = makeService(ADMITTED);
+    await expect(service.noteRefusal(refusal)).resolves.toBe('noted');
+    expect(noteSensorRefusal).toHaveBeenCalledWith(
+      'patji',
+      'pipes',
+      'PROBE_MISSING',
+      NOW,
+    );
+  });
+
+  // Stale is the point: a reason must never pass for a reading the rules could act on.
+  it('stores no reading, sends none to the browser and leaves the sensor quiet', async () => {
+    const { service, insert, publishReading, nodes, noteSensorReading } =
+      makeService(ADMITTED);
+    await service.noteRefusal(refusal);
+    expect(insert).not.toHaveBeenCalled();
+    expect(publishReading).not.toHaveBeenCalled();
+    expect(noteSensorReading).not.toHaveBeenCalled();
+    expect(nodes.noteReading).not.toHaveBeenCalled();
+  });
+
+  it('is discarded from a node that is not admitted', async () => {
+    const { service, noteSensorRefusal } = makeService({
+      accepted: false,
+      reason: 'pending',
+    });
+    await expect(service.noteRefusal(refusal)).resolves.toBe('discarded');
+    expect(noteSensorRefusal).not.toHaveBeenCalled();
   });
 });
 

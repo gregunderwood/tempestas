@@ -17,6 +17,7 @@ import {
   decodeNodeConfigResult,
   decodeResult,
   decodeSample,
+  decodeSensorRefusal,
   decodeStatus,
   decodeUpdateStatus,
   isCommandTopicKind,
@@ -32,6 +33,10 @@ const NOW = new Date('2026-01-10T12:00:00Z');
 
 function measurement(value: number | null, valid = value !== null) {
   return { value, valid, unit: 'x' };
+}
+
+function refusedTemperature(reason: string) {
+  return { value: null, valid: false, unit: 'C', reason };
 }
 
 function samplePayload(overrides: Record<string, unknown> = {}) {
@@ -222,6 +227,19 @@ describe('decodeSample', () => {
       },
     });
     expect(decodeSample(payload, 'elantris', 'scd4x-0', NOW)).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it('drops a refused temperature as a reading, even with its reason', () => {
+    const payload = samplePayload({
+      measurements: {
+        co2Ppm: measurement(null),
+        tempC: refusedTemperature('PROBE_MISSING'),
+        humidityPct: measurement(null),
+      },
+    });
+    expect(decodeSample(payload, 'patji', 'pipes', NOW)).toMatchObject({
       ok: false,
     });
   });
@@ -742,5 +760,52 @@ describe('the command topics', () => {
     expect(readCommandIssuer('gpio-set', command)).toBe('laptop');
     expect(readCommandIssuer('update', command)).toBe('laptop');
     expect(readCommandIssuer('node-config', command)).toBe('laptop');
+  });
+});
+
+describe('decodeSensorRefusal', () => {
+  function refusedSample(tempC: unknown, overrides = {}) {
+    return samplePayload({
+      measurements: {
+        co2Ppm: measurement(null),
+        tempC,
+        humidityPct: measurement(null),
+      },
+      ...overrides,
+    });
+  }
+
+  it('reads why a node refused a temperature, server-stamped', () => {
+    const payload = refusedSample(refusedTemperature('PROBE_MISSING'));
+    expect(decodeSensorRefusal(payload, 'patji', 'pipes', NOW)).toEqual({
+      nodeId: 'patji',
+      sensorId: 'pipes',
+      receivedAt: NOW,
+      reason: 'PROBE_MISSING',
+    });
+  });
+
+  it('is nothing for a sample with a valid temperature', () => {
+    expect(
+      decodeSensorRefusal(samplePayload(), 'elantris', 'scd4x-0', NOW),
+    ).toBeNull();
+  });
+
+  it.each([
+    ['no reason', { value: null, valid: false, unit: 'C' }],
+    ['an empty reason', refusedTemperature('')],
+    ['a reason that is not text', { ...refusedTemperature('x'), reason: 7 }],
+    ['no temperature at all', undefined],
+  ])('is nothing for a temperature with %s', (_description, tempC) => {
+    expect(
+      decodeSensorRefusal(refusedSample(tempC), 'patji', 'pipes', NOW),
+    ).toBeNull();
+  });
+
+  it('is nothing for a sample in an unknown schema', () => {
+    const payload = refusedSample(refusedTemperature('PROBE_MISSING'), {
+      schema: 'sample/9',
+    });
+    expect(decodeSensorRefusal(payload, 'patji', 'pipes', NOW)).toBeNull();
   });
 });

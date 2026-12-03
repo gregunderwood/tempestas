@@ -179,6 +179,24 @@ class TestSampling:
         }
         # A bad CO2 does not invalidate a good temperature.
         assert payload["measurements"]["tempC"]["value"] == 21.5
+        assert payload["sensorStatus"]["ok"] is True
+
+    def test_a_refused_probe_says_so_in_its_sensor_status(self):
+        agent, _ = make_agent()
+        reading = Reading(
+            co2_ppm=Measurement(None, False, "ppm", "NOT_MEASURED"),
+            temperature_c=Measurement(None, False, "C", "PROBE_MISSING"),
+            humidity_pct=Measurement(None, False, "%", "NOT_MEASURED"),
+        )
+        payload = agent.build_sample_payload("pipes", reading)
+        assert payload["measurements"]["tempC"] == {
+            "value": None,
+            "valid": False,
+            "unit": "C",
+            "reason": "PROBE_MISSING",
+        }
+        assert payload["sensorStatus"]["ok"] is False
+        assert payload["sensorStatus"]["lastSuccessTs"] is None
 
 
 class AlarmingSensors(NoSensors):

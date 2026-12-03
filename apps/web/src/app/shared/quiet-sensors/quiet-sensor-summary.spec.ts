@@ -53,6 +53,82 @@ describe('summarizeQuietSensors', () => {
     });
   });
 
+  it('says why a sensor is quiet, in words, when its node says so', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({ quietSensors: [{ ...PIPES_QUIET, reason: 'PROBE_MISSING' }] }),
+    );
+    expect(summary?.quietSensors[0].reason).toBe(
+      'not found on the 1-wire bus: check its wiring',
+    );
+  });
+
+  it('lists a sensor with no reading in the last day, with its reason', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({
+        quietSensors: [
+          { ...PIPES_QUIET, lastReadingAt: null, reason: 'PROBE_MISSING' },
+        ],
+      }),
+    );
+    expect(summary?.quietSensors[0]).toMatchObject({
+      key: 'patji/pipes',
+      lastReadingAt: null,
+      quietFor: null,
+      reason: 'not found on the 1-wire bus: check its wiring',
+    });
+  });
+
+  it('gives no reason when the node has given none', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({ quietSensors: [PIPES_QUIET] }),
+    );
+    expect(summary?.quietSensors[0].reason).toBeNull();
+  });
+
+  it('changes its signature when the node says why the sensor is out', () => {
+    const silent = summarizeQuietSensors(
+      statusOf({ quietSensors: [PIPES_QUIET] }),
+    );
+    const explained = summarizeQuietSensors(
+      statusOf({ quietSensors: [{ ...PIPES_QUIET, reason: 'PROBE_MISSING' }] }),
+    );
+    expect(explained?.signature).not.toBe(silent?.signature);
+  });
+
+  // A rate refusal carries its rate; the banner must not reopen for a number.
+  it('keeps its signature while only the numbers in a reason change', () => {
+    const withReason = (reason: string) =>
+      summarizeQuietSensors(
+        statusOf({ quietSensors: [{ ...PIPES_QUIET, reason }] }),
+      )?.signature;
+    expect(withReason('RATE_IMPLAUSIBLE (40 C/min > 10)')).toBe(
+      withReason('RATE_IMPLAUSIBLE (55 C/min > 10)'),
+    );
+  });
+
+  it('keeps its signature while a sensor flips between two reasons', () => {
+    const withReason = (reason: string) =>
+      summarizeQuietSensors(
+        statusOf({ quietSensors: [{ ...PIPES_QUIET, reason }] }),
+      )?.signature;
+    expect(withReason('CRC_FAILED')).toBe(withReason('READ_FAILED'));
+  });
+
+  it('changes its signature once a sensor has had no reading for a day', () => {
+    const quietForHours = summarizeQuietSensors(
+      statusOf({ quietSensors: [{ ...PIPES_QUIET, reason: 'PROBE_MISSING' }] }),
+    );
+    const quietForADay = summarizeQuietSensors(
+      statusOf({
+        at: '2026-12-02T20:00:00.000Z',
+        quietSensors: [
+          { ...PIPES_QUIET, lastReadingAt: null, reason: 'PROBE_MISSING' },
+        ],
+      }),
+    );
+    expect(quietForADay?.signature).not.toBe(quietForHours?.signature);
+  });
+
   it('says what each device is doing, by zone', () => {
     const summary = summarizeQuietSensors(
       statusOf({

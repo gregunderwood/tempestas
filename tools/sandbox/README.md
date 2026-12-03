@@ -86,11 +86,6 @@ expectation was decided. `run.json` beside it holds every observation.
 | `stale-co2` | By day, every greenhouse sensor drops out at minute 5                                                  | The burner runs below 1400 ppm; the leader calls it stale within 4 min; it **holds**; no retained command                                                        | 11 sim min, plus `up.sh` |
 | `cold-snap` | At 02:00 the outdoors falls from -5 to -20 C in a minute; at minute 4 the pumphouse air drops to 1.9 C | The burner runs; the warm pumphouse's heat goes off, then comes back on after the drop; every heated zone with heat wired stays above 1.7 C; no retained command | 9 sim min, plus `up.sh`  |
 
-- **`stale-co2` fails on the sample site today, and is right to.** The burner's rule
-  reads `node:north-pi` through its own `sensor` override, which carries no
-  `maxAgeMs`, so the leader never calls it stale and it keeps acting on its last
-  reading. That is #254; the scenario passes once an override inherits the zone's
-  `maxAgeMs`.
 - **`mosquitto_sub` must be on the host's `PATH`.** `no-retained-command` looks at
   the broker with it, and without it every look fails with "the broker was never
   checked".

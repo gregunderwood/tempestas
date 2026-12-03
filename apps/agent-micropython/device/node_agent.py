@@ -299,14 +299,15 @@ class NodeAgent:
         payload["sensor"] = reading.sensor_id
         payload["measurements"] = {
             "co2Ppm": build_unmeasured_metric("ppm"),
-            "tempC": {
-                "value": round(reading.temperature_celsius, TEMPERATURE_DECIMAL_PLACES),
-                "valid": True,
-                "unit": "C",
-            },
+            "tempC": build_temperature_metric(reading),
             "humidityPct": build_unmeasured_metric("%"),
         }
-        payload["sensorStatus"] = {"ok": True, "consecutiveFailures": 0, "lastSuccessTs": self.now_iso()}
+        is_measuring = not reading.is_refused
+        payload["sensorStatus"] = {
+            "ok": is_measuring,
+            "consecutiveFailures": 0,
+            "lastSuccessTs": self.now_iso() if is_measuring else None,
+        }
         return payload
 
     def build_gpio_state_payload(self, pin):
@@ -359,3 +360,13 @@ def is_server_offline(server_status):
 
 def build_unmeasured_metric(unit):
     return {"value": None, "valid": False, "unit": unit, "reason": NOT_MEASURED}
+
+
+def build_temperature_metric(reading):
+    if reading.is_refused:
+        return {"value": None, "valid": False, "unit": "C", "reason": reading.refusal_reason}
+    return {
+        "value": round(reading.temperature_celsius, TEMPERATURE_DECIMAL_PLACES),
+        "valid": True,
+        "unit": "C",
+    }
