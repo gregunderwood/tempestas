@@ -232,5 +232,8 @@ def test_a_broker_restart_stops_the_recorded_broker_and_starts_it_again(
     try:
         assert first.poll() is not None, "the old broker is gone"
         assert processes_for(run_dir).read_pids()["mosquitto"] == restarted
+        assert (run_dir / "pids").read_text().splitlines() == [f"mosquitto {restarted}"], (
+            "down.sh signals every listed pid, so the old one must not stay"
+        )
     finally:
         os.kill(restarted, 9)

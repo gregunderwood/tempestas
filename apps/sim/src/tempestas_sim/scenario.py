@@ -237,12 +237,14 @@ def read_event(event_table: dict) -> ScenarioEvent:
 
 
 def refuse_an_unreadable_node(node: object, owner: str) -> None:
-    if not isinstance(node, str):
+    if not is_readable_node(node):
         raise ScenarioError(f"{owner} names node {node!r}: use a node's slug or <zone>/<role>")
-    is_readable = NODE_SLUG_PATTERN.match(node) or NODE_BY_ROLE_PATTERN.match(node)
-    if is_readable:
-        return
-    raise ScenarioError(f"{owner} names node {node!r}: use a node's slug or <zone>/<role>")
+
+
+def is_readable_node(node: object) -> bool:
+    return isinstance(node, str) and bool(
+        NODE_SLUG_PATTERN.match(node) or NODE_BY_ROLE_PATTERN.match(node)
+    )
 
 
 def read_expectation(expectation_table: dict) -> Expectation:

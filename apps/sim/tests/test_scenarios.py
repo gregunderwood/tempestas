@@ -631,6 +631,15 @@ def test_every_node_reconnects_once_both_servers_have_a_fresh_reading_from_each(
     assert (verdict.status, verdict.minute) == (STATUS_PASSED, 2.6), "a silent follower is not back"
 
 
+def test_a_node_with_no_readings_that_stays_offline_has_not_reconnected() -> None:
+    nodes = {"north-pi": sighting(True, AFTER_EVENT), "spare-pi": sighting(False, None)}
+    verdict = judge_after_node_goes(RECONNECTS, [
+        observe_nodes(2.0, "2026-11-24T11:02:00-08:00", leader=nodes, follower=nodes),
+        observe_nodes(3.5, "2026-11-24T11:03:30-08:00", leader=nodes, follower=nodes),
+    ])  # fmt: skip
+    assert verdict.status == STATUS_FAILED
+
+
 NO_RELAY_CHANGES = {"kind": "no-relay-changes", "for_minutes": 2}
 
 

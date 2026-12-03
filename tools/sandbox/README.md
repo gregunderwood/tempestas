@@ -187,22 +187,22 @@ role = "co2_generator"
 | `node-returns`         | `node`           | Starts the node's agent again, which claims its lines at failsafe and says hello                                         |
 | `broker-restarts`      |                  | Stops the environment's broker and starts it again on its retained store                                                 |
 
-| Expectation                     | Settings                         | Passes when                                                                                 |
-| ------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------- |
-| `running-within`                | `zone`, `role`, `within_minutes` | Some line of the role runs inside the window                                                |
-| `off-within`                    | `zone`, `role`, `within_minutes` | The role is wired and none of its lines runs inside the window                              |
-| `stale-reported-within`         | `role`, `within_minutes`         | The leader's `/api/health` lists the role in `staleRoles` in time                           |
-| `holds`                         | `zone`, `role`                   | The role does at the end what it did just before the window opened                          |
-| `never-below`                   | `floors_c` (zone to °C)          | No wired zone's air falls under its floor                                                   |
-| `no-retained-command`           |                                  | Every look at `gpio/set`, `update` and `config` finds nothing retained                      |
-| `node-offline-within`           | `node`, `within_minutes`         | The leader's `/api/nodes` shows the node offline in time                                    |
-| `pins-unknown-within`           | `node`, `within_minutes`         | The leader's last transition for every pin of the node is unknown, never off                |
-| `pins-known-within`             | `node`, `within_minutes`         | The leader knows every pin of the node again                                                |
-| `every-node-reconnects-within`  | `within_minutes`                 | On both servers, every node is online with a reading persisted after the window opened      |
-| `no-relay-changes`              | `for_minutes`                    | No relay does anything but what it did just before the window, until the window closes      |
-| `rules-evaluated-once-per-step` | `step_seconds`                   | Every two evaluations the leader ran are from half to one and a half steps apart            |
-| `rules-follow-local-time`       |                                  | Every evaluation judged by its own local time, and the timeline crossed a UTC offset change |
-| `problem-reported-within`       | `mentions`, `within_minutes`     | A problem in the leader's `/api/health` mentions the text in time                           |
+| Expectation                     | Settings                         | Passes when                                                                                       |
+| ------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `running-within`                | `zone`, `role`, `within_minutes` | Some line of the role runs inside the window                                                      |
+| `off-within`                    | `zone`, `role`, `within_minutes` | The role is wired and none of its lines runs inside the window                                    |
+| `stale-reported-within`         | `role`, `within_minutes`         | The leader's `/api/health` lists the role in `staleRoles` in time                                 |
+| `holds`                         | `zone`, `role`                   | The role does at the end what it did just before the window opened                                |
+| `never-below`                   | `floors_c` (zone to °C)          | No wired zone's air falls under its floor                                                         |
+| `no-retained-command`           |                                  | Every look at `gpio/set`, `update` and `config` finds nothing retained                            |
+| `node-offline-within`           | `node`, `within_minutes`         | The leader's `/api/nodes` shows the node offline in time                                          |
+| `pins-unknown-within`           | `node`, `within_minutes`         | The leader's last transition for every pin of the node is unknown, never off                      |
+| `pins-known-within`             | `node`, `within_minutes`         | The leader knows every pin of the node again                                                      |
+| `every-node-reconnects-within`  | `within_minutes`                 | On both servers, every node is online and each that reports has a reading since the window opened |
+| `no-relay-changes`              | `for_minutes`                    | No relay does anything but what it did just before the window, until the window closes            |
+| `rules-evaluated-once-per-step` | `step_seconds`                   | Of the evaluations seen every 5 s, each pair is half to one and a half steps apart                |
+| `rules-follow-local-time`       |                                  | Every evaluation judged by its own local time, and the timeline crossed a UTC offset change       |
+| `problem-reported-within`       | `mentions`, `within_minutes`     | A problem in the leader's `/api/health` mentions the text in time                                 |
 
 `node` is a node's slug, or `<zone>/<role>` for whichever single node wires that
 role, so `greenhouse/co2_generator` is `north-pi` on the sample site and the

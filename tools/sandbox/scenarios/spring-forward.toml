@@ -14,7 +14,7 @@ outdoor_c = -5
 
 [[expectations]]
 kind = "rules-evaluated-once-per-step"
-description = "the rules run once every 10 s step, never twice, never skipped"
+description = "each evaluation the 5 s samples see is one 10 s step after the last"
 step_seconds = 10
 
 [[expectations]]

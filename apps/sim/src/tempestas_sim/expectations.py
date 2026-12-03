@@ -33,6 +33,10 @@ LEADER = "leader"
 FOLLOWER = "follower"
 SERVERS = (LEADER, FOLLOWER)
 PIN_UNKNOWN = "unknown"
+# Known to the leader, though its last transition does not say which way the pin went.
+PIN_KNOWN = "known"
+PIN_ON = "on"
+PIN_OFF = "off"
 MINUTES_PER_HOUR = 60
 # A step this much shorter than expected is a second evaluation, this much longer a missing one.
 STEP_TOLERANCE = 0.5
@@ -316,7 +320,7 @@ class ProblemReportedWithinJudge(WithinJudge):
 
 
 class EveryNodeReconnectsWithinJudge(WithinJudge):
-    """Online on every server, with a reading persisted after the window opened.
+    """Every node online on every server, each that reports with a reading since the window opened.
 
     Online alone proves nothing after a broker restart: the retained status from before it counts.
     """
@@ -339,13 +343,17 @@ class EveryNodeReconnectsWithinJudge(WithinJudge):
 
     def has_every_node_reported_since(self, nodes: dict[str, NodeSighting]) -> bool:
         reporting_nodes = [node for node in nodes.values() if node.latest_reading_at is not None]
-        return bool(reporting_nodes) and all(
-            node.online and datetime.fromisoformat(node.latest_reading_at) > self.opened_at
-            for node in reporting_nodes
+        return (
+            bool(reporting_nodes)
+            and all(node.online for node in nodes.values())
+            and all(self.is_fresh(node.latest_reading_at) for node in reporting_nodes)
         )
 
+    def is_fresh(self, reading_at: str) -> bool:
+        return datetime.fromisoformat(reading_at) > self.opened_at
+
     def describe_condition(self) -> str:
-        return "every node online on both servers with a fresh reading"
+        return "every node online on both servers, each that reports with a fresh reading"
 
 
 class NoRelayChangesJudge(Judge):
@@ -404,6 +412,8 @@ class RulesSightingJudge(Judge):
 
 
 class RulesEvaluatedOncePerStepJudge(RulesSightingJudge):
+    """Judges the evaluations the polls sample, so two inside one poll show as only the second."""
+
     def __init__(self, expectation: Expectation, opens_at_minute: float) -> None:
         super().__init__(expectation, opens_at_minute)
         self.gaps_s: list[float] = []

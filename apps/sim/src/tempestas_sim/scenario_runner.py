@@ -22,6 +22,9 @@ from .environment_processes import EnvironmentProcesses
 from .expectations import (
     FOLLOWER,
     LEADER,
+    PIN_KNOWN,
+    PIN_OFF,
+    PIN_ON,
     PIN_UNKNOWN,
     Judge,
     NodeSighting,
@@ -146,8 +149,8 @@ def describe_pin_state(transition: dict) -> str:
     if not transition["known"]:
         return PIN_UNKNOWN
     if transition.get("energised") is None:
-        return "known"
-    return "on" if transition["energised"] else "off"
+        return PIN_KNOWN
+    return PIN_ON if transition["energised"] else PIN_OFF
 
 
 def read_rules_sighting(cycle: dict | None) -> RulesSighting | None:

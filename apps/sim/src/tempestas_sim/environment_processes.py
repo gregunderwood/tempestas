@@ -16,7 +16,8 @@ from pathlib import Path
 from .scenario import HOW_CLEAN, HOW_LAST_WILL, ScenarioError
 
 PIDS_FILE = "pids"
-NODE_LIST_FILE = "agents/nodes"
+AGENTS_DIR = "agents"
+NODE_LIST_FILE = f"{AGENTS_DIR}/nodes"
 BROKER_PROCESS = "mosquitto"
 BROKER_CONFIG = "mosquitto.conf"
 BROKER_LOG = "mosquitto.log"
@@ -78,7 +79,7 @@ class EnvironmentProcesses:
         return restarted
 
     def refuse_unless_linux_agent(self, node: str) -> None:
-        config = self.run_dir / "agents" / f"agent-{node}.toml"
+        config = self.run_dir / AGENTS_DIR / f"{AGENT_PROCESS_PREFIX}{node}.toml"
         if not config.exists():
             raise ProcessRefused(f"{self.environment} runs no agent for {node}")
         if MICROPYTHON_KIND_LINE in config.read_text().splitlines():
@@ -87,7 +88,7 @@ class EnvironmentProcesses:
             )
 
     def read_pids(self) -> dict[str, int]:
-        """The last pid recorded under each name, since a restart appends rather than rewrites."""
+        """The last pid recorded under each name, in case a line was ever written twice."""
         pids_file = self.run_dir / PIDS_FILE
         if not pids_file.exists():
             raise ProcessRefused(f"{pids_file} does not exist, so {self.environment} is not up")
@@ -136,9 +137,16 @@ class EnvironmentProcesses:
                 stdin=subprocess.DEVNULL,
                 start_new_session=True,
             )
-        with (self.run_dir / PIDS_FILE).open("a") as pids_file:
-            pids_file.write(f"{name} {process.pid}\n")
+        self.record_pid(name, process.pid)
         return process.pid
+
+    def record_pid(self, name: str, pid: int) -> None:
+        """One line per name: down.sh signals every listed pid, and a dead one may be reused."""
+        pids_file = self.run_dir / PIDS_FILE
+        other_lines = [
+            line for line in pids_file.read_text().splitlines() if line.partition(" ")[0] != name
+        ]
+        pids_file.write_text("".join(f"{line}\n" for line in [*other_lines, f"{name} {pid}"]))
 
     def wait_for_exit(self, pid: int, description: str) -> None:
         deadline = time.monotonic() + EXIT_TIMEOUT_SECONDS
