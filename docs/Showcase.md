@@ -163,18 +163,21 @@ Each capture tool adds or replaces its own items in
 ```
 
 `present` reads the plan and the manifest. An item is stale only when a commit since its capture
-changed a file it shows, read from `git diff --name-only --no-renames <capture> <head>`. For
-screenshots, that is anything under `apps/web/src`, `apps/server/src` or `libs/`, plus
-`tools/pr-screenshots.sh`, its seeders and `tools/lib/`. For a walkthrough, it is the same app
-sources, its own script, and everything its script builds on under `apps/web-e2e/src/support/` and
-`apps/web-e2e/src/stack/`. For API examples, it is `apps/server/src` or `libs/`. For a red-green
-proof, it is the spec itself, anything else in its project, and `libs/`. Markdown files never
-count, and other specs count only for the red-green proof that runs them. The rules are one table, `EVIDENCE_DEPENDENCIES` in
-`storyboard.mjs`. A capture commit missing here is fetched from the PR; one that cannot be found
-leaves its item stale, with that reason. Only a stale item is captured again:
-`tools/showcase/present.sh stale <pr>` lists them, with why and the command for each, at any point
-in review. The manifest lives only in the checkout that captured, so `present`
-elsewhere reads the same items back from the PR's marked comments, and it always reads the
+changed a file it shows, read from `git diff --name-only --no-renames <capture> <head>`. Every kind
+counts `package-lock.json`, since a dependency bump changes what the app does. For screenshots, that
+is anything under `apps/web/src`, `apps/server/src` or `libs/`, plus `tools/pr-screenshots.sh`, its
+seeders and `tools/lib/`. For a walkthrough, it is the same app sources, its own script, everything
+its script builds on under `apps/web-e2e/src/support/` and `apps/web-e2e/src/stack/`, and what
+records it: `tools/showcase/walkthrough.sh`, its Playwright config, the pacing, caption, cursor,
+timeline and encoding modules, `tools/e2e-stack.sh` and `tools/lib/`. For API examples, it is
+`apps/server/src`, `libs/`, `tools/showcase/api-capture.sh` and the modules it runs, and
+`tools/lib/`. For a red-green proof, it is the spec itself, anything else in its project, and
+`libs/`. Markdown files never count, and other specs count only for the red-green proof that runs
+them. The rules are one table, `EVIDENCE_DEPENDENCIES` in `storyboard.mjs`. A capture commit missing
+here is fetched from the PR; one that cannot be found leaves its item stale, with that reason. Only
+a stale item is captured again: `tools/showcase/present.sh stale <pr>` lists them, with why and the
+command for each, at any point in review. The manifest lives only in the checkout that captured, so
+`present` elsewhere reads the same items back from the PR's marked comments, and it always reads the
 screenshots from the `<!-- pr-screenshots -->` comment, since `tools/pr-screenshots.sh` writes no
 manifest items. Media goes to S3 through
 [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh), like the screenshots: see

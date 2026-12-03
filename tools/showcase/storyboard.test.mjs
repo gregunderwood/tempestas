@@ -782,12 +782,16 @@ describe('evidence captured before head', () => {
     assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
   });
 
-  it('counts the screenshots stale when the readings they are seeded with changed', () => {
+  it('counts everything captured on a stack stale when the readings it is seeded with changed', () => {
     const storyboard = buildCapturedEarlier([
       'tools/lib/simulated-readings.mjs',
       'tools/lib/simulated-readings.test.mjs',
     ]);
-    assert.deepEqual(listStaleIds(storyboard), ['pr-screenshots']);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+    ]);
     assert.equal(
       storyboard.stale[0].reason,
       'changed since fed4321: tools/lib/simulated-readings.mjs',
@@ -797,6 +801,52 @@ describe('evidence captured before head', () => {
   it('counts the screenshots stale when their capture tool changed', () => {
     const storyboard = buildCapturedEarlier(['tools/pr-screenshots.sh']);
     assert.deepEqual(listStaleIds(storyboard), ['pr-screenshots']);
+  });
+
+  it('counts a walkthrough stale when its pacing or captions changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'tools/showcase/pacing.mjs',
+      'tools/showcase/caption-placement.mjs',
+      'tools/showcase/pacing.test.mjs',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+    assert.equal(
+      storyboard.stale[0].reason,
+      'changed since 0ld0000: tools/showcase/pacing.mjs, tools/showcase/caption-placement.mjs',
+    );
+  });
+
+  it('counts a walkthrough stale when the tool and stack that record it changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'tools/showcase/walkthrough.sh',
+      'apps/web-e2e/playwright.walkthrough.config.ts',
+      'tools/e2e-stack.sh',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+  });
+
+  it('counts the API examples stale when the fake stack they run on changed', () => {
+    const storyboard = buildCapturedEarlier(['tools/lib/fake-stack.sh']);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+    ]);
+  });
+
+  it('counts the API examples stale when their capture tool changed', () => {
+    const storyboard = buildCapturedEarlier(['tools/showcase/api-capture.mjs']);
+    assert.deepEqual(listStaleIds(storyboard), ['configuration-api']);
+  });
+
+  it('counts every item stale when the installed packages changed', () => {
+    const storyboard = buildCapturedEarlier(['package-lock.json']);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+      'refused-send-proof',
+    ]);
   });
 
   it('lists a red-green proof when only a shared library its spec imports changed', () => {

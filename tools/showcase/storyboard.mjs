@@ -52,19 +52,38 @@ const GATE_CHECK = /\bgate\b|run-many/i;
 const CHECK_START = /^[A-Z0-9`]/;
 const SLIDE_ID_UNSAFE = /[^A-Za-z0-9_-]+/g;
 const PLAN_EVIDENCE_ID = 'showcase-plan';
-const APP_SOURCES = ['apps/web/src/', 'apps/server/src/', 'libs/'];
-const SERVER_SOURCES = ['apps/server/src/', 'libs/'];
+const INSTALLED_PACKAGES = 'package-lock.json';
 const SHARED_LIBRARIES = 'libs/';
-const ALL_PROJECTS = ['apps/', SHARED_LIBRARIES];
+const CAPTURE_LIBRARIES = 'tools/lib/';
+const APP_SOURCES = ['apps/web/src/', 'apps/server/src/', SHARED_LIBRARIES];
+const SERVER_SOURCES = ['apps/server/src/', SHARED_LIBRARIES];
+const ALL_PROJECTS = ['apps/', SHARED_LIBRARIES, INSTALLED_PACKAGES];
 const SCREENSHOT_SETUP = [
   'tools/pr-screenshots.sh',
   'tools/seed-reading-history.mjs',
   'tools/seed-runtime-history.mjs',
-  'tools/lib/',
+  CAPTURE_LIBRARIES,
 ];
 const WALKTHROUGH_SETUP = [
   'apps/web-e2e/src/support/',
   'apps/web-e2e/src/stack/',
+  'apps/web-e2e/playwright.walkthrough.config.ts',
+  'tools/showcase/walkthrough.sh',
+  'tools/showcase/walkthrough-media.mjs',
+  'tools/showcase/pacing.mjs',
+  'tools/showcase/caption-placement.mjs',
+  'tools/showcase/cursor-placement.mjs',
+  'tools/showcase/walkthrough-timeline.mjs',
+  'tools/showcase/video-encoding.mjs',
+  'tools/showcase/frame-timeline.mjs',
+  'tools/e2e-stack.sh',
+  CAPTURE_LIBRARIES,
+];
+const API_EXAMPLE_SETUP = [
+  'tools/showcase/api-capture.sh',
+  'tools/showcase/api-capture.mjs',
+  'tools/showcase/api-examples.mjs',
+  CAPTURE_LIBRARIES,
 ];
 const NEVER_SHOWN_FILE = /\.md$/i;
 const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
@@ -85,13 +104,18 @@ const RECAPTURE_COMMANDS = {
 
 // A path ending in a slash covers everything under it but tests, which change nothing on screen; any other path is one file.
 const EVIDENCE_DEPENDENCIES = {
-  screenshots: () => [...APP_SOURCES, ...SCREENSHOT_SETUP],
+  screenshots: () => [...APP_SOURCES, INSTALLED_PACKAGES, ...SCREENSHOT_SETUP],
   walkthrough: (context, item) => [
     ...APP_SOURCES,
+    INSTALLED_PACKAGES,
     ...WALKTHROUGH_SETUP,
     ...listWalkthroughScripts(context, item),
   ],
-  'api-examples': () => SERVER_SOURCES,
+  'api-examples': () => [
+    ...SERVER_SOURCES,
+    INSTALLED_PACKAGES,
+    ...API_EXAMPLE_SETUP,
+  ],
   'red-green': (context, item) => listRedGreenDependencies(context, item),
 };
 
@@ -242,6 +266,7 @@ function listRedGreenDependencies(context, item) {
   return [
     ...specs.flatMap((spec) => [spec, spec.match(PROJECT_ROOT)?.[1] ?? spec]),
     SHARED_LIBRARIES,
+    INSTALLED_PACKAGES,
   ];
 }
 
