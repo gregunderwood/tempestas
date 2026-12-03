@@ -221,6 +221,9 @@ in [../tools/pr-media/stack.yml](../tools/pr-media/stack.yml):
 - **Each run uploads to `pr/<pr>/<commit>-<time>/`.** No file is ever replaced, so a comment's
   links keep showing what that run made, and browsers and GitHub's image proxy can cache every
   file for good.
+- **A PR's deck is the one exception**: `tools/showcase/present.sh publish` puts it in
+  `pr/<pr>/deck/` with `no-cache`, so a rerun replaces it under the same URL. See
+  [Showcase.md, Presenting a PR](Showcase.md#presenting-a-pr).
 - **A lifecycle rule deletes media `MEDIA_RETENTION_DAYS` days after upload**, 180 days now, set in
   [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh) and passed to the stack
   by the deploy. An older PR keeps its comments, but their images and links stop working.

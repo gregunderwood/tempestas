@@ -18,8 +18,8 @@ Four pieces make a showcase, each run by a skill:
 3. **Review**: [`review-round`](../.claude/skills/review-round/SKILL.md) checks the evidence
    against the plan. Missing planned evidence is important, and evidence that shows wrong
    behaviour is blocking. The reviewer may add items to the plan.
-4. **Present**, after review: [`present`](../.claude/skills/present/SKILL.md) builds a Slides deck
-   from the plan and the evidence, and posts its link on the PR. See [Presenting a
+4. **Present**, after review: [`present`](../.claude/skills/present/SKILL.md) builds a deck from
+   the plan and the evidence, publishes it to the PR's media folder, and posts its link on the PR. See [Presenting a
    PR](#presenting-a-pr). The same storyboard also renders to [a reel that plays by
    itself](#a-reel-that-plays-by-itself).
 
@@ -38,9 +38,10 @@ Four pieces make a showcase, each run by a skill:
 - [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
 - [../tools/showcase/known-routes.mjs](../tools/showcase/known-routes.mjs) — the web pages and API routes this checkout has, for the plan's check
 - [../.claude/skills/present/SKILL.md](../.claude/skills/present/SKILL.md) — how to build, narrate and publish a PR's deck
-- [../tools/showcase/present.sh](../tools/showcase/present.sh) — checks review has ended, then writes the storyboard, the deck files and the media to upload; renders again; posts the Presentation comment
+- [../tools/showcase/present.sh](../tools/showcase/present.sh) — checks review has ended, then writes the storyboard and the deck page; publishes the deck and posts the Presentation comment
 - [../tools/showcase/storyboard.mjs](../tools/showcase/storyboard.mjs) — turns the plan, the evidence, the PR body and the review rounds into scenes, and judges what is stale
-- [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the Slides type's files
+- [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the deck's slides and `deck.css`
+- [../tools/showcase/deck-player.mjs](../tools/showcase/deck-player.mjs) — the deck page: one slide at a time, keys, swipe, notes and print
 - [../tools/showcase/evidence-comments.mjs](../tools/showcase/evidence-comments.mjs) — reads the evidence back from the PR's marked comments when this checkout has no manifest
 - [../tools/showcase/review-rounds.mjs](../tools/showcase/review-rounds.mjs) — reads the `Review round N`, `Round N addressed` and `Nits addressed` comments
 - [../tools/showcase/reel.sh](../tools/showcase/reel.sh) — renders the storyboard into a reel, uploads it with a player and posts the Reel comment
@@ -366,14 +367,14 @@ Anyone who can read the PR can open the player: it is served from the same folde
 
 ## Presenting a PR
 
-Once review has ended, the [`present`](../.claude/skills/present/SKILL.md) skill builds a deck
-with the claude.ai **Slides** artifact type, which exports to PowerPoint and PDF. The script does
-everything but publishing, which only Claude's Artifact tool can do:
+Once review has ended, the [`present`](../.claude/skills/present/SKILL.md) skill builds a deck and
+publishes it as a web page in the PR's media folder, beside its evidence. It needs nothing but the
+script, so a headless agent presents a PR the same way:
 
 ```bash
-tools/showcase/present.sh <pr> [--fresh]            # checks, then writes the storyboard, the deck files and the media to upload
-tools/showcase/present.sh render <pr>               # renders again, after the narration is written or the assets are uploaded
-tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Presentation comment
+tools/showcase/present.sh <pr> [--fresh]          # checks, then writes the storyboard and the deck page
+tools/showcase/present.sh publish --local <pr>    # renders the deck page again, after the narration is written; uploads nothing
+tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/deck/ and posts the Presentation comment
 ```
 
 - **It runs only once review has ended, with the gate green at head.** Review has ended when the
@@ -390,8 +391,8 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   The `gate` check on GitHub must have passed at the PR's head; the deck's gate line comes from that
   check, never from the body. The head must be pushed, and its branch, if checked out here, free of
   uncommitted changes.
-- **It never overwrites a storyboard**, which may hold edited narration. `render` rebuilds the deck
-  from it; `--fresh` rebuilds it from the evidence and drops those edits.
+- **It never overwrites a storyboard**, which may hold edited narration. `publish --local` rebuilds
+  the deck page from it; `--fresh` rebuilds it from the evidence and drops those edits.
 - **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
   "before"), Change, See it (screenshots before and after, the walkthrough and then each chapter by
   its still), Under the hood (the API examples), Proof (red-green, the safety invariant, the gate
@@ -411,14 +412,25 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
 - **Stale evidence is listed with the command that captures it again.** `present` does not
   recapture itself, since capture is slow and uses the shared stacks. A stale slide's footer says
   which commit it was captured at.
-- **The deck files** are `project/deck.json`, `project/deck.css` and one `project/slides/<id>.html`
-  per slide, a single `<section>` with its speaker notes in an `<aside>`. A slide cannot load an
-  http image, so pictures are uploaded as deck assets and named in
-  `dist/showcase/<pr>/deck/assets.json`; anything not uploaded renders as an empty frame of its
-  size. A slide can play a short H.264 clip of 20 MB or less on its poster, so the walkthrough slide
-  plays its mp4 when it is uploaded, and always links to the player.
-- **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck. The deck
-  is private until it is shared from its Share menu.
+- **The deck page** is `dist/showcase/<pr>/deck/index.html` with `deck.css`: one `<section>` per
+  slide, 1920 × 1080, its speaker notes in an `<aside>`. Slides link each screenshot, still and
+  walkthrough video by its media bucket URL, so nothing is uploaded with the deck but the page and
+  any crop the narration step saved in `deck/crops/`, and a walkthrough of any size plays on its
+  poster. A picture the evidence lacks is left off its slide, never drawn as an empty frame.
+- **The page shows one slide at a time**, scaled to the window. The arrow keys, Page Up and Down,
+  Home and End, the buttons or a swipe move between slides; N or the Notes button shows the speaker
+  notes. Its address follows the slide, as `#<scene id>`, so a link can open one. Printing it saves
+  a PDF of one slide a page. It loads the reel player's Inter and JetBrains Mono, with Space
+  Grotesk for headlines.
+- **The deck lives at `pr/<pr>/deck/index.html`** in the PR media bucket, uploaded through
+  `tools/lib/pull-request-media.sh` with `no-cache`, so a rerun replaces it under the same URL. The
+  publisher may only put files, so a crop dropped since the last run stays until the bucket expires
+  it.
+- **`publish` refuses a storyboard built before the PR's head**, as the reel does. `--local` renders
+  whatever storyboard there is.
+- **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck, says how
+  to move through it, and names stale and left-out evidence. A rerun updates the same comment.
+  Anyone who can read the PR can open the deck.
 
 ## A reel that plays by itself
 
