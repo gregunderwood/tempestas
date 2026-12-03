@@ -114,7 +114,7 @@ class Judge:
         return self.expectation.settings
 
     @property
-    def has_opened(self) -> bool:
+    def knows_when_it_opens(self) -> bool:
         return self.opens_at_minute != OPENS_WHEN_SEEN
 
     def observe(self, observation: Observation) -> None:
@@ -131,7 +131,7 @@ class Judge:
         local_offset = read_local_offset(observation.sim_time)
         if self.first_local_offset is None:
             self.first_local_offset = local_offset
-        elif local_offset != self.first_local_offset and not self.has_opened:
+        elif local_offset != self.first_local_offset and not self.knows_when_it_opens:
             self.opens_at_minute = observation.minute
 
     def finish(self, last_observation: Observation | None) -> None:
@@ -140,7 +140,7 @@ class Judge:
         if last_observation is None:
             self.fail(None, "the environment was never observed")
             return
-        if not self.has_opened:
+        if not self.knows_when_it_opens:
             self.fail(last_observation.minute, "the clocks never changed, so it never opened")
             return
         self.conclude(last_observation)

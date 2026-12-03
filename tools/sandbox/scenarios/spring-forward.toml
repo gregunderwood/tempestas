@@ -30,6 +30,14 @@ role = "co2_generator"
 within_minutes = 7
 
 [[expectations]]
+kind = "running-within"
+description = "the night branch is running the burner once the clocks have changed"
+after = "clocks-change"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 1
+
+[[expectations]]
 kind = "holds"
 description = "the night branch keeps the burner as it was across the change"
 after = "clocks-change"

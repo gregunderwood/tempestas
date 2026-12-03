@@ -827,6 +827,51 @@ def test_running_within_after_the_clocks_change_ignores_a_run_before_it() -> Non
     assert (verdict.status, verdict.minute) == (STATUS_FAILED, 9.0)
 
 
+DST_SCENARIO_SIM_TIMES = {
+    "spring-forward": (
+        "2026-03-08T09:53:00+00:00", "2026-03-08T09:57:00+00:00",
+        "2026-03-08T10:00:02+00:00", "2026-03-08T10:02:00+00:00",
+    ),
+    "fall-back": (
+        "2025-11-02T08:53:00+00:00", "2025-11-02T08:57:00+00:00",
+        "2025-11-02T09:00:02+00:00", "2025-11-02T09:02:00+00:00",
+    ),
+}  # fmt: skip
+
+
+def judge_the_burner_expectations_of(scenario_name: str, runs: list[bool]) -> set[str]:
+    sim_times = DST_SCENARIO_SIM_TIMES[scenario_name]
+    observations = [
+        observe_at(minute, sim_time, is_burner_running)
+        for minute, (sim_time, is_burner_running) in enumerate(zip(sim_times, runs, strict=True))
+    ]
+    burner_judges = [
+        judge
+        for judge in appoint_judges(load_scenario(SCENARIOS_DIR / f"{scenario_name}.toml"))
+        if judge.settings.get("role") == "co2_generator"
+    ]
+    for judge in burner_judges:
+        for observation in observations:
+            judge.observe(observation)
+        judge.finish(observations[-1])
+    return {judge.verdict.status for judge in burner_judges}
+
+
+@pytest.mark.parametrize("scenario_name", DST_SCENARIO_SIM_TIMES)
+def test_a_dst_scenario_fails_a_burner_that_ran_early_then_stayed_off_across_the_change(
+    scenario_name: str,
+) -> None:
+    ran_early_then_stayed_off = [True, False, False, False]
+    assert STATUS_FAILED in judge_the_burner_expectations_of(
+        scenario_name, ran_early_then_stayed_off
+    )
+
+
+@pytest.mark.parametrize("scenario_name", DST_SCENARIO_SIM_TIMES)
+def test_a_dst_scenario_passes_a_burner_held_on_across_the_change(scenario_name: str) -> None:
+    assert judge_the_burner_expectations_of(scenario_name, [True] * 4) == {STATUS_PASSED}
+
+
 PROBLEM_REPORTED = {
     "kind": "problem-reported-within", "description": "x", "mentions": "co2_generator",
     "within_minutes": 2,
