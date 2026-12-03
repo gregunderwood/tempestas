@@ -1,0 +1,22 @@
+[Unit]
+Description=tempestas mirror: fetch, check and serve the newest signed release
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%20Mirror.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=tempestas-mirror
+Group=tempestas-mirror
+StateDirectory=tempestas-mirror
+EnvironmentFile=-/etc/default/tempestas-mirror
+ExecStart=/usr/bin/tempestas-mirror sync
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
