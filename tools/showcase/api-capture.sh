@@ -19,6 +19,7 @@ source "$REPO_ROOT/tools/lib/fake-stack.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
 source "$REPO_ROOT/tools/lib/base-checkout.sh"
 source "$REPO_ROOT/tools/lib/showcase-capture.sh"
+source "$REPO_ROOT/tools/lib/stack-lock.sh"
 
 readonly TOOL_NAME="api-capture"
 readonly PORT_VARIABLES="SHOWCASE_SERVER_PORT and SHOWCASE_WEB_PORT"
@@ -36,6 +37,7 @@ main() {
 
   find_head_and_base
   read_planned_requests
+  take_stack_lock "api-examples-$SERVER_PORT"
   require_free_port "$SERVER_PORT"
   require_databases_absent
 
@@ -104,6 +106,7 @@ tear_down() {
   remove_worktree "$BASE_CHECKOUT"
   rm -rf "$WORK_DIR"
   warn_if_still_listening "$SERVER_PORT"
+  forget_stack_leftovers
   exit "$exit_status"
 }
 

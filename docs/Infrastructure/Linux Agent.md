@@ -595,8 +595,17 @@ change.
   zero, and decodes as exactly 0 °C. A shorted data line reads that way, and it is a believable
   pumphouse temperature.
 - Range -40 to 60 °C, and `RateGuard` per probe at 10 °C/min.
-- **A refused probe is absent, not published invalid.** The others still publish. The server's
-  `min` carries on with what remains, and `/api/health` names the probe that went quiet.
+- **A refused probe publishes why, never a temperature.** Its `sample` carries `tempC`
+  `valid: false, value: null` with the reason (`PROBE_MISSING`, `READ_FAILED (...)`, `CRC_FAILED`,
+  a range or rate refusal) and `sensorStatus.ok: false`, at most once per `sample_interval_s`,
+  since a command can wake the main loop early. The others still publish. The server stores no
+  reading for it, so the probe stays quiet and the rules stay on their stale policy; the node page
+  and the quiet-sensor banner show the reason in words. The server's `min` carries on with what
+  remains, and `/api/health` names the probe that went quiet.
+- **`tools/probe-bench.sh` shows it without hardware.** It runs this agent against a fake 1-Wire
+  folder and a throwaway Docker broker on `127.0.0.1:1893`, prints each sample, and unplugs one
+  probe partway. The agent there calls itself `production`, because a virtual environment refuses a
+  hardware sensor kind; it has no GPIO lines and a broker of its own, so nothing it reaches is real.
 - A failing probe logs once when it starts failing and once when it recovers, not every cycle.
 - CO2 and humidity go out as `valid: false, reason: "NOT_MEASURED"`, so the contract is
   unchanged. `capabilities.sensors` declares `metrics: ["temperature"]` per probe, which is what

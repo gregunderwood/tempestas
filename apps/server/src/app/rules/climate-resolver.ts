@@ -52,7 +52,7 @@ export function resolveClimate(
   const roles = ROLE_ORDER.filter((role) => config.rules[role] !== undefined);
 
   for (const role of roles) {
-    const policy = config.rules[role]?.sensor ?? config.sensorPolicy.default;
+    const policy = resolveSensorPolicy(config, role);
     const candidates = selectSource(samples, policy.source);
 
     if (candidates.length === 0) {
@@ -71,6 +71,22 @@ export function resolveClimate(
   }
 
   return { climateByRole, staleRoles };
+}
+
+// An override without its own maxAgeMs must still go stale, or a dead sensor drives the role forever.
+function resolveSensorPolicy(
+  config: ZoneRulesConfig,
+  role: DeviceRole,
+): SensorPolicy {
+  const zoneDefault = config.sensorPolicy.default;
+  const override = config.rules[role]?.sensor;
+  if (override === undefined) {
+    return zoneDefault;
+  }
+  return {
+    ...override,
+    maxAgeMs: override.maxAgeMs ?? zoneDefault.maxAgeMs,
+  };
 }
 
 function keepFresh(

@@ -606,6 +606,22 @@ describe('NodeDetail', () => {
     expect(sensor?.querySelector('.taken')).toBeNull();
   });
 
+  it('says why a sensor is not reporting when its node says so', () => {
+    const page = renderNodeDetail({
+      quietSensors: [
+        {
+          nodeId: 'elantris',
+          sensorId: 'scd4x-0',
+          lastReadingAt: reading().createdAt,
+          reason: 'PROBE_MISSING',
+        },
+      ],
+    });
+    expect(page.querySelector('.sensor__reason')?.textContent).toContain(
+      'not found on the 1-wire bus: check its wiring',
+    );
+  });
+
   it('raises no callout while every sensor reports', () => {
     const page = renderNodeDetail();
     expect(page.querySelector('.quiet-callout')).toBeNull();

@@ -4,7 +4,7 @@ import {
   OnApplicationBootstrap,
   OnModuleDestroy,
 } from '@nestjs/common';
-import { Subject, type Observable } from 'rxjs';
+import { NEVER, Subject, type Observable } from 'rxjs';
 import {
   AgentApp,
   ApiErrorCode,
@@ -21,6 +21,7 @@ import {
   type NodeHello,
   type PinCommand,
   type PinStateReport,
+  type SensorRefusal,
   type SensorSample,
   type NodeConfigOrder,
   type NodeConfigResultReport,
@@ -174,6 +175,8 @@ export class FakeHardwareService
   }
 
   readonly samples$: Observable<SensorSample> = this.samples.asObservable();
+  // The fake's probes never fail; a refusal is tested through the codec and the ingest.
+  readonly sensorRefusals$: Observable<SensorRefusal> = NEVER;
   readonly availability$: Observable<NodeAvailability> =
     this.availability.asObservable();
   readonly hello$: Observable<NodeHello> = this.hello.asObservable();

@@ -32,6 +32,7 @@ import {
   type NodeHello,
   type PinStateReport,
   type PinCommand,
+  type SensorRefusal,
   type SensorSample,
   type NodeConfigOrder,
   type NodeConfigResultReport,
@@ -51,6 +52,7 @@ import {
   decodeHello,
   decodeResult,
   decodeSample,
+  decodeSensorRefusal,
   decodeStatus,
   decodeNodeConfigResult,
   decodeUpdateStatus,
@@ -117,6 +119,7 @@ export class MqttHardwareService
 {
   private readonly logger = new Logger(MqttHardwareService.name);
   private readonly samples = new Subject<SensorSample>();
+  private readonly sensorRefusals = new Subject<SensorRefusal>();
   private readonly availability = new Subject<NodeAvailability>();
   private readonly hello = new Subject<NodeHello>();
   private readonly pinStates = new Subject<PinStateReport>();
@@ -125,6 +128,8 @@ export class MqttHardwareService
   private readonly settingsProblems = new Subject<SettingsProblemReport>();
 
   readonly samples$: Observable<SensorSample> = this.samples.asObservable();
+  readonly sensorRefusals$: Observable<SensorRefusal> =
+    this.sensorRefusals.asObservable();
   readonly pinStates$: Observable<PinStateReport> =
     this.pinStates.asObservable();
   readonly availability$: Observable<NodeAvailability> =
@@ -660,6 +665,11 @@ export class MqttHardwareService
     raw: Record<string, unknown>,
     now: Date,
   ): void {
+    const refusal = decodeSensorRefusal(raw, nodeId, sensorId, now);
+    if (refusal) {
+      this.sensorRefusals.next(refusal);
+      return;
+    }
     const sample = this.unwrapOrWarn(
       decodeSample(raw, nodeId, sensorId, now),
       `${nodeId}:sample`,

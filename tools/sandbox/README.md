@@ -94,11 +94,6 @@ decided. `run.json` beside it holds every observation.
 | `fall-back`          | From the first 01:52 on 2025-11-02, through the repeated hour                                                   | The same                                                                                                                                                                                                    | 10 sim min, plus `up.sh` |
 | `burner-sticks-on`   | By day at 1395 ppm, the burner's relay sticks at minute 2 while it runs, before the 1500 ppm cut-off            | The burner runs below 1400 ppm; the leader reports a problem naming `co2_generator` within 10 min; no retained command                                                                                      | 14 sim min, plus `up.sh` |
 
-- **`stale-co2` fails on the sample site today, and is right to.** The burner's rule
-  reads `node:north-pi` through its own `sensor` override, which carries no
-  `maxAgeMs`, so the leader never calls it stale and it keeps acting on its last
-  reading. That is #254; the scenario passes once an override inherits the zone's
-  `maxAgeMs`.
 - **`mosquitto_sub` must be on the host's `PATH`.** `no-retained-command` looks at
   the broker with it, and without it every look fails with "the broker was never
   checked".

@@ -523,7 +523,9 @@ on its own:
    no pin.
 4. **A virtual agent drives no hardware.** A Linux agent in a virtual environment refuses to start
    with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
-   `--simulated`. Every pin and probe on a MicroPython board is real, so a board whose `ENVIRONMENT`
+   `--simulated`. The one agent named `production` off a real host is `tools/probe-bench.sh`'s,
+   which needs that name to read its fake 1-Wire folder; it has no GPIO lines and a throwaway
+   broker on `127.0.0.1`, so it reaches nothing real. Every pin and probe on a MicroPython board is real, so a board whose `ENVIRONMENT`
    is anything but `production`, valid or not, answers every `gpio/set` with a failed
    `gpio/result` naming the reason, drives nothing, and publishes no readings. The same code under
    the MicroPython Unix port, wired to the world by stand-in modules that are never deployed, drives

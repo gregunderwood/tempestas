@@ -27,6 +27,11 @@ def write_bus(root: Path, **probes: str) -> Path:
     return root
 
 
+def refusal_of(reading) -> str:
+    assert reading.temperature_c.valid is False
+    return reading.temperature_c.reason
+
+
 class FakeClock:
     def __init__(self) -> None:
         self.now_s = 0.0
@@ -103,14 +108,23 @@ class TestSensors:
         ]
 
     # The server takes the coldest of whatever remains.
-    def test_a_missing_probe_is_absent_and_the_rest_still_publish(self, tmp_path):
+    def test_a_missing_probe_says_why_and_the_rest_still_publish(self, tmp_path):
         root = write_bus(tmp_path, **{"28_0000000000b2": kernel_read(5500)})
-        readings = Ds18b20Sensors((PIPES, AIR), w1_root=root).read_all()
-        assert [sensor_id for sensor_id, _ in readings] == ["air"]
+        readings = dict(Ds18b20Sensors((PIPES, AIR), w1_root=root).read_all())
+        assert readings["air"].temperature_c.value == 5.5
+        assert refusal_of(readings["pipes"]) == "PROBE_MISSING"
 
-    def test_a_refused_read_is_absent_not_published_as_invalid(self, tmp_path):
+    def test_a_refused_read_is_published_as_invalid_never_as_a_temperature(self, tmp_path):
         root = write_bus(tmp_path, **{"28_0000000000a1": kernel_read(85_000)})
-        assert Ds18b20Sensors((PIPES,), w1_root=root).read_all() == []
+        [(sensor_id, reading)] = Ds18b20Sensors((PIPES,), w1_root=root).read_all()
+        assert sensor_id == "pipes"
+        assert reading.temperature_c.value is None
+        assert refusal_of(reading).startswith("POWER_ON_RESET")
+
+    def test_an_unreadable_probe_says_the_read_failed(self, tmp_path):
+        (tmp_path / PIPES.rom / "w1_slave").mkdir(parents=True)
+        [(_, reading)] = Ds18b20Sensors((PIPES,), w1_root=tmp_path).read_all()
+        assert refusal_of(reading).startswith("READ_FAILED")
 
     def test_an_impossible_jump_is_refused(self, tmp_path):
         clock = FakeClock()
@@ -120,7 +134,36 @@ class TestSensors:
 
         clock.now_s = 10.0
         write_bus(root, **{"28_0000000000a1": kernel_read(30_000)})
-        assert sensors.read_all() == []
+        [(_, reading)] = sensors.read_all()
+        assert refusal_of(reading).startswith("RATE_IMPLAUSIBLE")
+
+    # The main loop wakes early for a command; a dead probe must not ride along every time.
+    def test_a_refusal_is_published_once_per_interval_not_once_per_loop(self, tmp_path):
+        clock = FakeClock()
+        sensors = Ds18b20Sensors(
+            (PIPES,), w1_root=tmp_path, refusal_interval_s=10.0, monotonic=clock
+        )
+        published = []
+        for second in (0.0, 2.0, 9.9, 10.0, 15.0, 20.0):
+            clock.now_s = second
+            published.extend(second for _ in sensors.read_all())
+        assert published == [0.0, 10.0, 20.0]
+
+    def test_a_probe_that_returns_reports_its_next_outage_at_once(self, tmp_path):
+        clock = FakeClock()
+        sensors = Ds18b20Sensors(
+            (PIPES,), w1_root=tmp_path, refusal_interval_s=10.0, monotonic=clock
+        )
+        sensors.read_all()
+
+        clock.now_s = 1.0
+        write_bus(tmp_path, **{"28_0000000000a1": kernel_read(3000)})
+        assert sensors.read_all()[0][1].temperature_c.valid
+
+        clock.now_s = 2.0
+        (tmp_path / PIPES.rom / "w1_slave").unlink()
+        [(_, reading)] = sensors.read_all()
+        assert refusal_of(reading) == "PROBE_MISSING"
 
     def test_a_dead_probe_logs_once_not_every_cycle(self, tmp_path, caplog):
         root = write_bus(tmp_path, **{"28_0000000000a1": kernel_read(3125, crc="NO")})
@@ -151,4 +194,5 @@ class TestSensors:
         with caplog.at_level(logging.ERROR, logger="tempestas.agent.ds18b20"):
             sensors.start()
         assert "w1-gpio" in caplog.text
-        assert sensors.read_all() == []
+        [(_, reading)] = sensors.read_all()
+        assert refusal_of(reading) == "PROBE_MISSING"

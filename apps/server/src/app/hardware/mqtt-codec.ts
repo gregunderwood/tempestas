@@ -28,6 +28,7 @@ import type {
   NodeConfigOrder,
   NodeHello,
   PinCommand,
+  SensorRefusal,
   SensorSample,
   UpdateOrder,
 } from './hardware.service';
@@ -315,6 +316,21 @@ export function decodeSample(
   };
 }
 
+// Null for anything but a well-formed sample whose temperature the node refused, with its reason.
+export function decodeSensorRefusal(
+  raw: Record<string, unknown>,
+  nodeId: NodeId,
+  sensorId: string,
+  receivedAt: Date,
+): SensorRefusal | null {
+  if (checkSchema(raw, MQTT_SCHEMAS.sample)) return null;
+  const measurements = (raw as unknown as SamplePayload).measurements;
+  if (!isJsonObject(measurements)) return null;
+  const temperature: unknown = measurements['tempC'];
+  if (!isRefusedMeasurement(temperature)) return null;
+  return { nodeId, sensorId, receivedAt, reason: temperature.reason };
+}
+
 export function decodeResult(
   raw: Record<string, unknown>,
 ): Decoded<GpioResultPayload> {
@@ -537,6 +553,17 @@ export function buildHelloRequest(
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isRefusedMeasurement(
+  measurement: unknown,
+): measurement is Measurement & { reason: string } {
+  return (
+    isJsonObject(measurement) &&
+    measurement['valid'] === false &&
+    typeof measurement['reason'] === 'string' &&
+    measurement['reason'].length > 0
+  );
 }
 
 function readValidMeasurement(

@@ -86,9 +86,14 @@ the plan find it through the PR body's `Closes #N`.
 - **A screenshot `setup` that starts with `Stub:`** is a state the fake driver cannot reach. Shoot
   it from the e2e smoke test's stubbed API and fake socket: [docs/Testing.md, Screenshots on a
   PR](../../../docs/Testing.md#screenshots-on-a-pr).
-- **Each stack's ports take one run at a time.** The walkthroughs and the video use the e2e stack's
-  7030 and 4230, like `tools/e2e-stack.sh`; the screenshots use 7020 and 4220, and the API
-  examples 7050. Each tool refuses to start while its ports are in use.
+- **Each stack takes one run at a time, and the tools queue for it.** The walkthroughs and the
+  video use the e2e stack's 7030 and 4230, like `tools/e2e-stack.sh`; the screenshots use 7020 and
+  4220, and the API examples 7050. A tool whose stack is busy prints once which PR and worktree
+  hold it and waits its turn, so run it in the background and wait for it to finish rather than
+  retrying by hand: a foreground call times out long before the wait can end. It refuses
+  only after 45 minutes (`SHOWCASE_LOCK_WAIT`, in seconds), naming the holder, or when something
+  outside the tools holds a port, naming the port: put either reason under Not captured. See
+  [docs/Showcase.md, Waiting for a stack](../../../docs/Showcase.md#waiting-for-a-stack).
 - **The uploads need AWS credentials.** Sign in first with `aws login`, and set `AWS_PROFILE` if
   the profile is not the default. See [docs/Testing.md, Where PR media is
   stored](../../../docs/Testing.md#where-pr-media-is-stored).

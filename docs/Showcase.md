@@ -32,6 +32,7 @@ Four pieces make a showcase, each run by a skill:
 - [../tools/showcase/api-examples.mjs](../tools/showcase/api-examples.mjs) — resolves braces, redacts secrets, picks the `ApiErrorCode` and renders the comment
 - [../tools/showcase/walkthrough.sh](../tools/showcase/walkthrough.sh) — records the paced walkthroughs, and posts them with a player
 - [../tools/pr-video.sh](../tools/pr-video.sh) — records the stack specs, and posts them with a player
+- [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh) — makes each capture tool wait its turn for its stack, and names the run it waits for
 - [../tools/showcase/red-green.sh](../tools/showcase/red-green.sh) — runs the plan's regression specs at the merge-base and at head, and posts the proof
 - [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
 - [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
@@ -228,9 +229,42 @@ tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-con
 - **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
   the failing tests at the base with the first line of each failure.
 
+## Waiting for a stack
+
+Each throwaway stack takes one run at a time: the screenshots use 7020 and 4220, the walkthroughs,
+the PR video and `tools/e2e-stack.sh` share the e2e stack's 7030 and 4230, and the API examples
+use 7050. When several agents reach capture together, the tools queue for their stack instead of
+refusing, so an agent runs each tool once and waits for it.
+
+- **Each stack has a lock**, `$XDG_RUNTIME_DIR/tempestas/<stack>.lock` (or `/tmp/tempestas/`),
+  held with `flock` for the whole run by [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh).
+  The screenshots and the API examples name theirs by server port, `screenshots-7020` and
+  `api-examples-7050`, so a run moved to other ports with `PR_SCREENSHOTS_SERVER_PORT` or
+  `SHOWCASE_SERVER_PORT` goes alongside instead of queueing. The e2e stack has one lock, `e2e`,
+  whatever its ports, since its database name is fixed.
+- **A run that has to wait says once who it waits for**:
+  `waiting for the screenshots-7020 stack: PR #258 in 258-walkthrough-recorder`, the PR and the
+  worktree, or the tool's name for a run with no PR.
+- **A run that dies frees the stack, however it ends, even killed.** The lock is held by a small
+  watcher, not by the servers the run starts. A run lists the servers and databases it starts in
+  `<stack>.leftovers` beside the lock, and its tear-down empties the list. When the run's process
+  is gone, the watcher stops each server's process group and drops each database still listed,
+  then lets the lock go, so a run killed with `kill -9` leaves the next one a clear stack within
+  a second or two. If the watcher dies with the run, as when a harness kills the run's whole
+  process group, the next run to take the lock clears what is still listed before it starts. The
+  watcher ignores SIGTERM and SIGHUP, so a run whose whole group is told to stop keeps the stack
+  until its own tear-down has finished.
+- **It gives up after 45 minutes**, or `SHOWCASE_LOCK_WAIT` seconds, and refuses with the holder
+  named, so a hung run never blocks the rest forever.
+- **The port check still follows the lock**, for anything outside the tools holding a port, such as
+  a dev server or a stray process: the tool refuses and names the port, as before.
+- **A tool started by another, such as `tools/e2e-stack.sh` under the recorders**, runs in its
+  caller's turn instead of waiting for it.
+
 ## Recording what a PR does
 
-Both recorders run on the e2e stack, on ports 7030 and 4230, so only one can run at a time.
+Both recorders run on the e2e stack, on ports 7030 and 4230, so they take turns with each other and
+with `tools/e2e-stack.sh`: see [Waiting for a stack](#waiting-for-a-stack).
 
 ### Paced walkthroughs
 

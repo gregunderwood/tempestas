@@ -38,6 +38,7 @@ DEFAULT_MIN_C = -40.0
 DEFAULT_MAX_C = 60.0
 
 DEFAULT_MAX_CHANGE_C_PER_MIN = 10.0
+DEFAULT_REFUSAL_INTERVAL_S = 10.0
 CORROBORATE_WITHIN_C = 1.0
 
 CRC_PASSED = "YES"
@@ -101,10 +102,12 @@ class Ds18b20Sensors(NoAlarms):
         probes: tuple[Probe, ...],
         w1_root: str | Path = W1_ROOT,
         max_change_c_per_min: float = DEFAULT_MAX_CHANGE_C_PER_MIN,
+        refusal_interval_s: float = DEFAULT_REFUSAL_INTERVAL_S,
         monotonic=time.monotonic,
     ) -> None:
         self._probes = probes
         self._root = Path(w1_root)
+        self._refusal_interval_s = refusal_interval_s
         self._monotonic = monotonic
         # Per probe, so one probe's spike never becomes another's reference.
         self._guards = {
@@ -118,6 +121,7 @@ class Ds18b20Sensors(NoAlarms):
         }
         # Logging only on a change keeps a dead probe from writing a line every cycle all winter.
         self._failing: dict[str, FailureStreak] = {}
+        self._refusal_published_at: dict[str, float] = {}
 
     def start(self) -> None:
         if not self._root.is_dir():
@@ -139,11 +143,12 @@ class Ds18b20Sensors(NoAlarms):
         readings = []
         for probe in self._probes:
             temperature = self._read_probe(probe)
-            if not temperature.valid:
+            if temperature.valid:
+                self._note_success(probe)
+            else:
                 self._note_failure(probe, temperature.reason or "INVALID")
-                continue
-            self._note_success(probe)
-            readings.append((probe.sensor_id, _temperature_only_reading(temperature)))
+            if temperature.valid or self._is_refusal_due(probe):
+                readings.append((probe.sensor_id, _temperature_only_reading(temperature)))
         return readings
 
     def stop(self) -> None:
@@ -187,7 +192,17 @@ class Ds18b20Sensors(NoAlarms):
             log.warning("probe %s (%s) refused: %s", probe.sensor_id, probe.rom, reason)
         self._failing[probe.sensor_id] = FailureStreak(reason_kind, refused_reads)
 
+    # A command can wake the main loop early; the server needs the reason, not every cycle of it.
+    def _is_refusal_due(self, probe: Probe) -> bool:
+        now = self._monotonic()
+        published_at = self._refusal_published_at.get(probe.sensor_id)
+        if published_at is not None and now - published_at < self._refusal_interval_s:
+            return False
+        self._refusal_published_at[probe.sensor_id] = now
+        return True
+
     def _note_success(self, probe: Probe) -> None:
+        self._refusal_published_at.pop(probe.sensor_id, None)
         previous = self._failing.pop(probe.sensor_id, None)
         if previous is not None:
             log.warning(
