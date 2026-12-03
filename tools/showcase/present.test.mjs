@@ -219,7 +219,7 @@ describe('the present paths', () => {
   it('puts the deck page in the PR’s deck folder, beside the crops the narration adds', () => {
     const paths = describePresentPaths(270);
     assert.match(paths.deckPage, /dist\/showcase\/270\/deck\/index\.html$/);
-    assert.match(paths.mediaDir, /dist\/showcase\/270\/deck\/media$/);
+    assert.match(paths.cropsDir, /dist\/showcase\/270\/deck\/crops$/);
   });
 });
 

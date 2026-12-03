@@ -381,7 +381,7 @@ tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/
 - **The deck page** is `dist/showcase/<pr>/deck/index.html` with `deck.css`: one `<section>` per
   slide, 1920 × 1080, its speaker notes in an `<aside>`. Slides link each screenshot, still and
   walkthrough video by its media bucket URL, so nothing is uploaded with the deck but the page and
-  any crop the narration step saved in `deck/media/`, and a walkthrough of any size plays on its
+  any crop the narration step saved in `deck/crops/`, and a walkthrough of any size plays on its
   poster. A picture the evidence lacks is left off its slide, never drawn as an empty frame.
 - **The page shows one slide at a time**, scaled to the window. The arrow keys, Page Up and Down,
   Home and End, the buttons or a swipe move between slides; N or the Notes button shows the speaker

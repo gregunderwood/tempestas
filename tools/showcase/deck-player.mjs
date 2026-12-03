@@ -267,7 +267,12 @@ export function runDeckPlayer(slideWidth, slideHeight) {
     event.preventDefault();
   });
 
+  function isOnVideoControls(event) {
+    return Boolean(event.target.closest('video'));
+  }
+
   stage.addEventListener('pointerdown', (event) => {
+    if (isOnVideoControls(event)) return;
     swipeStartX = event.clientX;
   });
   stage.addEventListener('pointerup', (event) => {

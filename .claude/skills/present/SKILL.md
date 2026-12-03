@@ -68,8 +68,8 @@ host, and a spec proof only from the red-green spec at exactly its path; ask the
 lead rather than reading a proof from prose.
 
 When a screenshot's detail is too small to read on its slide, crop it: download the shot from its
-url, save the crop in `dist/showcase/<pr>/deck/media/`, and set the scene's `content.focus` to
-`{ "url": "media/<file>", "alt": "…", "label": "…" }`. The slide then shows the crop beside the
+url, save the crop in `dist/showcase/<pr>/deck/crops/`, and set the scene's `content.focus` to
+`{ "url": "crops/<file>", "alt": "…", "label": "…" }`. The slide then shows the crop beside the
 phone shot, and `publish` uploads the crop with the page.
 
 ## 4. Look at the deck
@@ -90,7 +90,7 @@ AWS_PROFILE=wayfinder tools/showcase/present.sh publish <pr>
 ```
 
 It refuses a storyboard built before the PR's head. It renders the page again, uploads `index.html`,
-`deck.css` and any crops in `media/` to `pr/<pr>/deck/` in the PR media bucket, and posts, or
+`deck.css` and any crops in `crops/` to `pr/<pr>/deck/` in the PR media bucket, and posts, or
 updates, the comment marked `<!-- showcase-presentation -->` with the deck's link and the stale
 and left-out evidence. A rerun replaces the deck under the same URL and updates the same comment.
 

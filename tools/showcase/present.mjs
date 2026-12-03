@@ -21,7 +21,7 @@ const SECONDS_PER_MINUTE = 60;
 const EVIDENCE_DATA_FILES = ['data', 'chapters'];
 const GATE_CHECK_NAME = 'gate';
 const FRESH_OPTION = '--fresh';
-const MEDIA_FOLDER = 'media';
+const CROPS_FOLDER = 'crops';
 const SUCCESS = 'success';
 const COMPLETED = 'completed';
 
@@ -66,7 +66,7 @@ export function describePresentPaths(pullRequest) {
     storyboard: join(showcaseDir, 'storyboard.json'),
     deckDir,
     deckPage: join(deckDir, DECK_PAGE_FILE),
-    mediaDir: join(deckDir, MEDIA_FOLDER),
+    cropsDir: join(deckDir, CROPS_FOLDER),
   };
 }
 

@@ -158,6 +158,14 @@ describe('the deck page', () => {
     assert.match(page, /break-after: page;/);
   });
 
+  it('leaves a drag on the walkthrough’s seek bar to the video, never a swipe', () => {
+    assert.match(
+      page,
+      /addEventListener\('pointerdown', \(event\) => \{\n\s*if \(isOnVideoControls\(event\)\) return;/,
+    );
+    assert.match(page, /return Boolean\(event\.target\.closest\('video'\)\);/);
+  });
+
   it('loads the fonts the reel player uses, beside the deck’s headline face', () => {
     assert.match(
       page,
@@ -253,14 +261,14 @@ describe('slides edited in the narration step', () => {
       storyboard.scenes.find(
         (scene) => scene.id === 'pr-screenshots-nodes-sim-pi',
       ).content.focus = {
-        url: 'media/nodes-sim-pi-card.png',
+        url: 'crops/nodes-sim-pi-card.png',
         alt: 'The Configuration card',
         label: 'After: the Configuration card',
       };
     });
     const slide = findSlide(page, 'pr-screenshots-nodes-sim-pi');
     assert.match(slide, /After: the Configuration card/);
-    assert.match(slide, /src="media\/nodes-sim-pi-card.png"/);
+    assert.match(slide, /src="crops\/nodes-sim-pi-card.png"/);
     assert.equal(countMatches(slide, /<img /g), 2);
   });
 

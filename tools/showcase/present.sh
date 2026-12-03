@@ -13,7 +13,7 @@ readonly PRESENT="$REPO_ROOT/tools/showcase/present.mjs"
 readonly DECK_FOLDER_NAME="deck"
 readonly DECK_PAGE_FILE="index.html"
 readonly DECK_STYLESHEET_FILE="deck.css"
-readonly DECK_MEDIA_FOLDER_NAME="media"
+readonly DECK_CROPS_FOLDER_NAME="crops"
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
@@ -24,7 +24,7 @@ readonly DECK_UPLOAD_FILTERS=(
   --exclude '*'
   --include "$DECK_PAGE_FILE"
   --include "$DECK_STYLESHEET_FILE"
-  --include "$DECK_MEDIA_FOLDER_NAME/*"
+  --include "$DECK_CROPS_FOLDER_NAME/*"
 )
 
 PULL_REQUEST=""
