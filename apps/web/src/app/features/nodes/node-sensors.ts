@@ -6,6 +6,7 @@ import {
   type Reading,
 } from '@tempestas/domain';
 import { listMetricsFor } from '../../shared/metrics';
+import { describeQuietReason } from '../../shared/quiet-sensors/refusal-words';
 
 export interface NodeSensor {
   key: string;
@@ -14,6 +15,8 @@ export interface NodeSensor {
   reading: Reading | null;
   metrics: MetricKey[];
   isQuiet: boolean;
+  /** Why the node says it has no reading, in words; null while it says nothing or reads. */
+  reason: string | null;
 }
 
 // Declared sensors too, so a probe that never came back is listed rather than silently missing.
@@ -28,10 +31,10 @@ export function buildNodeSensors(
       .filter((reading) => reading.nodeId === slug)
       .map((reading) => [reading.sensorId, reading]),
   );
-  const quietSinceBySensor = new Map(
+  const quietSensorsById = new Map(
     quietSensors
       .filter((sensor) => sensor.nodeId === slug)
-      .map((sensor) => [sensor.sensorId, sensor.lastReadingAt]),
+      .map((sensor) => [sensor.sensorId, sensor]),
   );
   const sensorIds = new Set([
     ...listDeclaredSensorIds(node),
@@ -41,12 +44,18 @@ export function buildNodeSensors(
   return [...sensorIds]
     .map((sensorId) => {
       const reading = readingsBySensor.get(sensorId) ?? null;
+      const quietSensor = quietSensorsById.get(sensorId);
+      const isSensorQuiet = isQuiet(reading, quietSensor?.lastReadingAt);
       return {
         key: buildSensorKey({ nodeId: slug, sensorId }),
         sensorId,
         reading,
         metrics: reading ? listMetricsFor(reading, node) : [],
-        isQuiet: isQuiet(reading, quietSinceBySensor.get(sensorId)),
+        isQuiet: isSensorQuiet,
+        reason:
+          isSensorQuiet && quietSensor
+            ? describeQuietReason(quietSensor)
+            : null,
       };
     })
     .sort((first, second) => first.key.localeCompare(second.key));
@@ -59,10 +68,12 @@ export function countQuietSensors(sensors: readonly NodeSensor[]): number {
 // A reading newer than the server's last word means the sensor is back, ahead of the next status.
 function isQuiet(
   reading: Reading | null,
-  quietSince: string | undefined,
+  quietSince: string | null | undefined,
 ): boolean {
   if (reading === null) return true;
   if (quietSince === undefined) return false;
+  // The page may still hold a reading from before the day began, so only the next status can clear it.
+  if (quietSince === null) return true;
   return Date.parse(reading.createdAt) <= Date.parse(quietSince);
 }
 

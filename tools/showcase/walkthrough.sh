@@ -20,6 +20,7 @@ source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/ffmpeg.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
+source "$REPO_ROOT/tools/lib/stack-lock.sh"
 
 PULL_REQUEST=""
 WALKTHROUGHS=()
@@ -33,6 +34,7 @@ main() {
   require_pull_request_checked_out
   require_media_storage
   FFMPEG_PATH="$(find_ffmpeg)"
+  take_stack_lock e2e
   WORK_DIR="$(mktemp -d -t walkthrough.XXXXXX)"
   trap tear_down EXIT
 

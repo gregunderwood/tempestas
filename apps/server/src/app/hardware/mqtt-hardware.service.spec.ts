@@ -736,6 +736,37 @@ describe('MqttHardwareService refusing a node from another environment', () => {
     );
   });
 
+  it('passes a refused temperature on as a refusal, never as a sample', async () => {
+    startService('production');
+    await connectToBroker();
+    const samples = collectSamples();
+    const refusals: string[] = [];
+    service.sensorRefusals$.subscribe((refusal) =>
+      refusals.push(`${refusal.sensorId}: ${refusal.reason}`),
+    );
+
+    brokerClient.deliver(mqttTopics.sample('patji', 'pipes'), {
+      schema: MQTT_SCHEMAS.sample,
+      node: 'patji',
+      ts: NOW.toISOString(),
+      sensor: 'pipes',
+      measurements: {
+        co2Ppm: { value: null, valid: false, unit: 'ppm' },
+        tempC: {
+          value: null,
+          valid: false,
+          unit: 'C',
+          reason: 'PROBE_MISSING',
+        },
+        humidityPct: { value: null, valid: false, unit: '%' },
+      },
+      sensorStatus: { ok: false, consecutiveFailures: 0, lastSuccessTs: null },
+    });
+
+    expect(refusals).toEqual(['pipes: PROBE_MISSING']);
+    expect(samples).toEqual([]);
+  });
+
   it('forgets what a known node last said once it is refused, so its pins read unknown, not stale', async () => {
     startService('production');
     await connectToBroker();

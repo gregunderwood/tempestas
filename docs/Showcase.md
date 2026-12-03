@@ -18,8 +18,8 @@ Four pieces make a showcase, each run by a skill:
 3. **Review**: [`review-round`](../.claude/skills/review-round/SKILL.md) checks the evidence
    against the plan. Missing planned evidence is important, and evidence that shows wrong
    behaviour is blocking. The reviewer may add items to the plan.
-4. **Present**, after review: [`present`](../.claude/skills/present/SKILL.md) builds a Slides deck
-   from the plan and the evidence, and posts its link on the PR. See [Presenting a
+4. **Present**, after review: [`present`](../.claude/skills/present/SKILL.md) builds a deck from
+   the plan and the evidence, publishes it to the PR's media folder, and posts its link on the PR. See [Presenting a
    PR](#presenting-a-pr). The same storyboard also renders to [a reel that plays by
    itself](#a-reel-that-plays-by-itself).
 
@@ -32,14 +32,16 @@ Four pieces make a showcase, each run by a skill:
 - [../tools/showcase/api-examples.mjs](../tools/showcase/api-examples.mjs) — resolves braces, redacts secrets, picks the `ApiErrorCode` and renders the comment
 - [../tools/showcase/walkthrough.sh](../tools/showcase/walkthrough.sh) — records the paced walkthroughs, and posts them with a player
 - [../tools/pr-video.sh](../tools/pr-video.sh) — records the stack specs, and posts them with a player
+- [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh) — makes each capture tool wait its turn for its stack, and names the run it waits for
 - [../tools/showcase/red-green.sh](../tools/showcase/red-green.sh) — runs the plan's regression specs at the merge-base and at head, and posts the proof
 - [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
 - [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
 - [../tools/showcase/known-routes.mjs](../tools/showcase/known-routes.mjs) — the web pages and API routes this checkout has, for the plan's check
 - [../.claude/skills/present/SKILL.md](../.claude/skills/present/SKILL.md) — how to build, narrate and publish a PR's deck
-- [../tools/showcase/present.sh](../tools/showcase/present.sh) — checks review has ended, then writes the storyboard, the deck files and the media to upload; renders again; posts the Presentation comment
+- [../tools/showcase/present.sh](../tools/showcase/present.sh) — checks review has ended, then writes the storyboard and the deck page; publishes the deck and posts the Presentation comment
 - [../tools/showcase/storyboard.mjs](../tools/showcase/storyboard.mjs) — turns the plan, the evidence, the PR body and the review rounds into scenes, and judges what is stale
-- [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the Slides type's files
+- [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the deck's slides and `deck.css`
+- [../tools/showcase/deck-player.mjs](../tools/showcase/deck-player.mjs) — the deck page: one slide at a time, keys, swipe, notes and print
 - [../tools/showcase/evidence-comments.mjs](../tools/showcase/evidence-comments.mjs) — reads the evidence back from the PR's marked comments when this checkout has no manifest
 - [../tools/showcase/review-rounds.mjs](../tools/showcase/review-rounds.mjs) — reads the `Review round N`, `Round N addressed` and `Nits addressed` comments
 - [../tools/showcase/reel.sh](../tools/showcase/reel.sh) — renders the storyboard into a reel, uploads it with a player and posts the Reel comment
@@ -242,9 +244,42 @@ tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-con
 - **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
   the failing tests at the base with the first line of each failure.
 
+## Waiting for a stack
+
+Each throwaway stack takes one run at a time: the screenshots use 7020 and 4220, the walkthroughs,
+the PR video and `tools/e2e-stack.sh` share the e2e stack's 7030 and 4230, and the API examples
+use 7050. When several agents reach capture together, the tools queue for their stack instead of
+refusing, so an agent runs each tool once and waits for it.
+
+- **Each stack has a lock**, `$XDG_RUNTIME_DIR/tempestas/<stack>.lock` (or `/tmp/tempestas/`),
+  held with `flock` for the whole run by [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh).
+  The screenshots and the API examples name theirs by server port, `screenshots-7020` and
+  `api-examples-7050`, so a run moved to other ports with `PR_SCREENSHOTS_SERVER_PORT` or
+  `SHOWCASE_SERVER_PORT` goes alongside instead of queueing. The e2e stack has one lock, `e2e`,
+  whatever its ports, since its database name is fixed.
+- **A run that has to wait says once who it waits for**:
+  `waiting for the screenshots-7020 stack: PR #258 in 258-walkthrough-recorder`, the PR and the
+  worktree, or the tool's name for a run with no PR.
+- **A run that dies frees the stack, however it ends, even killed.** The lock is held by a small
+  watcher, not by the servers the run starts. A run lists the servers and databases it starts in
+  `<stack>.leftovers` beside the lock, and its tear-down empties the list. When the run's process
+  is gone, the watcher stops each server's process group and drops each database still listed,
+  then lets the lock go, so a run killed with `kill -9` leaves the next one a clear stack within
+  a second or two. If the watcher dies with the run, as when a harness kills the run's whole
+  process group, the next run to take the lock clears what is still listed before it starts. The
+  watcher ignores SIGTERM and SIGHUP, so a run whose whole group is told to stop keeps the stack
+  until its own tear-down has finished.
+- **It gives up after 45 minutes**, or `SHOWCASE_LOCK_WAIT` seconds, and refuses with the holder
+  named, so a hung run never blocks the rest forever.
+- **The port check still follows the lock**, for anything outside the tools holding a port, such as
+  a dev server or a stray process: the tool refuses and names the port, as before.
+- **A tool started by another, such as `tools/e2e-stack.sh` under the recorders**, runs in its
+  caller's turn instead of waiting for it.
+
 ## Recording what a PR does
 
-Both recorders run on the e2e stack, on ports 7030 and 4230, so only one can run at a time.
+Both recorders run on the e2e stack, on ports 7030 and 4230, so they take turns with each other and
+with `tools/e2e-stack.sh`: see [Waiting for a stack](#waiting-for-a-stack).
 
 ### Paced walkthroughs
 
@@ -346,14 +381,14 @@ Anyone who can read the PR can open the player: it is served from the same folde
 
 ## Presenting a PR
 
-Once review has ended, the [`present`](../.claude/skills/present/SKILL.md) skill builds a deck
-with the claude.ai **Slides** artifact type, which exports to PowerPoint and PDF. The script does
-everything but publishing, which only Claude's Artifact tool can do:
+Once review has ended, the [`present`](../.claude/skills/present/SKILL.md) skill builds a deck and
+publishes it as a web page in the PR's media folder, beside its evidence. It needs nothing but the
+script, so a headless agent presents a PR the same way:
 
 ```bash
-tools/showcase/present.sh <pr> [--fresh]            # checks, then writes the storyboard, the deck files and the media to upload
-tools/showcase/present.sh render <pr>               # renders again, after the narration is written or the assets are uploaded
-tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Presentation comment
+tools/showcase/present.sh <pr> [--fresh]          # checks, then writes the storyboard and the deck page
+tools/showcase/present.sh publish --local <pr>    # renders the deck page again, after the narration is written; uploads nothing
+tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/deck/ and posts the Presentation comment
 ```
 
 - **It runs only once review has ended, with the gate green at head.** Review has ended when the
@@ -370,8 +405,8 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   The `gate` check on GitHub must have passed at the PR's head; the deck's gate line comes from that
   check, never from the body. The head must be pushed, and its branch, if checked out here, free of
   uncommitted changes.
-- **It never overwrites a storyboard**, which may hold edited narration. `render` rebuilds the deck
-  from it; `--fresh` rebuilds it from the evidence and drops those edits.
+- **It never overwrites a storyboard**, which may hold edited narration. `publish --local` rebuilds
+  the deck page from it; `--fresh` rebuilds it from the evidence and drops those edits.
 - **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
   "before"), Change, See it (screenshots before and after, the walkthrough and then each chapter by
   its still), Under the hood (the API examples), Proof (red-green, the safety invariant, the gate
@@ -392,14 +427,25 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   not recapture itself, since capture is slow and uses the shared stacks. A slide's footer says
   which commit its evidence was captured at, and either "nothing it shows has changed since" or,
   when stale, that it is older than head.
-- **The deck files** are `project/deck.json`, `project/deck.css` and one `project/slides/<id>.html`
-  per slide, a single `<section>` with its speaker notes in an `<aside>`. A slide cannot load an
-  http image, so pictures are uploaded as deck assets and named in
-  `dist/showcase/<pr>/deck/assets.json`; anything not uploaded renders as an empty frame of its
-  size. A slide can play a short H.264 clip of 20 MB or less on its poster, so the walkthrough slide
-  plays its mp4 when it is uploaded, and always links to the player.
-- **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck. The deck
-  is private until it is shared from its Share menu.
+- **The deck page** is `dist/showcase/<pr>/deck/index.html` with `deck.css`: one `<section>` per
+  slide, 1920 × 1080, its speaker notes in an `<aside>`. Slides link each screenshot, still and
+  walkthrough video by its media bucket URL, so nothing is uploaded with the deck but the page and
+  any crop the narration step saved in `deck/crops/`, and a walkthrough of any size plays on its
+  poster. A picture the evidence lacks is left off its slide, never drawn as an empty frame.
+- **The page shows one slide at a time**, scaled to the window. The arrow keys, Page Up and Down,
+  Home and End, the buttons or a swipe move between slides; N or the Notes button shows the speaker
+  notes. Its address follows the slide, as `#<scene id>`, so a link can open one. Printing it saves
+  a PDF of one slide a page. It loads the reel player's Inter and JetBrains Mono, with Space
+  Grotesk for headlines.
+- **The deck lives at `pr/<pr>/deck/index.html`** in the PR media bucket, uploaded through
+  `tools/lib/pull-request-media.sh` with `no-cache`, so a rerun replaces it under the same URL. The
+  publisher may only put files, so a crop dropped since the last run stays until the bucket expires
+  it.
+- **`publish` refuses a storyboard built before the PR's head**, as the reel does. `--local` renders
+  whatever storyboard there is.
+- **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck, says how
+  to move through it, and names stale and left-out evidence. A rerun updates the same comment.
+  Anyone who can read the PR can open the deck.
 
 ## A reel that plays by itself
 

@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-from .expectations import STATUS_FAILED, STATUS_PASSED, Judge, Observation
-from .scenario import Scenario, ScenarioEvent
+from .expectations import LEADER, STATUS_FAILED, STATUS_PASSED, Judge, Observation
+from .scenario import Scenario, ScenarioEvent, read_local_offset
 from .world import ROLE_NONE
 
 REPORT_NAME = "report.html"
@@ -24,6 +24,11 @@ SERIES_COLOURS = ("--series-1", "--series-2", "--series-3", "--series-4")
 OUTDOOR_SERIES = "outdoor"
 SYMBOL_BY_STATUS = {STATUS_PASSED: "✓", STATUS_FAILED: "✗"}
 SKIPPED_SYMBOL = "–"
+CLOCKS_GO_FORWARD = "clocks go forward"
+CLOCKS_GO_BACK = "clocks go back"
+OFFLINE_LANE_PREFIX = "offline:"
+STALE_LANE_PREFIX = "stale:"
+CSS_CLASS_BY_LANE_PREFIX = {STALE_LANE_PREFIX: "stale", OFFLINE_LANE_PREFIX: "offline"}
 
 
 @dataclass(frozen=True)
@@ -53,10 +58,10 @@ def write_report(
     axis = TimeAxis(
         max(scenario.duration_minutes, *(observation.minute for observation in observations), 1.0)
     )
+    marks = [(event.name, minute) for event, minute in applied_events]
+    marks.extend(list_daylight_saving_changes(observations))
     sections = [
-        draw_line_chart(
-            "Temperature, °C", list_temperature_series(observations), axis, applied_events
-        ),
+        draw_line_chart("Temperature, °C", list_temperature_series(observations), axis, marks),
         draw_line_chart(
             "Greenhouse CO2, ppm",
             {
@@ -65,14 +70,26 @@ def write_report(
                 ]
             },
             axis,
-            applied_events,
+            marks,
         ),
-        draw_lanes(list_lanes(observations), axis, applied_events),
+        draw_lanes(list_lanes(observations), axis, marks),
         draw_verdict_lane(judges, axis),
     ]
     path = out_dir / REPORT_NAME
     path.write_text(build_page(scenario, sections, judges))
     return path
+
+
+def list_daylight_saving_changes(observations: list[Observation]) -> list[tuple[str, float]]:
+    changes = []
+    for earlier, later in zip(observations, observations[1:], strict=False):
+        earlier_offset = read_local_offset(earlier.sim_time)
+        later_offset = read_local_offset(later.sim_time)
+        if earlier_offset == later_offset:
+            continue
+        label = CLOCKS_GO_FORWARD if later_offset > earlier_offset else CLOCKS_GO_BACK
+        changes.append((label, later.minute))
+    return changes
 
 
 def list_temperature_series(
@@ -115,18 +132,39 @@ def list_lanes(observations: list[Observation]) -> dict[str, list[tuple[float, b
         {role for observation in observations for role in observation.stale_roles or ()}
     )
     for role in stale_roles:
-        lanes[f"stale: {role}"] = [
+        lanes[f"{STALE_LANE_PREFIX} {role}"] = [
             (observation.minute, role in (observation.stale_roles or ()))
             for observation in observations
         ]
+    for node in list_nodes_seen_offline(observations):
+        lanes[f"{OFFLINE_LANE_PREFIX} {node}"] = [
+            (observation.minute, is_shown_offline(observation, node))
+            for observation in observations
+        ]
     return lanes
+
+
+def list_nodes_seen_offline(observations: list[Observation]) -> list[str]:
+    return sorted(
+        {
+            node
+            for observation in observations
+            for node in observation.nodes_by_server.get(LEADER, {})
+            if is_shown_offline(observation, node)
+        }
+    )
+
+
+def is_shown_offline(observation: Observation, node: str) -> bool:
+    sighting = observation.nodes_by_server.get(LEADER, {}).get(node)
+    return sighting is not None and not sighting.online
 
 
 def draw_line_chart(
     title: str,
     series: dict[str, list[tuple[float, float]]],
     axis: TimeAxis,
-    applied_events: list[tuple[ScenarioEvent, float]],
+    marks_by_minute: list[tuple[str, float]],
 ) -> str:
     values = [value for points in series.values() for _minute, value in points]
     if not values:
@@ -161,7 +199,7 @@ def draw_line_chart(
         legend.append(
             f'<span class="key"><i style="background:var({colour})"></i>{escape(name)}</span>'
         )
-    marks.extend(draw_event_lines(applied_events, axis, top, bottom))
+    marks.extend(draw_event_lines(marks_by_minute, axis, top, bottom))
     marks.append(draw_time_axis(axis, bottom))
     svg = wrap_svg(LINE_CHART_HEIGHT, marks, title)
     return f'<h2>{escape(title)}</h2><div class="legend">{"".join(legend)}</div>{svg}'
@@ -183,15 +221,15 @@ def draw_value_grid(lowest: float, highest: float, place_value) -> str:
 
 
 def draw_event_lines(
-    applied_events: list[tuple[ScenarioEvent, float]], axis: TimeAxis, top: float, bottom: float
+    marks_by_minute: list[tuple[str, float]], axis: TimeAxis, top: float, bottom: float
 ) -> list[str]:
     return [
         f'<line x1="{axis.place(minute):.1f}" x2="{axis.place(minute):.1f}" y1="{top}"'
-        f' y2="{bottom}" class="event"><title>{escape(event.name)} at {minute:.1f} min</title>'
+        f' y2="{bottom}" class="event"><title>{escape(label)} at {minute:.1f} min</title>'
         "</line>"
         f'<text x="{axis.place(minute) + 4:.1f}" y="{top + 10}" class="event-label">'
-        f"{escape(event.name)}</text>"
-        for event, minute in applied_events
+        f"{escape(label)}</text>"
+        for label, minute in marks_by_minute
     ]
 
 
@@ -210,16 +248,16 @@ def draw_time_axis(axis: TimeAxis, baseline: float) -> str:
 def draw_lanes(
     lanes: dict[str, list[tuple[float, bool]]],
     axis: TimeAxis,
-    applied_events: list[tuple[ScenarioEvent, float]],
+    marks_by_minute: list[tuple[str, float]],
 ) -> str:
-    title = "Relays running, and roles the leader called stale"
+    title = "Relays running, roles the leader called stale, and nodes it showed offline"
     if not lanes:
         return f"<h2>{title}</h2><p>No relays.</p>"
     height = len(lanes) * LANE_HEIGHT + AXIS_SPACE
     marks = []
     for index, (name, states) in enumerate(lanes.items()):
         lane_top = index * LANE_HEIGHT + (LANE_HEIGHT - LANE_BAR_HEIGHT) / 2
-        css_class = "stale" if name.startswith("stale:") else "running"
+        css_class = CSS_CLASS_BY_LANE_PREFIX.get(name.split(" ", 1)[0], "running")
         marks.append(
             f'<text x="{PLOT_LEFT - 8}" y="{lane_top + LANE_BAR_HEIGHT - 3:.1f}"'
             f' text-anchor="end" class="lane-label">{escape(name)}</text>'
@@ -231,7 +269,7 @@ def draw_lanes(
             f"<title>{escape(name)} from {start:.1f} to {end:.1f} min</title></rect>"
             for start, end in list_true_spans(states)
         )
-    marks.extend(draw_event_lines(applied_events, axis, 0, height - AXIS_SPACE))
+    marks.extend(draw_event_lines(marks_by_minute, axis, 0, height - AXIS_SPACE))
     marks.append(draw_time_axis(axis, height - AXIS_SPACE))
     return f"<h2>{title}</h2>{wrap_svg(height, marks, title)}"
 
@@ -352,6 +390,7 @@ svg text { fill: var(--text-secondary); font-size: 11px; }
 svg .event-label { fill: var(--text-primary); }
 .running { fill: var(--series-1); }
 .stale { fill: var(--stale); }
+.offline { fill: var(--critical); }
 .verdict circle { fill: var(--text-secondary); }
 .verdict.passed circle { fill: var(--good); }
 .verdict.failed circle { fill: var(--critical); }

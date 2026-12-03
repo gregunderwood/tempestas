@@ -7,40 +7,19 @@ import {
 } from './storyboard.mjs';
 import { limitToSentences } from './markdown-text.mjs';
 import { formatClock } from './walkthrough-media.mjs';
+import {
+  DECK_PAGE_FILE,
+  DECK_STYLESHEET_FILE,
+  SLIDE_HEIGHT,
+  SLIDE_WIDTH,
+  renderDeckPage,
+} from './deck-player.mjs';
 
-export const DECK_FILES_FOLDER = 'project';
-export const SLIDE_VIDEO_BYTES_AT_MOST = 20 * 1024 * 1024;
-export const COVER_SLIDE_ID = 'cover';
+const COVER_SLIDE_ID = 'cover';
 
-const DECK_INDEX_VERSION = 5;
 const FINDING_WORDS_AT_MOST = 28;
 const STALE_NOTE = 'older than head';
 const UNCHANGED_NOTE = 'nothing it shows has changed since';
-
-const FACES = {
-  'space-grotesk': {
-    family: 'Space Grotesk',
-    href: 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&display=swap',
-  },
-  inter: {
-    family: 'Inter',
-    href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap',
-  },
-  'jetbrains-mono': {
-    family: 'JetBrains Mono',
-    href: 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap',
-  },
-};
-
-const ACT_DESCRIPTIONS = {
-  [ACTS.problem]: 'What hurt before this change.',
-  [ACTS.change]: 'What the change does, and why it matters.',
-  [ACTS.seeIt]: 'The change on screen, before and after.',
-  [ACTS.underTheHood]: 'What the API answers, before and after.',
-  [ACTS.proof]: 'Why it can be trusted: the gate, the specs and the runs.',
-  [ACTS.hardened]: 'What review found, and how each finding was fixed.',
-  [ACTS.next]: 'What happens after merge.',
-};
 
 const IMAGE_BOXES = {
   desktopPair: { width: 560, height: 500 },
@@ -69,26 +48,23 @@ const STATEMENT_CLASSES = {
   [ACTS.change]: 'accent',
 };
 
-export function renderDeck(storyboard, assetUrls = {}) {
+export function renderDeck(storyboard) {
   assertOnScreenWordLimit(storyboard);
-  const deck = { storyboard, assetUrls };
   const slides = [
-    { id: COVER_SLIDE_ID, html: renderCover(storyboard) },
-    ...storyboard.scenes.map((scene) => ({
-      id: scene.id,
-      html: renderSceneSlide(deck, scene),
-    })),
+    renderCover(storyboard),
+    ...storyboard.scenes.map((scene) => renderSceneSlide(storyboard, scene)),
   ];
   return {
-    [`${DECK_FILES_FOLDER}/deck.json`]: renderDeckIndex(storyboard, slides),
-    [`${DECK_FILES_FOLDER}/deck.css`]: DECK_CSS,
-    ...Object.fromEntries(
-      slides.map((slide) => [
-        `${DECK_FILES_FOLDER}/slides/${slide.id}.html`,
-        slide.html,
-      ]),
-    ),
+    [DECK_PAGE_FILE]: renderDeckPage({
+      title: escapeHtml(describeDeckTitle(storyboard)),
+      slides,
+    }),
+    [DECK_STYLESHEET_FILE]: DECK_CSS,
   };
+}
+
+function describeDeckTitle(storyboard) {
+  return `PR #${storyboard.pullRequest}: ${storyboard.title}`;
 }
 
 function assertOnScreenWordLimit(storyboard) {
@@ -133,48 +109,6 @@ function describeImage(url) {
   return { url, role: 'image' };
 }
 
-function renderDeckIndex(storyboard, slides) {
-  return (
-    JSON.stringify(
-      {
-        v: DECK_INDEX_VERSION,
-        createdOnFiles: { v: 1, at: storyboard.builtAt },
-        lists: 'css',
-        format: { v: 1, shared: [`${DECK_FILES_FOLDER}/deck.css`] },
-        title: `PR #${storyboard.pullRequest}: ${storyboard.title}`,
-        cover: COVER_SLIDE_ID,
-        order: slides.map((slide) => slide.id),
-        sections: buildSections(storyboard),
-        faces: FACES,
-        designSystems: [],
-      },
-      null,
-      2,
-    ) + '\n'
-  );
-}
-
-function buildSections(storyboard) {
-  const sections = {};
-  for (const scene of storyboard.scenes) {
-    if (Object.values(sections).some((section) => section.act === scene.act)) {
-      continue;
-    }
-    const isFirst = Object.keys(sections).length === 0;
-    sections[`s${Object.keys(sections).length + 1}`] = {
-      act: scene.act,
-      description: ACT_DESCRIPTIONS[scene.act],
-      start: isFirst ? COVER_SLIDE_ID : scene.id,
-    };
-  }
-  return Object.fromEntries(
-    Object.entries(sections).map(([key, { description, start }]) => [
-      key,
-      { description, start },
-    ]),
-  );
-}
-
 function renderCover(storyboard) {
   const closes = storyboard.issue ? ` · closes #${storyboard.issue}` : '';
   return renderSection({
@@ -207,12 +141,8 @@ function describeCoverNotes(storyboard) {
   return sentences.join(' ');
 }
 
-function renderSceneSlide(deck, scene) {
-  const {
-    classes = '',
-    eyebrow,
-    body,
-  } = SLIDE_RENDERERS[scene.layout](deck, scene);
+function renderSceneSlide(storyboard, scene) {
+  const { classes = '', eyebrow, body } = SLIDE_RENDERERS[scene.layout](scene);
   return renderSection({
     id: scene.id,
     classes: `${scene.layout} ${classes}`.trim(),
@@ -221,14 +151,14 @@ function renderSceneSlide(deck, scene) {
       `<h2 class="headline">${escapeHtml(scene.onScreen)}</h2>`,
       ...body,
     ],
-    footer: describeFooter(deck.storyboard, scene),
+    footer: describeFooter(storyboard, scene),
     notes: scene.narration,
   });
 }
 
 function renderSection({ id, classes, body, footer, notes }) {
   return [
-    `<section id="${id}" class="${classes}" data-transition="fade">`,
+    `<section id="${id}" class="${classes}">`,
     ...body,
     ...(footer ? [`<p class="footer">${escapeHtml(footer)}</p>`] : []),
     `<aside>${escapeHtml(notes)}</aside>`,
@@ -266,21 +196,21 @@ function describeFreshnessNote(storyboard, reference) {
   return '';
 }
 
-function renderStatementBody(deck, scene) {
+function renderStatementBody(scene) {
   return {
     classes: STATEMENT_CLASSES[scene.act] ?? '',
     body: [],
   };
 }
 
-function renderScreenshotsBody(deck, scene) {
+function renderScreenshotsBody(scene) {
   const { content } = scene;
-  if (content.focus) return renderFocusedScreenshot(deck, content);
+  if (content.focus) return renderFocusedScreenshot(content);
   if (!content.hasBefore) {
     return {
       body: [
         '<div class="shot-row">',
-        renderShotSide(deck, 'Now', content, 'after', 'Alone'),
+        renderShotSide('Now', content, 'after', 'Alone'),
         '</div>',
       ],
     };
@@ -288,28 +218,28 @@ function renderScreenshotsBody(deck, scene) {
   return {
     body: [
       '<div class="shot-row">',
-      renderShotSide(deck, 'Before', content, 'before', 'Pair'),
-      renderShotSide(deck, 'After', content, 'after', 'Pair'),
+      renderShotSide('Before', content, 'before', 'Pair'),
+      renderShotSide('After', content, 'after', 'Pair'),
       '</div>',
     ],
   };
 }
 
 // A full-page shot shrunk to a slide is unreadable, so the narration step can point at a crop of the part that matters.
-function renderFocusedScreenshot(deck, content) {
+function renderFocusedScreenshot(content) {
   return {
     body: [
       '<div class="shot-row">',
       '<div class="shot-side after">',
       `<p class="side-label">${escapeHtml(content.focus.label)}</p>`,
       '<div class="shot-frames">',
-      renderImage(deck, {
+      renderImage({
         url: content.focus.url,
         alt: content.focus.alt,
         box: IMAGE_BOXES.focus,
         classes: 'screenshot',
       }),
-      renderImage(deck, {
+      renderImage({
         url: content.phone.after,
         alt: `${content.page} at phone width, after`,
         box: IMAGE_BOXES.phoneAlone,
@@ -322,19 +252,19 @@ function renderFocusedScreenshot(deck, content) {
   };
 }
 
-function renderShotSide(deck, label, content, side, boxSize) {
+function renderShotSide(label, content, side, boxSize) {
   const pageName = content.page;
   return [
     `<div class="shot-side ${side}">`,
     `<p class="side-label">${label}</p>`,
     '<div class="shot-frames">',
-    renderImage(deck, {
+    renderImage({
       url: content.desktop[side],
       alt: `${pageName} at desktop width, ${side}`,
       box: IMAGE_BOXES[`desktop${boxSize}`],
       classes: 'screenshot',
     }),
-    renderImage(deck, {
+    renderImage({
       url: content.phone[side],
       alt: `${pageName} at phone width, ${side}`,
       box: IMAGE_BOXES[`phone${boxSize}`],
@@ -345,7 +275,7 @@ function renderShotSide(deck, label, content, side, boxSize) {
   ].join('\n');
 }
 
-function renderWalkthroughBody(deck, scene) {
+function renderWalkthroughBody(scene) {
   const { content } = scene;
   const chapterLines = content.chapters.map(
     (chapter) =>
@@ -354,9 +284,9 @@ function renderWalkthroughBody(deck, scene) {
   return {
     body: [
       '<div class="media-row">',
-      renderImage(deck, {
-        url: content.picture,
-        video: content.video,
+      renderVideo({
+        url: content.video,
+        poster: content.picture,
         alt: scene.onScreen,
         box: IMAGE_BOXES.video,
         classes: 'video-frame',
@@ -372,13 +302,13 @@ function renderWalkthroughBody(deck, scene) {
   };
 }
 
-function renderChapterBody(deck, scene) {
+function renderChapterBody(scene) {
   const { content } = scene;
   return {
     eyebrow: `${scene.act} · chapter ${content.number} of ${content.count} · from ${formatClock(content.startsAt)}`,
     body: [
       '<div class="media-row">',
-      renderImage(deck, {
+      renderImage({
         url: content.still,
         alt: `${content.title}, from the walkthrough`,
         box: IMAGE_BOXES.video,
@@ -397,7 +327,7 @@ function renderPlayerLink(playerUrl) {
   return `<p class="side-note"><a href="${escapeAttribute(playerUrl)}">Watch it in the player</a></p>`;
 }
 
-function renderApiBody(deck, scene) {
+function renderApiBody(scene) {
   const { content } = scene;
   const rows = content.requests.map((request) =>
     renderRow([
@@ -435,7 +365,7 @@ function describeStatus(exchange) {
   return escapeHtml(describeExchangeStatus(exchange));
 }
 
-function renderRedGreenBody(deck, scene) {
+function renderRedGreenBody(scene) {
   const { content } = scene;
   return {
     body: [
@@ -460,7 +390,7 @@ function renderRedGreenBody(deck, scene) {
   };
 }
 
-function renderSafetyBody(deck, scene) {
+function renderSafetyBody(scene) {
   const { content } = scene;
   return {
     body: [
@@ -478,7 +408,7 @@ function renderProof({ proof, shownBy }) {
   return `<li>${escapeHtml(proof)} <span class="proof-status">(${escapeHtml(status)})</span></li>`;
 }
 
-function renderVerifiedBody(deck, scene) {
+function renderVerifiedBody(scene) {
   const { content } = scene;
   return {
     body: [
@@ -502,7 +432,7 @@ function renderVerifiedBody(deck, scene) {
   };
 }
 
-function renderReviewBody(deck, scene) {
+function renderReviewBody(scene) {
   const { content } = scene;
   const part =
     content.partCount > 1 ? ` · ${content.part} of ${content.partCount}` : '';
@@ -531,7 +461,7 @@ function renderFindingCard(finding) {
   ].join('\n');
 }
 
-function renderNextBody(deck, scene) {
+function renderNextBody(scene) {
   return {
     body: [
       '<ul class="plain-list next-steps">',
@@ -541,17 +471,19 @@ function renderNextBody(deck, scene) {
   };
 }
 
-function renderImage(deck, { url, video, alt, box, classes }) {
-  const size = `width:${box.width}px;height:${box.height}px`;
-  const assetUrl = deck.assetUrls[url];
-  if (!assetUrl) {
-    return `<img class="${classes} missing" alt="${escapeAttribute(`Not uploaded yet: ${alt}`)}" style="${size}">`;
-  }
-  const videoAssetUrl = video ? deck.assetUrls[video] : undefined;
-  const videoAttribute = videoAssetUrl
-    ? ` data-video="${escapeAttribute(videoAssetUrl)}"`
-    : '';
-  return `<img class="${classes}" src="${escapeAttribute(assetUrl)}"${videoAttribute} alt="${escapeAttribute(alt)}" style="${size}">`;
+function renderImage({ url, alt, box, classes }) {
+  if (!url) return '';
+  return `<img class="${classes}" src="${escapeAttribute(url)}" alt="${escapeAttribute(alt)}" style="${describeBoxSize(box)}">`;
+}
+
+function renderVideo({ url, poster, alt, box, classes }) {
+  if (!url) return renderImage({ url: poster, alt, box, classes });
+  const posterAttribute = poster ? ` poster="${escapeAttribute(poster)}"` : '';
+  return `<video class="${classes}" src="${escapeAttribute(url)}"${posterAttribute} controls playsinline preload="none" aria-label="${escapeAttribute(alt)}" style="${describeBoxSize(box)}"></video>`;
+}
+
+function describeBoxSize(box) {
+  return `width:${box.width}px;height:${box.height}px`;
 }
 
 function renderRow(cells, cellTag = 'td') {
@@ -582,10 +514,6 @@ const DECK_CSS = `:root {
   --line: #cbc5b8;
 }
 
-body {
-  font-family: 'Inter', Arial, sans-serif;
-}
-
 h1,
 h2,
 h3,
@@ -596,8 +524,12 @@ ol {
 }
 
 section {
-  counter-increment: page;
+  position: relative;
+  width: ${SLIDE_WIDTH}px;
+  height: ${SLIDE_HEIGHT}px;
+  overflow: hidden;
   box-sizing: border-box;
+  font-family: 'Inter', Arial, sans-serif;
   padding: 128px 128px 160px;
   background: var(--paper);
   color: var(--ink);
@@ -723,11 +655,6 @@ section {
   background: var(--paper-deep);
   border: 2px solid var(--line);
   border-radius: 8px;
-}
-
-.missing {
-  background: var(--paper-deep);
-  border: 2px dashed var(--line);
 }
 
 .media-side {

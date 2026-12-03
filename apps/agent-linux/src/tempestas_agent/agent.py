@@ -269,6 +269,7 @@ class Agent:
     def build_sample_payload(self, sensor_id: str, reading: sensor_backends.Reading) -> dict:
         # One counter per node: the server's dedupe key includes the sensor, so it is unique enough.
         self.sample_sequence += 1
+        is_measuring = has_any_valid_measurement(reading)
         return {
             **self._envelope("sample"),
             "seq": self.sample_sequence,
@@ -279,9 +280,9 @@ class Agent:
                 "humidityPct": serialize_measurement(reading.humidity_pct),
             },
             "sensorStatus": {
-                "ok": True,
+                "ok": is_measuring,
                 "consecutiveFailures": 0,
-                "lastSuccessTs": format_instant(self._wall_clock()),
+                "lastSuccessTs": format_instant(self._wall_clock()) if is_measuring else None,
             },
         }
 
@@ -990,6 +991,10 @@ class Agent:
         return self._clock() - self.last_heartbeat_at >= self.config.deadman_s
 
 
+def has_any_valid_measurement(reading: sensor_backends.Reading) -> bool:
+    return reading.co2_ppm.valid or reading.temperature_c.valid or reading.humidity_pct.valid
+
+
 def serialize_measurement(measurement: sensor_backends.Measurement) -> dict:
     serialized: dict = {
         "value": measurement.value,
@@ -1029,6 +1034,7 @@ def _build_sensor_set(
             tuple(Probe(probe.rom, probe.sensor_id) for probe in sensor_config.probes),
             w1_root=sensor_config.w1_root,
             max_change_c_per_min=sensor_config.temperature_max_change_c_per_min,
+            refusal_interval_s=sensor_config.sample_interval_s,
         )
     sensor_info = sensor_backends.SensorInfo(sensor_config.sensor_id, "scd4x", SCD4X_METRICS)
     return sensor_backends.SingleSensor(

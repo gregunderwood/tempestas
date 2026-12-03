@@ -1,0 +1,49 @@
+description = "Clocks go back at 02:00 on 2025-11-02, BC's last fall-back: the rules run every step through the repeated hour and judge by local time on both sides."
+# A naive start is its first 01:52, in daylight time, eight minutes before the clocks go back.
+# Just before the change rather than jumping to it; up.sh's minute or two leaves it inside the timeline.
+start = "2025-11-02T01:52"
+duration_minutes = 10
+
+# Below the night branch's 3 C, so the burner heats on either side of the change.
+[conditions]
+temp_c = 2
+
+[[weather]]
+at_minutes = 0
+outdoor_c = -5
+
+[[expectations]]
+kind = "rules-evaluated-once-per-step"
+description = "each evaluation the 5 s samples see is one 10 s step after the last"
+step_seconds = 10
+
+[[expectations]]
+kind = "rules-follow-local-time"
+description = "the rules judge by local time on both sides of the change"
+
+[[expectations]]
+kind = "running-within"
+description = "the night branch runs the burner below 3 C"
+zone = "greenhouse"
+role = "co2_generator"
+# The burner's 300 s minimum off time can delay it this long.
+within_minutes = 7
+
+[[expectations]]
+kind = "running-within"
+description = "the night branch is running the burner once the clocks have changed"
+after = "clocks-change"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 1
+
+[[expectations]]
+kind = "holds"
+description = "the night branch keeps the burner as it was across the change"
+after = "clocks-change"
+zone = "greenhouse"
+role = "co2_generator"
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"

@@ -172,6 +172,9 @@ function describeNodeHeading(slug: string, node: Node | null) {
                   Not reporting: no reading in the last day
                 }
               </p>
+              @if (sensor.reason; as reason) {
+                <p class="sensor__reason">{{ reason }}</p>
+              }
             }
             @if (sensor.reading; as reading) {
               <div class="gauges">
@@ -380,6 +383,13 @@ function describeNodeHeading(slug: string, node: Node | null) {
     .sensor__quiet {
       margin: 0 0 0.5rem;
       font-weight: 500;
+    }
+    .sensor__reason {
+      margin: -0.25rem 0 0.5rem;
+      color: var(--mat-sys-error);
+    }
+    .sensor__reason::first-letter {
+      text-transform: uppercase;
     }
     /* The last value stays readable, but cannot pass for a current one. */
     .sensor--quiet .gauges {

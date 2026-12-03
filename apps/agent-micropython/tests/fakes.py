@@ -142,12 +142,19 @@ class FakeBusSensors:
             raise self.bus_failure
         return list(self.temperatures_by_rom)
 
+    def unplug(self, rom):
+        del self.temperatures_by_rom[rom]
+
     def convert_temp(self):
         if self.bus_failure is not None:
             raise self.bus_failure
+        if not self.temperatures_by_rom:
+            raise OSError("no presence pulse")
         self.conversions += 1
 
     def read_scratch(self, rom):
+        if rom not in self.temperatures_by_rom:
+            raise OSError("CRC error")
         temperature = self.temperatures_by_rom[rom]
         if isinstance(temperature, Exception):
             raise temperature

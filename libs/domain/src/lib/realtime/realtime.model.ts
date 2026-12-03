@@ -20,11 +20,14 @@ export const REALTIME_EVENTS = {
 export type RealtimeEvent =
   (typeof REALTIME_EVENTS)[keyof typeof REALTIME_EVENTS];
 
-/** A sensor on an admitted node that has stopped reporting, while it is still remembered. */
+/** A sensor on an admitted node that has stopped reporting, while it is remembered or its node says why. */
 export interface QuietSensor {
   nodeId: string;
   sensorId: string;
-  lastReadingAt: string;
+  /** Null when nothing is remembered from the last day and only the node's reason lists it. */
+  lastReadingAt: string | null;
+  /** Why the node says it has no reading, such as `PROBE_MISSING`, while it keeps saying so. */
+  reason?: string;
 }
 
 export interface StaleControlDevice {

@@ -112,6 +112,9 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
   zones copied from the dev database, the server with `HARDWARE_DRIVER=fake`, both simulated nodes
   admitted, and `nx serve web` proxied to it. Ports 7030 and 4230, or `E2E_STACK_SERVER_PORT` and
   `E2E_STACK_WEB_PORT`. It tears everything down, even on failure.
+- **It waits its turn for the e2e stack**, which the walkthroughs and the PR video share, instead
+  of refusing while another run holds it: see [Showcase.md, Waiting for a
+  stack](Showcase.md#waiting-for-a-stack).
 - **It offers fake `agent-linux` releases 1.2.0 and 1.2.1**, written by
   [../tools/lib/write-fake-agent-releases.mjs](../tools/lib/write-fake-agent-releases.mjs), with
   `AGENT_RELEASES_URL` set, so the simulated Pi is offered an update and then a roll back.
@@ -191,8 +194,10 @@ then:
 - **seeds 30 days of history with `--history`**, using each side's own seeders (this checkout's
   when the base has none), once the devices are created and the first real readings have arrived:
   `tools/seed-runtime-history.mjs`, then `tools/seed-reading-history.mjs`. See below.
-- **uses ports 7020 and 4220**, and refuses to start if anything listens on either. Other ports:
-  `PR_SCREENSHOTS_SERVER_PORT` and `PR_SCREENSHOTS_WEB_PORT`.
+- **uses ports 7020 and 4220**. Another run of it holding them is waited for, saying once which PR
+  and worktree hold them (see [Showcase.md, Waiting for a stack](Showcase.md#waiting-for-a-stack));
+  anything else listening on either makes it refuse. Other ports: `PR_SCREENSHOTS_SERVER_PORT` and
+  `PR_SCREENSHOTS_WEB_PORT`.
 - **takes each page at 1280 px and 390 px, the full height of the page**, with headless Chrome
   driven over its DevTools protocol by `tools/lib/full-page-screenshot.mjs`. The phone shot is a
   mobile viewport at twice the scale. Each waits for the page to settle first, as Chrome's
@@ -216,6 +221,9 @@ in [../tools/pr-media/stack.yml](../tools/pr-media/stack.yml):
 - **Each run uploads to `pr/<pr>/<commit>-<time>/`.** No file is ever replaced, so a comment's
   links keep showing what that run made, and browsers and GitHub's image proxy can cache every
   file for good.
+- **A PR's deck is the one exception**: `tools/showcase/present.sh publish` puts it in
+  `pr/<pr>/deck/` with `no-cache`, so a rerun replaces it under the same URL. See
+  [Showcase.md, Presenting a PR](Showcase.md#presenting-a-pr).
 - **A lifecycle rule deletes media `MEDIA_RETENTION_DAYS` days after upload**, 180 days now, set in
   [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh) and passed to the stack
   by the deploy. An older PR keeps its comments, but their images and links stop working.

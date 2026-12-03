@@ -16,10 +16,6 @@ import {
   buildInputs,
 } from './storyboard-fixtures.mjs';
 
-const BLOB_DESKTOP_BEFORE = '/_blob/1111';
-const BLOB_POSTER = '/_blob/2222';
-const BLOB_VIDEO = '/_blob/3333';
-
 function buildStoryboardForDeck() {
   const inputs = buildInputs();
   return buildStoryboard({
@@ -36,75 +32,167 @@ function countMatches(text, pattern) {
   return [...text.matchAll(pattern)].length;
 }
 
-describe('the deck files', () => {
-  const storyboard = buildStoryboardForDeck();
-  const files = renderDeck(storyboard, {
-    [`${MEDIA}/nodes-sim-pi-desktop-before.png`]: BLOB_DESKTOP_BEFORE,
-    [WALKTHROUGH_ITEM.files.poster]: BLOB_POSTER,
-    [WALKTHROUGH_ITEM.files.mp4]: BLOB_VIDEO,
-  });
-  const index = JSON.parse(files['project/deck.json']);
+function findSlide(page, slideId) {
+  const start = page.indexOf(`<section id="${slideId}"`);
+  assert.notEqual(start, -1, `no slide ${slideId}`);
+  return page.slice(
+    start,
+    page.indexOf('</section>', start) + '</section>'.length,
+  );
+}
 
-  it('writes an index in the Slides format, with the cover first and every scene after', () => {
-    assert.equal(index.v, 5);
-    assert.equal(index.lists, 'css');
-    assert.deepEqual(index.format, { v: 1, shared: ['project/deck.css'] });
-    assert.deepEqual(index.createdOnFiles, { v: 1, at: storyboard.builtAt });
-    assert.equal(index.title, 'PR #270: Configure a node from its page');
-    assert.deepEqual(index.order, [
+function listSlideIds(page) {
+  return [...page.matchAll(/<section id="([^"]+)"/g)].map((match) => match[1]);
+}
+
+describe('the deck page', () => {
+  const storyboard = buildStoryboardForDeck();
+  const files = renderDeck(storyboard);
+  const page = files['index.html'];
+  const slide = (slideId) => findSlide(page, slideId);
+
+  it('writes one page and the deck stylesheet it links', () => {
+    assert.deepEqual(Object.keys(files).sort(), ['deck.css', 'index.html']);
+    assert.match(page, /^<!doctype html>/);
+    assert.match(
+      page,
+      /<title>PR #270: Configure a node from its page<\/title>/,
+    );
+    assert.match(page, /<link rel="stylesheet" href="deck.css">/);
+    assert.ok(files['deck.css'].includes('section {'));
+  });
+
+  it('holds the cover first and every scene after, each with its notes in an aside', () => {
+    assert.deepEqual(listSlideIds(page), [
       'cover',
       ...storyboard.scenes.map((scene) => scene.id),
     ]);
-    assert.ok(files['project/deck.css'].includes('section {'));
-  });
-
-  it('opens one section per act, the first at the cover', () => {
-    const sections = Object.values(index.sections);
-    assert.equal(sections.length, 7);
-    assert.equal(sections[0].start, 'cover');
-    assert.equal(sections[2].start, 'pr-screenshots-nodes-sim-pi');
-  });
-
-  it('writes one section per slide file, its id the file name, notes in a last aside', () => {
-    for (const slideId of index.order) {
-      const html = files[`project/slides/${slideId}.html`];
-      assert.equal(countMatches(html, /<section /g), 1, slideId);
-      assert.ok(html.startsWith(`<section id="${slideId}"`), slideId);
-      assert.match(html, /<aside>[^<]+<\/aside>\n<\/section>\n$/, slideId);
+    for (const slideId of listSlideIds(page)) {
+      assert.match(
+        slide(slideId),
+        /<aside>[^<]+<\/aside>\n<\/section>$/,
+        slideId,
+      );
     }
   });
 
-  it('shows an uploaded image by its asset url and a sized empty frame for one not uploaded', () => {
-    const html = files['project/slides/pr-screenshots-nodes-sim-pi.html'];
-    assert.ok(html.includes(`src="${BLOB_DESKTOP_BEFORE}"`));
-    assert.match(
-      html,
-      /<img class="screenshot missing" alt="Not uploaded yet: \/nodes\/sim-pi at desktop width, after" style="width:\d+px;height:\d+px">/,
+  it('links each screenshot by its media bucket url', () => {
+    const shots = slide('pr-screenshots-nodes-sim-pi');
+    for (const name of [
+      'desktop-before',
+      'phone-before',
+      'desktop-after',
+      'phone-after',
+    ]) {
+      assert.ok(
+        shots.includes(`src="${MEDIA}/nodes-sim-pi-${name}.png"`),
+        name,
+      );
+    }
+  });
+
+  it('never draws an empty frame for a picture the evidence lacks', () => {
+    const withoutPhoneBefore = structuredClone(storyboard);
+    withoutPhoneBefore.scenes.find(
+      (scene) => scene.id === 'pr-screenshots-nodes-sim-pi',
+    ).content.phone.before = null;
+    const shots = findSlide(
+      renderDeck(withoutPhoneBefore)['index.html'],
+      'pr-screenshots-nodes-sim-pi',
     );
-    assert.ok(!html.includes('https://'));
+    assert.equal(countMatches(shots, /<img /g), 3);
+    assert.ok(!shots.includes('src=""'));
+    assert.ok(!page.includes('missing'));
   });
 
-  it('plays the walkthrough on its poster and links to the player', () => {
-    const html = files['project/slides/node-configuration.html'];
-    assert.ok(html.includes(`src="${BLOB_POSTER}" data-video="${BLOB_VIDEO}"`));
-    assert.ok(html.includes(`<a href="${WALKTHROUGH_ITEM.files.player}">`));
-    assert.ok(html.includes('<li>0:40 Send and wait</li>'));
-  });
-
-  it('shows a video slide’s picture alone when the video is not uploaded', () => {
-    const withoutVideo = renderDeck(storyboard, {
-      [WALKTHROUGH_ITEM.files.poster]: BLOB_POSTER,
-    });
+  it('plays the walkthrough’s mp4 from the bucket on its poster, and links to the player', () => {
+    const walkthrough = slide('node-configuration');
     assert.ok(
-      !withoutVideo['project/slides/node-configuration.html'].includes(
-        'data-video',
+      walkthrough.includes(
+        `<video class="video-frame" src="${WALKTHROUGH_ITEM.files.mp4}" poster="${WALKTHROUGH_ITEM.files.poster}" controls playsinline preload="none"`,
       ),
+    );
+    assert.ok(
+      walkthrough.includes(`<a href="${WALKTHROUGH_ITEM.files.player}">`),
+    );
+    assert.ok(walkthrough.includes('<li>0:40 Send and wait</li>'));
+  });
+
+  it('plays a walkthrough of any size, since nothing is uploaded with the deck', () => {
+    assert.ok(!page.includes('data-video'));
+    assert.ok(!page.includes('/_blob/'));
+  });
+
+  it('shows the walkthrough’s picture when it has no video', () => {
+    const withoutVideo = structuredClone(storyboard);
+    withoutVideo.scenes.find(
+      (scene) => scene.id === 'node-configuration',
+    ).content.video = null;
+    const walkthrough = findSlide(
+      renderDeck(withoutVideo)['index.html'],
+      'node-configuration',
+    );
+    assert.ok(!walkthrough.includes('<video'));
+    assert.ok(
+      walkthrough.includes(
+        `<img class="video-frame" src="${WALKTHROUGH_ITEM.files.poster}"`,
+      ),
+    );
+  });
+
+  it('shows a chapter by its still from the bucket', () => {
+    assert.ok(
+      slide('node-configuration-chapter-2').includes(
+        `src="${WALKTHROUGH_ITEM.files.stills[1]}"`,
+      ),
+    );
+  });
+
+  it('runs the player, with the notes toggle and keys, and prints a slide a page', () => {
+    assert.match(
+      page,
+      /<button type="button" data-action="notes" aria-pressed="false">Notes<\/button>/,
+    );
+    assert.match(page, /\(function runDeckPlayer\(slideWidth, slideHeight\)/);
+    assert.match(page, /\}\)\(1920, 1080\);/);
+    assert.match(page, /@page \{\n {4}size: 1920px 1080px;/);
+    assert.match(page, /break-after: page;/);
+  });
+
+  it('leaves a drag on the walkthrough’s seek bar to the video, never a swipe', () => {
+    assert.match(
+      page,
+      /addEventListener\('pointerdown', \(event\) => \{\n\s*forgetSwipe\(\);\n\s*if \(startsOnVideo\(event\)\) return;/,
+    );
+    assert.match(page, /return Boolean\(event\.target\.closest\('video'\)\);/);
+  });
+
+  it('forgets a press released off the stage, so a later click on the video is never a swipe', () => {
+    assert.match(page, /addEventListener\('pointercancel', forgetSwipe\);/);
+    assert.match(page, /addEventListener\('pointerleave', forgetSwipe\);/);
+  });
+
+  it('leaves the space bar and the arrow keys to a focused video', () => {
+    assert.match(
+      page,
+      /const VIDEO_KEYS = \[' ', 'ArrowLeft', 'ArrowRight'\];/,
+    );
+    assert.match(
+      page,
+      /if \(event\.target\.closest\('video'\)\) return VIDEO_KEYS\.includes\(event\.key\);/,
+    );
+  });
+
+  it('loads the fonts the reel player uses, beside the deck’s headline face', () => {
+    assert.match(
+      page,
+      /family=Inter:[^"]*family=JetBrains\+Mono:[^"]*family=Space\+Grotesk/,
     );
   });
 
   it('marks stale evidence in the footer', () => {
     assert.match(
-      files['project/slides/configuration-api.html'],
+      slide('configuration-api'),
       /configuration-api, captured at 0ld0000, older than head abc1234/,
     );
   });
@@ -126,7 +214,7 @@ describe('the deck files', () => {
   });
 
   it('heads a proof the PR does not show yet as planned', () => {
-    const safety = files['project/slides/nothing-sent-unseen.html'];
+    const safety = slide('nothing-sent-unseen');
     assert.match(safety, /<h3 class="list-title">Planned proof<\/h3>/);
     assert.match(
       safety,
@@ -136,23 +224,21 @@ describe('the deck files', () => {
 
   it('cites the GitHub gate check on the verified slide', () => {
     assert.match(
-      files['project/slides/verified.html'],
+      slide('verified'),
       /GitHub gate check at abc1234 · Verified locally/,
     );
   });
 
   it('gives a statement slide its class once', () => {
     assert.match(
-      files['project/slides/problem.html'],
+      slide('problem'),
       /<section id="problem" class="statement dark"/,
     );
   });
 
   it('says an unexpected status in the API table', () => {
     assert.ok(
-      files['project/slides/configuration-api.html'].includes(
-        '<td>400, expected 409</td>',
-      ),
+      slide('configuration-api').includes('<td>400, expected 409</td>'),
     );
   });
 
@@ -200,36 +286,34 @@ describe('slides edited in the narration step', () => {
   function renderEdited(editScenes) {
     const storyboard = structuredClone(buildStoryboardForDeck());
     editScenes?.(storyboard);
-    return renderDeck(storyboard, {
-      'media/nodes-sim-pi-card.png': '/_blob/4444',
-    });
+    return renderDeck(storyboard)['index.html'];
   }
 
   it('shows a crop the narration step points at, beside the phone shot', () => {
-    const files = renderEdited((storyboard) => {
+    const page = renderEdited((storyboard) => {
       storyboard.scenes.find(
         (scene) => scene.id === 'pr-screenshots-nodes-sim-pi',
       ).content.focus = {
-        url: 'media/nodes-sim-pi-card.png',
+        url: 'crops/nodes-sim-pi-card.png',
         alt: 'The Configuration card',
         label: 'After: the Configuration card',
       };
     });
-    const slide = files['project/slides/pr-screenshots-nodes-sim-pi.html'];
+    const slide = findSlide(page, 'pr-screenshots-nodes-sim-pi');
     assert.match(slide, /After: the Configuration card/);
-    assert.match(slide, /src="\/_blob\/4444"/);
+    assert.match(slide, /src="crops\/nodes-sim-pi-card.png"/);
     assert.equal(countMatches(slide, /<img /g), 2);
   });
 
   it('ends a long finding at a sentence', () => {
-    const files = renderEdited((storyboard) => {
+    const page = renderEdited((storyboard) => {
       const [finding] = storyboard.scenes.find((scene) => scene.id === 'review')
         .content.findings;
       finding.fix =
         'The card now reads the revision from the node state. It also refetches every send whenever the socket brings a new outcome, so a stale list never shows after a reconnect or a reload of the page.';
     });
     assert.match(
-      files['project/slides/review.html'],
+      findSlide(page, 'review'),
       /<b>Fixed:<\/b> The card now reads the revision from the node state\.<\/p>/,
     );
   });
@@ -237,25 +321,25 @@ describe('slides edited in the narration step', () => {
   it('says on the cover where the story came from', () => {
     const withPlan = renderEdited();
     assert.match(
-      withPlan['project/slides/cover.html'],
+      findSlide(withPlan, 'cover'),
       /from the showcase plan on #244 and the evidence/,
     );
     const withoutPlan = renderEdited((storyboard) => {
       storyboard.issue = null;
     });
     assert.match(
-      withoutPlan['project/slides/cover.html'],
+      findSlide(withoutPlan, 'cover'),
       /from the PR body and the evidence/,
     );
   });
 
   it('says a review stopped at the cap, and links the gate run', () => {
-    const files = renderEdited((storyboard) => {
+    const page = renderEdited((storyboard) => {
       storyboard.scenes.find(
         (scene) => scene.id === 'verified',
       ).content.reviewNote = 'Review stopped at the round-3 cap';
     });
-    const slide = files['project/slides/verified.html'];
+    const slide = findSlide(page, 'verified');
     assert.match(slide, /<b>Review stopped at the round-3 cap\.<\/b>/);
     assert.match(
       slide,

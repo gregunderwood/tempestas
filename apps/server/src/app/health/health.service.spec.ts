@@ -38,6 +38,7 @@ interface Setup {
   evaluations?: RulesEvaluation[];
   failingZones?: Map<string, string>;
   latestReadingPerSensor?: { slug: string; sensorId: string; latest: Date }[];
+  refusals?: { slug: string; sensorId: string; reason: string }[];
   divergences?: DivergenceLog;
   timezoneDisagreements?: TimezoneDisagreement[];
   environment?: string;
@@ -78,6 +79,22 @@ function makeService(setup: Setup = {}) {
     findFailingZones: vi.fn(() => setup.failingZones ?? new Map()),
   } as unknown as RulesService;
 
+  const quietSensors = new QuietSensors(
+    readings,
+    admittedNodes([
+      ...(setup.latestReadingPerSensor ?? []),
+      ...(setup.refusals ?? []),
+    ]),
+  );
+  for (const refusal of setup.refusals ?? []) {
+    quietSensors.noteRefusal(
+      refusal.slug,
+      refusal.sensorId,
+      refusal.reason,
+      NOW,
+    );
+  }
+
   return new HealthService(
     dataSource,
     readings,
@@ -91,7 +108,7 @@ function makeService(setup: Setup = {}) {
     new EnvironmentSetting(
       new ConfigService({ TEMPESTAS_ENVIRONMENT: setup.environment }),
     ),
-    new QuietSensors(readings, admittedNodes(setup.latestReadingPerSensor)),
+    quietSensors,
   );
 }
 
@@ -188,6 +205,18 @@ describe('HealthService', () => {
     expect(report.status).toBe('degraded');
     expect(report.problems).toEqual([
       'sensor pumphouse/pipes has not reported for 600s',
+    ]);
+  });
+
+  it('names a sensor with no reading in the last day while its node says why', async () => {
+    const report = await makeService({
+      refusals: [
+        { slug: 'pumphouse', sensorId: 'pipes', reason: 'PROBE_MISSING' },
+      ],
+    }).check();
+    expect(report.status).toBe('degraded');
+    expect(report.problems).toEqual([
+      'sensor pumphouse/pipes has not reported in the last day: PROBE_MISSING',
     ]);
   });
 

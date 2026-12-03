@@ -16,7 +16,6 @@ MARKER_PUBLISH_ATTEMPTS=40
 MARKER_PUBLISH_PAUSE_SECONDS=0.25
 MARKER_TOPIC=tempestas/v1/broker/environment
 PRODUCTION_ACL="$ROOT/apps/broker/mosquitto/tempestas.acl"
-VIRTUAL_BOARD="$ROOT/apps/agent-micropython/virtual/run-virtual-node.sh"
 STAGE_MICROPYTHON_RELEASE="$ROOT/apps/agent-micropython/virtual/stage-release.sh"
 
 is_with_servers() { [[ "$WITH_SERVERS" == "1" ]]; }
@@ -27,7 +26,7 @@ read_password() { cat "$RUN/credentials/$1"; }
 # Fresh and prefixed on every run, so no sandbox password is ever a real one and none is ever committed.
 generate_password() { echo "$ENVIRONMENT_NAME-$(openssl rand -hex 16)"; }
 
-# Retained, and persistence is off, so it lives exactly as long as this broker does.
+# Retained, and persisted in the run directory, so it outlives a broker restart but not this run.
 publish_environment_marker() {
   local marker="{\"schema\":\"brokerEnvironment/1\",\"environment\":\"$ENVIRONMENT_NAME\"}"
   # Not wait_until, which carries on after its last attempt; a sandbox without its marker must stop.
@@ -170,7 +169,9 @@ cat "$PRODUCTION_ACL" > "$ACL"
 sed -e "s|MARKER_IDENTITY|$MARKER_IDENTITY|" "$HERE/conf/virtual-environment.acl" >> "$ACL"
 for NODE in "${NODES[@]}"; do append_virtual_node_acl "$NODE"; done
 sed -e "s|PWFILE|$PW|" -e "s|ACLFILE|$ACL|" -e "s|BROKER_PORT|$BROKER_PORT|" \
-  "$HERE/conf/mosquitto.conf" > "$RUN/mosquitto.conf"
+  -e "s|RUNDIR|$RUN|" "$HERE/conf/mosquitto.conf" > "$RUN/mosquitto.conf"
+# A store left by an earlier run would hand this one its retained state.
+rm -f "$RUN/mosquitto.db"
 
 echo "==> mosquitto"
 mosquitto -c "$RUN/mosquitto.conf" >"$RUN/mosquitto.log" 2>&1 &
@@ -273,17 +274,7 @@ fi
 
 for NODE in "${NODES[@]}"; do
   echo "==> agent $NODE"
-  if is_micropython_node "$NODE"; then
-    "$VIRTUAL_BOARD" "$AGENTS/agent-$NODE.toml" "$RUN/credentials/$NODE" "$RUN/boards/$NODE" \
-      >"$RUN/agent-$NODE.log" 2>&1 &
-    record_pid "agent-$NODE" $!
-    continue
-  fi
-  ( cd "$ROOT/apps/agent-linux" && \
-    MQTT_USERNAME="$NODE" MQTT_PASSWORD="$(read_password "$NODE")" \
-    uv run tempestas-agent --config "$AGENTS/agent-$NODE.toml" \
-      --lock-file "$RUN/agent-$NODE.lock" \
-  ) >"$RUN/agent-$NODE.log" 2>&1 &
+  "$HERE/start-agent.sh" --name "$ENVIRONMENT_NAME" "$NODE" >"$RUN/agent-$NODE.log" 2>&1 &
   record_pid "agent-$NODE" $!
 done
 
