@@ -273,7 +273,8 @@ tools/showcase/scenarios.sh --local origin/main broker-restart    # post and upl
   for the sandbox's slots: see [Waiting for a stack](#waiting-for-a-stack).
 - **The comment**, marked `<!-- showcase-scenarios -->`, shows for each planned item and scenario
   pass or fail per expectation on each side, how long each side took with `up.sh`, the runtime of
-  every wired relay, and each zone's time in range and lowest temperature. Time in range is read
+  every wired relay with a role, and each zone's time in range and lowest temperature, with how far
+  it came below or stayed above the band's floor. Time in range is read
   from `run.json`'s looks, each held until the next for at most a minute, against the band the
   Reports page reads from the zone's rules: above its highest heat on-setpoint, below its lowest
   cool one. Each side's `report.html` chart and `run.json` are linked, and `scenarios.json` holds

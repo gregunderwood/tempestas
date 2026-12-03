@@ -67,6 +67,7 @@ function buildObservation(minute, pumphouseC, isHeaterRunning) {
     running: {
       'pumphouse/heater': isHeaterRunning,
       'greenhouse/co2_generator': false,
+      'greenhouse/none': true,
     },
   };
 }
@@ -151,7 +152,7 @@ describe('findZoneBands', () => {
 });
 
 describe('summarizeSide', () => {
-  it("adds up each relay's runtime, holding each look until the next for at most a minute", () => {
+  it("adds up each relay's runtime, holding each look until the next for at most a minute, and skips outputs with no role", () => {
     const side = buildSide('head');
     assert.deepEqual(side.runtimeMinutesByRelay, {
       'pumphouse/heater': 2,
@@ -266,8 +267,13 @@ describe('renderScenariosComment', () => {
     );
     assert.match(
       comment,
-      /\| pumphouse \| 4 C and up \| 1\.0 min of 2\.0 min \| 1\.0 min of 2\.0 min \| 3\.0 C \| 3\.0 C \|/,
+      /\| pumphouse \| 4 C and up \| 1\.0 min of 2\.0 min \| 1\.0 min of 2\.0 min \| 3\.0 C, 1\.0 C below 4 C \| 3\.0 C, 1\.0 C below 4 C \|/,
     );
+    assert.match(
+      comment,
+      /\| greenhouse \| up to 30 C \|.*\| 10\.0 C \| 10\.0 C \|/,
+    );
+    assert.doesNotMatch(comment, /greenhouse\/none/);
     assert.match(
       comment,
       /\[chart\]\(https:\/\/media\.example\/pr\/206\/bbbbbbb-run\/broker-restart-head-report\.html\)/,

@@ -7,6 +7,7 @@ const LONGEST_HELD_MINUTES = 1;
 const HEATING_ROLES = ['heater', 'heat_tape'];
 const COOLING_ROLES = ['exhaust_fan'];
 const THERMOSTAT_KIND = 'thermostat';
+const UNASSIGNED_ROLE_SUFFIX = '/none';
 const SHOWN_DECIMALS = 1;
 const SECONDS_PER_MINUTE = 60;
 
@@ -120,11 +121,16 @@ function sumRuntimeByRelay(heldObservations) {
     for (const [relay, isRunning] of Object.entries(
       observation.running ?? {},
     )) {
+      if (isUnassignedOutput(relay)) continue;
       runtimeMinutesByRelay[relay] =
         (runtimeMinutesByRelay[relay] ?? 0) + (isRunning ? heldMinutes : 0);
     }
   }
   return roundEachMinutes(runtimeMinutesByRelay);
+}
+
+function isUnassignedOutput(relay) {
+  return relay.endsWith(UNASSIGNED_ROLE_SUFFIX);
 }
 
 function summarizeZones(heldObservations, zoneBands) {
@@ -348,7 +354,7 @@ function renderZoneTable(compared) {
     ...zones.map((zone) => {
       const baseZone = compared.base.zones[zone];
       const headZone = compared.head.zones[zone];
-      return `| ${zone} | ${describeBands(baseZone, headZone)} | ${formatTimeInRange(baseZone)} | ${formatTimeInRange(headZone)} | ${formatTemperature(baseZone?.lowestC)} | ${formatTemperature(headZone?.lowestC)} |`;
+      return `| ${zone} | ${describeBands(baseZone, headZone)} | ${formatTimeInRange(baseZone)} | ${formatTimeInRange(headZone)} | ${describeLowest(baseZone)} | ${describeLowest(headZone)} |`;
     }),
   ];
 }
@@ -407,10 +413,17 @@ function formatMinutes(minutes) {
   return `${minutes.toFixed(SHOWN_DECIMALS)} min`;
 }
 
+function describeLowest(zone) {
+  if (!zone) return 'not seen';
+  const lowest = formatTemperature(zone.lowestC);
+  if (zone.band.lowC === null) return lowest;
+  const margin = formatTemperature(Math.abs(zone.lowestC - zone.band.lowC));
+  const side = zone.lowestC < zone.band.lowC ? 'below' : 'above';
+  return `${lowest}, ${margin} ${side} ${zone.band.lowC} C`;
+}
+
 function formatTemperature(temperatureC) {
-  return temperatureC === undefined
-    ? 'not seen'
-    : `${temperatureC.toFixed(SHOWN_DECIMALS)} C`;
+  return `${temperatureC.toFixed(SHOWN_DECIMALS)} C`;
 }
 
 export function formatDuration(seconds) {
