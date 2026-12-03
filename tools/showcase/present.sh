@@ -12,10 +12,20 @@ readonly TOOL_NAME="present"
 readonly PRESENT="$REPO_ROOT/tools/showcase/present.mjs"
 readonly DECK_FOLDER_NAME="deck"
 readonly DECK_PAGE_FILE="index.html"
+readonly DECK_STYLESHEET_FILE="deck.css"
+readonly DECK_MEDIA_FOLDER_NAME="media"
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
+
+# Only what the page loads goes up, so files an older deck flow left in the folder stay local.
+readonly DECK_UPLOAD_FILTERS=(
+  --exclude '*'
+  --include "$DECK_PAGE_FILE"
+  --include "$DECK_STYLESHEET_FILE"
+  --include "$DECK_MEDIA_FOLDER_NAME/*"
+)
 
 PULL_REQUEST=""
 IS_LOCAL=false
@@ -46,7 +56,7 @@ publish_deck() {
   use_replaceable_media_folder "$DECK_FOLDER_NAME"
 
   node "$PRESENT" render "$PULL_REQUEST"
-  publish_replaceable_folder "$(deck_folder)"
+  publish_replaceable_folder "$(deck_folder)" "${DECK_UPLOAD_FILTERS[@]}"
   say "The deck: $(deck_url)"
   node "$PRESENT" comment "$PULL_REQUEST" "$(deck_url)"
 }

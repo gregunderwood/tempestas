@@ -73,8 +73,9 @@ publish_media() {
 # The publisher may only put objects, so a file dropped since the last run stays until the bucket expires it.
 publish_replaceable_folder() {
   local folder=$1
+  shift
   say "Uploading to s3://$MEDIA_BUCKET/$MEDIA_FOLDER, replacing what is there"
-  upload_folder "$folder" "$REPLACEABLE_MEDIA_CACHE_CONTROL"
+  upload_folder "$folder" "$REPLACEABLE_MEDIA_CACHE_CONTROL" "$@"
 }
 
 upload_folder() {
