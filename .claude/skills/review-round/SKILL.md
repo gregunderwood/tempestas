@@ -83,7 +83,8 @@ Count: 1 blocking, 1 important, 1 nit.
 
 1. Fix every blocking and important finding, or reply saying why it is declined.
 2. Run the gate (see [open-pr](../open-pr/SKILL.md), step 1) and push.
-3. Capture again any evidence the fixes change, and capture any item the reviewer added to the plan.
+3. Capture again only what `tools/showcase/present.sh stale <pr>` lists, with the commands it
+   prints, and capture any item the reviewer added to the plan.
 4. Post one comment answering the round, with an item per finding, numbered as in the round:
 
    ```markdown

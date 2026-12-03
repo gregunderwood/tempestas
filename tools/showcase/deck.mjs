@@ -15,6 +15,7 @@ export const COVER_SLIDE_ID = 'cover';
 const DECK_INDEX_VERSION = 5;
 const FINDING_WORDS_AT_MOST = 28;
 const STALE_NOTE = 'older than head';
+const UNCHANGED_NOTE = 'nothing it shows has changed since';
 
 const FACES = {
   'space-grotesk': {
@@ -195,7 +196,7 @@ function describeCoverNotes(storyboard) {
   ];
   if (storyboard.stale.length > 0) {
     sentences.push(
-      `Captured before head and not yet recaptured: ${storyboard.stale.map((item) => item.id).join(', ')}.`,
+      `Changed since capture and not yet recaptured: ${storyboard.stale.map((item) => item.id).join(', ')}.`,
     );
   }
   if (storyboard.leftOut.length > 0) {
@@ -254,10 +255,15 @@ function describeSource(storyboard, reference) {
   const captured = reference.commit
     ? `captured at ${shortenCommit(reference.commit)}`
     : 'commit unknown';
-  const staleNote = reference.isStale
-    ? `, ${STALE_NOTE} ${shortenCommit(storyboard.head)}`
-    : '';
-  return `${reference.id}, ${captured}${staleNote}`;
+  return `${reference.id}, ${captured}${describeFreshnessNote(storyboard, reference)}`;
+}
+
+function describeFreshnessNote(storyboard, reference) {
+  if (reference.isStale)
+    return `, ${STALE_NOTE} ${shortenCommit(storyboard.head)}`;
+  if (reference.commit && reference.isCapturedAtHead === false)
+    return `; ${UNCHANGED_NOTE}`;
+  return '';
 }
 
 function renderStatementBody(deck, scene) {

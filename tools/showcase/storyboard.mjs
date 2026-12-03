@@ -52,6 +52,14 @@ const GATE_CHECK = /\bgate\b|run-many/i;
 const CHECK_START = /^[A-Z0-9`]/;
 const SLIDE_ID_UNSAFE = /[^A-Za-z0-9_-]+/g;
 const PLAN_EVIDENCE_ID = 'showcase-plan';
+const APP_SOURCES = ['apps/web/src/', 'apps/server/src/', 'libs/'];
+const SERVER_SOURCES = ['apps/server/src/', 'libs/'];
+const ALL_PROJECTS = ['apps/', 'libs/'];
+const WALKTHROUGH_RECORDER = 'apps/web-e2e/src/support/walkthrough/';
+const NEVER_SHOWN_FILE = /\.md$/i;
+const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
+const PROJECT_ROOT = /^((?:apps|libs)\/[^/]+\/)/;
+const CHANGED_FILES_NAMED_AT_MOST = 3;
 
 const RECAPTURE_COMMANDS = {
   screenshots: (context, item) =>
@@ -63,6 +71,18 @@ const RECAPTURE_COMMANDS = {
   'red-green': (context) =>
     `tools/showcase/red-green.sh ${context.pullRequest.number}`,
   reel: (context) => `tools/showcase/reel.sh ${context.pullRequest.number}`,
+};
+
+// A path ending in a slash covers everything under it but tests, which change nothing on screen; any other path is one file.
+const EVIDENCE_DEPENDENCIES = {
+  screenshots: () => APP_SOURCES,
+  walkthrough: (context, item) => [
+    ...APP_SOURCES,
+    WALKTHROUGH_RECORDER,
+    ...listWalkthroughScripts(context, item),
+  ],
+  'api-examples': () => SERVER_SOURCES,
+  'red-green': (context, item) => listRedGreenDependencies(context, item),
 };
 
 const EVIDENCE_SCENE_BUILDERS = {
@@ -122,6 +142,7 @@ function createContext({
   plan,
   evidence,
   evidenceData,
+  changedFilesSinceCapture,
   comments,
   gate,
 }) {
@@ -130,6 +151,7 @@ function createContext({
     plan,
     evidence,
     evidenceData: evidenceData ?? {},
+    changedFilesSinceCapture: changedFilesSinceCapture ?? {},
     comments: comments ?? [],
     gate: gate ?? null,
     headSha: pullRequest.headSha,
@@ -158,15 +180,88 @@ export function describeExchangeStatus(exchange) {
     : String(exchange.status);
 }
 
+// changedFilesSinceCapture maps each capture commit to `git diff --name-only <capture> <head>`, or to null when the commit cannot be found.
+export function findStaleReason(context, item) {
+  if (isCapturedAt(item, context.headSha)) return null;
+  if (!item.commit) return 'no capture commit is recorded';
+  const capturedAt = shortenCommit(item.commit);
+  const listDependencies = EVIDENCE_DEPENDENCIES[item.kind];
+  if (!listDependencies) return `captured at ${capturedAt}, not at head`;
+  const changedFiles = context.changedFilesSinceCapture[item.commit];
+  if (changedFiles === undefined)
+    return `the changes since ${capturedAt} are unknown`;
+  if (changedFiles === null)
+    return `capture commit ${capturedAt} cannot be found`;
+  const dependencies = listDependencies(context, item);
+  const changedDependencies = changedFiles.filter(
+    (file) => !NEVER_SHOWN_FILE.test(file) && isCoveredBy(dependencies, file),
+  );
+  if (changedDependencies.length === 0) return null;
+  return `changed since ${capturedAt}: ${summarizeFiles(changedDependencies)}`;
+}
+
+export function isStale(context, item) {
+  return findStaleReason(context, item) !== null;
+}
+
+function isCoveredBy(dependencies, file) {
+  return dependencies.some((dependency) =>
+    dependency.endsWith('/')
+      ? file.startsWith(dependency) && !TEST_FILE.test(file)
+      : file === dependency,
+  );
+}
+
+function summarizeFiles(files) {
+  const named = files.slice(0, CHANGED_FILES_NAMED_AT_MOST).join(', ');
+  const unnamedCount = files.length - CHANGED_FILES_NAMED_AT_MOST;
+  return unnamedCount > 0 ? `${named} and ${unnamedCount} more` : named;
+}
+
+function listWalkthroughScripts(context, item) {
+  const plannedScripts = listPlanItemsFor(context, item).map(
+    (planItem) => planItem.details.script,
+  );
+  return [item.script, ...plannedScripts].filter(Boolean);
+}
+
+// A spec is judged with its whole project, since a change to a helper or config there can turn it red.
+function listRedGreenDependencies(context, item) {
+  const specs = listRedGreenSpecs(context, item);
+  if (specs.length === 0) return ALL_PROJECTS;
+  return specs.flatMap((spec) => [spec, spec.match(PROJECT_ROOT)?.[1] ?? spec]);
+}
+
+function listRedGreenSpecs(context, item) {
+  const proven = findProvenItem(context, item);
+  if (proven) return proven.specs.map((spec) => spec.spec);
+  return listPlanItemsFor(context, item).flatMap(
+    (planItem) => planItem.details.specs ?? [],
+  );
+}
+
+function findProvenItem(context, item) {
+  return (
+    context.evidenceData[item.files?.data]?.items?.find(
+      (candidate) => candidate.id === item.id,
+    ) ?? null
+  );
+}
+
 function listStaleEvidence(context) {
-  return context.evidence
-    .filter((item) => !isCapturedAt(item, context.headSha))
-    .map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      commit: item.commit ?? null,
-      command: describeRecapture(context, item),
-    }));
+  return context.evidence.flatMap((item) => {
+    const reason = findStaleReason(context, item);
+    if (reason === null) return [];
+    return [
+      {
+        id: item.id,
+        kind: item.kind,
+        commit: item.commit ?? null,
+        reason,
+        command: describeRecapture(context, item),
+      },
+    ];
+  });
 }
 
 function describeRecapture(context, item) {
@@ -355,7 +450,8 @@ function referToEvidence(context, item) {
     id: item.id,
     kind: item.kind,
     commit: item.commit ?? null,
-    isStale: !isCapturedAt(item, context.headSha),
+    isStale: isStale(context, item),
+    isCapturedAtHead: isCapturedAt(item, context.headSha),
   };
 }
 
@@ -646,30 +742,33 @@ function buildSafetyScenes(context) {
 
 // The plan is written before the work, so a proof counts only once the PR shows it ran, never from prose.
 function findProofShown(context, proof) {
-  const redGreenRun = findRedGreenRunAtHead(context, proof);
+  const redGreenRun = findCurrentRedGreenRun(context, proof);
   if (redGreenRun) return redGreenRun;
   const benchHost = findBenchHostNamed(context, proof);
   if (benchHost) return `the bench run on ${benchHost} in Verified locally`;
   return null;
 }
 
-function findRedGreenRunAtHead(context, proof) {
+function findCurrentRedGreenRun(context, proof) {
   const redGreenItems = context.evidence.filter(
-    (item) => item.kind === 'red-green' && isCapturedAt(item, context.headSha),
+    (item) => item.kind === 'red-green' && !isStale(context, item),
   );
   for (const item of redGreenItems) {
-    const proven = context.evidenceData[item.files?.data]?.items?.find(
-      (candidate) => candidate.id === item.id,
-    );
-    const spec = proven?.specs.find(
+    const spec = findProvenItem(context, item)?.specs.find(
       (candidate) =>
         isSameSpec(candidate.spec, proof) &&
         candidate.verdict !== VERDICTS.failsAtHead,
     );
-    if (spec)
-      return `green at head, ${shortenCommit(item.commit)}, in the red-green run`;
+    if (spec) return describeGreenRun(context, item);
   }
   return null;
+}
+
+function describeGreenRun(context, item) {
+  const capturedAt = shortenCommit(item.commit);
+  if (isCapturedAt(item, context.headSha))
+    return `green at head, ${capturedAt}, in the red-green run`;
+  return `green at ${capturedAt} in the red-green run, and nothing it runs has changed since`;
 }
 
 function isSameSpec(specPath, proof) {

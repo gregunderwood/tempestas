@@ -162,8 +162,16 @@ Each capture tool adds or replaces its own items in
 }
 ```
 
-`present` reads the plan and the manifest. Any item whose `commit` is not the PR head is stale and
-is captured again first. The manifest lives only in the checkout that captured, so `present`
+`present` reads the plan and the manifest. An item is stale only when a commit since its capture
+changed a file it shows, read from `git diff --name-only <capture> <head>`: anything under
+`apps/web/src`, `apps/server/src` or `libs/` (and its own script and the recorder, for a walkthrough) for screenshots
+and walkthroughs; `apps/server/src` or `libs/` for API examples; and the spec itself or anything
+else in its project for a red-green proof. Markdown files never count, and other specs count only
+for the red-green proof that runs them. The rules are one table, `EVIDENCE_DEPENDENCIES` in
+`storyboard.mjs`. A capture commit missing here is fetched from the PR; one that cannot be found
+leaves its item stale, with that reason. Only a stale item is captured again:
+`tools/showcase/present.sh stale <pr>` lists them, with why and the command for each, at any point
+in review. The manifest lives only in the checkout that captured, so `present`
 elsewhere reads the same items back from the PR's marked comments, and it always reads the
 screenshots from the `<!-- pr-screenshots -->` comment, since `tools/pr-screenshots.sh` writes no
 manifest items. Media goes to S3 through
@@ -374,9 +382,10 @@ tools/showcase/present.sh comment <pr> <deck url>   # posts or updates the Prese
   shown as **planned** until the PR shows it ran: the red-green spec at exactly the path the proof
   names, green at head, or a "Verified locally" bullet that opens `Bench run on <host>:` (the lead
   may be bold) for a proof that names that host. A proof is never read from other prose.
-- **Stale evidence is listed with the command that captures it again.** `present` does not
-  recapture itself, since capture is slow and uses the shared stacks. A stale slide's footer says
-  which commit it was captured at.
+- **Stale evidence is listed with why and the command that captures it again.** `present` does
+  not recapture itself, since capture is slow and uses the shared stacks. A slide's footer says
+  which commit its evidence was captured at, and either "nothing it shows has changed since" or,
+  when stale, that it is older than head.
 - **The deck files** are `project/deck.json`, `project/deck.css` and one `project/slides/<id>.html`
   per slide, a single `<section>` with its speaker notes in an `<aside>`. A slide cannot load an
   http image, so pictures are uploaded as deck assets and named in
@@ -425,9 +434,10 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, suc
   the steps after merge. Once one is dropped, nothing of a lower priority goes in. A walkthrough
   longer than the budget is still played whole, and the tool warns. What is left out is printed and
   listed in the comment.
-- **Evidence captured at another commit says so**, as "Captured at `<commit>`, not at head
-  `<head>`", on its card or in the corner of its picture, and the comment lists it. The other commit
-  may be older than head or a later build, such as a walkthrough recorded on another branch.
+- **Stale evidence says so**, as "Captured at `<commit>`, not at head `<head>`", on its card or in
+  the corner of its picture, and the comment lists it. Evidence captured before head that nothing
+  since has changed carries no note. The other commit may be older than head or a later build, such
+  as a walkthrough recorded on another branch.
 - **Cards are HTML** shot by the same Chrome the walkthroughs record with, so the fonts match. The
   reel encodes every part itself, walkthrough included, with the H.264 settings in
   `video-encoding.mjs`, so the parts join without encoding again. It needs the system ffmpeg and

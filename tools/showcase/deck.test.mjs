@@ -10,6 +10,7 @@ import {
   API_ITEM,
   HEAD,
   MEDIA,
+  OLD_COMMIT,
   RED_GREEN_ITEM,
   WALKTHROUGH_ITEM,
   buildInputs,
@@ -105,6 +106,22 @@ describe('the deck files', () => {
     assert.match(
       files['project/slides/configuration-api.html'],
       /configuration-api, captured at 0ld0000, older than head abc1234/,
+    );
+  });
+
+  it('says evidence captured before head is current when nothing it shows changed since', () => {
+    const inputs = buildInputs();
+    const current = renderDeck(
+      buildStoryboard({
+        ...inputs,
+        evidence: [API_ITEM],
+        changedFilesSinceCapture: { [OLD_COMMIT]: ['docs/Showcase.md'] },
+      }),
+      {},
+    );
+    assert.match(
+      current['project/slides/configuration-api.html'],
+      /configuration-api, captured at 0ld0000; nothing it shows has changed since/,
     );
   });
 
