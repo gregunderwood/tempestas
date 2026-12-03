@@ -161,9 +161,22 @@ describe('the deck page', () => {
   it('leaves a drag on the walkthrough’s seek bar to the video, never a swipe', () => {
     assert.match(
       page,
-      /addEventListener\('pointerdown', \(event\) => \{\n\s*if \(isOnVideoControls\(event\)\) return;/,
+      /addEventListener\('pointerdown', \(event\) => \{\n\s*forgetSwipe\(\);\n\s*if \(startsOnVideo\(event\)\) return;/,
     );
     assert.match(page, /return Boolean\(event\.target\.closest\('video'\)\);/);
+  });
+
+  it('forgets a press released off the stage, so a later click on the video is never a swipe', () => {
+    assert.match(page, /addEventListener\('pointercancel', forgetSwipe\);/);
+    assert.match(page, /addEventListener\('pointerleave', forgetSwipe\);/);
+  });
+
+  it('leaves the space bar and the arrow keys to a focused video', () => {
+    assert.match(page, /const VIDEO_KEYS = \[' ', 'ArrowLeft', 'ArrowRight'\];/);
+    assert.match(
+      page,
+      /if \(event\.target\.closest\('video'\)\) return VIDEO_KEYS\.includes\(event\.key\);/,
+    );
   });
 
   it('loads the fonts the reel player uses, beside the deck’s headline face', () => {

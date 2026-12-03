@@ -198,6 +198,7 @@ export function runDeckPlayer(slideWidth, slideHeight) {
   const SWIPE_PIXELS_AT_LEAST = 50;
   const NEXT_KEYS = ['ArrowRight', 'ArrowDown', 'PageDown', ' '];
   const PREVIOUS_KEYS = ['ArrowLeft', 'ArrowUp', 'PageUp'];
+  const VIDEO_KEYS = [' ', 'ArrowLeft', 'ArrowRight'];
   const NOTES_KEYS = ['n', 'N'];
   const stage = document.querySelector('.stage');
   const slides = [...stage.querySelectorAll(':scope > section')];
@@ -251,13 +252,14 @@ export function runDeckPlayer(slideWidth, slideHeight) {
     fitStageToWindow();
   }
 
-  function isSpaceForFocusedControl(event) {
-    return event.target.closest('video, button') && event.key === ' ';
+  function isKeyForFocusedControl(event) {
+    if (event.target.closest('video')) return VIDEO_KEYS.includes(event.key);
+    return event.target.closest('button') && event.key === ' ';
   }
 
   document.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (isSpaceForFocusedControl(event)) return;
+    if (isKeyForFocusedControl(event)) return;
     if (NEXT_KEYS.includes(event.key)) showSlide(currentIndex + 1);
     else if (PREVIOUS_KEYS.includes(event.key)) showSlide(currentIndex - 1);
     else if (event.key === 'Home') showSlide(0);
@@ -267,14 +269,21 @@ export function runDeckPlayer(slideWidth, slideHeight) {
     event.preventDefault();
   });
 
-  function isOnVideoControls(event) {
+  function startsOnVideo(event) {
     return Boolean(event.target.closest('video'));
   }
 
+  function forgetSwipe() {
+    swipeStartX = null;
+  }
+
   stage.addEventListener('pointerdown', (event) => {
-    if (isOnVideoControls(event)) return;
+    forgetSwipe();
+    if (startsOnVideo(event)) return;
     swipeStartX = event.clientX;
   });
+  stage.addEventListener('pointercancel', forgetSwipe);
+  stage.addEventListener('pointerleave', forgetSwipe);
   stage.addEventListener('pointerup', (event) => {
     if (swipeStartX === null) return;
     const swipeDistance = event.clientX - swipeStartX;

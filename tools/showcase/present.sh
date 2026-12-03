@@ -31,7 +31,7 @@ PULL_REQUEST=""
 IS_LOCAL=false
 
 main() {
-  [[ $# -ge 1 ]] || usage_error
+  [[ $# -ge 1 ]] || fail_with_usage
   if [[ "$1" =~ ^[0-9]+$ ]]; then
     exec node "$PRESENT" gather "$@"
   fi
@@ -66,11 +66,11 @@ parse_publish_arguments() {
     IS_LOCAL=true
     shift
   fi
-  [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || usage_error
+  [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || fail_with_usage
   PULL_REQUEST="$1"
 }
 
-usage_error() {
+fail_with_usage() {
   echo "$USAGE" >&2
   exit 2
 }
