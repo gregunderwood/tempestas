@@ -60,7 +60,7 @@ Version: $debian_version
 Architecture: all
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
-Depends: python3 (>= $OLDEST_SUPPORTED_PYTHON), passwd
+Depends: python3 (>= $OLDEST_SUPPORTED_PYTHON), passwd, tempestas-archive-keyring
 Recommends: python3-lgpio
 Section: misc
 Priority: optional
