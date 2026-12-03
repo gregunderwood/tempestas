@@ -39,7 +39,7 @@ import { localTimeLabel, minutesSinceMidnight } from './local-time';
 import { QuietSensors } from '../readings/quiet-sensors';
 import { collectStaleRoles, isOnStalePolicy } from './stale-roles';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
-import { StuckOnCheck } from './stuck-on-check';
+import { OTHER_HEAT_ROLES, StuckOnCheck } from './stuck-on-check';
 
 // One evaluation per sensor sample: 8,640 a day.
 const EVALUATION_INTERVAL_MS = 10_000;
@@ -205,6 +205,7 @@ export class RulesService implements OnApplicationBootstrap {
   }
 
   private forgetCycleAsFollower(): void {
+    this.stuckOnCheck.forgetAll();
     if (!this.latestRulesCycle) {
       return;
     }
@@ -454,6 +455,9 @@ export class RulesService implements OnApplicationBootstrap {
       minutesSinceMidnightLocal: zoneClimate.minutesSinceMidnightLocal,
       climate: isRoleStale ? undefined : zoneClimate.climateByRole[role],
       devices: isRoleOwned ? await this.devices.findByRole(zone.id, role) : [],
+      otherHeatSources: isRoleOwned
+        ? await this.devices.findByRoles(zone.id, OTHER_HEAT_ROLES)
+        : [],
     });
   }
 

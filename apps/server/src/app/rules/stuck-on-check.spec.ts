@@ -91,6 +91,7 @@ function input(overrides: Partial<StuckOnInput> = {}): StuckOnInput {
     minutesSinceMidnightLocal: NOON_MINUTES,
     climate: climate(TURNED_OFF_AT, {}),
     devices: [burnerTurnedOff()],
+    otherHeatSources: [],
     ...overrides,
   };
 }
@@ -112,6 +113,30 @@ function feedCo2(
   });
 }
 
+// One night observation per sample, every 10 s from `startSeconds` after the off command, warming 0.06 °C/min.
+function feedNightWarming(
+  check: StuckOnCheck,
+  sampleCount: number,
+  startSeconds: number,
+  overrides: Partial<StuckOnInput> = {},
+): void {
+  for (let index = 0; index < sampleCount; index += 1) {
+    const observedAt = secondsAfterTurnOff(
+      startSeconds + index * SAMPLE_SPACING_SECONDS,
+    );
+    check.observe(
+      input({
+        minutesSinceMidnightLocal: TWO_AM_MINUTES,
+        climate: climate(observedAt, {
+          temperatureC: 4 + index * 0.01,
+          co2Ppm: 900 - index,
+        }),
+        ...overrides,
+      }),
+    );
+  }
+}
+
 function stuckCo2Series(fromPpm: number, sampleCount: number): number[] {
   return Array.from(
     { length: sampleCount },
@@ -122,6 +147,8 @@ function stuckCo2Series(fromPpm: number, sampleCount: number): number[] {
 const DRAIN_SECONDS = RISE_THRESHOLDS.co2.drainSeconds;
 const SAMPLES_PER_WINDOW =
   RISE_THRESHOLDS.co2.windowSeconds / SAMPLE_SPACING_SECONDS + 1;
+const NIGHT_SAMPLES_PER_WINDOW =
+  RISE_THRESHOLDS.temperature.windowSeconds / SAMPLE_SPACING_SECONDS + 1;
 
 describe('a burner its leader turned off', () => {
   it('is reported, naming co2_generator, when its zone keeps rising after the drain', () => {
@@ -243,26 +270,63 @@ describe('a burner its leader turned off', () => {
 
   it('watches temperature by night, when CO2 rises from the plants alone', () => {
     const check = new StuckOnCheck();
-    const thresholds = RISE_THRESHOLDS.temperature;
-    const sampleCount = thresholds.windowSeconds / SAMPLE_SPACING_SECONDS + 1;
-    for (let index = 0; index < sampleCount; index += 1) {
-      const observedAt = secondsAfterTurnOff(
-        thresholds.drainSeconds + index * SAMPLE_SPACING_SECONDS,
-      );
-      check.observe(
-        input({
-          minutesSinceMidnightLocal: TWO_AM_MINUTES,
-          climate: climate(observedAt, {
-            temperatureC: 4 + index * 0.01,
-            co2Ppm: 900 - index,
-          }),
-        }),
-      );
-    }
+    feedNightWarming(
+      check,
+      NIGHT_SAMPLES_PER_WINDOW,
+      RISE_THRESHOLDS.temperature.drainSeconds,
+    );
 
     expect(check.findStuckOnControls()).toEqual([
       expect.objectContaining({ metric: 'temperature', role: 'co2_generator' }),
     ]);
+  });
+
+  it('keeps reporting a rise it raised within the watch for as long as it lasts', () => {
+    const check = new StuckOnCheck();
+    const sampleCount =
+      (RISE_THRESHOLDS.co2.watchSeconds - DRAIN_SECONDS) /
+        SAMPLE_SPACING_SECONDS +
+      SAMPLES_PER_WINDOW;
+    feedCo2(check, stuckCo2Series(1600, sampleCount), DRAIN_SECONDS);
+
+    expect(check.findStuckOnControls()).toHaveLength(1);
+  });
+});
+
+describe('a night rise with another cause', () => {
+  const NIGHT_DRAIN_SECONDS = RISE_THRESHOLDS.temperature.drainSeconds;
+
+  it('raises nothing once the watch after the off command is over', () => {
+    const check = new StuckOnCheck();
+    feedNightWarming(
+      check,
+      NIGHT_SAMPLES_PER_WINDOW,
+      RISE_THRESHOLDS.temperature.watchSeconds,
+    );
+
+    expect(check.findStuckOnControls()).toEqual([]);
+  });
+
+  it.each<[string, DeviceTimes]>([
+    [
+      'the lights are on',
+      { onAt: TURNED_OFF_AT, offAt: null, onDelayDuration: 0 },
+    ],
+    [
+      'a heater was turned off moments ago',
+      {
+        onAt: TURNED_OFF_AT,
+        offAt: secondsAfterTurnOff(NIGHT_DRAIN_SECONDS),
+        onDelayDuration: 0,
+      },
+    ],
+  ])('raises nothing while %s', (_label, otherHeatSource) => {
+    const check = new StuckOnCheck();
+    feedNightWarming(check, NIGHT_SAMPLES_PER_WINDOW, NIGHT_DRAIN_SECONDS, {
+      otherHeatSources: [otherHeatSource],
+    });
+
+    expect(check.findStuckOnControls()).toEqual([]);
   });
 });
 

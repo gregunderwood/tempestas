@@ -359,13 +359,17 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   in flight to reach the air, then looks for a steady rise across a window: CO2 by day, temperature
   by night, when CO2 climbs from the plants alone. A rise that holds raises a problem in
   `/api/health`, naming the role, and a banner on every page. It clears once the rise stops or the
-  burner is turned on again. The check alarms only: it commands nothing, retains nothing and
+  burner is turned on again. A stuck relay shows itself within minutes of its off command, so a
+  rise may first raise the problem only within a watch after it (10 min for CO2, 20 min for
+  temperature); once raised, the problem stays for as long as the rise does. A night rise while
+  the zone's lights, heater or heat tape run, or just after one is turned off, is not watched, since
+  they warm the zone too. The check alarms only: it commands nothing, retains nothing and
   changes no decision, because the only remedy for a welded contact is a person at the burner.
 
-  | Watching    | Waits after the off command | Over a window of | Needs a rise of |
-  | ----------- | --------------------------- | ---------------- | --------------- |
-  | CO2, by day | 2 min                       | 1 min            | 25 ppm          |
-  | Temperature | 3 min                       | 10 min           | 0.3 °C          |
+  | Watching    | Waits after the off command | Over a window of | Needs a rise of | First raised within |
+  | ----------- | --------------------------- | ---------------- | --------------- | ------------------- |
+  | CO2, by day | 2 min                       | 1 min            | 25 ppm          | 10 min              |
+  | Temperature | 3 min                       | 10 min           | 0.3 °C          | 20 min              |
 
   The CO2 wait covers the steep part of the overshoot. The greenhouse peaks 2-3 min after the
   command, so by 2 min what is left of the rise is slowing toward nothing: in the greenhouse model,

@@ -2,7 +2,7 @@ import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { DivergenceLog } from '../common/divergence-log';
 import type { NodeHello, PinStateReport } from '../hardware/hardware.service';
-import type { FindOneOptions, Repository } from 'typeorm';
+import { In, type FindOneOptions, type Repository } from 'typeorm';
 import {
   ApiErrorCode,
   DeviceRole,
@@ -240,6 +240,17 @@ describe('DevicesService lookups', () => {
     expect(mocks.find).toHaveBeenCalledWith({
       where: { zoneId: 'zone-1', role: DeviceRole.Co2Generator },
       relations: { node: true },
+    });
+  });
+
+  it('looks up the devices of a zone in any of several roles', async () => {
+    const { service, mocks } = makeService(burner());
+    await service.findByRoles('zone-1', [DeviceRole.Lights, DeviceRole.Heater]);
+    expect(mocks.find).toHaveBeenCalledWith({
+      where: {
+        zoneId: 'zone-1',
+        role: In([DeviceRole.Lights, DeviceRole.Heater]),
+      },
     });
   });
 

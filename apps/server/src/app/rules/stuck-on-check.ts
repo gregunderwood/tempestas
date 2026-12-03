@@ -14,14 +14,26 @@ export interface RiseThresholds {
   /** How long after the off command the zone may still rise from what the burner left in flight. */
   drainSeconds: number;
   windowSeconds: number;
+  /** How long after the off command a rise may first raise the alarm; a stuck relay shows itself well within it. */
+  watchSeconds: number;
   /** In ppm for CO2, degrees C for temperature. */
   minimumRise: number;
 }
 
 // CO2 overshoots for 2-3 min after a burner's off command; a stuck one nets some +45 ppm/min.
 export const RISE_THRESHOLDS: Readonly<Record<RisingMetric, RiseThresholds>> = {
-  co2: { drainSeconds: 120, windowSeconds: 60, minimumRise: 25 },
-  temperature: { drainSeconds: 180, windowSeconds: 600, minimumRise: 0.3 },
+  co2: {
+    drainSeconds: 120,
+    windowSeconds: 60,
+    watchSeconds: 600,
+    minimumRise: 25,
+  },
+  temperature: {
+    drainSeconds: 180,
+    windowSeconds: 600,
+    watchSeconds: 1200,
+    minimumRise: 0.3,
+  },
 };
 
 // Several samples, and a rise in each half of the window, so a single high reading cannot raise the alarm.
@@ -29,6 +41,13 @@ export const MINIMUM_RISING_SAMPLES = 4;
 const MINIMUM_SHARE_OF_RISE_PER_HALF = 1 / 3;
 
 const WATCHED_ROLE = DeviceRole.Co2Generator;
+
+// These warm the zone too, so while one runs a temperature rise says nothing about the burner.
+export const OTHER_HEAT_ROLES: readonly DeviceRole[] = [
+  DeviceRole.Lights,
+  DeviceRole.Heater,
+  DeviceRole.HeatTape,
+];
 
 export interface MetricSample {
   observedAt: Date;
@@ -43,6 +62,15 @@ export interface StuckOnInput {
   /** Undefined while the role's sensors are stale or missing. */
   climate: ClimateSample | undefined;
   devices: readonly DeviceTimes[];
+  /** The zone's devices in OTHER_HEAT_ROLES. */
+  otherHeatSources: readonly DeviceTimes[];
+}
+
+interface WatchedReading {
+  turnedOffAt: Date;
+  metric: RisingMetric;
+  sample: MetricSample;
+  thresholds: RiseThresholds;
 }
 
 interface WatchedBurner {
@@ -58,23 +86,32 @@ export class StuckOnCheck {
   private readonly stuckOnControls = new Map<string, StuckOnControl>();
 
   observe(input: StuckOnInput): void {
-    const turnedOffAt = findTurnedOffAt(input);
-    if (turnedOffAt === null) {
+    const reading = readWatchedReading(input);
+    if (reading === null || this.isPastWatch(input.zoneSlug, reading)) {
       this.forget(input.zoneSlug);
       return;
     }
-    const metric = chooseMetric(input);
-    const sample = readSample(input.climate, metric);
-    if (sample === null) {
-      this.forget(input.zoneSlug);
-      return;
-    }
-    const thresholds = RISE_THRESHOLDS[metric];
-    if (isStillDraining(sample, turnedOffAt, thresholds)) {
-      this.forget(input.zoneSlug);
-      return;
-    }
+    this.measure(input, reading);
+  }
 
+  findStuckOnControls(): StuckOnControl[] {
+    return [...this.stuckOnControls.values()];
+  }
+
+  forgetAll(): void {
+    this.watchedBurners.clear();
+    this.stuckOnControls.clear();
+  }
+
+  forgetZonesOtherThan(zoneSlugs: readonly string[]): void {
+    const keptSlugs = new Set(zoneSlugs);
+    for (const zoneSlug of [...this.watchedBurners.keys()]) {
+      if (!keptSlugs.has(zoneSlug)) this.forget(zoneSlug);
+    }
+  }
+
+  private measure(input: StuckOnInput, reading: WatchedReading): void {
+    const { turnedOffAt, metric, sample, thresholds } = reading;
     const watched = this.watch(input.zoneSlug, turnedOffAt, metric);
     addIfNewer(watched.samples, sample);
     dropSamplesBeforeBaseline(watched.samples, thresholds);
@@ -93,15 +130,16 @@ export class StuckOnCheck {
     });
   }
 
-  findStuckOnControls(): StuckOnControl[] {
-    return [...this.stuckOnControls.values()];
-  }
-
-  forgetZonesOtherThan(zoneSlugs: readonly string[]): void {
-    const keptSlugs = new Set(zoneSlugs);
-    for (const zoneSlug of [...this.watchedBurners.keys()]) {
-      if (!keptSlugs.has(zoneSlug)) this.forget(zoneSlug);
-    }
+  // An alarm already raised keeps watching; past the watch, a new rise has some other cause.
+  private isPastWatch(zoneSlug: string, reading: WatchedReading): boolean {
+    const raised = this.stuckOnControls.get(zoneSlug);
+    const isRaisedForThisCommand =
+      raised?.turnedOffAt === reading.turnedOffAt.toISOString();
+    if (isRaisedForThisCommand) return false;
+    const watchEndsAt =
+      reading.turnedOffAt.getTime() +
+      reading.thresholds.watchSeconds * MILLISECONDS_PER_SECOND;
+    return reading.sample.observedAt.getTime() >= watchEndsAt;
   }
 
   private watch(
@@ -122,6 +160,24 @@ export class StuckOnCheck {
     this.watchedBurners.delete(zoneSlug);
     this.stuckOnControls.delete(zoneSlug);
   }
+}
+
+// Null when there is nothing to judge the burner by yet.
+function readWatchedReading(input: StuckOnInput): WatchedReading | null {
+  const turnedOffAt = findTurnedOffAt(input);
+  if (turnedOffAt === null) return null;
+  const metric = chooseMetric(input);
+  const sample = readSample(input.climate, metric);
+  if (sample === null) return null;
+  const thresholds = RISE_THRESHOLDS[metric];
+  if (isStillDraining(sample.observedAt, turnedOffAt, thresholds)) return null;
+  const isOtherHeatWarming =
+    metric === 'temperature' &&
+    input.otherHeatSources.some((device) =>
+      isWarming(device, sample.observedAt, thresholds),
+    );
+  if (isOtherHeatWarming) return null;
+  return { turnedOffAt, metric, sample, thresholds };
 }
 
 // Null while any of the role's devices is on, or none has been turned off: then nothing is stuck.
@@ -155,13 +211,26 @@ function readSample(
 }
 
 function isStillDraining(
-  sample: MetricSample,
+  observedAt: Date,
   turnedOffAt: Date,
   thresholds: RiseThresholds,
 ): boolean {
   const drainedAt =
     turnedOffAt.getTime() + thresholds.drainSeconds * MILLISECONDS_PER_SECOND;
-  return sample.observedAt.getTime() < drainedAt;
+  return observedAt.getTime() < drainedAt;
+}
+
+// A heater just turned off still overshoots, as the burner does.
+function isWarming(
+  device: DeviceTimes,
+  observedAt: Date,
+  thresholds: RiseThresholds,
+): boolean {
+  if (isOn(device)) return true;
+  return (
+    device.offAt !== null &&
+    isStillDraining(observedAt, device.offAt, thresholds)
+  );
 }
 
 function isSameWatch(

@@ -170,7 +170,16 @@ function makeService(setup: Setup = {}) {
   const findByRole = vi.fn(async (_zoneId: string, role: DeviceRole) => {
     return setup.devicesByRole?.[role] ?? [];
   });
-  const devices = { findByRole, turnOn, turnOff } as unknown as DevicesService;
+  const findByRoles = vi.fn(
+    async (_zoneId: string, roles: readonly DeviceRole[]) =>
+      roles.flatMap((role) => setup.devicesByRole?.[role] ?? []),
+  );
+  const devices = {
+    findByRole,
+    findByRoles,
+    turnOn,
+    turnOff,
+  } as unknown as DevicesService;
 
   const nodes = {
     countNodes: vi.fn().mockResolvedValue({ total: 2, online: 2, pending: 0 }),
@@ -682,6 +691,16 @@ describe('a burner stuck on after its off command', () => {
 
     expect(evaluations).toHaveLength(1);
     expect(service.findFailingZones().size).toBe(0);
+  });
+
+  it('stops reporting it once the server is no longer the leader', async () => {
+    const { service, hardware } = await runStuckBurner();
+    expect(service.findStuckOnControls()).toHaveLength(1);
+
+    hardware.isLeader = false;
+    await service.tick();
+
+    expect(service.findStuckOnControls()).toEqual([]);
   });
 
   it('commands nothing beyond what the rules decided', async () => {
