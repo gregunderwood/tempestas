@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   PRESENTATION_MARKER,
   describeGateProblem,
+  describePresentPaths,
   describeHeadProblem,
   describeStoryboardProblem,
   findGateRun,
@@ -10,7 +11,6 @@ import {
   parseArguments,
   publishMarkedComment,
   renderPresentationComment,
-  toAssetUrlsByMediaUrl,
 } from './present.mjs';
 import {
   SCREENSHOTS_ITEM_ID,
@@ -145,23 +145,12 @@ describe('checking the head', () => {
   });
 });
 
-describe('media files and assets', () => {
+describe('media files', () => {
   it('names a downloaded file by its upload folder and name', () => {
     assert.equal(
       mediaFileName(`${MEDIA}/nodes-sim-pi-desktop-before.png`),
       'abc1234-20261202T070000Z-nodes-sim-pi-desktop-before.png',
     );
-  });
-
-  it('maps the asset list, by file, back to the media urls', () => {
-    const media = [
-      { url: 'https://m/a.png', file: 'x-a.png' },
-      { url: 'https://m/b.png', file: 'x-b.png' },
-    ];
-    assert.deepEqual(toAssetUrlsByMediaUrl(media, { 'x-a.png': '/_blob/1' }), {
-      'media/x-a.png': '/_blob/1',
-      'https://m/a.png': '/_blob/1',
-    });
   });
 });
 
@@ -170,18 +159,19 @@ describe('the Presentation comment', () => {
     ...buildInputs(),
     evidence: [API_ITEM],
   });
-  const body = renderPresentationComment(
-    storyboard,
-    'https://claude.ai/artifact/deck',
-  );
+  const deckUrl = 'https://media.example/pr/270/deck/index.html';
+  const body = renderPresentationComment(storyboard, deckUrl);
 
-  it('links the deck and says it is private until shared', () => {
+  it('links the deck in the PR’s media folder, which anyone who can read the PR can open', () => {
     assert.ok(body.startsWith(`${PRESENTATION_MARKER}\n## Presentation`));
-    assert.match(
-      body,
-      /\[Open the deck\]\(https:\/\/claude\.ai\/artifact\/deck\)/,
-    );
-    assert.match(body, /private until it is shared from its Share menu/);
+    assert.ok(body.includes(`**[Open the deck](${deckUrl})**`));
+    assert.doesNotMatch(body, /private|Share menu|PowerPoint|claude\.ai/);
+  });
+
+  it('says how to move through the deck, see the notes and save a PDF', () => {
+    assert.match(body, /arrow keys or a swipe/);
+    assert.match(body, /N shows the speaker notes/);
+    assert.match(body, /saves a PDF of one slide a page/);
   });
 
   it('names stale and left-out evidence', () => {
@@ -222,6 +212,14 @@ describe('the Presentation comment', () => {
       ['update', 7, 'new'],
       ['create', 270, 'new'],
     ]);
+  });
+});
+
+describe('the present paths', () => {
+  it('puts the deck page in the PR’s deck folder, beside the crops the narration adds', () => {
+    const paths = describePresentPaths(270);
+    assert.match(paths.deckPage, /dist\/showcase\/270\/deck\/index\.html$/);
+    assert.match(paths.mediaDir, /dist\/showcase\/270\/deck\/media$/);
   });
 });
 

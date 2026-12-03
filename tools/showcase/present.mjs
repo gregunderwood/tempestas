@@ -1,19 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findClosedIssue } from './capture-plan.mjs';
-import {
-  SLIDE_VIDEO_BYTES_AT_MOST,
-  listDeckMedia,
-  renderDeck,
-} from './deck.mjs';
+import { listDeckMedia, renderDeck } from './deck.mjs';
+import { DECK_PAGE_FILE } from './deck-player.mjs';
 import {
   combineEvidence,
   readEvidenceFromComments,
@@ -35,8 +26,8 @@ const SUCCESS = 'success';
 const COMPLETED = 'completed';
 
 const USAGE = `Usage, from tools/showcase/present.sh:
-  present.mjs gather <pr> [--fresh]     check review has ended, the gate is green at head and head is pushed, then write the storyboard, the deck and the media to upload
-  present.mjs render <pr>               render the deck again from storyboard.json and assets.json
+  present.mjs gather <pr> [--fresh]     check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
+  present.mjs render <pr>               render the deck page again from storyboard.json
   present.mjs comment <pr> <deck url>   post or update the Presentation comment`;
 
 const COMMANDS = {
@@ -74,9 +65,8 @@ export function describePresentPaths(pullRequest) {
   return {
     storyboard: join(showcaseDir, 'storyboard.json'),
     deckDir,
+    deckPage: join(deckDir, DECK_PAGE_FILE),
     mediaDir: join(deckDir, MEDIA_FOLDER),
-    mediaList: join(deckDir, 'media.json'),
-    assets: join(deckDir, 'assets.json'),
   };
 }
 
@@ -135,25 +125,12 @@ export function describeStoryboardProblem(
     existingStoryboard.head === headSha
       ? 'at this same head'
       : `at ${builtAt}, before head ${shortenCommit(headSha)}`;
-  return `storyboard.json is already built, ${sameHead}, and may hold edited narration. Run present.sh render to rebuild the deck from it, or present.sh <pr> --fresh to rebuild it from the evidence and lose those edits.`;
+  return `storyboard.json is already built, ${sameHead}, and may hold edited narration. Run present.sh publish --local to rebuild the deck page from it, or present.sh <pr> --fresh to rebuild it from the evidence and lose those edits.`;
 }
 
 export function mediaFileName(url) {
   const pathParts = new URL(url).pathname.split('/').filter((part) => part);
   return pathParts.slice(-2).join('-');
-}
-
-// A file the narration step adds, such as a crop, is named in the storyboard as media/<file>.
-export function toAssetUrlsByMediaUrl(media, assetUrlsByFile) {
-  return Object.fromEntries([
-    ...Object.entries(assetUrlsByFile).map(([file, assetUrl]) => [
-      `${MEDIA_FOLDER}/${file}`,
-      assetUrl,
-    ]),
-    ...media
-      .filter((medium) => assetUrlsByFile[medium.file])
-      .map((medium) => [medium.url, assetUrlsByFile[medium.file]]),
-  ]);
 }
 
 export function renderPresentationComment(storyboard, deckUrl) {
@@ -164,9 +141,9 @@ export function renderPresentationComment(storyboard, deckUrl) {
     PRESENTATION_MARKER,
     '## Presentation',
     '',
-    `**[Open the deck](${deckUrl})**: ${storyboard.scenes.length + 1} slides with speaker notes that tell this PR's story for ${storyboard.audience}. Built at \`${shortenCommit(storyboard.head)}\` from ${source}, by the \`present\` skill. It exports to PowerPoint and PDF.`,
+    `**[Open the deck](${deckUrl})**: ${storyboard.scenes.length + 1} slides with speaker notes that tell this PR's story for ${storyboard.audience}. Built at \`${shortenCommit(storyboard.head)}\` from ${source}, by the \`present\` skill.`,
     '',
-    'The deck is private until it is shared from its Share menu, so until then the link opens only for its owner.',
+    'The arrow keys or a swipe move between slides, N shows the speaker notes, and printing the page saves a PDF of one slide a page.',
   ];
   if (storyboard.stale.length > 0) {
     lines.push(
@@ -223,11 +200,10 @@ async function gatherAndRender(pullRequestNumber, { isFresh }) {
     gate,
     builtAt: new Date().toISOString(),
   });
-  const media = await downloadMedia(listDeckMedia(storyboard), paths);
-  writeJson(paths.mediaList, media);
+  await warnOfUnreachableMedia(listDeckMedia(storyboard));
   writeJson(paths.storyboard, storyboard);
-  writeDeckFiles(storyboard, media, paths);
-  reportGathered(storyboard, media, paths);
+  writeDeckFiles(storyboard, paths);
+  reportGathered(storyboard, paths);
 }
 
 function readPullRequest(pullRequestNumber) {
@@ -362,56 +338,32 @@ async function fetchEvidenceData(evidence) {
   return evidenceData;
 }
 
-async function downloadMedia(media, paths) {
-  mkdirSync(paths.mediaDir, { recursive: true });
-  const downloaded = [];
+async function warnOfUnreachableMedia(media) {
   for (const medium of media) {
-    const file = mediaFileName(medium.url);
-    const response = await fetch(medium.url);
+    const response = await fetch(medium.url, { method: 'HEAD' });
     if (!response.ok) {
       console.warn(
-        `warning: ${medium.url} answered ${response.status}, so it shows as an empty frame`,
+        `warning: ${medium.url} answered ${response.status}, so its slide will show a broken ${medium.role}`,
       );
-      continue;
     }
-    const bytes = Buffer.from(await response.arrayBuffer());
-    writeFileSync(join(paths.mediaDir, file), bytes);
-    downloaded.push({
-      ...medium,
-      file,
-      bytes: bytes.length,
-      isUploadable:
-        medium.role !== 'video' || bytes.length <= SLIDE_VIDEO_BYTES_AT_MOST,
-    });
   }
-  return downloaded;
 }
 
-function writeDeckFiles(storyboard, media, paths) {
-  const assetUrlsByFile = existsSync(paths.assets)
-    ? readJson(paths.assets)
-    : {};
-  const deckFiles = renderDeck(
-    storyboard,
-    toAssetUrlsByMediaUrl(media, assetUrlsByFile),
-  );
-  rmSync(join(paths.deckDir, 'project'), { recursive: true, force: true });
+function writeDeckFiles(storyboard, paths) {
+  const deckFiles = renderDeck(storyboard);
   for (const [deckPath, content] of Object.entries(deckFiles)) {
     const file = join(paths.deckDir, deckPath);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, content);
   }
-  return Object.keys(deckFiles);
 }
 
-function reportGathered(storyboard, media, paths) {
+function reportGathered(storyboard, paths) {
   console.log(
     `\nThe storyboard: ${storyboard.scenes.length} scenes, about ${countTotalMinutes(storyboard)} minutes.`,
   );
   console.log(`  ${paths.storyboard}`);
-  console.log(
-    `The deck files, for the Slides type:\n  ${join(paths.deckDir, 'project')}`,
-  );
+  console.log(`The deck page, to open in a browser:\n  ${paths.deckPage}`);
   reportStale(storyboard);
   for (const item of storyboard.leftOut) {
     console.log(
@@ -419,14 +371,8 @@ function reportGathered(storyboard, media, paths) {
     );
   }
   console.log(
-    `\nMedia to upload as deck assets, then list in ${paths.assets} as {"<file>": "<asset url>"}:`,
+    `\nEdit the narration, then tools/showcase/present.sh publish --local ${storyboard.pullRequest} to look at it, and tools/showcase/present.sh publish ${storyboard.pullRequest} to upload it.`,
   );
-  for (const medium of media) {
-    const note = medium.isUploadable
-      ? ''
-      : '  (too big for a slide: the slide shows its picture and links to the player)';
-    console.log(`  ${join(paths.mediaDir, medium.file)}${note}`);
-  }
 }
 
 function reportStale(storyboard) {
@@ -462,11 +408,8 @@ function renderFromStoryboard(pullRequestNumber) {
       `there is no ${paths.storyboard}. Run tools/showcase/present.sh ${pullRequestNumber} first.`,
     );
   }
-  const media = existsSync(paths.mediaList) ? readJson(paths.mediaList) : [];
-  const written = writeDeckFiles(readJson(paths.storyboard), media, paths);
-  console.log(
-    `Rendered ${written.length} deck files into ${join(paths.deckDir, 'project')}`,
-  );
+  writeDeckFiles(readJson(paths.storyboard), paths);
+  console.log(`Rendered the deck page: ${paths.deckPage}`);
 }
 
 async function postPresentationComment(pullRequestNumber, deckUrl) {

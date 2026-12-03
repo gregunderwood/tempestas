@@ -7,6 +7,8 @@ readonly MEDIA_PREFIX="pr"
 readonly MEDIA_RETENTION_DAYS=180
 # Each run uploads to a folder of its own, so no file is ever replaced and each can be cached for good.
 readonly MEDIA_CACHE_CONTROL="public, max-age=31536000, immutable"
+# A replaceable folder, such as a PR's deck, keeps its URL across reruns, so browsers must check it each time.
+readonly REPLACEABLE_MEDIA_CACHE_CONTROL="no-cache"
 
 HEAD_SHA=""
 MEDIA_BUCKET=""
@@ -35,6 +37,11 @@ require_media_storage() {
   MEDIA_FOLDER="$MEDIA_PREFIX/$PULL_REQUEST/${HEAD_SHA:0:7}-$(date -u +%Y%m%dT%H%M%SZ)"
 }
 
+use_replaceable_media_folder() {
+  local folder_name=$1
+  MEDIA_FOLDER="$MEDIA_PREFIX/$PULL_REQUEST/$folder_name"
+}
+
 fail_to_find_media_storage() {
   fail "cannot read the $MEDIA_STACK_NAME stack, for the reason above. Sign in with aws login (with AWS_PROFILE set if needed), or deploy it with tools/pr-media/deploy.sh."
 }
@@ -58,17 +65,24 @@ publish_media() {
   local staging_folder="$WORK_DIR/upload"
   mkdir -p "$staging_folder"
   cp "$@" "$staging_folder/"
-  upload_folder "$staging_folder" --exclude '*.mp4'
+  upload_folder "$staging_folder" "$MEDIA_CACHE_CONTROL" --exclude '*.mp4'
   # An mp4 linked from a comment downloads, while the player's <video> still streams it.
-  upload_folder "$staging_folder" --exclude '*' --include '*.mp4' --content-disposition attachment
+  upload_folder "$staging_folder" "$MEDIA_CACHE_CONTROL" --exclude '*' --include '*.mp4' --content-disposition attachment
+}
+
+# The publisher may only put objects, so a file dropped since the last run stays until the bucket expires it.
+publish_replaceable_folder() {
+  local folder=$1
+  say "Uploading to s3://$MEDIA_BUCKET/$MEDIA_FOLDER, replacing what is there"
+  upload_folder "$folder" "$REPLACEABLE_MEDIA_CACHE_CONTROL"
 }
 
 upload_folder() {
-  local folder=$1
-  shift
+  local folder=$1 cache_control=$2
+  shift 2
   aws s3 cp --recursive --only-show-errors \
     --region "$MEDIA_STACK_REGION" \
-    --cache-control "$MEDIA_CACHE_CONTROL" \
+    --cache-control "$cache_control" \
     "$@" \
     "$folder" "s3://$MEDIA_BUCKET/$MEDIA_FOLDER" ||
     fail "could not upload to s3://$MEDIA_BUCKET/$MEDIA_FOLDER"
