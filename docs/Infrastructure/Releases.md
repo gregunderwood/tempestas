@@ -71,8 +71,10 @@ The workflow refuses a tag that is not the product version its packages would ca
 commit behind a higher tag, say. It also refuses a final tag whose agent package would be a dev
 build, which is any commit not on `main`. A tag with a `-`, such as `v0.2.0-rc.1`, is published as
 a pre-release, and may be on a branch; its agent package is then a dev build, which sorts below
-the release it leads to. A release that fails before upload leaves no GitHub Release behind, and one whose download
-does not verify stays a draft only you can see. Delete the draft and the tag, fix, and tag again.
+the release it leads to. A release that fails before upload leaves no GitHub Release behind. Any failure once the
+draft exists, a partial upload or a download that does not verify, leaves that draft, visible
+only to you. Delete it before re-running the job or tagging again: a second draft for the same tag
+means gh may publish either one.
 
 ### Checking one on a box
 

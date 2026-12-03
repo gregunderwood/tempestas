@@ -46,17 +46,16 @@ create_draft() {
 
 # Checks what GitHub serves, not what was uploaded, so a release a box would refuse stays a draft.
 verify_draft_as_downloaded() {
-  local download_folder
-  download_folder="$(mktemp -d)"
-  gh release download "$TAG" --repo "$GITHUB_REPOSITORY_NAME" --dir "$download_folder"
-  "$HERE/tools/verify-release.sh" "$download_folder" "$PUBLIC_KEY"
-  rm -rf "${download_folder:?}"
+  gh release download "$TAG" --repo "$GITHUB_REPOSITORY_NAME" --dir "$DOWNLOAD_FOLDER"
+  "$HERE/tools/verify-release.sh" "$DOWNLOAD_FOLDER" "$PUBLIC_KEY"
 }
 
 make_public() {
   gh release edit "$TAG" --repo "$GITHUB_REPOSITORY_NAME" --draft=false
 }
 
+DOWNLOAD_FOLDER="$(mktemp -d)"
+trap 'rm -rf "${DOWNLOAD_FOLDER:?}"' EXIT
 create_draft
 verify_draft_as_downloaded
 make_public
