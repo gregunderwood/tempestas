@@ -55,8 +55,18 @@ const PLAN_EVIDENCE_ID = 'showcase-plan';
 const INSTALLED_PACKAGES = 'package-lock.json';
 const SHARED_LIBRARIES = 'libs/';
 const CAPTURE_LIBRARIES = 'tools/lib/';
-const APP_SOURCES = ['apps/web/src/', 'apps/server/src/', SHARED_LIBRARIES];
-const SERVER_SOURCES = ['apps/server/src/', SHARED_LIBRARIES];
+const SERVER_SOURCES = [
+  'apps/server/src/',
+  'apps/server/webpack.config.js',
+  SHARED_LIBRARIES,
+];
+const WEB_SOURCES = [
+  'apps/web/src/',
+  'apps/web/public/',
+  'apps/web/project.json',
+  'apps/web/proxy.conf.json',
+];
+const APP_SOURCES = [...WEB_SOURCES, ...SERVER_SOURCES];
 const ALL_PROJECTS = ['apps/', SHARED_LIBRARIES, INSTALLED_PACKAGES];
 const SCREENSHOT_SETUP = [
   'tools/pr-screenshots.sh',

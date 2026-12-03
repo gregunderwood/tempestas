@@ -739,6 +739,36 @@ describe('evidence captured before head', () => {
     );
   });
 
+  it('counts the screenshots and walkthrough stale when the web app outside its source changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web/public/favicon.ico',
+      'apps/web/project.json',
+      'apps/web/proxy.conf.json',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+    ]);
+  });
+
+  it('counts what the server shows stale when its build config changed', () => {
+    const storyboard = buildCapturedEarlier(['apps/server/webpack.config.js']);
+    assert.deepEqual(listStaleIds(storyboard), [
+      'pr-screenshots',
+      'node-configuration',
+      'configuration-api',
+      'refused-send-proof',
+    ]);
+  });
+
+  it('keeps the screenshots current after a lint or tsconfig edit in the web app', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web/eslint.config.mjs',
+      'apps/web/tsconfig.app.json',
+    ]);
+    assert.deepEqual(storyboard.stale, []);
+  });
+
   it('lists a red-green proof when its own spec changed, and only that', () => {
     const storyboard = buildCapturedEarlier([
       'apps/server/src/app/nodes/refusal.spec.ts',
