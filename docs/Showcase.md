@@ -266,8 +266,8 @@ tools/showcase/scenarios.sh --local origin/main broker-restart    # post and upl
   scenario at a time. Each builds from its checkout's sample site, so a change to the site's rules
   shows too. Both play head's scenario file, so they are judged by the same expectations, and a
   scenario the PR adds is tried on the base as well: a base that cannot play it says so.
-- **It is slow.** At 1x a scenario plays in real time, plus about five minutes for `up.sh` on each
-  side, so `broker-restart` takes about 13 minutes in all and the safety set about three and a
+- **It is slow.** At 1x a scenario plays in real time, plus under a minute for `up.sh` on each
+  side, so `broker-restart` takes about 13 minutes in all and the safety set about two and a
   quarter hours. Run it in the background. It needs what the sandbox needs, `mosquitto` and
   `mosquitto_sub` on the `PATH` among them.
 - **It takes the `scenarios` stack lock** for the whole run, so two runs queue rather than compete

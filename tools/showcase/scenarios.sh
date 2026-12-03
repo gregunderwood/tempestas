@@ -17,7 +17,7 @@ readonly SAMPLE_SITE="tools/sandbox/sample-site.jsonl.gz"
 readonly DATA_FILE="scenarios.json"
 readonly SIDE_FILES=(report.html run.json)
 readonly EXIT_FAILS_AT_HEAD=4
-# The safety set plays for about three hours, so a queued run waits out a whole one.
+# The safety set plays for about two and a quarter hours, so a queued run waits out a whole one.
 readonly SCENARIOS_LOCK_WAIT_SECONDS=14400
 
 source "$REPO_ROOT/tools/lib/console.sh"
