@@ -1,23 +1,29 @@
+import email.utils
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from tempestas_mirror.apt_index import PACKAGES_FILE, RELEASE_FILE, SIGNED_RELEASE_FILE
 from tempestas_mirror.release_index import write_release_index
-from tempestas_mirror.sync import MirrorSettings
+from tempestas_mirror.sync import MirrorSettings, copy_at_most
 
 FAKE_RELEASES_URL = "https://releases.invalid/list"
 FAKE_DOWNLOAD_ROOT = "https://releases.invalid/download"
+RELEASE_DATE_PATTERN = re.compile(r"^Date: .*$", re.MULTILINE)
 
 
-def build_package(output_folder: Path, name: str, version: str) -> Path:
+def build_package(output_folder: Path, name: str, version: str, build_note: str = "") -> Path:
     package_root = output_folder / f"{name}-{version}-root"
     (package_root / "DEBIAN").mkdir(parents=True)
+    (package_root / "usr" / "share" / name).mkdir(parents=True)
+    (package_root / "usr" / "share" / name / "build-note").write_text(build_note)
     (package_root / "DEBIAN" / "control").write_text(
         f"Package: {name}\nVersion: {version}\nArchitecture: all\n"
         "Maintainer: tests <tests@tempestas.invalid>\nDescription: a test package\n"
@@ -122,12 +128,17 @@ class FakeGitHub:
             },
         )
 
-    def download(self, url: str, destination: Path) -> None:
+    def withdraw(self, tag: str) -> None:
+        self.releases = [release for release in self.releases if release["tag_name"] != tag]
+
+    def download(self, url: str, destination: Path, byte_limit: int) -> None:
         self.downloaded_urls.append(url)
         if url == FAKE_RELEASES_URL:
             destination.write_text(json.dumps(self.releases))
             return
-        shutil.copyfile(self.root / url.removeprefix(f"{FAKE_DOWNLOAD_ROOT}/"), destination)
+        published = self.root / url.removeprefix(f"{FAKE_DOWNLOAD_ROOT}/")
+        with published.open("rb") as source, destination.open("wb") as stream:
+            copy_at_most(source, stream, byte_limit, url)
 
 
 @pytest.fixture
@@ -141,7 +152,8 @@ def settings(tmp_path: Path, release_key: SigningKey) -> MirrorSettings:
         state_folder=tmp_path / "mirror",
         keyring=release_key.keyring,
         releases_url=FAKE_RELEASES_URL,
-        include_prereleases=False,
+        downloads_url=f"{FAKE_DOWNLOAD_ROOT}/",
+        should_serve_prereleases=False,
     )
 
 
@@ -151,15 +163,24 @@ def make_release(
     packages: list[tuple[str, str]],
     signing_key: SigningKey,
     earlier_release_folders: list[Path] | None = None,
+    signed_on: datetime | None = None,
 ) -> Path:
     release_folder = folder / tag
     release_folder.mkdir(parents=True)
     for name, version in packages:
-        build_package(release_folder, name, version)
+        build_package(release_folder, name, version, build_note=tag)
     write_release_index(release_folder, tag, earlier_release_folders or [])
+    if signed_on is not None:
+        set_release_date(release_folder, signed_on)
     signing_key.clearsign(release_folder)
     (release_folder / RELEASE_FILE).unlink()
     return release_folder
+
+
+def set_release_date(release_folder: Path, signed_on: datetime) -> None:
+    release_file = release_folder / RELEASE_FILE
+    stated_date = f"Date: {email.utils.format_datetime(signed_on, usegmt=True)}"
+    release_file.write_text(RELEASE_DATE_PATTERN.sub(stated_date, release_file.read_text()))
 
 
 def read_served_packages(settings: MirrorSettings) -> str:

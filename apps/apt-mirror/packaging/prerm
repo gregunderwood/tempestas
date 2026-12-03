@@ -4,9 +4,9 @@ set -e
 UNITS="tempestas-mirror-sync.timer tempestas-mirror-sync.service tempestas-mirror-http.service"
 INSTALL_DIRECTORY=/usr/lib/tempestas/mirror
 
+# Stopped, not disabled: a reinstall brings back a mirror that was on, and purge forgets it.
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
   systemctl stop $UNITS || true
-  systemctl disable tempestas-mirror-sync.timer tempestas-mirror-http.service >/dev/null || true
 fi
-# Python run as root, a hand-run add-bench-builds say, caches bytecode dpkg does not know.
+# Python run as root, if only to be refused, caches bytecode dpkg does not know.
 find "$INSTALL_DIRECTORY" -name __pycache__ -type d -prune -exec rm -r {} + 2>/dev/null || true

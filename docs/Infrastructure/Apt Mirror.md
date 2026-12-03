@@ -34,12 +34,16 @@ Each release holds a flat apt repository beside its packages: a `Packages` index
 `InRelease` signed with the release key, which gives the hash of `Packages`. `Packages` lists this
 release's packages and those of the two newest earlier releases of the same kind, each under
 `pool/<tag>/`, so a box can go back a release from the mirror with no network. A final release
-keeps only final ones; a pre-release keeps pre-releases too. A package version an earlier release
-already carries keeps that release's file, so a box never sees one version with two hashes.
+keeps only final ones; a pre-release keeps pre-releases too.
+
+Builds are not byte for byte reproducible, so a release that rebuilds a package version an earlier
+release carries, such as an agent that did not change, takes the earlier release's file in place
+of its own before `SHA256SUMS` is written again. A box never sees one version with two hashes, and
+every package in the release is in its index.
 
 The `build` job writes the index, after downloading the earlier releases and checking each against
-the committed key. `publish` signs it as `InRelease`. A branch build's index has no earlier
-releases and no signature.
+the committed key. `publish` signs it as `InRelease`, and refuses a `Packages` with no `Release`
+beside it. A branch build's index has no earlier releases and no signature.
 
 ### What the mirror does
 
@@ -49,17 +53,22 @@ releases and no signature.
    newest of any kind when pre-releases are turned on;
 2. downloads its `InRelease` and `Packages`, checks `InRelease` with `gpgv` against
    `/usr/share/keyrings/tempestas-archive-keyring.gpg`, and checks `Packages` against it;
-3. downloads every package `Packages` lists that it does not already hold, from the release its
-   path names, and checks each against its hash;
-4. builds a new folder of exactly those files and switches the served `release` link to it in one
+3. checks the signed index belongs where the unsigned Releases list put it: it must list packages
+   from the release it was chosen as, none from a pre-release unless pre-releases are turned on,
+   and it must be signed no earlier than the index served now;
+4. downloads every package `Packages` lists that it does not already hold, from the release its
+   path names, and checks each against its hash. It downloads only from GitHub's release
+   downloads, and stops any file larger than its signed size;
+5. builds a new folder of exactly those files and switches the served `release` link to it in one
    rename, so apt never sees half a release;
-5. deletes every file the new index does not list.
+6. deletes every file the new index does not list.
 
 Anything that does not check out stops the sync with `REFUSED:` and a non-zero exit, and the mirror
 keeps serving what it had. `journalctl -u tempestas-mirror-sync` shows each run.
 
 `tempestas-mirror-http.service` serves `/var/lib/tempestas-mirror/www` on port 8642, with
-Python's own HTTP server: the files are public and every box checks them, so it needs no more.
+Python's own HTTP server: the files are public and every box checks them, so it needs no more. It
+can read the mirror's folder but not write to it.
 
 ```
 /var/lib/tempestas-mirror/www/release/          the release apt reads: InRelease, Packages, pool/<tag>/*.deb
@@ -82,6 +91,10 @@ The settings are in `/etc/default/tempestas-mirror`: the port, and
 running the leader should not. Restart `tempestas-mirror-http` after changing the port, and start
 `tempestas-mirror-sync` to sync at once.
 
+The package turns the mirror on when it is first installed. A mirror turned off by hand, with
+`systemctl disable --now tempestas-mirror-sync.timer tempestas-mirror-http.service`, stays off
+through upgrades.
+
 ### Pointing a box at it
 
 A box needs the keyring package first, from a release's files, since apt checks the mirror with
@@ -98,12 +111,14 @@ mirror. The source names the installed keyring, so apt takes nothing the release
 ### Bench builds
 
 A branch build is unsigned, so it is served apart, under `bench/`, and only a box that asks for it
-sees it:
+sees it. Run the commands as the mirror's own user, from a folder it can read; they refuse root,
+which would be writing into a folder the HTTP server owns:
 
 ```bash
-sudo tempestas-mirror add-bench-builds ./tempestas-agent_1.5.9~dev+1a2b3c4_all.deb
+cp tempestas-agent_1.5.9~dev+1a2b3c4_all.deb /tmp/
+sudo -u tempestas-mirror tempestas-mirror add-bench-builds /tmp/tempestas-agent_1.5.9~dev+1a2b3c4_all.deb
 tools/write-mirror-source.sh http://taldain:8642 --bench | ssh <bench box> sudo tee /etc/apt/sources.list.d/tempestas-bench.sources
-sudo tempestas-mirror clear-bench-builds     # when the bench is done
+sudo -u tempestas-mirror tempestas-mirror clear-bench-builds     # when the bench is done
 ```
 
 The bench source says `Trusted: yes`: apt checks nothing it serves. Never add it to a box that runs
@@ -116,11 +131,13 @@ npx nx run apt-mirror:test        # the sync, the index and the release order
 npx nx run apt-mirror:package     # build it, then the Docker check
 ```
 
-The Docker check installs the mirror on bookworm beside a stand-in for GitHub, then puts a
-bookworm and a trixie box on a network with no route out. They install, upgrade and go back from
-the mirror, and refuse it when it serves a changed `Packages`, an `InRelease` signed by another key,
-or a changed package. The mirror refuses a release signed by another key and keeps serving the last
-good one. The gate runs it on every pull request.
+The Docker check installs the mirror on bookworm under systemd beside a stand-in for GitHub, set
+in `/etc/default/tempestas-mirror` with a port other than the default, then puts a bookworm and a
+trixie box on a network with no route out. They install, upgrade and go back from the mirror, and
+refuse it when it serves a changed `Packages`, an `InRelease` signed by another key, or a changed
+package. The mirror refuses a release signed by another key and keeps serving the last good one.
+Last, a mirror turned off by hand stays off through a reinstall, a removed one stops and keeps what
+it served, and a purged one leaves nothing behind. The gate runs it on every pull request.
 
 ## Pitfalls
 
@@ -130,6 +147,9 @@ good one. The gate runs it on every pull request.
   hash in the box's copy.
 - **A mirror can hold back a release but not forge one.** It could keep serving an older signed
   release; it cannot serve anything the key did not sign. The Nodes page shows each box's version.
+- **The mirror never goes back by itself.** When the newest release is withdrawn, it refuses the
+  one before, as its index was signed earlier. To serve it on purpose, remove
+  `/var/lib/tempestas-mirror/www/release` and start `tempestas-mirror-sync`.
 - **The repository is public, so the sync needs no token.** A private one would need a read-only
   token for the Releases list and the downloads.
 - **Pre-releases are signed by the same key**, so a mirror serving them is trusted as much as one

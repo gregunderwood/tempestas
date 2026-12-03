@@ -25,7 +25,11 @@ trap 'rm -rf "${GNUPGHOME:?}"' EXIT
 printf '%s\n' "$RELEASE_SIGNING_KEY" | gpg --batch --quiet --import
 gpg --batch --yes --armor --detach-sign \
   --output "$RELEASE_FOLDER/$SIGNATURE_FILE" "$RELEASE_FOLDER/$SUMS_FILE"
-if [ -f "$RELEASE_FOLDER/$UNSIGNED_RELEASE_FILE" ]; then
+if [ -f "$RELEASE_FOLDER/$PACKAGES_INDEX_FILE" ]; then
+  if [ ! -f "$RELEASE_FOLDER/$UNSIGNED_RELEASE_FILE" ]; then
+    echo "$RELEASE_FOLDER has $PACKAGES_INDEX_FILE but no $UNSIGNED_RELEASE_FILE to sign." >&2
+    exit 1
+  fi
   gpg --batch --yes --clearsign \
     --output "$RELEASE_FOLDER/$SIGNED_RELEASE_FILE" "$RELEASE_FOLDER/$UNSIGNED_RELEASE_FILE"
   rm "$RELEASE_FOLDER/$UNSIGNED_RELEASE_FILE"

@@ -4,6 +4,7 @@ set -e
 SERVICE_USER=tempestas-mirror
 STATE_DIRECTORY=/var/lib/tempestas-mirror
 UNITS="tempestas-mirror-sync.timer tempestas-mirror-http.service"
+PREVIOUS_VERSION="${2:-}"
 
 create_service_user() {
   if ! getent passwd "$SERVICE_USER" >/dev/null; then
@@ -16,17 +17,30 @@ create_state_directory() {
   install -d -m 0755 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY" "$STATE_DIRECTORY/www"
 }
 
-start_mirror() {
-  systemctl daemon-reload
-  systemctl enable $UNITS >/dev/null
-  systemctl restart $UNITS
-  systemctl start --no-block tempestas-mirror-sync.service
+enable_on_first_install() {
+  if [ -z "$PREVIOUS_VERSION" ]; then
+    systemctl enable $UNITS >/dev/null
+  fi
+}
+
+# A mirror turned off by hand stays off through upgrades.
+restart_enabled_units() {
+  for unit in $UNITS; do
+    if systemctl is-enabled --quiet "$unit"; then
+      systemctl restart "$unit"
+    fi
+  done
+  if systemctl is-enabled --quiet tempestas-mirror-sync.timer; then
+    systemctl start --no-block tempestas-mirror-sync.service
+  fi
 }
 
 if [ "$1" = configure ]; then
   create_service_user
   create_state_directory
   if [ -d /run/systemd/system ]; then
-    start_mirror
+    systemctl daemon-reload
+    enable_on_first_install
+    restart_enabled_units
   fi
 fi

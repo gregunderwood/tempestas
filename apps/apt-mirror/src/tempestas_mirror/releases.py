@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from tempestas_mirror.apt_index import PACKAGES_FILE, SIGNED_RELEASE_FILE
 
-RELEASE_TAG_PATTERN = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
+RELEASE_TAG_PATTERN = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?")
 FINAL_RANK = 1
 PRERELEASE_RANK = 0
 
@@ -28,7 +28,7 @@ def parse_releases(releases_json: str) -> list[PublishedRelease]:
             },
         )
         for release in json.loads(releases_json)
-        if not release["draft"] and RELEASE_TAG_PATTERN.match(release["tag_name"])
+        if not release["draft"] and RELEASE_TAG_PATTERN.fullmatch(release["tag_name"])
     ]
 
 
@@ -41,8 +41,8 @@ def rank_prerelease_part(part: str) -> tuple[int, int, str]:
 
 
 # Semantic version order: 1.2.0-rc.2 < 1.2.0-rc.10 < 1.2.0.
-def order_by_version(tag: str) -> tuple:
-    match = RELEASE_TAG_PATTERN.match(tag)
+def make_version_sort_key(tag: str) -> tuple:
+    match = RELEASE_TAG_PATTERN.fullmatch(tag)
     if not match:
         raise ValueError(f"{tag} is not a release tag.")
     major, minor, patch, prerelease = match.groups()
@@ -54,14 +54,14 @@ def order_by_version(tag: str) -> tuple:
 
 
 def choose_release_to_serve(
-    releases: list[PublishedRelease], include_prereleases: bool
+    releases: list[PublishedRelease], should_serve_prereleases: bool
 ) -> PublishedRelease | None:
     candidates = [
         release
         for release in releases
-        if has_apt_index(release) and (include_prereleases or not release.is_prerelease)
+        if has_apt_index(release) and (should_serve_prereleases or not release.is_prerelease)
     ]
-    return max(candidates, key=lambda release: order_by_version(release.tag), default=None)
+    return max(candidates, key=lambda release: make_version_sort_key(release.tag), default=None)
 
 
 def find_release(releases: list[PublishedRelease], tag: str) -> PublishedRelease | None:
@@ -69,7 +69,7 @@ def find_release(releases: list[PublishedRelease], tag: str) -> PublishedRelease
 
 
 def is_final_tag(tag: str) -> bool:
-    return order_by_version(tag)[3] == FINAL_RANK
+    return make_version_sort_key(tag)[3] == FINAL_RANK
 
 
 # A final release keeps only final ones, so a release candidate never outlives its release.
@@ -80,8 +80,10 @@ def choose_earlier_releases(
         release
         for release in releases
         if has_apt_index(release)
-        and order_by_version(release.tag) < order_by_version(tag)
+        and make_version_sort_key(release.tag) < make_version_sort_key(tag)
         and (is_final_tag(release.tag) or not is_final_tag(tag))
     ]
-    newest_first = sorted(earlier, key=lambda release: order_by_version(release.tag), reverse=True)
+    newest_first = sorted(
+        earlier, key=lambda release: make_version_sort_key(release.tag), reverse=True
+    )
     return list(reversed(newest_first[:count]))

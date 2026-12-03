@@ -20,7 +20,7 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 - [../../tools/check-release-tampering.sh](../../tools/check-release-tampering.sh) — proves the check refuses a changed package, a rewritten `SHA256SUMS` and a package it does not list
 - [../../tools/publish-release.sh](../../tools/publish-release.sh) — publishes the signed folder as a draft, verifies the draft as downloaded, then makes it public
 - [../../tools/lib/release-files.sh](../../tools/lib/release-files.sh) — the file and key names the release scripts share
-- [../../tools/build-apt-index.sh](../../tools/build-apt-index.sh) — writes the release's `Packages` and `Release`, which `sign-release.sh` signs as `InRelease`
+- [../../tools/build-apt-index.sh](../../tools/build-apt-index.sh) — writes the release's `Packages` and `Release`, which `sign-release.sh` signs as `InRelease`; a version an earlier release carries keeps that release's file, so it writes `SHA256SUMS` again
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`
 - [../../tools/create-release-key.sh](../../tools/create-release-key.sh) — makes the release key, once
 - [../../tools/protect-releases.sh](../../tools/protect-releases.sh) — keeps the key to `v*` tags: an environment, a tag ruleset

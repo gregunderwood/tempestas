@@ -3,12 +3,13 @@
 import argparse
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from tempestas_mirror.bench import add_bench_builds, clear_bench_builds
 from tempestas_mirror.release_index import write_release_index
 from tempestas_mirror.releases import choose_earlier_releases, parse_releases
-from tempestas_mirror.sync import MirrorRefusal, read_settings, sync_mirror
+from tempestas_mirror.sync import MirrorRefusal, MirrorSettings, read_settings, sync_mirror
 
 KEPT_EARLIER_RELEASES = 2
 
@@ -43,22 +44,30 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def write_index(settings: MirrorSettings, arguments: argparse.Namespace) -> str:
+    write_release_index(arguments.release_folder, arguments.tag, arguments.earlier_release_folders)
+    return f"Wrote the apt index for {arguments.tag} into {arguments.release_folder}."
+
+
+def print_earlier_releases(settings: MirrorSettings, arguments: argparse.Namespace) -> str:
+    releases = parse_releases(arguments.releases_json.read_text())
+    kept = choose_earlier_releases(releases, arguments.tag, KEPT_EARLIER_RELEASES)
+    return "\n".join(release.tag for release in kept)
+
+
+COMMANDS: dict[str, Callable[[MirrorSettings, argparse.Namespace], str]] = {
+    "sync": lambda settings, arguments: sync_mirror(settings),
+    "write-index": write_index,
+    "choose-earlier-releases": print_earlier_releases,
+    "add-bench-builds": lambda settings, arguments: add_bench_builds(
+        settings, arguments.package_files
+    ),
+    "clear-bench-builds": lambda settings, arguments: clear_bench_builds(settings),
+}
+
+
 def run_command(arguments: argparse.Namespace) -> str:
-    settings = read_settings(dict(os.environ))
-    if arguments.command == "sync":
-        return sync_mirror(settings)
-    if arguments.command == "write-index":
-        write_release_index(
-            arguments.release_folder, arguments.tag, arguments.earlier_release_folders
-        )
-        return f"Wrote the apt index for {arguments.tag} into {arguments.release_folder}."
-    if arguments.command == "choose-earlier-releases":
-        releases = parse_releases(arguments.releases_json.read_text())
-        kept = choose_earlier_releases(releases, arguments.tag, KEPT_EARLIER_RELEASES)
-        return "\n".join(release.tag for release in kept)
-    if arguments.command == "add-bench-builds":
-        return add_bench_builds(settings, arguments.package_files)
-    return clear_bench_builds(settings)
+    return COMMANDS[arguments.command](read_settings(dict(os.environ)), arguments)
 
 
 def main() -> int:

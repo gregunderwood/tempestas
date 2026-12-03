@@ -6,7 +6,7 @@ from tempestas_mirror.releases import (
     PublishedRelease,
     choose_earlier_releases,
     choose_release_to_serve,
-    order_by_version,
+    make_version_sort_key,
     parse_releases,
 )
 
@@ -21,7 +21,7 @@ def describe_release(tag: str, is_prerelease: bool = False, has_index: bool = Tr
 
 def test_orders_release_candidates_below_their_release_and_by_number():
     tags = ["v1.2.0", "v1.2.0-rc.10", "v1.10.0", "v1.2.0-rc.2", "v1.1.9"]
-    assert sorted(tags, key=order_by_version) == [
+    assert sorted(tags, key=make_version_sort_key) == [
         "v1.1.9",
         "v1.2.0-rc.2",
         "v1.2.0-rc.10",
@@ -30,9 +30,10 @@ def test_orders_release_candidates_below_their_release_and_by_number():
     ]
 
 
-def test_refuses_to_order_a_tag_that_is_not_a_release():
+@pytest.mark.parametrize("tag", ["nightly", "v1.2.0\n", "v1.2.0-rc.1/../x"])
+def test_refuses_to_order_a_tag_that_is_not_a_release(tag):
     with pytest.raises(ValueError):
-        order_by_version("nightly")
+        make_version_sort_key(tag)
 
 
 def test_serves_the_newest_final_release_and_skips_pre_releases_unless_told():
@@ -41,13 +42,13 @@ def test_serves_the_newest_final_release_and_skips_pre_releases_unless_told():
         describe_release("v0.1.1"),
         describe_release("v0.1.0"),
     ]
-    assert choose_release_to_serve(releases, include_prereleases=False).tag == "v0.1.1"
-    assert choose_release_to_serve(releases, include_prereleases=True).tag == "v0.2.0-rc.1"
+    assert choose_release_to_serve(releases, should_serve_prereleases=False).tag == "v0.1.1"
+    assert choose_release_to_serve(releases, should_serve_prereleases=True).tag == "v0.2.0-rc.1"
 
 
 def test_skips_a_release_without_an_apt_index():
     releases = [describe_release("v0.2.0", has_index=False), describe_release("v0.1.0")]
-    assert choose_release_to_serve(releases, include_prereleases=False).tag == "v0.1.0"
+    assert choose_release_to_serve(releases, should_serve_prereleases=False).tag == "v0.1.0"
 
 
 def test_serves_nothing_when_no_release_carries_an_index():

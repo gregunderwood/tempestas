@@ -15,7 +15,7 @@ POOL_FOLDER = "pool"
 REPOSITORY_LABEL = "tempestas"
 HASH_CHUNK_BYTES = 1024 * 1024
 POOL_FILENAME_PATTERN = re.compile(
-    r"^pool/(?:[A-Za-z0-9][A-Za-z0-9.+~_-]*/)?[A-Za-z0-9][A-Za-z0-9.+~_-]*\.deb$"
+    r"pool/(?:[A-Za-z0-9][A-Za-z0-9.+~_-]*/)?[A-Za-z0-9][A-Za-z0-9.+~_-]*\.deb"
 )
 
 
@@ -74,12 +74,16 @@ def identify_package(stanza: dict[str, str]) -> tuple[str, str, str]:
     return stanza["Package"], stanza["Version"], stanza["Architecture"]
 
 
+def identify_package_file(package_file: Path) -> tuple[str, str, str]:
+    return identify_package(parse_stanzas(read_control_fields(package_file))[0])
+
+
 # The first entry for a package version wins, so a box keeps the bytes it already installed.
 def keep_first_of_each_version(entries: list[PoolEntry]) -> list[PoolEntry]:
     seen = set()
     kept = []
     for entry in entries:
-        identity = identify_package(parse_stanzas(read_control_fields(entry.package_file))[0])
+        identity = identify_package_file(entry.package_file)
         if identity in seen:
             continue
         seen.add(identity)
@@ -96,11 +100,11 @@ def describe_pool_entry(entry: PoolEntry) -> str:
     )
 
 
-def write_packages_index(entries: list[PoolEntry]) -> str:
+def compose_packages_index(entries: list[PoolEntry]) -> str:
     return "\n".join(describe_pool_entry(entry) for entry in keep_first_of_each_version(entries))
 
 
-def write_release_file(packages_index: str, generated_at: datetime) -> str:
+def compose_release_file(packages_index: str, generated_at: datetime) -> str:
     architectures = sorted({stanza["Architecture"] for stanza in parse_stanzas(packages_index)})
     encoded_index = packages_index.encode()
     return (
@@ -111,6 +115,14 @@ def write_release_file(packages_index: str, generated_at: datetime) -> str:
         "SHA256:\n"
         f" {hashlib.sha256(encoded_index).hexdigest()} {len(encoded_index)} {PACKAGES_FILE}\n"
     )
+
+
+def read_release_date(release_text: str) -> datetime:
+    [stanza] = parse_stanzas(release_text)
+    try:
+        return email.utils.parsedate_to_datetime(stanza["Date"])
+    except (KeyError, TypeError, ValueError) as problem:
+        raise IndexProblem("the signed Release gives no date it was made.") from problem
 
 
 def find_listed_hash(release_text: str, listed_name: str) -> tuple[str, int]:
@@ -134,7 +146,7 @@ def read_indexed_packages(packages_index: str) -> list[IndexedPackage]:
     packages = []
     for stanza in parse_stanzas(packages_index):
         filename = stanza.get("Filename", "")
-        if not POOL_FILENAME_PATTERN.match(filename):
+        if not POOL_FILENAME_PATTERN.fullmatch(filename):
             raise IndexProblem(f"Packages names a file outside the pool: {filename!r}.")
         name, version, architecture = identify_package(stanza)
         packages.append(

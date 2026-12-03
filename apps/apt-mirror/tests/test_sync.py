@@ -1,4 +1,6 @@
 import dataclasses
+import shutil
+from datetime import UTC, datetime
 
 import pytest
 
@@ -7,7 +9,7 @@ from tempestas_mirror.apt_index import PACKAGES_FILE
 from tempestas_mirror.sync import MirrorRefusal, sync_mirror
 
 
-def served_files(settings):
+def list_served_files(settings):
     release_root = settings.state_folder / "www" / "release"
     return sorted(
         str(path.relative_to(release_root)) for path in release_root.rglob("*") if path.is_file()
@@ -27,7 +29,7 @@ def test_serves_the_newest_release_with_every_package_it_lists(
     message = sync_mirror(settings, fake_github.download)
 
     assert message.startswith("Serving v0.1.1: 2 packages")
-    assert served_files(settings) == [
+    assert list_served_files(settings) == [
         "InRelease",
         "Packages",
         "pool/v0.1.0/tempestas-agent_1.0.0_all.deb",
@@ -60,12 +62,13 @@ def test_drops_a_release_the_index_no_longer_lists(tmp_path, settings, fake_gith
 
     sync_mirror(settings, fake_github.download)
 
-    assert served_files(settings) == [
+    assert list_served_files(settings) == [
         "InRelease",
         "Packages",
         "pool/v0.1.1/tempestas-agent_1.1.0_all.deb",
     ]
     assert not list((settings.state_folder / "store").rglob("*1.0.0*"))
+    assert not (settings.state_folder / "store" / "pool" / "v0.1.0").exists()
     assert len(list((settings.state_folder / "generations").iterdir())) == 1
 
 
@@ -79,7 +82,7 @@ def test_serves_a_pre_release_only_when_told(tmp_path, settings, fake_github, re
     )
 
     assert "nothing to serve" in sync_mirror(settings, fake_github.download)
-    with_prereleases = dataclasses.replace(settings, include_prereleases=True)
+    with_prereleases = dataclasses.replace(settings, should_serve_prereleases=True)
     assert sync_mirror(with_prereleases, fake_github.download).startswith("Serving v0.1.0-rc.1")
 
 
@@ -140,5 +143,86 @@ def test_refuses_a_package_its_release_does_not_carry(tmp_path, settings, fake_g
     ]
 
     with pytest.raises(MirrorRefusal, match="has no such file"):
+        sync_mirror(settings, fake_github.download)
+    assert_still_serving_the_good_release(settings)
+
+
+def test_refuses_a_signed_index_published_as_another_release(
+    tmp_path, settings, fake_github, release_key
+):
+    newer = publish_good_then_bad(tmp_path, settings, fake_github, release_key, release_key)
+    fake_github.publish("v0.1.1", newer)
+    sync_mirror(settings, fake_github.download)
+    relabelled = tmp_path / "relabelled"
+    shutil.copytree(fake_github.root / "v0.1.0", relabelled)
+    fake_github.publish("v9.9.9", relabelled)
+
+    with pytest.raises(MirrorRefusal, match="lists nothing from v9.9.9"):
+        sync_mirror(settings, fake_github.download)
+    assert "tempestas-agent_1.1.0" in read_served_packages(settings)
+
+
+def test_refuses_a_pre_release_listed_as_final(tmp_path, settings, fake_github, release_key):
+    candidate = make_release(
+        tmp_path / "built", "v0.2.0-rc.1", [("tempestas-agent", "2.0.0")], release_key
+    )
+    fake_github.publish("v0.2.0-rc.1", candidate, is_prerelease=False)
+
+    with pytest.raises(MirrorRefusal, match="comes from a pre-release"):
+        sync_mirror(settings, fake_github.download)
+
+
+def test_refuses_to_go_back_to_an_index_signed_before_the_served_one(
+    tmp_path, settings, fake_github, release_key
+):
+    first = make_release(
+        tmp_path / "built",
+        "v0.1.0",
+        [("tempestas-agent", "1.0.0")],
+        release_key,
+        signed_on=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    fake_github.publish("v0.1.0", first)
+    second = make_release(
+        tmp_path / "built",
+        "v0.1.1",
+        [("tempestas-agent", "1.1.0")],
+        release_key,
+        signed_on=datetime(2026, 12, 2, tzinfo=UTC),
+    )
+    fake_github.publish("v0.1.1", second)
+    sync_mirror(settings, fake_github.download)
+    fake_github.withdraw("v0.1.1")
+
+    with pytest.raises(MirrorRefusal, match="signed before the one served now"):
+        sync_mirror(settings, fake_github.download)
+    assert "tempestas-agent_1.1.0" in read_served_packages(settings)
+
+    (settings.state_folder / "www" / "release").unlink()
+    assert sync_mirror(settings, fake_github.download).startswith("Serving v0.1.0")
+
+
+def test_refuses_to_download_from_outside_the_releases(
+    tmp_path, settings, fake_github, release_key
+):
+    bad = publish_good_then_bad(tmp_path, settings, fake_github, release_key, release_key)
+    fake_github.publish("v0.1.1", bad)
+    for asset in fake_github.releases[0]["assets"]:
+        if asset["name"].endswith(".deb"):
+            asset["browser_download_url"] = "file:///etc/passwd"
+
+    with pytest.raises(MirrorRefusal, match="file:///etc/passwd is not under"):
+        sync_mirror(settings, fake_github.download)
+    assert not any(url.startswith("file:") for url in fake_github.downloaded_urls)
+
+
+def test_stops_a_package_download_at_its_signed_size(tmp_path, settings, fake_github, release_key):
+    bad = publish_good_then_bad(tmp_path, settings, fake_github, release_key, release_key)
+    fake_github.publish("v0.1.1", bad)
+    published_package = fake_github.root / "v0.1.1" / "tempestas-agent_1.1.0_all.deb"
+    with published_package.open("ab") as stream:
+        stream.write(b"\0" * 4096)
+
+    with pytest.raises(MirrorRefusal, match="larger than the .* bytes expected of it"):
         sync_mirror(settings, fake_github.download)
     assert_still_serving_the_good_release(settings)
