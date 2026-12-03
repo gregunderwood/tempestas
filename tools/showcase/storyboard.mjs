@@ -479,7 +479,7 @@ function limitNarration(narration) {
   return `${plain.slice(0, SPEAKER_NOTES_LENGTH_AT_MOST - 1)}…`;
 }
 
-function addLength(scene) {
+export function addLength(scene) {
   const spokenSeconds = Math.ceil(
     countWords(scene.narration) / WORDS_SPOKEN_PER_SECOND,
   );
