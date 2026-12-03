@@ -251,7 +251,9 @@ refusing, so an agent runs each tool once and waits for it.
   is gone, the watcher stops each server's process group and drops each database still listed,
   then lets the lock go, so a run killed with `kill -9` leaves the next one a clear stack within
   a second or two. If the watcher dies with the run, as when a harness kills the run's whole
-  process group, the next run to take the lock clears what is still listed before it starts.
+  process group, the next run to take the lock clears what is still listed before it starts. The
+  watcher ignores SIGTERM and SIGHUP, so a run whose whole group is told to stop keeps the stack
+  until its own tear-down has finished.
 - **It gives up after 45 minutes**, or `SHOWCASE_LOCK_WAIT` seconds, and refuses with the holder
   named, so a hung run never blocks the rest forever.
 - **The port check still follows the lock**, for anything outside the tools holding a port, such as

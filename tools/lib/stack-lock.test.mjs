@@ -24,6 +24,7 @@ const SHORT_WAIT_LIMIT_SECONDS = 2;
 const LONGEST_HANDOVER_AFTER_A_KILL_MS = 2000;
 const POLL_INTERVAL_MS = 20;
 const LEFTOVER_DATABASE = 'tempestas_pr_258_after';
+const SLOW_TEAR_DOWN_SECONDS = 2;
 const FAKE_DOCKER = `#!/usr/bin/env bash
 echo "$*" >>"$FAKE_DOCKER_LOG"
 `;
@@ -36,6 +37,9 @@ const DUMMY_CAPTURE = `
   source "$TOOLS_LIB_DIR/stack-lock.sh"
   TOOL_NAME=dummy-capture
   take_stack_lock "$STACK"
+  if [[ -n "\${SLOW_TEAR_DOWN_SECONDS:-}" ]]; then
+    trap 'sleep "$SLOW_TEAR_DOWN_SECONDS"; forget_stack_leftovers; echo "torn down"; exit 143' TERM
+  fi
   if [[ -n "\${EARLIER_SERVER_GROUP:-}" ]] && kill -0 -- "-$EARLIER_SERVER_GROUP" 2>/dev/null; then
     echo "the earlier run's server is still running"
   fi
@@ -100,12 +104,20 @@ function startDummyCapture({
 
 function watchRun(child, label) {
   runningProcesses.push(child);
-  const run = { label, child, output: [], startedAt: null, finishedAt: null };
+  const run = {
+    label,
+    child,
+    output: [],
+    startedAt: null,
+    finishedAt: null,
+    tornDownAt: null,
+  };
   const record = (stream) => (chunk) => {
     for (const line of chunk.toString().split('\n').filter(Boolean)) {
       run.output.push(`${stream}: ${line}`);
       if (line === 'started') run.startedAt = Date.now();
       if (line === 'finished') run.finishedAt = Date.now();
+      if (line === 'torn down') run.tornDownAt = Date.now();
     }
   };
   child.stdout.on('data', record('stdout'));
@@ -263,6 +275,35 @@ describe('the stack lock', () => {
     assertKilledRunLeavesAClearStack(context, (run) =>
       stopProcessGroup(run.child.pid),
     ));
+
+  it('killed-run-frees-the-stack: a run whose whole process group is sent SIGTERM keeps the stack until its own tear-down has finished', async (context) => {
+    const terminatedRun = startDummyCapture({
+      pullRequest: 258,
+      worktree: '258-walkthrough-recorder',
+      holdSeconds: HOLD_SECONDS_UNTIL_KILLED,
+      extraEnvironment: {
+        SLOW_TEAR_DOWN_SECONDS: String(SLOW_TEAR_DOWN_SECONDS),
+      },
+    });
+    await waitUntil(() => hasStarted(terminatedRun));
+    const nextRun = startDummyCapture({
+      pullRequest: 259,
+      worktree: '259-next-in-line',
+      holdSeconds: 0,
+    });
+    await waitUntil(() => waitingLines(nextRun).length > 0);
+
+    process.kill(-terminatedRun.child.pid, 'SIGTERM');
+    const nextExitCode = await nextRun.exited;
+    showOutput(context, [terminatedRun, nextRun]);
+
+    assert.equal(nextExitCode, 0);
+    assert.notEqual(terminatedRun.tornDownAt, null);
+    assert.ok(
+      nextRun.startedAt >= terminatedRun.tornDownAt,
+      'the next run started before the terminated run had torn down',
+    );
+  });
 
   it('wait-limit-names-the-holder: a run that waits past SHOWCASE_LOCK_WAIT refuses, naming the PR and worktree holding the stack', async (context) => {
     const holdingRun = startDummyCapture({

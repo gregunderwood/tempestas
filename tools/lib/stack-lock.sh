@@ -105,6 +105,8 @@ hand_stack_lock_to_watcher() {
   local lock_file=$1 lock_descriptor=$2
   local owner=$$
   (
+    # A signal to the run's whole process group must not free the stack before the run's tear-down ends.
+    trap '' TERM HUP
     while kill -0 "$owner" 2>/dev/null; do
       sleep "$STACK_LOCK_OWNER_POLL_SECONDS"
     done
