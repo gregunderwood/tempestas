@@ -17,7 +17,10 @@ import {
   renderScenariosComment,
   summarizeSide,
 } from './scenario-comparison.mjs';
-import { listKnownScenarioNames } from './sandbox-scenarios.mjs';
+import {
+  findUnknownScenarios,
+  listKnownScenarioNames,
+} from './sandbox-scenarios.mjs';
 import { listDistinctScenarios } from './scenarios.mjs';
 
 const BASE_COMMIT = 'aaaaaaa1111111';
@@ -357,5 +360,21 @@ describe('the scenarios a run plays', () => {
     writeFileSync(join(scenariosDir, 'README.md'), '');
     assert.deepEqual(listKnownScenarioNames(scenariosDir), ['cold-snap']);
     assert.ok(listKnownScenarioNames().includes('broker-restart'));
+  });
+
+  it('warns about a planned scenario this checkout lacks, naming its item', () => {
+    const plan = {
+      evidence: [
+        { id: 'tour', kind: 'terminal', details: {} },
+        {
+          id: 'cold-night',
+          kind: 'scenario-comparison',
+          details: { scenarios: ['cold-snap', 'heat-wave'] },
+        },
+      ],
+    };
+    assert.deepEqual(findUnknownScenarios(plan, ['cold-snap']), [
+      'cold-night: tools/sandbox/scenarios has no scenario "heat-wave"',
+    ]);
   });
 });

@@ -124,7 +124,7 @@ changes.
 ### Posting and reading a plan
 
 ```bash
-node tools/showcase/plan-comment.mjs check <plan.json>          # refuses an invalid plan, warns about unknown pages and routes
+node tools/showcase/plan-comment.mjs check <plan.json>          # refuses an invalid plan, warns about unknown pages, routes and scenarios
 node tools/showcase/plan-comment.mjs render <plan.json>         # prints the comment
 node tools/showcase/plan-comment.mjs post <issue> <plan.json>   # posts it, or updates the issue's plan comment
 node tools/showcase/plan-comment.mjs read <issue>               # prints the issue's plan as JSON
@@ -135,11 +135,11 @@ node tools/showcase/plan-comment.mjs read <issue>               # prints the iss
 - **The check refuses** an unknown kind, a missing field, an id that is not kebab-case or is
   repeated, a key the plan, its story, an evidence item, its `details` or a request does not take,
   a screenshot page written as a route pattern, such as `nodes/:slug`, since a page must be
-  concrete to be shot, and a scenario comparison whose `scenarios` is not a list of scenarios
-  `tools/sandbox/scenarios` has.
+  concrete to be shot, and a scenario comparison whose `scenarios` is not a list of names.
 - **It warns** about a screenshot page with no route in `apps/web/src/app/app.routes.ts` or the
   report tabs in `apps/web/src/app/features/reports/report-tabs.ts`, and a request no
-  `apps/server` controller handles. That is right only when the issue adds the page or route.
+  `apps/server` controller handles, and a scenario with no file in `tools/sandbox/scenarios`. That
+  is right only when the issue adds the page, route or scenario.
   Child routes of other features are not followed. A controller whose paths it cannot read, even
   through the string constants in its own folder, is named in a warning rather than skipped.
 - **A tool reads the plan** by importing `fetchPlan` from `plan-comment.mjs`, or by finding the

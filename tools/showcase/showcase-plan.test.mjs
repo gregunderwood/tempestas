@@ -222,12 +222,12 @@ describe('validatePlan', () => {
     }
   });
 
-  it('refuses a scenario tools/sandbox/scenarios does not have', () => {
+  it('accepts a scenario this checkout lacks, since the issue may add it', () => {
     const scenarioComparison = buildEvidenceOfEveryKind()[6];
     scenarioComparison.details = { scenarios: ['cold-snap', 'heat-wave'] };
-    assert.match(
-      validatePlan(buildPlan({ evidence: [scenarioComparison] })).join('\n'),
-      /details\.scenarios names `heat-wave`, but tools\/sandbox\/scenarios has only .*broker-restart.*cold-snap/,
+    assert.deepEqual(
+      validatePlan(buildPlan({ evidence: [scenarioComparison] })),
+      [],
     );
   });
 

@@ -77,7 +77,7 @@ These rules are not optional:
 - **API examples cover the happy path and each `ApiErrorCode`** the endpoint can answer. Write a
   value the capture tool looks up in braces, such as `/api/nodes/{sim-pi}/configuration` for that
   node's id.
-- **Use only page paths and API routes that exist**, or that the issue adds. Step 7's check
+- **Use only page paths, API routes and scenarios that exist**, or that the issue adds. Step 7's check
   warns about any it cannot find on this checkout. A screenshot page is a concrete path, such as
   `nodes/sim-pi`, never a pattern like `nodes/:slug`.
 - **On a rerun, keep the id of every item that still exists**, and only add or remove ids. The
@@ -94,13 +94,13 @@ Write the plan as JSON to `dist/showcase/plans/<n>.json`, in the format in
 [docs/Showcase.md](../../../docs/Showcase.md#the-plan). Then:
 
 ```bash
-node tools/showcase/plan-comment.mjs check dist/showcase/plans/<n>.json    # refuses an invalid plan, warns about unknown routes
+node tools/showcase/plan-comment.mjs check dist/showcase/plans/<n>.json    # refuses an invalid plan, warns about unknown routes and scenarios
 node tools/showcase/plan-comment.mjs render dist/showcase/plans/<n>.json   # the comment, to read before posting
 node tools/showcase/plan-comment.mjs post <n> dist/showcase/plans/<n>.json
 ```
 
-Fix every problem `check` names. For each warning, confirm the issue adds that page or route, or
-correct the path. `post` puts **one** comment on the issue, marked `<!-- showcase-plan -->`, with
+Fix every problem `check` names. For each warning, confirm the issue adds that page, route or
+scenario, or correct the name. `post` puts **one** comment on the issue, marked `<!-- showcase-plan -->`, with
 the readable sections first and the JSON last. Both halves are rendered from the same JSON, so
 never edit the comment by hand: change the file and post again, and the same comment is updated.
 

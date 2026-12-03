@@ -1,5 +1,4 @@
 import { HISTORY_DAYS } from '../lib/history-window.mjs';
-import { listKnownScenarioNames } from './sandbox-scenarios.mjs';
 
 export const PLAN_MARKER = '<!-- showcase-plan -->';
 export const PLAN_FENCE_TAG = 'json showcase-plan';
@@ -332,17 +331,9 @@ function checkRedGreenDetails(details) {
 }
 
 function checkScenarioComparisonDetails(details) {
-  if (!isListOfFilledStrings(details.scenarios)) {
-    return ['details.scenarios must list at least one scenario name'];
-  }
-  const knownNames = listKnownScenarioNames();
-  const unknownNames = details.scenarios.filter(
-    (name) => !knownNames.includes(name),
-  );
-  if (unknownNames.length === 0) return [];
-  return [
-    `details.scenarios names ${formatCodeList(unknownNames)}, but tools/sandbox/scenarios has only ${knownNames.join(', ')}`,
-  ];
+  return isListOfFilledStrings(details.scenarios)
+    ? []
+    : ['details.scenarios must list at least one scenario name'];
 }
 
 function checkSafetyDetails(details) {

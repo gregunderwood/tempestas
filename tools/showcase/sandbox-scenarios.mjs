@@ -12,3 +12,16 @@ export function listKnownScenarioNames(scenariosDir = SANDBOX_SCENARIOS_DIR) {
     .map((fileName) => fileName.slice(0, -SCENARIO_FILE_SUFFIX.length))
     .sort();
 }
+
+export function findUnknownScenarios(plan, knownScenarioNames) {
+  return plan.evidence
+    .filter((item) => item.kind === 'scenario-comparison')
+    .flatMap((item) =>
+      item.details.scenarios
+        .filter((scenarioName) => !knownScenarioNames.includes(scenarioName))
+        .map(
+          (scenarioName) =>
+            `${item.id}: tools/sandbox/scenarios has no scenario "${scenarioName}"`,
+        ),
+    );
+}
