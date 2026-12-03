@@ -17,6 +17,7 @@ readonly OFFERED_AGENT_VERSIONS=(1.2.0 1.2.1)
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/fake-stack.sh"
+source "$REPO_ROOT/tools/lib/stack-lock.sh"
 
 readonly TOOL_NAME="e2e-stack"
 readonly PORT_VARIABLES="E2E_STACK_SERVER_PORT and E2E_STACK_WEB_PORT"
@@ -27,6 +28,7 @@ DATABASE_NAME="tempestas_e2e_stack"
 
 main() {
   cd "$REPO_ROOT"
+  take_stack_lock e2e
   require_free_port "$SERVER_PORT"
   require_free_port "$WEB_PORT"
   require_database_absent
