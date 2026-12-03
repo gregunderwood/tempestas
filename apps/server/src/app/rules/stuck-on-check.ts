@@ -86,8 +86,16 @@ export class StuckOnCheck {
   private readonly stuckOnControls = new Map<string, StuckOnControl>();
 
   observe(input: StuckOnInput): void {
-    const reading = readWatchedReading(input);
-    if (reading === null || this.isPastWatch(input.zoneSlug, reading)) {
+    const turnedOffAt = findTurnedOffAt(input);
+    if (turnedOffAt === null) {
+      this.forget(input.zoneSlug);
+      return;
+    }
+    this.forgetEarlierOffCommand(input.zoneSlug, turnedOffAt);
+    const reading = readWatchedReading(input, turnedOffAt);
+    // A tick with nothing to judge keeps a raised alarm: the burner may still be burning through it.
+    if (reading === null) return;
+    if (this.isPastWatch(input.zoneSlug, reading)) {
       this.forget(input.zoneSlug);
       return;
     }
@@ -115,6 +123,7 @@ export class StuckOnCheck {
     const watched = this.watch(input.zoneSlug, turnedOffAt, metric);
     addIfNewer(watched.samples, sample);
     dropSamplesBeforeBaseline(watched.samples, thresholds);
+    if (!hasWholeWindow(watched.samples, thresholds)) return;
     const risenBy = measureSustainedRise(watched.samples, thresholds);
     if (risenBy === null) {
       this.stuckOnControls.delete(input.zoneSlug);
@@ -132,14 +141,19 @@ export class StuckOnCheck {
 
   // An alarm already raised keeps watching; past the watch, a new rise has some other cause.
   private isPastWatch(zoneSlug: string, reading: WatchedReading): boolean {
-    const raised = this.stuckOnControls.get(zoneSlug);
-    const isRaisedForThisCommand =
-      raised?.turnedOffAt === reading.turnedOffAt.toISOString();
-    if (isRaisedForThisCommand) return false;
+    if (this.stuckOnControls.has(zoneSlug)) return false;
     const watchEndsAt =
       reading.turnedOffAt.getTime() +
       reading.thresholds.watchSeconds * MILLISECONDS_PER_SECOND;
     return reading.sample.observedAt.getTime() >= watchEndsAt;
+  }
+
+  private forgetEarlierOffCommand(zoneSlug: string, turnedOffAt: Date): void {
+    const watched = this.watchedBurners.get(zoneSlug);
+    const isEarlierOffCommand =
+      watched !== undefined &&
+      watched.turnedOffAt.getTime() !== turnedOffAt.getTime();
+    if (isEarlierOffCommand) this.forget(zoneSlug);
   }
 
   private watch(
@@ -148,9 +162,7 @@ export class StuckOnCheck {
     metric: RisingMetric,
   ): WatchedBurner {
     const watched = this.watchedBurners.get(zoneSlug);
-    if (watched && isSameWatch(watched, turnedOffAt, metric)) {
-      return watched;
-    }
+    if (watched?.metric === metric) return watched;
     const freshWatch: WatchedBurner = { turnedOffAt, metric, samples: [] };
     this.watchedBurners.set(zoneSlug, freshWatch);
     return freshWatch;
@@ -162,10 +174,11 @@ export class StuckOnCheck {
   }
 }
 
-// Null when there is nothing to judge the burner by yet.
-function readWatchedReading(input: StuckOnInput): WatchedReading | null {
-  const turnedOffAt = findTurnedOffAt(input);
-  if (turnedOffAt === null) return null;
+// Null when there is nothing to judge the burner by this tick.
+function readWatchedReading(
+  input: StuckOnInput,
+  turnedOffAt: Date,
+): WatchedReading | null {
   const metric = chooseMetric(input);
   const sample = readSample(input.climate, metric);
   if (sample === null) return null;
@@ -233,17 +246,6 @@ function isWarming(
   );
 }
 
-function isSameWatch(
-  watched: WatchedBurner,
-  turnedOffAt: Date,
-  metric: RisingMetric,
-): boolean {
-  return (
-    watched.turnedOffAt.getTime() === turnedOffAt.getTime() &&
-    watched.metric === metric
-  );
-}
-
 // The rules tick re-reads a sample that has not changed, which would count one reading many times.
 function addIfNewer(samples: MetricSample[], sample: MetricSample): void {
   const newest = samples.at(-1);
@@ -277,17 +279,26 @@ function findBaselineIndex(
   return firstInWindowIndex - 1;
 }
 
+function hasWholeWindow(
+  samples: readonly MetricSample[],
+  thresholds: RiseThresholds,
+): boolean {
+  const baselineIndex = findBaselineIndex(samples, thresholds);
+  return (
+    baselineIndex !== -1 &&
+    samples.length - baselineIndex >= MINIMUM_RISING_SAMPLES
+  );
+}
+
 /** How far the samples rose over the window, or null unless the rise was steady across all of it. */
 export function measureSustainedRise(
   samples: readonly MetricSample[],
   thresholds: RiseThresholds,
 ): number | null {
-  const baselineIndex = findBaselineIndex(samples, thresholds);
-  if (baselineIndex === -1) return null;
+  if (!hasWholeWindow(samples, thresholds)) return null;
   const windowValues = samples
-    .slice(baselineIndex)
+    .slice(findBaselineIndex(samples, thresholds))
     .map((sample) => sample.value);
-  if (windowValues.length < MINIMUM_RISING_SAMPLES) return null;
 
   const baseline = windowValues[0];
   const middle = windowValues[Math.floor(windowValues.length / 2)];

@@ -293,6 +293,134 @@ describe('a burner its leader turned off', () => {
   });
 });
 
+describe('an alarm raised past its watch', () => {
+  const CO2_SAMPLES_TO_PAST_WATCH =
+    (RISE_THRESHOLDS.co2.watchSeconds - DRAIN_SECONDS) /
+      SAMPLE_SPACING_SECONDS +
+    SAMPLES_PER_WINDOW;
+  const PAST_WATCH_SECONDS =
+    DRAIN_SECONDS + CO2_SAMPLES_TO_PAST_WATCH * SAMPLE_SPACING_SECONDS;
+  const LAST_STUCK_CO2_PPM =
+    1600 + (CO2_SAMPLES_TO_PAST_WATCH - 1) * STUCK_CO2_STEP_PPM;
+
+  function raiseByDayPastWatch(check: StuckOnCheck): void {
+    feedCo2(
+      check,
+      stuckCo2Series(1600, CO2_SAMPLES_TO_PAST_WATCH),
+      DRAIN_SECONDS,
+    );
+    expect(check.findStuckOnControls()).toHaveLength(1);
+  }
+
+  it('outlasts a sample with no CO2 while the rise goes on', () => {
+    const check = new StuckOnCheck();
+    raiseByDayPastWatch(check);
+
+    check.observe(
+      input({
+        climate: climate(secondsAfterTurnOff(PAST_WATCH_SECONDS), {
+          co2Ppm: null,
+        }),
+      }),
+    );
+    feedCo2(
+      check,
+      stuckCo2Series(
+        LAST_STUCK_CO2_PPM + 2 * STUCK_CO2_STEP_PPM,
+        3 * SAMPLES_PER_WINDOW,
+      ),
+      PAST_WATCH_SECONDS + SAMPLE_SPACING_SECONDS,
+    );
+
+    expect(check.findStuckOnControls()).toEqual([
+      expect.objectContaining({ metric: 'co2', role: 'co2_generator' }),
+    ]);
+  });
+
+  it('outlasts stale sensors', () => {
+    const check = new StuckOnCheck();
+    raiseByDayPastWatch(check);
+
+    check.observe(input({ climate: undefined }));
+
+    expect(check.findStuckOnControls()).toHaveLength(1);
+  });
+
+  it('outlasts the day ending, then reports the night rise', () => {
+    const check = new StuckOnCheck();
+    raiseByDayPastWatch(check);
+
+    feedNightWarming(check, NIGHT_SAMPLES_PER_WINDOW - 1, PAST_WATCH_SECONDS);
+    expect(check.findStuckOnControls()).toEqual([
+      expect.objectContaining({ metric: 'co2' }),
+    ]);
+
+    feedNightWarming(check, NIGHT_SAMPLES_PER_WINDOW, PAST_WATCH_SECONDS);
+    expect(check.findStuckOnControls()).toEqual([
+      expect.objectContaining({ metric: 'temperature' }),
+    ]);
+  });
+
+  it('clears once a whole night window shows no rise after the day ended', () => {
+    const check = new StuckOnCheck();
+    raiseByDayPastWatch(check);
+
+    for (let index = 0; index < NIGHT_SAMPLES_PER_WINDOW; index += 1) {
+      const observedAt = secondsAfterTurnOff(
+        PAST_WATCH_SECONDS + index * SAMPLE_SPACING_SECONDS,
+      );
+      check.observe(
+        input({
+          minutesSinceMidnightLocal: TWO_AM_MINUTES,
+          climate: climate(observedAt, { temperatureC: 4 }),
+        }),
+      );
+    }
+
+    expect(check.findStuckOnControls()).toEqual([]);
+  });
+
+  it('outlasts other heat switching on at night', () => {
+    const check = new StuckOnCheck();
+    const nightDrainSeconds = RISE_THRESHOLDS.temperature.drainSeconds;
+    feedNightWarming(check, NIGHT_SAMPLES_PER_WINDOW, nightDrainSeconds);
+    expect(check.findStuckOnControls()).toHaveLength(1);
+
+    const lightsOnAt = secondsAfterTurnOff(
+      RISE_THRESHOLDS.temperature.watchSeconds,
+    );
+    feedNightWarming(
+      check,
+      NIGHT_SAMPLES_PER_WINDOW,
+      RISE_THRESHOLDS.temperature.watchSeconds,
+      {
+        otherHeatSources: [
+          { onAt: lightsOnAt, offAt: null, onDelayDuration: 0 },
+        ],
+      },
+    );
+
+    expect(check.findStuckOnControls()).toEqual([
+      expect.objectContaining({ metric: 'temperature' }),
+    ]);
+  });
+
+  it('clears on a new off command', () => {
+    const check = new StuckOnCheck();
+    raiseByDayPastWatch(check);
+    const laterOffAt = secondsAfterTurnOff(PAST_WATCH_SECONDS);
+
+    check.observe(
+      input({
+        devices: [burnerTurnedOff(laterOffAt)],
+        climate: undefined,
+      }),
+    );
+
+    expect(check.findStuckOnControls()).toEqual([]);
+  });
+});
+
 describe('a night rise with another cause', () => {
   const NIGHT_DRAIN_SECONDS = RISE_THRESHOLDS.temperature.drainSeconds;
 

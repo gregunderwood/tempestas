@@ -358,8 +358,10 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   command. Once all of a zone's `co2_generator` devices are off, it waits for what the burner left
   in flight to reach the air, then looks for a steady rise across a window: CO2 by day, temperature
   by night, when CO2 climbs from the plants alone. A rise that holds raises a problem in
-  `/api/health`, naming the role, and a banner on every page. It clears once the rise stops or the
-  burner is turned on again. A stuck relay shows itself within minutes of its off command, so a
+  `/api/health`, naming the role, and a banner on every page. It clears only when a measured rise
+  stops, the burner is turned on again or a new off command arrives; a stretch with nothing to
+  judge, such as a missing CO2 reading, stale sensors, other heat running or the day ending, keeps
+  it raised until the next whole window can be measured. A stuck relay shows itself within minutes of its off command, so a
   rise may first raise the problem only within a watch after it (10 min for CO2, 20 min for
   temperature); once raised, the problem stays for as long as the rise does. A night rise while
   the zone's lights, heater or heat tape run, or just after one is turned off, is not watched, since
