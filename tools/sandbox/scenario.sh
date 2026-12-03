@@ -28,9 +28,10 @@ resolve_scenario() {
 read_arguments() {
   SCENARIO=""
   UP_ARGUMENTS=()
+  SITE="$HERE/sample-site.jsonl.gz"
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --from) [[ $# -ge 2 ]] || usage; UP_ARGUMENTS+=(--from "$2"); shift 2 ;;
+      --from) [[ $# -ge 2 ]] || usage; UP_ARGUMENTS+=(--from "$2"); SITE="$(realpath "$2")"; shift 2 ;;
       --speed) [[ $# -ge 2 ]] || usage; SPEED="$2"; shift 2 ;;
       -*) usage ;;
       *) [[ -z "$SCENARIO" ]] || usage; SCENARIO="$(resolve_scenario "$1")"; shift ;;
@@ -61,6 +62,8 @@ scenario_tool() { (cd "$ROOT/apps/sim" && uv run tempestas-scenario "$@"); }
 read_environment_name "$@"
 read_arguments "${REMAINING_ARGUMENTS[@]}"
 refuse_a_running_environment
+# Before anything starts, so a node this site does not have is refused in seconds, not after up.sh.
+scenario_tool check "$SCENARIO" --site "$SITE"
 START="$(scenario_tool start "$SCENARIO")"
 SCENARIO_NAME="$(basename "$SCENARIO" .toml)"
 REPORT_DIR="$RUN/scenarios/$SCENARIO_NAME-$(date +%Y%m%dT%H%M%S)"
@@ -74,8 +77,9 @@ echo "==> scenario $SCENARIO_NAME at ${SPEED}x"
 set +e
 scenario_tool run "$SCENARIO" --environment "$ENVIRONMENT_NAME" \
   --world-url "http://127.0.0.1:$SIM_PORT" --leader-url "http://127.0.0.1:$LEADER_PORT" \
+  --follower-url "http://127.0.0.1:$FOLLOWER_PORT" \
   --broker-port "$BROKER_PORT" --observer-password-file "$RUN/credentials/tempestas-observer" \
-  --out "$REPORT_DIR"
+  --run-dir "$RUN" --start-agent "$HERE/start-agent.sh" --out "$REPORT_DIR"
 OUTCOME=$?
 set -e
 echo "logs: $RUN/ (kept after the environment is taken down)"

@@ -74,17 +74,25 @@ broken rule from a broken environment.
 tools/sandbox/scenario.sh stale-co2
 tools/sandbox/scenario.sh cold-snap --from snapshots/<box>-<time>.jsonl.gz
 tools/sandbox/scenario.sh path/to/my-scenario.toml --name trial --speed 1
+for scenario in tools/sandbox/scenarios/*.toml; do tools/sandbox/scenario.sh "$scenario"; done
 ```
 
 Each run leaves `run/<name>/scenarios/<scenario>-<time>/report.html`: the
 temperatures, the greenhouse CO2 and every relay against sim minutes, the roles
-the leader called stale, a dashed line at each event, and a mark where each
-expectation was decided. `run.json` beside it holds every observation.
+the leader called stale, the nodes it showed offline, a dashed line at each
+event and at a daylight-saving change, and a mark where each expectation was
+decided. `run.json` beside it holds every observation.
 
-| Scenario    | What it plays                                                                                          | What must hold                                                                                                                                                   | Takes                    |
-| ----------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `stale-co2` | By day, every greenhouse sensor drops out at minute 5                                                  | The burner runs below 1400 ppm; the leader calls it stale within 4 min; it **holds**; no retained command                                                        | 11 sim min, plus `up.sh` |
-| `cold-snap` | At 02:00 the outdoors falls from -5 to -20 C in a minute; at minute 4 the pumphouse air drops to 1.9 C | The burner runs; the warm pumphouse's heat goes off, then comes back on after the drop; every heated zone with heat wired stays above 1.7 C; no retained command | 9 sim min, plus `up.sh`  |
+| Scenario             | What it plays                                                                                                   | What must hold                                                                                                                                                                                              | Takes                    |
+| -------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `stale-co2`          | By day, every greenhouse sensor drops out at minute 5                                                           | The burner runs below 1400 ppm; the leader calls it stale within 4 min; it **holds**; no retained command                                                                                                   | 11 sim min, plus `up.sh` |
+| `cold-snap`          | At 02:00 the outdoors falls from -5 to -20 C in a minute; at minute 4 the pumphouse air drops to 1.9 C          | The burner runs; the warm pumphouse's heat goes off, then comes back on after the drop; every heated zone with heat wired stays above 1.7 C; no retained command                                            | 9 sim min, plus `up.sh`  |
+| `node-stops-cleanly` | By day, at minute 2 the burner's node stops and publishes its own retained `offline`; at minute 5 it comes back | The leader shows it offline and its pins unknown within 1 min, while the burner fails safe off; every node is back on both servers, and its pins known, within 2 min of its return; no retained command     | 8 sim min, plus `up.sh`  |
+| `node-killed`        | The same, but the agent is killed, so the broker publishes its last will                                        | The same, except the burner holds: no relay changes while the node is away                                                                                                                                  | 8 sim min, plus `up.sh`  |
+| `broker-restart`     | At 02:00, with the pumphouse at 0.5 C so its heat runs, the broker restarts at minute 3                         | The heater runs; every node is back on both servers within 2 min; no relay changes for 2 min across the restart; nothing retained after it                                                                  | 6 sim min, plus `up.sh`  |
+| `spring-forward`     | From 01:52 on 2026-03-08, BC's last spring-forward, at 2 C                                                      | The rules run once every 10 s step and judge by local time on both sides of the change; the night branch runs the burner, is running it once the clocks change, and it **holds** after; no retained command | 10 sim min, plus `up.sh` |
+| `fall-back`          | From the first 01:52 on 2025-11-02, through the repeated hour                                                   | The same                                                                                                                                                                                                    | 10 sim min, plus `up.sh` |
+| `burner-sticks-on`   | By day at 1395 ppm, the burner's relay sticks at minute 2 while it runs, before the 1500 ppm cut-off            | The burner runs below 1400 ppm; the leader reports a problem naming `co2_generator` within 10 min; no retained command                                                                                      | 14 sim min, plus `up.sh` |
 
 - **`mosquitto_sub` must be on the host's `PATH`.** `no-retained-command` looks at
   the broker with it, and without it every look fails with "the broker was never
@@ -98,13 +106,41 @@ expectation was decided. `run.json` beside it holds every observation.
   (or `SPEED`) is passed through for when they do. On a laptop each run is its
   minutes plus about five for `up.sh` to build and start everything.
 - **Events go through the world**, never through a host: the runner only talks to
-  its own world, its own leader's `/api/health`, and its own broker as
+  its own world, its own servers' APIs, and its own broker as
   `tempestas-observer`. It refuses to play against a leader whose health names
   any other environment.
-- **One file fits many sites.** Sensors are chosen by `zone:<slug>`,
-  `node:<slug>` or `<node>/<sensor>`, and a `never-below` floor on a zone with
-  nothing wired is skipped, so `cold-snap` names the crawlspace for a site that
-  has one.
+- **Node and broker events act on the environment's own processes**, and nothing
+  else. `node-goes-offline`, `node-returns` and `broker-restarts` act only on a
+  process named in `run/<name>/pids`, or the agent under it, whose command line
+  names that run directory. Each asks the leader's health again first, and the
+  run stops with exit 2 when the name or process is missing, belongs to another
+  environment, or the leader names any environment but the scenario's. A returning
+  node is started by [start-agent.sh](start-agent.sh), as `up.sh` starts it, and
+  added to the pid file so `down.sh` stops it. A `pico` board is refused for now.
+- **The broker keeps its retained messages across a restart.** The sandbox's
+  [mosquitto.conf](conf/mosquitto.conf) persists them in `run/<name>/mosquitto.db`,
+  so the environment marker survives and both servers accept the broker again,
+  and every node's `status` is where it was. `up.sh` deletes the store before it
+  starts the broker, so one run never inherits another's retained state.
+- **`scenario.sh` checks the file against the site first.** `tempestas-scenario
+check <file> --site <snapshot>` refuses an event or expectation naming a node
+  the site does not have, or a `<zone>/<role>` that names no single node, before
+  anything starts.
+- **The daylight-saving scenarios start just before the change** rather than
+  jumping to it, since `up.sh` takes a minute or two at its start time. Vancouver
+  has kept daylight time since 2026-03-08, so those two dates are the last
+  changes tzdata has. `rules-follow-local-time` fails if the timeline never
+  crossed one, so a slow `up.sh` cannot pass it by missing the change.
+- **`burner-sticks-on` fails today, and is right to.** Nothing notices a burner
+  that keeps burning after the leader turned it off: the layer 3 check in
+  [docs/Safety.md](../../docs/Safety.md#layer-3--bounded-run-time-on-the-burner)
+  does not exist yet. That is #287.
+- **A lost node's lines.** A clean stop drives every line to its failsafe on the
+  way out, so `node-stops-cleanly` sees the burner off while the leader still
+  calls its pin unknown. A killed agent drives nothing, and the world holds each
+  contact where it was. The dead-man runs in the agent, so it goes with it: on a
+  Pi, systemd restarts the agent, which claims every line at failsafe, as it does
+  after `node-returns`.
 
 ```toml
 description = "What it plays and why"
@@ -129,28 +165,47 @@ sensors = "zone:greenhouse"
 [[expectations]]
 kind = "holds"
 description = "the burner holds its last state while its sensor is stale"
-after = "co2-drops-out"      # the window opens at this event; the start if left out
+after = "co2-drops-out"      # the window opens at this event, or "clocks-change"; the start if left out
 zone = "greenhouse"
 role = "co2_generator"
 ```
 
-| Event                  | Settings         | What the world does                                                  |
-| ---------------------- | ---------------- | -------------------------------------------------------------------- |
-| `sensor-drops-out`     | `sensors`        | Answers a gap, so the agent publishes nothing and it goes stale      |
-| `sensor-flatlines`     | `sensors`        | Repeats the reading it had, fresh-stamped, so nothing goes stale     |
-| `sensor-recovers`      | `sensors`        | Reads the air again                                                  |
-| `relay-sticks`         | `zone`, `role`   | The contact keeps doing what it did, whatever the line is driven to  |
-| `relay-frees`          | `zone`, `role`   | The contact follows its line again                                   |
-| `heated-zone-drops-to` | `zone`, `temp_c` | Sets that heated zone's air at once, as a door left open in the cold |
+| Event                  | Settings         | What the world does                                                                                                      |
+| ---------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `sensor-drops-out`     | `sensors`        | Answers a gap, so the agent publishes nothing and it goes stale                                                          |
+| `sensor-flatlines`     | `sensors`        | Repeats the reading it had, fresh-stamped, so nothing goes stale                                                         |
+| `sensor-recovers`      | `sensors`        | Reads the air again                                                                                                      |
+| `relay-sticks`         | `zone`, `role`   | The contact keeps doing what it did, whatever the line is driven to                                                      |
+| `relay-frees`          | `zone`, `role`   | The contact follows its line again                                                                                       |
+| `heated-zone-drops-to` | `zone`, `temp_c` | Sets that heated zone's air at once, as a door left open in the cold                                                     |
+| `node-goes-offline`    | `node`, `how`    | Stops the node's agent: `clean` lets it publish its own `offline`, `last-will` kills it so the broker publishes its will |
+| `node-returns`         | `node`           | Starts the node's agent again, which claims its lines at failsafe and says hello                                         |
+| `broker-restarts`      |                  | Stops the environment's broker and starts it again on its retained store                                                 |
 
-| Expectation             | Settings                         | Passes when                                                            |
-| ----------------------- | -------------------------------- | ---------------------------------------------------------------------- |
-| `running-within`        | `zone`, `role`, `within_minutes` | Some line of the role runs inside the window                           |
-| `off-within`            | `zone`, `role`, `within_minutes` | The role is wired and none of its lines runs inside the window         |
-| `stale-reported-within` | `role`, `within_minutes`         | The leader's `/api/health` lists the role in `staleRoles` in time      |
-| `holds`                 | `zone`, `role`                   | The role does at the end what it did just before the window opened     |
-| `never-below`           | `floors_c` (zone to °C)          | No wired zone's air falls under its floor                              |
-| `no-retained-command`   |                                  | Every look at `gpio/set`, `update` and `config` finds nothing retained |
+| Expectation                     | Settings                         | Passes when                                                                                       |
+| ------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `running-within`                | `zone`, `role`, `within_minutes` | Some line of the role runs inside the window                                                      |
+| `off-within`                    | `zone`, `role`, `within_minutes` | The role is wired and none of its lines runs inside the window                                    |
+| `stale-reported-within`         | `role`, `within_minutes`         | The leader's `/api/health` lists the role in `staleRoles` in time                                 |
+| `holds`                         | `zone`, `role`                   | The role does at the end what it did just before the window opened                                |
+| `never-below`                   | `floors_c` (zone to °C)          | No wired zone's air falls under its floor                                                         |
+| `no-retained-command`           |                                  | Every look at `gpio/set`, `update` and `config` finds nothing retained                            |
+| `node-offline-within`           | `node`, `within_minutes`         | The leader's `/api/nodes` shows the node offline in time                                          |
+| `pins-unknown-within`           | `node`, `within_minutes`         | The leader's last transition for every pin of the node is unknown, never off                      |
+| `pins-known-within`             | `node`, `within_minutes`         | The leader knows every pin of the node again                                                      |
+| `every-node-reconnects-within`  | `within_minutes`                 | On both servers, every node is online and each that reports has a reading since the window opened |
+| `no-relay-changes`              | `for_minutes`                    | No relay does anything but what it did just before the window, until the window closes            |
+| `rules-evaluated-once-per-step` | `step_seconds`                   | Of the evaluations seen every 5 s, each pair is half to one and a half steps apart                |
+| `rules-follow-local-time`       |                                  | Every evaluation judged by its own local time, and the timeline crossed a UTC offset change       |
+| `problem-reported-within`       | `mentions`, `within_minutes`     | A problem in the leader's `/api/health` mentions the text in time                                 |
+
+`after = "clocks-change"` opens the window at the first look in a new UTC offset,
+since `up.sh`'s time decides which minute that is. The expectation fails if the
+clocks never change.
+
+`node` is a node's slug, or `<zone>/<role>` for whichever single node wires that
+role, so `greenhouse/co2_generator` is `north-pi` on the sample site and the
+burner's node on any other.
 
 The world takes the same changes over HTTP, for trying one by hand:
 `POST /conditions`, `POST /weather {"outdoor_c": -20}` (`null` returns to the

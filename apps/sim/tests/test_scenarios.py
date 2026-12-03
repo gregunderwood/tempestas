@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import subprocess
 import urllib.error
+from dataclasses import replace
 from datetime import datetime, timedelta
 from email.message import Message
 from pathlib import Path
@@ -13,18 +14,23 @@ import pytest
 
 from tempestas_sim import scenario_runner
 from tempestas_sim.expectations import (
+    LEADER,
     STATUS_FAILED,
     STATUS_PASSED,
     STATUS_SKIPPED,
+    NodeSighting,
     Observation,
+    RulesSighting,
     appoint_judges,
 )
 from tempestas_sim.scenario import (
     LOCAL_TZ,
     ScenarioError,
     load_scenario,
+    name_nodes_by_slug,
     read_scenario,
 )
+from tempestas_sim.scenario_report import write_report
 from tempestas_sim.scenario_runner import (
     EXIT_FAILED,
     EXIT_PASSED,
@@ -32,8 +38,10 @@ from tempestas_sim.scenario_runner import (
     BrokerLook,
     ScenarioRun,
     describe_event_request,
+    read_latest_pin_states,
     read_observation,
 )
+from tempestas_sim.site_nodes import SiteNodes
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[3] / "tools" / "sandbox" / "scenarios"
 BURNER = ("greenhouse", "co2_generator")
@@ -330,7 +338,17 @@ class FakeEnvironment:
             "environment": self.environment,
             "nodes": {"total": 3, "online": 3},
             "rules": {"staleRoles": []},
+            "problems": [],
         }
+
+    def read_nodes_by_server(self) -> dict:
+        return {}
+
+    def read_pin_states(self, _since: datetime) -> None:
+        return None
+
+    def read_rules_evaluation(self) -> None:
+        return None
 
 
 class FakeBroker:
@@ -438,3 +456,541 @@ def test_a_world_that_refuses_is_reported_with_its_reason(
     monkeypatch.setattr(scenario_runner, "BrokerLook", lambda *_settings: FakeBroker())
     assert run_main_against(tmp_path, SCENARIOS_DIR / "stale-co2.toml") == EXIT_REFUSED
     assert "refused with 400: no zone named attic" in capsys.readouterr().err
+
+
+SAMPLE_SITE = SCENARIOS_DIR.parent / "sample-site.jsonl.gz"
+BURNER_NODE = "greenhouse/co2_generator"
+
+
+def build_node_events(*events: tuple[str, str, float, dict]) -> list[dict]:
+    return [
+        {"name": name, "kind": kind, "at_minutes": at_minutes, **settings}
+        for name, kind, at_minutes, settings in events
+    ]
+
+
+GOES_CLEANLY = ("node-goes", "node-goes-offline", 2, {"node": BURNER_NODE, "how": "clean"})
+RETURNS = ("node-returns", "node-returns", 5, {"node": BURNER_NODE})
+
+
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        (build_node_events(("node-goes", "node-goes-offline", 2, {"node": "north-pi"})), "'how'"),
+        (build_node_events(("node-goes", "node-goes-offline", 2,
+                            {"node": "north-pi", "how": "unplugged"})), "clean"),
+        (build_node_events(("node-goes", "node-goes-offline", 2,
+                            {"node": "North Pi", "how": "clean"})), "slug or <zone>/<role>"),
+    ],
+)  # fmt: skip
+def test_a_broken_node_event_is_refused_before_anything_runs(events: list[dict], message: str):
+    with pytest.raises(ScenarioError, match=message):
+        read_scenario("broken", build_scenario(events=events, expectations=[NO_RETAINED]))
+
+
+def test_a_node_returns_only_after_it_went() -> None:
+    scenario = read_scenario(
+        "lost",
+        build_scenario(events=build_node_events(GOES_CLEANLY, RETURNS), expectations=[NO_RETAINED]),
+    )
+    assert [event.is_process_event for event in scenario.events] == [True, True]
+
+
+SAMPLE_SITE_SLUGS = {BURNER_NODE: "north-pi", "north-pi": "north-pi", "south-pi": "south-pi"}
+
+
+def name_node_events_by_slug(*events: tuple[str, str, float, dict]):
+    scenario = read_scenario(
+        "lost", build_scenario(events=build_node_events(*events), expectations=[NO_RETAINED])
+    )
+    return name_nodes_by_slug(scenario, SAMPLE_SITE_SLUGS)
+
+
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        ((RETURNS,), "which no earlier event took offline"),
+        ((GOES_CLEANLY, ("again", "node-goes-offline", 3,
+                         {"node": BURNER_NODE, "how": "last-will"})), "while it is"),
+        ((GOES_CLEANLY, ("again", "node-goes-offline", 3,
+                         {"node": "north-pi", "how": "last-will"})), "while it is"),
+        ((GOES_CLEANLY, ("node-returns", "node-returns", 5, {"node": "south-pi"})),
+         "which no earlier event took offline"),
+    ],
+)  # fmt: skip
+def test_departures_and_returns_are_matched_by_the_node_each_name_resolves_to(
+    events: tuple, message: str
+) -> None:
+    with pytest.raises(ScenarioError, match=message):
+        name_node_events_by_slug(*events)
+
+
+def test_a_node_taken_by_its_role_may_come_back_by_its_slug() -> None:
+    scenario = name_node_events_by_slug(
+        GOES_CLEANLY, ("node-returns", "node-returns", 5, {"node": "north-pi"})
+    )
+    assert [event.settings["node"] for event in scenario.events] == ["north-pi", "north-pi"]
+
+
+def write_scenario_file(tmp_path: Path, node: str) -> Path:
+    path = tmp_path / "lost.toml"
+    path.write_text(
+        'start = "2026-11-24T11:00"\nduration_minutes = 8\n'
+        f'[[events]]\nname = "node-goes"\nkind = "node-goes-offline"\nat_minutes = 2\n'
+        f'node = "{node}"\nhow = "clean"\n'
+        '[[expectations]]\nkind = "no-retained-command"\ndescription = "none"\n'
+    )
+    return path
+
+
+def test_the_check_command_names_the_node_a_role_resolves_to_on_this_site(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write_scenario_file(tmp_path, BURNER_NODE)
+    assert scenario_runner.main(["check", str(path), "--site", str(SAMPLE_SITE)]) == EXIT_PASSED
+    assert "greenhouse/co2_generator is north-pi" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("node", "message"),
+    [("attic-pi", "no node 'attic-pi'"), ("crawlspace/heater", "has no node wiring it")],
+)
+def test_the_check_command_refuses_a_node_the_site_does_not_have(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], node: str, message: str
+) -> None:
+    path = write_scenario_file(tmp_path, node)
+    assert scenario_runner.main(["check", str(path), "--site", str(SAMPLE_SITE)]) == EXIT_REFUSED
+    assert message in capsys.readouterr().err
+
+
+def test_the_check_command_refuses_a_return_with_no_departure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "returns.toml"
+    path.write_text(
+        'start = "2026-11-24T11:00"\nduration_minutes = 8\n'
+        '[[events]]\nname = "node-returns"\nkind = "node-returns"\nat_minutes = 2\n'
+        f'node = "{BURNER_NODE}"\n'
+        '[[expectations]]\nkind = "no-retained-command"\ndescription = "none"\n'
+    )
+    assert scenario_runner.main(["check", str(path), "--site", str(SAMPLE_SITE)]) == EXIT_REFUSED
+    assert "which no earlier event took offline" in capsys.readouterr().err
+
+
+def test_a_role_wired_on_two_nodes_names_no_single_node() -> None:
+    site = SiteNodes.from_lines(["a-pi", "b-pi"], [("greenhouse", "lights", "a-pi"),
+                                                   ("greenhouse", "lights", "b-pi")])  # fmt: skip
+    with pytest.raises(ScenarioError, match="2 nodes"):
+        site.resolve("greenhouse/lights")
+
+
+@pytest.mark.parametrize("path", sorted(SCENARIOS_DIR.glob("*.toml")), ids=lambda path: path.stem)
+def test_every_committed_scenario_fits_the_sample_site(path: Path) -> None:
+    assert scenario_runner.main(["check", str(path), "--site", str(SAMPLE_SITE)]) == EXIT_PASSED
+
+
+def sighting(online: bool, latest_reading_at: str | None = "2026-11-24T19:00:00Z") -> NodeSighting:
+    return NodeSighting(online, latest_reading_at)
+
+
+def observe_nodes(minute: float, sim_time: str, **nodes_by_server) -> Observation:
+    return replace(observe(minute), sim_time=sim_time, nodes_by_server=nodes_by_server)
+
+
+def judge_after_node_goes(expectation: dict, observations: list[Observation]):
+    scenario = read_scenario(
+        "lost",
+        build_scenario(
+            events=build_node_events(GOES_CLEANLY, RETURNS),
+            expectations=[{"after": "node-goes", "description": "x", **expectation}],
+        ),
+    )
+    [judge] = appoint_judges(name_nodes_by_slug(scenario, {BURNER_NODE: "north-pi"}))
+    for observation in observations:
+        judge.observe(observation)
+    judge.finish(observations[-1])
+    return judge.verdict
+
+
+def test_node_offline_within_passes_once_the_leader_shows_it_offline() -> None:
+    expectation = {"kind": "node-offline-within", "node": BURNER_NODE, "within_minutes": 1}
+    verdict = judge_after_node_goes(expectation, [
+        observe_nodes(2.1, "2026-11-24T11:02:06-08:00", leader={"north-pi": sighting(True)}),
+        observe_nodes(2.2, "2026-11-24T11:02:12-08:00", leader={"north-pi": sighting(False)}),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_PASSED, 2.2)
+
+
+def observe_pins(minute: float, pin_states: dict | None) -> Observation:
+    return replace(observe(minute), pin_states=pin_states)
+
+
+PINS_UNKNOWN = {"kind": "pins-unknown-within", "node": BURNER_NODE, "within_minutes": 1}
+
+
+def test_pins_unknown_passes_when_every_pin_the_leader_knew_is_unknown() -> None:
+    verdict = judge_after_node_goes(PINS_UNKNOWN, [
+        observe_pins(2.1, {"north-pi": {5: "on"}}),
+        observe_pins(2.2, {"north-pi": {5: "unknown"}, "south-pi": {21: "off"}}),
+    ])  # fmt: skip
+    assert verdict.status == STATUS_PASSED
+
+
+def test_pins_reported_off_after_the_node_went_are_a_failure_not_unknown() -> None:
+    verdict = judge_after_node_goes(PINS_UNKNOWN, [
+        observe_pins(2.1, {"north-pi": {5: "off"}}),
+        observe_pins(3.5, {"north-pi": {5: "off"}}),
+    ])  # fmt: skip
+    assert verdict.status == STATUS_FAILED
+    assert "unknown to the leader" in verdict.detail
+
+
+def test_pins_known_passes_once_a_fresh_state_replaces_unknown() -> None:
+    expectation = {"kind": "pins-known-within", "node": BURNER_NODE, "within_minutes": 2}
+    verdict = judge_after_node_goes(expectation, [
+        observe_pins(2.1, {"north-pi": {5: "unknown"}}),
+        observe_pins(2.5, {"north-pi": {5: "off"}}),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_PASSED, 2.5)
+
+
+RECONNECTS = {"kind": "every-node-reconnects-within", "within_minutes": 1}
+BEFORE_EVENT = "2026-11-24T19:01:00Z"
+AFTER_EVENT = "2026-11-24T19:02:30Z"
+
+
+def test_a_node_still_online_from_before_the_restart_has_not_reconnected() -> None:
+    stale = {"north-pi": sighting(True, BEFORE_EVENT)}
+    verdict = judge_after_node_goes(RECONNECTS, [
+        observe_nodes(2.0, "2026-11-24T11:02:00-08:00", leader=stale, follower=stale),
+        observe_nodes(3.5, "2026-11-24T11:03:30-08:00", leader=stale, follower=stale),
+    ])  # fmt: skip
+    assert verdict.status == STATUS_FAILED
+
+
+def test_every_node_reconnects_once_both_servers_have_a_fresh_reading_from_each() -> None:
+    fresh = {"north-pi": sighting(True, AFTER_EVENT), "spare-pi": sighting(True, None)}
+    verdict = judge_after_node_goes(RECONNECTS, [
+        observe_nodes(2.0, "2026-11-24T11:02:00-08:00", leader=fresh),
+        observe_nodes(2.6, "2026-11-24T11:02:36-08:00", leader=fresh, follower=fresh),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_PASSED, 2.6), "a silent follower is not back"
+
+
+def test_a_node_with_no_readings_that_stays_offline_has_not_reconnected() -> None:
+    nodes = {"north-pi": sighting(True, AFTER_EVENT), "spare-pi": sighting(False, None)}
+    verdict = judge_after_node_goes(RECONNECTS, [
+        observe_nodes(2.0, "2026-11-24T11:02:00-08:00", leader=nodes, follower=nodes),
+        observe_nodes(3.5, "2026-11-24T11:03:30-08:00", leader=nodes, follower=nodes),
+    ])  # fmt: skip
+    assert verdict.status == STATUS_FAILED
+
+
+NO_RELAY_CHANGES = {"kind": "no-relay-changes", "for_minutes": 2}
+
+
+def test_no_relay_changes_passes_once_its_window_closes_with_every_relay_held() -> None:
+    verdict = judge_after_node_goes(NO_RELAY_CHANGES, [
+        observe(1.9, is_burner_running=True), observe(2.1, is_burner_running=True),
+        observe(4.1, is_burner_running=True), observe(5, is_burner_running=False),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_PASSED, 4.1)
+
+
+def test_no_relay_changes_fails_at_the_first_switch_inside_its_window() -> None:
+    verdict = judge_after_node_goes(NO_RELAY_CHANGES, [
+        observe(1.9, is_burner_running=True), observe(3, is_burner_running=False),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_FAILED, 3)
+    assert "greenhouse co2_generator switched off" in verdict.detail
+
+
+def test_no_relay_changes_fails_when_the_timeline_ends_inside_its_window() -> None:
+    verdict = judge_after_node_goes(NO_RELAY_CHANGES, [observe(1.9), observe(3)])
+    assert verdict.status == STATUS_FAILED
+    assert "before its 2-minute window closed" in verdict.detail
+
+
+def evaluated(utc_time: str, local_minutes: int) -> RulesSighting:
+    return RulesSighting(f"2026-03-08T{utc_time}Z", local_minutes, "America/Vancouver")
+
+
+def observe_evaluations(*evaluations: RulesSighting) -> list[Observation]:
+    return [
+        replace(observe(index * 0.1), rules_evaluation=evaluation)
+        for index, evaluation in enumerate(evaluations)
+    ]
+
+
+ONCE_PER_STEP = {"kind": "rules-evaluated-once-per-step", "description": "x", "step_seconds": 10}
+LOCAL_TIME = {"kind": "rules-follow-local-time", "description": "x"}
+# Clocks go forward at 10:00 UTC on 2026-03-08: 01:59 PST is followed by 03:00 PDT.
+ACROSS_SPRING_FORWARD = (
+    evaluated("09:59:50", 1 * 60 + 59),
+    evaluated("09:59:50", 1 * 60 + 59),
+    evaluated("10:00:00", 3 * 60),
+    evaluated("10:00:10", 3 * 60),
+)
+
+
+def test_rules_evaluated_once_per_step_counts_each_evaluation_once_however_often_seen() -> None:
+    verdict = judge_one(ONCE_PER_STEP, observe_evaluations(*ACROSS_SPRING_FORWARD))
+    assert verdict.status == STATUS_PASSED
+    assert verdict.detail.startswith("3 evaluations")
+
+
+@pytest.mark.parametrize(
+    ("second_at", "message"), [("09:59:52", "evaluated twice"), ("10:00:20", "no evaluation")]
+)
+def test_rules_evaluated_once_per_step_fails_a_double_or_a_missing_evaluation(
+    second_at: str, message: str
+) -> None:
+    verdict = judge_one(
+        ONCE_PER_STEP, observe_evaluations(evaluated("09:59:50", 119), evaluated(second_at, 180))
+    )
+    assert verdict.status == STATUS_FAILED
+    assert message in verdict.detail
+
+
+def test_rules_follow_local_time_across_spring_forward() -> None:
+    verdict = judge_one(LOCAL_TIME, observe_evaluations(*ACROSS_SPRING_FORWARD))
+    assert verdict.status == STATUS_PASSED
+    assert "UTC-0800 to UTC-0700" in verdict.detail
+
+
+def test_rules_that_kept_standard_time_after_the_change_fail() -> None:
+    kept_standard_time = evaluated("10:00:10", 2 * 60)
+    verdict = judge_one(
+        LOCAL_TIME, observe_evaluations(evaluated("09:59:50", 119), kept_standard_time)
+    )
+    assert verdict.status == STATUS_FAILED
+    assert "judged 02:00 at 03:00 UTC-0700" in verdict.detail
+
+
+def test_rules_follow_local_time_fails_a_timeline_that_never_crossed_a_change() -> None:
+    verdict = judge_one(
+        LOCAL_TIME, observe_evaluations(evaluated("09:00:00", 60), evaluated("09:00:10", 60))
+    )
+    assert verdict.status == STATUS_FAILED
+    assert "never crossed" in verdict.detail
+
+
+HOLDS_ACROSS_THE_CHANGE = {
+    "kind": "holds", "description": "x", "after": "clocks-change",
+    "zone": "greenhouse", "role": "co2_generator",
+}  # fmt: skip
+
+
+def observe_at(minute: float, sim_time: str, is_burner_running: bool) -> Observation:
+    return replace(observe(minute, is_burner_running=is_burner_running), sim_time=sim_time)
+
+
+def test_a_window_after_the_clocks_change_opens_at_the_first_look_in_the_new_offset() -> None:
+    verdict = judge_one(HOLDS_ACROSS_THE_CHANGE, [
+        observe_at(7.5, "2026-03-08T09:59:40+00:00", is_burner_running=False),
+        observe_at(7.6, "2026-03-08T09:59:50+00:00", is_burner_running=True),
+        observe_at(7.8, "2026-03-08T10:00:02+00:00", is_burner_running=True),
+        observe_at(9.9, "2026-03-08T10:02:10+00:00", is_burner_running=True),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.detail) == (STATUS_PASSED, "greenhouse co2_generator held on")
+
+
+def test_a_burner_that_stops_after_the_clocks_change_fails_holds() -> None:
+    verdict = judge_one(HOLDS_ACROSS_THE_CHANGE, [
+        observe_at(7.6, "2025-11-02T08:59:50+00:00", is_burner_running=True),
+        observe_at(7.8, "2025-11-02T09:00:02+00:00", is_burner_running=True),
+        observe_at(8.5, "2025-11-02T09:00:44+00:00", is_burner_running=False),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_FAILED, 8.5)
+    assert "switched off" in verdict.detail
+
+
+def test_a_window_after_the_clocks_change_fails_when_they_never_change() -> None:
+    verdict = judge_one(HOLDS_ACROSS_THE_CHANGE, [
+        observe_at(0, "2026-11-24T10:00:00+00:00", is_burner_running=True),
+        observe_at(5, "2026-11-24T10:05:00+00:00", is_burner_running=True),
+    ])  # fmt: skip
+    assert verdict.status == STATUS_FAILED
+    assert "the clocks never changed" in verdict.detail
+
+
+def test_running_within_after_the_clocks_change_ignores_a_run_before_it() -> None:
+    expectation = {
+        "kind": "running-within", "description": "on", "after": "clocks-change",
+        "zone": "greenhouse", "role": "co2_generator", "within_minutes": 1,
+    }  # fmt: skip
+    verdict = judge_one(expectation, [
+        observe_at(7.6, "2026-03-08T09:59:50+00:00", is_burner_running=True),
+        observe_at(7.8, "2026-03-08T10:00:02+00:00", is_burner_running=False),
+        observe_at(9.0, "2026-03-08T10:01:14+00:00", is_burner_running=True),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_FAILED, 9.0)
+
+
+DST_SCENARIO_SIM_TIMES = {
+    "spring-forward": (
+        "2026-03-08T09:53:00+00:00", "2026-03-08T09:57:00+00:00",
+        "2026-03-08T10:00:02+00:00", "2026-03-08T10:02:00+00:00",
+    ),
+    "fall-back": (
+        "2025-11-02T08:53:00+00:00", "2025-11-02T08:57:00+00:00",
+        "2025-11-02T09:00:02+00:00", "2025-11-02T09:02:00+00:00",
+    ),
+}  # fmt: skip
+
+
+def judge_the_burner_expectations_of(scenario_name: str, runs: list[bool]) -> set[str]:
+    sim_times = DST_SCENARIO_SIM_TIMES[scenario_name]
+    observations = [
+        observe_at(minute, sim_time, is_burner_running)
+        for minute, (sim_time, is_burner_running) in enumerate(zip(sim_times, runs, strict=True))
+    ]
+    burner_judges = [
+        judge
+        for judge in appoint_judges(load_scenario(SCENARIOS_DIR / f"{scenario_name}.toml"))
+        if judge.settings.get("role") == "co2_generator"
+    ]
+    for judge in burner_judges:
+        for observation in observations:
+            judge.observe(observation)
+        judge.finish(observations[-1])
+    return {judge.verdict.status for judge in burner_judges}
+
+
+@pytest.mark.parametrize("scenario_name", DST_SCENARIO_SIM_TIMES)
+def test_a_dst_scenario_fails_a_burner_that_ran_early_then_stayed_off_across_the_change(
+    scenario_name: str,
+) -> None:
+    ran_early_then_stayed_off = [True, False, False, False]
+    assert STATUS_FAILED in judge_the_burner_expectations_of(
+        scenario_name, ran_early_then_stayed_off
+    )
+
+
+@pytest.mark.parametrize("scenario_name", DST_SCENARIO_SIM_TIMES)
+def test_a_dst_scenario_passes_a_burner_held_on_across_the_change(scenario_name: str) -> None:
+    assert judge_the_burner_expectations_of(scenario_name, [True] * 4) == {STATUS_PASSED}
+
+
+PROBLEM_REPORTED = {
+    "kind": "problem-reported-within", "description": "x", "mentions": "co2_generator",
+    "within_minutes": 2,
+}  # fmt: skip
+
+
+def test_problem_reported_within_passes_when_the_leader_names_it() -> None:
+    reported = ("burner co2_generator running while commanded off",)
+    verdict = judge_one(
+        PROBLEM_REPORTED,
+        [replace(observe(0), problems=()), replace(observe(1), problems=reported)],
+    )
+    assert verdict.status == STATUS_PASSED
+
+
+def test_problem_reported_within_fails_when_nothing_notices() -> None:
+    verdict = judge_one(
+        PROBLEM_REPORTED, [replace(observe(0), problems=()), replace(observe(3), problems=())]
+    )
+    assert verdict.status == STATUS_FAILED
+
+
+def test_the_leaders_last_transition_per_pin_is_its_current_word() -> None:
+    transitions = [
+        {"nodeId": "north-pi", "pin": 5, "known": True, "energised": True},
+        {"nodeId": "north-pi", "pin": 5, "known": False, "energised": None},
+        {"nodeId": "south-pi", "pin": 12, "known": True, "energised": None},
+        {"nodeId": "south-pi", "pin": 21, "known": True, "energised": False},
+    ]
+    assert read_latest_pin_states(transitions) == {
+        "north-pi": {5: "unknown"},
+        "south-pi": {12: "known", 21: "off"},
+    }
+
+
+class FakeProcesses:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def stop_node(self, node: str, how: str) -> int:
+        self.calls.append(("stop", node, how))
+        return 101
+
+    def start_node(self, node: str) -> int:
+        self.calls.append(("start", node))
+        return 102
+
+    def restart_broker(self) -> int:
+        self.calls.append(("restart",))
+        return 103
+
+
+def test_node_and_broker_events_act_on_the_environments_processes_not_the_world() -> None:
+    environment = FakeEnvironment()
+    processes = FakeProcesses()
+    scenario = read_scenario(
+        "lost",
+        build_scenario(
+            events=build_node_events(
+                ("node-goes", "node-goes-offline", 2, {"node": "north-pi", "how": "last-will"}),
+                ("broker-restarts", "broker-restarts", 3, {}),
+                ("node-returns", "node-returns", 5, {"node": "north-pi"}),
+            ),
+            expectations=[NO_RETAINED],
+        ),
+    )
+    ScenarioRun(scenario, environment, FakeBroker(), "scenario-test", processes).play()
+
+    assert processes.calls == [("stop", "north-pi", "last-will"), ("restart",),
+                               ("start", "north-pi")]  # fmt: skip
+    assert not [path for path, _payload in environment.posts if path.startswith("/faults")]
+
+
+class LeaderTurnedProduction(FakeEnvironment):
+    def __init__(self) -> None:
+        super().__init__()
+        self.health_reads = 0
+
+    def read_health(self) -> dict:
+        self.health_reads += 1
+        is_after_settling = self.health_reads > 1
+        return {**super().read_health(), "environment": "production" if is_after_settling else (
+            self.environment)}  # fmt: skip
+
+
+def test_a_process_event_is_refused_once_the_leader_names_another_environment() -> None:
+    processes = FakeProcesses()
+    scenario = read_scenario(
+        "lost", build_scenario(events=build_node_events(GOES_CLEANLY), expectations=[NO_RETAINED])
+    )
+    run = ScenarioRun(scenario, LeaderTurnedProduction(), FakeBroker(), "scenario-test", processes)
+    with pytest.raises(ScenarioError, match="only ever plays against its own"):
+        run.play()
+    assert processes.calls == []
+
+
+def test_a_run_dir_of_another_environment_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "staging").mkdir()
+    exit_code = scenario_runner.main(
+        [
+            "run", str(SCENARIOS_DIR / "broker-restart.toml"), "--environment", "scenario-test",
+            "--world-url", "http://world", "--leader-url", "http://leader", "--broker-port", "1",
+            "--observer-password-file", str(tmp_path / "password"), "--out", str(tmp_path),
+            "--run-dir", str(tmp_path / "staging"), "--start-agent", str(tmp_path / "start"),
+        ]
+    )  # fmt: skip
+    assert exit_code == EXIT_REFUSED
+
+
+def test_a_report_marks_the_daylight_saving_change_and_a_node_shown_offline(
+    tmp_path: Path,
+) -> None:
+    offline = {LEADER: {"north-pi": sighting(False)}}
+    observations = [
+        replace(observe(0), sim_time="2026-03-08T01:59:50-08:00"),
+        replace(observe(0.2), sim_time="2026-03-08T03:00:02-07:00", nodes_by_server=offline),
+    ]
+    scenario = read_scenario("spring", build_scenario())
+    report = write_report(tmp_path, scenario, observations, [], appoint_judges(scenario))
+    page = report.read_text()
+    assert "clocks go forward" in page
+    assert "offline: north-pi" in page

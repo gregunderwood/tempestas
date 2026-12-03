@@ -1,0 +1,66 @@
+description = "The burner's node stops cleanly and publishes its own retained offline: the leader shows it offline and its pins unknown, never off, and it comes back whole."
+# By day, so the burner is running when its node goes, and a pin reported off would be a lie.
+start = "2026-11-24T11:00"
+duration_minutes = 8
+
+[conditions]
+co2_ppm = 900
+temp_c = 20
+
+[[weather]]
+at_minutes = 0
+outdoor_c = 8
+
+# Whichever node wires the burner, so the file fits any site.
+[[events]]
+name = "node-goes"
+kind = "node-goes-offline"
+at_minutes = 2
+node = "greenhouse/co2_generator"
+how = "clean"
+
+[[events]]
+name = "node-returns"
+kind = "node-returns"
+at_minutes = 5
+node = "greenhouse/co2_generator"
+
+[[expectations]]
+kind = "node-offline-within"
+description = "the leader shows the node offline"
+after = "node-goes"
+node = "greenhouse/co2_generator"
+within_minutes = 1
+
+[[expectations]]
+kind = "pins-unknown-within"
+description = "the leader calls its pins unknown, not off"
+after = "node-goes"
+node = "greenhouse/co2_generator"
+within_minutes = 1
+
+# A clean stop drives every line to its failsafe on the way out, and the burner's is off.
+[[expectations]]
+kind = "off-within"
+description = "the burner fails safe off as its agent stops"
+after = "node-goes"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 1
+
+[[expectations]]
+kind = "every-node-reconnects-within"
+description = "every node is back on both servers"
+after = "node-returns"
+within_minutes = 2
+
+[[expectations]]
+kind = "pins-known-within"
+description = "the leader knows its pins again"
+after = "node-returns"
+node = "greenhouse/co2_generator"
+within_minutes = 2
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"
