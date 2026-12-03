@@ -131,10 +131,11 @@ check <file> --site <snapshot>` refuses an event or expectation naming a node
   has kept daylight time since 2026-03-08, so those two dates are the last
   changes tzdata has. `rules-follow-local-time` fails if the timeline never
   crossed one, so a slow `up.sh` cannot pass it by missing the change.
-- **`burner-sticks-on` fails today, and is right to.** Nothing notices a burner
-  that keeps burning after the leader turned it off: the layer 3 check in
-  [docs/Safety.md](../../docs/Safety.md#layer-3--bounded-run-time-on-the-burner)
-  does not exist yet. That is #287.
+- **`burner-sticks-on` is caught by the stuck-on check.** The leader waits for the
+  burner's in-flight CO2 to reach the air after its off command, then reports a
+  steady rise as a problem naming `co2_generator`; see layer 3 in
+  [docs/Safety.md](../../docs/Safety.md#layer-3--bounded-run-time-on-the-burner).
+  `cold-snap` and `stale-co2` raise no such problem, since their burners obey.
 - **A lost node's lines.** A clean stop drives every line to its failsafe on the
   way out, so `node-stops-cleanly` sees the burner off while the leader still
   calls its pin unknown. A killed agent drives nothing, and the world holds each

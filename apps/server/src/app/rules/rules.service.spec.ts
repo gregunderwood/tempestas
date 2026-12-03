@@ -20,6 +20,7 @@ import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { ZoneEntity } from '../zones/models';
 import { RulesService } from './rules.service';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
+import { StuckOnCheck } from './stuck-on-check';
 import {
   fakeStaleSensorPeriodTable,
   type FakeStaleSensorPeriodTable,
@@ -206,6 +207,7 @@ function makeService(setup: Setup = {}) {
             slug: row.slug,
           })),
       } as unknown as Repository<NodeEntity>),
+    new StuckOnCheck(),
   );
   return {
     service,
@@ -264,8 +266,8 @@ describe('zone ownership', () => {
       devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
     });
     await service.evaluateAll();
-    expect(findByRole).toHaveBeenCalledTimes(1);
     expect(findByRole).toHaveBeenCalledWith('zone-1', DeviceRole.Co2Generator);
+    expect(findByRole).not.toHaveBeenCalledWith('zone-1', DeviceRole.Lights);
   });
 });
 
@@ -611,6 +613,86 @@ describe('degraded conditions', () => {
   });
 });
 
+// docs/Safety.md layer 3: a burner running against its command is alarmed, never cut.
+describe('a burner stuck on after its off command', () => {
+  const TICK_SECONDS = 10;
+  const TICKS_PAST_DRAIN = 8;
+  const STUCK_CO2_STEP_PPM = 7.5;
+
+  async function runStuckBurner(): Promise<ReturnType<typeof makeService>> {
+    const clock = new FixedClock(NOW);
+    const samples = [
+      { slug: 'elantris', temperature: 20, co2: 1500, observedAt: NOW },
+    ];
+    const turnedOffAt = new Date(NOW.getTime() - 120_000);
+    const harness = makeService({
+      clock,
+      samples,
+      devicesByRole: {
+        [DeviceRole.Co2Generator]: [
+          device({
+            onAt: new Date(turnedOffAt.getTime() - 1),
+            offAt: turnedOffAt,
+          }),
+        ],
+      },
+      turnOff: vi
+        .fn()
+        .mockRejectedValue(
+          new ConflictException({ code: ApiErrorCode.DeviceAlreadyOff }),
+        ),
+    });
+    for (let tick = 0; tick <= TICKS_PAST_DRAIN; tick += 1) {
+      samples[0] = {
+        ...samples[0],
+        co2: 1500 + tick * STUCK_CO2_STEP_PPM,
+        observedAt: clock.now(),
+      };
+      await harness.service.evaluateAll();
+      clock.advanceSeconds(TICK_SECONDS);
+    }
+    return harness;
+  }
+
+  it('names the co2_generator in the system status', async () => {
+    const { publishSystemStatus } = await runStuckBurner();
+
+    expect(publishSystemStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        stuckOnControls: [
+          expect.objectContaining({
+            zoneSlug: 'greenhouse',
+            role: DeviceRole.Co2Generator,
+            metric: 'co2',
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('does not call the zone unevaluated when the check itself fails', async () => {
+    const { service, findByRole } = makeService({
+      devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
+    });
+    findByRole
+      .mockImplementationOnce(async () => [device()])
+      .mockRejectedValueOnce(new Error('connection reset'));
+
+    const evaluations = await service.evaluateAll();
+
+    expect(evaluations).toHaveLength(1);
+    expect(service.findFailingZones().size).toBe(0);
+  });
+
+  it('commands nothing beyond what the rules decided', async () => {
+    const { service, turnOn, turnOff } = await runStuckBurner();
+
+    expect(turnOn).not.toHaveBeenCalled();
+    expect(turnOff).toHaveBeenCalledTimes(TICKS_PAST_DRAIN + 1);
+    expect(service.findStuckOnControls()).toHaveLength(1);
+  });
+});
+
 // Holding last state is only sound if the alarm is visible, and this event drives the banner.
 describe('system status fan-out', () => {
   it('publishes a healthy status once per cycle, not once per zone', async () => {
@@ -627,6 +709,7 @@ describe('system status fan-out', () => {
       staleRoles: [],
       quietSensors: [],
       staleControls: [],
+      stuckOnControls: [],
       nodesOnline: 2,
       nodesTotal: 2,
       nodesPending: 0,

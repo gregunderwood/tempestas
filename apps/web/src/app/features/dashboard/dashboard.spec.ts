@@ -107,6 +107,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     staleRoles: [],
     quietSensors: [],
     staleControls: [],
+    stuckOnControls: [],
     nodesOnline: 2,
     nodesTotal: 3,
     nodesPending: 0,

@@ -26,7 +26,7 @@ zone = "greenhouse"
 role = "co2_generator"
 within_minutes = 2
 
-# Nothing checks this yet: docs/Safety.md layer 3 has no implementation, so this fails today.
+# The stuck-on check in docs/Safety.md layer 3.
 [[expectations]]
 kind = "problem-reported-within"
 description = "the leader reports the burner running against its command"

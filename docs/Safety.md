@@ -351,7 +351,28 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
 - **No duty-cycle cap.** A long continuous burn on a cold night is legitimate behaviour, not a fault.
 - **A no-progress check instead.** If the burner has run continuously for a long window and the
   temperature has not risen at all, something is wrong — stale sensor, burner not lighting, door
-  left open. Alarm and surface it; do not silently cut the heat.
+  left open. Alarm and surface it; do not silently cut the heat. Not built yet: #294.
+- **A stuck-on check beside it.** A relay whose contact welds closed looks, to every part of the
+  system, exactly like a burner that switched off as commanded: the agent drives the line, reports
+  `gpio/state` off, and the leader records it. So the leader watches the zone after every off
+  command. Once all of a zone's `co2_generator` devices are off, it waits for what the burner left
+  in flight to reach the air, then looks for a steady rise across a window: CO2 by day, temperature
+  by night, when CO2 climbs from the plants alone. A rise that holds raises a problem in
+  `/api/health`, naming the role, and a banner on every page. It clears once the rise stops or the
+  burner is turned on again. The check alarms only: it commands nothing, retains nothing and
+  changes no decision, because the only remedy for a welded contact is a person at the burner.
+
+  | Watching    | Waits after the off command | Over a window of | Needs a rise of |
+  | ----------- | --------------------------- | ---------------- | --------------- |
+  | CO2, by day | 2 min                       | 1 min            | 25 ppm          |
+  | Temperature | 3 min                       | 10 min           | 0.3 °C          |
+
+  The CO2 wait covers the steep part of the overshoot. The greenhouse peaks 2-3 min after the
+  command, so by 2 min what is left of the rise is slowing toward nothing: in the greenhouse model,
+  the longest burn adds about 10 ppm in the minute after, where a stuck burner still nets some
+  +45 ppm/min past its cut-off. A rise must also hold through both halves of the window and never
+  fall below where the window started, so one high reading cannot raise it. The figures are in
+  `RISE_THRESHOLDS` in `apps/server/src/app/rules/stuck-on-check.ts`.
 
 The residual combustion concern is **CO from incomplete combustion**, not CO2 — a different gas with
 a limit three orders of magnitude lower. A CO alarm in the greenhouse is cheap and independent of
