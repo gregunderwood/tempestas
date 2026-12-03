@@ -69,8 +69,8 @@ class AgentUnderTest:
             {HEATER_PIN: RELEASED_LEVEL, HEAT_TAPE_PIN: RELEASED_LEVEL},
         )
         self.relay_lines.claim_at_failsafe()
-        probes = Ds18b20Probes(FakeBusSensors({AIR_ROM: 3.5}), AIR_PROBE, skip_sleep, RecordingLog())
-        probes.start()
+        self.probes = Ds18b20Probes(FakeBusSensors({AIR_ROM: 3.5}), AIR_PROBE, skip_sleep, RecordingLog())
+        self.probes.start()
         log = RecordingLog()
         updates = NodeUpdates(
             self.store, self.installer, self.clock, log, lambda: self.resets.append(True), running_version
@@ -79,7 +79,7 @@ class AgentUnderTest:
             settings,
             self.publisher,
             self.relay_lines,
-            probes,
+            self.probes,
             self.clock,
             log,
             "boot-1",
@@ -338,6 +338,22 @@ def test_publishes_each_reading_with_a_rising_sequence():
     assert [sample["seq"] for sample in samples] == [1, 2]
     assert samples[0]["measurements"]["tempC"] == {"value": 3.5, "valid": True, "unit": "C"}
     assert samples[0]["measurements"]["co2Ppm"]["valid"] is False
+
+
+def test_publishes_a_refused_probe_as_invalid_with_its_reason():
+    node = AgentUnderTest()
+    node.probes.bus_sensors.temperatures_by_rom.clear()
+    node.probes.roms_by_linux_id.clear()
+    node.agent.publish_readings()
+    [sample] = [message.payload for message in node.publisher.on_topic("/sensor/air/sample")]
+    assert sample["measurements"]["tempC"] == {
+        "value": None,
+        "valid": False,
+        "unit": "C",
+        "reason": "PROBE_MISSING",
+    }
+    assert sample["sensorStatus"]["ok"] is False
+    assert sample["sensorStatus"]["lastSuccessTs"] is None
 
 
 def test_reports_an_unmanaged_pin_as_failed_and_publishes_no_state_for_it():

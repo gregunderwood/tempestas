@@ -1,8 +1,14 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { REALTIME_EVENTS } from '@tempestas/domain';
 import {
+  LONG_OUT_PROBE_SENSOR_ID,
+  LONG_OUT_REASON_WORDS,
   NODE_DISPLAY_NAME,
+  NODE_SLUG,
+  PROBE_OUT_REASON_WORDS,
+  PROBE_SENSOR_ID,
   ZONE_DISPLAY_NAME,
+  buildProbeReading,
   buildReading,
   buildSystemStatus,
 } from '../fixtures/greenhouse';
@@ -24,6 +30,7 @@ async function openAppWithLiveFeed(page: Page): Promise<void> {
   const now = new Date();
   await installFakeRealtimeServer(page, [
     { event: REALTIME_EVENTS.systemStatus, payload: buildSystemStatus(now) },
+    { event: REALTIME_EVENTS.readingLatest, payload: buildProbeReading(now) },
     { event: REALTIME_EVENTS.readingLatest, payload: buildReading(now) },
   ]);
   await page.goto('/');
@@ -60,6 +67,44 @@ test.describe('smoke', () => {
         .filter({ hasText: NODE_DISPLAY_NAME });
       await expect(nodeStatCard).toContainText('21.4');
       await expect(nodeStatCard).toContainText('812');
+    });
+
+    test('says why a quiet probe is out, on the banner and its node page', async ({
+      page,
+    }) => {
+      const bannerLine = page
+        .locator('.banner__sensors li')
+        .filter({ hasText: PROBE_SENSOR_ID });
+      await expect(bannerLine.locator('.banner__reason')).toContainText(
+        PROBE_OUT_REASON_WORDS,
+      );
+
+      await page.goto(`/nodes/${NODE_SLUG}`);
+      const probe = page
+        .locator('.sensor')
+        .filter({ hasText: PROBE_SENSOR_ID });
+      await expect(probe.locator('.sensor__reason')).toContainText(
+        PROBE_OUT_REASON_WORDS,
+      );
+    });
+
+    test('says why a probe with no reading in the last day is out', async ({
+      page,
+    }) => {
+      const bannerLine = page
+        .locator('.banner__sensors li')
+        .filter({ hasText: LONG_OUT_PROBE_SENSOR_ID });
+      await expect(bannerLine).toContainText('with no reading in the last day');
+      await expect(bannerLine).toContainText(LONG_OUT_REASON_WORDS);
+
+      await page.goto(`/nodes/${NODE_SLUG}`);
+      const probe = page
+        .locator('.sensor')
+        .filter({ hasText: LONG_OUT_PROBE_SENSOR_ID });
+      await expect(probe).toContainText('no reading in the last day');
+      await expect(probe.locator('.sensor__reason')).toContainText(
+        LONG_OUT_REASON_WORDS,
+      );
     });
 
     test('moves to Zones and Nodes from the rail', async ({ page }) => {

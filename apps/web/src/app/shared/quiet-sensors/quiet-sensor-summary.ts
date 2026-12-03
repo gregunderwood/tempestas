@@ -8,13 +8,17 @@ import {
 } from '@tempestas/domain';
 import { formatDuration } from '../../features/zones/zone-words';
 import { SECONDS_PER_MINUTE, secondsSince } from '../time';
+import { describeQuietReason } from './refusal-words';
 
 export interface QuietSensorLine {
   key: string;
   nodeId: string;
   sensorId: string;
-  lastReadingAt: string;
-  quietFor: string;
+  /** Null when nothing came in the last day and only the node's reason lists it. */
+  lastReadingAt: string | null;
+  quietFor: string | null;
+  /** Why the node says it has no reading, in words; null while it says nothing. */
+  reason: string | null;
 }
 
 export interface QuietSensorSummary {
@@ -72,7 +76,11 @@ function describeQuietSensor(
     nodeId: sensor.nodeId,
     sensorId: sensor.sensorId,
     lastReadingAt: sensor.lastReadingAt,
-    quietFor: describeQuietFor(secondsSince(sensor.lastReadingAt, now)),
+    quietFor:
+      sensor.lastReadingAt === null
+        ? null
+        : describeQuietFor(secondsSince(sensor.lastReadingAt, now)),
+    reason: describeQuietReason(sensor),
   };
 }
 
@@ -129,10 +137,13 @@ function describeOutcome(outcome: DeviceOutcome, state: string): string {
   return outcome === null ? `turned ${state}` : OUTCOME_WORDS[outcome](state);
 }
 
-// lastReadingAt holds still through one outage and moves with the next, so a new failure reopens it.
+// lastReadingAt moves with each new outage, and turns null once when an outage outlasts the day.
 function buildSignature(status: SystemStatus): string {
   const sensors = status.quietSensors
-    .map((sensor) => `${buildSensorKey(sensor)}@${sensor.lastReadingAt}`)
+    .map(
+      (sensor) =>
+        `${buildSensorKey(sensor)}@${sensor.lastReadingAt}:${hasReason(sensor)}`,
+    )
     .sort();
   const devices = status.staleControls
     .flatMap((control) =>
@@ -143,4 +154,9 @@ function buildSignature(status: SystemStatus): string {
     )
     .sort();
   return JSON.stringify([sensors, devices, status.staleRoles]);
+}
+
+// Its arrival is news, its wording is not: a marginal bus can flip between two reasons every cycle.
+function hasReason(sensor: QuietSensor): boolean {
+  return sensor.reason !== undefined;
 }
