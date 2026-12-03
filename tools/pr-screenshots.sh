@@ -43,7 +43,7 @@ main() {
   cd "$REPO_ROOT"
   require_pull_request_checked_out
   require_media_storage
-  take_stack_lock screenshots
+  take_stack_lock "screenshots-$SERVER_PORT"
   require_free_port "$SERVER_PORT"
   require_free_port "$WEB_PORT"
   require_databases_absent
@@ -267,6 +267,7 @@ tear_down() {
   rm -rf "$WORK_DIR"
   warn_if_still_listening "$SERVER_PORT"
   warn_if_still_listening "$WEB_PORT"
+  forget_stack_leftovers
   exit "$exit_status"
 }
 

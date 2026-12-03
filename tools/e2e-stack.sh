@@ -76,6 +76,7 @@ tear_down() {
   rm -rf "$WORK_DIR"
   warn_if_still_listening "$SERVER_PORT"
   warn_if_still_listening "$WEB_PORT"
+  forget_stack_leftovers
   exit "$exit_status"
 }
 

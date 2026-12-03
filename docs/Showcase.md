@@ -237,13 +237,20 @@ use 7050. When several agents reach capture together, the tools queue for their 
 refusing, so an agent runs each tool once and waits for it.
 
 - **Each stack has a lock**, `$XDG_RUNTIME_DIR/tempestas/<stack>.lock` (or `/tmp/tempestas/`),
-  for `screenshots`, `e2e` and `api-examples`, held with `flock` for the whole run by
-  [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh).
+  held with `flock` for the whole run by [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh).
+  The screenshots and the API examples name theirs by server port, `screenshots-7020` and
+  `api-examples-7050`, so a run moved to other ports with `PR_SCREENSHOTS_SERVER_PORT` or
+  `SHOWCASE_SERVER_PORT` goes alongside instead of queueing. The e2e stack has one lock, `e2e`,
+  whatever its ports, since its database name is fixed.
 - **A run that has to wait says once who it waits for**:
-  `waiting for the screenshots stack: PR #258 in 258-walkthrough-recorder`, the PR and the
+  `waiting for the screenshots-7020 stack: PR #258 in 258-walkthrough-recorder`, the PR and the
   worktree, or the tool's name for a run with no PR.
-- **A run that dies frees the stack at once**, however it ends, even killed. The lock is held by a
-  small watcher, not by the servers the run starts, and drops when the run's process is gone.
+- **A run that dies frees the stack, however it ends, even killed.** The lock is held by a small
+  watcher, not by the servers the run starts. A run lists the servers and databases it starts in
+  `<stack>.leftovers` beside the lock, and its tear-down empties the list. When the run's process
+  is gone, the watcher stops each server's process group and drops each database still listed,
+  then lets the lock go, so a run killed with `kill -9` leaves the next one a clear stack within
+  a second or two.
 - **It gives up after 45 minutes**, or `SHOWCASE_LOCK_WAIT` seconds, and refuses with the holder
   named, so a hung run never blocks the rest forever.
 - **The port check still follows the lock**, for anything outside the tools holding a port, such as

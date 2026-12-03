@@ -2,7 +2,14 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +23,10 @@ const HOLD_SECONDS_UNTIL_KILLED = 30;
 const SHORT_WAIT_LIMIT_SECONDS = 2;
 const LONGEST_HANDOVER_AFTER_A_KILL_MS = 2000;
 const POLL_INTERVAL_MS = 20;
+const LEFTOVER_DATABASE = 'tempestas_pr_258_after';
+const FAKE_DOCKER = `#!/usr/bin/env bash
+echo "$*" >>"$FAKE_DOCKER_LOG"
+`;
 
 // Stands in for a capture tool: it takes the stack the way the real ones do, then holds it a while.
 const DUMMY_CAPTURE = `
@@ -25,6 +36,15 @@ const DUMMY_CAPTURE = `
   source "$TOOLS_LIB_DIR/stack-lock.sh"
   TOOL_NAME=dummy-capture
   take_stack_lock "$STACK"
+  if [[ -n "\${EARLIER_SERVER_GROUP:-}" ]] && kill -0 -- "-$EARLIER_SERVER_GROUP" 2>/dev/null; then
+    echo "the earlier run's server is still running"
+  fi
+  if [[ -n "\${START_SERVER_AND_DATABASE:-}" ]]; then
+    setsid sleep "$HOLD_SECONDS" </dev/null >/dev/null 2>&1 &
+    remember_stack_process_group "$!"
+    echo "server group $!"
+    remember_stack_database tempestas-db tempestas "$LEFTOVER_DATABASE"
+  fi
   echo "started"
   sleep "$HOLD_SECONDS"
   echo "finished"
@@ -32,26 +52,47 @@ const DUMMY_CAPTURE = `
 
 let runtimeDir;
 let runningProcesses;
+let leftoverProcessGroups;
+
+function installFakeDocker() {
+  const binDir = join(runtimeDir, 'bin');
+  mkdirSync(binDir);
+  writeFileSync(join(binDir, 'docker'), FAKE_DOCKER);
+  chmodSync(join(binDir, 'docker'), 0o755);
+  return binDir;
+}
+
+function fakeDockerLog() {
+  try {
+    return readFileSync(join(runtimeDir, 'docker.log'), 'utf8');
+  } catch {
+    return '';
+  }
+}
 
 function startDummyCapture({
   pullRequest,
   worktree,
   holdSeconds,
   waitLimitSeconds,
+  extraEnvironment = {},
 }) {
   const child = spawn('bash', ['-c', DUMMY_CAPTURE], {
     detached: true,
     env: {
-      PATH: process.env.PATH,
+      PATH: `${join(runtimeDir, 'bin')}:${process.env.PATH}`,
       XDG_RUNTIME_DIR: runtimeDir,
       TOOLS_LIB_DIR,
       STACK,
       REPO_ROOT: `/worktrees/${worktree}`,
       PULL_REQUEST: String(pullRequest),
       HOLD_SECONDS: String(holdSeconds),
+      FAKE_DOCKER_LOG: join(runtimeDir, 'docker.log'),
+      LEFTOVER_DATABASE,
       ...(waitLimitSeconds
         ? { SHOWCASE_LOCK_WAIT: String(waitLimitSeconds) }
         : {}),
+      ...extraEnvironment,
     },
   });
   return watchRun(child, `PR #${pullRequest}`);
@@ -93,22 +134,41 @@ function showOutput(context, runs) {
   }
 }
 
-function stopProcessGroup(child) {
+function stopProcessGroup(processGroup) {
   try {
-    process.kill(-child.pid, 'SIGKILL');
+    process.kill(-processGroup, 'SIGKILL');
   } catch {
     // The run and everything it started have already exited.
   }
+}
+
+function isProcessGroupRunning(processGroup) {
+  try {
+    process.kill(-processGroup, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function serverGroupOf(run) {
+  const line = run.output.find((outputLine) =>
+    outputLine.startsWith('stdout: server group '),
+  );
+  return line && Number(line.split(' ').at(-1));
 }
 
 describe('the stack lock', () => {
   beforeEach(() => {
     runtimeDir = mkdtempSync(join(tmpdir(), 'stack-lock-'));
     runningProcesses = [];
+    leftoverProcessGroups = [];
+    installFakeDocker();
   });
 
   afterEach(() => {
-    runningProcesses.forEach(stopProcessGroup);
+    runningProcesses.forEach((child) => stopProcessGroup(child.pid));
+    leftoverProcessGroups.forEach(stopProcessGroup);
     rmSync(runtimeDir, { recursive: true, force: true });
   });
 
@@ -143,17 +203,21 @@ describe('the stack lock', () => {
     }
   });
 
-  it('killed-run-frees-the-stack: a run killed while it holds the stack lets the next one start at once', async (context) => {
+  it('killed-run-frees-the-stack: a run killed while its server runs has that server stopped and its database dropped before the next one starts', async (context) => {
     const killedRun = startDummyCapture({
       pullRequest: 258,
       worktree: '258-walkthrough-recorder',
       holdSeconds: HOLD_SECONDS_UNTIL_KILLED,
+      extraEnvironment: { START_SERVER_AND_DATABASE: 'yes' },
     });
     await waitUntil(() => hasStarted(killedRun));
+    const serverGroup = serverGroupOf(killedRun);
+    leftoverProcessGroups.push(serverGroup);
     const nextRun = startDummyCapture({
       pullRequest: 259,
       worktree: '259-next-in-line',
       holdSeconds: 0,
+      extraEnvironment: { EARLIER_SERVER_GROUP: String(serverGroup) },
     });
     await waitUntil(() => waitingLines(nextRun).length > 0);
 
@@ -164,9 +228,26 @@ describe('the stack lock', () => {
     context.diagnostic(
       `the next run started ${handoverMs} ms after the holder was killed`,
     );
+    context.diagnostic(`docker was asked to: ${fakeDockerLog().trim()}`);
     showOutput(context, [killedRun, nextRun]);
 
     assert.equal(nextExitCode, 0);
+    assert.ok(
+      !isProcessGroupRunning(serverGroup),
+      "the killed run's server is still running",
+    );
+    assert.ok(
+      !nextRun.output.some((line) =>
+        line.includes("the earlier run's server is still running"),
+      ),
+      "the next run started while the killed run's server was still running",
+    );
+    assert.match(
+      fakeDockerLog(),
+      new RegExp(
+        `exec tempestas-db dropdb -U tempestas --if-exists --force ${LEFTOVER_DATABASE}`,
+      ),
+    );
     assert.ok(
       handoverMs < LONGEST_HANDOVER_AFTER_A_KILL_MS,
       `the handover took ${handoverMs} ms`,

@@ -3,7 +3,10 @@
 
 readonly DEFAULT_STACK_LOCK_WAIT_SECONDS=2700
 readonly STACK_LOCK_OWNER_POLL_SECONDS=0.2
+readonly STACK_HOLDER_NAME_RETRY_SECONDS=0.2
 readonly STACK_HOLDER_NAME_ATTEMPTS=10
+readonly PROCESS_GROUP_STOP_ATTEMPTS=20
+readonly PROCESS_GROUP_STOP_POLL_SECONDS=0.5
 
 take_stack_lock() {
   local stack=$1
@@ -17,6 +20,7 @@ take_stack_lock() {
   exec {lock_descriptor}>>"$lock_file"
   wait_for_stack_lock "$stack" "$lock_file" "$lock_descriptor"
   describe_this_run >"$lock_file"
+  start_leftovers_list "$(stack_lock_dir)/$stack.leftovers"
   hand_stack_lock_to_watcher "$lock_file" "$lock_descriptor"
   export TEMPESTAS_HELD_STACK_LOCKS="${TEMPESTAS_HELD_STACK_LOCKS:-} $stack"
 }
@@ -51,7 +55,7 @@ read_stack_holder() {
   for attempt in $(seq 1 "$STACK_HOLDER_NAME_ATTEMPTS"); do
     holder="$(cat "$lock_file" 2>/dev/null)"
     [[ -z "$holder" ]] || break
-    sleep "$STACK_LOCK_OWNER_POLL_SECONDS"
+    sleep "$STACK_HOLDER_NAME_RETRY_SECONDS"
   done
   echo "${holder:-a run that has not said who it is}"
 }
@@ -66,8 +70,34 @@ describe_this_run() {
   fi
 }
 
+# Servers and databases a run starts outlive it, so the watcher stops them if it dies before its tear-down.
+start_leftovers_list() {
+  export TEMPESTAS_STACK_LEFTOVERS=$1
+  : >"$TEMPESTAS_STACK_LEFTOVERS"
+}
+
+remember_stack_process_group() {
+  remember_stack_leftover process-group "$1"
+}
+
+remember_stack_database() {
+  local container=$1 user=$2 database=$3
+  remember_stack_leftover database "$container" "$user" "$database"
+}
+
+remember_stack_leftover() {
+  [[ -n "${TEMPESTAS_STACK_LEFTOVERS:-}" ]] || return 0
+  echo "$*" >>"$TEMPESTAS_STACK_LEFTOVERS"
+}
+
+# A tear-down that has stopped and dropped everything itself leaves the watcher nothing to do.
+forget_stack_leftovers() {
+  [[ -n "${TEMPESTAS_STACK_LEFTOVERS:-}" ]] || return 0
+  : >"$TEMPESTAS_STACK_LEFTOVERS"
+}
+
 # Only the watcher keeps the lock open, so the servers this run starts never inherit it,
-# and the lock drops as soon as this run ends, however it ends.
+# and the lock drops as soon as this run ends, however it ends, once what it left behind is stopped.
 hand_stack_lock_to_watcher() {
   local lock_file=$1 lock_descriptor=$2
   local owner=$$
@@ -75,7 +105,42 @@ hand_stack_lock_to_watcher() {
     while kill -0 "$owner" 2>/dev/null; do
       sleep "$STACK_LOCK_OWNER_POLL_SECONDS"
     done
+    clear_stack_leftovers "$TEMPESTAS_STACK_LEFTOVERS"
     : >"$lock_file"
   ) </dev/null >/dev/null 2>&1 &
   exec {lock_descriptor}>&-
+}
+
+# Servers first, so no connection holds a database open while it is dropped.
+clear_stack_leftovers() {
+  local leftovers_file=$1
+  local kind first second third
+  while read -r kind first second third; do
+    if [[ "$kind" == process-group ]]; then
+      stop_process_group "$first"
+    fi
+  done <"$leftovers_file"
+  while read -r kind first second third; do
+    if [[ "$kind" == database ]]; then
+      drop_leftover_database "$first" "$second" "$third"
+    fi
+  done <"$leftovers_file"
+  : >"$leftovers_file"
+}
+
+drop_leftover_database() {
+  local container=$1 user=$2 database=$3
+  docker exec "$container" dropdb -U "$user" --if-exists --force "$database" || true
+}
+
+stop_process_group() {
+  local process=$1
+  [[ -n "$process" ]] || return 0
+  kill -TERM -- "-$process" 2>/dev/null || return 0
+  local attempt
+  for attempt in $(seq 1 "$PROCESS_GROUP_STOP_ATTEMPTS"); do
+    kill -0 -- "-$process" 2>/dev/null || return 0
+    sleep "$PROCESS_GROUP_STOP_POLL_SECONDS"
+  done
+  kill -KILL -- "-$process" 2>/dev/null || true
 }
