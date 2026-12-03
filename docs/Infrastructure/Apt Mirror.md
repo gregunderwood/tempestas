@@ -20,6 +20,7 @@ package. The leader is where it will run by default; until then it runs on talda
 - [../../apps/apt-mirror/packaging/](../../apps/apt-mirror/packaging/) — its units, settings and install scripts
 - [../../tools/build-mirror-deb.sh](../../tools/build-mirror-deb.sh) — builds `tempestas-mirror_<version>_all.deb`
 - [../../tools/check-mirror-deb.sh](../../tools/check-mirror-deb.sh) — proves it in Docker: boxes with no route out install, upgrade and go back, and every tampering is refused
+- [../../tools/check-lan-mirror.sh](../../tools/check-lan-mirror.sh) — proves a real mirror: boxes whose only way out is its port install, upgrade and go back
 - [../../tools/write-mirror-source.sh](../../tools/write-mirror-source.sh) — prints the apt source that points a box at the mirror
 - [../../tools/build-apt-index.sh](../../tools/build-apt-index.sh) — the release workflow's step that writes a release's `Packages` and `Release`
 - [../../tools/fetch-earlier-releases.sh](../../tools/fetch-earlier-releases.sh) — downloads and checks the earlier releases a new index keeps listing
