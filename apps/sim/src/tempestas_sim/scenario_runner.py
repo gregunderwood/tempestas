@@ -466,6 +466,7 @@ def check_scenario(arguments: argparse.Namespace, scenario: Scenario) -> int:
     except SnapshotError as error:
         raise ScenarioError(f"cannot read the site {arguments.site}: {error}") from error
     slugs = resolve_named_nodes(scenario, SiteNodes.from_plan(plan))
+    name_nodes_by_slug(scenario, slugs)
     named = ", ".join(f"{selector} is {slug}" for selector, slug in slugs.items())
     print(f"{scenario.name} can play on this site{': ' + named if named else ''}")
     return EXIT_PASSED

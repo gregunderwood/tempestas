@@ -479,10 +479,6 @@ RETURNS = ("node-returns", "node-returns", 5, {"node": BURNER_NODE})
         (build_node_events(("node-goes", "node-goes-offline", 2, {"node": "north-pi"})), "'how'"),
         (build_node_events(("node-goes", "node-goes-offline", 2,
                             {"node": "north-pi", "how": "unplugged"})), "clean"),
-        (build_node_events(RETURNS), "which no earlier event took offline"),
-        (build_node_events(GOES_CLEANLY, ("again", "node-goes-offline", 3,
-                                          {"node": BURNER_NODE, "how": "last-will"})),
-         "while it is"),
         (build_node_events(("node-goes", "node-goes-offline", 2,
                             {"node": "North Pi", "how": "clean"})), "slug or <zone>/<role>"),
     ],
@@ -498,6 +494,42 @@ def test_a_node_returns_only_after_it_went() -> None:
         build_scenario(events=build_node_events(GOES_CLEANLY, RETURNS), expectations=[NO_RETAINED]),
     )
     assert [event.is_process_event for event in scenario.events] == [True, True]
+
+
+SAMPLE_SITE_SLUGS = {BURNER_NODE: "north-pi", "north-pi": "north-pi", "south-pi": "south-pi"}
+
+
+def name_node_events_by_slug(*events: tuple[str, str, float, dict]):
+    scenario = read_scenario(
+        "lost", build_scenario(events=build_node_events(*events), expectations=[NO_RETAINED])
+    )
+    return name_nodes_by_slug(scenario, SAMPLE_SITE_SLUGS)
+
+
+@pytest.mark.parametrize(
+    ("events", "message"),
+    [
+        ((RETURNS,), "which no earlier event took offline"),
+        ((GOES_CLEANLY, ("again", "node-goes-offline", 3,
+                         {"node": BURNER_NODE, "how": "last-will"})), "while it is"),
+        ((GOES_CLEANLY, ("again", "node-goes-offline", 3,
+                         {"node": "north-pi", "how": "last-will"})), "while it is"),
+        ((GOES_CLEANLY, ("node-returns", "node-returns", 5, {"node": "south-pi"})),
+         "which no earlier event took offline"),
+    ],
+)  # fmt: skip
+def test_departures_and_returns_are_matched_by_the_node_each_name_resolves_to(
+    events: tuple, message: str
+) -> None:
+    with pytest.raises(ScenarioError, match=message):
+        name_node_events_by_slug(*events)
+
+
+def test_a_node_taken_by_its_role_may_come_back_by_its_slug() -> None:
+    scenario = name_node_events_by_slug(
+        GOES_CLEANLY, ("node-returns", "node-returns", 5, {"node": "north-pi"})
+    )
+    assert [event.settings["node"] for event in scenario.events] == ["north-pi", "north-pi"]
 
 
 def write_scenario_file(tmp_path: Path, node: str) -> Path:
@@ -529,6 +561,20 @@ def test_the_check_command_refuses_a_node_the_site_does_not_have(
     path = write_scenario_file(tmp_path, node)
     assert scenario_runner.main(["check", str(path), "--site", str(SAMPLE_SITE)]) == EXIT_REFUSED
     assert message in capsys.readouterr().err
+
+
+def test_the_check_command_refuses_a_return_with_no_departure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "returns.toml"
+    path.write_text(
+        'start = "2026-11-24T11:00"\nduration_minutes = 8\n'
+        '[[events]]\nname = "node-returns"\nkind = "node-returns"\nat_minutes = 2\n'
+        f'node = "{BURNER_NODE}"\n'
+        '[[expectations]]\nkind = "no-retained-command"\ndescription = "none"\n'
+    )
+    assert scenario_runner.main(["check", str(path), "--site", str(SAMPLE_SITE)]) == EXIT_REFUSED
+    assert "which no earlier event took offline" in capsys.readouterr().err
 
 
 def test_a_role_wired_on_two_nodes_names_no_single_node() -> None:
@@ -727,6 +773,58 @@ def test_rules_follow_local_time_fails_a_timeline_that_never_crossed_a_change() 
     )
     assert verdict.status == STATUS_FAILED
     assert "never crossed" in verdict.detail
+
+
+HOLDS_ACROSS_THE_CHANGE = {
+    "kind": "holds", "description": "x", "after": "clocks-change",
+    "zone": "greenhouse", "role": "co2_generator",
+}  # fmt: skip
+
+
+def observe_at(minute: float, sim_time: str, is_burner_running: bool) -> Observation:
+    return replace(observe(minute, is_burner_running=is_burner_running), sim_time=sim_time)
+
+
+def test_a_window_after_the_clocks_change_opens_at_the_first_look_in_the_new_offset() -> None:
+    verdict = judge_one(HOLDS_ACROSS_THE_CHANGE, [
+        observe_at(7.5, "2026-03-08T09:59:40+00:00", is_burner_running=False),
+        observe_at(7.6, "2026-03-08T09:59:50+00:00", is_burner_running=True),
+        observe_at(7.8, "2026-03-08T10:00:02+00:00", is_burner_running=True),
+        observe_at(9.9, "2026-03-08T10:02:10+00:00", is_burner_running=True),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.detail) == (STATUS_PASSED, "greenhouse co2_generator held on")
+
+
+def test_a_burner_that_stops_after_the_clocks_change_fails_holds() -> None:
+    verdict = judge_one(HOLDS_ACROSS_THE_CHANGE, [
+        observe_at(7.6, "2025-11-02T08:59:50+00:00", is_burner_running=True),
+        observe_at(7.8, "2025-11-02T09:00:02+00:00", is_burner_running=True),
+        observe_at(8.5, "2025-11-02T09:00:44+00:00", is_burner_running=False),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_FAILED, 8.5)
+    assert "switched off" in verdict.detail
+
+
+def test_a_window_after_the_clocks_change_fails_when_they_never_change() -> None:
+    verdict = judge_one(HOLDS_ACROSS_THE_CHANGE, [
+        observe_at(0, "2026-11-24T10:00:00+00:00", is_burner_running=True),
+        observe_at(5, "2026-11-24T10:05:00+00:00", is_burner_running=True),
+    ])  # fmt: skip
+    assert verdict.status == STATUS_FAILED
+    assert "the clocks never changed" in verdict.detail
+
+
+def test_running_within_after_the_clocks_change_ignores_a_run_before_it() -> None:
+    expectation = {
+        "kind": "running-within", "description": "on", "after": "clocks-change",
+        "zone": "greenhouse", "role": "co2_generator", "within_minutes": 1,
+    }  # fmt: skip
+    verdict = judge_one(expectation, [
+        observe_at(7.6, "2026-03-08T09:59:50+00:00", is_burner_running=True),
+        observe_at(7.8, "2026-03-08T10:00:02+00:00", is_burner_running=False),
+        observe_at(9.0, "2026-03-08T10:01:14+00:00", is_burner_running=True),
+    ])  # fmt: skip
+    assert (verdict.status, verdict.minute) == (STATUS_FAILED, 9.0)
 
 
 PROBLEM_REPORTED = {

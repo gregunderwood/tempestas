@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from html import escape
 from pathlib import Path
 
 from .expectations import LEADER, STATUS_FAILED, STATUS_PASSED, Judge, Observation
-from .scenario import LOCAL_TZ, Scenario, ScenarioEvent
+from .scenario import Scenario, ScenarioEvent, read_local_offset
 from .world import ROLE_NONE
 
 REPORT_NAME = "report.html"
@@ -91,10 +90,6 @@ def list_daylight_saving_changes(observations: list[Observation]) -> list[tuple[
         label = CLOCKS_GO_FORWARD if later_offset > earlier_offset else CLOCKS_GO_BACK
         changes.append((label, later.minute))
     return changes
-
-
-def read_local_offset(sim_time: str) -> timedelta | None:
-    return datetime.fromisoformat(sim_time).astimezone(LOCAL_TZ).utcoffset()
 
 
 def list_temperature_series(

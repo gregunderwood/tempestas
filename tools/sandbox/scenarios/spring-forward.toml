@@ -30,5 +30,12 @@ role = "co2_generator"
 within_minutes = 7
 
 [[expectations]]
+kind = "holds"
+description = "the night branch keeps the burner as it was across the change"
+after = "clocks-change"
+zone = "greenhouse"
+role = "co2_generator"
+
+[[expectations]]
 kind = "no-retained-command"
 description = "no command is retained"

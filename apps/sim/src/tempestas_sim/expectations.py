@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .scenario import (
+    CLOCKS_CHANGE,
     EXPECT_EVERY_NODE_RECONNECTS_WITHIN,
     EXPECT_HOLDS,
     EXPECT_NEVER_BELOW,
@@ -21,8 +22,10 @@ from .scenario import (
     EXPECT_RULES_FOLLOW_LOCAL_TIME,
     EXPECT_RUNNING_WITHIN,
     EXPECT_STALE_REPORTED_WITHIN,
+    OPENS_WHEN_SEEN,
     Expectation,
     Scenario,
+    read_local_offset,
 )
 
 STATUS_PENDING = "pending"
@@ -103,16 +106,33 @@ class Judge:
     def __init__(self, expectation: Expectation, opens_at_minute: float) -> None:
         self.expectation = expectation
         self.opens_at_minute = opens_at_minute
+        self.first_local_offset: timedelta | None = None
         self.verdict = Verdict()
 
     @property
     def settings(self) -> dict:
         return self.expectation.settings
 
+    @property
+    def has_opened(self) -> bool:
+        return self.opens_at_minute != OPENS_WHEN_SEEN
+
     def observe(self, observation: Observation) -> None:
-        if self.verdict.is_decided or observation.minute < self.opens_at_minute:
+        if self.verdict.is_decided:
+            return
+        if self.expectation.after == CLOCKS_CHANGE:
+            self.open_if_the_clocks_changed(observation)
+        if observation.minute < self.opens_at_minute:
+            self.look_before_window(observation)
             return
         self.judge(observation)
+
+    def open_if_the_clocks_changed(self, observation: Observation) -> None:
+        local_offset = read_local_offset(observation.sim_time)
+        if self.first_local_offset is None:
+            self.first_local_offset = local_offset
+        elif local_offset != self.first_local_offset and not self.has_opened:
+            self.opens_at_minute = observation.minute
 
     def finish(self, last_observation: Observation | None) -> None:
         if self.verdict.is_decided:
@@ -120,7 +140,13 @@ class Judge:
         if last_observation is None:
             self.fail(None, "the environment was never observed")
             return
+        if not self.has_opened:
+            self.fail(last_observation.minute, "the clocks never changed, so it never opened")
+            return
         self.conclude(last_observation)
+
+    def look_before_window(self, observation: Observation) -> None:
+        pass
 
     def judge(self, observation: Observation) -> None:
         raise NotImplementedError
@@ -225,11 +251,10 @@ class HoldsJudge(Judge):
     def line(self) -> tuple[str, str]:
         return (self.settings["zone"], self.settings["role"])
 
-    def observe(self, observation: Observation) -> None:
+    def look_before_window(self, observation: Observation) -> None:
         # Held is what the last look before the event saw, so a switch in the same poll counts.
-        if observation.minute < self.opens_at_minute and self.line in observation.running:
+        if self.line in observation.running:
             self.held_running = observation.running[self.line]
-        super().observe(observation)
 
     def judge(self, observation: Observation) -> None:
         if self.line not in observation.running:
@@ -367,10 +392,8 @@ class NoRelayChangesJudge(Judge):
     def closes_at_minute(self) -> float:
         return self.opens_at_minute + float(self.settings["for_minutes"])
 
-    def observe(self, observation: Observation) -> None:
-        if observation.minute < self.opens_at_minute:
-            self.held = dict(observation.running)
-        super().observe(observation)
+    def look_before_window(self, observation: Observation) -> None:
+        self.held = dict(observation.running)
 
     def judge(self, observation: Observation) -> None:
         if not self.held:

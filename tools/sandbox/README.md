@@ -90,7 +90,7 @@ decided. `run.json` beside it holds every observation.
 | `node-stops-cleanly` | By day, at minute 2 the burner's node stops and publishes its own retained `offline`; at minute 5 it comes back | The leader shows it offline and its pins unknown within 1 min, while the burner fails safe off; every node is back on both servers, and its pins known, within 2 min of its return; no retained command | 8 sim min, plus `up.sh`  |
 | `node-killed`        | The same, but the agent is killed, so the broker publishes its last will                                        | The same, except the burner holds: no relay changes while the node is away                                                                                                                              | 8 sim min, plus `up.sh`  |
 | `broker-restart`     | At 02:00, with the pumphouse at 0.5 C so its heat runs, the broker restarts at minute 3                         | The heater runs; every node is back on both servers within 2 min; no relay changes for 2 min across the restart; nothing retained after it                                                              | 6 sim min, plus `up.sh`  |
-| `spring-forward`     | From 01:52 on 2026-03-08, BC's last spring-forward, at 2 C                                                      | The rules run once every 10 s step and judge by local time on both sides of the change; the night branch runs the burner; no retained command                                                           | 10 sim min, plus `up.sh` |
+| `spring-forward`     | From 01:52 on 2026-03-08, BC's last spring-forward, at 2 C                                                      | The rules run once every 10 s step and judge by local time on both sides of the change; the night branch runs the burner, and it **holds** across the change; no retained command                       | 10 sim min, plus `up.sh` |
 | `fall-back`          | From the first 01:52 on 2025-11-02, through the repeated hour                                                   | The same                                                                                                                                                                                                | 10 sim min, plus `up.sh` |
 | `burner-sticks-on`   | By day at 1395 ppm, the burner's relay sticks at minute 2 while it runs, before the 1500 ppm cut-off            | The burner runs below 1400 ppm; the leader reports a problem naming `co2_generator` within 10 min; no retained command                                                                                  | 14 sim min, plus `up.sh` |
 
@@ -170,7 +170,7 @@ sensors = "zone:greenhouse"
 [[expectations]]
 kind = "holds"
 description = "the burner holds its last state while its sensor is stale"
-after = "co2-drops-out"      # the window opens at this event; the start if left out
+after = "co2-drops-out"      # the window opens at this event, or "clocks-change"; the start if left out
 zone = "greenhouse"
 role = "co2_generator"
 ```
@@ -203,6 +203,10 @@ role = "co2_generator"
 | `rules-evaluated-once-per-step` | `step_seconds`                   | Of the evaluations seen every 5 s, each pair is half to one and a half steps apart                |
 | `rules-follow-local-time`       |                                  | Every evaluation judged by its own local time, and the timeline crossed a UTC offset change       |
 | `problem-reported-within`       | `mentions`, `within_minutes`     | A problem in the leader's `/api/health` mentions the text in time                                 |
+
+`after = "clocks-change"` opens the window at the first look in a new UTC offset,
+since `up.sh`'s time decides which minute that is. The expectation fails if the
+clocks never change.
 
 `node` is a node's slug, or `<zone>/<role>` for whichever single node wires that
 role, so `greenhouse/co2_generator` is `north-pi` on the sample site and the

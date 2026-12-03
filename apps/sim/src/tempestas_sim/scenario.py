@@ -5,14 +5,20 @@ The format, with every event and expectation, is in tools/sandbox/README.md.
 
 from __future__ import annotations
 
+import math
 import re
 import tomllib
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 LOCAL_TZ = ZoneInfo("America/Vancouver")
+
+
+def read_local_offset(sim_time: str) -> timedelta | None:
+    return datetime.fromisoformat(sim_time).astimezone(LOCAL_TZ).utcoffset()
+
 
 EVENT_SENSOR_DROPS_OUT = "sensor-drops-out"
 EVENT_SENSOR_FLATLINES = "sensor-flatlines"
@@ -80,6 +86,9 @@ NODE_SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 NODE_BY_ROLE_PATTERN = re.compile(r"^(?P<zone>[a-z0-9-]+)/(?P<role>[a-z0-9_]+)$")
 
 TIMELINE_START = "start"
+# Opens a window at the first look in a new UTC offset, a minute no file can know beforehand.
+CLOCKS_CHANGE = "clocks-change"
+OPENS_WHEN_SEEN = math.inf
 
 
 class ScenarioError(ValueError):
@@ -115,7 +124,7 @@ class ScenarioEvent:
 class Expectation:
     kind: str
     description: str
-    # The event its window opens on, or the timeline's start.
+    # The event its window opens on, the timeline's start, or the clocks' change.
     after: str
     settings: dict
 
@@ -134,6 +143,8 @@ class Scenario:
     def find_minute_of(self, event_name: str) -> float:
         if event_name == TIMELINE_START:
             return 0.0
+        if event_name == CLOCKS_CHANGE:
+            return OPENS_WHEN_SEEN
         return next(event.at_minutes for event in self.events if event.name == event_name)
 
     def calculate_outdoor_c(self, minute: float) -> float | None:
@@ -282,7 +293,7 @@ def refuse_an_inconsistent_timeline(scenario: Scenario) -> None:
     ]
     if late_events:
         raise ScenarioError(f"events at or after the end never happen: {late_events}")
-    known_starts = {TIMELINE_START, *event_names}
+    known_starts = {TIMELINE_START, CLOCKS_CHANGE, *event_names}
     unknown_starts = [
         expectation.after
         for expectation in scenario.expectations
@@ -290,7 +301,6 @@ def refuse_an_inconsistent_timeline(scenario: Scenario) -> None:
     ]
     if unknown_starts:
         raise ScenarioError(f"expectations open after events that do not exist: {unknown_starts}")
-    refuse_a_return_without_a_departure(scenario.events)
 
 
 def refuse_a_return_without_a_departure(events: tuple[ScenarioEvent, ...]) -> None:
@@ -318,14 +328,17 @@ def list_named_nodes(scenario: Scenario) -> set[str]:
 
 
 def name_nodes_by_slug(scenario: Scenario, slugs_by_selector: dict[str, str]) -> Scenario:
-    """The same scenario with every `<zone>/<role>` it names swapped for that node's slug."""
+    """The same scenario with every `<zone>/<role>` it names swapped for that node's slug.
+
+    Departures and returns are matched here, so a node named both ways is one node.
+    """
 
     def swap(settings: dict) -> dict:
         if "node" not in settings:
             return settings
         return {**settings, "node": slugs_by_selector[settings["node"]]}
 
-    return replace(
+    named_by_slug = replace(
         scenario,
         events=tuple(replace(event, settings=swap(event.settings)) for event in scenario.events),
         expectations=tuple(
@@ -333,3 +346,5 @@ def name_nodes_by_slug(scenario: Scenario, slugs_by_selector: dict[str, str]) ->
             for expectation in scenario.expectations
         ),
     )
+    refuse_a_return_without_a_departure(named_by_slug.events)
+    return named_by_slug
