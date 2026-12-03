@@ -2,11 +2,16 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { countWords } from './markdown-text.mjs';
-import { ON_SCREEN_WORDS_AT_MOST, addLength } from './storyboard.mjs';
+import {
+  ON_SCREEN_WORDS_AT_MOST,
+  addLength,
+  limitNarration,
+} from './storyboard.mjs';
 
 export const NARRATION_FILE = 'narration.json';
 
 const EDITABLE_FIELDS = ['narration', 'onScreen', 'content'];
+const TEXT_FIELDS = ['narration', 'onScreen'];
 
 export function applyNarration(storyboard, sceneEdits) {
   requireEditableFieldsOnly(sceneEdits);
@@ -58,7 +63,9 @@ function applySceneEdit(scene, edit) {
   if (!edit) return scene;
   return addLength({
     ...scene,
-    ...(edit.narration === undefined ? {} : { narration: edit.narration }),
+    ...(edit.narration === undefined
+      ? {}
+      : { narration: limitNarration(edit.narration) }),
     ...(edit.onScreen === undefined ? {} : { onScreen: edit.onScreen }),
     content: { ...scene.content, ...edit.content },
   });
@@ -77,6 +84,14 @@ function requireEditableFieldsOnly(sceneEdits) {
     if (uneditableFields.length > 0) {
       throw new Error(
         `${NARRATION_FILE} edits ${uneditableFields.join(', ')} on scene ${sceneId}, but only ${EDITABLE_FIELDS.join(', ')} can be edited`,
+      );
+    }
+    const nonTextFields = TEXT_FIELDS.filter(
+      (field) => edit[field] !== undefined && typeof edit[field] !== 'string',
+    );
+    if (nonTextFields.length > 0) {
+      throw new Error(
+        `${NARRATION_FILE} gives scene ${sceneId} a value for ${nonTextFields.join(' and ')} that is not text`,
       );
     }
     if (edit.content !== undefined && !isPlainObject(edit.content)) {

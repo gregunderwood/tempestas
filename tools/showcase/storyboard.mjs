@@ -473,7 +473,7 @@ function makeIdsUnique() {
   };
 }
 
-function limitNarration(narration) {
+export function limitNarration(narration) {
   const plain = narration.replace(/\s+/g, ' ').trim();
   if (plain.length <= SPEAKER_NOTES_LENGTH_AT_MOST) return plain;
   return `${plain.slice(0, SPEAKER_NOTES_LENGTH_AT_MOST - 1)}…`;

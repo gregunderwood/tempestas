@@ -44,6 +44,18 @@ describe('applying narration.json to a storyboard', () => {
     assert.equal(problem.onScreen, EDITED_HEADLINE);
   });
 
+  it('flattens an edited narration as it does a drafted one', () => {
+    const { storyboard } = applyNarration(DRAFT, {
+      problem: {
+        narration: '  Until now a node\n\nwas configured   by hand.\n',
+      },
+    });
+    assert.equal(
+      findScene(storyboard, 'problem').narration,
+      'Until now a node was configured by hand.',
+    );
+  });
+
   it('times the edited scene by its new narration', () => {
     const { storyboard } = applyNarration(DRAFT, {
       problem: { narration: EDITED_NARRATION },
@@ -115,6 +127,17 @@ describe('applying narration.json to a storyboard', () => {
     assert.throws(
       () => applyNarration(DRAFT, { problem: { content: 'steps' } }),
       /a content that is not an object/,
+    );
+  });
+
+  it('refuses a narration or headline that is not text, naming its scene', () => {
+    assert.throws(
+      () => applyNarration(DRAFT, { problem: { onScreen: 12 } }),
+      /gives scene problem a value for onScreen that is not text/,
+    );
+    assert.throws(
+      () => applyNarration(DRAFT, { change: { narration: ['words'] } }),
+      /gives scene change a value for narration that is not text/,
     );
   });
 });
