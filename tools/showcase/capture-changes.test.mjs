@@ -64,4 +64,19 @@ describe('reading the files changed since each capture', () => {
     );
     assert.deepEqual(changedFiles, { [MISSING_COMMIT]: null });
   });
+
+  it('lists both paths of a file moved since the capture', () => {
+    const movedFrom = 'apps/web/src/main.ts';
+    const movedTo = 'scratch/main.ts';
+    mkdirSync(join(repositoryRoot, 'scratch'));
+    runGit(repositoryRoot, ['mv', movedFrom, movedTo]);
+    runGit(repositoryRoot, ['commit', '--quiet', '-m', 'move main']);
+    const movedHead = runGit(repositoryRoot, ['rev-parse', 'HEAD']);
+    const changedFiles = readChangedFilesSinceCapture(
+      [{ id: 'pr-screenshots', commit: headCommit }],
+      { number: 270, headSha: movedHead },
+      repositoryRoot,
+    );
+    assert.deepEqual(changedFiles, { [headCommit]: [movedFrom, movedTo] });
+  });
 });

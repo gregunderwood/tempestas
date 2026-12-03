@@ -73,7 +73,13 @@ function resolveCommit(repositoryRoot, commit) {
 }
 
 function listChangedFiles(repositoryRoot, capture, head) {
-  return runGit(repositoryRoot, ['diff', '--name-only', capture, head])
+  return runGit(repositoryRoot, [
+    'diff',
+    '--name-only',
+    '--no-renames',
+    capture,
+    head,
+  ])
     .split('\n')
     .filter(Boolean);
 }

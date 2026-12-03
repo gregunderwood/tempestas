@@ -54,8 +54,18 @@ const SLIDE_ID_UNSAFE = /[^A-Za-z0-9_-]+/g;
 const PLAN_EVIDENCE_ID = 'showcase-plan';
 const APP_SOURCES = ['apps/web/src/', 'apps/server/src/', 'libs/'];
 const SERVER_SOURCES = ['apps/server/src/', 'libs/'];
-const ALL_PROJECTS = ['apps/', 'libs/'];
-const WALKTHROUGH_RECORDER = 'apps/web-e2e/src/support/walkthrough/';
+const SHARED_LIBRARIES = 'libs/';
+const ALL_PROJECTS = ['apps/', SHARED_LIBRARIES];
+const SCREENSHOT_SETUP = [
+  'tools/pr-screenshots.sh',
+  'tools/seed-reading-history.mjs',
+  'tools/seed-runtime-history.mjs',
+  'tools/lib/',
+];
+const WALKTHROUGH_SETUP = [
+  'apps/web-e2e/src/support/',
+  'apps/web-e2e/src/stack/',
+];
 const NEVER_SHOWN_FILE = /\.md$/i;
 const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
 const PROJECT_ROOT = /^((?:apps|libs)\/[^/]+\/)/;
@@ -75,10 +85,10 @@ const RECAPTURE_COMMANDS = {
 
 // A path ending in a slash covers everything under it but tests, which change nothing on screen; any other path is one file.
 const EVIDENCE_DEPENDENCIES = {
-  screenshots: () => APP_SOURCES,
+  screenshots: () => [...APP_SOURCES, ...SCREENSHOT_SETUP],
   walkthrough: (context, item) => [
     ...APP_SOURCES,
-    WALKTHROUGH_RECORDER,
+    ...WALKTHROUGH_SETUP,
     ...listWalkthroughScripts(context, item),
   ],
   'api-examples': () => SERVER_SOURCES,
@@ -225,11 +235,14 @@ function listWalkthroughScripts(context, item) {
   return [item.script, ...plannedScripts].filter(Boolean);
 }
 
-// A spec is judged with its whole project, since a change to a helper or config there can turn it red.
+// A spec is judged with its whole project and the shared libraries, since a change to a helper or config there can turn it red.
 function listRedGreenDependencies(context, item) {
   const specs = listRedGreenSpecs(context, item);
   if (specs.length === 0) return ALL_PROJECTS;
-  return specs.flatMap((spec) => [spec, spec.match(PROJECT_ROOT)?.[1] ?? spec]);
+  return [
+    ...specs.flatMap((spec) => [spec, spec.match(PROJECT_ROOT)?.[1] ?? spec]),
+    SHARED_LIBRARIES,
+  ];
 }
 
 function listRedGreenSpecs(context, item) {

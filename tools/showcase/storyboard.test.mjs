@@ -763,6 +763,53 @@ describe('evidence captured before head', () => {
     assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
   });
 
+  it('counts a walkthrough stale when a helper its script imports changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web-e2e/src/support/simulated-pi.ts',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+  });
+
+  it('counts a walkthrough stale when its stack setup changed, but not for a stack spec', () => {
+    const storyboard = buildCapturedEarlier([
+      'apps/web-e2e/src/stack/test-devices.ts',
+      'apps/web-e2e/src/stack/device-form.spec.ts',
+    ]);
+    assert.deepEqual(
+      storyboard.stale[0].reason,
+      'changed since 0ld0000: apps/web-e2e/src/stack/test-devices.ts',
+    );
+    assert.deepEqual(listStaleIds(storyboard), ['node-configuration']);
+  });
+
+  it('counts the screenshots stale when the readings they are seeded with changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'tools/lib/simulated-readings.mjs',
+      'tools/lib/simulated-readings.test.mjs',
+    ]);
+    assert.deepEqual(listStaleIds(storyboard), ['pr-screenshots']);
+    assert.equal(
+      storyboard.stale[0].reason,
+      'changed since fed4321: tools/lib/simulated-readings.mjs',
+    );
+  });
+
+  it('counts the screenshots stale when their capture tool changed', () => {
+    const storyboard = buildCapturedEarlier(['tools/pr-screenshots.sh']);
+    assert.deepEqual(listStaleIds(storyboard), ['pr-screenshots']);
+  });
+
+  it('lists a red-green proof when only a shared library its spec imports changed', () => {
+    const storyboard = buildCapturedEarlier([
+      'libs/domain/src/lib/thermostat.ts',
+    ]);
+    assert.ok(listStaleIds(storyboard).includes('refused-send-proof'));
+    assert.equal(
+      storyboard.stale.find((item) => item.id === 'refused-send-proof').reason,
+      'changed since 0ld0000: libs/domain/src/lib/thermostat.ts',
+    );
+  });
+
   it('counts an item stale, with the reason, when its capture commit cannot be found', () => {
     const storyboard = buildCapturedEarlier(null);
     assert.deepEqual(
