@@ -70,9 +70,9 @@ def print_earlier_releases(settings: MirrorSettings, arguments: argparse.Namespa
     )
     if unpublished:
         raise MirrorRefusal(
-            f"{', '.join(unpublished)} is tagged but not yet a public release with an apt index, "
-            f"so {arguments.tag}'s index would leave it out. Run this job again once it is public, "
-            "or delete the tag of a release that was withdrawn."
+            f"Tagged but not yet a public release with an apt index: {', '.join(unpublished)}. "
+            f"{arguments.tag}'s index would leave them out. Run this job again once they are "
+            "public, or delete the tag of a release that was withdrawn."
         )
     kept = choose_earlier_releases(releases, arguments.tag, KEPT_EARLIER_RELEASES)
     return "\n".join(release.tag for release in kept)

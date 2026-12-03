@@ -1,11 +1,11 @@
 """Copies the newest signed release into the mirror, checks every file, then serves it."""
 
 import hashlib
+import http.client
 import os
 import shutil
 import subprocess
 import tempfile
-import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -83,13 +83,21 @@ def read_settings(environment: dict[str, str]) -> MirrorSettings:
     )
 
 
-def copy_at_most(source: BinaryIO, destination: BinaryIO, byte_limit: int, url: str) -> None:
+def copy_at_most(source: BinaryIO, destination: BinaryIO, byte_limit: int, url: str) -> int:
     copied = 0
     while chunk := source.read(DOWNLOAD_CHUNK_BYTES):
         copied += len(chunk)
         if copied > byte_limit:
             raise MirrorRefusal(f"{url} is larger than the {byte_limit} bytes expected of it.")
         destination.write(chunk)
+    return copied
+
+
+# A connection that drops early ends the body without an error, so the promised length is checked.
+def require_whole_body(response: http.client.HTTPResponse, copied: int, url: str) -> None:
+    promised = response.headers.get("Content-Length")
+    if promised is not None and promised.isdigit() and copied < int(promised):
+        raise DownloadFailure(f"Could not download {url}: got {copied} of {promised} bytes.")
 
 
 def download_over_http(url: str, destination: Path, byte_limit: int) -> None:
@@ -99,8 +107,9 @@ def download_over_http(url: str, destination: Path, byte_limit: int) -> None:
             urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response,
             destination.open("wb") as stream,
         ):
-            copy_at_most(response, stream, byte_limit, url)
-    except (urllib.error.URLError, TimeoutError) as problem:
+            copied = copy_at_most(response, stream, byte_limit, url)
+            require_whole_body(response, copied, url)
+    except (OSError, http.client.HTTPException) as problem:
         raise DownloadFailure(f"Could not download {url}: {problem}") from problem
 
 

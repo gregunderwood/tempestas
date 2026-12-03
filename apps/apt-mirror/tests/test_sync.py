@@ -1,6 +1,7 @@
 import dataclasses
 import shutil
 import socket
+import threading
 from datetime import UTC, datetime
 
 import pytest
@@ -245,3 +246,21 @@ def test_names_the_url_it_could_not_reach(tmp_path):
 
     with pytest.raises(DownloadFailure, match=f"Could not download {unreachable_url}"):
         download_over_http(unreachable_url, tmp_path / "releases.json", 1024)
+
+
+def serve_a_body_cut_short(listener):
+    connection, _ = listener.accept()
+    with connection:
+        connection.recv(4096)
+        connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n" + b"x" * 10)
+
+
+def test_names_a_download_cut_short(tmp_path):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        threading.Thread(target=serve_a_body_cut_short, args=(listener,), daemon=True).start()
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}/releases"
+
+        with pytest.raises(DownloadFailure, match="got 10 of 1000 bytes"):
+            download_over_http(url, tmp_path / "releases.json", 2000)
