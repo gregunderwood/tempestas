@@ -7,10 +7,12 @@ import {
   NODE_SLUG,
   PROBE_OUT_REASON_WORDS,
   PROBE_SENSOR_ID,
+  STUCK_ON_HEADLINE,
   ZONE_DISPLAY_NAME,
   buildProbeReading,
   buildReading,
   buildSystemStatus,
+  buildSystemStatusWithBurnerStuckOn,
 } from '../fixtures/greenhouse';
 import {
   findLiveIndicator,
@@ -24,12 +26,17 @@ import { stubApi } from '../support/stub-api';
 const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
 const PHONE_VIEWPORT = { width: 390, height: 844 };
 
+type SystemStatusBuilder = typeof buildSystemStatus;
+
 // Waits for the first navigation, which closes the menu and would race an early click.
-async function openAppWithLiveFeed(page: Page): Promise<void> {
+async function openAppWithLiveFeed(
+  page: Page,
+  buildStatus: SystemStatusBuilder = buildSystemStatus,
+): Promise<void> {
   await stubApi(page);
   const now = new Date();
   await installFakeRealtimeServer(page, [
-    { event: REALTIME_EVENTS.systemStatus, payload: buildSystemStatus(now) },
+    { event: REALTIME_EVENTS.systemStatus, payload: buildStatus(now) },
     { event: REALTIME_EVENTS.readingLatest, payload: buildProbeReading(now) },
     { event: REALTIME_EVENTS.readingLatest, payload: buildReading(now) },
   ]);
@@ -165,4 +172,22 @@ test.describe('smoke', () => {
       await expect(findNodeCard(page)).toBeVisible();
     });
   });
+
+  for (const [screen, viewport] of [
+    ['a desktop', DESKTOP_VIEWPORT],
+    ['a phone', PHONE_VIEWPORT],
+  ] as const) {
+    test.describe(`with the burner stuck on, on ${screen}`, () => {
+      test.use({ viewport });
+
+      test('says the burner is still running after it was turned off', async ({
+        page,
+      }) => {
+        await openAppWithLiveFeed(page, buildSystemStatusWithBurnerStuckOn);
+        const banner = page.locator('temp-stuck-on-banner .banner');
+        await expect(banner.getByRole('alert')).toHaveText(STUCK_ON_HEADLINE);
+        await expect(banner).toContainText('CO₂ has risen 46 ppm');
+      });
+    });
+  }
 });

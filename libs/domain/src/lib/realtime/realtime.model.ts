@@ -47,6 +47,21 @@ export interface StaleControl {
   devices: StaleControlDevice[];
 }
 
+/** What the stuck-on check watches rising: CO2 by day, temperature by night. */
+export type RisingMetric = 'co2' | 'temperature';
+
+/** A role its zone's leader turned off, whose zone keeps rising as if it still ran. */
+export interface StuckOnControl {
+  zoneSlug: string;
+  zoneName: string;
+  role: DeviceRole;
+  /** When the last of the role's devices was turned off. */
+  turnedOffAt: string;
+  metric: RisingMetric;
+  /** How far the metric rose over the check's window, in ppm or degrees C. */
+  risenBy: number;
+}
+
 /** Feeds the stale banner, which the safety design relies on a human noticing. */
 export interface SystemStatus {
   at: string;
@@ -54,6 +69,8 @@ export interface SystemStatus {
   staleRoles: DeviceRole[];
   quietSensors: QuietSensor[];
   staleControls: StaleControl[];
+  /** Alarms only: the leader commands nothing because of them. */
+  stuckOnControls: StuckOnControl[];
   nodesOnline: number;
   nodesTotal: number;
   /** Announced, waiting for a human to admit them. */

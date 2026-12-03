@@ -2,7 +2,11 @@ import { QuietSensors } from '../readings/quiet-sensors';
 import type { NodeEntity } from '../nodes/models';
 import type { DataSource, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
-import { DeviceRole, type RulesEvaluation } from '@tempestas/domain';
+import {
+  DeviceRole,
+  type RulesEvaluation,
+  type StuckOnControl,
+} from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
 import { EnvironmentSetting } from '../common/environment-setting';
 import type { NodesService } from '../nodes/nodes.service';
@@ -37,6 +41,7 @@ interface Setup {
   counts?: { total: number; online: number; pending: number };
   evaluations?: RulesEvaluation[];
   failingZones?: Map<string, string>;
+  stuckOnControls?: StuckOnControl[];
   latestReadingPerSensor?: { slug: string; sensorId: string; latest: Date }[];
   refusals?: { slug: string; sensorId: string; reason: string }[];
   divergences?: DivergenceLog;
@@ -77,6 +82,7 @@ function makeService(setup: Setup = {}) {
   const rules = {
     findLastEvaluations: vi.fn(() => setup.evaluations ?? [evaluation()]),
     findFailingZones: vi.fn(() => setup.failingZones ?? new Map()),
+    findStuckOnControls: vi.fn(() => setup.stuckOnControls ?? []),
   } as unknown as RulesService;
 
   const quietSensors = new QuietSensors(
@@ -187,6 +193,26 @@ describe('HealthService', () => {
     expect(report.status).toBe('degraded');
     expect(report.problems).toContain(
       'zone "pumphouse" is not being evaluated: invalid rules_config: rules.heater.onAtC must be a number',
+    );
+  });
+
+  // A welded relay looks like a burner that obeyed, so this is the only place anyone hears of it.
+  it('names a burner still running after its off command, and is degraded', async () => {
+    const report = await makeService({
+      stuckOnControls: [
+        {
+          zoneSlug: 'greenhouse',
+          zoneName: 'Greenhouse',
+          role: DeviceRole.Co2Generator,
+          turnedOffAt: '2026-01-10T11:55:00.000Z',
+          metric: 'co2',
+          risenBy: 45.4,
+        },
+      ],
+    }).check();
+    expect(report.status).toBe('degraded');
+    expect(report.problems).toContain(
+      'co2_generator in zone "greenhouse" is still running after it was turned off at 2026-01-10T11:55:00.000Z: CO2 has risen 45 ppm over the last 1 min',
     );
   });
 

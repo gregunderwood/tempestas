@@ -5,13 +5,19 @@ import {
   buildSensorKey,
   type HealthReport,
   type QuietSensor,
+  type RisingMetric,
   type RulesEvaluation,
+  type StuckOnControl,
   type EnvironmentName,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { DivergenceLog } from '../common/divergence-log';
 import { EnvironmentSetting } from '../common/environment-setting';
-import { MILLISECONDS_PER_SECOND, SECONDS_PER_DAY } from '../common/time-units';
+import {
+  MILLISECONDS_PER_SECOND,
+  SECONDS_PER_DAY,
+  SECONDS_PER_MINUTE,
+} from '../common/time-units';
 import { NodesService } from '../nodes/nodes.service';
 import {
   PRODUCT_VERSION_FILE,
@@ -26,6 +32,7 @@ import {
 } from '../readings/quiet-sensors';
 import { RulesService } from '../rules/rules.service';
 import { collectStaleRoles } from '../rules/stale-roles';
+import { RISE_THRESHOLDS } from '../rules/stuck-on-check';
 import { describeTimezoneDisagreement } from './timezone-agreement';
 import { TimezoneCheckService } from './timezone-check.service';
 
@@ -41,6 +48,12 @@ const DIVERGENCE_WINDOW_SECONDS = SECONDS_PER_DAY;
 
 // A pending node is the admission gate working, so it is told but does not degrade the verdict.
 const AWAITING_ADMISSION = 'awaiting admission';
+
+const RISE_WORDS: Readonly<Record<RisingMetric, (risenBy: number) => string>> =
+  {
+    co2: (risenBy) => `CO2 has risen ${Math.round(risenBy)} ppm`,
+    temperature: (risenBy) => `temperature has risen ${risenBy.toFixed(1)} °C`,
+  };
 
 @Injectable()
 export class HealthService {
@@ -86,6 +99,8 @@ export class HealthService {
     for (const [slug, reason] of this.rules.findFailingZones()) {
       problems.push(`zone "${slug}" is not being evaluated: ${reason}`);
     }
+
+    problems.push(...this.rules.findStuckOnControls().map(describeStuckOn));
 
     const staleRoles = collectStaleRoles(evaluations);
     problems.push(...describeStaleZones(evaluations));
@@ -217,4 +232,12 @@ function describeStaleZones(evaluations: RulesEvaluation[]): string[] {
       (evaluation) =>
         `stale sensors in zone "${evaluation.zoneSlug}" for: ${evaluation.staleRoles.join(', ')}`,
     );
+}
+
+// The role by name, which is what the burner-sticks-on scenario and anyone grepping the journal look for.
+function describeStuckOn(control: StuckOnControl): string {
+  const rise = RISE_WORDS[control.metric](control.risenBy);
+  const windowMinutes =
+    RISE_THRESHOLDS[control.metric].windowSeconds / SECONDS_PER_MINUTE;
+  return `${control.role} in zone "${control.zoneSlug}" is still running after it was turned off at ${control.turnedOffAt}: ${rise} over the last ${windowMinutes} min`;
 }

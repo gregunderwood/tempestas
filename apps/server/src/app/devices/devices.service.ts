@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Subject, Subscription, type Observable } from 'rxjs';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import {
   ApiErrorCode,
   type Device,
@@ -126,6 +126,13 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       where: { zoneId, role },
       relations: { node: true },
     });
+  }
+
+  async findByRoles(
+    zoneId: string,
+    roles: readonly DeviceRole[],
+  ): Promise<DeviceEntity[]> {
+    return this.devices.find({ where: { zoneId, role: In([...roles]) } });
   }
 
   async create(dto: CreateDeviceDto): Promise<Device> {

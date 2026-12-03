@@ -241,6 +241,7 @@ function statusWith(quietSensors: QuietSensor[]): SystemStatus {
     staleRoles: [],
     quietSensors,
     staleControls: [],
+    stuckOnControls: [],
     nodesOnline: 1,
     nodesTotal: 1,
     nodesPending: 0,

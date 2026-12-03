@@ -155,7 +155,7 @@ function decideCo2Burner(
   return { desired: 'noop', reason: 'dead-band' };
 }
 
-function isDaytime(
+export function isDaytime(
   minutesSinceMidnight: number,
   daylight: DaylightWindow | undefined,
 ): boolean {
