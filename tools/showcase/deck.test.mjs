@@ -172,7 +172,10 @@ describe('the deck page', () => {
   });
 
   it('leaves the space bar and the arrow keys to a focused video', () => {
-    assert.match(page, /const VIDEO_KEYS = \[' ', 'ArrowLeft', 'ArrowRight'\];/);
+    assert.match(
+      page,
+      /const VIDEO_KEYS = \[' ', 'ArrowLeft', 'ArrowRight'\];/,
+    );
     assert.match(
       page,
       /if \(event\.target\.closest\('video'\)\) return VIDEO_KEYS\.includes\(event\.key\);/,
