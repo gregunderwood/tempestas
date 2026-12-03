@@ -74,14 +74,15 @@ Run each item's tool from the PR's pushed, clean head. Each posts one comment on
 it on a rerun, so rerun it after pushing commits that change what it shows. The tools that read
 the plan find it through the PR body's `Closes #N`.
 
-| `kind`                                              | Command                                                                                                                                                             |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screenshots`                                       | `tools/pr-screenshots.sh <pr> <page>...`, the `pages` from `details`. Add `--after-only` for `"mode": "after-only"` and `--history` for `"history": true`.          |
-| `walkthrough`                                       | `tools/showcase/walkthrough.sh <pr> <name>...`, each name the `script` file's name without `.walk.ts`.                                                              |
-| `api-examples`                                      | `tools/showcase/api-capture.sh <pr>`, for every `api-examples` item.                                                                                                |
-| `red-green`                                         | `tools/showcase/red-green.sh <pr>`, for every `red-green` item.                                                                                                     |
-| `safety`                                            | No tool. Its proof is the red-green spec it names, or a `**Bench run on <host>:**` bullet under Verified locally.                                                   |
-| `event-timeline`, `scenario-comparison`, `terminal` | No tool yet. Name the item under Not captured, and put anything checked by hand under Verified locally, such as `tools/sandbox/scenario.sh` run on base and branch. |
+| `kind`                       | Command                                                                                                                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshots`                | `tools/pr-screenshots.sh <pr> <page>...`, the `pages` from `details`. Add `--after-only` for `"mode": "after-only"` and `--history` for `"history": true`. |
+| `walkthrough`                | `tools/showcase/walkthrough.sh <pr> <name>...`, each name the `script` file's name without `.walk.ts`.                                                     |
+| `api-examples`               | `tools/showcase/api-capture.sh <pr>`, for every `api-examples` item.                                                                                       |
+| `red-green`                  | `tools/showcase/red-green.sh <pr>`, for every `red-green` item.                                                                                            |
+| `scenario-comparison`        | `tools/showcase/scenarios.sh <pr>`, for every `scenario-comparison` item. Slow: run it in the background, and keep the time each side took in the PR body. |
+| `safety`                     | No tool. Its proof is the red-green spec it names, or a `**Bench run on <host>:**` bullet under Verified locally.                                          |
+| `event-timeline`, `terminal` | No tool yet. Name the item under Not captured, and put anything checked by hand under Verified locally.                                                    |
 
 - **A screenshot `setup` that starts with `Stub:`** is a state the fake driver cannot reach. Shoot
   it from the e2e smoke test's stubbed API and fake socket: [docs/Testing.md, Screenshots on a

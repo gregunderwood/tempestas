@@ -71,7 +71,7 @@ These rules are not optional:
   dead-man, a retained or command topic, or the hardware seam. State the invariant and name the
   specs or bench run that prove it.
 - **A rule or control change gets a scenario comparison**: the same scenarios run on the base and
-  the branch.
+  the branch, named in `details.scenarios` from `tools/sandbox/scenarios`.
 - **A walkthrough for anything the user does**, with its script under
   `apps/web-e2e/src/walkthroughs/<name>.walk.ts`.
 - **API examples cover the happy path and each `ApiErrorCode`** the endpoint can answer. Write a

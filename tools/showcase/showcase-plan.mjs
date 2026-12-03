@@ -1,4 +1,5 @@
 import { HISTORY_DAYS } from '../lib/history-window.mjs';
+import { listKnownScenarioNames } from './sandbox-scenarios.mjs';
 
 export const PLAN_MARKER = '<!-- showcase-plan -->';
 export const PLAN_FENCE_TAG = 'json showcase-plan';
@@ -54,7 +55,7 @@ const DETAILS_KEYS = {
   'red-green': ['specs'],
   safety: ['invariant', 'provenBy'],
   'event-timeline': [],
-  'scenario-comparison': [],
+  'scenario-comparison': ['scenarios'],
   terminal: [],
 };
 const PLAN_KEYS = [
@@ -84,6 +85,7 @@ const DETAILS_CHECKERS = {
   'api-examples': checkApiExampleDetails,
   'red-green': checkRedGreenDetails,
   safety: checkSafetyDetails,
+  'scenario-comparison': checkScenarioComparisonDetails,
 };
 
 const CAPTURE_TOOLS = {
@@ -92,7 +94,7 @@ const CAPTURE_TOOLS = {
   'api-examples': '`tools/showcase/api-capture`',
   'red-green': '`tools/showcase/red-green`',
   'event-timeline': 'The walkthrough recorder',
-  'scenario-comparison': 'The scenario runner',
+  'scenario-comparison': '`tools/showcase/scenarios`',
   safety: 'Written up by hand',
   terminal: 'Captured by hand',
 };
@@ -106,8 +108,8 @@ const DETAILS_DESCRIBERS = {
   safety: describeSafety,
   'event-timeline': () =>
     'socket and MQTT events in order, during the walkthrough',
-  'scenario-comparison': () =>
-    'the same scenarios on the base and the branch, side by side',
+  'scenario-comparison': (details) =>
+    `${formatCodeList(details.scenarios)} played on the merge-base and on head, side by side`,
   terminal: () => 'the commands and their output',
 };
 
@@ -327,6 +329,20 @@ function checkRedGreenDetails(details) {
     isListOfFilledStrings(details.specs) &&
     details.specs.every((spec) => VITEST_SPEC.test(spec));
   return areSpecs ? [] : ['details.specs must list Vitest *.spec.ts files'];
+}
+
+function checkScenarioComparisonDetails(details) {
+  if (!isListOfFilledStrings(details.scenarios)) {
+    return ['details.scenarios must list at least one scenario name'];
+  }
+  const knownNames = listKnownScenarioNames();
+  const unknownNames = details.scenarios.filter(
+    (name) => !knownNames.includes(name),
+  );
+  if (unknownNames.length === 0) return [];
+  return [
+    `details.scenarios names ${formatCodeList(unknownNames)}, but tools/sandbox/scenarios has only ${knownNames.join(', ')}`,
+  ];
 }
 
 function checkSafetyDetails(details) {
