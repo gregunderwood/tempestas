@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# tools/check-lan-mirror.sh <mirror name> <mirror address> <port> <keyring .deb> <older agent version> <newer agent version>
+# tools/check-lan-mirror.sh <mirror name> <mirror address> <port> <keyring .deb> <older version> <newer version> [package]
 # Puts bookworm and trixie boxes on a network whose only way out is a forwarder to a real mirror's port, then
-# installs the older agent with apt, upgrades to the newer and goes back, showing GitHub out of reach.
+# installs the older version of the package, tempestas-agent unless named, upgrades to the newer and goes back,
+# showing GitHub out of reach.
 
 set -euo pipefail
 shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-USAGE="Usage: tools/check-lan-mirror.sh <mirror name> <mirror address> <port> <tempestas-archive-keyring .deb> <older agent version> <newer agent version>"
+USAGE="Usage: tools/check-lan-mirror.sh <mirror name> <mirror address> <port> <tempestas-archive-keyring .deb> <older version> <newer version> [package, tempestas-agent by default]"
 MIRROR_HOST="${1:?$USAGE}"
 MIRROR_ADDRESS="${2:?$USAGE}"
 MIRROR_PORT="${3:?$USAGE}"
@@ -18,7 +19,7 @@ CHECK_NAME="tempestas-lan-mirror-check-$$"
 NETWORK="$CHECK_NAME-lan"
 FORWARDER="$CHECK_NAME-forwarder"
 BOX_RELEASES=(bookworm trixie)
-AGENT_PACKAGE=tempestas-agent
+AGENT_PACKAGE="${7:-tempestas-agent}"
 
 source "$HERE/tools/lib/console.sh"
 
@@ -70,6 +71,11 @@ show_agent() {
   local debian_release="$1" step="$2"
   echo "  $debian_release, $step: $(on_box "$debian_release" "dpkg-query -W -f '\${Package} \${Version}' $AGENT_PACKAGE")"
 }
+
+# Two dev agents built from the same agent code differ only by commit, which apt orders by hash, not by date.
+if ! dpkg --compare-versions "$OLDER_VERSION" lt "$NEWER_VERSION"; then
+  fail "$NEWER_VERSION does not sort above $OLDER_VERSION, so apt would not upgrade to it; name a package whose versions do"
+fi
 
 WORK="$(mktemp -d)"
 trap 'remove_check_containers; rm -rf "${WORK:?}"' EXIT

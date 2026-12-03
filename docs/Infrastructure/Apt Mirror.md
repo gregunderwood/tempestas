@@ -110,6 +110,9 @@ ssh <host> 'sudo apt update && apt policy tempestas-agent'
 From then on `apt install`, `apt upgrade` and `apt install tempestas-agent=<version>` work from the
 mirror. The source names the installed keyring, so apt takes nothing the release key did not sign.
 
+A person writes the source for now. The packages' install scripts do not, as they cannot know the
+mirror's address; the install modes in #219 will, when a box joins a system and learns its leader.
+
 ### Bench builds
 
 A branch build is unsigned, so it is served apart, under `bench/`, and only a box that asks for it
@@ -151,7 +154,9 @@ it served, and a purged one leaves nothing behind. The gate runs it on every pul
   release; it cannot serve anything the key did not sign. The Nodes page shows each box's version.
 - **The mirror never goes back by itself.** When the newest release is withdrawn, it refuses the
   one before, as its index was signed earlier. To serve it on purpose, remove
-  `/var/lib/tempestas-mirror/www/release` and start `tempestas-mirror-sync`.
+  `/var/lib/tempestas-mirror/www/release` and start `tempestas-mirror-sync`. The same holds when
+  pre-releases are turned off while it serves one newer than every final release: it keeps serving
+  the pre-release until a newer final release is published, or the link is removed.
 - **The repository is public, so the sync needs no token.** A private one would need a read-only
   token for the Releases list and the downloads.
 - **Pre-releases are signed by the same key**, so a mirror serving them is trusted as much as one
