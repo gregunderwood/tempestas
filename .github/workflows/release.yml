@@ -32,6 +32,8 @@ env:
 
 jobs:
   gate:
+    # Named apart from the Gate workflow's own check, which a pull request runs and this one skips.
+    name: release gate
     if: github.event_name == 'push'
     uses: ./.github/workflows/gate.yml
 
