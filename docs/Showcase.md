@@ -473,14 +473,14 @@ tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/
   stops `present`: `publish --local` renders the deck page from it, and `--fresh` rebuilds it from
   the evidence, keeping `narration.json`.
 - **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
-  "before"), Change, See it (screenshots before and after, each under the plan item with its id, or
-  else the first one listing its page; the walkthrough and then each chapter by its still from the
-  chapter's end, once its step is done), Under the hood (the API examples), Proof (red-green, the safety invariant, the gate
-  and the other checks under "Verified locally", bench runs marked), Hardened in review (each
-  blocking and important finding, paired by number with its answer in `Round N addressed`, or by
-  its place among its rating when the answer's bold lead names one), and
-  What's next ("After merge"). Each scene has its words on screen (12 at most), its narration for
-  the speaker notes, its evidence and its length in seconds.
+  "before"), Change, See it (screenshots before and after, each page under the plan item with the
+  capture's id when that item lists the page, or else the first one listing it; the walkthrough and
+  then each chapter by its still from the chapter's end, once its step is done), Under the hood (the
+  API examples), Proof (red-green, the safety invariant, the gate and the other checks under
+  "Verified locally", bench runs marked), Hardened in review (each blocking and important finding,
+  paired by number with its answer in `Round N addressed`, or by its place among its rating when the
+  answer's bold lead names one), and What's next ("After merge"). Each scene has its words on screen
+  (12 at most), its narration for the speaker notes, its evidence and its length in seconds.
 - **A scene with no evidence is left out, never faked.** Planned items nothing captured are listed
   as left out, and so are kinds with no capture tool yet: event timelines, scenario comparisons and
   terminal sessions. With no manifest in the checkout, the screenshots, walkthrough, API examples

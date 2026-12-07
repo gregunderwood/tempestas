@@ -454,6 +454,43 @@ describe('two planned screenshot items over the same pages (#301)', () => {
     );
   });
 
+  it('gives a page only another plan item lists to that item, not to the same-id one', () => {
+    const zonesPlanItem = {
+      id: 'zones-listed',
+      kind: 'screenshots',
+      proves: 'The zones page lists every zone with its rules.',
+      setup: '',
+      capture: 'pre-review',
+      details: { pages: ['zones'], mode: 'after-only', history: false },
+    };
+    const loadingState = buildReportScreenshots('report-loading-state');
+    const zonesFile = `${MEDIA}/report-loading-state/zones-desktop-after.png`;
+    const widerStoryboard = buildStoryboard({
+      ...buildInputs({
+        plan: { ...plan, evidence: [...plan.evidence, zonesPlanItem] },
+        comments: [],
+      }),
+      evidence: [
+        {
+          ...loadingState,
+          commit: OLD_COMMIT,
+          files: { ...loadingState.files, 'zones-desktop-after': zonesFile },
+        },
+      ],
+    });
+    assert.equal(
+      findScene(widerStoryboard, 'report-loading-state-zones').onScreen,
+      'The zones page lists every zone with its rules',
+    );
+    assert.equal(
+      widerStoryboard.stale[0].command,
+      'tools/pr-screenshots.sh 270 reports/runtime reports/freeze-margin zones',
+    );
+    assert.ok(
+      !widerStoryboard.leftOut.some((item) => item.id === 'zones-listed'),
+    );
+  });
+
   it('recaptures the loading state without the packed item’s history', () => {
     const staleStoryboard = buildStoryboard({
       ...buildInputs({ plan, comments: [] }),
