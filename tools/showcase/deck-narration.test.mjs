@@ -228,6 +228,28 @@ describe('play all', () => {
     assert.equal(deck.currentSlideId(), 'problem');
   });
 
+  it('stops when Listen is pressed after the clip ends while it waits for the video', async () => {
+    const deck = openDeck({ startAt: 'walkthrough' });
+    deck.click('play-all');
+    await settle();
+    deck.endNarration();
+    deck.click('listen');
+    await settle();
+    assert.equal(deck.button('play-all').getAttribute('aria-pressed'), 'false');
+    assert.equal(deck.button('listen').getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(deck.played, [WALKTHROUGH_CLIP, 'walkthrough.mp4']);
+    deck.endVideo();
+    assert.equal(deck.currentSlideId(), 'walkthrough');
+  });
+
+  it('pauses the walkthrough video it started when it stops', async () => {
+    const deck = openDeck({ startAt: 'walkthrough' });
+    deck.click('play-all');
+    await settle();
+    deck.click('play-all');
+    assert.ok(deck.paused.includes('walkthrough.mp4'));
+  });
+
   it('reads on from a slide moved to by hand, without skipping it', async () => {
     const deck = openDeck({ startAt: 'problem' });
     deck.click('play-all');

@@ -355,7 +355,7 @@ export function runDeckPlayer(
   }
 
   function toggleListening() {
-    if (isListening) {
+    if (isListening || isPlayingAll) {
       stopPlayingAll();
       return;
     }
@@ -396,6 +396,7 @@ export function runDeckPlayer(
   }
 
   function stopPlayingAll() {
+    if (isPlayingAll) pauseVideos(slides[currentIndex]);
     isPlayingAll = false;
     setPressed(playAllButton, false);
     stopNarration();
