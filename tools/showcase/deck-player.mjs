@@ -6,6 +6,7 @@ export const SLIDE_WIDTH = 1920;
 export const SLIDE_HEIGHT = 1080;
 // Play all holds a slide with nothing to play this long, so the cover and any muted slide can still be read.
 export const SILENT_SLIDE_MILLISECONDS = 4000;
+export const NARROW_SCREEN_PIXELS = 480;
 
 // Inter and JetBrains Mono are the reel player's faces; Space Grotesk is the deck's headline face.
 export const DECK_FONTS_URL =
@@ -65,10 +66,17 @@ section > aside {
   display: none;
 }
 
-.controls {
+.controls,
+.narration-controls {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 12px;
+}
+
+.controls {
+  max-width: 100%;
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 15px;
 }
@@ -82,6 +90,7 @@ section > aside {
   background: var(--player-panel);
   color: var(--player-text);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -124,6 +133,21 @@ section > aside {
   color: var(--player-muted);
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 13px;
+}
+
+@media (max-width: ${NARROW_SCREEN_PIXELS}px) {
+  .controls,
+  .narration-controls {
+    gap: 8px;
+  }
+
+  .controls button {
+    padding: 0 12px;
+  }
+
+  .position {
+    min-width: 56px;
+  }
 }
 
 @media print {
@@ -169,8 +193,10 @@ section > aside {
 }
 `;
 
-const NARRATION_CONTROLS = `<button type="button" data-action="listen" aria-pressed="false" hidden>Listen</button>
+const NARRATION_CONTROLS = `<span class="narration-controls" role="group" aria-label="Narration">
+<button type="button" data-action="listen" aria-pressed="false" hidden>Listen</button>
 <button type="button" data-action="play-all" aria-pressed="false">Play all</button>
+</span>
 `;
 
 const NARRATION_ELEMENTS = `<audio class="narration-audio" preload="none"></audio>

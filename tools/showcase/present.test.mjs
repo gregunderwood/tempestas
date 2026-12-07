@@ -168,10 +168,14 @@ describe('the Presentation comment', () => {
     assert.doesNotMatch(body, /private|Share menu|PowerPoint|claude\.ai/);
   });
 
-  it('says how to move through the deck, see the notes and save a PDF', () => {
+  it('says how to move through the deck, see the notes, save a PDF and hear a voiced deck', () => {
     assert.match(body, /arrow keys or a swipe/);
     assert.match(body, /N shows the speaker notes/);
     assert.match(body, /saves a PDF of one slide a page/);
+    assert.match(
+      body,
+      /A voiced deck can be heard with Listen on each slide, or with Play all/,
+    );
   });
 
   it('names stale and left-out evidence', () => {

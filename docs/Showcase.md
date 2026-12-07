@@ -514,7 +514,7 @@ tools/showcase/present.sh publish <pr>            # voices, renders, uploads to 
 - **Each slide's narration is spoken**, by Amazon Polly. `publish` voices every scene that has
   narration before it renders; see [Spoken narration](#spoken-narration).
 - **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck, says how
-  to move through it, and names stale and left-out evidence. A rerun updates the same comment.
+  to move through it and how to hear a voiced deck, and names stale and left-out evidence. A rerun updates the same comment.
   Anyone who can read the PR can open the deck.
 
 ### Spoken narration
@@ -547,7 +547,8 @@ ca-central-1` lists them) and publish again: the voice is part of each clip's na
 - **The page gets Listen and Play all.** Listen, shown on a voiced slide, plays its clip. Play all
   reads the deck from the current slide and turns each slide when its clip ends, or when its
   walkthrough video ends if that is later; a slide with no clip is held for 4 s. It stops on the
-  last slide, or when pressed again.
+  last slide, or when pressed again. On a phone the bar wraps, with Listen and Play all on a line
+  of their own.
 - **Muted, it is the same deck.** The words stay on each slide and in the notes. If the browser
   blocks sound, Play all stops and says the words are in the notes; a clip that fails to load is
   skipped. Keys, swipe, notes and print work as before.

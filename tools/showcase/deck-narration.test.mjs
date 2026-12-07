@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { renderDeck } from './deck.mjs';
-import { renderDeckPage } from './deck-player.mjs';
+import { NARROW_SCREEN_PIXELS, renderDeckPage } from './deck-player.mjs';
 import { buildStoryboard } from './storyboard.mjs';
 import {
   combineEvidence,
@@ -131,6 +131,31 @@ describe('a voiced deck’s player wiring', () => {
     assert.match(page, /<audio class="narration-audio" preload="none">/);
     assert.match(page, /<button type="button" data-action="play-all"/);
     assert.match(page, /<button type="button" data-action="listen"/);
+  });
+
+  it('keeps Listen and Play all together, on a bar that wraps on a phone rather than running off its sides', () => {
+    const page = renderDeck(buildStoryboardForDeck(), {
+      narrationClips: { problem: 'narration/abc.mp3' },
+    })['index.html'];
+    const { document } = new JSDOM(page).window;
+    const narrationGroup = document.querySelector(
+      '.controls > .narration-controls[role="group"]',
+    );
+    assert.deepEqual(
+      [...narrationGroup.querySelectorAll('button')].map(
+        (button) => button.dataset.action,
+      ),
+      ['listen', 'play-all'],
+    );
+    assert.match(
+      page,
+      /\.controls,\n\.narration-controls \{\n {2}display: flex;\n {2}flex-wrap: wrap;/,
+    );
+    assert.match(page, /\.controls \{\n {2}max-width: 100%;/);
+    assert.match(
+      page,
+      new RegExp(`@media \\(max-width: ${NARROW_SCREEN_PIXELS}px\\)`),
+    );
   });
 
   it('renders a deck with no clips as before: no audio, no play controls', () => {
