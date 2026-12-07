@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/showcase/present.sh <pr> [--fresh]          check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
+# tools/showcase/present.sh <pr> [--fresh]          with --fresh on either side of <pr>: check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
 # tools/showcase/present.sh publish <pr>            render the deck page from the storyboard and narration.json, upload it to the PR's deck folder and post the Presentation comment
 # tools/showcase/present.sh publish --local <pr>    render it only, into dist/showcase/<pr>/deck/, uploading and posting nothing
 # tools/showcase/present.sh stale <pr>              list the evidence that changed since its capture, with the commands that capture it again, at any point in review
@@ -33,9 +33,6 @@ IS_LOCAL=false
 
 main() {
   [[ $# -ge 1 ]] || fail_with_usage
-  if [[ "$1" =~ ^[0-9]+$ ]]; then
-    exec node "$PRESENT" gather "$@"
-  fi
   if [[ "$1" == publish ]]; then
     shift
     publish_deck "$@"

@@ -27,6 +27,7 @@ import {
   WALKTHROUGH_ITEM,
   buildInputs,
 } from './storyboard-fixtures.mjs';
+import { buildManifestItems, buildPlayerEntry } from './walkthrough-media.mjs';
 
 function buildFullStoryboard() {
   const inputs = buildInputs();
@@ -120,7 +121,7 @@ describe('the storyboard', () => {
     assert.equal(overview.content.picture, WALKTHROUGH_ITEM.files.poster);
     assert.match(overview.narration, /2 chapters: 1, Choose the cut-off level/);
     const firstChapter = findScene(storyboard, 'node-configuration-chapter-1');
-    assert.equal(firstChapter.content.still, WALKTHROUGH_ITEM.files.stills[0]);
+    assert.equal(firstChapter.content.still, WALKTHROUGH_ITEM.files.stills[1]);
     assert.equal(firstChapter.seconds, 40);
   });
 
@@ -383,6 +384,139 @@ describe('screenshots of two planned items', () => {
     assert.equal(
       storyboard.stale[0].command,
       'tools/pr-screenshots.sh 270 nodes/sim-pi zones',
+    );
+  });
+});
+
+describe('two planned screenshot items over the same pages (#301)', () => {
+  const reportPages = ['reports/runtime', 'reports/freeze-margin'];
+  const plan = {
+    ...structuredClone(PLAN),
+    evidence: [
+      {
+        id: 'report-tabs-packed',
+        kind: 'screenshots',
+        proves: 'Every report tab packs its cards into columns.',
+        setup: '',
+        capture: 'pre-review',
+        details: { pages: reportPages, mode: 'before-after', history: true },
+      },
+      {
+        id: 'report-loading-state',
+        kind: 'screenshots',
+        proves: 'While a report loads, the page shows a spinner.',
+        setup: 'Stub: every report request held unanswered.',
+        capture: 'pre-review',
+        details: { pages: reportPages, mode: 'before-after', history: false },
+      },
+    ],
+  };
+
+  function buildReportScreenshots(id) {
+    const files = Object.fromEntries(
+      reportPages.flatMap((page) => {
+        const filePage = page.replaceAll('/', '-');
+        return ['desktop', 'phone'].flatMap((formFactor) =>
+          ['before', 'after'].map((side) => {
+            const key = `${filePage}-${formFactor}-${side}`;
+            return [key, `${MEDIA}/${id}/${key}.png`];
+          }),
+        );
+      }),
+    );
+    return { id, kind: 'screenshots', commit: HEAD, files, summary: '' };
+  }
+
+  const storyboard = buildStoryboard({
+    ...buildInputs({ plan, comments: [] }),
+    evidence: [
+      buildReportScreenshots('pr-screenshots'),
+      buildReportScreenshots('report-loading-state'),
+    ],
+  });
+
+  it('headlines each capture with the plan item of its own id', () => {
+    assert.equal(
+      findScene(storyboard, 'report-loading-state-reports-runtime').onScreen,
+      'While a report loads, the page shows a spinner',
+    );
+    assert.equal(
+      findScene(storyboard, 'report-loading-state-reports-freeze-margin')
+        .onScreen,
+      'While a report loads, the page shows a spinner',
+    );
+  });
+
+  it('falls back to the page for a capture whose id no plan item has', () => {
+    assert.equal(
+      findScene(storyboard, 'pr-screenshots-reports-runtime').onScreen,
+      'Every report tab packs its cards into columns',
+    );
+  });
+
+  it('recaptures the loading state without the packed item’s history', () => {
+    const staleStoryboard = buildStoryboard({
+      ...buildInputs({ plan, comments: [] }),
+      evidence: [
+        {
+          ...buildReportScreenshots('report-loading-state'),
+          commit: OLD_COMMIT,
+        },
+      ],
+    });
+    assert.equal(
+      staleStoryboard.stale[0].command,
+      'tools/pr-screenshots.sh 270 reports/runtime reports/freeze-margin',
+    );
+  });
+});
+
+describe('walkthrough chapter stills (#301)', () => {
+  const chapterStarts = [0, 22, 44, 67, 90, 113];
+  const chapters = chapterStarts.map((seconds, index) => ({
+    title: `Report ${index + 1}, loading for the first time`,
+    description: '',
+    seconds,
+  }));
+  const [reportTabs] = buildManifestItems(
+    {
+      pullRequest: 270,
+      commit: HEAD,
+      kind: 'walkthrough',
+      videos: [
+        buildPlayerEntry(
+          {
+            name: 'report-tabs',
+            title: 'Moving through the reports',
+            durationSeconds: 125,
+          },
+          chapters,
+          chapters.length + 1,
+        ),
+      ],
+    },
+    MEDIA,
+    '<!-- showcase-walkthrough -->',
+    '2026-12-07T15:37:45Z',
+  );
+  const storyboard = buildStoryboard({
+    ...buildInputs({
+      comments: [],
+      evidenceData: { [reportTabs.files.chapters]: chapters },
+    }),
+    evidence: [reportTabs],
+  });
+
+  it('shows each chapter as it looks once its step is done, not before it', () => {
+    const stills = chapters.map(
+      (chapter, index) =>
+        findScene(storyboard, `report-tabs-chapter-${index + 1}`).content.still,
+    );
+    assert.deepEqual(
+      stills,
+      chapters.map(
+        (chapter, index) => `${MEDIA}/report-tabs.poster-${index + 2}.png`,
+      ),
     );
   });
 });

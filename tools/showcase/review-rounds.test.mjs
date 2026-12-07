@@ -386,6 +386,47 @@ describe('real review comments, answered without a heading (#237)', () => {
   });
 });
 
+describe('real review comments, answered with a rating in the explanation (#296)', () => {
+  const comments = readRealComments(296, 6);
+  const findings = listHardeningFindings(comments);
+
+  it('pairs round 1’s blocking finding with its own Fixed answer', () => {
+    const [blockingFinding] = findings;
+    assert.deepEqual(
+      [blockingFinding.round, blockingFinding.number, blockingFinding.rating],
+      [1, 1, 'blocking'],
+    );
+    assert.equal(blockingFinding.outcome, 'fixed');
+    assert.match(blockingFinding.fix, /^The check now only raises a problem/);
+  });
+
+  it('keeps the nit’s Left answer on finding 6, unrated', () => {
+    const leftAnswer = parseAnswers(comments[1].body).find(
+      (answer) => answer.number === 6,
+    );
+    assert.equal(leftAnswer.outcome, 'declined');
+    assert.equal(leftAnswer.rating, null);
+  });
+
+  it('finds every blocking and important finding of the three rounds fixed', () => {
+    assert.deepEqual(
+      findings.map((finding) => [
+        `${finding.round}.${finding.number}`,
+        finding.outcome,
+      ]),
+      [
+        ['1.1', 'fixed'],
+        ['1.2', 'fixed'],
+        ['1.3', 'fixed'],
+        ['1.4', 'fixed'],
+        ['1.5', 'fixed'],
+        ['2.1', 'fixed'],
+        ['3.1', 'fixed'],
+      ],
+    );
+  });
+});
+
 describe('the findings that hardened the change', () => {
   const findings = listHardeningFindings(
     asComments(ROUND_ONE, ROUND_ONE_ADDRESSED, ROUND_TWO_NITS_ONLY),

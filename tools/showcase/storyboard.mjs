@@ -378,10 +378,16 @@ function listPlanItemsOfKind(context, kind) {
 }
 
 function listPlanItemsFor(context, item) {
-  const matched = PLAN_ITEM_FINDERS[item.kind]?.(context, item) ?? [];
-  if (matched.length > 0) return matched;
-  return listPlanItemsOfKind(context, item.kind).filter(
-    (planItem) => planItem.id === item.id,
+  const sameIdPlanItem = findSameIdPlanItem(context, item);
+  if (sameIdPlanItem) return [sameIdPlanItem];
+  return PLAN_ITEM_FINDERS[item.kind]?.(context, item) ?? [];
+}
+
+function findSameIdPlanItem(context, item) {
+  return (
+    listPlanItemsOfKind(context, item.kind).find(
+      (planItem) => planItem.id === item.id,
+    ) ?? null
   );
 }
 
@@ -608,7 +614,9 @@ export function groupScreenshotsByPage(files) {
 
 function buildScreenshotScenes(context, item) {
   return groupScreenshotsByPage(item.files).map((group) => {
-    const planItem = findPagePlanItem(context, group.page);
+    const planItem =
+      findSameIdPlanItem(context, item) ??
+      findPagePlanItem(context, group.page);
     const hasBefore = Boolean(group.desktop.before || group.phone.before);
     const pagePath = describePagePath(
       findPageArgument(context, item, group.page),
@@ -659,7 +667,7 @@ function buildWalkthroughScenes(context, item) {
     },
   });
   const chapterScenes = chapters.flatMap((chapter, index) => {
-    const still = stills[index];
+    const still = findStillAtChapterEnd(stills, index);
     if (!still) return [];
     const nextStart = chapters[index + 1]?.seconds;
     return [
@@ -686,6 +694,11 @@ function buildWalkthroughScenes(context, item) {
     ];
   });
   return [overview, ...chapterScenes];
+}
+
+// Each still is taken just after a chapter's card, before its step runs, and the last one at the very end.
+function findStillAtChapterEnd(stills, chapterIndex) {
+  return stills[chapterIndex + 1];
 }
 
 function buildApiScenes(context, item) {

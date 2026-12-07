@@ -190,9 +190,7 @@ export function parseAnswers(commentBody) {
       const firstLine = text.split('\n')[0];
       const outcomeWord = ANSWER_OUTCOME.exec(firstLine)?.[1];
       if (!outcomeWord) return [];
-      const ratingWord = ANSWER_RATING.exec(
-        firstLine.slice(0, ANSWER_RATING_REACH),
-      )?.[1];
+      const ratingWord = ANSWER_RATING.exec(readAnswerLead(firstLine))?.[1];
       return [
         {
           number,
@@ -205,6 +203,11 @@ export function parseAnswers(commentBody) {
       ];
     }),
   );
+}
+
+// A rating named after the answer's bold lead is part of its explanation, not the finding it answers.
+function readAnswerLead(firstLine) {
+  return readBoldLead(firstLine) ?? firstLine.slice(0, ANSWER_RATING_REACH);
 }
 
 // The answer's own words follow its bold lead, or a bare "Fixed:" or "Left." when there is none.

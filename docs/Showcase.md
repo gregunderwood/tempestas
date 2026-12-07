@@ -445,7 +445,7 @@ publishes it as a web page in the PR's media folder, beside its evidence. It nee
 script, so a headless agent presents a PR the same way:
 
 ```bash
-tools/showcase/present.sh <pr> [--fresh]          # checks, then writes the storyboard and the deck page
+tools/showcase/present.sh <pr> [--fresh]          # checks, then writes the storyboard and the deck page; --fresh goes on either side of <pr>
 tools/showcase/present.sh publish --local <pr>    # renders the deck page again, after the narration is written; uploads nothing
 tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/deck/ and posts the Presentation comment
 ```
@@ -473,10 +473,12 @@ tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/
   stops `present`: `publish --local` renders the deck page from it, and `--fresh` rebuilds it from
   the evidence, keeping `narration.json`.
 - **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
-  "before"), Change, See it (screenshots before and after, the walkthrough and then each chapter by
-  its still), Under the hood (the API examples), Proof (red-green, the safety invariant, the gate
+  "before"), Change, See it (screenshots before and after, each under the plan item with its id, or
+  else the first one listing its page; the walkthrough and then each chapter by its still from the
+  chapter's end, once its step is done), Under the hood (the API examples), Proof (red-green, the safety invariant, the gate
   and the other checks under "Verified locally", bench runs marked), Hardened in review (each
-  blocking and important finding, paired by number with its answer in `Round N addressed`), and
+  blocking and important finding, paired by number with its answer in `Round N addressed`, or by
+  its place among its rating when the answer's bold lead names one), and
   What's next ("After merge"). Each scene has its words on screen (12 at most), its narration for
   the speaker notes, its evidence and its length in seconds.
 - **A scene with no evidence is left out, never faked.** Planned items nothing captured are listed

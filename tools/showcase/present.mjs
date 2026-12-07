@@ -34,26 +34,34 @@ const SUCCESS = 'success';
 const COMPLETED = 'completed';
 
 const USAGE = `Usage, from tools/showcase/present.sh:
-  present.mjs gather <pr> [--fresh]     check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
+  present.mjs [gather] <pr> [--fresh]   with --fresh on either side of <pr>: check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
   present.mjs stale <pr>                list the evidence that changed since its capture, with the commands that capture it again, at any point in review
   present.mjs render <pr>               render the deck page again from storyboard.json and narration.json
   present.mjs comment <pr> <deck url>   post or update the Presentation comment`;
 
+const GATHER_COMMAND = 'gather';
 const COMMANDS = {
-  gather: { argumentCount: 1, options: [FRESH_OPTION], run: gatherAndRender },
+  [GATHER_COMMAND]: {
+    argumentCount: 1,
+    options: [FRESH_OPTION],
+    run: gatherAndRender,
+  },
   stale: { argumentCount: 1, options: [], run: listStaleEvidence },
   render: { argumentCount: 1, options: [], run: renderFromStoryboard },
   comment: { argumentCount: 2, options: [], run: postPresentationComment },
 };
 
 export function parseArguments(commandLine) {
-  const [commandName, pullRequestArgument, ...afterPullRequest] = commandLine;
+  const [commandName, ...commandArguments] = COMMANDS[commandLine[0]]
+    ? commandLine
+    : [GATHER_COMMAND, ...commandLine];
   const command = COMMANDS[commandName];
+  const options = commandArguments.filter(isOption);
+  const [pullRequestArgument, ...rest] = commandArguments.filter(
+    (part) => !isOption(part),
+  );
   const pullRequest = Number(pullRequestArgument);
-  const options = afterPullRequest.filter((part) => part.startsWith('--'));
-  const rest = afterPullRequest.filter((part) => !part.startsWith('--'));
   if (
-    !command ||
     !Number.isInteger(pullRequest) ||
     pullRequest < 1 ||
     rest.length !== command.argumentCount - 1 ||
@@ -67,6 +75,10 @@ export function parseArguments(commandLine) {
     rest,
     isFresh: options.includes(FRESH_OPTION),
   };
+}
+
+function isOption(part) {
+  return part.startsWith('--');
 }
 
 export function describePresentPaths(pullRequest) {
