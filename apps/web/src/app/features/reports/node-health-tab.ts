@@ -8,6 +8,10 @@ import { ApiService } from '../../core/api.service';
 import { injectLiveSource } from '../../core/live-source';
 import { NodeHealthCard } from './node-health-card';
 import {
+  identifyNodeHealthCard,
+  listNodeHealthCards,
+} from './node-health-cards';
+import {
   refreshWhenANodeChanges,
   refreshWhenSensorsGoStaleOrRecover,
 } from './report-live-refresh';
@@ -26,20 +30,30 @@ import { StaleSensorPeriodsCard } from './stale-sensor-periods-card';
       [state]="state()"
       [isEmpty]="hasNoAdmittedNodes()"
       emptyMessage="No admitted nodes yet."
-      cardMinWidth="22rem"
+      [cards]="cards()"
+      [identifyCard]="identifyCard"
+      [cardMinimumRem]="cardMinimumRem"
+      [placeholderHeightsRem]="placeholderHeightsRem"
     >
-      @if (report(); as report) {
-        @for (zone of report.zones; track zone.zoneId) {
-          <temp-stale-sensor-periods-card [zone]="zone" [days]="report.days" />
+      <ng-template #reportCard let-card>
+        @if (report(); as report) {
+          @switch (card.kind) {
+            @case ('zone') {
+              <temp-stale-sensor-periods-card
+                [zone]="card.zone"
+                [days]="report.days"
+              />
+            }
+            @case ('node') {
+              <temp-node-health-card
+                [node]="card.node"
+                [days]="report.days"
+                [generatedAt]="report.generatedAt"
+              />
+            }
+          }
         }
-        @for (node of report.nodes; track node.nodeId) {
-          <temp-node-health-card
-            [node]="node"
-            [days]="report.days"
-            [generatedAt]="report.generatedAt"
-          />
-        }
-      }
+      </ng-template>
     </temp-report-section>
   `,
 })
@@ -49,10 +63,14 @@ export class NodeHealthTab {
     this.api.fetchNodeHealth({}, options),
   );
 
+  protected readonly cardMinimumRem = 22;
+  protected readonly placeholderHeightsRem = [14, 20, 20];
+  protected readonly identifyCard = identifyNodeHealthCard;
   protected readonly state = this.source.sourceState;
   protected readonly report = computed(
     () => this.source.latest()?.payload ?? null,
   );
+  protected readonly cards = computed(() => listNodeHealthCards(this.report()));
   protected readonly hasNoAdmittedNodes = computed(
     () => this.report()?.nodes.length === 0,
   );

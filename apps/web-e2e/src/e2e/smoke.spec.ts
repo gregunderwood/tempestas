@@ -19,6 +19,14 @@ import {
   findPageHeading,
 } from '../support/app.po';
 import { installFakeRealtimeServer } from '../support/fake-realtime-server';
+import { holdReportRequests } from '../support/held-report-requests';
+import {
+  REPORT_TAB_PAGES,
+  findLoadingAnnouncement,
+  findPlaceholderCards,
+  findReportCards,
+  findReportSpinner,
+} from '../support/report-tabs';
 import { stubApi } from '../support/stub-api';
 
 const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
@@ -105,6 +113,18 @@ test.describe('smoke', () => {
       await expect(probe.locator('.sensor__reason')).toContainText(
         LONG_OUT_REASON_WORDS,
       );
+    });
+
+    test('holds a spinner and placeholder cards on a report while it loads', async ({
+      page,
+    }) => {
+      await holdReportRequests(page);
+      const [runtime] = REPORT_TAB_PAGES;
+      await page.goto(`/reports/${runtime.path}`);
+      await expect(findLoadingAnnouncement(page, runtime)).toBeAttached();
+      await expect(findReportSpinner(page)).toBeVisible();
+      await expect(findPlaceholderCards(page).first()).toBeVisible();
+      await expect(findReportCards(page)).toHaveCount(0);
     });
 
     test('moves to Zones and Nodes from the rail', async ({ page }) => {

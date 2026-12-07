@@ -18,6 +18,7 @@ export interface Walkthrough {
   name: string;
   title: string;
   startAt: string;
+  preparePage?: (page: Page) => Promise<void>;
   prepare?: (hands: StackHands) => Promise<void>;
   cleanUp?: (hands: StackHands) => Promise<void>;
   scenes: Scene[];
@@ -45,6 +46,7 @@ async function recordWalkthrough(
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
 
+  await script.preparePage?.(page);
   await page.goto(script.startAt);
   const recorder = new ScreencastRecorder(page, join(folder, 'frames'));
   await recorder.start();
