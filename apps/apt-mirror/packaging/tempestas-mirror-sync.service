@@ -1,6 +1,6 @@
 [Unit]
 Description=tempestas mirror: fetch, check and serve the newest signed release
-Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%20Mirror.md
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%%20Mirror.md
 Wants=network-online.target
 After=network-online.target
 

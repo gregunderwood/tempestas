@@ -162,6 +162,8 @@ start_mirror() {
   in_mirror "getent passwd tempestas-mirror >/dev/null && test -d $MIRROR_STATE/www"
   expect_mirror_units enabled "after the first install"
   expect_mirror_units active "after the first install"
+  in_mirror "! journalctl --no-pager | grep 'Failed to resolve unit specifiers'" ||
+    fail "systemd could not read a line of the mirror's units"
   wait_for_port "$MIRROR_PORT"
   echo "  It installs its user and units, and serves on port $MIRROR_PORT from /etc/default/tempestas-mirror"
 }

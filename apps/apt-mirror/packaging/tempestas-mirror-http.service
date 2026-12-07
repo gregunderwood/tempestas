@@ -1,6 +1,6 @@
 [Unit]
 Description=tempestas mirror: serve the checked releases to the LAN over HTTP
-Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%20Mirror.md
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%%20Mirror.md
 After=network.target
 
 [Service]
