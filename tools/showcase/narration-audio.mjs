@@ -23,7 +23,7 @@ import {
 } from './narration.mjs';
 import { manifestPath } from './showcase-manifest.mjs';
 
-// Ruth is Polly's newest US neural voice: warm and conversational, so a briefing sounds like a person walking someone through it.
+// Ruth is a warm, conversational US neural voice, so a briefing sounds like a person walking someone through it.
 export const POLLY_VOICE = { voiceId: 'Ruth', engine: 'neural' };
 export const POLLY_REGION = 'ca-central-1';
 export const POLLY_DOLLARS_PER_MILLION_CHARACTERS = 16;
