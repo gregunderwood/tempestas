@@ -23,7 +23,7 @@ STATUS_FILE="$STATE_FOLDER/status.json"
 PATH_UNIT=tempestas-upgrade.path
 SERVICE_UNIT=tempestas-upgrade.service
 UPGRADE_WAIT_SECONDS=180
-STAND_IN_PACKAGES=(tempestas-agent tempestas-server)
+STAND_IN_PACKAGES=(tempestas-agent tempestas-server tempestas-mirror)
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/release-files.sh"
@@ -46,8 +46,10 @@ remove_check_containers() {
 build_stand_in_package() {
   local output_folder="$1" package="$2" version="$3" package_root
   package_root="$(mktemp -d)"
-  mkdir -p "$package_root/DEBIAN" "$package_root/usr/share/$package"
+  mkdir -p "$package_root/DEBIAN" "$package_root/usr/share/$package" "$package_root/etc"
   echo "$version" >"$package_root/usr/share/$package/version"
+  echo "# settings" >"$package_root/etc/$package.conf"
+  echo "/etc/$package.conf" >"$package_root/DEBIAN/conffiles"
   cat >"$package_root/DEBIAN/control" <<CONTROL
 Package: $package
 Version: $version
@@ -172,7 +174,8 @@ start_box() {
   docker exec -d "$BOX" python3 -m http.server --bind 127.0.0.1 --directory "$SERVED_FOLDER" "$REPOSITORY_PORT"
   on_box "for attempt in \$(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$REPOSITORY_PORT) 2>/dev/null && exit 0; sleep 0.1; done; exit 1"
   on_box "rm -rf /var/lib/apt/lists/* && apt-get update -qq
-    apt-get install -y -qq tempestas-agent=9.0.0 tempestas-server=9.0.1 $CHECK_FOLDER/$(basename "$KEYRING_PACKAGE_FILE") >/dev/null
+    apt-get install -y -qq tempestas-agent=9.0.0 tempestas-server=9.0.1 tempestas-mirror=9.0.1 $CHECK_FOLDER/$(basename "$KEYRING_PACKAGE_FILE") >/dev/null
+    apt-get remove -y -qq tempestas-mirror >/dev/null
     apt-get install -y -qq $CHECK_FOLDER/$(basename "$UPGRADE_PACKAGE_FILE") >/dev/null"
   [ "$(on_box "systemctl is-enabled $PATH_UNIT; systemctl is-active $PATH_UNIT")" = $'enabled\nactive' ] ||
     fail "$PATH_UNIT is not enabled and active after the first install"
@@ -218,7 +221,9 @@ expect_refused() {
 check_requests_are_refused() {
   say "Refusing every request that is not one version of an installed tempestas package"
   expect_refused "check-other bash 5.2.15-2" "another package"
-  expect_refused "check-not-installed tempestas-mirror 9.0.1" "a tempestas package not installed here"
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Abbrev}' tempestas-mirror")" = "rc " ] || fail "the removed mirror stand-in is not left removed but not purged"
+  expect_refused "check-removed tempestas-mirror 9.0.1" "a tempestas package removed but not purged"
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Abbrev}' tempestas-mirror")" = "rc " ] || fail "the removed mirror stand-in was installed again"
   expect_refused "check-server-back tempestas-server 9.0.0" "a server going back"
   expect_refused "check-epoch tempestas-agent 1:9.0.1" "a version with an epoch"
   expect_refused "check-dash tempestas-agent 9.0.1-" "a version ending in a dash, which apt reads as remove"
@@ -274,10 +279,11 @@ check_tampering_is_refused() {
   restore_served_files
 }
 
-APT_LOCKS="/var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock"
+APT_LOCKS="/var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock"
+DOWNLOAD_LOCK=/var/cache/apt/archives/lock
 
 hold_apt_locks() {
-  local seconds="$1"
+  local seconds="$1" locks="${2:-$APT_LOCKS}"
   docker exec -d "$BOX" python3 -c "
 import fcntl, os, sys, time
 held = [open(path, 'a') for path in sys.argv[2:]]
@@ -285,7 +291,7 @@ for lock in held:
     fcntl.lockf(lock, fcntl.LOCK_EX)
 open('/run/apt-locks-held', 'w').write(str(os.getpid()))
 time.sleep(float(sys.argv[1]))
-" "$seconds" $APT_LOCKS
+" "$seconds" $locks
   on_box "for attempt in \$(seq 100); do test -e /run/apt-locks-held && exit 0; sleep 0.05; done; exit 1"
 }
 
@@ -305,6 +311,11 @@ check_waiting_and_stopping() {
   ask_for "check-locked tempestas-agent 9.0.0"
   expect_status installed "a request while another apt held the lock for 5 seconds"
   release_apt_locks
+  hold_apt_locks 5 "$DOWNLOAD_LOCK"
+  ask_for "check-downloading tempestas-agent 9.0.1"
+  expect_status installed "a request while another apt held only its download lock for 5 seconds"
+  release_apt_locks
+  ask_for "check-back-again tempestas-agent 9.0.0"
   hold_apt_locks 120
   leave_request "check-stopped tempestas-agent 9.0.1"
   wait_for_state installing

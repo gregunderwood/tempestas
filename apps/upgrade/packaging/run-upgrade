@@ -29,6 +29,7 @@ request_id=""
 package=""
 version=""
 previous_version=""
+lock_wait_deadline=0
 
 # Cut before escaping, so the cut never splits an escape.
 encode_json_string() {
@@ -39,8 +40,13 @@ encode_json_string() {
   printf '"%s"' "$text"
 }
 
+# dpkg keeps the version of a package removed but not purged, which is not installed.
 read_installed_version() {
-  dpkg-query -W -f '${Version}' "$1" 2>/dev/null || true
+  local status version
+  read -r status version < <(dpkg-query -W -f '${db:Status-Status} ${Version}\n' "$1" 2>/dev/null || true) || true
+  if [ "${status:-}" = installed ]; then
+    echo "$version"
+  fi
 }
 
 write_status() {
@@ -169,12 +175,12 @@ is_only_waiting_for_a_lock() {
   grep -q '^E: Could not get lock' "$1"
 }
 
-# apt-get update does not take DPkg::Lock::Timeout for the lists lock, so it is tried again while that is all it hit.
-refresh_tempestas_source() {
-  local attempt_log deadline=$((SECONDS + APT_LOCK_WAIT_SECONDS))
+# apt's lists and download locks take no timeout, so a step is tried again while a held lock is all it hit.
+run_waiting_for_locks() {
+  local step="$1" attempt_log
   attempt_log="$(mktemp)"
-  until refresh_tempestas_source_once >"$attempt_log" 2>&1; do
-    if ! is_only_waiting_for_a_lock "$attempt_log" || [ "$SECONDS" -ge "$deadline" ]; then
+  until "$step" >"$attempt_log" 2>&1; do
+    if ! is_only_waiting_for_a_lock "$attempt_log" || [ "$SECONDS" -ge "$lock_wait_deadline" ]; then
       cat "$attempt_log"
       return 1
     fi
@@ -192,7 +198,8 @@ install_requested_version() {
 run_apt() {
   local apt_log
   apt_log="$(mktemp)"
-  if ! { refresh_tempestas_source && install_requested_version; } >"$apt_log" 2>&1; then
+  lock_wait_deadline=$((SECONDS + APT_LOCK_WAIT_SECONDS))
+  if ! { run_waiting_for_locks refresh_tempestas_source_once && run_waiting_for_locks install_requested_version; } >"$apt_log" 2>&1; then
     cat "$apt_log"
     finish failed "$(find_apt_error "$apt_log")"
   fi

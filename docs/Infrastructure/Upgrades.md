@@ -49,7 +49,7 @@ The unit refuses, before apt runs:
 - a request id other than letters, digits and dashes;
 - a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`,
   `tempestas-upgrade` and `tempestas-archive-keyring`, or one not installed on the box: an upgrade
-  installs nothing new;
+  installs nothing new, and a package removed but not purged counts as not installed;
 - a version that is not a plain Debian version, as `dpkg --validate-version` also checks: no
   epoch, no spaces, no path, and no trailing dash, which apt would read as "remove";
 - any package but `tempestas-agent` going back to an older version. A node returns to the agent it
