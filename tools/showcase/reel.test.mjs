@@ -1,12 +1,19 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   buildPlayerData,
   buildReelManifestItem,
   listReelMedia,
   parseArguments,
+  readStoryboard,
   renderReelComment,
 } from './reel.mjs';
+import { planReel } from './reel-plan.mjs';
+import { buildStoryboard } from './storyboard.mjs';
+import { buildInputs } from './storyboard-fixtures.mjs';
 
 const MEDIA = 'https://media.example/pr/252/b52ac50-20261202T090000Z';
 const HEAD = 'b52ac5035bf3424d167749bc6b2c64a02aed8ba1';
@@ -169,5 +176,33 @@ describe('the command line', () => {
     assert.throws(() => parseArguments(['render']), /Usage/);
     assert.throws(() => parseArguments(['comment', '252', MEDIA]), /Usage/);
     assert.throws(() => parseArguments(['publish', '252']), /Usage/);
+  });
+});
+
+describe('the reel’s storyboard', () => {
+  it('carries the words in narration.json onto its cards', () => {
+    const editedHeadline = 'Configuring a node took hand-written API calls';
+    const showcaseDir = mkdtempSync(join(tmpdir(), 'reel-narration-'));
+    const paths = {
+      storyboard: join(showcaseDir, 'storyboard.json'),
+      narration: join(showcaseDir, 'narration.json'),
+    };
+    writeFileSync(
+      paths.storyboard,
+      JSON.stringify(buildStoryboard(buildInputs())),
+    );
+    writeFileSync(
+      paths.narration,
+      JSON.stringify({
+        verified: { onScreen: editedHeadline },
+      }),
+    );
+
+    const storyboard = readStoryboard(paths, 270);
+    const verifiedCard = planReel(storyboard, {}).segments.find(
+      (segment) => segment.id === 'verified',
+    );
+
+    assert.equal(verifiedCard.card.heading, editedHeadline);
   });
 });

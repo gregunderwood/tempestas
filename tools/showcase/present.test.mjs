@@ -289,7 +289,15 @@ describe('the gate at head', () => {
 });
 
 describe('an existing storyboard', () => {
-  it('is never overwritten without --fresh, since it may hold edited narration', () => {
+  it('is rebuilt only with --fresh, and the refusal says the narration is kept', () => {
+    assert.match(
+      describeStoryboardProblem({ head: 'abc1234def' }, 'abc1234def', false),
+      /the words in narration.json are kept/,
+    );
+    assert.doesNotMatch(
+      describeStoryboardProblem({ head: 'abc1234def' }, 'abc1234def', false),
+      /lose/,
+    );
     assert.match(
       describeStoryboardProblem({ head: 'abc1234def' }, 'abc1234def', false),
       /already built, at this same head/,

@@ -40,6 +40,7 @@ Four pieces make a showcase, each run by a skill:
 - [../.claude/skills/present/SKILL.md](../.claude/skills/present/SKILL.md) — how to build, narrate and publish a PR's deck
 - [../tools/showcase/present.sh](../tools/showcase/present.sh) — checks review has ended, then writes the storyboard and the deck page; publishes the deck and posts the Presentation comment
 - [../tools/showcase/storyboard.mjs](../tools/showcase/storyboard.mjs) — turns the plan, the evidence, the PR body and the review rounds into scenes, and judges what is stale
+- [../tools/showcase/narration.mjs](../tools/showcase/narration.mjs) — applies the presenter's `narration.json` to the storyboard by scene id, for the deck and the reel
 - [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the deck's slides and `deck.css`
 - [../tools/showcase/deck-player.mjs](../tools/showcase/deck-player.mjs) — the deck page: one slide at a time, keys, swipe, notes and print
 - [../tools/showcase/evidence-comments.mjs](../tools/showcase/evidence-comments.mjs) — reads the evidence back from the PR's marked comments when this checkout has no manifest
@@ -405,8 +406,14 @@ tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/
   The `gate` check on GitHub must have passed at the PR's head; the deck's gate line comes from that
   check, never from the body. The head must be pushed, and its branch, if checked out here, free of
   uncommitted changes.
-- **It never overwrites a storyboard**, which may hold edited narration. `publish --local` rebuilds
-  the deck page from it; `--fresh` rebuilds it from the evidence and drops those edits.
+- **The presenter's words go in `dist/showcase/<pr>/narration.json`**, never in the storyboard. It
+  holds only the scenes they change, keyed by scene id, with any of `narration`, `onScreen` and
+  `content` (whose fields replace only those named). `render`, `publish`, the Presentation comment
+  and the reel all apply it, so it survives `--fresh`. An edited headline over 12 words is refused,
+  and an edit whose scene id is gone is printed as a warning and shown on no slide.
+- **The storyboard is a draft, rebuilt only with `--fresh`.** Without it, an existing storyboard
+  stops `present`: `publish --local` renders the deck page from it, and `--fresh` rebuilds it from
+  the evidence, keeping `narration.json`.
 - **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
   "before"), Change, See it (screenshots before and after, the walkthrough and then each chapter by
   its still), Under the hood (the API examples), Proof (red-green, the safety invariant, the gate
@@ -450,7 +457,8 @@ tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/
 ## A reel that plays by itself
 
 A deck needs a presenter. The reel tells the same story with nobody there: a 1920 × 1080, 30 fps
-mp4 of about one to two minutes, made from the storyboard `present` wrote.
+mp4 of about one to two minutes, made from the storyboard `present` wrote with `narration.json`
+applied, so its cards carry the same words as the deck.
 
 ```bash
 tools/showcase/present.sh <pr>                     # first: writes dist/showcase/<pr>/storyboard.json
