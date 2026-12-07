@@ -90,7 +90,7 @@ const ANSWER_RATING = /\b(blocking|important|nits?)\b/i;
 const ANSWER_RATING_REACH = 40;
 const ANSWER_OUTCOME_LEAD =
   /^(?:\*\*)?(?:fixed|left|declined|added|done)\b(?:[^`.:]|`[^`]*`)*?[.:](?:\*\*)?(?=\s|$)\s*/i;
-const BARE_KEPT_LEAD = /^(?:\*\*)?kept[.:](?:\*\*)?(?=\s|$)\s*/i;
+const BARE_KEPT_LEAD = /^kept[.:](?=\s|$)\s*/i;
 const LOCATION_LEAD =
   /^(?:`[^`]*`(?:\s*\([^)]*\))?(?:,?\s*(?:and\s+)?`[^`]*`)*)\s*:\s+/;
 const FIX_REQUEST = /\*\*Fix:\*\*/;
@@ -219,8 +219,7 @@ function readAnswerLead(firstLine) {
   return readBoldLead(firstLine) ?? firstLine.slice(0, ANSWER_RATING_REACH);
 }
 
-// The answer's own words follow its bold lead, or a bare "Fixed:", "Left." or "Kept." when there is none.
-// Many reasons open "Kept the ...", so only a bare "Kept." or "Kept:" is a lead.
+// Many reasons open "Kept the ...", so only a bare "Kept." or "Kept:" counts as an answer's lead.
 function dropAnswerLead(text) {
   const lead = readBoldLead(text);
   if (lead) {
