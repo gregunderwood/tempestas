@@ -45,6 +45,7 @@ class HttpFetcher:
         self.feed_watchdog = feed_watchdog
         self.clock = clock
         self.log = log
+        self.retried_connects = 0
 
     def fetch(self, url, write_chunk, max_bytes):
         try:
@@ -73,6 +74,7 @@ class HttpFetcher:
             except OSError as error:
                 if attempt_number == CONNECT_ATTEMPTS:
                     raise
+                self.retried_connects += 1
                 self.log(
                     "could not connect to %s:%d (%r), attempt %d of %d; trying again"
                     % (host, port, error, attempt_number, CONNECT_ATTEMPTS)

@@ -19,6 +19,7 @@ MAX_BYTES = 1024
 WATCHDOG_TIMEOUT_SECONDS = 8
 FEED = "feed"
 CONNECT_TIMED_OUT = 115
+READ_TIMED_OUT = 110
 
 
 def build_response(body, status_line=b"HTTP/1.1 200 OK", headers=None):
@@ -63,7 +64,7 @@ class FakeConnection:
         self.events.append("read")
         self.reads += 1
         if self.reads == self.read_that_fails:
-            raise OSError(CONNECT_TIMED_OUT)
+            raise OSError(READ_TIMED_OUT)
         if self.clock is not None:
             self.clock.advance_seconds(self.seconds_per_read)
         return self.response.read(size)
@@ -197,6 +198,7 @@ def test_connects_again_on_a_new_socket_when_a_connect_times_out():
     assert fetch.socket_module.sockets_made == 2
     assert fetch.connection.closes == 2
     assert len(fetch.logged) == 1
+    assert fetch.fetcher.retried_connects == 1
     assert "elantris:7000" in fetch.logged[0]
     assert str(CONNECT_TIMED_OUT) in fetch.logged[0]
 
@@ -218,7 +220,7 @@ def test_never_fetches_again_once_the_body_has_started():
     fetch = Fetch(build_response(body))
     fetch.connection.read_that_fails = 2
 
-    with pytest.raises(FetchFailed, match=str(CONNECT_TIMED_OUT)):
+    with pytest.raises(FetchFailed, match=str(READ_TIMED_OUT)):
         fetch(max_bytes=len(body))
     assert fetch.socket_module.sockets_made == 1
     assert fetch.received == body[:CHUNK_BYTES]

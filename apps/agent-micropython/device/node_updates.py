@@ -65,8 +65,8 @@ class NodeUpdates:
     def install(self, command):
         command_id = command["id"]
 
-        def report(state):
-            self.agent.send_update_status(command_id, state)
+        def report(state, reason=None):
+            self.agent.send_update_status(command_id, state, reason)
 
         try:
             slot = self.installer.install(command, report)
