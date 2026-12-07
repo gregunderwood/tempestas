@@ -20,6 +20,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     staleRoles: [],
     quietSensors: [],
     staleControls: [],
+    stuckOnControls: [],
     nodesOnline: 2,
     nodesTotal: 2,
     nodesPending: 0,
@@ -487,5 +488,54 @@ describe('App shell in a virtual environment', () => {
     expect(renderShell(statusOf()).environmentBanner()).toBeNull();
     TestBed.resetTestingModule();
     expect(renderShell(statusOf(), true, null).environmentBanner()).toBeNull();
+  });
+});
+
+// A welded relay looks exactly like a burner that obeyed, so this banner is the only one to say so.
+describe('App shell stuck-on banner', () => {
+  const burnerStuckOn = statusOf({
+    stuckOnControls: [
+      {
+        zoneSlug: 'greenhouse',
+        zoneName: 'Greenhouse',
+        role: 'co2_generator' as never,
+        turnedOffAt: '2026-01-10T12:00:00.000Z',
+        metric: 'co2',
+        risenBy: 45.4,
+      },
+    ],
+  });
+
+  function stuckOnBanner(element: HTMLElement): HTMLElement | null {
+    return element.querySelector<HTMLElement>('temp-stuck-on-banner .banner');
+  }
+
+  beforeEach(() => localStorage.clear());
+
+  it('names the zone and the burner still running after it was turned off', () => {
+    const { element } = renderShell(burnerStuckOn);
+    const banner = stuckOnBanner(element);
+    expect(banner?.querySelector('[role="alert"]')?.textContent).toBe(
+      'Greenhouse: CO₂ generator still running after it was turned off',
+    );
+    expect(banner?.textContent).toContain('CO₂ has risen 45 ppm');
+  });
+
+  it('offers no way to hide it', () => {
+    const { element } = renderShell(burnerStuckOn);
+    expect(stuckOnBanner(element)?.querySelector('button')).toBeNull();
+  });
+
+  it('goes as soon as a status no longer lists the burner', () => {
+    const { fixture, element, statusSignal } = renderShell(burnerStuckOn);
+    statusSignal.set(statusOf());
+    fixture.detectChanges();
+    expect(stuckOnBanner(element)).toBeNull();
+  });
+
+  it('sits above the page beside the quiet-sensor banner', () => {
+    const { element } = renderShell(burnerStuckOn);
+    const host = stuckOnBanner(element)?.closest('temp-stuck-on-banner');
+    expect(host?.parentElement).toBe(element.querySelector('.temp-content'));
   });
 });

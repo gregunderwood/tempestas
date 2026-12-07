@@ -1,9 +1,11 @@
 import {
+  DeviceRole,
   NodeKind,
   NodeStatus,
   type DayNightStats,
   type Node,
   type Reading,
+  type StuckOnControl,
   type SystemStatus,
   type Zone,
   type ZoneHistoryReport,
@@ -20,6 +22,10 @@ export const PROBE_OUT_REASON_WORDS = 'not found on the 1-wire bus';
 export const LONG_OUT_PROBE_SENSOR_ID = 'floor-probe';
 export const LONG_OUT_REASON_WORDS = 'could not be read over the 1-wire bus';
 const PROBE_QUIET_FOR_MILLISECONDS = 14 * 60_000;
+export const STUCK_ON_HEADLINE =
+  'Greenhouse: CO₂ generator still running after it was turned off';
+const BURNER_TURNED_OFF_MILLISECONDS_AGO = 4 * 60_000;
+const BURNER_CO2_RISE_PPM = 46;
 
 export function buildNode(): Node {
   return {
@@ -116,12 +122,34 @@ export function buildSystemStatus(now: Date): SystemStatus {
       },
     ],
     staleControls: [],
+    stuckOnControls: [],
     nodesOnline: 1,
     nodesTotal: 1,
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: null,
     sentAt: now.toISOString(),
+  };
+}
+
+// The fake driver's relays always obey, so a burner running against its command is only reached here.
+export function buildSystemStatusWithBurnerStuckOn(now: Date): SystemStatus {
+  return {
+    ...buildSystemStatus(now),
+    stuckOnControls: [buildStuckOnBurner(now)],
+  };
+}
+
+function buildStuckOnBurner(now: Date): StuckOnControl {
+  return {
+    zoneSlug: 'greenhouse',
+    zoneName: ZONE_DISPLAY_NAME,
+    role: DeviceRole.Co2Generator,
+    turnedOffAt: new Date(
+      now.getTime() - BURNER_TURNED_OFF_MILLISECONDS_AGO,
+    ).toISOString(),
+    metric: 'co2',
+    risenBy: BURNER_CO2_RISE_PPM,
   };
 }
 

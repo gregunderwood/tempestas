@@ -92,7 +92,7 @@ decided. `run.json` beside it holds every observation.
 | `broker-restart`     | At 02:00, with the pumphouse at 0.5 C so its heat runs, the broker restarts at minute 3                         | The heater runs; every node is back on both servers within 2 min; no relay changes for 2 min across the restart; nothing retained after it                                                                  | 6 sim min, plus `up.sh`  |
 | `spring-forward`     | From 01:52 on 2026-03-08, BC's last spring-forward, at 2 C                                                      | The rules run once every 10 s step and judge by local time on both sides of the change; the night branch runs the burner, is running it once the clocks change, and it **holds** after; no retained command | 10 sim min, plus `up.sh` |
 | `fall-back`          | From the first 01:52 on 2025-11-02, through the repeated hour                                                   | The same                                                                                                                                                                                                    | 10 sim min, plus `up.sh` |
-| `burner-sticks-on`   | By day at 1395 ppm, the burner's relay sticks at minute 2 while it runs, before the 1500 ppm cut-off            | The burner runs below 1400 ppm; the leader reports a problem naming `co2_generator` within 10 min; no retained command                                                                                      | 14 sim min, plus `up.sh` |
+| `burner-sticks-on`   | By day at 1395 ppm, the burner's relay sticks at minute 2 while it runs, before the 1500 ppm cut-off            | The burner runs below 1400 ppm; the leader reports a problem naming `co2_generator` within 12 min; no retained command                                                                                      | 16 sim min, plus `up.sh` |
 
 - **`mosquitto_sub` must be on the host's `PATH`.** `no-retained-command` looks at
   the broker with it, and without it every look fails with "the broker was never
@@ -131,10 +131,11 @@ check <file> --site <snapshot>` refuses an event or expectation naming a node
   has kept daylight time since 2026-03-08, so those two dates are the last
   changes tzdata has. `rules-follow-local-time` fails if the timeline never
   crossed one, so a slow `up.sh` cannot pass it by missing the change.
-- **`burner-sticks-on` fails today, and is right to.** Nothing notices a burner
-  that keeps burning after the leader turned it off: the layer 3 check in
-  [docs/Safety.md](../../docs/Safety.md#layer-3--bounded-run-time-on-the-burner)
-  does not exist yet. That is #287.
+- **`burner-sticks-on` is caught by the stuck-on check.** The leader waits for the
+  burner's in-flight CO2 to reach the air after its off command, then reports a
+  steady rise as a problem naming `co2_generator`; see layer 3 in
+  [docs/Safety.md](../../docs/Safety.md#layer-3--bounded-run-time-on-the-burner).
+  `cold-snap` and `stale-co2` raise no such problem, since their burners obey.
 - **A lost node's lines.** A clean stop drives every line to its failsafe on the
   way out, so `node-stops-cleanly` sees the burner off while the leader still
   calls its pin unknown. A killed agent drives nothing, and the world holds each
