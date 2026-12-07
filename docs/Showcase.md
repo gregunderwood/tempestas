@@ -35,6 +35,8 @@ Four pieces make a showcase, each run by a skill:
 - [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh) — makes each capture tool wait its turn for its stack, and names the run it waits for
 - [../tools/showcase/red-green.sh](../tools/showcase/red-green.sh) — runs the plan's regression specs at the merge-base and at head, and posts the proof
 - [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
+- [../tools/showcase/scenarios.sh](../tools/showcase/scenarios.sh) — plays the plan's sandbox scenarios at the merge-base and at head, and posts the comparison
+- [../tools/showcase/scenario-comparison.mjs](../tools/showcase/scenario-comparison.mjs) — reads each side's `run.json` into runtime and time in range, judges each scenario and renders the comment
 - [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
 - [../tools/showcase/known-routes.mjs](../tools/showcase/known-routes.mjs) — the web pages and API routes this checkout has, for the plan's check
 - [../.claude/skills/present/SKILL.md](../.claude/skills/present/SKILL.md) — how to build, narrate and publish a PR's deck
@@ -98,14 +100,15 @@ obligations), then a fenced block tagged `json showcase-plan` holding:
 
 `details` depends on the kind:
 
-| `kind`                                              | `details`                                                                                                                                                   |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screenshots`                                       | `{ "pages": ["nodes/sim-pi", "reports=reports/runtime"], "mode": "before-after \| after-only", "history": false }`, the `tools/pr-screenshots.sh` arguments |
-| `walkthrough`                                       | `{ "script": "apps/web-e2e/src/walkthroughs/<name>.walk.ts" }`                                                                                              |
-| `api-examples`                                      | `{ "requests": [{ "name": "…", "method": "GET\|POST\|PUT\|PATCH\|DELETE", "path": "/api/…", "body": {}, "expectStatus": 200 }] }`                           |
-| `red-green`                                         | `{ "specs": ["apps/server/src/app/…/x.spec.ts"] }`, Vitest specs run by their Nx project                                                                    |
-| `safety`                                            | `{ "invariant": "…", "provenBy": ["spec or bench run"] }`                                                                                                   |
-| `event-timeline`, `scenario-comparison`, `terminal` | `{}` for now, described in `proves` and `setup`                                                                                                             |
+| `kind`                       | `details`                                                                                                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshots`                | `{ "pages": ["nodes/sim-pi", "reports=reports/runtime"], "mode": "before-after \| after-only", "history": false }`, the `tools/pr-screenshots.sh` arguments |
+| `walkthrough`                | `{ "script": "apps/web-e2e/src/walkthroughs/<name>.walk.ts" }`                                                                                              |
+| `api-examples`               | `{ "requests": [{ "name": "…", "method": "GET\|POST\|PUT\|PATCH\|DELETE", "path": "/api/…", "body": {}, "expectStatus": 200 }] }`                           |
+| `red-green`                  | `{ "specs": ["apps/server/src/app/…/x.spec.ts"] }`, Vitest specs run by their Nx project                                                                    |
+| `safety`                     | `{ "invariant": "…", "provenBy": ["spec or bench run"] }`                                                                                                   |
+| `scenario-comparison`        | `{ "scenarios": ["cold-snap", "stale-co2"] }`, names of files in `tools/sandbox/scenarios`, played by `tools/showcase/scenarios.sh`                         |
+| `event-timeline`, `terminal` | `{}` for now, described in `proves` and `setup`                                                                                                             |
 
 Two conventions the format leaves to prose:
 
@@ -122,7 +125,7 @@ changes.
 ### Posting and reading a plan
 
 ```bash
-node tools/showcase/plan-comment.mjs check <plan.json>          # refuses an invalid plan, warns about unknown pages and routes
+node tools/showcase/plan-comment.mjs check <plan.json>          # refuses an invalid plan, warns about unknown pages, routes and scenarios
 node tools/showcase/plan-comment.mjs render <plan.json>         # prints the comment
 node tools/showcase/plan-comment.mjs post <issue> <plan.json>   # posts it, or updates the issue's plan comment
 node tools/showcase/plan-comment.mjs read <issue>               # prints the issue's plan as JSON
@@ -132,11 +135,12 @@ node tools/showcase/plan-comment.mjs read <issue>               # prints the iss
   plan by changing the file and posting again, never by editing the comment.
 - **The check refuses** an unknown kind, a missing field, an id that is not kebab-case or is
   repeated, a key the plan, its story, an evidence item, its `details` or a request does not take,
-  and a screenshot page written as a route pattern, such as `nodes/:slug`, since a page must be
-  concrete to be shot.
+  a screenshot page written as a route pattern, such as `nodes/:slug`, since a page must be
+  concrete to be shot, and a scenario comparison whose `scenarios` is not a list of names.
 - **It warns** about a screenshot page with no route in `apps/web/src/app/app.routes.ts` or the
   report tabs in `apps/web/src/app/features/reports/report-tabs.ts`, and a request no
-  `apps/server` controller handles. That is right only when the issue adds the page or route.
+  `apps/server` controller handles, and a scenario with no file in `tools/sandbox/scenarios`. That
+  is right only when the issue adds the page, route or scenario.
   Child routes of other features are not followed. A controller whose paths it cannot read, even
   through the string constants in its own folder, is named in a warning rather than skipped.
 - **A tool reads the plan** by importing `fetchPlan` from `plan-comment.mjs`, or by finding the
@@ -245,6 +249,59 @@ tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-con
 - **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
   the failing tests at the base with the first line of each failure.
 
+## Comparing scenarios
+
+A rule or control change is shown by what it does to the equipment: the same
+[sandbox scenarios](../tools/sandbox/README.md#scenarios-failures-and-edges-checked-every-time)
+played on the merge-base and on the branch. Like the tools above, it runs from the PR's pushed,
+clean head, and reads the plan's `scenario-comparison` items, or the scenarios named after the PR.
+
+```bash
+tools/showcase/scenarios.sh <pr>                                  # every scenario-comparison item in the plan
+tools/showcase/scenarios.sh <pr> cold-snap                        # only this scenario
+tools/showcase/scenarios.sh --local origin/main broker-restart    # post and upload nothing
+```
+
+- **Each side is `tools/sandbox/scenario.sh` from its own checkout**: the merge-base in a temporary
+  worktree, then head, as the virtual environments `scenarios-base` and `scenarios-head`, one
+  scenario at a time. Each builds from its checkout's sample site, so a change to the site's rules
+  shows too. Both play head's scenario file, so they are judged by the same expectations, and a
+  scenario the PR adds is tried on the base as well: a base that cannot play it says so.
+- **It is slow.** At 1x a scenario plays in real time, plus under a minute for `up.sh` on each
+  side, so `broker-restart` takes about 13 minutes in all and the safety set about two and a
+  quarter hours. Run it in the background. It needs what the sandbox needs, `mosquitto` and
+  `mosquitto_sub` on the `PATH` among them.
+- **It takes the `scenarios` stack lock** for the whole run, so two runs queue rather than compete
+  for the sandbox's slots: see [Waiting for a stack](#waiting-for-a-stack). A queued run waits up
+  to 4 hours, long enough for a safety set ahead of it, unless `SHOWCASE_LOCK_WAIT` says otherwise.
+- **The comment**, marked `<!-- showcase-scenarios -->`, shows for each planned item and scenario
+  pass or fail per expectation on each side, how long each side took with `up.sh`, the runtime of
+  every wired relay with a role, and each zone's time in range and lowest temperature, with how far
+  it came below or stayed above the band's floor. Time in range is read
+  from `run.json`'s looks, each held until the next for at most a minute, against the band the
+  Reports page reads from the zone's rules: above its highest heat on-setpoint, below its lowest
+  cool one. Each side's `report.html` chart and `run.json` are linked, and `scenarios.json` holds
+  it all.
+- **The manifest gets one item per planned id**, with `files.data` the `scenarios.json` and
+  `files["<scenario>-base-report"]`, `-base-run`, `-head-report` and `-head-run` each side's files.
+  Its summary names how many expectations passed on each side and how long each took.
+- **An expectation that fails at head is still posted**, since a reviewer must see it, and the tool
+  exits 1. A scenario head could not play is not evidence: the report is printed, nothing is
+  posted, and it exits 3. A merge-base that could not play is posted as such.
+
+### The safety set
+
+A change under `apps/server/src/app/rules` or the hardware seam, `apps/server/src/app/hardware`,
+plans these scenarios in a `scenario-comparison` item, whatever else it picks, since each checks a
+promise in [Safety.md](Safety.md) that such a change could break:
+
+```json
+{ "scenarios": ["stale-co2", "cold-snap", "node-stops-cleanly", "node-killed", "broker-restart", "spring-forward", "fall-back"] }
+```
+
+`burner-sticks-on` is left out while it fails on every checkout: nothing yet notices a burner that
+keeps burning after the leader turned it off. Add it once that check exists.
+
 ## Waiting for a stack
 
 Each throwaway stack takes one run at a time: the screenshots use 7020 and 4220, the walkthroughs,
@@ -257,7 +314,8 @@ refusing, so an agent runs each tool once and waits for it.
   The screenshots and the API examples name theirs by server port, `screenshots-7020` and
   `api-examples-7050`, so a run moved to other ports with `PR_SCREENSHOTS_SERVER_PORT` or
   `SHOWCASE_SERVER_PORT` goes alongside instead of queueing. The e2e stack has one lock, `e2e`,
-  whatever its ports, since its database name is fixed.
+  whatever its ports, since its database name is fixed. The scenario comparison has one,
+  `scenarios`, since each side's virtual environment takes the lowest free sandbox slot.
 - **A run that has to wait says once who it waits for**:
   `waiting for the screenshots-7020 stack: PR #258 in 258-walkthrough-recorder`, the PR and the
   worktree, or the tool's name for a run with no PR.
@@ -270,8 +328,8 @@ refusing, so an agent runs each tool once and waits for it.
   process group, the next run to take the lock clears what is still listed before it starts. The
   watcher ignores SIGTERM and SIGHUP, so a run whose whole group is told to stop keeps the stack
   until its own tear-down has finished.
-- **It gives up after 45 minutes**, or `SHOWCASE_LOCK_WAIT` seconds, and refuses with the holder
-  named, so a hung run never blocks the rest forever.
+- **It gives up after 45 minutes**, 4 hours for the `scenarios` stack, or `SHOWCASE_LOCK_WAIT`
+  seconds, and refuses with the holder named, so a hung run never blocks the rest forever.
 - **The port check still follows the lock**, for anything outside the tools holding a port, such as
   a dev server or a stray process: the tool refuses and names the port, as before.
 - **A tool started by another, such as `tools/e2e-stack.sh` under the recorders**, runs in its
