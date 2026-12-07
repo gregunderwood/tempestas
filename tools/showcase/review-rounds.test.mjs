@@ -548,6 +548,18 @@ describe('the outcome of each answer the review-round skill offers', () => {
     assert.equal(answers[4].text, 'The longer name says more.');
   });
 
+  it('keeps a reason that opens with Kept after a bold lead, whole', () => {
+    const [declined, rated] = parseAnswers(`## Round 1 addressed
+
+1. **Declined.** Kept the two scripts apart, since they differ. More here.
+2. **Important, declined.** Kept the two scripts apart.`);
+    assert.equal(
+      declined.text,
+      'Kept the two scripts apart, since they differ. More here.',
+    );
+    assert.equal(rated.text, 'Kept the two scripts apart.');
+  });
+
   it('labels every answered outcome, and leaves only unanswered without one', () => {
     const unlabelled = Object.values(OUTCOMES).filter(
       (outcome) => !ANSWER_LABELS[outcome],
