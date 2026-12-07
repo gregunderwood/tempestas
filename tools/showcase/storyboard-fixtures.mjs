@@ -243,8 +243,11 @@ export const ADDRESSED_COMMENT = `## Round 1 addressed
 
 1. **Important, fixed.** The card now reads the revision from the node's state.`;
 
-export function answerRoundOneAs(answerLead) {
-  return ADDRESSED_COMMENT.replace('**Important, fixed.**', answerLead);
+export function buildCommentsAnsweredAs(answerLead) {
+  const answer = ADDRESSED_COMMENT.replace('**Important, fixed.**', answerLead);
+  return buildInputs().comments.map((comment) =>
+    comment.body === ADDRESSED_COMMENT ? { ...comment, body: answer } : comment,
+  );
 }
 
 export const PULL_REQUEST_BODY = `Closes #244.

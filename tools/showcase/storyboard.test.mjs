@@ -25,7 +25,7 @@ import {
   SCREENSHOTS_COMMENT,
   WALKTHROUGH_COMMENT,
   WALKTHROUGH_ITEM,
-  answerRoundOneAs,
+  buildCommentsAnsweredAs,
   buildInputs,
 } from './storyboard-fixtures.mjs';
 import { buildManifestItems, buildPlayerEntry } from './walkthrough-media.mjs';
@@ -733,11 +733,7 @@ describe('a spec proof', () => {
 
 describe('the narration of an answered finding', () => {
   function narrateReview(answerLead) {
-    const comments = buildInputs().comments.map((comment) =>
-      comment.id === 3
-        ? { ...comment, body: answerRoundOneAs(answerLead) }
-        : comment,
-    );
+    const comments = buildCommentsAnsweredAs(answerLead);
     return findScene(buildStoryboard(buildInputs({ comments })), 'review')
       .narration;
   }

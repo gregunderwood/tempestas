@@ -13,7 +13,7 @@ import {
   OLD_COMMIT,
   RED_GREEN_ITEM,
   WALKTHROUGH_ITEM,
-  answerRoundOneAs,
+  buildCommentsAnsweredAs,
   buildInputs,
 } from './storyboard-fixtures.mjs';
 
@@ -284,12 +284,9 @@ describe('escaping', () => {
 
 describe('the answer on a finding card', () => {
   function renderReviewSlide(answerLead) {
-    const comments = buildInputs().comments.map((comment) =>
-      comment.id === 3
-        ? { ...comment, body: answerRoundOneAs(answerLead) }
-        : comment,
-    );
-    const storyboard = buildStoryboardForDeck({ comments });
+    const storyboard = buildStoryboardForDeck({
+      comments: buildCommentsAnsweredAs(answerLead),
+    });
     return findSlide(renderDeck(storyboard)['index.html'], 'review');
   }
 
