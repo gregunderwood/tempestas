@@ -207,7 +207,9 @@ def test_gives_up_when_every_connect_attempt_times_out():
     fetch = Fetch(build_response(BODY))
     fetch.connection.connects_left_to_time_out = CONNECT_ATTEMPTS
 
-    with pytest.raises(FetchFailed, match=str(CONNECT_TIMED_OUT)):
+    with pytest.raises(
+        FetchFailed, match="elantris:7000 in %d attempts.*%d" % (CONNECT_ATTEMPTS, CONNECT_TIMED_OUT)
+    ):
         fetch()
     assert fetch.socket_module.sockets_made == CONNECT_ATTEMPTS
     assert fetch.connection.closes == CONNECT_ATTEMPTS

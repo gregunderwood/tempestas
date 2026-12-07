@@ -73,7 +73,10 @@ class HttpFetcher:
                 return self.open_stream_once(scheme, host, port)
             except OSError as error:
                 if attempt_number == CONNECT_ATTEMPTS:
-                    raise
+                    raise FetchFailed(
+                        "could not connect to %s:%d in %d attempts: %r"
+                        % (host, port, CONNECT_ATTEMPTS, error)
+                    ) from error
                 self.retried_connects += 1
                 self.log(
                     "could not connect to %s:%d (%r), attempt %d of %d; trying again"

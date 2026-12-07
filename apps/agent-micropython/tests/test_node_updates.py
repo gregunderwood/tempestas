@@ -87,6 +87,17 @@ def test_installs_an_update_from_the_bound_controller_and_restarts_into_it(store
     assert node.resets == [True]
 
 
+def test_passes_the_installers_reason_on_with_its_status(store):
+    node = AgentUnderTest(
+        store=store, installer=FakeInstaller(verifying_reason="downloaded after 2 connect retries")
+    )
+    node.heartbeat()
+
+    send_update(node)
+
+    assert ("update-1", "verifying", "downloaded after 2 connect retries") in update_statuses(node)
+
+
 def test_reports_a_failed_install_and_keeps_running(store):
     node = AgentUnderTest(store=store, installer=FakeInstaller(failure="only 10 bytes of flash are free"))
     node.heartbeat()
