@@ -92,8 +92,9 @@ phone shot, and `publish` uploads the crop with the page.
 tools/showcase/present.sh publish --local <pr>
 ```
 
-It renders the storyboard with `narration.json` applied into `dist/showcase/<pr>/deck/index.html`
-and uploads and posts nothing. Open the page in a browser, or shoot it with Playwright, and step through every slide: the
+It voices each slide's narration with Amazon Polly into `dist/showcase/<pr>/deck/narration/`, then
+renders the storyboard with `narration.json` applied into `dist/showcase/<pr>/deck/index.html`, and
+uploads and posts nothing. Without an AWS sign-in it warns and renders the deck muted. Open the page in a browser, or shoot it with Playwright, and step through every slide: the
 arrow keys or a swipe move between slides, and N shows the speaker notes. Fix what reads badly in
 `narration.json`, then render again.
 
@@ -103,18 +104,29 @@ arrow keys or a swipe move between slides, and N shows the speaker notes. Fix wh
 AWS_PROFILE=wayfinder tools/showcase/present.sh publish <pr>
 ```
 
-It refuses a storyboard built before the PR's head. It renders the page again, uploads `index.html`,
-`deck.css` and any crops in `crops/` to `pr/<pr>/deck/` in the PR media bucket, and posts, or
+It refuses a storyboard built before the PR's head. It voices any slide whose words have no clip
+yet, reusing the clips already published, renders the page again, uploads `index.html`, `deck.css`,
+any crops in `crops/` and the clips in `narration/` to `pr/<pr>/deck/` in the PR media bucket, and posts, or
 updates, the comment marked `<!-- showcase-presentation -->` with the deck's link and the stale
 and left-out evidence. A rerun replaces the deck under the same URL and updates the same comment.
 
-Open the link from the comment to check the published deck: every picture shows, and the
-walkthrough slide plays its video. Anyone who can read the PR can open it.
+Open the link from the comment to check the published deck: every picture shows, the
+walkthrough slide plays its video, and Play all reads the deck through. Anyone who can read the PR
+can open it.
+
+### The narration's voice and cost
+
+Each run prints the voice, the clips voiced and reused, and the characters sent to Polly with
+their cost. The voice is Ruth, a neural en-US voice, at $16 a million characters: a first publish
+of a ten-slide deck costs a few cents, and a republish with no narration edits costs nothing. To
+change the voice, set `POLLY_VOICE` in `tools/showcase/narration-audio.mjs` to another neural voice
+and publish again; every slide is then voiced again. Details are in
+[docs/Showcase.md](../../../docs/Showcase.md#spoken-narration).
 
 ## 6. Make the reel, if asked
 
-A reel tells the same story without a presenter, with the same `narration.json` applied. Once the
-narration is final:
+A reel tells the same story without a presenter, with the same `narration.json` applied and the
+deck's clips as its soundtrack, each part held until its clip ends. Once the narration is final:
 
 ```bash
 tools/showcase/reel.sh --local <pr>   # render it, then watch dist/showcase/<pr>/reel/player/reel.mp4

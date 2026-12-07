@@ -25,6 +25,7 @@ import {
   buildJoinArguments,
   buildPanArguments,
   buildPosterArguments,
+  buildSoundtrackArguments,
   buildWipeArguments,
   findPanDistance,
   readPngSize,
@@ -35,8 +36,10 @@ import {
   REEL_SECONDS_AT_LEAST,
   REEL_SECONDS_AT_MOST,
   SCREENSHOT_TIMING,
+  listNarrationPlacements,
   planReel,
 } from './reel-plan.mjs';
+import { POLLY_VOICE, findVoicedClips } from './narration-audio.mjs';
 import {
   NARRATION_FILE,
   readNarratedStoryboard,
@@ -56,6 +59,7 @@ export const REEL_ITEM_ID = 'reel';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const PLAYER_TEMPLATE = join(REPOSITORY_ROOT, 'tools/pr-video/player.html');
+const SILENT_REEL_FILE = 'reel-silent.mp4';
 const PLAYER_FILES = {
   page: 'index.html',
   data: 'videos.json',
@@ -67,6 +71,7 @@ const GIF_WIDTH = 800;
 const DOWNLOAD_ATTEMPTS = 3;
 const DOWNLOAD_FIRST_PAUSE_MILLISECONDS = 2000;
 const POSTER_SHARE_OF_TITLE_CARD = 0.6;
+const NARRATION_COLUMN_WIDTH = 13;
 
 const USAGE = `Usage, from tools/showcase/reel.sh:
   reel.mjs render <pr>
@@ -107,6 +112,7 @@ export function describeReelPaths(pullRequest) {
     storyboard: join(showcaseDir, 'storyboard.json'),
     narration: join(showcaseDir, NARRATION_FILE),
     reelDir,
+    deckDir: join(showcaseDir, 'deck'),
     plan: join(reelDir, 'reel.json'),
     mediaDir: join(reelDir, 'media'),
     picturesDir: join(reelDir, 'pictures'),
@@ -161,7 +167,7 @@ export function renderReelComment({
     marker,
     isOnOwnPullRequest ? '## Reel' : `## Reel of #${plan.pullRequest}`,
     '',
-    `A ${formatClock(plan.totalSeconds)} reel of ${subject} that plays by itself, made by \`tools/showcase/reel.sh\` from its storyboard at head \`${shortenCommit(plan.head)}\`. ${describePace(plan)}`,
+    `A ${formatClock(plan.totalSeconds)} reel of ${subject} that plays by itself, made by \`tools/showcase/reel.sh\` from its storyboard at head \`${shortenCommit(plan.head)}\`. ${describePace(plan)}${describeNarration(plan)}`,
     ...describeCapturedElsewhere(plan),
     '',
     ...plan.segments.map(
@@ -197,6 +203,14 @@ function describePace(plan) {
     return `${cards}; the walkthrough plays at its recorded pace.`;
   }
   return `${cards}; each walkthrough plays at its recorded pace.`;
+}
+
+export function describeNarration(plan) {
+  const narratedCount = plan.segments.filter(
+    (segment) => segment.narration,
+  ).length;
+  if (narratedCount === 0) return '';
+  return ` ${narratedCount} of its ${plan.segments.length} parts are narrated by Amazon Polly's ${POLLY_VOICE.voiceId} voice, each part held until its narration ends.`;
 }
 
 function describeCapturedElsewhere(plan) {
@@ -240,7 +254,11 @@ async function renderReel(pullRequestNumber, { isMissingMediaAllowed }) {
   const mediaUrls = listReelMedia(storyboard);
   const mediaFiles = await downloadMedia(mediaUrls, paths);
   if (!isMissingMediaAllowed) requireEveryDownload(mediaUrls, mediaFiles);
-  const plan = planReel(storyboard, describeDownloadedMedia(mediaFiles));
+  const plan = planReel(
+    storyboard,
+    describeDownloadedMedia(mediaFiles),
+    describeNarrationClips(storyboard, paths),
+  );
   writeJson(paths.plan, plan);
   await renderPictures(plan, paths);
   const segmentFiles = plan.segments.map((segment, index) =>
@@ -317,11 +335,22 @@ async function fetchOnce(url) {
   }
 }
 
+function describeNarrationClips(storyboard, paths) {
+  return Object.fromEntries(
+    Object.entries(findVoicedClips(storyboard, paths.deckDir)).map(
+      ([sceneId, clip]) => {
+        const file = join(paths.deckDir, clip);
+        return [sceneId, { file, seconds: measureMediaSeconds(file) }];
+      },
+    ),
+  );
+}
+
 function describeDownloadedMedia(mediaFiles) {
   return Object.fromEntries(
     Object.entries(mediaFiles).map(([url, file]) => [
       url,
-      { seconds: isVideo(file) ? measureVideoSeconds(file) : null },
+      { seconds: isVideo(file) ? measureMediaSeconds(file) : null },
     ]),
   );
 }
@@ -330,7 +359,7 @@ function isVideo(file) {
   return file.endsWith('.mp4');
 }
 
-function measureVideoSeconds(file) {
+function measureMediaSeconds(file) {
   const output = execFileSync(
     readFfprobePath(),
     ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file],
@@ -437,6 +466,10 @@ function encodeScreenshotsSegment(
       [readImageSize(before), readImageSize(after)],
       SCREENSHOT_TIMING.beforeSeconds,
     ),
+    afterSeconds:
+      segment.seconds -
+      SCREENSHOT_TIMING.beforeSeconds -
+      SCREENSHOT_TIMING.wipeSeconds,
     output,
   });
 }
@@ -451,6 +484,7 @@ function encodeWalkthroughSegment(
     clip: mediaFiles[segment.clip.video],
     overlay: picturePath(paths, index, 'overlay'),
     seconds: segment.seconds,
+    recordedSeconds: segment.clip.recordedSeconds,
     output,
   });
 }
@@ -465,7 +499,9 @@ function writePlayer(plan, segmentFiles, paths) {
   const listFile = join(paths.segmentsDir, 'segments.txt');
   writeFileSync(listFile, renderConcatList(segmentFiles));
   const video = join(paths.playerDir, PLAYER_FILES.video);
-  runFfmpeg(buildJoinArguments({ listFile, output: video }));
+  const silentVideo = join(paths.segmentsDir, SILENT_REEL_FILE);
+  runFfmpeg(buildJoinArguments({ listFile, output: silentVideo }));
+  addSoundtrack(plan, silentVideo, video);
   runFfmpeg(
     buildPosterArguments({
       video,
@@ -477,13 +513,24 @@ function writePlayer(plan, segmentFiles, paths) {
   writeJson(join(paths.playerDir, PLAYER_FILES.data), buildPlayerData(plan));
 }
 
+function addSoundtrack(plan, silentVideo, video) {
+  const placements = listNarrationPlacements(plan);
+  if (placements.length === 0) {
+    copyFileSync(silentVideo, video);
+    return;
+  }
+  runFfmpeg(
+    buildSoundtrackArguments({ video: silentVideo, placements, output: video }),
+  );
+}
+
 function reportReel(plan, paths) {
   console.log(
     `\nThe reel: ${formatClock(plan.totalSeconds)} in ${plan.segments.length} parts.`,
   );
   for (const segment of plan.segments) {
     console.log(
-      `  ${formatClock(segment.startsAt)}  ${segment.seconds.toFixed(1).padStart(5)} s  ${segment.kind.padEnd(11)} ${segment.title}`,
+      `  ${formatClock(segment.startsAt)}  ${segment.seconds.toFixed(1).padStart(5)} s  ${segment.kind.padEnd(11)} ${describeSegmentNarration(segment)}  ${segment.title}`,
     );
   }
   for (const item of plan.leftOut) {
@@ -500,6 +547,13 @@ function reportReel(plan, paths) {
     );
   }
   console.log(`  ${join(paths.playerDir, PLAYER_FILES.video)}`);
+}
+
+function describeSegmentNarration(segment) {
+  if (!segment.narration) return 'silent'.padEnd(NARRATION_COLUMN_WIDTH);
+  return `voice ${segment.narration.seconds.toFixed(1)} s`.padEnd(
+    NARRATION_COLUMN_WIDTH,
+  );
 }
 
 function printReelComment(

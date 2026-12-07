@@ -18,6 +18,7 @@ import {
   readNarration,
   warnOfOrphanedEdits,
 } from './narration.mjs';
+import { findVoicedClips } from './narration-audio.mjs';
 import { manifestPath } from './showcase-manifest.mjs';
 import { readChangedFilesSinceCapture } from './capture-changes.mjs';
 import { buildStoryboard, shortenCommit } from './storyboard.mjs';
@@ -383,7 +384,9 @@ async function warnOfUnreachableMedia(media) {
 }
 
 function writeDeckFiles(storyboard, paths) {
-  const deckFiles = renderDeck(storyboard);
+  const deckFiles = renderDeck(storyboard, {
+    narrationClips: findVoicedClips(storyboard, paths.deckDir),
+  });
   for (const [deckPath, content] of Object.entries(deckFiles)) {
     const file = join(paths.deckDir, deckPath);
     mkdirSync(dirname(file), { recursive: true });
