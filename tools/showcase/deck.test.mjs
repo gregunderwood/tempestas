@@ -13,11 +13,12 @@ import {
   OLD_COMMIT,
   RED_GREEN_ITEM,
   WALKTHROUGH_ITEM,
+  answerRoundOneAs,
   buildInputs,
 } from './storyboard-fixtures.mjs';
 
-function buildStoryboardForDeck() {
-  const inputs = buildInputs();
+function buildStoryboardForDeck(overrides) {
+  const inputs = buildInputs(overrides);
   return buildStoryboard({
     ...inputs,
     evidence: combineEvidence(
@@ -278,6 +279,50 @@ describe('the media a deck needs', () => {
 describe('escaping', () => {
   it('escapes markup in slide text', () => {
     assert.equal(escapeHtml('<b> & </b>'), '&lt;b&gt; &amp; &lt;/b&gt;');
+  });
+});
+
+describe('the answer on a finding card', () => {
+  function renderReviewSlide(answerLead) {
+    const comments = buildInputs().comments.map((comment) =>
+      comment.id === 3
+        ? { ...comment, body: answerRoundOneAs(answerLead) }
+        : comment,
+    );
+    const storyboard = buildStoryboardForDeck({ comments });
+    return findSlide(renderDeck(storyboard)['index.html'], 'review');
+  }
+
+  it('labels a Partly fixed answer with its fix', () => {
+    const slide = renderReviewSlide('**Important, partly fixed.**');
+    assert.match(
+      slide,
+      /<b>Partly fixed:<\/b> The card now reads the revision from the node's state\.<\/p>/,
+    );
+    assert.doesNotMatch(slide, /The answer is not on the PR/);
+  });
+
+  it('labels a Left answer with its reason, not as Declined', () => {
+    const slide = renderReviewSlide('**Important, left.**');
+    assert.match(
+      slide,
+      /<b>Left:<\/b> The card now reads the revision from the node's state\.<\/p>/,
+    );
+    assert.doesNotMatch(slide, /Declined|The answer is not on the PR/);
+  });
+
+  it('says the answer is not on the PR only for a finding with no answer', () => {
+    const comments = buildInputs().comments.filter(
+      (comment) => comment.id !== 3,
+    );
+    const slide = findSlide(
+      renderDeck(buildStoryboardForDeck({ comments }))['index.html'],
+      'review',
+    );
+    assert.match(
+      slide,
+      /<p class="finding-fix">The answer is not on the PR\.<\/p>/,
+    );
   });
 });
 

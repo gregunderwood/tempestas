@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  ANSWER_LABELS,
+  OUTCOMES,
   describeReviewState,
   listHardeningFindings,
   parseAnswers,
@@ -286,12 +288,9 @@ describe('real review comments, rated under headings (#252)', () => {
     );
   });
 
-  it('reads a plain Left. answer to a nit as declined', () => {
+  it('reads a plain Left. answer to a nit as left', () => {
     const answers = parseAnswers(comments[5].body);
-    assert.equal(
-      answers.find((answer) => answer.number === 4).outcome,
-      'declined',
-    );
+    assert.equal(answers.find((answer) => answer.number === 4).outcome, 'left');
     assert.equal(
       answers.find((answer) => answer.number === 2).outcome,
       'fixed',
@@ -404,7 +403,7 @@ describe('real review comments, answered with a rating in the explanation (#296)
     const leftAnswer = parseAnswers(comments[1].body).find(
       (answer) => answer.number === 6,
     );
-    assert.equal(leftAnswer.outcome, 'declined');
+    assert.equal(leftAnswer.outcome, 'left');
     assert.equal(leftAnswer.rating, null);
   });
 
@@ -526,5 +525,33 @@ describe('plain text from code', () => {
       toPlainText('adds `test/**/*.spec.ts` to **the** include'),
       'adds test/**/*.spec.ts to the include',
     );
+  });
+});
+
+describe('the outcome of each answer the review-round skill offers', () => {
+  const answers = parseAnswers(`## Round 1 addressed
+
+1. **Blocking, fixed.** The check now runs first.
+2. **Important, partly fixed.** The retry count now shows; the timer does not.
+3. **Important, declined.** The two scripts differ enough to keep apart.
+4. **Important, left.** The old name stays until the next release.
+5. Kept. The longer name says more.`);
+
+  it('reads Left and Kept as left, apart from Declined', () => {
+    assert.deepEqual(
+      answers.map((answer) => answer.outcome),
+      ['fixed', 'partly fixed', 'declined', 'left', 'left'],
+    );
+  });
+
+  it('keeps the words after a Kept. lead as the reason', () => {
+    assert.equal(answers[4].text, 'The longer name says more.');
+  });
+
+  it('labels every answered outcome, and leaves only unanswered without one', () => {
+    const unlabelled = Object.values(OUTCOMES).filter(
+      (outcome) => !ANSWER_LABELS[outcome],
+    );
+    assert.deepEqual(unlabelled, [OUTCOMES.unanswered]);
   });
 });

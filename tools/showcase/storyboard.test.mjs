@@ -25,6 +25,7 @@ import {
   SCREENSHOTS_COMMENT,
   WALKTHROUGH_COMMENT,
   WALKTHROUGH_ITEM,
+  answerRoundOneAs,
   buildInputs,
 } from './storyboard-fixtures.mjs';
 import { buildManifestItems, buildPlayerEntry } from './walkthrough-media.mjs';
@@ -727,6 +728,34 @@ describe('a spec proof', () => {
         provenBy,
       );
     }
+  });
+});
+
+describe('the narration of an answered finding', () => {
+  function narrateReview(answerLead) {
+    const comments = buildInputs().comments.map((comment) =>
+      comment.id === 3
+        ? { ...comment, body: answerRoundOneAs(answerLead) }
+        : comment,
+    );
+    return findScene(buildStoryboard(buildInputs({ comments })), 'review')
+      .narration;
+  }
+
+  it('reads a Partly fixed answer under the same label as its card', () => {
+    assert.match(
+      narrateReview('**Important, partly fixed.**'),
+      /Partly fixed: The card now reads the revision from the node's state\./,
+    );
+  });
+
+  it('reads a Left answer as Left, not Declined', () => {
+    const narration = narrateReview('**Important, left.**');
+    assert.match(
+      narration,
+      /Left: The card now reads the revision from the node's state\./,
+    );
+    assert.doesNotMatch(narration, /Declined|not on the PR/);
   });
 });
 

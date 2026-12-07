@@ -15,8 +15,16 @@ export const OUTCOMES = {
   fixed: 'fixed',
   partlyFixed: 'partly fixed',
   declined: 'declined',
+  left: 'left',
   unanswered: 'unanswered',
 };
+export const ANSWER_LABELS = {
+  [OUTCOMES.fixed]: 'Fixed',
+  [OUTCOMES.partlyFixed]: 'Partly fixed',
+  [OUTCOMES.declined]: 'Declined',
+  [OUTCOMES.left]: 'Left',
+};
+export const UNANSWERED_TEXT = 'The answer is not on the PR.';
 export const ROUND_CAP = 3;
 
 const REVIEW_ROUND_OPENING = /^\s*(?:#{1,3}\s*)?Review round (\d+)\b/i;
@@ -81,7 +89,7 @@ const ANSWER_OUTCOME =
 const ANSWER_RATING = /\b(blocking|important|nits?)\b/i;
 const ANSWER_RATING_REACH = 40;
 const ANSWER_OUTCOME_LEAD =
-  /^(?:\*\*)?(?:fixed|left|declined|added|done)\b(?:[^`.:]|`[^`]*`)*?[.:](?:\*\*)?(?=\s|$)\s*/i;
+  /^(?:\*\*)?(?:fixed|left|kept|declined|added|done)\b(?:[^`.:]|`[^`]*`)*?[.:](?:\*\*)?(?=\s|$)\s*/i;
 const LOCATION_LEAD =
   /^(?:`[^`]*`(?:\s*\([^)]*\))?(?:,?\s*(?:and\s+)?`[^`]*`)*)\s*:\s+/;
 const FIX_REQUEST = /\*\*Fix:\*\*/;
@@ -97,8 +105,8 @@ const OUTCOMES_BY_ANSWER_WORD = {
   'partially fixed': OUTCOMES.partlyFixed,
   'not fixed': OUTCOMES.declined,
   declined: OUTCOMES.declined,
-  left: OUTCOMES.declined,
-  kept: OUTCOMES.declined,
+  left: OUTCOMES.left,
+  kept: OUTCOMES.left,
 };
 const RATINGS_BY_WORD = {
   blocking: RATINGS.blocking,

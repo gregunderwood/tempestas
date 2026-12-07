@@ -6,6 +6,7 @@ import {
   shortenCommit,
 } from './storyboard.mjs';
 import { limitToSentences } from './markdown-text.mjs';
+import { ANSWER_LABELS, UNANSWERED_TEXT } from './review-rounds.mjs';
 import { formatClock } from './walkthrough-media.mjs';
 import {
   DECK_PAGE_FILE,
@@ -447,18 +448,20 @@ function renderReviewBody(scene) {
 }
 
 function renderFindingCard(finding) {
-  const answerLabel = { fixed: 'Fixed', declined: 'Declined' }[finding.outcome];
-  const answer = answerLabel
-    ? `<p class="finding-fix"><b>${answerLabel}:</b> ${escapeHtml(limitToSentences(finding.fix, FINDING_WORDS_AT_MOST))}</p>`
-    : '<p class="finding-fix">The answer is not on the PR.</p>';
   return [
     `<div class="card finding ${finding.rating}">`,
     `<p class="rating">Round ${finding.round}, ${finding.rating}</p>`,
     `<h3 class="finding-where">${escapeHtml(finding.location?.split('/').at(-1) ?? 'the PR')}</h3>`,
     `<p class="finding-problem">${escapeHtml(limitToSentences(finding.problem, FINDING_WORDS_AT_MOST))}</p>`,
-    answer,
+    renderFindingAnswer(finding),
     '</div>',
   ].join('\n');
+}
+
+function renderFindingAnswer(finding) {
+  const label = ANSWER_LABELS[finding.outcome];
+  if (!label) return `<p class="finding-fix">${UNANSWERED_TEXT}</p>`;
+  return `<p class="finding-fix"><b>${label}:</b> ${escapeHtml(limitToSentences(finding.fix, FINDING_WORDS_AT_MOST))}</p>`;
 }
 
 function renderNextBody(scene) {

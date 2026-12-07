@@ -243,6 +243,10 @@ export const ADDRESSED_COMMENT = `## Round 1 addressed
 
 1. **Important, fixed.** The card now reads the revision from the node's state.`;
 
+export function answerRoundOneAs(answerLead) {
+  return ADDRESSED_COMMENT.replace('**Important, fixed.**', answerLead);
+}
+
 export const PULL_REQUEST_BODY = `Closes #244.
 
 Nodes were configured by hand.
