@@ -214,6 +214,35 @@ describe('play all', () => {
     deck.endNarration();
     assert.equal(deck.currentSlideId(), 'problem');
   });
+
+  it('stops when Listen is pressed while it reads a slide', async () => {
+    const deck = openDeck({ startAt: 'problem' });
+    deck.click('play-all');
+    await settle();
+    assert.equal(deck.button('listen').getAttribute('aria-pressed'), 'true');
+    deck.click('listen');
+    assert.equal(deck.button('play-all').getAttribute('aria-pressed'), 'false');
+    assert.equal(deck.button('listen').getAttribute('aria-pressed'), 'false');
+    assert.ok(deck.paused.includes(PROBLEM_CLIP));
+    deck.endNarration();
+    assert.equal(deck.currentSlideId(), 'problem');
+  });
+
+  it('reads on from a slide moved to by hand, without skipping it', async () => {
+    const deck = openDeck({ startAt: 'problem' });
+    deck.click('play-all');
+    await settle();
+    deck.pressKey('End');
+    await settle();
+    assert.equal(deck.currentSlideId(), 'last');
+    assert.deepEqual(deck.played, [PROBLEM_CLIP, LAST_CLIP]);
+    deck.pressKey('ArrowLeft');
+    assert.equal(deck.currentSlideId(), 'muted');
+    assert.equal(deck.button('play-all').getAttribute('aria-pressed'), 'true');
+    await waitForSilentSlide();
+    assert.equal(deck.currentSlideId(), 'last');
+    assert.deepEqual(deck.played, [PROBLEM_CLIP, LAST_CLIP, LAST_CLIP]);
+  });
 });
 
 describe('with sound blocked', () => {
