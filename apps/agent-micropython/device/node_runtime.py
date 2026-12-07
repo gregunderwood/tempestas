@@ -282,7 +282,7 @@ def build_relay_lines():
 
 def build_updates(watchdog, clock):
     store = SlotStore()
-    fetcher = HttpFetcher(socket, ssl, watchdog.feed, clock)
+    fetcher = HttpFetcher(socket, ssl, watchdog.feed, clock, log)
     running_version = read_agent_version()
     installer = SlotInstaller(store, fetcher, settings.BOARD, running_version)
     return NodeUpdates(store, installer, clock, log, machine.reset, running_version)
