@@ -207,10 +207,13 @@ def test_gives_up_when_every_connect_attempt_times_out():
     fetch = Fetch(build_response(BODY))
     fetch.connection.connects_left_to_time_out = CONNECT_ATTEMPTS
 
-    with pytest.raises(
-        FetchFailed, match="elantris:7000 in %d attempts.*%d" % (CONNECT_ATTEMPTS, CONNECT_TIMED_OUT)
-    ):
-        fetch()
+    with pytest.raises(FetchFailed) as failure:
+        fetch(MANIFEST_URL + "?signature=secret")
+    reason = str(failure.value)
+    assert reason.startswith("could not fetch %s: " % MANIFEST_URL)
+    assert "elantris:7000 in %d attempts" % CONNECT_ATTEMPTS in reason
+    assert str(CONNECT_TIMED_OUT) in reason
+    assert "secret" not in reason
     assert fetch.socket_module.sockets_made == CONNECT_ATTEMPTS
     assert fetch.connection.closes == CONNECT_ATTEMPTS
     assert len(fetch.logged) == CONNECT_ATTEMPTS - 1
