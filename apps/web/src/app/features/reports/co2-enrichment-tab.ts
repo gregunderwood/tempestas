@@ -4,6 +4,7 @@ import {
   computed,
   inject,
 } from '@angular/core';
+import type { ZoneCo2Enrichment } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { injectLiveSource } from '../../core/live-source';
 import { Co2EnrichmentCard } from './co2-enrichment-card';
@@ -23,11 +24,14 @@ import { hasLoadedNothing, ReportSection } from './report-section';
       [state]="state()"
       [isEmpty]="isEmpty()"
       emptyMessage="No zone has a CO₂ probe and a CO₂ generator yet."
-      cardMinWidth="36rem"
+      [cards]="zones()"
+      [identifyCard]="identifyZone"
+      [cardMinimumRem]="cardMinimumRem"
+      [placeholderHeightsRem]="placeholderHeightsRem"
     >
-      @for (zone of zones(); track zone.zoneId) {
+      <ng-template #reportCard let-zone>
         <temp-co2-enrichment-card [zone]="zone" />
-      }
+      </ng-template>
     </temp-report-section>
   `,
 })
@@ -37,6 +41,10 @@ export class Co2EnrichmentTab {
     this.api.fetchCo2Enrichment({}, options),
   );
 
+  protected readonly cardMinimumRem = 36;
+  protected readonly placeholderHeightsRem = [30];
+  protected readonly identifyZone = (zone: ZoneCo2Enrichment): string =>
+    zone.zoneId;
   protected readonly state = this.source.sourceState;
   protected readonly zones = computed(
     () => this.source.latest()?.payload.zones ?? [],

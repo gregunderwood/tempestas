@@ -4,6 +4,7 @@ import {
   computed,
   inject,
 } from '@angular/core';
+import type { ZoneFreezeMargin } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { injectLiveSource } from '../../core/live-source';
 import { FreezeMarginCard } from './freeze-margin-card';
@@ -26,11 +27,14 @@ import { hasLoadedNothing, ReportSection } from './report-section';
       [state]="state()"
       [isEmpty]="isEmpty()"
       emptyMessage="No zone has a heater or heat tape yet."
-      cardMinWidth="40rem"
+      [cards]="zones()"
+      [identifyCard]="identifyZone"
+      [cardMinimumRem]="cardMinimumRem"
+      [placeholderHeightsRem]="placeholderHeightsRem"
     >
-      @for (zone of zones(); track zone.zoneId) {
+      <ng-template #reportCard let-zone>
         <temp-freeze-margin-card [zone]="zone" />
-      }
+      </ng-template>
     </temp-report-section>
   `,
 })
@@ -40,6 +44,10 @@ export class FreezeMarginTab {
     this.api.fetchFreezeMargin({}, options),
   );
 
+  protected readonly cardMinimumRem = 40;
+  protected readonly placeholderHeightsRem = [30, 30];
+  protected readonly identifyZone = (zone: ZoneFreezeMargin): string =>
+    zone.zoneId;
   protected readonly state = this.source.sourceState;
   protected readonly zones = computed(
     () => this.source.latest()?.payload.zones ?? [],

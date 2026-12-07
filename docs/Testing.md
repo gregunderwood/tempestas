@@ -210,6 +210,18 @@ then:
 - **tears everything down**, even on failure: the processes stopped, both databases dropped, the
   base's temporary worktree removed.
 
+A `Stub:` state is shot with Playwright against the smoke test's stubbed API and fake socket
+instead, from any served web app, the base's or the branch's. The reports held in their first load
+are one such state: `holdReportRequests` in `apps/web-e2e/src/support/held-report-requests.ts`
+leaves every report request unanswered, and `playwright.screenshots.config.ts` runs
+`src/screenshots/held-report-loading.shoot.ts` to shoot each report tab at both widths:
+
+```bash
+cd apps/web-e2e
+HELD_SCREENSHOTS_BASE_URL=http://localhost:4299 HELD_SCREENSHOTS_FOLDER=/tmp/held HELD_SCREENSHOTS_LABEL=before \
+  npx playwright test --config playwright.screenshots.config.ts
+```
+
 Videos of a PR and paced walkthroughs are in [Showcase.md](Showcase.md#recording-what-a-pr-does).
 
 ### Where PR media is stored

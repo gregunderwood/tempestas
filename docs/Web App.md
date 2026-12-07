@@ -367,7 +367,7 @@ from that first cycle, because it is happening now.
 
 ### Cards are pinned, not gridded
 
-The dashboard's node cards and the zones page's zone cards sit on a shared pinboard
+The dashboard's node cards, the zones page's zone cards and every report's cards sit on a shared pinboard
 (`shared/pinboard/`). Each card goes into whichever column is shortest, so a short card leaves no
 gap the way a grid row would. The pinboard measures each card's real height. Every column has
 the same width, so a card's height holds wherever it moves. Empty columns are kept, so a lone card
@@ -455,7 +455,11 @@ storage, or runtime when there is none or the storage is blocked.
 Each report is its own lazily loaded component that owns its request and its socket refreshes, so
 only the shown report fetches and listens. Leaving a tab destroys it, which stops both; coming back
 fetches fresh. The five share `ReportSection` for the heading, the loading and failure lines, the
-empty line and the card grid, and `report-live-refresh.ts` for the refreshes below.
+empty line and the pinboard its cards pack into, and `report-live-refresh.ts` for the refreshes below.
+Reports pack their cards but offer no arranging. A report's first load shows a spinner, announced
+politely as "Loading …", and blank placeholder cards roughly the size of its cards, so the page does
+not jump when the figures arrive. A refresh of a report already shown keeps its cards, and a failed
+refresh keeps them under the out-of-date line.
 
 Equipment runtime is the first report: a card per device with its hours on, starts, shortest run and
 unknown hours, a bar per day, and a day-by-day table. Freeze margin follows: a card per zone with a
