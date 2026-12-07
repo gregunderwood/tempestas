@@ -48,7 +48,7 @@ export async function addDeviceOnEveryRelayPin(
     await stackApi.post('/api/devices', {
       nodeId: device.nodeSlug,
       zoneId: device.zoneId ?? undefined,
-      name: `${prefix} ${device.role?.split('_').join(' ') ?? `pin ${device.pin}`}`,
+      name: nameDeviceOnPin(prefix, device),
       gpio: device.pin,
       onLevel: 1,
       onDelayDuration: 0,
@@ -56,6 +56,11 @@ export async function addDeviceOnEveryRelayPin(
       role: device.role,
     });
   }
+}
+
+function nameDeviceOnPin(prefix: string, device: PlannedDevice): string {
+  const label = device.role?.split('_').join(' ') ?? `pin ${device.pin}`;
+  return `${prefix} ${label}`;
 }
 
 function planDevicesOnPins(

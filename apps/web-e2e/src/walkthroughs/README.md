@@ -36,8 +36,9 @@ e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records t
 3. **Never write a wait.** Every pause, glide and hold comes from `tools/showcase/pacing.mjs`.
 
 4. **Put the stack back.** `prepare` and `cleanUp` take the stack's API, so a walkthrough sets up
-   what it needs and leaves the simulated nodes as it found them, as the stack specs do. `preparePage` runs on the page before it opens, for a route such as holding back a
-   report's first answer so its loading can be seen.
+   what it needs and leaves the simulated nodes as it found them, as the stack specs do.
+   `preparePage` runs on the page before it opens, for a route such as holding back a report's
+   first answer so its loading can be seen.
 
 5. **Record it and watch it.** Check every caption reads before the next action, and look at the
    warnings: a scene over 30 s or a walkthrough over 3 minutes should be split, and a caption that

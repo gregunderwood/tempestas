@@ -25,6 +25,7 @@ import { walkthrough } from '../support/walkthrough/walkthrough';
 
 const DEVICE_NAME_PREFIX = 'Walkthrough';
 const FIRST_ANSWER_DELAY_MILLISECONDS = 12_000;
+const FIRST_ANSWER_DELAY_SECONDS = FIRST_ANSWER_DELAY_MILLISECONDS / 1000;
 const [RUNTIME, FREEZE_MARGIN, TIME_IN_RANGE, NODE_HEALTH, CO2_ENRICHMENT] =
   REPORT_TAB_PAGES;
 
@@ -69,7 +70,7 @@ function firstLoadOf(
 ): Scene {
   return scene(
     `${report.tabLabel}, loading for the first time`,
-    "Each report's first answer is held back a few seconds here, so its loading can be seen.",
+    `Each report's first answer is held back ${FIRST_ANSWER_DELAY_SECONDS} seconds here, so its loading can be seen.`,
     [
       click(opener, { navigates: true }),
       caption(loadingCaption),
