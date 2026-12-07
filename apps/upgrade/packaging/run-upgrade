@@ -10,6 +10,7 @@ REQUEST_FILE="$STATE_FOLDER/requests/request"
 TAKEN_REQUEST_FILE="$STATE_FOLDER/taken-request"
 REQUEST_COPY_FILE="$STATE_FOLDER/request-copy"
 STATUS_FILE="$STATE_FOLDER/status.json"
+CURRENT_RUN_FILE="$STATE_FOLDER/current-run"
 MIRROR_SOURCE=/etc/apt/sources.list.d/tempestas.sources
 REQUEST_BYTE_LIMIT=256
 REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
@@ -17,18 +18,25 @@ UPGRADABLE_PACKAGE_PATTERN='^(tempestas-agent|tempestas-server|tempestas-mirror|
 # Debian's version characters, with no epoch: a colon is refused.
 VERSION_PATTERN='^[0-9][A-Za-z0-9.+~-]{0,99}$'
 SERVER_PACKAGE=tempestas-server
+# A node returns to the agent it had; the server needs its migrations reverted, and the unit and key must not go back.
+GOES_BACK_PACKAGE=tempestas-agent
 REASON_CHARACTER_LIMIT=300
+# apt-daily and unattended-upgrades hold apt's locks for minutes at a time.
+APT_LOCK_WAIT_SECONDS=600
+APT_LOCK_RETRY_SECONDS=5
 
 request_id=""
 package=""
 version=""
 previous_version=""
 
+# Cut before escaping, so the cut never splits an escape.
 encode_json_string() {
-  local text="$1"
+  local text
+  text="$(printf '%s' "$1" | LC_ALL=C tr -cd ' -~' | cut -c "1-$REASON_CHARACTER_LIMIT")"
   text="${text//\\/\\\\}"
   text="${text//\"/\\\"}"
-  printf '"%s"' "$(printf '%s' "$text" | LC_ALL=C tr -cd ' -~' | cut -c "1-$REASON_CHARACTER_LIMIT")"
+  printf '"%s"' "$text"
 }
 
 read_installed_version() {
@@ -57,10 +65,24 @@ STATUS
   echo "$state: ${reason:-$package $version}"
 }
 
+# Kept while apt runs, so a run that is killed can still say so.
+remember_current_run() {
+  printf '%s %s %s %s\n' "$request_id" "$package" "$version" "$previous_version" >"$CURRENT_RUN_FILE"
+}
+
+forget_current_run() {
+  rm -f "$CURRENT_RUN_FILE"
+}
+
+finish() {
+  write_status "$1" "$2"
+  forget_current_run
+  exit 0
+}
+
 # A refused request is an answer, not a failure of the unit, so the path unit keeps watching.
 refuse() {
-  write_status refused "$1"
-  exit 0
+  finish refused "$1"
 }
 
 # Moved out of the folder the tempestas user owns before anything reads it, so it cannot be swapped underneath.
@@ -92,6 +114,11 @@ has_one_line() {
   [ "$(wc -l <"$REQUEST_COPY_FILE")" -le 1 ] && [ "$(grep -c '' "$REQUEST_COPY_FILE")" = 1 ]
 }
 
+# apt reads a trailing dash as "remove", and dpkg refuses an empty revision, so both checks must pass.
+is_plain_version() {
+  [[ "$1" =~ $VERSION_PATTERN ]] && dpkg --validate-version "$1" 2>/dev/null
+}
+
 # Each value is checked before it is kept, so status.json never echoes what was refused.
 read_request() {
   local line requested_id requested_package requested_version extra
@@ -108,7 +135,7 @@ read_request() {
   request_id="$requested_id"
   [[ "$requested_package" =~ $UPGRADABLE_PACKAGE_PATTERN ]] || refuse "Only a tempestas package can be upgraded."
   package="$requested_package"
-  [[ "$requested_version" =~ $VERSION_PATTERN ]] || refuse "The version is not a plain Debian version."
+  is_plain_version "$requested_version" || refuse "The version is not a plain Debian version."
   version="$requested_version"
 }
 
@@ -119,9 +146,13 @@ is_going_back() {
 check_request_against_box() {
   previous_version="$(read_installed_version "$package")"
   [ -n "$previous_version" ] || refuse "$package is not installed here, and an upgrade installs nothing new."
-  if [ "$package" = "$SERVER_PACKAGE" ] && is_going_back; then
+  if [ "$package" = "$GOES_BACK_PACKAGE" ] || ! is_going_back; then
+    return
+  fi
+  if [ "$package" = "$SERVER_PACKAGE" ]; then
     refuse "Going back a server version needs its migrations reverted first; see docs/Infrastructure/Packages.md."
   fi
+  refuse "Only $GOES_BACK_PACKAGE can go back to an older version."
 }
 
 find_apt_error() {
@@ -129,13 +160,32 @@ find_apt_error() {
 }
 
 # Only the tempestas source is refreshed: a box whose only way out is the mirror cannot reach Debian's.
-refresh_tempestas_source() {
+refresh_tempestas_source_once() {
   apt-get update --error-on=any \
     -o Dir::Etc::sourcelist="$MIRROR_SOURCE" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
 }
 
+is_only_waiting_for_a_lock() {
+  grep -q '^E: Could not get lock' "$1"
+}
+
+# apt-get update does not take DPkg::Lock::Timeout for the lists lock, so it is tried again while that is all it hit.
+refresh_tempestas_source() {
+  local attempt_log deadline=$((SECONDS + APT_LOCK_WAIT_SECONDS))
+  attempt_log="$(mktemp)"
+  until refresh_tempestas_source_once >"$attempt_log" 2>&1; do
+    if ! is_only_waiting_for_a_lock "$attempt_log" || [ "$SECONDS" -ge "$deadline" ]; then
+      cat "$attempt_log"
+      return 1
+    fi
+    echo "Waiting for another apt to let go of its lock."
+    sleep "$APT_LOCK_RETRY_SECONDS"
+  done
+  cat "$attempt_log"
+}
+
 install_requested_version() {
-  apt-get install --yes --no-remove --allow-downgrades \
+  apt-get install --yes --no-remove --allow-downgrades -o DPkg::Lock::Timeout="$APT_LOCK_WAIT_SECONDS" \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$package=$version"
 }
 
@@ -144,24 +194,37 @@ run_apt() {
   apt_log="$(mktemp)"
   if ! { refresh_tempestas_source && install_requested_version; } >"$apt_log" 2>&1; then
     cat "$apt_log"
-    write_status failed "$(find_apt_error "$apt_log")"
-    exit 0
+    finish failed "$(find_apt_error "$apt_log")"
   fi
   cat "$apt_log"
 }
 
 require_requested_version_installed() {
   if [ "$(read_installed_version "$package")" != "$version" ]; then
-    write_status failed "apt-get finished, but $package $version is not what is installed."
-    exit 0
+    finish failed "apt-get finished, but $package $version is not what is installed."
   fi
 }
 
-[ -e "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ] || exit 0
-take_request
-read_request
-check_request_against_box
-write_status installing ""
-run_apt
-require_requested_version_installed
-write_status installed ""
+# Run by ExecStopPost=: a run systemd stopped, timed out or killed never wrote its own outcome.
+record_stopped_run() {
+  [ "${SERVICE_RESULT:-success}" != success ] && [ -f "$CURRENT_RUN_FILE" ] || exit 0
+  read -r request_id package version previous_version <"$CURRENT_RUN_FILE" || true
+  finish failed "The run stopped before it finished: $SERVICE_RESULT."
+}
+
+run_request() {
+  [ -e "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ] || exit 0
+  take_request
+  read_request
+  check_request_against_box
+  remember_current_run
+  write_status installing ""
+  run_apt
+  require_requested_version_installed
+  finish installed ""
+}
+
+case "${1:-}" in
+  --record-stopped-run) record_stopped_run ;;
+  *) run_request ;;
+esac

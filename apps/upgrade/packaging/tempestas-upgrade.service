@@ -11,6 +11,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/tempestas/upgrade/run-upgrade
+ExecStopPost=/usr/lib/tempestas/upgrade/run-upgrade --record-stopped-run
 Environment=DEBIAN_FRONTEND=noninteractive
 # A server upgrade backs up and migrates the database before it restarts.
 TimeoutStartSec=30min

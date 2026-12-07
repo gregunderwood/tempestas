@@ -221,6 +221,10 @@ check_requests_are_refused() {
   expect_refused "check-not-installed tempestas-mirror 9.0.1" "a tempestas package not installed here"
   expect_refused "check-server-back tempestas-server 9.0.0" "a server going back"
   expect_refused "check-epoch tempestas-agent 1:9.0.1" "a version with an epoch"
+  expect_refused "check-dash tempestas-agent 9.0.1-" "a version ending in a dash, which apt reads as remove"
+  expect_refused "check-server-dash tempestas-server 9.0.0-" "a server going back with a dash"
+  expect_refused "check-unit-back $UPGRADE_PACKAGE_NAME $(dpkg-deb --field "$UPGRADE_PACKAGE_FILE" Version)" "the upgrade unit going back"
+  expect_refused "check-key-back $KEYRING_PACKAGE_NAME 0.0.1" "the keyring going back"
   expect_refused "check-shell tempestas-agent 9.0.1;reboot" "shell characters"
   expect_refused "check-path tempestas-agent ../9.0.1" "a path"
   expect_refused $'check-two tempestas-agent 9.0.1\ncheck-two tempestas-server 9.0.0' "two lines"
@@ -268,6 +272,48 @@ check_tampering_is_refused() {
   expect_status failed "a changed package"
   expect_installed tempestas-agent 9.0.0
   restore_served_files
+}
+
+APT_LOCKS="/var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock"
+
+hold_apt_locks() {
+  local seconds="$1"
+  docker exec -d "$BOX" python3 -c "
+import fcntl, os, sys, time
+held = [open(path, 'a') for path in sys.argv[2:]]
+for lock in held:
+    fcntl.lockf(lock, fcntl.LOCK_EX)
+open('/run/apt-locks-held', 'w').write(str(os.getpid()))
+time.sleep(float(sys.argv[1]))
+" "$seconds" $APT_LOCKS
+  on_box "for attempt in \$(seq 100); do test -e /run/apt-locks-held && exit 0; sleep 0.05; done; exit 1"
+}
+
+release_apt_locks() {
+  on_box "kill \$(cat /run/apt-locks-held) 2>/dev/null || true; rm -f /run/apt-locks-held"
+}
+
+wait_for_state() {
+  local expected_state="$1"
+  on_box "for attempt in \$(seq 600); do grep -q '\"state\": \"$expected_state\"' $STATUS_FILE && exit 0; sleep 0.1; done; exit 1" ||
+    fail_with_unit_states "$BOX_RELEASE never reached $expected_state"
+}
+
+check_waiting_and_stopping() {
+  say "Waiting for apt's lock, and saying so when a run is stopped"
+  hold_apt_locks 5
+  ask_for "check-locked tempestas-agent 9.0.0"
+  expect_status installed "a request while another apt held the lock for 5 seconds"
+  release_apt_locks
+  hold_apt_locks 120
+  leave_request "check-stopped tempestas-agent 9.0.1"
+  wait_for_state installing
+  on_box "systemctl stop $SERVICE_UNIT 2>/dev/null"
+  release_apt_locks
+  expect_status failed "a run stopped while it waited"
+  expect_installed tempestas-agent 9.0.0
+  ask_for "check-after-stop tempestas-agent 9.0.1"
+  expect_status installed "the next request after a stopped run"
 }
 
 expect_app_user_refused() {
@@ -320,6 +366,7 @@ for BOX_RELEASE in "${BOX_RELEASES[@]}"; do
   check_upgrading_and_going_back
   check_requests_are_refused
   check_tampering_is_refused
+  check_waiting_and_stopping
   check_app_user_can_do_nothing_else
   check_removing_and_purging
 done

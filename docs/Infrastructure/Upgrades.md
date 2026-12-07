@@ -50,17 +50,19 @@ The unit refuses, before apt runs:
 - a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`,
   `tempestas-upgrade` and `tempestas-archive-keyring`, or one not installed on the box: an upgrade
   installs nothing new;
-- a version that is not a plain Debian version: no epoch, no spaces, no path;
-- a `tempestas-server` older than the installed one. Going back a server version needs its
-  migrations reverted with the newer package still installed;
-  [Packages](Packages.md#updating-it) says how.
-
-Going back any other package is allowed, so a node can return to the version it had.
+- a version that is not a plain Debian version, as `dpkg --validate-version` also checks: no
+  epoch, no spaces, no path, and no trailing dash, which apt would read as "remove";
+- any package but `tempestas-agent` going back to an older version. A node returns to the agent it
+  had, but a server needs its migrations reverted with the newer package still installed
+  ([Packages](Packages.md#updating-it) says how), and the unit and the keyring must not return to
+  a version with a fault or a key since fixed.
 
 ### What it runs
 
 It refreshes only `/etc/apt/sources.list.d/tempestas.sources`, so a box whose only way out is the
-mirror does not fail on Debian's sources, and stops on any error there. Then it runs
+mirror does not fail on Debian's sources, and stops on any error there. Another apt, such as
+`apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes for
+them. Then it runs
 `apt-get install --no-remove --allow-downgrades <package>=<version>`, keeping existing settings
 files. A changed `Packages`, an `InRelease` not signed by the release key, or a package whose hash
 does not match stops apt, and the installed version stays.
@@ -83,9 +85,10 @@ does not match stops apt, and the installed version stays.
 ```
 
 `state` is `installing` while apt runs, then `installed`, `failed` (apt stopped; `reason` is its
-first error) or `refused` (`reason` says why). A refused request's fields stay empty from the first
-one that did not pass, so the file never repeats what was refused. `journalctl -u
-tempestas-upgrade` shows apt's full output.
+first error, or the run was stopped, timed out after 30 minutes or was killed) or `refused`
+(`reason` says why). A refused request's fields stay empty from the first one that did not pass, so
+the file never repeats what was refused. `journalctl -u tempestas-upgrade` shows apt's full
+output. Only a power cut mid-run leaves `installing` behind, until the next request.
 
 ### Installing it
 
