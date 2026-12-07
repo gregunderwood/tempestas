@@ -138,16 +138,10 @@ const EVIDENCE_SCENE_BUILDERS = {
 
 const CAPTURED_KINDS = Object.keys(EVIDENCE_SCENE_BUILDERS);
 
-// A capture tool names its items its own way, so a plan item is found by what it captures before its id.
+// A capture tool names its items its own way, so a plan item is found by its id, else by what it captures.
 const PLAN_ITEM_FINDERS = {
-  walkthrough: (context, item) =>
-    listPlanItemsOfKind(context, item.kind).filter((planItem) =>
-      isSameWalkthroughScript(planItem, item),
-    ),
-  screenshots: (context, item) =>
-    listPlanItemsOfKind(context, item.kind).filter((planItem) =>
-      listFilePages(item).some((filePage) => isPlannedPage(planItem, filePage)),
-    ),
+  walkthrough: listWalkthroughPlanItems,
+  screenshots: listScreenshotPlanItems,
 };
 
 export function buildStoryboard(inputs) {
@@ -378,10 +372,46 @@ function listPlanItemsOfKind(context, kind) {
 }
 
 function listPlanItemsFor(context, item) {
-  const matched = PLAN_ITEM_FINDERS[item.kind]?.(context, item) ?? [];
-  if (matched.length > 0) return matched;
-  return listPlanItemsOfKind(context, item.kind).filter(
-    (planItem) => planItem.id === item.id,
+  const findPlanItems = PLAN_ITEM_FINDERS[item.kind] ?? listSameIdPlanItems;
+  return findPlanItems(context, item);
+}
+
+function listSameIdPlanItems(context, item) {
+  const sameIdPlanItem = findSameIdPlanItem(context, item);
+  return sameIdPlanItem ? [sameIdPlanItem] : [];
+}
+
+function listWalkthroughPlanItems(context, item) {
+  const sameIdPlanItems = listSameIdPlanItems(context, item);
+  if (sameIdPlanItems.length > 0) return sameIdPlanItems;
+  return listPlanItemsOfKind(context, item.kind).filter((planItem) =>
+    isSameWalkthroughScript(planItem, item),
+  );
+}
+
+function listScreenshotPlanItems(context, item) {
+  const sameIdPlanItem = findSameIdPlanItem(context, item);
+  const pagesLeftToMatch = listFilePages(item).filter(
+    (filePage) => !isPlannedPage(sameIdPlanItem, filePage),
+  );
+  const pagePlanItems = listPlanItemsOfKind(context, item.kind).filter(
+    (planItem) =>
+      pagesLeftToMatch.some((filePage) => isPlannedPage(planItem, filePage)),
+  );
+  return [sameIdPlanItem, ...pagePlanItems].filter(Boolean);
+}
+
+function findScreenshotPlanItem(context, item, filePage) {
+  const sameIdPlanItem = findSameIdPlanItem(context, item);
+  if (isPlannedPage(sameIdPlanItem, filePage)) return sameIdPlanItem;
+  return findPagePlanItem(context, filePage);
+}
+
+function findSameIdPlanItem(context, item) {
+  return (
+    listPlanItemsOfKind(context, item.kind).find(
+      (planItem) => planItem.id === item.id,
+    ) ?? null
   );
 }
 
@@ -394,8 +424,10 @@ function isSameWalkthroughScript(planItem, item) {
 }
 
 function isPlannedPage(planItem, filePage) {
-  return planItem.details.pages.some(
-    (page) => toScreenshotFilePage(page) === filePage,
+  return Boolean(
+    planItem?.details.pages.some(
+      (page) => toScreenshotFilePage(page) === filePage,
+    ),
   );
 }
 
@@ -608,7 +640,7 @@ export function groupScreenshotsByPage(files) {
 
 function buildScreenshotScenes(context, item) {
   return groupScreenshotsByPage(item.files).map((group) => {
-    const planItem = findPagePlanItem(context, group.page);
+    const planItem = findScreenshotPlanItem(context, item, group.page);
     const hasBefore = Boolean(group.desktop.before || group.phone.before);
     const pagePath = describePagePath(
       findPageArgument(context, item, group.page),
@@ -659,7 +691,7 @@ function buildWalkthroughScenes(context, item) {
     },
   });
   const chapterScenes = chapters.flatMap((chapter, index) => {
-    const still = stills[index];
+    const still = findStillAtChapterEnd(stills, index);
     if (!still) return [];
     const nextStart = chapters[index + 1]?.seconds;
     return [
@@ -686,6 +718,11 @@ function buildWalkthroughScenes(context, item) {
     ];
   });
   return [overview, ...chapterScenes];
+}
+
+// Each still is taken just after a chapter's card, before its step runs, and the last one at the very end.
+function findStillAtChapterEnd(stills, chapterIndex) {
+  return stills[chapterIndex + 1];
 }
 
 function buildApiScenes(context, item) {

@@ -143,7 +143,7 @@ describe('the deck page', () => {
   it('shows a chapter by its still from the bucket', () => {
     assert.ok(
       slide('node-configuration-chapter-2').includes(
-        `src="${WALKTHROUGH_ITEM.files.stills[1]}"`,
+        `src="${WALKTHROUGH_ITEM.files.stills[2]}"`,
       ),
     );
   });
