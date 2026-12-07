@@ -241,6 +241,32 @@ describe('arguments', () => {
     assert.throws(() => parseArguments(['gather', '268', '--force']), /Usage/);
   });
 
+  it('takes present.sh’s command line as it is, with --fresh on either side of the PR number', () => {
+    for (const commandLine of [
+      ['--fresh', '301'],
+      ['301', '--fresh'],
+      ['gather', '--fresh', '301'],
+    ]) {
+      const parsed = parseArguments(commandLine);
+      assert.equal(parsed.command.run.name, 'gatherAndRender');
+      assert.equal(parsed.pullRequest, 301);
+      assert.equal(parsed.isFresh, true);
+    }
+    assert.equal(parseArguments(['301']).isFresh, false);
+  });
+
+  it('prints usage for any other command line', () => {
+    for (const commandLine of [
+      ['--fresh'],
+      ['--fresh', '301', '302'],
+      ['--force', '301'],
+      ['fresh', '301'],
+      ['render', '--fresh', '301'],
+    ]) {
+      assert.throws(() => parseArguments(commandLine), /Usage/);
+    }
+  });
+
   it('takes stale with a PR number, to list what to capture again during review', () => {
     assert.equal(parseArguments(['stale', '268']).pullRequest, 268);
     assert.throws(() => parseArguments(['stale', '268', '--fresh']), /Usage/);
