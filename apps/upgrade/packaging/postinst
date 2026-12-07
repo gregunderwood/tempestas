@@ -1,0 +1,42 @@
+#!/bin/sh
+set -e
+
+SERVICE_USER=tempestas
+STATE_DIRECTORY=/var/lib/tempestas-upgrade
+PATH_UNIT=tempestas-upgrade.path
+PREVIOUS_VERSION="${2:-}"
+
+create_service_user() {
+  if ! getent passwd "$SERVICE_USER" >/dev/null; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$SERVICE_USER"
+  fi
+}
+
+# Root's folder, so the tempestas user cannot swap what root writes through; only requests/ is its own.
+create_state_directory() {
+  install -d -m 0755 -o root -g root "$STATE_DIRECTORY"
+  install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY/requests"
+}
+
+enable_on_first_install() {
+  if [ -z "$PREVIOUS_VERSION" ]; then
+    systemctl enable "$PATH_UNIT" >/dev/null
+  fi
+}
+
+# The service itself is left alone: this may be its own run, upgrading this package.
+restart_path_unit_if_enabled() {
+  if systemctl is-enabled --quiet "$PATH_UNIT"; then
+    systemctl restart "$PATH_UNIT"
+  fi
+}
+
+if [ "$1" = configure ]; then
+  create_service_user
+  create_state_directory
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    enable_on_first_install
+    restart_path_unit_if_enabled
+  fi
+fi

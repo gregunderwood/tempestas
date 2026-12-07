@@ -34,6 +34,7 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 tempestas-archive-keyring_<product version>_all.deb
 tempestas-agent_<agent version>_all.deb
 tempestas-mirror_<product version>_all.deb
+tempestas-upgrade_<product version>_all.deb
 tempestas-server_<product version>_arm64.deb
 tempestas-server_<product version>_amd64.deb
 SHA256SUMS        # sha256sum of every .deb

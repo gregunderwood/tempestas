@@ -1,0 +1,167 @@
+#!/bin/bash
+# Run as root by tempestas-upgrade.service when the tempestas user leaves a request; see docs/Infrastructure/Upgrades.md.
+# Installs exactly one version of one installed tempestas package from the configured sources, and writes status.json.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+STATE_FOLDER=/var/lib/tempestas-upgrade
+REQUEST_FILE="$STATE_FOLDER/requests/request"
+TAKEN_REQUEST_FILE="$STATE_FOLDER/taken-request"
+REQUEST_COPY_FILE="$STATE_FOLDER/request-copy"
+STATUS_FILE="$STATE_FOLDER/status.json"
+MIRROR_SOURCE=/etc/apt/sources.list.d/tempestas.sources
+REQUEST_BYTE_LIMIT=256
+REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
+UPGRADABLE_PACKAGE_PATTERN='^(tempestas-agent|tempestas-server|tempestas-mirror|tempestas-upgrade|tempestas-archive-keyring)$'
+# Debian's version characters, with no epoch: a colon is refused.
+VERSION_PATTERN='^[0-9][A-Za-z0-9.+~-]{0,99}$'
+SERVER_PACKAGE=tempestas-server
+REASON_CHARACTER_LIMIT=300
+
+request_id=""
+package=""
+version=""
+previous_version=""
+
+encode_json_string() {
+  local text="$1"
+  text="${text//\\/\\\\}"
+  text="${text//\"/\\\"}"
+  printf '"%s"' "$(printf '%s' "$text" | LC_ALL=C tr -cd ' -~' | cut -c "1-$REASON_CHARACTER_LIMIT")"
+}
+
+read_installed_version() {
+  dpkg-query -W -f '${Version}' "$1" 2>/dev/null || true
+}
+
+write_status() {
+  local state="$1" reason="$2" installed_version=""
+  if [ -n "$package" ]; then
+    installed_version="$(read_installed_version "$package")"
+  fi
+  cat >"$STATUS_FILE.new" <<STATUS
+{
+  "request": $(encode_json_string "$request_id"),
+  "package": $(encode_json_string "$package"),
+  "version": $(encode_json_string "$version"),
+  "state": $(encode_json_string "$state"),
+  "reason": $(encode_json_string "$reason"),
+  "previousVersion": $(encode_json_string "$previous_version"),
+  "installedVersion": $(encode_json_string "$installed_version"),
+  "updatedAt": $(encode_json_string "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+}
+STATUS
+  chmod 0644 "$STATUS_FILE.new"
+  mv -f "$STATUS_FILE.new" "$STATUS_FILE"
+  echo "$state: ${reason:-$package $version}"
+}
+
+# A refused request is an answer, not a failure of the unit, so the path unit keeps watching.
+refuse() {
+  write_status refused "$1"
+  exit 0
+}
+
+# Moved out of the folder the tempestas user owns before anything reads it, so it cannot be swapped underneath.
+take_request() {
+  rm -rf "${TAKEN_REQUEST_FILE:?}"
+  mv -f -T "$REQUEST_FILE" "$TAKEN_REQUEST_FILE"
+}
+
+is_plain_file() {
+  [ ! -L "$TAKEN_REQUEST_FILE" ] && [ -f "$TAKEN_REQUEST_FILE" ] && [ "$(stat -c %h "$TAKEN_REQUEST_FILE")" = 1 ]
+}
+
+# The moved file is still the tempestas user's, who may hold it open, so it is read once into root's own copy.
+copy_request() {
+  rm -f "$REQUEST_COPY_FILE"
+  (umask 077 && head -c "$((REQUEST_BYTE_LIMIT + 1))" -- "$TAKEN_REQUEST_FILE" >"$REQUEST_COPY_FILE")
+  rm -f "$TAKEN_REQUEST_FILE"
+}
+
+is_small() {
+  [ "$(stat -c %s "$REQUEST_COPY_FILE")" -le "$REQUEST_BYTE_LIMIT" ]
+}
+
+has_only_printable_text() {
+  [ "$(LC_ALL=C tr -d '\n -~' <"$REQUEST_COPY_FILE" | wc -c)" = 0 ]
+}
+
+has_one_line() {
+  [ "$(wc -l <"$REQUEST_COPY_FILE")" -le 1 ] && [ "$(grep -c '' "$REQUEST_COPY_FILE")" = 1 ]
+}
+
+# Each value is checked before it is kept, so status.json never echoes what was refused.
+read_request() {
+  local line requested_id requested_package requested_version extra
+  is_plain_file || refuse "The request is not a plain file."
+  copy_request
+  is_small || refuse "The request is longer than $REQUEST_BYTE_LIMIT bytes."
+  has_only_printable_text || refuse "The request holds characters other than printable text."
+  has_one_line || refuse "The request is not one line."
+  IFS= read -r line <"$REQUEST_COPY_FILE" || true
+  read -r requested_id requested_package requested_version extra <<<"$line"
+  [ -z "${extra:-}" ] && [ "$line" = "$requested_id $requested_package $requested_version" ] ||
+    refuse "The request is not '<request id> <package> <version>'."
+  [[ "$requested_id" =~ $REQUEST_ID_PATTERN ]] || refuse "The request id is not letters, digits and dashes."
+  request_id="$requested_id"
+  [[ "$requested_package" =~ $UPGRADABLE_PACKAGE_PATTERN ]] || refuse "Only a tempestas package can be upgraded."
+  package="$requested_package"
+  [[ "$requested_version" =~ $VERSION_PATTERN ]] || refuse "The version is not a plain Debian version."
+  version="$requested_version"
+}
+
+is_going_back() {
+  [ -n "$previous_version" ] && dpkg --compare-versions "$version" lt "$previous_version"
+}
+
+check_request_against_box() {
+  previous_version="$(read_installed_version "$package")"
+  [ -n "$previous_version" ] || refuse "$package is not installed here, and an upgrade installs nothing new."
+  if [ "$package" = "$SERVER_PACKAGE" ] && is_going_back; then
+    refuse "Going back a server version needs its migrations reverted first; see docs/Infrastructure/Packages.md."
+  fi
+}
+
+find_apt_error() {
+  grep -m 1 '^E:' "$1" || echo "apt-get stopped with an error."
+}
+
+# Only the tempestas source is refreshed: a box whose only way out is the mirror cannot reach Debian's.
+refresh_tempestas_source() {
+  apt-get update --error-on=any \
+    -o Dir::Etc::sourcelist="$MIRROR_SOURCE" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+}
+
+install_requested_version() {
+  apt-get install --yes --no-remove --allow-downgrades \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$package=$version"
+}
+
+run_apt() {
+  local apt_log
+  apt_log="$(mktemp)"
+  if ! { refresh_tempestas_source && install_requested_version; } >"$apt_log" 2>&1; then
+    cat "$apt_log"
+    write_status failed "$(find_apt_error "$apt_log")"
+    exit 0
+  fi
+  cat "$apt_log"
+}
+
+require_requested_version_installed() {
+  if [ "$(read_installed_version "$package")" != "$version" ]; then
+    write_status failed "apt-get finished, but $package $version is not what is installed."
+    exit 0
+  fi
+}
+
+[ -e "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ] || exit 0
+take_request
+read_request
+check_request_against_box
+write_status installing ""
+run_apt
+require_requested_version_installed
+write_status installed ""

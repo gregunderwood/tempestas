@@ -1,0 +1,14 @@
+{
+  "name": "upgrade",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "tags": ["type:app", "scope:ops"],
+  "targets": {
+    "package": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tools/check-upgrade-deb.sh \"$(tools/build-upgrade-deb.sh)\" \"$(tools/build-keyring-deb.sh)\""
+      }
+    }
+  }
+}

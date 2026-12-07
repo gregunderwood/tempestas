@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+# tools/check-upgrade-deb.sh <tempestas-upgrade .deb> <tempestas-archive-keyring .deb>
+# On bookworm and trixie under systemd, with no route out but a signed apt repository on the box itself, proves that a
+# request the tempestas user writes upgrades, goes back and upgrades the unit itself; that a malformed request, a server
+# going back and a tampered repository install nothing; that the tempestas user can do nothing else as root; and that
+# the package can be removed and purged. The repository is signed with a throwaway key.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+USAGE="Usage: tools/check-upgrade-deb.sh <tempestas-upgrade .deb> <tempestas-archive-keyring .deb>"
+UPGRADE_PACKAGE_FILE="$(realpath "${1:?$USAGE}")"
+KEYRING_PACKAGE_FILE="$(realpath "${2:?$USAGE}")"
+CHECK_NAME="tempestas-upgrade-check-$$"
+BOX_RELEASES=(bookworm trixie)
+CHECK_FOLDER=/srv/check
+SERVED_FOLDER=/srv/served
+REPOSITORY_PORT=8644
+STATE_FOLDER=/var/lib/tempestas-upgrade
+REQUESTS_FOLDER="$STATE_FOLDER/requests"
+STATUS_FILE="$STATE_FOLDER/status.json"
+PATH_UNIT=tempestas-upgrade.path
+SERVICE_UNIT=tempestas-upgrade.service
+UPGRADE_WAIT_SECONDS=180
+STAND_IN_PACKAGES=(tempestas-agent tempestas-server)
+
+source "$HERE/tools/lib/console.sh"
+source "$HERE/tools/lib/release-files.sh"
+source "$HERE/tools/lib/systemd-container.sh"
+
+fail() {
+  echo "FAILED: $1" >&2
+  exit 1
+}
+
+fail_with_unit_states() {
+  on_box "systemctl status --no-pager --lines=5 $PATH_UNIT $SERVICE_UNIT || true" >&2
+  fail "$1"
+}
+
+remove_check_containers() {
+  docker ps -aq --filter "name=^$CHECK_NAME-" | xargs -r docker rm -f >/dev/null
+}
+
+build_stand_in_package() {
+  local output_folder="$1" package="$2" version="$3" package_root
+  package_root="$(mktemp -d)"
+  mkdir -p "$package_root/DEBIAN" "$package_root/usr/share/$package"
+  echo "$version" >"$package_root/usr/share/$package/version"
+  cat >"$package_root/DEBIAN/control" <<CONTROL
+Package: $package
+Version: $version
+Architecture: all
+Maintainer: tempestas <packages@tempestas.invalid>
+Description: a stand-in for the upgrade check
+ It holds only its own version.
+CONTROL
+  dpkg-deb --root-owner-group --build "$package_root" "$output_folder/${package}_${version}_all.deb" >/dev/null
+  rm -rf "${package_root:?}"
+}
+
+# The package under test, relabelled one version up, so the unit can be seen upgrading itself.
+build_next_upgrade_package() {
+  local output_folder="$1" package_root
+  package_root="$(mktemp -d)"
+  dpkg-deb --raw-extract "$UPGRADE_PACKAGE_FILE" "$package_root"
+  sed -i "s/^Version: .*/Version: $NEXT_UPGRADE_VERSION/" "$package_root/DEBIAN/control"
+  dpkg-deb --root-owner-group --build "$package_root" \
+    "$output_folder/${UPGRADE_PACKAGE_NAME}_${NEXT_UPGRADE_VERSION}_all.deb" >/dev/null
+  rm -rf "${package_root:?}"
+}
+
+make_signing_key() {
+  local gnupg_home="$1" user_id="$2"
+  mkdir -m 0700 -p "$gnupg_home"
+  GNUPGHOME="$gnupg_home" gpg --batch --quiet --passphrase '' --quick-generate-key "$user_id" ed25519 sign never
+}
+
+# As a mirror serves a release: the newest index, signed, over its own packages and an earlier release's.
+make_repository() {
+  local first="$WORK/releases/v9.0.0" second="$WORK/releases/v9.0.1" package
+  mkdir -p "$first" "$second"
+  for package in "${STAND_IN_PACKAGES[@]}"; do
+    build_stand_in_package "$first" "$package" 9.0.0
+    build_stand_in_package "$second" "$package" 9.0.1
+  done
+  build_next_upgrade_package "$second"
+  "$HERE/tools/mirror-tool.sh" write-index "$second" v9.0.1 "$first" >/dev/null
+  mkdir -p "$WORK/served/pool"
+  cp -r "$first" "$second" "$WORK/served/pool/"
+  rm "$WORK/served/pool/v9.0.1/$PACKAGES_INDEX_FILE" "$WORK/served/pool/v9.0.1/$UNSIGNED_RELEASE_FILE"
+  cp "$second/$PACKAGES_INDEX_FILE" "$WORK/served/"
+  GNUPGHOME="$KEYS/release" gpg --batch --yes --clearsign \
+    --output "$WORK/served/$SIGNED_RELEASE_FILE" "$second/$UNSIGNED_RELEASE_FILE"
+  GNUPGHOME="$KEYS/other" gpg --batch --yes --clearsign \
+    --output "$WORK/InRelease-other-key" "$second/$UNSIGNED_RELEASE_FILE"
+  GNUPGHOME="$KEYS/release" gpg --batch --yes --output "$WORK/keyring.gpg" --export
+  cat >"$WORK/tempestas.sources" <<SOURCE
+Types: deb
+URIs: http://127.0.0.1:$REPOSITORY_PORT/
+Suites: ./
+Signed-By: $CHECK_FOLDER/keyring.gpg
+SOURCE
+}
+
+on_box() {
+  docker exec "$BOX" bash -euo pipefail -c "export DEBIAN_FRONTEND=noninteractive; $1"
+}
+
+as_app_user() {
+  docker exec --user tempestas "$BOX" bash -euo pipefail -c "$1" "${@:2}"
+}
+
+read_installed_version() {
+  on_box "dpkg-query -W -f '\${Version}' $1 2>/dev/null || true"
+}
+
+expect_installed() {
+  local package="$1" version="$2" installed
+  installed="$(read_installed_version "$package")"
+  [ "$installed" = "$version" ] || fail "$BOX_RELEASE has $package ${installed:-not installed}, not $version"
+}
+
+read_status_field() {
+  on_box "python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' $STATUS_FILE $1"
+}
+
+wait_for_upgrade_to_finish() {
+  on_box "for attempt in \$(seq $((UPGRADE_WAIT_SECONDS * 10))); do
+      if ! test -e $REQUESTS_FOLDER/request && ! test -L $REQUESTS_FOLDER/request; then
+        case \$(systemctl is-active $SERVICE_UNIT || true) in activating | active | reloading) ;; *) exit 0 ;; esac
+      fi
+      sleep 0.1
+    done
+    exit 1" || fail_with_unit_states "$BOX_RELEASE did not finish the upgrade within $UPGRADE_WAIT_SECONDS seconds"
+}
+
+# As the app does: written beside the request, then renamed into place, so the unit never reads half a request.
+leave_request() {
+  as_app_user "printf '%s' \"\$1\" >$REQUESTS_FOLDER/request.partial && mv $REQUESTS_FOLDER/request.partial $REQUESTS_FOLDER/request" \
+    -- "$1"
+}
+
+ask_for() {
+  leave_request "$1"
+  wait_for_upgrade_to_finish
+}
+
+wait_until_request_taken() {
+  on_box "for attempt in \$(seq 100); do test -e $REQUESTS_FOLDER/request || exit 0; sleep 0.05; done; exit 1" ||
+    fail_with_unit_states "$BOX_RELEASE did not take the request"
+}
+
+expect_status() {
+  local expected_state="$1" what="$2" state reason
+  state="$(read_status_field state)"
+  reason="$(read_status_field reason)"
+  [ "$state" = "$expected_state" ] || fail "$what ended $state, not $expected_state: $reason"
+  echo "    $what: $state${reason:+, \"$reason\"}"
+}
+
+start_box() {
+  say "$BOX_RELEASE under systemd, whose only apt repository is on the box itself"
+  build_systemd_image "$BOX_RELEASE"
+  boot_systemd_container "$BOX" "$BOX_RELEASE" "$WORK" "$CHECK_FOLDER" || fail "systemd did not finish booting on $BOX_RELEASE"
+  on_box "apt-get update -qq && apt-get install -y -qq python3 dbus gpgv >/dev/null && systemctl start dbus.socket"
+  docker network disconnect bridge "$BOX"
+  on_box "rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list
+    install -m 0644 $CHECK_FOLDER/tempestas.sources /etc/apt/sources.list.d/tempestas.sources
+    cp -a $CHECK_FOLDER/served $SERVED_FOLDER"
+  docker exec -d "$BOX" python3 -m http.server --bind 127.0.0.1 --directory "$SERVED_FOLDER" "$REPOSITORY_PORT"
+  on_box "for attempt in \$(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$REPOSITORY_PORT) 2>/dev/null && exit 0; sleep 0.1; done; exit 1"
+  on_box "rm -rf /var/lib/apt/lists/* && apt-get update -qq
+    apt-get install -y -qq tempestas-agent=9.0.0 tempestas-server=9.0.1 $CHECK_FOLDER/$(basename "$KEYRING_PACKAGE_FILE") >/dev/null
+    apt-get install -y -qq $CHECK_FOLDER/$(basename "$UPGRADE_PACKAGE_FILE") >/dev/null"
+  [ "$(on_box "systemctl is-enabled $PATH_UNIT; systemctl is-active $PATH_UNIT")" = $'enabled\nactive' ] ||
+    fail "$PATH_UNIT is not enabled and active after the first install"
+  [ "$(on_box "stat -c '%U %a' $STATE_FOLDER $REQUESTS_FOLDER")" = $'root 755\ntempestas 700' ] ||
+    fail "the state folder is not root's, with requests/ the tempestas user's alone"
+  echo "  It installs, watches for a request, and only requests/ is the tempestas user's"
+}
+
+check_upgrading_and_going_back() {
+  say "Upgrading, going back, and upgrading itself, as the tempestas user asks"
+  ask_for "check-upgrade tempestas-agent 9.0.1"
+  expect_status installed "tempestas-agent 9.0.1"
+  expect_installed tempestas-agent 9.0.1
+  [ "$(read_status_field previousVersion)" = 9.0.0 ] || fail "status.json does not name the version it replaced"
+  ask_for "check-go-back tempestas-agent 9.0.0"
+  expect_status installed "tempestas-agent back to 9.0.0"
+  expect_installed tempestas-agent 9.0.0
+  ask_for "check-itself $UPGRADE_PACKAGE_NAME $NEXT_UPGRADE_VERSION"
+  expect_status installed "$UPGRADE_PACKAGE_NAME $NEXT_UPGRADE_VERSION"
+  expect_installed "$UPGRADE_PACKAGE_NAME" "$NEXT_UPGRADE_VERSION"
+  ask_for "check-after-itself tempestas-agent 9.0.1"
+  expect_status installed "tempestas-agent 9.0.1, by the upgraded unit"
+  [ "$(read_status_field request)" = check-after-itself ] || fail "status.json does not name the request it answers"
+  leave_request "check-first tempestas-agent 9.0.0"
+  wait_until_request_taken
+  leave_request "check-while-running tempestas-agent 9.0.1"
+  [ "$(on_box "systemctl is-active $SERVICE_UNIT || true")" = activating ] ||
+    fail "the first run ended before the second request was left, so this proves nothing"
+  wait_for_upgrade_to_finish
+  [ "$(read_status_field request)" = check-while-running ] || fail "a request left during a run was not taken after it"
+  expect_status installed "a request left while another ran"
+  expect_installed tempestas-agent 9.0.1
+}
+
+expect_refused() {
+  local request_text="$1" what="$2"
+  ask_for "$request_text"
+  expect_status refused "$what"
+  expect_installed tempestas-agent 9.0.1
+  expect_installed tempestas-server 9.0.1
+}
+
+check_requests_are_refused() {
+  say "Refusing every request that is not one version of an installed tempestas package"
+  expect_refused "check-other bash 5.2.15-2" "another package"
+  expect_refused "check-not-installed tempestas-mirror 9.0.1" "a tempestas package not installed here"
+  expect_refused "check-server-back tempestas-server 9.0.0" "a server going back"
+  expect_refused "check-epoch tempestas-agent 1:9.0.1" "a version with an epoch"
+  expect_refused "check-shell tempestas-agent 9.0.1;reboot" "shell characters"
+  expect_refused "check-path tempestas-agent ../9.0.1" "a path"
+  expect_refused $'check-two tempestas-agent 9.0.1\ncheck-two tempestas-server 9.0.0' "two lines"
+  expect_refused $'check-tab tempestas-agent\t9.0.1' "a tab"
+  expect_refused "check-flag tempestas-agent=9.0.0 --allow-unauthenticated" "apt options"
+  expect_refused "check-long tempestas-agent 9.0.1$(printf '%0300d' 0)" "an oversized request"
+  as_app_user "ln -s /etc/shadow $REQUESTS_FOLDER/request"
+  wait_for_upgrade_to_finish
+  expect_status refused "a link to a root-only file"
+  [ "$(read_status_field request)" = "" ] || fail "status.json echoed part of a refused request"
+  as_app_user "mkdir $REQUESTS_FOLDER/request"
+  wait_for_upgrade_to_finish
+  expect_status refused "a folder"
+  ask_for "check-after-folder tempestas-agent 9.0.1"
+  expect_status installed "a request after the folder"
+}
+
+# The box forgets what it fetched, or apt would keep the index it already verified and never see the change.
+swap_served_file() {
+  on_box "$1"
+  on_box "apt-get clean && rm -rf /var/lib/apt/lists/*"
+}
+
+restore_served_files() {
+  on_box "rm -rf $SERVED_FOLDER && cp -a $CHECK_FOLDER/served $SERVED_FOLDER"
+}
+
+check_tampering_is_refused() {
+  say "Refusing a repository that serves a tampered file, and keeping the installed version"
+  on_box "apt-get install -y -qq --allow-downgrades tempestas-agent=9.0.0 >/dev/null"
+  swap_served_file "sed -i '0,/^Version: 9.0.1/s//Version: 9.0.2/' $SERVED_FOLDER/Packages"
+  ask_for "check-changed-index tempestas-agent 9.0.1"
+  expect_status failed "a changed Packages"
+  expect_installed tempestas-agent 9.0.0
+  restore_served_files
+
+  swap_served_file "cp $CHECK_FOLDER/InRelease-other-key $SERVED_FOLDER/InRelease"
+  ask_for "check-other-key tempestas-agent 9.0.1"
+  expect_status failed "an InRelease signed by another key"
+  expect_installed tempestas-agent 9.0.0
+  restore_served_files
+
+  swap_served_file "python3 -c 'import sys; path = sys.argv[1]; changed = bytearray(open(path, \"rb\").read()); changed[-1] ^= 1; open(path, \"wb\").write(changed)' $SERVED_FOLDER/pool/v9.0.1/tempestas-agent_9.0.1_all.deb"
+  ask_for "check-changed-package tempestas-agent 9.0.1"
+  expect_status failed "a changed package"
+  expect_installed tempestas-agent 9.0.0
+  restore_served_files
+}
+
+expect_app_user_refused() {
+  local command="$1" what="$2" refusal
+  if refusal="$(as_app_user "$command" 2>&1)"; then
+    fail "the tempestas user could $what"
+  fi
+  echo "    refused, $what: $(head -n 1 <<<"$refusal" | cut -c 1-120)"
+}
+
+check_app_user_can_do_nothing_else() {
+  say "The tempestas user can leave a request and do nothing else as root"
+  expect_app_user_refused "systemctl start $SERVICE_UNIT" "start the upgrade unit itself"
+  expect_app_user_refused "systemctl stop $PATH_UNIT" "stop the watcher"
+  expect_app_user_refused "systemctl restart systemd-journald.service" "restart another unit"
+  expect_app_user_refused "echo '{}' >$STATUS_FILE" "write the status"
+  expect_app_user_refused "mv $REQUESTS_FOLDER $STATE_FOLDER/moved" "move its requests folder"
+  expect_app_user_refused "touch $STATE_FOLDER/request-copy" "write the copy of a request it made"
+  expect_app_user_refused "touch $STATE_FOLDER/new-file" "write beside the status"
+  as_app_user "cat $STATUS_FILE >/dev/null" || fail "the tempestas user cannot read the status"
+  echo "    allowed: read the status"
+}
+
+check_removing_and_purging() {
+  say "Removing and purging the package"
+  on_box "dpkg -r $UPGRADE_PACKAGE_NAME >/dev/null"
+  [ "$(on_box "systemctl is-active $PATH_UNIT || true")" = inactive ] || fail "removing it left the watcher running"
+  on_box "dpkg -i $CHECK_FOLDER/$(basename "$UPGRADE_PACKAGE_FILE") >/dev/null"
+  [ "$(on_box "systemctl is-active $PATH_UNIT || true")" = active ] || fail "installing it again did not watch again"
+  on_box "dpkg -P $UPGRADE_PACKAGE_NAME >/dev/null"
+  on_box "! test -e $STATE_FOLDER && ! test -e /etc/systemd/system/paths.target.wants/$PATH_UNIT" ||
+    fail "purging it left its state or its watcher behind"
+  echo "  Removed, it stops watching; installed again, it watches again; purged, it leaves nothing behind"
+}
+
+# Keys apart from the shared folder, which the containers read and gpg would call unsafe.
+WORK="$(mktemp -d)"
+KEYS="$(mktemp -d)"
+trap 'remove_check_containers; rm -rf "${WORK:?}" "${KEYS:?}"' EXIT
+NEXT_UPGRADE_VERSION="$(dpkg-deb --field "$UPGRADE_PACKAGE_FILE" Version)+next"
+cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$WORK/"
+make_signing_key "$KEYS/release" "check release <release@tempestas.invalid>"
+make_signing_key "$KEYS/other" "someone else <other@tempestas.invalid>"
+make_repository
+chmod -R a+rX "$WORK"
+
+for BOX_RELEASE in "${BOX_RELEASES[@]}"; do
+  BOX="$CHECK_NAME-$BOX_RELEASE"
+  start_box
+  check_upgrading_and_going_back
+  check_requests_are_refused
+  check_tampering_is_refused
+  check_app_user_can_do_nothing_else
+  check_removing_and_purging
+done
+echo "$(basename "$UPGRADE_PACKAGE_FILE") installs only what the tempestas user may ask for, only when apt can verify it"

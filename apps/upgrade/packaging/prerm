@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+
+# Stopped, not disabled: a reinstall brings back a watcher that was on, and purge forgets it.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl stop tempestas-upgrade.path || true
+fi

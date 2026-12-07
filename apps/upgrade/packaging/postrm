@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = purge ]; then
+  rm -f /etc/systemd/system/paths.target.wants/tempestas-upgrade.path
+  rm -rf /var/lib/tempestas-upgrade
+fi
+
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+fi
