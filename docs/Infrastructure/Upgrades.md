@@ -50,8 +50,9 @@ The unit refuses, before apt runs:
 - a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`,
   `tempestas-upgrade` and `tempestas-archive-keyring`, or one not installed on the box: an upgrade
   installs nothing new, and a package removed but not purged counts as not installed;
-- a version that is not a plain Debian version, as `dpkg --validate-version` also checks: no
-  epoch, no spaces, no path, and no trailing dash, which apt would read as "remove";
+- a version that is not a tempestas version, which `dpkg --validate-version` must also accept: no
+  epoch, no revision, no spaces, no path, and no trailing `+` or `-`, which apt would read as
+  "install" or "remove" and then install another version than the one checked;
 - any package but `tempestas-agent` going back to an older version. A node returns to the agent it
   had, but a server needs its migrations reverted with the newer package still installed
   ([Packages](Packages.md#updating-it) says how), and the unit and the keyring must not return to
@@ -61,7 +62,7 @@ The unit refuses, before apt runs:
 
 It refreshes only `/etc/apt/sources.list.d/tempestas.sources`, so a box whose only way out is the
 mirror does not fail on Debian's sources, and stops on any error there. Another apt, such as
-`apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes for
+`apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes in all for
 them. Then it runs
 `apt-get install --no-remove --allow-downgrades <package>=<version>`, keeping existing settings
 files. A changed `Packages`, an `InRelease` not signed by the release key, or a package whose hash

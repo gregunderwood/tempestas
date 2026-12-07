@@ -227,6 +227,8 @@ check_requests_are_refused() {
   expect_refused "check-server-back tempestas-server 9.0.0" "a server going back"
   expect_refused "check-epoch tempestas-agent 1:9.0.1" "a version with an epoch"
   expect_refused "check-dash tempestas-agent 9.0.1-" "a version ending in a dash, which apt reads as remove"
+  expect_refused "check-plus tempestas-agent 9.0.1+" "a version ending in a plus, which apt reads as install"
+  expect_refused "check-revision tempestas-agent 9.0.1-1" "a Debian revision, which no tempestas version has"
   expect_refused "check-server-dash tempestas-server 9.0.0-" "a server going back with a dash"
   expect_refused "check-unit-back $UPGRADE_PACKAGE_NAME $(dpkg-deb --field "$UPGRADE_PACKAGE_FILE" Version)" "the upgrade unit going back"
   expect_refused "check-key-back $KEYRING_PACKAGE_NAME 0.0.1" "the keyring going back"
@@ -243,6 +245,7 @@ check_requests_are_refused() {
   as_app_user "mkdir $REQUESTS_FOLDER/request"
   wait_for_upgrade_to_finish
   expect_status refused "a folder"
+  on_box "! test -e $STATE_FOLDER/taken-request" || fail "a refused folder was left in root's state folder"
   ask_for "check-after-folder tempestas-agent 9.0.1"
   expect_status installed "a request after the folder"
 }

@@ -15,8 +15,9 @@ MIRROR_SOURCE=/etc/apt/sources.list.d/tempestas.sources
 REQUEST_BYTE_LIMIT=256
 REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
 UPGRADABLE_PACKAGE_PATTERN='^(tempestas-agent|tempestas-server|tempestas-mirror|tempestas-upgrade|tempestas-archive-keyring)$'
-# Debian's version characters, with no epoch: a colon is refused.
-VERSION_PATTERN='^[0-9][A-Za-z0-9.+~-]{0,99}$'
+# A tempestas version as tools/lib/debian-version.sh makes it: no epoch, no revision, and no trailing + or -,
+# which apt would read as install or remove and then install another version than the one checked.
+VERSION_PATTERN='^[0-9]([A-Za-z0-9.+~]{0,98}[A-Za-z0-9.~])?$'
 SERVER_PACKAGE=tempestas-server
 # A node returns to the agent it had; the server needs its migrations reverted, and the unit and key must not go back.
 GOES_BACK_PACKAGE=tempestas-agent
@@ -120,7 +121,7 @@ has_one_line() {
   [ "$(wc -l <"$REQUEST_COPY_FILE")" -le 1 ] && [ "$(grep -c '' "$REQUEST_COPY_FILE")" = 1 ]
 }
 
-# apt reads a trailing dash as "remove", and dpkg refuses an empty revision, so both checks must pass.
+# The pattern and dpkg both: what one lets through, the other may not.
 is_plain_version() {
   [[ "$1" =~ $VERSION_PATTERN ]] && dpkg --validate-version "$1" 2>/dev/null
 }
@@ -128,7 +129,10 @@ is_plain_version() {
 # Each value is checked before it is kept, so status.json never echoes what was refused.
 read_request() {
   local line requested_id requested_package requested_version extra
-  is_plain_file || refuse "The request is not a plain file."
+  if ! is_plain_file; then
+    rm -rf "${TAKEN_REQUEST_FILE:?}"
+    refuse "The request is not a plain file."
+  fi
   copy_request
   is_small || refuse "The request is longer than $REQUEST_BYTE_LIMIT bytes."
   has_only_printable_text || refuse "The request holds characters other than printable text."
@@ -190,8 +194,13 @@ run_waiting_for_locks() {
   cat "$attempt_log"
 }
 
+count_lock_wait_seconds_left() {
+  local seconds_left=$((lock_wait_deadline - SECONDS))
+  echo $((seconds_left > 0 ? seconds_left : 0))
+}
+
 install_requested_version() {
-  apt-get install --yes --no-remove --allow-downgrades -o DPkg::Lock::Timeout="$APT_LOCK_WAIT_SECONDS" \
+  apt-get install --yes --no-remove --allow-downgrades -o DPkg::Lock::Timeout="$(count_lock_wait_seconds_left)" \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$package=$version"
 }
 
