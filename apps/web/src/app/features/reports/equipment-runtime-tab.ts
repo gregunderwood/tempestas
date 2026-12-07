@@ -6,6 +6,7 @@ import {
   signal,
 } from '@angular/core';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import type { DeviceRuntime } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { injectLiveSource } from '../../core/live-source';
 import { openBrowserStorage } from '../../shared/arrange/card-order';
@@ -32,7 +33,10 @@ import { hasLoadedNothing, ReportSection } from './report-section';
       [state]="state()"
       [isEmpty]="isEmpty()"
       emptyMessage="No devices yet."
-      cardMinWidth="22rem"
+      [cards]="devices()"
+      [identifyCard]="identifyDevice"
+      [cardMinimumRem]="cardMinimumRem"
+      [placeholderHeightsRem]="placeholderHeightsRem"
     >
       @if (hasPropaneEstimate()) {
         <mat-button-toggle-group
@@ -50,12 +54,12 @@ import { hasLoadedNothing, ReportSection } from './report-section';
           }
         </mat-button-toggle-group>
       }
-      @for (device of devices(); track device.deviceId) {
+      <ng-template #reportCard let-device>
         <temp-equipment-runtime-card
           [device]="device"
           [propaneUnit]="propaneUnit()"
         />
-      }
+      </ng-template>
     </temp-report-section>
   `,
   styles: `
@@ -71,6 +75,10 @@ export class EquipmentRuntimeTab {
   );
   private readonly browserStorage = openBrowserStorage();
 
+  protected readonly cardMinimumRem = 22;
+  protected readonly placeholderHeightsRem = [22, 26, 22, 26];
+  protected readonly identifyDevice = (device: DeviceRuntime): string =>
+    device.deviceId;
   protected readonly propaneUnits = PROPANE_UNITS;
   protected readonly labelPropaneUnit = labelPropaneUnit;
   protected readonly propaneUnit = signal(

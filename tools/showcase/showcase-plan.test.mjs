@@ -104,7 +104,7 @@ function buildEvidenceOfEveryKind() {
       proves: 'Less runtime.',
       setup: '',
       capture: 'pre-review',
-      details: {},
+      details: { scenarios: ['cold-snap'] },
     },
     {
       id: 'box-before',
@@ -206,6 +206,28 @@ describe('validatePlan', () => {
     assert.match(
       validatePlan(buildPlan({ evidence: [terminal] })).join('\n'),
       /details must be \{\} for this kind, but has pages/,
+    );
+  });
+
+  it('refuses a scenario comparison that names no scenarios', () => {
+    const scenarioComparison = buildEvidenceOfEveryKind()[6];
+    for (const details of [{}, { scenarios: [] }, { scenarios: 'cold-snap' }]) {
+      scenarioComparison.details = details;
+      assert.deepEqual(
+        validatePlan(buildPlan({ evidence: [scenarioComparison] })),
+        [
+          'evidence[0] (cold-snap): details.scenarios must list at least one scenario name',
+        ],
+      );
+    }
+  });
+
+  it('accepts a scenario this checkout lacks, since the issue may add it', () => {
+    const scenarioComparison = buildEvidenceOfEveryKind()[6];
+    scenarioComparison.details = { scenarios: ['cold-snap', 'heat-wave'] };
+    assert.deepEqual(
+      validatePlan(buildPlan({ evidence: [scenarioComparison] })),
+      [],
     );
   });
 

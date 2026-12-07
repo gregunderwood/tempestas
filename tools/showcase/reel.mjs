@@ -37,6 +37,11 @@ import {
   SCREENSHOT_TIMING,
   planReel,
 } from './reel-plan.mjs';
+import {
+  NARRATION_FILE,
+  readNarratedStoryboard,
+  warnOfOrphanedEdits,
+} from './narration.mjs';
 import { recordManifestItems } from './showcase-manifest.mjs';
 import { shortenCommit } from './storyboard.mjs';
 import { formatClock } from './walkthrough-media.mjs';
@@ -100,6 +105,7 @@ export function describeReelPaths(pullRequest) {
   const reelDir = join(showcaseDir, 'reel');
   return {
     storyboard: join(showcaseDir, 'storyboard.json'),
+    narration: join(showcaseDir, NARRATION_FILE),
     reelDir,
     plan: join(reelDir, 'reel.json'),
     mediaDir: join(reelDir, 'media'),
@@ -244,13 +250,13 @@ async function renderReel(pullRequestNumber, { isMissingMediaAllowed }) {
   reportReel(plan, paths);
 }
 
-function readStoryboard(paths, pullRequestNumber) {
+export function readStoryboard(paths, pullRequestNumber) {
   if (!existsSync(paths.storyboard)) {
     throw new Error(
       `there is no ${paths.storyboard}. Run tools/showcase/present.sh ${pullRequestNumber} first.`,
     );
   }
-  return readJson(paths.storyboard);
+  return warnOfOrphanedEdits(readNarratedStoryboard(paths));
 }
 
 function prepareFolders(paths) {
