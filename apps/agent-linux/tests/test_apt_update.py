@@ -13,6 +13,7 @@ from tempestas_agent.agent import (
     APT_UPDATES_NEED_NEWER_SYSTEMD,
     INSTALLED_FROM_A_PACKAGE,
     NOT_INSTALLED_FROM_THE_PACKAGE,
+    UPGRADE_UNIT_ANSWER_SECONDS,
     UPGRADE_UNIT_PICKUP_SECONDS,
 )
 from tempestas_agent.apt_installer import AptInstaller, can_roll_back_a_version_that_cannot_start
@@ -69,10 +70,10 @@ class FakeUpgradeUnit:
         request_id, package, version = line.split()
         return request_id, package, version
 
-    def answer(self, state: str, reason: str = "") -> None:
+    def answer(self, state: str, reason: str = "", has_unpacked: bool = False) -> None:
         request_id, package, version = self.take_request()
         previous_version = self.dpkg.installed_version
-        if state == "installed":
+        if state == "installed" or has_unpacked:
             self.dpkg.installed_version = version
         status = {
             "request": request_id,
@@ -238,6 +239,34 @@ def test_gives_up_on_a_request_another_overwrote(store, unit, monkeypatch):
     assert unit.request_file.read_text().startswith("server-upgrade-7 ")
 
 
+def test_keeps_waiting_for_a_request_the_unit_took_just_before_the_deadline(
+    store, unit, monkeypatch
+):
+    agent, clock = start_packaged_agent(store, monkeypatch)
+    agent.on_update(build_apt_update(), is_retained=False)
+    unit.take_request()
+
+    clock.advance(UPGRADE_UNIT_PICKUP_SECONDS)
+    agent.tend_update()
+
+    assert update_statuses(agent) == [(contract.UpdateState.INSTALLING, None)]
+    assert store.read_pending() is not None
+
+
+def test_gives_up_on_a_request_gone_with_no_answer_once_the_unit_had_time_to_answer(
+    store, unit, monkeypatch
+):
+    agent, clock = start_packaged_agent(store, monkeypatch)
+    agent.on_update(build_apt_update(), is_retained=False)
+    unit.take_request()
+
+    clock.advance(UPGRADE_UNIT_ANSWER_SECONDS)
+    agent.tend_update()
+
+    assert update_statuses(agent)[-1][0] == contract.UpdateState.FAILED
+    assert store.read_pending() is None
+
+
 def test_waits_past_the_pickup_deadline_while_the_unit_works_on_the_request(
     store, unit, monkeypatch
 ):
@@ -275,6 +304,17 @@ def test_a_packaged_agent_on_an_old_systemd_refuses_an_apt_order(store, unit, mo
 
     assert update_statuses(agent) == [(contract.UpdateState.FAILED, APT_UPDATES_NEED_NEWER_SYSTEMD)]
     assert not unit.request_file.exists()
+
+
+def test_a_packaged_agent_on_an_old_systemd_gives_the_same_reason_for_a_bundle(
+    store, unit, monkeypatch
+):
+    agent, _ = start_packaged_agent(store, monkeypatch)
+    agent.installer = None
+
+    agent.on_update(build_fresh_update(), is_retained=False)
+
+    assert update_statuses(agent) == [(contract.UpdateState.FAILED, APT_UPDATES_NEED_NEWER_SYSTEMD)]
 
 
 @pytest.mark.parametrize(
@@ -355,6 +395,22 @@ def test_reports_what_the_unit_said_when_it_installs_nothing_and_carries_on(
     )
     assert store.read_pending() is None
     assert not agent.restart_requested.is_set()
+
+
+def test_restarts_into_a_version_apt_unpacked_before_it_failed(store, unit, monkeypatch):
+    agent, _ = start_packaged_agent(store, monkeypatch)
+    agent.on_update(build_apt_update(), is_retained=False)
+    unit.answer(
+        "failed", "E: Sub-process /usr/bin/dpkg returned an error code (1)", has_unpacked=True
+    )
+
+    agent.tend_update()
+
+    assert update_statuses(agent) == [(contract.UpdateState.INSTALLING, None)]
+    assert agent.restart_requested.is_set()
+    restarted_agent, _ = start_packaged_agent(store, monkeypatch)
+    assert restarted_agent.update_gate is not None
+    assert restarted_agent.update_gate.pending.version == NEW_VERSION
 
 
 def test_takes_another_order_once_the_unit_has_refused_the_last(store, unit, monkeypatch):

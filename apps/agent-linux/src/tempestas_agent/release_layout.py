@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from dataclasses import fields as dataclass_fields
+from enum import Enum
 from pathlib import Path
 
 HOME_ENVIRONMENT_VARIABLE = "TEMPESTAS_AGENT_HOME"
@@ -63,6 +64,12 @@ class FailedRuns:
     count: int
 
 
+class Withdrawal(Enum):
+    WITHDRAWN = "withdrawn"
+    REPLACED = "replaced"
+    GONE = "gone"
+
+
 class ReleaseStore(ABC):
     """Where the running release comes from and how it switches; the gate's records live here."""
 
@@ -85,7 +92,10 @@ class ReleaseStore(ABC):
     def is_switch_under_way(self, pending: PendingUpdate) -> bool: ...
 
     @abstractmethod
-    def withdraw_switch_request(self, pending: PendingUpdate) -> None: ...
+    def withdraw_switch_request(self, pending: PendingUpdate) -> Withdrawal: ...
+
+    @abstractmethod
+    def has_switch_changed_the_package(self, pending: PendingUpdate) -> bool: ...
 
     @abstractmethod
     def prune_releases(self, protected: set[str], should_wait: bool = True) -> list[str]: ...
@@ -166,8 +176,11 @@ class ReleaseLayout(ReleaseStore):
     def is_switch_under_way(self, pending: PendingUpdate) -> bool:
         return True
 
-    def withdraw_switch_request(self, pending: PendingUpdate) -> None:
-        return None
+    def withdraw_switch_request(self, pending: PendingUpdate) -> Withdrawal:
+        return Withdrawal.GONE
+
+    def has_switch_changed_the_package(self, pending: PendingUpdate) -> bool:
+        return False
 
     def read_current_release(self) -> str | None:
         try:

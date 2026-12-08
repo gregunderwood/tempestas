@@ -17,6 +17,7 @@ from paho.mqtt.enums import MQTTErrorCode
 from . import board, contract
 from . import gpio as gpio_backends
 from . import sensor as sensor_backends
+from .apt_installer import AptInstaller
 from .config import (
     NO_SENSOR_KIND,
     AgentConfig,
@@ -78,6 +79,8 @@ STOPPING = "the agent is stopping or restarting"
 ANOTHER_UPDATE_IN_PROGRESS = "another update is in progress"
 # The path unit takes a request within moments, so this long untaken means it is not watching.
 UPGRADE_UNIT_PICKUP_SECONDS = 120
+# A request taken by then has long shown in the unit's status, so one gone without it was lost.
+UPGRADE_UNIT_ANSWER_SECONDS = 2 * UPGRADE_UNIT_PICKUP_SECONDS
 PENDING_RECORD_LOST = (
     "its pending record was lost before its health gate finished, so {version} stays"
 )
@@ -201,7 +204,7 @@ class Agent:
         gpio,
         clock=time.monotonic,
         layout: ReleaseStore | None = None,
-        installer=None,
+        installer: ReleaseInstaller | AptInstaller | None = None,
         saved_settings_path: str | None = None,
         has_started_from_saved_settings: bool = False,
         is_simulated: bool = False,
@@ -851,19 +854,24 @@ class Agent:
         awaited = self.awaited_switch
         if awaited is None:
             return
-        is_past_pickup_deadline = self._is_past_pickup_deadline()
         try:
             with self.layout.hold_switch_lock(should_wait=False):
                 is_still_awaited = self.layout.read_pending() == awaited
+                has_changed_the_package = (
+                    is_still_awaited and self.layout.has_switch_changed_the_package(awaited)
+                )
                 outcome = (
-                    self._settle_unanswered_switch(awaited, is_past_pickup_deadline)
-                    if is_still_awaited
+                    self._settle_unanswered_switch(awaited)
+                    if is_still_awaited and not has_changed_the_package
                     else None
                 )
         except BlockingIOError:
             return
         except OSError as error:
             log.error("could not read the upgrade unit's answer for %s: %s", awaited.version, error)
+            return
+        if has_changed_the_package:
+            self._restart_into_the_changed_package(awaited)
             return
         if is_still_awaited and outcome is None:
             return
@@ -877,19 +885,28 @@ class Agent:
         self.awaited_switch = pending
         self._awaited_since = self._clock()
 
-    def _is_past_pickup_deadline(self) -> bool:
-        return (
-            self._awaited_since is not None
-            and self._clock() - self._awaited_since >= UPGRADE_UNIT_PICKUP_SECONDS
+    def _has_awaited_for(self, seconds: int) -> bool:
+        return self._awaited_since is not None and self._clock() - self._awaited_since >= seconds
+
+    def _settle_unanswered_switch(self, awaited: PendingUpdate) -> UpdateOutcome | None:
+        outcome = settle_refused_switch(self.layout, awaited)
+        if outcome is not None or not self._has_awaited_for(UPGRADE_UNIT_PICKUP_SECONDS):
+            return outcome
+        return settle_lost_switch(
+            self.layout,
+            awaited,
+            UPGRADE_UNIT_PICKUP_SECONDS,
+            has_had_time_to_answer=self._has_awaited_for(UPGRADE_UNIT_ANSWER_SECONDS),
         )
 
-    def _settle_unanswered_switch(
-        self, awaited: PendingUpdate, is_past_pickup_deadline: bool
-    ) -> UpdateOutcome | None:
-        outcome = settle_refused_switch(self.layout, awaited)
-        if outcome is not None or not is_past_pickup_deadline:
-            return outcome
-        return settle_lost_switch(self.layout, awaited, UPGRADE_UNIT_PICKUP_SECONDS)
+    def _restart_into_the_changed_package(self, awaited: PendingUpdate) -> None:
+        # The record stays, so the version dpkg now holds runs its gate after the restart.
+        log.warning(
+            "the upgrade unit changed the package for %s but left this agent running - restarting",
+            awaited.version,
+        )
+        self.awaited_switch = None
+        self.request_restart()
 
     def _switch_back_and_restart(self, gate: HealthGate, reason: str) -> None:
         try:
@@ -924,10 +941,10 @@ class Agent:
         return NOT_INSTALLED_FROM_A_RELEASE
 
     def _explain_why_it_cannot_install_through(self, update_path) -> str:
+        if is_installed_from_a_package() and self.installer is None:
+            return APT_UPDATES_NEED_NEWER_SYSTEMD
         if update_path != contract.UpdatesThrough.APT:
             return self._explain_why_it_cannot_install_bundles()
-        if is_installed_from_a_package():
-            return APT_UPDATES_NEED_NEWER_SYSTEMD
         return NOT_INSTALLED_FROM_THE_PACKAGE
 
     def _can_install_through(self, update_path) -> bool:

@@ -398,11 +398,14 @@ box's apt sources, normally its leader's LAN mirror:
 1. **`installing`.** It records the update in `/var/lib/tempestas/agent/pending.json` (the order's
    id, the version asked for and the one running), then writes the request
    `<id> tempestas-agent <version>`, with `-` written as `~` as apt orders versions. It watches the
-   unit's `status.json` for that request on each main-loop tick: `refused` or `failed` reports
-   `failed` with the unit's reason, and the running agent carries on. If the unit has not named the
-   request within 120 s, its path unit is not watching, or another request replaced it: the agent
-   withdraws the request and reports `failed`, so the next order is not refused while nothing works
-   on this one. The same holds for a rollback it asks for.
+   unit's `status.json` for that request on each main-loop tick. `refused`, or `failed` with the
+   installed version unchanged, reports `failed` with the unit's reason, and the running agent
+   carries on. A `failed` run that changed the installed version, as when apt fails after dpkg has
+   unpacked it, restarts the agent instead, so that version runs its gate. If the unit has not named
+   the request within 120 s, its path unit is not watching, or another request replaced it: the
+   agent withdraws the request by renaming it and reports `failed`, so the next order is not refused
+   while nothing works on this one. A request already gone, which the unit may have just taken, is
+   given until 240 s to show in `status.json`. The same holds for a rollback it asks for.
 2. **The package restarts it.** Installing the package restarts the unit, and the new version finds
    the record naming itself and runs the same [health gate](#the-health-gate).
 3. **A gate that fails asks the unit for the version in the record.** That version's package

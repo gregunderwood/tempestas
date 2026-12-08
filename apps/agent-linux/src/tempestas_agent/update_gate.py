@@ -13,6 +13,7 @@ from .release_layout import (
     ReleaseStore,
     StartedUpdate,
     UpdateOutcome,
+    Withdrawal,
 )
 
 GATE_SECONDS = 120
@@ -171,12 +172,15 @@ def settle_refused_switch(layout: ReleaseStore, pending: PendingUpdate) -> Updat
 
 
 def settle_lost_switch(
-    layout: ReleaseStore, pending: PendingUpdate, waited_seconds: int
+    layout: ReleaseStore, pending: PendingUpdate, waited_seconds: int, has_had_time_to_answer: bool
 ) -> UpdateOutcome | None:
     if layout.is_switch_under_way(pending):
         return None
     # Withdrawn, so a unit that starts watching later cannot install what was given up on.
-    layout.withdraw_switch_request(pending)
+    withdrawal = layout.withdraw_switch_request(pending)
+    # A request the unit just took shows in its status moments later.
+    if withdrawal is Withdrawal.GONE and not has_had_time_to_answer:
+        return None
     refusal = f"it did not take the request within {waited_seconds} s"
     return record_outcome(layout, describe_refused_switch(pending, refusal))
 
