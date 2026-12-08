@@ -3,11 +3,12 @@
 ## What it is
 
 tempestas is installed with apt. Every box installs the same `.deb`s and gets new versions the same
-way. There are three packages: **`tempestas-agent`**, the Linux node agent, **`tempestas-server`**,
-the server and the web app with the Node runtime they need, and **`tempestas-archive-keyring`**,
-the release key's public half, which both depend on; [Releases](Releases.md) builds and signs
-them. Still to come: an apt repository on the
-LAN that every box installs from, and Linux nodes updating through apt from the Nodes page.
+way. There are four packages: **`tempestas-agent`**, the Linux node agent, **`tempestas-server`**,
+the server and the web app with the Node runtime they need, **`tempestas-mirror`**, the LAN apt
+mirror, and **`tempestas-archive-keyring`**, the release key's public half, which the others depend
+on; [Releases](Releases.md) builds and signs them. A box installs them from a release's files, or
+with plain apt from the [Apt Mirror](Apt%20Mirror.md). Still to come: Linux nodes updating through
+apt from the Nodes page.
 
 Until that last one, a packaged node cannot be updated from the Nodes page. It refuses a bundle with
 `failed`: "this agent was installed from a package, so it updates through apt, not a bundle".
@@ -20,7 +21,8 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-agent-deb.sh](../../tools/check-agent-deb.sh) — installs it in clean bookworm and trixie containers, then removes it
 - [../../tools/build-server-deb.sh](../../tools/build-server-deb.sh) — builds `tempestas-server_<version>_<arm64|amd64>.deb`
 - [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — boots trixie with systemd in Docker and takes the amd64 build through install, reconfigure, update, refusals and removal
-- [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`, which both checks install first
+- [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`, which every check installs first
+- [../../tools/build-mirror-deb.sh](../../tools/build-mirror-deb.sh) — builds `tempestas-mirror_<version>_all.deb`; [Apt Mirror](Apt%20Mirror.md) covers it
 - [../../tools/lib/debian-version.sh](../../tools/lib/debian-version.sh) — an agent or product version as a Debian version
 - [../../apps/agent-linux/packaging/](../../apps/agent-linux/packaging/) — the agent's packaged unit and install scripts
 - [../../apps/server/packaging/](../../apps/server/packaging/) — the server's units, install scripts and debconf questions

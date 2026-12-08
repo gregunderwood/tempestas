@@ -1,0 +1,3 @@
+# Settings for the tempestas LAN apt mirror; restart tempestas-mirror-http after changing the port.
+TEMPESTAS_MIRROR_PORT=8642
+TEMPESTAS_MIRROR_PRERELEASES=no

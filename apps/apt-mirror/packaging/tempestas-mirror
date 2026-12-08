@@ -1,0 +1,3 @@
+#!/bin/sh
+# -P: run by hand from a shared folder, a tempestas_mirror there must not shadow the installed one.
+PYTHONPATH=/usr/lib/tempestas/mirror exec python3 -P -m tempestas_mirror "$@"

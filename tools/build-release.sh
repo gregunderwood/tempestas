@@ -24,6 +24,7 @@ build_packages() {
   local architecture
   "$HERE/tools/build-keyring-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   "$HERE/tools/build-agent-deb.sh" "$OUTPUT_FOLDER" >/dev/null
+  "$HERE/tools/build-mirror-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   for architecture in "${SERVER_ARCHITECTURES[@]}"; do
     "$HERE/tools/build-server-deb.sh" "$architecture" "$OUTPUT_FOLDER" >/dev/null
   done
@@ -44,12 +45,8 @@ name_packages_as_github_serves_them() {
   done
 }
 
-write_sums() {
-  (cd "$OUTPUT_FOLDER" && sha256sum -- *.deb >"$SUMS_FILE")
-}
-
 require_empty_folder
 build_packages
 name_packages_as_github_serves_them
-write_sums
+write_release_sums "$OUTPUT_FOLDER"
 cat "$OUTPUT_FOLDER/$SUMS_FILE"
