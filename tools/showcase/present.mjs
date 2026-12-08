@@ -11,6 +11,13 @@ import {
 } from './evidence-comments.mjs';
 import { fetchPlan, gitHubIssueComments } from './plan-comment.mjs';
 import { describeReviewState } from './review-rounds.mjs';
+import {
+  NARRATION_FILE,
+  applyNarration,
+  readNarratedStoryboard,
+  readNarration,
+  warnOfOrphanedEdits,
+} from './narration.mjs';
 import { manifestPath } from './showcase-manifest.mjs';
 import { readChangedFilesSinceCapture } from './capture-changes.mjs';
 import { buildStoryboard, shortenCommit } from './storyboard.mjs';
@@ -27,26 +34,34 @@ const SUCCESS = 'success';
 const COMPLETED = 'completed';
 
 const USAGE = `Usage, from tools/showcase/present.sh:
-  present.mjs gather <pr> [--fresh]     check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
+  present.mjs [gather] <pr> [--fresh]   with --fresh on either side of <pr>: check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
   present.mjs stale <pr>                list the evidence that changed since its capture, with the commands that capture it again, at any point in review
-  present.mjs render <pr>               render the deck page again from storyboard.json
+  present.mjs render <pr>               render the deck page again from storyboard.json and narration.json
   present.mjs comment <pr> <deck url>   post or update the Presentation comment`;
 
+const GATHER_COMMAND = 'gather';
 const COMMANDS = {
-  gather: { argumentCount: 1, options: [FRESH_OPTION], run: gatherAndRender },
+  [GATHER_COMMAND]: {
+    argumentCount: 1,
+    options: [FRESH_OPTION],
+    run: gatherAndRender,
+  },
   stale: { argumentCount: 1, options: [], run: listStaleEvidence },
   render: { argumentCount: 1, options: [], run: renderFromStoryboard },
   comment: { argumentCount: 2, options: [], run: postPresentationComment },
 };
 
 export function parseArguments(commandLine) {
-  const [commandName, pullRequestArgument, ...afterPullRequest] = commandLine;
+  const [commandName, ...commandArguments] = COMMANDS[commandLine[0]]
+    ? commandLine
+    : [GATHER_COMMAND, ...commandLine];
   const command = COMMANDS[commandName];
+  const options = commandArguments.filter(isOption);
+  const [pullRequestArgument, ...rest] = commandArguments.filter(
+    (part) => !isOption(part),
+  );
   const pullRequest = Number(pullRequestArgument);
-  const options = afterPullRequest.filter((part) => part.startsWith('--'));
-  const rest = afterPullRequest.filter((part) => !part.startsWith('--'));
   if (
-    !command ||
     !Number.isInteger(pullRequest) ||
     pullRequest < 1 ||
     rest.length !== command.argumentCount - 1 ||
@@ -62,11 +77,16 @@ export function parseArguments(commandLine) {
   };
 }
 
+function isOption(part) {
+  return part.startsWith('--');
+}
+
 export function describePresentPaths(pullRequest) {
   const showcaseDir = dirname(manifestPath(pullRequest));
   const deckDir = join(showcaseDir, 'deck');
   return {
     storyboard: join(showcaseDir, 'storyboard.json'),
+    narration: join(showcaseDir, NARRATION_FILE),
     deckDir,
     deckPage: join(deckDir, DECK_PAGE_FILE),
     cropsDir: join(deckDir, CROPS_FOLDER),
@@ -128,7 +148,7 @@ export function describeStoryboardProblem(
     existingStoryboard.head === headSha
       ? 'at this same head'
       : `at ${builtAt}, before head ${shortenCommit(headSha)}`;
-  return `storyboard.json is already built, ${sameHead}, and may hold edited narration. Run present.sh publish --local to rebuild the deck page from it, or present.sh <pr> --fresh to rebuild it from the evidence and lose those edits.`;
+  return `storyboard.json is already built, ${sameHead}. Run present.sh publish --local to render the deck page from it, or present.sh <pr> --fresh to rebuild it from the evidence. Either way the words in ${NARRATION_FILE} are kept.`;
 }
 
 export function mediaFileName(url) {
@@ -187,14 +207,17 @@ async function gatherAndRender(pullRequestNumber, { isFresh }) {
   requireReviewEnded(comments);
   const gate = requireGateGreenAtHead(pullRequest);
   requireHeadPushedAndClean(pullRequest);
-  requireNoEditedStoryboard(paths, pullRequest, isFresh);
-  const storyboard = await buildStoryboardFromEvidence(
+  requireNoBuiltStoryboard(paths, pullRequest, isFresh);
+  const draftStoryboard = await buildStoryboardFromEvidence(
     pullRequest,
     comments,
     gate,
   );
+  writeJson(paths.storyboard, draftStoryboard);
+  const storyboard = warnOfOrphanedEdits(
+    applyNarration(draftStoryboard, readNarration(paths.narration)),
+  );
   await warnOfUnreachableMedia(listDeckMedia(storyboard));
-  writeJson(paths.storyboard, storyboard);
   writeDeckFiles(storyboard, paths);
   reportGathered(storyboard, paths);
 }
@@ -276,7 +299,7 @@ function requireGateGreenAtHead(pullRequest) {
   return describeGate(gateRun);
 }
 
-function requireNoEditedStoryboard(paths, pullRequest, isFresh) {
+function requireNoBuiltStoryboard(paths, pullRequest, isFresh) {
   const existingStoryboard = existsSync(paths.storyboard)
     ? readJson(paths.storyboard)
     : null;
@@ -393,7 +416,7 @@ function reportGathered(storyboard, paths) {
     );
   }
   console.log(
-    `\nEdit the narration, then tools/showcase/present.sh publish --local ${storyboard.pullRequest} to look at it, and tools/showcase/present.sh publish ${storyboard.pullRequest} to upload it.`,
+    `\nWrite the narration in ${paths.narration}, by scene id, then tools/showcase/present.sh publish --local ${storyboard.pullRequest} to look at it, and tools/showcase/present.sh publish ${storyboard.pullRequest} to upload it.`,
   );
 }
 
@@ -430,13 +453,14 @@ function renderFromStoryboard(pullRequestNumber) {
       `there is no ${paths.storyboard}. Run tools/showcase/present.sh ${pullRequestNumber} first.`,
     );
   }
-  writeDeckFiles(readJson(paths.storyboard), paths);
+  writeDeckFiles(warnOfOrphanedEdits(readNarratedStoryboard(paths)), paths);
   console.log(`Rendered the deck page: ${paths.deckPage}`);
 }
 
 async function postPresentationComment(pullRequestNumber, deckUrl) {
   const paths = describePresentPaths(pullRequestNumber);
-  const body = renderPresentationComment(readJson(paths.storyboard), deckUrl);
+  const { storyboard } = readNarratedStoryboard(paths);
+  const body = renderPresentationComment(storyboard, deckUrl);
   const outcome = await publishMarkedComment(
     pullRequestNumber,
     PRESENTATION_MARKER,

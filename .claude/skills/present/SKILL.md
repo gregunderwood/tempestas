@@ -28,16 +28,16 @@ It refuses to run until:
   round's format or tell the user; never present around it;
 - the `gate` check on GitHub has passed at the PR's head. If it has not, say so and stop;
 - the head is pushed, with no uncommitted changes on its branch here;
-- there is no `storyboard.json` yet. One that exists may hold your edited narration: use
-  `publish --local` to rebuild the deck page from it, or pass `--fresh` to rebuild it from the
-  evidence and lose the edits.
+- there is no `storyboard.json` yet. One that exists is a draft: use `publish --local` to render
+  the deck page from it, or pass `--fresh` to rebuild it from the evidence, which is how new
+  evidence gets in. Neither touches `narration.json`, so your words are kept.
 
 Then it writes:
 
-- `dist/showcase/<pr>/storyboard.json`: the scenes, each with its words on screen (12 at most), its
-  narration, its evidence and its length;
-- `dist/showcase/<pr>/deck/index.html` and `deck.css`: the deck page, which links each screenshot,
-  still and video straight from the PR's media folder.
+- `dist/showcase/<pr>/storyboard.json`: the drafted scenes, each with its id, its words on screen
+  (12 at most), its narration, its evidence and its length. Never edit it: `--fresh` rewrites it;
+- `dist/showcase/<pr>/deck/index.html` and `deck.css`: the deck page, with any `narration.json`
+  applied, which links each screenshot, still and video straight from the PR's media folder.
 
 It reads the manifest in this checkout, or the PR's marked comments when there is none. It prints
 as **stale** the evidence a commit since its capture changed a file of, with why, any planned
@@ -54,8 +54,22 @@ footer says when it was captured.
 
 ## 3. Write the narration
 
-The storyboard's narration is drafted from the plan, the PR body and the review comments. Rewrite
-each scene's `narration` in `storyboard.json` for developers and product owners: what the slide
+The storyboard's narration is drafted from the plan, the PR body and the review comments. Write
+your words in `dist/showcase/<pr>/narration.json`, keyed by the scene's `id` from
+`storyboard.json`, holding only the scenes you change and only `narration`, `onScreen` or `content`:
+
+```json
+{
+  "problem": { "narration": "…", "onScreen": "…" },
+  "review": { "content": { "findings": [ … ] } }
+}
+```
+
+An edit's `content` replaces only the card fields it names. Every render, `--fresh` included,
+applies the file, and one whose scene id is gone is printed as a warning and shown on no slide:
+move it to the scene's new id or delete it.
+
+Rewrite each scene's `narration` for developers and product owners: what the slide
 shows, why it matters, in plain sentences a presenter can say. Tighten `onScreen` too, and any card
 text in `content` that reads badly: a finding's `problem`, `fix` and `location` (a finding that
 names no file reads "the PR", so name what it is about, such as `#258 done-when`), and each `checks` lead on the
@@ -69,7 +83,7 @@ lead rather than reading a proof from prose.
 
 When a screenshot's detail is too small to read on its slide, crop it: download the shot from its
 url, save the crop in `dist/showcase/<pr>/deck/crops/`, and set the scene's `content.focus` to
-`{ "url": "crops/<file>", "alt": "…", "label": "…" }`. The slide then shows the crop beside the
+`{ "url": "crops/<file>", "alt": "…", "label": "…" }` in `narration.json`. The slide then shows the crop beside the
 phone shot, and `publish` uploads the crop with the page.
 
 ## 4. Look at the deck
@@ -78,10 +92,10 @@ phone shot, and `publish` uploads the crop with the page.
 tools/showcase/present.sh publish --local <pr>
 ```
 
-It renders the edited storyboard into `dist/showcase/<pr>/deck/index.html` and uploads and posts
-nothing. Open the page in a browser, or shoot it with Playwright, and step through every slide: the
+It renders the storyboard with `narration.json` applied into `dist/showcase/<pr>/deck/index.html`
+and uploads and posts nothing. Open the page in a browser, or shoot it with Playwright, and step through every slide: the
 arrow keys or a swipe move between slides, and N shows the speaker notes. Fix what reads badly in
-the storyboard, then render again.
+`narration.json`, then render again.
 
 ## 5. Publish the deck
 
@@ -99,7 +113,8 @@ walkthrough slide plays its video. Anyone who can read the PR can open it.
 
 ## 6. Make the reel, if asked
 
-A reel tells the same story without a presenter. Once the storyboard is final:
+A reel tells the same story without a presenter, with the same `narration.json` applied. Once the
+narration is final:
 
 ```bash
 tools/showcase/reel.sh --local <pr>   # render it, then watch dist/showcase/<pr>/reel/player/reel.mp4

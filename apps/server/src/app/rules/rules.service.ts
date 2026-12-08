@@ -9,10 +9,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
   ApiErrorCode,
+  DeviceRole,
   NodeStatus,
   type DecisionOutcome,
   type DeviceDispatch,
-  type DeviceRole,
   type RuleDecision,
   type RuleReason,
   type RulesEvaluation,
@@ -20,6 +20,8 @@ import {
   type QuietSensor,
   type StaleControl,
   type StaleControlDevice,
+  type StuckOnControl,
+  type ZoneRulesConfig,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
@@ -37,6 +39,7 @@ import { localTimeLabel, minutesSinceMidnight } from './local-time';
 import { QuietSensors } from '../readings/quiet-sensors';
 import { collectStaleRoles, isOnStalePolicy } from './stale-roles';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
+import { OTHER_HEAT_ROLES, StuckOnCheck } from './stuck-on-check';
 
 // One evaluation per sensor sample: 8,640 a day.
 const EVALUATION_INTERVAL_MS = 10_000;
@@ -53,6 +56,13 @@ const ALREADY_IN_STATE_CODES: ReadonlySet<ApiErrorCode> = new Set([
 ]);
 
 type ClimateByRole = RulesEvaluation['climateByRole'];
+
+interface ZoneClimate {
+  config: ZoneRulesConfig;
+  climateByRole: ClimateByRole;
+  staleRoles: readonly DeviceRole[];
+  minutesSinceMidnightLocal: number;
+}
 
 interface LatestSampleRow {
   slug: string;
@@ -85,6 +95,7 @@ export class RulesService implements OnApplicationBootstrap {
     private readonly hardware: HardwareService,
     private readonly staleSensorPeriods: StaleSensorPeriodLog,
     private readonly quietSensors: QuietSensors,
+    private readonly stuckOnCheck: StuckOnCheck,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -155,6 +166,7 @@ export class RulesService implements OnApplicationBootstrap {
     }
 
     this.forgetFailuresOfRemovedZones(zones);
+    this.stuckOnCheck.forgetZonesOtherThan(zones.map((zone) => zone.slug));
     if (!this.hardware.isLeader) {
       await this.publishStatus([]);
       return evaluations;
@@ -193,6 +205,7 @@ export class RulesService implements OnApplicationBootstrap {
   }
 
   private forgetCycleAsFollower(): void {
+    this.stuckOnCheck.forgetAll();
     if (!this.latestRulesCycle) {
       return;
     }
@@ -225,6 +238,9 @@ export class RulesService implements OnApplicationBootstrap {
         evaluations,
         zoneNamesBySlug,
       ),
+      stuckOnControls: this.hardware.isLeader
+        ? this.stuckOnCheck.findStuckOnControls()
+        : [],
       nodesOnline: counts.online,
       nodesTotal: counts.total,
       nodesPending: counts.pending,
@@ -340,6 +356,12 @@ export class RulesService implements OnApplicationBootstrap {
       climateByRole,
     );
     await this.recordStaleSensorPeriods(zone, decisions, now);
+    await this.checkBurnerStuckOn(zone, {
+      config,
+      climateByRole,
+      staleRoles,
+      minutesSinceMidnightLocal,
+    });
 
     const evaluation: RulesEvaluation = {
       zoneId: zone.id,
@@ -355,6 +377,10 @@ export class RulesService implements OnApplicationBootstrap {
     };
     this.lastEvaluations.set(zone.id, evaluation);
     return evaluation;
+  }
+
+  findStuckOnControls(): StuckOnControl[] {
+    return this.stuckOnCheck.findStuckOnControls();
   }
 
   findFailingZones(): ReadonlyMap<string, string> {
@@ -398,6 +424,41 @@ export class RulesService implements OnApplicationBootstrap {
       decisions,
       evaluatedAt,
     );
+  }
+
+  // After dispatch, so an off command sent this tick is the one the check times its wait from.
+  private async checkBurnerStuckOn(
+    zone: ZoneEntity,
+    zoneClimate: ZoneClimate,
+  ): Promise<void> {
+    try {
+      await this.observeBurner(zone, zoneClimate);
+    } catch (error: unknown) {
+      // This zone's relays were already driven, so a failed alarm check must not call it unevaluated.
+      this.logger.error(
+        `Stuck-on check failed for zone "${zone.slug}": ${describeError(error)}`,
+      );
+    }
+  }
+
+  private async observeBurner(
+    zone: ZoneEntity,
+    zoneClimate: ZoneClimate,
+  ): Promise<void> {
+    const role = DeviceRole.Co2Generator;
+    const isRoleOwned = zoneClimate.config.enabledRoles.includes(role);
+    const isRoleStale = zoneClimate.staleRoles.includes(role);
+    this.stuckOnCheck.observe({
+      zoneSlug: zone.slug,
+      zoneName: zone.displayName,
+      config: zoneClimate.config,
+      minutesSinceMidnightLocal: zoneClimate.minutesSinceMidnightLocal,
+      climate: isRoleStale ? undefined : zoneClimate.climateByRole[role],
+      devices: isRoleOwned ? await this.devices.findByRole(zone.id, role) : [],
+      otherHeatSources: isRoleOwned
+        ? await this.devices.findByRoles(zone.id, OTHER_HEAT_ROLES)
+        : [],
+    });
   }
 
   private async dispatchDecisions(

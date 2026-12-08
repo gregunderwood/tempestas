@@ -9,6 +9,7 @@ import { StaleSensorPeriodEntity } from './models';
 import { RulesController } from './rules.controller';
 import { RulesService } from './rules.service';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
+import { StuckOnCheck } from './stuck-on-check';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
     QuietSensorsModule,
   ],
   controllers: [RulesController],
-  providers: [RulesService, StaleSensorPeriodLog],
+  providers: [RulesService, StaleSensorPeriodLog, StuckOnCheck],
   exports: [RulesService],
 })
 export class RulesModule {}

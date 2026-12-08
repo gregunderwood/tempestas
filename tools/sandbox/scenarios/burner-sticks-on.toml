@@ -1,6 +1,6 @@
 description = "The burner's relay sticks on by day: the leader turns it off at its CO2 cut-off but the contact keeps burning, and something must say so."
 start = "2026-11-24T11:00"
-duration_minutes = 14
+duration_minutes = 16
 
 # Just under the 1400 ppm on point, so the burner starts at once and reaches its 1500 cut-off soon after.
 [conditions]
@@ -26,14 +26,14 @@ zone = "greenhouse"
 role = "co2_generator"
 within_minutes = 2
 
-# Nothing checks this yet: docs/Safety.md layer 3 has no implementation, so this fails today.
+# The stuck-on check in docs/Safety.md layer 3.
 [[expectations]]
 kind = "problem-reported-within"
 description = "the leader reports the burner running against its command"
 after = "burner-sticks"
 mentions = "co2_generator"
-# The leader turns it off about five minutes after the stick, leaving it five more burning against that.
-within_minutes = 10
+# The leader turns it off about 7.5 min after the stick; the check then waits 2 min and needs a 1 min window.
+within_minutes = 12
 
 [[expectations]]
 kind = "no-retained-command"

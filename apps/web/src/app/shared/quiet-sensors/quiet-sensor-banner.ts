@@ -65,46 +65,17 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
       </div>
     }
   `,
+  styleUrl: '../alarm-banner.scss',
   styles: `
-    :host {
-      display: block;
-    }
-    .banner {
-      display: flex;
-      align-items: flex-start;
-      gap: 0.75rem;
-      padding: 1rem 1.5rem;
-      background: var(--mat-sys-error-container);
-      color: var(--mat-sys-on-error-container);
-      border-bottom: 4px solid var(--mat-sys-error);
-      font-size: 1rem;
-      line-height: 1.4;
-    }
-    .banner--collapsed {
+    .banner.banner--collapsed {
       align-items: center;
       padding: 0.4rem 1.5rem;
       font-size: 0.9rem;
     }
-    .banner__mark {
-      font-size: 1.6rem;
-      line-height: 1;
-      flex: 0 0 auto;
-    }
     .banner--collapsed .banner__mark {
       font-size: 1.1rem;
     }
-    .banner__body {
-      flex: 1 1 auto;
-      min-width: 0;
-    }
-    .banner__body p {
-      margin: 0.25rem 0 0;
-    }
-    .banner .banner__headline {
-      margin: 0;
-      font-weight: 600;
-    }
-    .banner--collapsed .banner__headline {
+    .banner.banner--collapsed .banner__headline {
       font-weight: 400;
     }
     .banner__sensors {
@@ -116,10 +87,6 @@ export const HIDDEN_BANNER_STORAGE_KEY = 'tempestas.quiet-sensor-banner.hidden';
     }
     .banner__reason::first-letter {
       text-transform: uppercase;
-    }
-    .banner a {
-      color: inherit;
-      font-weight: 600;
     }
     .banner__toggle {
       flex: 0 0 auto;

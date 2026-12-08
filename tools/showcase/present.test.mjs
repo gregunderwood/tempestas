@@ -241,6 +241,32 @@ describe('arguments', () => {
     assert.throws(() => parseArguments(['gather', '268', '--force']), /Usage/);
   });
 
+  it('takes present.sh’s command line as it is, with --fresh on either side of the PR number', () => {
+    for (const commandLine of [
+      ['--fresh', '301'],
+      ['301', '--fresh'],
+      ['gather', '--fresh', '301'],
+    ]) {
+      const parsed = parseArguments(commandLine);
+      assert.equal(parsed.command.run.name, 'gatherAndRender');
+      assert.equal(parsed.pullRequest, 301);
+      assert.equal(parsed.isFresh, true);
+    }
+    assert.equal(parseArguments(['301']).isFresh, false);
+  });
+
+  it('prints usage for any other command line', () => {
+    for (const commandLine of [
+      ['--fresh'],
+      ['--fresh', '301', '302'],
+      ['--force', '301'],
+      ['fresh', '301'],
+      ['render', '--fresh', '301'],
+    ]) {
+      assert.throws(() => parseArguments(commandLine), /Usage/);
+    }
+  });
+
   it('takes stale with a PR number, to list what to capture again during review', () => {
     assert.equal(parseArguments(['stale', '268']).pullRequest, 268);
     assert.throws(() => parseArguments(['stale', '268', '--fresh']), /Usage/);
@@ -289,7 +315,15 @@ describe('the gate at head', () => {
 });
 
 describe('an existing storyboard', () => {
-  it('is never overwritten without --fresh, since it may hold edited narration', () => {
+  it('is rebuilt only with --fresh, and the refusal says the narration is kept', () => {
+    assert.match(
+      describeStoryboardProblem({ head: 'abc1234def' }, 'abc1234def', false),
+      /the words in narration.json are kept/,
+    );
+    assert.doesNotMatch(
+      describeStoryboardProblem({ head: 'abc1234def' }, 'abc1234def', false),
+      /lose/,
+    );
     assert.match(
       describeStoryboardProblem({ head: 'abc1234def' }, 'abc1234def', false),
       /already built, at this same head/,

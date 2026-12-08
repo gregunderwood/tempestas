@@ -9,12 +9,16 @@ import {
   renderPlanComment,
 } from './showcase-plan.mjs';
 import { findUnknownRoutes, readKnownRoutes } from './known-routes.mjs';
+import {
+  findUnknownScenarios,
+  listKnownScenarioNames,
+} from './sandbox-scenarios.mjs';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const MAXIMUM_GH_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 const USAGE = `Usage:
-  plan-comment.mjs check <plan.json>             validate, and warn about pages and routes this checkout lacks
+  plan-comment.mjs check <plan.json>             validate, and warn about pages, routes and scenarios this checkout lacks
   plan-comment.mjs render <plan.json>            print the comment the plan becomes
   plan-comment.mjs post <issue> <plan.json>      post the plan on the issue, or update its plan comment
   plan-comment.mjs read <issue>                  print the issue's plan as JSON`;
@@ -135,11 +139,11 @@ function parsePlanFile(planFile) {
 
 function checkPlanFile(planFile) {
   const plan = readPlanFile(planFile);
-  const unknownRoutes = findUnknownRoutes(
-    plan,
-    readKnownRoutes(REPOSITORY_ROOT),
-  );
-  for (const warning of unknownRoutes) {
+  const warnings = [
+    ...findUnknownRoutes(plan, readKnownRoutes(REPOSITORY_ROOT)),
+    ...findUnknownScenarios(plan, listKnownScenarioNames()),
+  ];
+  for (const warning of warnings) {
     console.warn(`warning: ${warning}. Fine only if the issue adds it.`);
   }
   console.log(`The plan for #${plan.issue} is valid.`);
