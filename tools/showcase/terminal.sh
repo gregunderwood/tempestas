@@ -94,11 +94,11 @@ read_plan_item() {
     fail "could not find the terminal item $ITEM_ID in the plan"
 }
 
-# The pty is sized before the command starts, so what it prints wraps as it does in the video.
+# The pty is sized before the command starts, so what it prints wraps as it does in the video; env runs any leading NAME=value words as a shell would.
 record_session() {
   say "Recording: ${COMMAND_WORDS[*]}"
   local sized_command
-  sized_command="stty cols $TERMINAL_COLUMNS rows $TERMINAL_ROWS 2>/dev/null; exec $(printf '%q ' "${COMMAND_WORDS[@]}")"
+  sized_command="stty cols $TERMINAL_COLUMNS rows $TERMINAL_ROWS 2>/dev/null; exec env -- $(printf '%q ' "${COMMAND_WORDS[@]}")"
   TERM="$TERMINAL_TYPE" script --quiet --return \
     --log-io "$WORK_DIR/io.log" --log-timing "$WORK_DIR/timing.log" --logging-format advanced \
     --command "$sized_command" </dev/null >/dev/null || COMMAND_STATUS=$?

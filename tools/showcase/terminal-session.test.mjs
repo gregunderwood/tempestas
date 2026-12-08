@@ -8,6 +8,7 @@ import {
   buildPlayerData,
   buildSession,
   buildTerminalManifestItem,
+  describeMasking,
   describeRefusals,
   describeTerminalMarker,
   findRealHostsNamed,
@@ -21,6 +22,7 @@ import {
 } from './terminal-session.mjs';
 
 const MADE_UP_TOKEN = 'made-up-demo-token-1234';
+const DEMO_TOKEN_VARIABLE = { name: 'DEMO_TOKEN', value: MADE_UP_TOKEN };
 const MEDIA = 'https://media.example/pr/312/abc1234-20261208T000000Z';
 
 // Shaped as script(1) writes them with --logging-format advanced: a header line, then the bytes each timing entry counts.
@@ -104,26 +106,85 @@ describe('finding values that look like credentials', () => {
 });
 
 describe('masking', () => {
-  it('masks a value wherever it is printed', () => {
-    assert.deepEqual(
-      maskSecrets([`token=${MADE_UP_TOKEN}\r\n`], [MADE_UP_TOKEN]),
-      [`token=${REDACTED}\r\n`],
+  it('masks a value wherever it is printed, and names its variable', () => {
+    const masked = maskSecrets(
+      [`token=${MADE_UP_TOKEN}\r\n`],
+      [DEMO_TOKEN_VARIABLE],
     );
+    assert.deepEqual(masked.texts, [`token=${REDACTED}\r\n`]);
+    assert.deepEqual(masked.maskedVariables, ['DEMO_TOKEN']);
+    assert.deepEqual(masked.maskedPatterns, []);
   });
 
-  it('masks a value split between two chunks of output', () => {
+  it('masks and names a value split between two chunks of output', () => {
     const masked = maskSecrets(
       [`a ${MADE_UP_TOKEN.slice(0, 6)}`, `${MADE_UP_TOKEN.slice(6)} b`],
-      [MADE_UP_TOKEN],
+      [DEMO_TOKEN_VARIABLE],
     );
-    assert.equal(masked.join(''), `a ${REDACTED} b`);
-    assert.doesNotMatch(masked.join(''), /demo/);
+    assert.equal(masked.texts.join(''), `a ${REDACTED} b`);
+    assert.doesNotMatch(masked.texts.join(''), /demo/);
+    assert.deepEqual(masked.maskedVariables, ['DEMO_TOKEN']);
   });
 
-  it('masks a bearer token even when no variable holds it', () => {
-    assert.deepEqual(maskSecrets(['Authorization: Bearer abc.def'], []), [
-      `Authorization: ${REDACTED}`,
+  it('names no variable whose value was never printed', () => {
+    const masked = maskSecrets(['nothing secret\r\n'], [DEMO_TOKEN_VARIABLE]);
+    assert.deepEqual(masked.maskedVariables, []);
+    assert.deepEqual(masked.maskedPatterns, []);
+  });
+
+  it('masks and names a bearer token even when no variable holds it', () => {
+    const masked = maskSecrets(['Authorization: Bearer abc.def'], []);
+    assert.deepEqual(masked.texts, [`Authorization: ${REDACTED}`]);
+    assert.deepEqual(masked.maskedPatterns, ['a bearer token or JWT']);
+  });
+
+  it('masks and names a JWT split between two chunks', () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJkZW1vIn0.c2lnbmF0dXJl';
+    const masked = maskSecrets([`jwt ${jwt.slice(0, 10)}`, jwt.slice(10)], []);
+    assert.equal(masked.texts.join(''), `jwt ${REDACTED}`);
+    assert.deepEqual(masked.maskedPatterns, ['a bearer token or JWT']);
+  });
+
+  it('masks the password in a URL and keeps its user and host', () => {
+    const masked = maskSecrets(
+      ['MQTT_URL=mqtt://demo:made-up-pass@localhost:1883\r\n'],
+      [],
+    );
+    assert.deepEqual(masked.texts, [
+      `MQTT_URL=mqtt://demo:${REDACTED}@localhost:1883\r\n`,
     ]);
+    assert.deepEqual(masked.maskedPatterns, ['a password in a URL']);
+  });
+});
+
+describe('describing what was masked', () => {
+  const nothingMasked = { maskedVariables: [], maskedPatterns: [] };
+
+  it('says nothing looked like a credential only when nothing was masked', () => {
+    assert.equal(
+      describeMasking(nothingMasked),
+      'Nothing it printed looked like a credential.',
+    );
+  });
+
+  it('names a token found without a variable', () => {
+    assert.equal(
+      describeMasking({
+        ...nothingMasked,
+        maskedPatterns: ['a bearer token or JWT', 'a password in a URL'],
+      }),
+      `A bearer token or JWT and a password in a URL in the recording were masked as \`${REDACTED}\`.`,
+    );
+  });
+
+  it('names the variables first, then the tokens', () => {
+    assert.match(
+      describeMasking({
+        maskedVariables: ['DEMO_TOKEN'],
+        maskedPatterns: ['a password in a URL'],
+      }),
+      /^The value of `DEMO_TOKEN`.*printed\. A password in a URL in the recording was masked/,
+    );
   });
 });
 
@@ -214,6 +275,40 @@ describe('a recorded session', () => {
     });
     assert.equal(typed.commandLine, `env API_TOKEN=${REDACTED} true`);
     assert.deepEqual(typed.maskedVariables, ['API_TOKEN']);
+  });
+
+  it('names a credential that was printed split across two chunks', () => {
+    const split = buildSession({
+      id: 'split',
+      commandWords: ['printenv', 'DEMO_TOKEN'],
+      recording: recordChunks([
+        { delay: 0.01, text: MADE_UP_TOKEN.slice(0, 4) },
+        { delay: 0.01, text: `${MADE_UP_TOKEN.slice(4)}\r\n` },
+      ]),
+      environment: { DEMO_TOKEN: MADE_UP_TOKEN },
+      startedAt: '2026-12-08T00:00:00Z',
+    });
+    assert.equal(split.transcript, `$ printenv DEMO_TOKEN\n${REDACTED}`);
+    assert.deepEqual(split.maskedVariables, ['DEMO_TOKEN']);
+  });
+
+  it('names a bearer token and a URL password it printed', () => {
+    const printed = buildSession({
+      id: 'tokens',
+      commandWords: ['./show-config'],
+      recording: recordChunks([
+        { delay: 0.01, text: 'Authorization: Bearer abc.def\r\n' },
+        { delay: 0.01, text: 'mqtt://demo:made-up-pass@localhost\r\n' },
+      ]),
+      environment: {},
+      startedAt: '2026-12-08T00:00:00Z',
+    });
+    assert.doesNotMatch(JSON.stringify(printed), /abc\.def|made-up-pass/);
+    assert.deepEqual(printed.maskedVariables, []);
+    assert.deepEqual(printed.maskedPatterns, [
+      'a bearer token or JWT',
+      'a password in a URL',
+    ]);
   });
 
   it('writes an asciicast v2: a header line, then one event a line', () => {

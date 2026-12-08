@@ -1208,6 +1208,44 @@ describe('a terminal session', () => {
     );
   });
 
+  it('names the plan file in its recapture command when present.sh was given one', () => {
+    const [stale] = buildStoryboard(
+      buildInputs({
+        plan: planWithTerminal,
+        planFile: 'dist/showcase/plans/283.json',
+        evidence: [{ ...TERMINAL_ITEM, commit: OLD_COMMIT }],
+        evidenceData: { [TERMINAL_ITEM.files.data]: TERMINAL_SESSION },
+        changedFilesSinceCapture: { [OLD_COMMIT]: ['tools/x.mjs'] },
+      }),
+    ).stale;
+    assert.equal(
+      stale.command,
+      'tools/showcase/terminal.sh --plan dist/showcase/plans/283.json 270 agent-update -- tools/agent-update.sh --dry-run',
+    );
+  });
+
+  it('narrates a token it masked without a variable', () => {
+    const scene = findTerminalScene(
+      buildStoryboard(
+        buildInputs({
+          plan: planWithTerminal,
+          evidence: [TERMINAL_ITEM],
+          evidenceData: {
+            [TERMINAL_ITEM.files.data]: {
+              ...TERMINAL_SESSION,
+              maskedPatterns: ['a password in a URL'],
+            },
+          },
+        }),
+      ),
+    );
+    assert.match(
+      scene.narration,
+      /A password in a URL is masked wherever it was printed\.$/,
+    );
+    assert.deepEqual(scene.content.maskedCredentials, ['a password in a URL']);
+  });
+
   it('is read back from its Terminal comment when this checkout has no manifest', () => {
     const [item] = readEvidenceFromComments([
       { body: 'unrelated' },

@@ -325,7 +325,8 @@ tools/showcase/terminal.sh --local <id> -- <command>...                 # into d
   project takes permissive dependencies only, so
   [`terminal-session.mjs`](../tools/showcase/terminal-session.mjs) turns script's logs into an
   asciicast v2 itself, `terminal.cast`, opening with the command at a `$` prompt. A pause longer
-  than 2 s is cut to 2 s. The command runs in the checkout, with stdin closed.
+  than 2 s is cut to 2 s. The command runs in the checkout, with stdin closed, through `env`, so
+  leading `NAME=value` words set variables as they would at a shell prompt.
 - **It is drawn by our own renderer**: [`terminal-screen.mjs`](../tools/showcase/terminal-screen.mjs)
   plays the output into a screen that knows colours, carriage returns, cursor moves and erases, and
   [`terminal-render.mjs`](../tools/showcase/terminal-render.mjs) draws a frame each time the screen
@@ -337,8 +338,9 @@ tools/showcase/terminal.sh --local <id> -- <command>...                 # into d
   `NAME=value` on the command line, whose name has a word from the secret list the API examples
   redact, such as `SHOWCASE_DEMO_TOKEN` or `MQTT_PASSWORD`, has its value replaced with
   `[redacted]` wherever it is printed or typed, even split across two chunks, and so does any
-  bearer token or JWT. The comment names each variable it masked. A credential under 4 characters
-  is refused instead, since masking it would hide ordinary text.
+  bearer token or JWT and the password in a URL such as `mqtt://user:password@host`. The comment
+  names each variable it masked, and says when it masked a token or a URL password. A credential
+  under 4 characters is refused instead, since masking it would hide ordinary text.
 - **A command that names a real host is refused**: elantris, patji, braize or taldain, in any case
   and inside an address. Record against the local stack or a virtual environment instead.
 - **It takes no stack lock**, since it starts nothing that holds a port: Chrome is driven over a

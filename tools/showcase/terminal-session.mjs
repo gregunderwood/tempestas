@@ -7,10 +7,12 @@ import { pathToFileURL } from 'node:url';
 import {
   BEARER_OR_JWT,
   COMMENT_LENGTH_AT_MOST,
+  CREDENTIALS_IN_URL,
   REDACTED,
   isSecretLookingName,
 } from './api-examples.mjs';
 import { readCapturePlan, selectEvidence } from './capture-plan.mjs';
+import { capitalize } from './markdown-text.mjs';
 import { TerminalScreen } from './terminal-screen.mjs';
 
 export const TERMINAL_KIND = 'terminal';
@@ -46,6 +48,22 @@ const ASSIGNMENT_WORD = /^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/;
 const BACKTICK_RUN = /`+/g;
 const SHORTEST_FENCE = 3;
 const STREAM_TYPES = { O: 'o', I: 'i' };
+// Each pattern masks only its secret part, so a URL keeps its user and host as the API examples do.
+const CREDENTIAL_PATTERNS = [
+  {
+    description: 'a bearer token or JWT',
+    pattern: BEARER_OR_JWT,
+    findSecret: (match) => ({ start: 0, end: match[0].length }),
+  },
+  {
+    description: 'a password in a URL',
+    pattern: CREDENTIALS_IN_URL,
+    findSecret: (match) => ({
+      start: match[1].length,
+      end: match[0].length - '@'.length,
+    }),
+  },
+];
 
 const USAGE = `Usage, from tools/showcase/terminal.sh:
   terminal-session.mjs check -- <command>...
@@ -149,20 +167,38 @@ export function shortenPauses(
   });
 }
 
-// Masked across the whole stream, so a secret split between two chunks is still caught.
-export function maskSecrets(texts, secretValues) {
+// Masked across the whole stream, so a secret split between two chunks is still caught and named.
+export function maskSecrets(texts, secretVariables) {
   const wholeText = texts.join('');
-  const ranges = mergeRanges([
-    ...secretValues.flatMap((value) => findOccurrences(wholeText, value)),
-    ...findPatternMatches(wholeText, BEARER_OR_JWT),
-  ]);
+  const variableRanges = secretVariables.flatMap((variable) =>
+    findOccurrences(wholeText, variable.value).map((range) => ({
+      ...range,
+      variableName: variable.name,
+    })),
+  );
+  const patternRanges = CREDENTIAL_PATTERNS.flatMap((credential) =>
+    findPatternMatches(wholeText, credential).map((range) => ({
+      ...range,
+      patternDescription: credential.description,
+    })),
+  );
+  const ranges = mergeRanges([...variableRanges, ...patternRanges]);
   let start = 0;
-  return texts.map((text) => {
+  const maskedTexts = texts.map((text) => {
     const end = start + text.length;
     const masked = maskSpan(wholeText, start, end, ranges);
     start = end;
     return masked;
   });
+  return {
+    texts: maskedTexts,
+    maskedVariables: listUnique(variableRanges, 'variableName'),
+    maskedPatterns: listUnique(patternRanges, 'patternDescription'),
+  };
+}
+
+function listUnique(ranges, field) {
+  return [...new Set(ranges.map((range) => range[field]))];
 }
 
 function findOccurrences(text, value) {
@@ -177,11 +213,11 @@ function findOccurrences(text, value) {
   return ranges;
 }
 
-function findPatternMatches(text, pattern) {
-  return [...text.matchAll(new RegExp(pattern.source, 'g'))].map((match) => ({
-    start: match.index,
-    end: match.index + match[0].length,
-  }));
+function findPatternMatches(text, { pattern, findSecret }) {
+  return [...text.matchAll(new RegExp(pattern.source, 'g'))].map((match) => {
+    const secret = findSecret(match);
+    return { start: match.index + secret.start, end: match.index + secret.end };
+  });
 }
 
 function mergeRanges(ranges) {
@@ -193,7 +229,7 @@ function mergeRanges(ranges) {
     if (last && range.start <= last.end) {
       last.end = Math.max(last.end, range.end);
     } else {
-      merged.push({ ...range });
+      merged.push({ start: range.start, end: range.end });
     }
   }
   return merged;
@@ -219,22 +255,22 @@ export function buildSession({
   startedAt,
 }) {
   const secretVariables = findSecretVariables(environment, commandWords);
-  const secretValues = secretVariables.map((variable) => variable.value);
-  const commandLine = maskSecrets(
+  const maskedCommand = maskSecrets(
     [formatCommandLine(commandWords)],
-    secretValues,
-  )[0];
+    secretVariables,
+  );
+  const commandLine = maskedCommand.texts[0];
   const outputEvents = shortenPauses(recording.events);
-  const maskedTexts = maskSecrets(
+  const maskedOutput = maskSecrets(
     outputEvents.map((event) => event.text),
-    secretValues,
+    secretVariables,
   );
   const events = [
     { seconds: 0, type: 'o', text: `${PROMPT}${commandLine}${LINE_END}` },
     ...outputEvents.map((event, index) => ({
       ...event,
       seconds: roundToMilliseconds(event.seconds + PROMPT_SECONDS),
-      text: maskedTexts[index],
+      text: maskedOutput.texts[index],
     })),
   ];
   return {
@@ -244,26 +280,31 @@ export function buildSession({
     seconds: events.at(-1).seconds,
     startedAt,
     ...TERMINAL_SIZE,
-    maskedVariables: listMaskedVariableNames(
-      secretVariables,
-      recording,
-      commandWords,
+    maskedVariables: combineMasked(
+      maskedCommand,
+      maskedOutput,
+      'maskedVariables',
+    ).sort(),
+    maskedPatterns: combineMasked(
+      maskedCommand,
+      maskedOutput,
+      'maskedPatterns',
     ),
     events,
     transcript: readTranscript(events),
   };
 }
 
-// Only a variable whose value was printed, or is on the command line, was masked; the rest never reached the recording.
-function listMaskedVariableNames(secretVariables, recording, commandWords) {
-  const rawText = [
-    formatCommandLine(commandWords),
-    ...recording.events.map((event) => event.text),
-  ].join('\n');
-  const masked = secretVariables.filter((variable) =>
-    rawText.includes(variable.value),
-  );
-  return [...new Set(masked.map((variable) => variable.name))].sort();
+function combineMasked(maskedCommand, maskedOutput, field) {
+  return [...new Set([...maskedCommand[field], ...maskedOutput[field]])];
+}
+
+// What the deck names as masked: each variable by name, and each kind of token found without one.
+export function listMaskedCredentials(session) {
+  return [
+    ...(session.maskedVariables ?? []),
+    ...(session.maskedPatterns ?? []),
+  ];
 }
 
 export function readTranscript(events) {
@@ -342,11 +383,28 @@ export function describeRun(session) {
 }
 
 export function describeMasking(session) {
-  if (session.maskedVariables.length === 0) {
+  const maskedPatterns = session.maskedPatterns ?? [];
+  if (session.maskedVariables.length === 0 && maskedPatterns.length === 0) {
     return 'Nothing it printed looked like a credential.';
   }
-  const names = session.maskedVariables.map((name) => `\`${name}\``).join(', ');
+  return [
+    describeMaskedVariables(session.maskedVariables),
+    describeMaskedPatterns(maskedPatterns),
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function describeMaskedVariables(variableNames) {
+  if (variableNames.length === 0) return '';
+  const names = variableNames.map((name) => `\`${name}\``).join(', ');
   return `The value of ${names}, which looks like a credential, was masked as \`${REDACTED}\` wherever it was printed.`;
+}
+
+function describeMaskedPatterns(patternDescriptions) {
+  if (patternDescriptions.length === 0) return '';
+  const described = capitalize(patternDescriptions.join(' and '));
+  return `${described} in the recording ${patternDescriptions.length === 1 ? 'was' : 'were'} masked as \`${REDACTED}\`.`;
 }
 
 function renderTranscriptDetails(transcript) {
@@ -472,8 +530,9 @@ function convertRecording(options, commandWords) {
     renderAsciicast(session),
   );
   process.stdout.write(`${session.transcript}\n`);
-  if (session.maskedVariables.length > 0) {
-    console.error(`terminal: masked ${session.maskedVariables.join(', ')}`);
+  const maskedCredentials = listMaskedCredentials(session);
+  if (maskedCredentials.length > 0) {
+    console.error(`terminal: masked ${maskedCredentials.join(', ')}`);
   }
 }
 

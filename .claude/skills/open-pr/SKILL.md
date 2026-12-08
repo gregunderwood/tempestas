@@ -102,8 +102,9 @@ and pass `--plan` to the tool.
   the profile is not the default. See [docs/Testing.md, Where PR media is
   stored](../../../docs/Testing.md#where-pr-media-is-stored).
 - **A terminal session never records a credential or a real host.** `terminal.sh` masks the value
-  of any variable whose name looks like a credential, and refuses a command naming elantris, patji,
-  braize or taldain. Give a planned demo credential a made-up value, never a real one.
+  of any variable whose name looks like a credential, any bearer token or JWT and any password in a
+  URL, and refuses a command naming elantris, patji, braize or taldain. Give a planned demo
+  credential a made-up value, never a real one.
 - **A `"capture": "now"` item** was taken before any code changed, so no tool posts it on the PR.
   Put what it showed under Verified locally, as a `**Bench run on <host>:**` bullet for hardware,
   or name it under Not captured.

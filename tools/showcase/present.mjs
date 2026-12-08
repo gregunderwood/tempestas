@@ -308,6 +308,7 @@ async function buildStoryboardFromEvidence({
     ),
     comments,
     gate,
+    planFile,
     builtAt: new Date().toISOString(),
   });
 }

@@ -382,8 +382,8 @@ function renderTerminalBody(scene) {
 function describeTerminalOutcome(content) {
   const facts = [
     content.exitCode === null ? '' : `Exited ${content.exitCode}`,
-    content.maskedVariables.length > 0
-      ? `${content.maskedVariables.join(', ')} masked`
+    content.maskedCredentials.length > 0
+      ? `${content.maskedCredentials.join(', ')} masked`
       : '',
   ].filter(Boolean);
   if (facts.length === 0) return '';

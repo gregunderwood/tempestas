@@ -1,5 +1,6 @@
 import { isAsExpected } from './api-examples.mjs';
 import { VERDICTS, describeRun } from './red-green-proof.mjs';
+import { listMaskedCredentials } from './terminal-session.mjs';
 import {
   capitalize,
   countWords,
@@ -115,7 +116,7 @@ const RECAPTURE_COMMANDS = {
   'red-green': (context) =>
     `tools/showcase/red-green.sh ${context.pullRequest.number}`,
   terminal: (context, item) =>
-    `tools/showcase/terminal.sh ${context.pullRequest.number} ${item.id} -- ${readTerminalCommand(context, item) ?? '<command>'}`,
+    `tools/showcase/terminal.sh ${describePlanOption(context)}${context.pullRequest.number} ${item.id} -- ${readTerminalCommand(context, item) ?? '<command>'}`,
   reel: (context) => `tools/showcase/reel.sh ${context.pullRequest.number}`,
 };
 
@@ -192,10 +193,12 @@ function createContext({
   changedFilesSinceCapture,
   comments,
   gate,
+  planFile,
 }) {
   return {
     pullRequest,
     plan,
+    planFile: planFile ?? null,
     evidence,
     evidenceData: evidenceData ?? {},
     changedFilesSinceCapture: changedFilesSinceCapture ?? {},
@@ -831,12 +834,17 @@ function buildTerminalScenes(context, item) {
         player: files.player ?? null,
         exitCode: session?.exitCode ?? null,
         seconds: session?.seconds ?? null,
-        maskedVariables: session?.maskedVariables ?? [],
+        maskedCredentials: session ? listMaskedCredentials(session) : [],
         transcript: readTranscriptEnd(session?.transcript),
         transcriptUrl: files.data ?? null,
       },
     }),
   ];
+}
+
+// A Part of #N PR closes no issue, so its plan is found only through the file present.sh was given.
+function describePlanOption(context) {
+  return context.planFile ? `--plan ${context.planFile} ` : '';
 }
 
 function readTerminalCommand(context, item) {
@@ -849,11 +857,23 @@ function narrateSession(session) {
   if (!session) return '';
   const exit =
     session.exitCode === null ? '' : `, and exits ${session.exitCode}`;
-  const masked =
-    session.maskedVariables.length > 0
-      ? ` The value of ${session.maskedVariables.join(', ')} is masked wherever it was printed.`
-      : '';
-  return `The command runs for ${describeWholeSeconds(session.seconds)} as recorded${exit}.${masked}`;
+  return [
+    `The command runs for ${describeWholeSeconds(session.seconds)} as recorded${exit}.`,
+    narrateMaskedVariables(session.maskedVariables ?? []),
+    narrateMaskedPatterns(session.maskedPatterns ?? []),
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function narrateMaskedVariables(variableNames) {
+  if (variableNames.length === 0) return '';
+  return `The value of ${variableNames.join(', ')} is masked wherever it was printed.`;
+}
+
+function narrateMaskedPatterns(patternDescriptions) {
+  if (patternDescriptions.length === 0) return '';
+  return `${capitalize(patternDescriptions.join(' and '))} ${patternDescriptions.length === 1 ? 'is' : 'are'} masked wherever it was printed.`;
 }
 
 function describeWholeSeconds(seconds) {
