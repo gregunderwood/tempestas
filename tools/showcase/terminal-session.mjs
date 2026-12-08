@@ -47,6 +47,10 @@ const EXIT_CODE_ENTRY = /^H \S+ EXIT_CODE (-?\d+)$/;
 const SHELL_SAFE_WORD = /^[\w@%+=:,./-]+$/;
 const SHELL_SAFE_STAND_IN = 'x';
 const ASSIGNMENT_WORD = /^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/;
+const ASSIGNMENT_INSIDE_WORD = /(?:^|[^\w-])([A-Za-z_][A-Za-z0-9_]*)=/g;
+const ENV_COMMAND = 'env';
+const ENV_OPTION = /^-/;
+const ENV_OPTIONS_TAKING_A_WORD = new Set(['-u', '--unset', '-C', '--chdir']);
 const BACKTICK_RUN = /`+/g;
 const SHORTEST_FENCE = 3;
 const STREAM_TYPES = { O: 'o', I: 'i' };
@@ -118,13 +122,39 @@ export function findSecretVariables(environment, commandWords = []) {
     name,
     value,
   }));
-  const fromCommandLine = commandWords.flatMap((word) => {
-    const assignment = ASSIGNMENT_WORD.exec(word);
-    return assignment ? [{ name: assignment[1], value: assignment[2] }] : [];
-  });
-  return [...fromEnvironment, ...fromCommandLine].filter(
+  const { assignments } = splitLeadingAssignments(commandWords);
+  return [...fromEnvironment, ...assignments].filter(
     (variable) => variable.value !== '' && isSecretLookingName(variable.name),
   );
+}
+
+// env sets variables only from the NAME=value words before the command; one inside a script is the script's own text.
+export function splitLeadingAssignments(commandWords) {
+  const runsThroughEnv = commandWords[0] === ENV_COMMAND;
+  const assignments = [];
+  let index = runsThroughEnv ? 1 : 0;
+  while (index < commandWords.length) {
+    const word = commandWords[index];
+    const assignment = ASSIGNMENT_WORD.exec(word);
+    if (assignment) {
+      assignments.push({ name: assignment[1], value: assignment[2] });
+      index += 1;
+    } else if (runsThroughEnv && ENV_OPTION.test(word)) {
+      index += ENV_OPTIONS_TAKING_A_WORD.has(word) ? 2 : 1;
+    } else {
+      break;
+    }
+  }
+  return { assignments, commandAfterThem: commandWords.slice(index) };
+}
+
+// A value typed inside a script is printed under no name the masking knows, so it would be recorded in clear.
+export function findCredentialsTypedInCommand(commandWords) {
+  const { commandAfterThem } = splitLeadingAssignments(commandWords);
+  const names = commandAfterThem.flatMap((word) =>
+    [...word.matchAll(ASSIGNMENT_INSIDE_WORD)].map((match) => match[1]),
+  );
+  return listUnique(names.filter(isSecretLookingName));
 }
 
 // A value this short would mask ordinary words, so the run is refused instead of recording it.
@@ -140,6 +170,12 @@ export function describeRefusals(environment, commandWords) {
   if (hosts.length > 0) {
     refusals.push(
       `the command names the real host ${hosts.join(', ')}. Record against the local stack or a virtual environment instead.`,
+    );
+  }
+  const typedInCommand = findCredentialsTypedInCommand(commandWords);
+  if (typedInCommand.length > 0) {
+    refusals.push(
+      `${typedInCommand.join(', ')} is set inside the command, where its value cannot be masked. Pass it as env NAME=value before the command, or through the environment.`,
     );
   }
   const unmaskable = findUnmaskableVariables(

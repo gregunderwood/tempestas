@@ -342,6 +342,10 @@ tools/showcase/terminal.sh --local <id> -- <command>...                 # into d
   bearer token or JWT and the password in a URL such as `mqtt://user:password@host`. The comment
   names each variable it masked, and says when it masked a token or a URL password. A credential
   under 4 characters is refused instead, since masking it would hide ordinary text.
+- **Pass a credential through the environment or as `env NAME=value` before the command**, as in
+  `env DEMO_TOKEN=made-up sh -c '... $DEMO_TOKEN ...'`, never typed inside a script. Only the
+  `NAME=value` words before the command set variables, so one written inside an `sh -c` script
+  could not be masked: a command that sets a credential-named variable there is refused.
 - **A command that names a real host is refused**: elantris, patji, braize or taldain, in any case
   and inside an address. Record against the local stack or a virtual environment instead.
 - **It takes no stack lock**, since it starts nothing that holds a port: Chrome is driven over a

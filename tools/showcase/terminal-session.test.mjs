@@ -98,6 +98,43 @@ describe('finding values that look like credentials', () => {
     assert.deepEqual(found, [{ name: 'API_KEY', value: 'made-up-key' }]);
   });
 
+  it('takes assignments only from the words before the command, past env options', () => {
+    const found = findSecretVariables({}, [
+      'env',
+      '-u',
+      'HOME',
+      'API_KEY=made-up-key',
+      'sh',
+      '-c',
+      'DEMO_TOKEN=made-up-script-value; echo "$DEMO_TOKEN"',
+    ]);
+    assert.deepEqual(found, [{ name: 'API_KEY', value: 'made-up-key' }]);
+  });
+
+  it('refuses a credential set inside a script, where it cannot be masked', () => {
+    assert.match(
+      describeRefusals({}, [
+        'sh',
+        '-c',
+        'DEMO_TOKEN=made-up-script-value; echo "token is $DEMO_TOKEN"',
+      ])[0],
+      /DEMO_TOKEN is set inside the command, where its value cannot be masked\. Pass it as env NAME=value/,
+    );
+  });
+
+  it('lets a script use a credential passed through env before it', () => {
+    assert.deepEqual(
+      describeRefusals({}, [
+        'env',
+        `DEMO_TOKEN=${MADE_UP_TOKEN}`,
+        'sh',
+        '-c',
+        'echo "token is $DEMO_TOKEN"; curl --api-key=placeholder localhost',
+      ]),
+      [],
+    );
+  });
+
   it('refuses a credential too short to mask without hiding ordinary text', () => {
     assert.match(
       describeRefusals({ PIN_CODE: '12' }, ['true'])[0],
@@ -293,6 +330,20 @@ describe('a recorded session', () => {
     assert.doesNotMatch(JSON.stringify(multiLine), /madeupkeyline/);
     assert.doesNotMatch(renderAsciicast(multiLine), /madeupkeyline/);
     assert.deepEqual(multiLine.maskedVariables, ['DEMO_PRIVATE_KEY']);
+  });
+
+  it('keeps a script that opens with an assignment whole, naming nothing it did not mask', () => {
+    const script =
+      'DEMO_TOKEN=made-up-script-value; echo "token is $DEMO_TOKEN"';
+    const scripted = buildSession({
+      id: 'scripted',
+      commandWords: ['sh', '-c', script],
+      recording: recordChunks([]),
+      environment: {},
+      startedAt: '2026-12-08T00:00:00Z',
+    });
+    assert.equal(scripted.commandLine, formatCommandLine(['sh', '-c', script]));
+    assert.deepEqual(scripted.maskedVariables, []);
   });
 
   it('masks a credential with an apostrophe set on the command line', () => {

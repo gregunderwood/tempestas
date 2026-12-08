@@ -76,16 +76,16 @@ the plan find it through the PR body's `Closes #N`; for a PR that is only `Part 
 plan with `node tools/showcase/plan-comment.mjs read <issue> > dist/showcase/plans/<issue>.json`
 and pass `--plan` to the tool.
 
-| `kind`                | Command                                                                                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `screenshots`         | `tools/pr-screenshots.sh <pr> <page>...`, the `pages` from `details`. Add `--after-only` for `"mode": "after-only"` and `--history` for `"history": true`.   |
-| `walkthrough`         | `tools/showcase/walkthrough.sh <pr> <name>...`, each name the `script` file's name without `.walk.ts`.                                                       |
-| `api-examples`        | `tools/showcase/api-capture.sh <pr>`, for every `api-examples` item.                                                                                         |
-| `red-green`           | `tools/showcase/red-green.sh <pr>`, for every `red-green` item.                                                                                              |
-| `scenario-comparison` | `tools/showcase/scenarios.sh <pr>`, for every `scenario-comparison` item. Slow: run it in the background, and keep the time each side took in the PR body.   |
-| `safety`              | No tool. Its proof is the red-green spec it names, or a `**Bench run on <host>:**` bullet under Verified locally.                                            |
-| `terminal`            | `tools/showcase/terminal.sh <pr> <id> -- <command>`, once per item, with the command its `setup` names. Add `--plan <file>` when the body says `Part of #N`. |
-| `event-timeline`      | No tool yet. Name the item under Not captured, and put anything checked by hand under Verified locally.                                                      |
+| `kind`                | Command                                                                                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `screenshots`         | `tools/pr-screenshots.sh <pr> <page>...`, the `pages` from `details`. Add `--after-only` for `"mode": "after-only"` and `--history` for `"history": true`.                                                                                       |
+| `walkthrough`         | `tools/showcase/walkthrough.sh <pr> <name>...`, each name the `script` file's name without `.walk.ts`.                                                                                                                                           |
+| `api-examples`        | `tools/showcase/api-capture.sh <pr>`, for every `api-examples` item.                                                                                                                                                                             |
+| `red-green`           | `tools/showcase/red-green.sh <pr>`, for every `red-green` item.                                                                                                                                                                                  |
+| `scenario-comparison` | `tools/showcase/scenarios.sh <pr>`, for every `scenario-comparison` item. Slow: run it in the background, and keep the time each side took in the PR body.                                                                                       |
+| `safety`              | No tool. Its proof is the red-green spec it names, or a `**Bench run on <host>:**` bullet under Verified locally.                                                                                                                                |
+| `terminal`            | `tools/showcase/terminal.sh <pr> <id> -- <command>`, once per item, with the command its `setup` names. Add `--plan <file>` when the body says `Part of #N`. A credential goes in as `env NAME=value` before the command, never inside a script. |
+| `event-timeline`      | No tool yet. Name the item under Not captured, and put anything checked by hand under Verified locally.                                                                                                                                          |
 
 - **A screenshot `setup` that starts with `Stub:`** is a state the fake driver cannot reach. Shoot
   it from the e2e smoke test's stubbed API and fake socket: [docs/Testing.md, Screenshots on a
@@ -104,7 +104,8 @@ and pass `--plan` to the tool.
 - **A terminal session never records a credential or a real host.** `terminal.sh` masks the value
   of any variable whose name looks like a credential, any bearer token or JWT and any password in a
   URL, and refuses a command naming elantris, patji, braize or taldain. Give a planned demo
-  credential a made-up value, never a real one.
+  credential a made-up value, never a real one, and pass it through the environment or as
+  `env NAME=value sh -c '... $NAME ...'`, never typed inside a script, which is refused.
 - **A `"capture": "now"` item** was taken before any code changed, so no tool posts it on the PR.
   Put what it showed under Verified locally, as a `**Bench run on <host>:**` bullet for hardware,
   or name it under Not captured.
