@@ -360,7 +360,8 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   arrives, so sensor noise around a flat zone cannot make it flicker; a stretch with nothing to
   judge, such as a missing reading, stale sensors, the night ending, or the zone's lights, heater
   or heat tape running at night (or within 3 min of turning off), keeps it raised and raises
-  nothing new. A demoted leader drops it, as the stuck-on check's. It alarms only: it commands
+  nothing new, and the window starts afresh after it, so a zone warmed by other heat cannot read as
+  a burner's rise. A demoted leader drops it, as the stuck-on check's. It alarms only: it commands
   nothing, retains nothing and changes no decision.
 
   | Watching    | Waits after the on command | Over a window of | Raised below a rise of | Cleared at a rise of |

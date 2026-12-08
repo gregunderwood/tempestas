@@ -61,7 +61,10 @@ export class NoProgressCheck extends BurnerAlarmCheck<NoProgressControl> {
     this.forgetEarlierCommand(observation.zoneSlug, turnedOnAt);
     const reading = readWatchedReading(observation, turnedOnAt);
     // A tick with nothing to judge keeps a raised alarm: the burner may still be failing through it.
-    if (reading === null) return;
+    if (reading === null) {
+      this.forgetSamples(observation.zoneSlug);
+      return;
+    }
     this.measure(observation, reading);
   }
 

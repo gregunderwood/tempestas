@@ -81,6 +81,11 @@ export abstract class BurnerAlarmCheck<Alarm> {
     this.alarms.delete(zoneSlug);
   }
 
+  // Readings from before a gap would fit a trend across it, as if the zone had changed within one window.
+  protected forgetSamples(zoneSlug: string): void {
+    this.watchedBurners.get(zoneSlug)?.samples.splice(0);
+  }
+
   protected forgetEarlierCommand(zoneSlug: string, commandedAt: Date): void {
     const watched = this.watchedBurners.get(zoneSlug);
     const isEarlierCommand =

@@ -176,12 +176,14 @@ function feedNightNoticingEach(
   check: NoProgressCheck,
   temperatures: readonly number[],
   startSeconds: number,
+  overrides: Partial<BurnerObservation> = {},
 ): boolean[] {
   return temperatures.map((temperatureC, index) => {
     feedNight(
       check,
       [temperatureC],
       startSeconds + index * SAMPLE_SPACING_SECONDS,
+      overrides,
     );
     return check.findNoProgressControls().length === 1;
   });
@@ -398,6 +400,35 @@ describe('a raised alarm', () => {
     );
 
     expect(check.findNoProgressControls()).toHaveLength(1);
+  });
+
+  it('outlasts other heat turning off while the zone keeps falling', () => {
+    const check = new NoProgressCheck();
+    raiseNightAlarm(check);
+    const lightsOnSeconds = nightAfterSettle(NIGHT_SAMPLES_PER_WINDOW);
+    const lightsSampleCount = 2 * NIGHT_SAMPLES_PER_WINDOW;
+    const warmedByLightsStep = 1 / lightsSampleCount;
+    feedNight(
+      check,
+      steadySeries(2.2, warmedByLightsStep, lightsSampleCount),
+      lightsOnSeconds,
+      { otherHeatSources: [lightsOn()] },
+    );
+    const lightsOffSeconds =
+      lightsOnSeconds + lightsSampleCount * SAMPLE_SPACING_SECONDS;
+    const lightsOff: DeviceTimes = {
+      onAt: TURNED_ON_AT,
+      offAt: secondsAfterTurnOn(lightsOffSeconds),
+      onDelayDuration: 0,
+    };
+    const noticed = feedNightNoticingEach(
+      check,
+      steadySeries(3.2, COOLING_STEP_C, 2 * NIGHT_SAMPLES_PER_WINDOW),
+      lightsOffSeconds,
+      { otherHeatSources: [lightsOff] },
+    );
+
+    expect(noticed).not.toContain(false);
   });
 
   it('outlasts the night ending, then judges the day by CO2', () => {
