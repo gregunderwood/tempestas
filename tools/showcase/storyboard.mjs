@@ -97,6 +97,9 @@ const API_EXAMPLE_SETUP = [
   'tools/showcase/api-examples.mjs',
   CAPTURE_LIBRARIES,
 ];
+// A terminal session can run anything in the checkout, so any change but docs and tests can alter what it prints.
+const WHOLE_CHECKOUT = '';
+const TRANSCRIPT_LINES_ON_SLIDE = 14;
 const NEVER_SHOWN_FILE = /\.md$/i;
 const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
 const PROJECT_ROOT = /^((?:apps|libs)\/[^/]+\/)/;
@@ -111,10 +114,12 @@ const RECAPTURE_COMMANDS = {
     `tools/showcase/api-capture.sh ${context.pullRequest.number}`,
   'red-green': (context) =>
     `tools/showcase/red-green.sh ${context.pullRequest.number}`,
+  terminal: (context, item) =>
+    `tools/showcase/terminal.sh ${context.pullRequest.number} ${item.id} -- ${readTerminalCommand(context, item) ?? '<command>'}`,
   reel: (context) => `tools/showcase/reel.sh ${context.pullRequest.number}`,
 };
 
-// A path ending in a slash covers everything under it but tests, which change nothing on screen; any other path is one file.
+// A path ending in a slash, or the whole checkout, covers everything under it but tests, which change nothing on screen; any other path is one file.
 const EVIDENCE_DEPENDENCIES = {
   screenshots: () => [...APP_SOURCES, INSTALLED_PACKAGES, ...SCREENSHOT_SETUP],
   walkthrough: (context, item) => [
@@ -129,6 +134,7 @@ const EVIDENCE_DEPENDENCIES = {
     ...API_EXAMPLE_SETUP,
   ],
   'red-green': (context, item) => listRedGreenDependencies(context, item),
+  terminal: () => [WHOLE_CHECKOUT],
 };
 
 const EVIDENCE_SCENE_BUILDERS = {
@@ -136,6 +142,7 @@ const EVIDENCE_SCENE_BUILDERS = {
   walkthrough: buildWalkthroughScenes,
   'api-examples': buildApiScenes,
   'red-green': buildRedGreenScenes,
+  terminal: buildTerminalScenes,
 };
 
 const CAPTURED_KINDS = Object.keys(EVIDENCE_SCENE_BUILDERS);
@@ -150,7 +157,7 @@ export function buildStoryboard(inputs) {
   const context = createContext(inputs);
   const scenes = [
     ...buildStoryScenes(context),
-    ...buildEvidenceScenes(context, ['screenshots', 'walkthrough']),
+    ...buildEvidenceScenes(context, ['screenshots', 'walkthrough', 'terminal']),
     ...buildEvidenceScenes(context, ['api-examples']),
     ...buildEvidenceScenes(context, ['red-green']),
     ...buildSafetyScenes(context),
@@ -246,10 +253,14 @@ export function isStale(context, item) {
 
 function isCoveredBy(dependencies, file) {
   return dependencies.some((dependency) =>
-    dependency.endsWith('/')
+    isFolderDependency(dependency)
       ? file.startsWith(dependency) && !TEST_FILE.test(file)
       : file === dependency,
   );
+}
+
+function isFolderDependency(dependency) {
+  return dependency === WHOLE_CHECKOUT || dependency.endsWith('/');
 }
 
 function summarizeFiles(files) {
@@ -794,6 +805,65 @@ function buildRedGreenScenes(context, item) {
       content: { base: proof.base, head: proof.head, specs },
     }),
   ];
+}
+
+function buildTerminalScenes(context, item) {
+  const files = item.files ?? {};
+  const picture = files.poster ?? files.gif ?? null;
+  if (!files.mp4 && !picture) return [];
+  const session = context.evidenceData[files.data] ?? null;
+  const proves =
+    findPlanItem(context, item)?.proves ??
+    item.summary ??
+    'The terminal session.';
+  return [
+    createScene({
+      id: item.id,
+      act: ACTS.seeIt,
+      layout: 'terminal',
+      onScreen: makeHeadline(proves, ON_SCREEN_WORDS_AT_MOST),
+      narration: `${proves} ${narrateSession(session)}`.trim(),
+      evidence: [referToEvidence(context, item)],
+      content: {
+        command: readTerminalCommand(context, item),
+        video: files.mp4 ?? null,
+        picture,
+        player: files.player ?? null,
+        exitCode: session?.exitCode ?? null,
+        seconds: session?.seconds ?? null,
+        maskedVariables: session?.maskedVariables ?? [],
+        transcript: readTranscriptEnd(session?.transcript),
+        transcriptUrl: files.data ?? null,
+      },
+    }),
+  ];
+}
+
+function readTerminalCommand(context, item) {
+  return (
+    context.evidenceData[item.files?.data]?.commandLine ?? item.command ?? null
+  );
+}
+
+function narrateSession(session) {
+  if (!session) return '';
+  const exit =
+    session.exitCode === null ? '' : `, and exits ${session.exitCode}`;
+  const masked =
+    session.maskedVariables.length > 0
+      ? ` The value of ${session.maskedVariables.join(', ')} is masked wherever it was printed.`
+      : '';
+  return `The command runs for ${describeWholeSeconds(session.seconds)} as recorded${exit}.${masked}`;
+}
+
+function describeWholeSeconds(seconds) {
+  const wholeSeconds = Math.max(1, Math.round(seconds));
+  return `${wholeSeconds} ${wholeSeconds === 1 ? 'second' : 'seconds'}`;
+}
+
+function readTranscriptEnd(transcript) {
+  if (!transcript) return '';
+  return transcript.split('\n').slice(-TRANSCRIPT_LINES_ON_SLIDE).join('\n');
 }
 
 function buildSafetyScenes(context) {

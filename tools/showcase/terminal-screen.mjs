@@ -1,0 +1,342 @@
+// A small terminal screen: enough of what a pty prints (text, colours, carriage returns, cursor moves and erases) to draw a recorded command's frames and its transcript.
+
+const ESCAPE = '\u001b';
+const BELL = '\u0007';
+const TAB_WIDTH = 8;
+const CONTROL_SEQUENCE_FINAL = /[@-~]/;
+const DEFAULT_PARAMETER = 1;
+const EXTENDED_COLOUR = 38;
+const EXTENDED_BACKGROUND = 48;
+const PALETTE_COLOUR_MODE = 5;
+const RGB_COLOUR_MODE = 2;
+
+export const ANSI_COLOURS = [
+  '#1d1f21',
+  '#e06c75',
+  '#98c379',
+  '#e5c07b',
+  '#61afef',
+  '#c678dd',
+  '#56b6c2',
+  '#d7dae0',
+  '#5c6370',
+  '#ff7a85',
+  '#b5e890',
+  '#ffd68a',
+  '#82c4ff',
+  '#de9bf0',
+  '#7fd4de',
+  '#ffffff',
+];
+const COLOUR_CUBE_START = 16;
+const GREY_RAMP_START = 232;
+const GREY_RAMP_DARKEST = 8;
+const GREY_RAMP_STEP = 10;
+const COLOUR_CUBE_LEVELS = [0, 95, 135, 175, 215, 255];
+
+const PLAIN_STYLE = Object.freeze({
+  foreground: null,
+  background: null,
+  isBold: false,
+  isDim: false,
+  isItalic: false,
+  isUnderline: false,
+  isInverse: false,
+});
+
+// Each range picks one of eight colours: 30–37 and 40–47 the normal ones, 90–97 and 100–107 the bright ones.
+const COLOUR_CODE_RANGES = [
+  { firstCode: 30, key: 'foreground', firstColour: 0 },
+  { firstCode: 40, key: 'background', firstColour: 0 },
+  { firstCode: 90, key: 'foreground', firstColour: 8 },
+  { firstCode: 100, key: 'background', firstColour: 8 },
+];
+
+const SGR_ATTRIBUTES = {
+  1: { isBold: true },
+  2: { isDim: true },
+  3: { isItalic: true },
+  4: { isUnderline: true },
+  7: { isInverse: true },
+  22: { isBold: false, isDim: false },
+  23: { isItalic: false },
+  24: { isUnderline: false },
+  27: { isInverse: false },
+  39: { foreground: null },
+  49: { background: null },
+};
+
+export function paletteColour(index) {
+  if (index < COLOUR_CUBE_START) return ANSI_COLOURS[index];
+  if (index >= GREY_RAMP_START) {
+    const level =
+      GREY_RAMP_DARKEST + (index - GREY_RAMP_START) * GREY_RAMP_STEP;
+    return toHexColour(level, level, level);
+  }
+  const cubeIndex = index - COLOUR_CUBE_START;
+  const side = COLOUR_CUBE_LEVELS.length;
+  return toHexColour(
+    COLOUR_CUBE_LEVELS[Math.floor(cubeIndex / (side * side)) % side],
+    COLOUR_CUBE_LEVELS[Math.floor(cubeIndex / side) % side],
+    COLOUR_CUBE_LEVELS[cubeIndex % side],
+  );
+}
+
+function toHexColour(red, green, blue) {
+  return `#${[red, green, blue].map((level) => level.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export class TerminalScreen {
+  constructor({ columns, rows }) {
+    this.columns = columns;
+    this.rows = rows;
+    this.lines = [...Array(rows)].map(() => this.createBlankLine());
+    this.scrolledOff = [];
+    this.cursorRow = 0;
+    this.cursorColumn = 0;
+    this.isWrapPending = false;
+    this.style = PLAIN_STYLE;
+    this.unfinishedSequence = '';
+  }
+
+  write(text) {
+    let remaining = this.unfinishedSequence + text;
+    this.unfinishedSequence = '';
+    while (remaining.length > 0) {
+      const consumed = remaining.startsWith(ESCAPE)
+        ? this.readEscapeSequence(remaining)
+        : this.readCharacter(remaining);
+      if (consumed === 0) {
+        this.unfinishedSequence = remaining;
+        return;
+      }
+      remaining = remaining.slice(consumed);
+    }
+  }
+
+  // Each visible row as runs of text that share a style, for drawing a frame.
+  readStyledRows() {
+    return this.lines.map((line) => groupIntoRuns(line));
+  }
+
+  // Everything printed, scrolled off or still on screen, without trailing blank lines.
+  readTranscript() {
+    const allLines = [
+      ...this.scrolledOff,
+      ...this.lines.map((line) => readLineText(line)),
+    ];
+    while (allLines.length > 0 && allLines.at(-1) === '') allLines.pop();
+    return allLines.join('\n');
+  }
+
+  createBlankLine() {
+    return [...Array(this.columns)].map(() => this.createBlankCell());
+  }
+
+  createBlankCell() {
+    return { character: ' ', style: PLAIN_STYLE };
+  }
+
+  readCharacter(text) {
+    const character = String.fromCodePoint(text.codePointAt(0));
+    this.handleCharacter(character);
+    return character.length;
+  }
+
+  handleCharacter(character) {
+    if (character === '\n') return this.feedLine();
+    if (character === '\r') return this.returnCarriage();
+    if (character === '\b')
+      return this.moveCursorTo(this.cursorRow, this.cursorColumn - 1);
+    if (character === '\t') return this.moveToNextTabStop();
+    if (character === BELL || character < ' ') return undefined;
+    return this.printCharacter(character);
+  }
+
+  printCharacter(character) {
+    if (this.isWrapPending) {
+      this.returnCarriage();
+      this.feedLine();
+    }
+    this.lines[this.cursorRow][this.cursorColumn] = {
+      character,
+      style: this.style,
+    };
+    if (this.cursorColumn === this.columns - 1) {
+      this.isWrapPending = true;
+      return;
+    }
+    this.cursorColumn += 1;
+  }
+
+  feedLine() {
+    this.isWrapPending = false;
+    if (this.cursorRow < this.rows - 1) {
+      this.cursorRow += 1;
+      return;
+    }
+    this.scrolledOff.push(readLineText(this.lines.shift()));
+    this.lines.push(this.createBlankLine());
+  }
+
+  returnCarriage() {
+    this.isWrapPending = false;
+    this.cursorColumn = 0;
+  }
+
+  moveToNextTabStop() {
+    const nextStop =
+      (Math.floor(this.cursorColumn / TAB_WIDTH) + 1) * TAB_WIDTH;
+    this.moveCursorTo(this.cursorRow, nextStop);
+  }
+
+  moveCursorTo(row, column) {
+    this.isWrapPending = false;
+    this.cursorRow = clamp(row, 0, this.rows - 1);
+    this.cursorColumn = clamp(column, 0, this.columns - 1);
+  }
+
+  // Returns how many characters the sequence took, or 0 when it is cut off and continues in the next write.
+  readEscapeSequence(text) {
+    if (text.length < 2) return 0;
+    if (text[1] === '[') return this.readControlSequence(text);
+    if (text[1] === ']') return readOperatingSystemCommand(text);
+    return 2;
+  }
+
+  readControlSequence(text) {
+    for (let position = 2; position < text.length; position += 1) {
+      if (CONTROL_SEQUENCE_FINAL.test(text[position])) {
+        this.runControlSequence(text.slice(2, position), text[position]);
+        return position + 1;
+      }
+    }
+    return 0;
+  }
+
+  runControlSequence(parameterText, final) {
+    if (parameterText.startsWith('?')) return;
+    const parameters = parameterText
+      .split(';')
+      .map((parameter) => (parameter === '' ? null : Number(parameter)));
+    const first = parameters[0] ?? DEFAULT_PARAMETER;
+    const controlSequences = {
+      m: () => this.applyGraphicRendition(parameters),
+      A: () => this.moveCursorTo(this.cursorRow - first, this.cursorColumn),
+      B: () => this.moveCursorTo(this.cursorRow + first, this.cursorColumn),
+      C: () => this.moveCursorTo(this.cursorRow, this.cursorColumn + first),
+      D: () => this.moveCursorTo(this.cursorRow, this.cursorColumn - first),
+      E: () => this.moveCursorTo(this.cursorRow + first, 0),
+      F: () => this.moveCursorTo(this.cursorRow - first, 0),
+      G: () => this.moveCursorTo(this.cursorRow, first - 1),
+      d: () => this.moveCursorTo(first - 1, this.cursorColumn),
+      H: () => this.moveCursorTo(first - 1, (parameters[1] ?? 1) - 1),
+      f: () => this.moveCursorTo(first - 1, (parameters[1] ?? 1) - 1),
+      K: () => this.eraseInLine(parameters[0] ?? 0),
+      J: () => this.eraseInDisplay(parameters[0] ?? 0),
+    };
+    controlSequences[final]?.();
+  }
+
+  applyGraphicRendition(parameters) {
+    const codes = parameters.map((parameter) => parameter ?? 0);
+    if (codes.length === 0) codes.push(0);
+    let style = this.style;
+    for (let position = 0; position < codes.length; position += 1) {
+      const code = codes[position];
+      if (code === EXTENDED_COLOUR || code === EXTENDED_BACKGROUND) {
+        const { colour, length } = readExtendedColour(codes, position + 1);
+        const key = code === EXTENDED_COLOUR ? 'foreground' : 'background';
+        style = { ...style, [key]: colour };
+        position += length;
+        continue;
+      }
+      style = applyGraphicCode(style, code);
+    }
+    this.style = style;
+  }
+
+  eraseInLine(mode) {
+    const line = this.lines[this.cursorRow];
+    const [start, end] = describeEraseRange(
+      mode,
+      this.cursorColumn,
+      this.columns,
+    );
+    for (let column = start; column < end; column += 1) {
+      line[column] = this.createBlankCell();
+    }
+  }
+
+  eraseInDisplay(mode) {
+    const [start, end] = describeEraseRange(mode, this.cursorRow, this.rows);
+    this.eraseInLine(mode);
+    for (let row = start; row < end; row += 1) {
+      if (row !== this.cursorRow) this.lines[row] = this.createBlankLine();
+    }
+  }
+}
+
+// An erase runs from the cursor to the end (0), from the start to the cursor (1), or across everything (2 and 3).
+function describeEraseRange(mode, cursor, size) {
+  if (mode === 0) return [cursor, size];
+  if (mode === 1) return [0, cursor + 1];
+  return [0, size];
+}
+
+function readOperatingSystemCommand(text) {
+  for (let position = 2; position < text.length; position += 1) {
+    if (text[position] === BELL) return position + 1;
+    if (text[position] === ESCAPE && text[position + 1] === '\\') {
+      return position + 2;
+    }
+  }
+  return 0;
+}
+
+function readExtendedColour(codes, start) {
+  if (codes[start] === PALETTE_COLOUR_MODE) {
+    return { colour: paletteColour(codes[start + 1] ?? 0), length: 2 };
+  }
+  if (codes[start] === RGB_COLOUR_MODE) {
+    const [red, green, blue] = codes.slice(start + 1, start + 4);
+    return { colour: toHexColour(red ?? 0, green ?? 0, blue ?? 0), length: 4 };
+  }
+  return { colour: null, length: 0 };
+}
+
+function applyGraphicCode(style, code) {
+  if (code === 0) return PLAIN_STYLE;
+  if (SGR_ATTRIBUTES[code]) return { ...style, ...SGR_ATTRIBUTES[code] };
+  const colourRange = COLOUR_CODE_RANGES.find(
+    (range) => code >= range.firstCode && code < range.firstCode + 8,
+  );
+  if (!colourRange) return style;
+  const colour =
+    ANSI_COLOURS[colourRange.firstColour + code - colourRange.firstCode];
+  return { ...style, [colourRange.key]: colour };
+}
+
+function groupIntoRuns(line) {
+  const runs = [];
+  for (const cell of line) {
+    const lastRun = runs.at(-1);
+    if (lastRun && lastRun.style === cell.style) {
+      lastRun.text += cell.character;
+    } else {
+      runs.push({ text: cell.character, style: cell.style });
+    }
+  }
+  return runs;
+}
+
+function readLineText(line) {
+  return line
+    .map((cell) => cell.character)
+    .join('')
+    .trimEnd();
+}
+
+function clamp(value, lowest, highest) {
+  return Math.min(Math.max(value, lowest), highest);
+}

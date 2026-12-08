@@ -19,6 +19,8 @@ import {
   API_ITEM,
   HEAD,
   RED_GREEN_ITEM,
+  TERMINAL_ITEM,
+  TERMINAL_SESSION,
   WALKTHROUGH_ITEM,
   buildInputs,
 } from './storyboard-fixtures.mjs';
@@ -268,6 +270,33 @@ describe('the reel plan', () => {
     assert.equal(
       findSegment(plan, 'refused-send-proof').card.footer.staleNote,
       null,
+    );
+  });
+});
+
+describe('a terminal session in the reel', () => {
+  const storyboard = buildStoryboard(
+    buildInputs({
+      evidence: [TERMINAL_ITEM],
+      evidenceData: { [TERMINAL_ITEM.files.data]: TERMINAL_SESSION },
+    }),
+  );
+
+  it('plays as a clip at its recorded pace', () => {
+    const plan = planReel(storyboard, {
+      [TERMINAL_ITEM.files.mp4]: { seconds: 4.5 },
+    });
+    const segment = findSegment(plan, 'agent-update');
+    assert.equal(segment.kind, 'terminal');
+    assert.equal(segment.seconds, 4.5);
+    assert.equal(segment.clip.video, TERMINAL_ITEM.files.mp4);
+  });
+
+  it('is left out, with why, when its video did not download', () => {
+    const plan = planReel(storyboard, {});
+    assert.deepEqual(
+      plan.leftOut.find((item) => item.id === 'agent-update'),
+      { id: 'agent-update', reason: LEFT_OUT_REASONS.noClip },
     );
   });
 });

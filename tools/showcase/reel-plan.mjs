@@ -43,6 +43,7 @@ const END_ORDER = Number.MAX_SAFE_INTEGER;
 const OPTIONAL_PRIORITIES = {
   screenshots: 1,
   walkthrough: 1,
+  terminal: 1,
   'api-examples': 2,
   'red-green': 2,
   safety: 2,
@@ -56,6 +57,7 @@ const REQUIRED_LAYOUTS = new Set(['title', 'statement', 'end']);
 const SCENE_CANDIDATE_BUILDERS = {
   screenshots: buildScreenshotsCandidate,
   walkthrough: buildWalkthroughCandidate,
+  terminal: buildTerminalCandidate,
   chapter: (storyboard, scene) => ({
     leftOut: LEFT_OUT_REASONS.insideClip,
     walkthroughId: scene.evidence[0]?.id ?? null,
@@ -247,10 +249,26 @@ function buildScreenshotsCandidate(
   };
 }
 
-function buildWalkthroughCandidate(
+function buildWalkthroughCandidate(storyboard, scene, context) {
+  return buildClipCandidate(storyboard, scene, context, {
+    kind: 'walkthrough',
+    isRequired: context.isFirstWalkthrough,
+  });
+}
+
+// A terminal session plays at its recorded pace, like a walkthrough, but the story never needs one to be told.
+function buildTerminalCandidate(storyboard, scene, context) {
+  return buildClipCandidate(storyboard, scene, context, {
+    kind: 'terminal',
+    isRequired: false,
+  });
+}
+
+function buildClipCandidate(
   storyboard,
   scene,
-  { order, downloadedMedia, isFirstWalkthrough },
+  { order, downloadedMedia },
+  { kind, isRequired },
 ) {
   const video = scene.content.video;
   const clipSeconds = video ? downloadedMedia[video]?.seconds : undefined;
@@ -259,13 +277,13 @@ function buildWalkthroughCandidate(
   return {
     candidate: {
       order,
-      isRequired: isFirstWalkthrough,
-      priority: OPTIONAL_PRIORITIES.walkthrough,
+      isRequired,
+      priority: OPTIONAL_PRIORITIES[kind],
       seconds: roundUpToTenth(clipSeconds),
       segment: {
         id: scene.id,
         title: scene.onScreen,
-        kind: 'walkthrough',
+        kind,
         staleCommits,
         clip: {
           video,

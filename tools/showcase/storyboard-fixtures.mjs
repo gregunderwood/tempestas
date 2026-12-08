@@ -4,6 +4,11 @@ import {
   renderWalkthroughComment,
 } from './walkthrough-media.mjs';
 import { buildChapters } from './walkthrough-timeline.mjs';
+import {
+  buildSession,
+  buildTerminalManifestItem,
+  renderTerminalComment,
+} from './terminal-session.mjs';
 
 export const HEAD = 'abc1234def5678abc1234def5678abc1234def56';
 export const OLD_COMMIT = '0ld0000';
@@ -305,3 +310,38 @@ export function buildInputs(overrides = {}) {
     ...overrides,
   };
 }
+
+export const TERMINAL_PLAN_ITEM = {
+  id: 'agent-update',
+  kind: 'terminal',
+  proves: 'The agent updates itself and says which version it now runs.',
+  setup: '',
+  capture: 'pre-review',
+  details: {},
+};
+
+// Built by the terminal recorder's own functions, so the fixture has exactly the shape it writes.
+export const TERMINAL_SESSION = buildSession({
+  id: TERMINAL_PLAN_ITEM.id,
+  commandWords: ['tools/agent-update.sh', '--dry-run'],
+  recording: {
+    events: [{ seconds: 0.5, type: 'o', text: 'now 1.3.0\r\n' }],
+    exitCode: 0,
+  },
+  environment: {},
+  startedAt: '2026-12-02T07:00:00Z',
+});
+
+export const TERMINAL_ITEM = buildTerminalManifestItem({
+  session: TERMINAL_SESSION,
+  commit: HEAD.slice(0, 7),
+  capturedAt: '2026-12-02T07:00:00Z',
+  mediaUrl: MEDIA,
+});
+
+export const TERMINAL_COMMENT = renderTerminalComment({
+  session: TERMINAL_SESSION,
+  planItem: TERMINAL_PLAN_ITEM,
+  commit: HEAD.slice(0, 7),
+  mediaUrl: MEDIA,
+});

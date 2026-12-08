@@ -39,10 +39,20 @@ Then it writes:
 - `dist/showcase/<pr>/deck/index.html` and `deck.css`: the deck page, with any `narration.json`
   applied, which links each screenshot, still and video straight from the PR's media folder.
 
-It reads the manifest in this checkout, or the PR's marked comments when there is none. It prints
+For a PR whose body says `Part of #N` rather than `Closes #N`, add `--plan <file>`, the plan saved
+with `node tools/showcase/plan-comment.mjs read <issue>`, or the deck has no story to tell from.
+
+It reads the manifest in this checkout, or the PR's marked comments when there is none. Each
+`terminal` item becomes a See it slide: its video beside the command and how it exited, or, with
+no video, its still beside the end of its transcript. The reel plays it as a clip. It prints
 as **stale** the evidence a commit since its capture changed a file of, with why, any planned
 evidence it left out, and a warning for any picture or video the media folder does not answer for.
 Evidence captured before head that nothing since has touched stays current.
+
+To look at the deck before review ends, `tools/showcase/present.sh <pr> --draft` skips the review
+and gate checks, and `tools/showcase/present.sh publish --draft <pr>` uploads the page, unvoiced, to
+the PR's `deck-draft` folder without posting anything. A draft is never the PR's deck: publish
+refuses it, and gathering again once review ends replaces it.
 
 ## 2. Recapture stale evidence
 

@@ -12,6 +12,8 @@ import {
   MEDIA,
   OLD_COMMIT,
   RED_GREEN_ITEM,
+  TERMINAL_ITEM,
+  TERMINAL_SESSION,
   WALKTHROUGH_ITEM,
   buildCommentsAnsweredAs,
   buildInputs,
@@ -388,6 +390,59 @@ describe('slides edited in the narration step', () => {
     assert.match(
       slide,
       /<a href="https:\/\/github.com\/owner\/repo\/actions\/runs\/1\/job\/2">See the run<\/a>/,
+    );
+  });
+});
+
+describe('a terminal slide', () => {
+  function renderTerminalSlide(files) {
+    const storyboard = buildStoryboard(
+      buildInputs({
+        evidence: [{ ...TERMINAL_ITEM, files }],
+        evidenceData: { [TERMINAL_ITEM.files.data]: TERMINAL_SESSION },
+      }),
+    );
+    return {
+      slide: findSlide(renderDeck(storyboard)['index.html'], 'agent-update'),
+      media: listDeckMedia(storyboard),
+    };
+  }
+
+  it('plays the session’s mp4 on its last screen, beside the command and how it ended', () => {
+    const { slide, media } = renderTerminalSlide(TERMINAL_ITEM.files);
+    assert.match(
+      slide,
+      new RegExp(
+        `<video[^>]+src="${TERMINAL_ITEM.files.mp4}" poster="${TERMINAL_ITEM.files.poster}"`,
+      ),
+    );
+    assert.match(
+      slide,
+      /<p class="command">\$ tools\/agent-update.sh --dry-run<\/p>/,
+    );
+    assert.match(slide, /Exited 0/);
+    assert.match(slide, new RegExp(`href="${TERMINAL_ITEM.files.player}"`));
+    assert.deepEqual(
+      media.map((medium) => medium.role),
+      ['image', 'video'],
+    );
+  });
+
+  it('shows the still and the end of the transcript when there is no video', () => {
+    const { slide } = renderTerminalSlide({
+      ...TERMINAL_ITEM.files,
+      mp4: undefined,
+    });
+    assert.doesNotMatch(slide, /<video/);
+    assert.match(
+      slide,
+      new RegExp(
+        `<img class="video-frame" src="${TERMINAL_ITEM.files.poster}"`,
+      ),
+    );
+    assert.match(
+      slide,
+      /<pre class="transcript">\$ tools\/agent-update.sh --dry-run\nnow 1.3.0<\/pre>/,
     );
   });
 });

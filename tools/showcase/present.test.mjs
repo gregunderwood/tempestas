@@ -275,6 +275,34 @@ describe('arguments', () => {
     assert.equal(parseArguments(['stale', '268']).pullRequest, 268);
     assert.throws(() => parseArguments(['stale', '268', '--fresh']), /Usage/);
   });
+
+  it('takes --draft for gather only, to look at the deck before review ends', () => {
+    assert.equal(parseArguments(['312', '--draft']).isDraft, true);
+    assert.equal(parseArguments(['312']).isDraft, false);
+    assert.throws(() => parseArguments(['stale', '312', '--draft']), /Usage/);
+    assert.throws(() => parseArguments(['render', '312', '--draft']), /Usage/);
+  });
+
+  it('takes --plan <file> for gather and stale, for a PR that is only part of its issue', () => {
+    const gathered = parseArguments([
+      '312',
+      '--draft',
+      '--plan',
+      'plans/283.json',
+    ]);
+    assert.equal(gathered.pullRequest, 312);
+    assert.equal(gathered.planFile, 'plans/283.json');
+    assert.equal(
+      parseArguments(['stale', '--plan', 'plans/283.json', '312']).planFile,
+      'plans/283.json',
+    );
+    assert.equal(parseArguments(['312']).planFile, null);
+    assert.throws(() => parseArguments(['312', '--plan']), /Usage/);
+    assert.throws(
+      () => parseArguments(['render', '312', '--plan', 'x.json']),
+      /Usage/,
+    );
+  });
 });
 
 describe('the gate at head', () => {
@@ -341,5 +369,16 @@ describe('an existing storyboard', () => {
       null,
     );
     assert.equal(describeStoryboardProblem(null, 'abc1234def', false), null);
+  });
+
+  it('lets a draft built before review be replaced without --fresh', () => {
+    assert.equal(
+      describeStoryboardProblem(
+        { head: 'abc1234def', isDraft: true },
+        'abc1234def',
+        false,
+      ),
+      null,
+    );
   });
 });

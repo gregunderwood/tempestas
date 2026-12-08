@@ -37,6 +37,10 @@ Four pieces make a showcase, each run by a skill:
 - [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
 - [../tools/showcase/scenarios.sh](../tools/showcase/scenarios.sh) — plays the plan's sandbox scenarios at the merge-base and at head, and posts the comparison
 - [../tools/showcase/scenario-comparison.mjs](../tools/showcase/scenario-comparison.mjs) — reads each side's `run.json` into runtime and time in range, judges each scenario and renders the comment
+- [../tools/showcase/terminal.sh](../tools/showcase/terminal.sh) — records one command's session for a plan's `terminal` item, and posts it with a player
+- [../tools/showcase/terminal-session.mjs](../tools/showcase/terminal-session.mjs) — turns script(1)'s logs into a masked asciicast, refuses real hosts, and renders the Terminal comment
+- [../tools/showcase/terminal-screen.mjs](../tools/showcase/terminal-screen.mjs) — the small terminal screen that draws each frame and writes the transcript
+- [../tools/showcase/terminal-render.mjs](../tools/showcase/terminal-render.mjs) — draws the frames in Chrome and encodes them with the reel's settings
 - [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
 - [../tools/showcase/known-routes.mjs](../tools/showcase/known-routes.mjs) — the web pages and API routes this checkout has, for the plan's check
 - [../.claude/skills/present/SKILL.md](../.claude/skills/present/SKILL.md) — how to build, narrate and publish a PR's deck
@@ -101,15 +105,16 @@ obligations), then a fenced block tagged `json showcase-plan` holding:
 
 `details` depends on the kind:
 
-| `kind`                       | `details`                                                                                                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screenshots`                | `{ "pages": ["nodes/sim-pi", "reports=reports/runtime"], "mode": "before-after \| after-only", "history": false }`, the `tools/pr-screenshots.sh` arguments |
-| `walkthrough`                | `{ "script": "apps/web-e2e/src/walkthroughs/<name>.walk.ts" }`                                                                                              |
-| `api-examples`               | `{ "requests": [{ "name": "…", "method": "GET\|POST\|PUT\|PATCH\|DELETE", "path": "/api/…", "body": {}, "expectStatus": 200 }] }`                           |
-| `red-green`                  | `{ "specs": ["apps/server/src/app/…/x.spec.ts"] }`, Vitest specs run by their Nx project                                                                    |
-| `safety`                     | `{ "invariant": "…", "provenBy": ["spec or bench run"] }`                                                                                                   |
-| `scenario-comparison`        | `{ "scenarios": ["cold-snap", "stale-co2"] }`, names of files in `tools/sandbox/scenarios`, played by `tools/showcase/scenarios.sh`                         |
-| `event-timeline`, `terminal` | `{}` for now, described in `proves` and `setup`                                                                                                             |
+| `kind`                | `details`                                                                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshots`         | `{ "pages": ["nodes/sim-pi", "reports=reports/runtime"], "mode": "before-after \| after-only", "history": false }`, the `tools/pr-screenshots.sh` arguments |
+| `walkthrough`         | `{ "script": "apps/web-e2e/src/walkthroughs/<name>.walk.ts" }`                                                                                              |
+| `api-examples`        | `{ "requests": [{ "name": "…", "method": "GET\|POST\|PUT\|PATCH\|DELETE", "path": "/api/…", "body": {}, "expectStatus": 200 }] }`                           |
+| `red-green`           | `{ "specs": ["apps/server/src/app/…/x.spec.ts"] }`, Vitest specs run by their Nx project                                                                    |
+| `safety`              | `{ "invariant": "…", "provenBy": ["spec or bench run"] }`                                                                                                   |
+| `scenario-comparison` | `{ "scenarios": ["cold-snap", "stale-co2"] }`, names of files in `tools/sandbox/scenarios`, played by `tools/showcase/scenarios.sh`                         |
+| `event-timeline`      | `{}` for now, described in `proves` and `setup`                                                                                                             |
+| `terminal`            | `{}`; `setup` names the command, run by `tools/showcase/terminal.sh <pr> <id> -- <command>`                                                                 |
 
 Two conventions the format leaves to prose:
 
@@ -181,7 +186,8 @@ sources, its own script, everything its script builds on under `apps/web-e2e/src
 config, the pacing, caption, cursor, timeline and encoding modules, `tools/e2e-stack.sh` and
 `tools/lib/`. For API examples, it is `apps/server/src`, the server's `webpack.config.js`, `libs/`,
 `tools/showcase/api-capture.sh` and the modules it runs, and `tools/lib/`. For a red-green proof, it
-is the spec itself, anything else in its project, and `libs/`. Markdown files never count, and other
+is the spec itself, anything else in its project, and `libs/`. For a terminal session, it is any file
+in the checkout, since its command can run anything. Markdown files never count, and other
 specs count only for the red-green proof that runs them. The rules are one table,
 `EVIDENCE_DEPENDENCIES` in `storyboard.mjs`. A capture commit missing here is fetched from the PR;
 one that cannot be found leaves its item stale, with that reason. Only a stale item is captured
@@ -302,6 +308,51 @@ promise in [Safety.md](Safety.md) that such a change could break:
 
 `burner-sticks-on` is left out while it fails on every checkout: nothing yet notices a burner that
 keeps burning after the leader turned it off. Add it once that check exists.
+
+## Recording a terminal session
+
+Agent, install and command-line work is shown by what a command prints. One command records it,
+from the PR's pushed, clean head, for one `terminal` item of the plan:
+
+```bash
+tools/showcase/terminal.sh <pr> <id> -- <command>...                    # posts it on the PR
+tools/showcase/terminal.sh --plan <file> <pr> <id> -- <command>...      # for a PR that says "Part of #N"
+tools/showcase/terminal.sh --local <id> -- <command>...                 # into dist/showcase/local/terminal/<id>/
+```
+
+- **script(1) from util-linux records it**, with its advanced timing log: every chunk of output
+  with its time, in a pty sized 100 × 28 with `TERM=xterm-256color`. asciinema is GPL-3.0, and the
+  project takes permissive dependencies only, so
+  [`terminal-session.mjs`](../tools/showcase/terminal-session.mjs) turns script's logs into an
+  asciicast v2 itself, `terminal.cast`, opening with the command at a `$` prompt. A pause longer
+  than 2 s is cut to 2 s. The command runs in the checkout, with stdin closed.
+- **It is drawn by our own renderer**: [`terminal-screen.mjs`](../tools/showcase/terminal-screen.mjs)
+  plays the output into a screen that knows colours, carriage returns, cursor moves and erases, and
+  [`terminal-render.mjs`](../tools/showcase/terminal-render.mjs) draws a frame each time the screen
+  changes in the Chrome the reel uses, then encodes the frames with the reel's frame size, rate and
+  H.264 settings from `video-encoding.mjs`. The last screen is held for 3 s and kept as
+  `terminal.png`. The GIF is made with `SHOWCASE_GIF_FILTER` from `tools/lib/ffmpeg.sh`, as the
+  walkthroughs' are.
+- **A credential never reaches the recording.** Any variable in the environment, or set as
+  `NAME=value` on the command line, whose name has a word from the secret list the API examples
+  redact, such as `SHOWCASE_DEMO_TOKEN` or `MQTT_PASSWORD`, has its value replaced with
+  `[redacted]` wherever it is printed or typed, even split across two chunks, and so does any
+  bearer token or JWT. The comment names each variable it masked. A credential under 4 characters
+  is refused instead, since masking it would hide ordinary text.
+- **A command that names a real host is refused**: elantris, patji, braize or taldain, in any case
+  and inside an address. Record against the local stack or a virtual environment instead.
+- **It takes no stack lock**, since it starts nothing that holds a port: Chrome is driven over a
+  pipe. A command that is itself a capture tool takes that tool's own lock.
+- **The plan names the item.** It reads the plan of the issue the PR body closes, or `--plan`, and
+  refuses an id that is not one of its `terminal` items. `--local` needs no plan.
+- **A command that fails is still posted**, with its exit code, since a refusal can be the point;
+  the tool warns.
+- **The comment**, marked `<!-- showcase-terminal:<id> -->`, one per item and updated on a rerun,
+  gives the plan's proof, the command, how long it ran and how it exited, what was masked, the GIF
+  inline, the player, the mp4, the asciicast, `terminal.json` (the session with its whole
+  transcript) and the transcript's end, folded.
+- **The manifest gets one `terminal` item under the plan id**, with `command` and `files.data`,
+  `cast`, `mp4`, `gif`, `poster` and `player`.
 
 ## Waiting for a stack
 
@@ -470,22 +521,31 @@ tools/showcase/present.sh publish <pr>            # voices, renders, uploads to 
   `content` (whose fields replace only those named). `render`, `publish`, the Presentation comment
   and the reel all apply it, so it survives `--fresh`. An edited headline over 12 words is refused,
   and an edit whose scene id is gone is printed as a warning and shown on no slide.
+- **`--draft` builds it before review ends**, for the author to look at the deck while evidence is
+  still being captured. It skips the review and gate checks, marks the storyboard `isDraft`, and
+  `publish --draft <pr>` uploads its page, unvoiced, to `pr/<pr>/deck-draft/`, posting nothing.
+  `publish` and the reel refuse a draft; a later gather replaces it without `--fresh`.
+- **`--plan <file>` reads the plan from a file**, for gather and `stale`, as the capture tools do.
+  A PR that is only part of its issue says `Part of #N`, which closes nothing, so its plan is not
+  found otherwise.
 - **The storyboard is a draft, rebuilt only with `--fresh`.** Without it, an existing storyboard
   stops `present`: `publish --local` renders the deck page from it, and `--fresh` rebuilds it from
   the evidence, keeping `narration.json`.
 - **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
   "before"), Change, See it (screenshots before and after, each page under the plan item with the
   capture's id when that item lists the page, or else the first one listing it; the walkthrough and
-  then each chapter by its still from the chapter's end, once its step is done), Under the hood (the
+  then each chapter by its still from the chapter's end, once its step is done; each terminal
+  session, its video beside the command and how it exited, or with no video its still beside the
+  end of its transcript), Under the hood (the
   API examples), Proof (red-green, the safety invariant, the gate and the other checks under
   "Verified locally", bench runs marked), Hardened in review (each blocking and important finding,
   paired by number with its answer in `Round N addressed`, or by its place among its rating when the
   answer's bold lead names one), and What's next ("After merge"). Each scene has its words on screen
   (12 at most), its narration for the speaker notes, its evidence and its length in seconds.
 - **A scene with no evidence is left out, never faked.** Planned items nothing captured are listed
-  as left out, and so are kinds with no capture tool yet: event timelines, scenario comparisons and
-  terminal sessions. With no manifest in the checkout, the screenshots, walkthrough, API examples
-  and red-green proof are read from their marked PR comments; a walkthrough read that way has no
+  as left out, and so are kinds with no capture tool yet: event timelines and scenario comparisons.
+  With no manifest in the checkout, the screenshots, walkthrough, API examples, red-green proof and
+  terminal sessions are read from their marked PR comments; a walkthrough read that way has no
   chapter stills. With both, items are matched by id. A copy captured at head wins; between two
   stale copies the later capture wins, and the comment's copy wins a tie. A safety proof the plan names is
   shown as **planned** until the PR shows it ran: the red-green spec at exactly the path the proof
@@ -573,7 +633,7 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, suc
   Those longer parts count against the two-minute budget. The clips are mixed into one AAC track
   with ffmpeg once the parts are joined. A reel with no clips stays silent.
 - **It opens on a title card**, then the story cards (the problem, then the change and why), the
-  desktop screenshots, the walkthrough, the API and red-green cards, the safety invariant, the
+  desktop screenshots, the walkthrough, each terminal session, the API and red-green cards, the safety invariant, the
   checks, the review findings and the steps after merge, in the storyboard's order, and ends on a
   card linking the PR. Chapter scenes are left out, since the walkthrough clip shows them.
 - **Every card is held long enough to read**, or to hear, whichever is longer: 1.5 s to find the words, then a second for every
@@ -592,10 +652,11 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, suc
   `--local` renders a preview anyway: a screenshot whose before shot failed only pans, one whose
   after shot failed is left out, and so is a walkthrough whose video failed.
 - **The walkthrough plays as recorded**, with its captions, chapter cards and time-lapse badges.
-  The reel only fades it in and out.
+  The reel only fades it in and out. **A terminal session plays the same way**, as its mp4, and
+  one whose video failed is left out.
 - **It stays under two minutes** (118 s). Required are the title, the story, the first walkthrough
-  and the end card. The rest goes in by priority, in the room the story leaves: screenshots and
-  other walkthroughs, then the API, red-green and safety cards, then the checks, the findings, and
+  and the end card. The rest goes in by priority, in the room the story leaves: screenshots, terminal
+  sessions and other walkthroughs, then the API, red-green and safety cards, then the checks, the findings, and
   the steps after merge. Once one is dropped, nothing of a lower priority goes in. A walkthrough
   longer than the budget is still played whole, and the tool warns. What is left out is printed and
   listed in the comment.
