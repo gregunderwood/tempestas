@@ -44,3 +44,8 @@ def is_forgiven_another_run(store: AptReleaseStore, pending: PendingUpdate) -> b
     if not has_said_hello:
         return False
     return store.count_failed_run(pending.command_id) < FAILED_RUNS_BEFORE_ROLLBACK
+
+
+# Run on its own by the rollback unit, so a version broken at import cannot break its own rollback.
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -8,7 +8,7 @@ Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastr
 Type=oneshot
 User=tempestas
 Group=tempestas
-ExecStart=/usr/bin/python3 -m tempestas_agent roll-back-update
+ExecStart=/usr/bin/python3 -m tempestas_agent.roll_back_update
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/usr/lib/tempestas/agent:/usr/lib/tempestas/agent/vendor

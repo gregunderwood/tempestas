@@ -71,7 +71,7 @@ PENDING_RECORD=/var/lib/tempestas/agent/pending.json
 UPGRADE_REQUEST=/var/lib/tempestas-upgrade/requests/request
 INSTALLED_VERSION="$(dpkg-query --show --showformat='${Version}' tempestas-agent)"
 roll_back_as_its_user() {
-  runuser -u tempestas -- python3 -m tempestas_agent roll-back-update
+  runuser -u tempestas -- python3 -m tempestas_agent.roll_back_update
 }
 roll_back_as_its_user | grep -q "no update is pending" || fail_with_log "roll-back-update acted with nothing pending"
 test ! -e "$UPGRADE_REQUEST"
