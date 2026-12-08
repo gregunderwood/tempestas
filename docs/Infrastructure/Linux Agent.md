@@ -24,6 +24,9 @@ commit rather than becoming a two-repo dance that will eventually be done wrong 
 - [../../apps/agent-linux/src/tempestas_agent/update_command.py](../../apps/agent-linux/src/tempestas_agent/update_command.py) — judges an `update`, as the reference judge does
 - [../../apps/agent-linux/src/tempestas_agent/release_installer.py](../../apps/agent-linux/src/tempestas_agent/release_installer.py) — download, verify, switch `current`
 - [../../apps/agent-linux/src/tempestas_agent/update_gate.py](../../apps/agent-linux/src/tempestas_agent/update_gate.py) — the health gate a new release must pass, and the rollback when it does not
+- [../../apps/agent-linux/src/tempestas_agent/apt_installer.py](../../apps/agent-linux/src/tempestas_agent/apt_installer.py) — a packaged agent's update: records it and asks the upgrade unit
+- [../../apps/agent-linux/src/tempestas_agent/apt_release_store.py](../../apps/agent-linux/src/tempestas_agent/apt_release_store.py) — the update records, the installed version and the unit's answer, for the gate
+- [../../apps/agent-linux/src/tempestas_agent/roll_back_update.py](../../apps/agent-linux/src/tempestas_agent/roll_back_update.py) — asks for the previous version when an apt update cannot start
 - [../../apps/agent-linux/systemd/tempestas-agent-rollback.py](../../apps/agent-linux/systemd/tempestas-agent-rollback.py) — switches back when a new release cannot start at all
 - [../../tools/deploy-agent-linux.sh](../../tools/deploy-agent-linux.sh) — test, copy into a release, build the venv when its requirements change, switch, restart
 - [../../apps/agent-linux/agent.example.toml](../../apps/agent-linux/agent.example.toml) — every option; the reasoning behind each is on this page
@@ -308,7 +311,12 @@ one is in [Updates](#updates).
 
 ## Updates
 
-An accepted update runs on a worker thread, so samples and heartbeats carry on meanwhile:
+An agent installed from the package updates through apt, and every other through a bundle. Its
+`hello` says which, as `updatesThrough`, so the server sends it the right kind of `update`, and each
+refuses the other kind with `failed`. [Through apt](#through-apt) covers the package; the rest of
+this section is the bundle path, whose health gate both share.
+
+An accepted bundle update runs on a worker thread, so samples and heartbeats carry on meanwhile:
 
 1. **`downloading`.** The node fetches the manifest and checks it against the command's
    `manifestSha256`. Then it downloads every listed file into `releases/.<version>`, a dot-name a
@@ -381,6 +389,32 @@ pass and fail it.
 The script lives in `/usr/local/lib/tempestas`, outside every release, so an update can never
 change the code that rescues it from itself. It imports nothing from the agent, for the same
 reason.
+
+### Through apt
+
+A packaged agent asks the root upgrade unit ([Upgrades](Upgrades.md)) for the version, from the
+box's apt sources, normally its leader's LAN mirror:
+
+1. **`installing`.** It records the update in `/var/lib/tempestas/agent/pending.json` (the order's
+   id, the version asked for and the one running), then writes the request
+   `<id> tempestas-agent <version>`, with `-` written as `~` as apt orders versions. It watches the
+   unit's `status.json` for that request on each main-loop tick: `refused` or `failed` reports
+   `failed` with the unit's reason, and the running agent carries on.
+2. **The package restarts it.** Installing the package restarts the unit, and the new version finds
+   the record naming itself and runs the same [health gate](#the-health-gate).
+3. **A gate that fails asks the unit for the version in the record.** That version's package
+   restarts the agent again, and it reports `rolled-back`. A rollback the unit refuses reports
+   `failed`, and the new version stays.
+4. **A version that cannot start at all** never reaches its gate. The package's unit has
+   `OnFailure=tempestas-agent-update-rollback.service`, a oneshot that runs
+   `python3 -m tempestas_agent.roll_back_update` as the `tempestas` user. It imports only the
+   records and the gate, so a version broken at import still rolls back. If a recorded update names
+   the installed version, it asks the unit for the previous one; a version that has already said
+   `hello` is forgiven two failed runs first, as the bundle rollback is. With nothing recorded, it
+   does nothing.
+
+The package's install never fails because its agent will not start: dpkg would otherwise leave it
+half-configured, and the unit refuses to work on a package that is not installed.
 
 ### Once per host
 

@@ -51,13 +51,15 @@ tool is downloaded.
 /usr/lib/tempestas/agent/tools/                    scd4x_check.py and scd4x_frc.py
 /usr/lib/tempestas/agent/vendor/                   paho-mqtt and smbus2
 /usr/lib/systemd/system/tempestas-agent.service    the unit
+/usr/lib/systemd/system/tempestas-agent-update-rollback.service  asks for the previous version when an apt update cannot start
 /usr/share/doc/tempestas-agent/agent.example.toml  the config to start from
 ```
 
 The install script creates the `tempestas` system user and adds it to `gpio` and `i2c` where the
 board has them. It creates `/etc/tempestas` (`0750 root:tempestas`) only if it is missing, because
 a leader's already holds `server.env` with its own owner and mode. It then enables and restarts the
-unit.
+unit, and still succeeds when the agent will not start, so a broken version installed by an apt
+update can be rolled back ([Linux Agent](Linux%20Agent.md#through-apt)).
 
 - **The package never writes `agent.toml`, and the agent starts bare without one.** Its name and
   broker login come from `agent.env`; it announces no sensor and claims no relay line until the
