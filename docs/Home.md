@@ -18,6 +18,7 @@ the greenhouse for eight years.
 ## Sections
 
 - [[Development setup|Getting Started]]
+- [[Installing the first controller]] — a freshly flashed Pi to readings on its own dashboard
 - [[Safety]] — the invariants, the failure modes, the dead-man
 - [[Architecture]] — zones, nodes, devices, and where code belongs
 - [[Code Quality]]
