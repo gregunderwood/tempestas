@@ -37,6 +37,7 @@ export const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       'zone_id',
       'sensor_settings',
       'takes_config',
+      'updates_through',
       'config_revision',
       'config_id',
       'settings_problem',

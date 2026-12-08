@@ -7,10 +7,13 @@ import {
   ApiErrorCode,
   NodeStatus,
   NodeUpdateOutcome,
+  UpdatesThrough,
   UpdateState,
   type NodeCapabilities,
 } from '@tempestas/domain';
+import { AgentPackagesService } from '../agent-releases/agent-packages.service';
 import { AgentReleasesService } from '../agent-releases/agent-releases.service';
+import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
 import {
   makeAgentReleasesRoot,
   writeBundle,
@@ -69,6 +72,38 @@ interface Scenario {
   releasesUrl?: string;
   isLeader?: boolean;
   hasRecentReading?: boolean;
+  /** The `Packages` index the leader's mirror serves; null when it cannot be read. */
+  mirrorIndex?: string | null;
+}
+
+function describeAgentPackages(...versions: string[]): string {
+  return versions
+    .map(
+      (version) =>
+        `Package: tempestas-agent\nVersion: ${version}\nArchitecture: all\n`,
+    )
+    .join('\n');
+}
+
+async function makeAgentPackages(
+  mirrorIndex: string | null,
+): Promise<AgentPackagesService> {
+  const agentPackages = new AgentPackagesService(new ConfigService({}));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      mirrorIndex === null
+        ? Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1:8642'))
+        : new Response(mirrorIndex),
+    ),
+  );
+  vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  try {
+    await agentPackages.refresh();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  return agentPackages;
 }
 
 async function makeService({
@@ -76,6 +111,7 @@ async function makeService({
   releasesUrl = RELEASES_URL,
   isLeader = true,
   hasRecentReading = true,
+  mirrorIndex = describeAgentPackages('1.5.10', '1.6.2'),
 }: Scenario = {}) {
   const root = makeAgentReleasesRoot();
   writeBundle(root, AgentApp.Linux, '1.1.0');
@@ -133,9 +169,12 @@ async function makeService({
     updateRepository,
     readingRepository,
     hardware,
-    agentReleases,
+    new AgentUpdateSourcesService(
+      agentReleases,
+      await makeAgentPackages(mirrorIndex),
+      new ConfigService({ AGENT_RELEASES_URL: releasesUrl }),
+    ),
     clock,
-    new ConfigService({ AGENT_RELEASES_URL: releasesUrl }),
   );
   service.onModuleInit();
   const changes = vi.fn();
@@ -470,6 +509,102 @@ describe('NodeUpdatesService.rollBack', () => {
       {
         response: { code: ApiErrorCode.UpdateNotAvailable },
       },
+    );
+  });
+});
+
+describe('NodeUpdatesService for a node installed from the package', () => {
+  function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
+    return patji({
+      id: 'taldain-uuid',
+      slug: 'taldain',
+      agentVersion: '1.5.10',
+      updatesThrough: UpdatesThrough.Apt,
+      capabilities: { ...CAPABILITIES, contractMinor: 6 },
+      ...overrides,
+    });
+  }
+
+  it("sends the mirror's newer version through apt, with no manifest and no releases address", async () => {
+    const { service, sendUpdate, updateRows } = await makeService({
+      nodes: [taldain()],
+      releasesUrl: '',
+    });
+
+    await service.updateToOffered('taldain-uuid', '1.6.2');
+
+    expect(sendUpdate).toHaveBeenCalledWith('taldain', {
+      id: updateRows[0].id,
+      app: AgentApp.Linux,
+      version: '1.6.2',
+      through: UpdatesThrough.Apt,
+    });
+  });
+
+  it('offers a bench build from the mirror in the form the agent reports it', async () => {
+    const { service, sendUpdate } = await makeService({
+      nodes: [taldain()],
+      mirrorIndex: describeAgentPackages('1.5.10', '1.6.3~dev+abc1234'),
+    });
+
+    await service.updateToOffered('taldain-uuid', '1.6.3-dev+abc1234');
+
+    expect(sendUpdate).toHaveBeenCalledWith(
+      'taldain',
+      expect.objectContaining({ version: '1.6.3-dev+abc1234' }),
+    );
+  });
+
+  it('refuses while the mirror cannot be read, and says so', async () => {
+    const { service, sendUpdate } = await makeService({
+      nodes: [taldain()],
+      mirrorIndex: null,
+    });
+
+    await expect(
+      service.updateToOffered('taldain-uuid', '1.6.2'),
+    ).rejects.toMatchObject({
+      response: {
+        code: ApiErrorCode.UpdatesNotConfigured,
+        message: expect.stringContaining('ECONNREFUSED'),
+      },
+    });
+    expect(sendUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rolls back through apt to the version it ran before, while the mirror still serves it', async () => {
+    const node = taldain();
+    const { service, sendUpdate, deliver, updateRows } = await makeService({
+      nodes: [node],
+    });
+    await service.updateToOffered('taldain-uuid', '1.6.2');
+    await deliver({
+      nodeId: 'taldain',
+      id: updateRows[0].id,
+      state: UpdateState.Healthy,
+      reason: null,
+    });
+    node.agentVersion = '1.6.2';
+
+    await service.rollBack('taldain-uuid', '1.5.10');
+
+    expect(sendUpdate).toHaveBeenLastCalledWith(
+      'taldain',
+      expect.objectContaining({
+        version: '1.5.10',
+        through: UpdatesThrough.Apt,
+      }),
+    );
+  });
+
+  it('keeps sending bundles to a node that does not say it updates through apt', async () => {
+    const { service, sendUpdate } = await makeService();
+
+    await service.updateToOffered('patji-uuid', '1.1.1');
+
+    expect(sendUpdate).toHaveBeenCalledWith(
+      'patji',
+      expect.objectContaining({ manifestUrl: expect.any(String) }),
     );
   });
 });

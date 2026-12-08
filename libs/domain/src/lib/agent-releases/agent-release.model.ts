@@ -49,6 +49,11 @@ export function parseAgentVersion(version: string): AgentVersionNumbers | null {
   };
 }
 
+/** apt writes a bench build's `-dev+<commit>` as `~dev+<commit>`, so it sorts below the release it leads to. */
+export function fromDebianVersion(debianVersion: string): string {
+  return debianVersion.replace(/~/g, '-');
+}
+
 /** Only a clean origin/main build is released; a `-dev` one is never bundled. */
 export function isReleasedAgentVersion(version: string): boolean {
   return RELEASED_AGENT_VERSION.test(version);

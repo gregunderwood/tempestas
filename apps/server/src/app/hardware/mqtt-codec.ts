@@ -21,6 +21,9 @@ import {
   type SamplePayload,
   type StatusPayload,
   type UpdateCommandPayload,
+  type AptUpdateCommandPayload,
+  type BundleUpdateCommandPayload,
+  isUpdatesThrough,
   type UpdateStatusPayload,
 } from '@tempestas/domain';
 import type {
@@ -234,6 +237,9 @@ export function decodeHello(
       configRevision: readConfigRevision(payload.configRevision),
       configId: readConfigId(payload.configId),
       takesConfig: payload.takesConfig === true,
+      updatesThrough: isUpdatesThrough(payload.updatesThrough)
+        ? payload.updatesThrough
+        : null,
       receivedAt,
     },
   };
@@ -499,6 +505,19 @@ export function buildUpdate(
     expiresAt: new Date(seed.now.getTime() + ttlMs).toISOString(),
     app: order.app,
     version: order.version,
+    ...describeUpdateSource(order),
+  };
+}
+
+function describeUpdateSource(
+  order: UpdateOrder,
+):
+  | Pick<AptUpdateCommandPayload, 'through'>
+  | Pick<BundleUpdateCommandPayload, 'manifestUrl' | 'manifestSha256'> {
+  if ('through' in order) {
+    return { through: order.through };
+  }
+  return {
     manifestUrl: order.manifestUrl,
     manifestSha256: order.manifestSha256,
   };

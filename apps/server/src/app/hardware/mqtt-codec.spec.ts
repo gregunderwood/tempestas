@@ -2,6 +2,7 @@ import {
   AgentApp,
   MQTT_SCHEMAS,
   NodeKind,
+  UpdatesThrough,
   UpdateState,
   type GpioResultPayload,
 } from '@tempestas/domain';
@@ -329,6 +330,17 @@ describe('decodeHello', () => {
     });
   });
 
+  it.each([
+    [{ updatesThrough: 'apt' }, 'apt'],
+    [{ updatesThrough: 'bundle' }, 'bundle'],
+    [{}, null],
+    [{ updatesThrough: 'snap' }, null],
+  ])('reads how the agent updates from %j', (fields, updatesThrough) => {
+    expect(decodeHello(helloPayload(fields), 'elantris', NOW)).toMatchObject({
+      value: { updatesThrough },
+    });
+  });
+
   it('carries the agent name', () => {
     expect(decodeHello(helloPayload(), 'elantris', NOW)).toMatchObject({
       value: { agentName: 'agent-linux' },
@@ -589,6 +601,31 @@ describe('builders', () => {
       manifestUrl:
         'http://elantris:7000/api/agent-releases/agent-linux/1.1.1/manifest.json',
       manifestSha256: 'a'.repeat(64),
+    });
+  });
+
+  it('builds an apt update with no manifest, since apt checks the signed index', () => {
+    const payload = buildUpdate(
+      { nodeId: 'taldain', now: NOW },
+      'nestjs-1',
+      {
+        id: 'update-2',
+        app: AgentApp.Linux,
+        version: '1.6.3',
+        through: UpdatesThrough.Apt,
+      },
+      30_000,
+    );
+    expect(payload).toEqual({
+      schema: MQTT_SCHEMAS.update,
+      node: 'taldain',
+      ts: NOW.toISOString(),
+      id: 'update-2',
+      issuedBy: 'nestjs-1',
+      expiresAt: '2026-01-10T12:00:30.000Z',
+      app: AgentApp.Linux,
+      version: '1.6.3',
+      through: UpdatesThrough.Apt,
     });
   });
 
