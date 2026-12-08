@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/check-release-tampering.sh <signed release folder> <public key>
-# Proves the check refuses a changed package, a SHA256SUMS rewritten to match one, and a package it does not list.
+# Proves the check refuses a changed package, a SHA256SUMS rewritten to match one, a package it does not list,
+# and, when the release has an apt index, a changed Packages.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -42,6 +43,13 @@ add_stray_package() {
   echo "$STRAY_PACKAGE"
 }
 
+# A Packages that offers another version, as a mirror serving a tampered index would.
+change_packages_index() {
+  local copy="$1"
+  sed -i '0,/^Version: /s/^Version: \(.*\)$/Version: \1.1/' "$copy/$PACKAGES_INDEX_FILE"
+  echo "$PACKAGES_INDEX_FILE"
+}
+
 expect_refused() {
   local copy="$1" tampering="$2"
   if "$HERE/tools/verify-release.sh" "$copy" "$PUBLIC_KEY_FILE"; then
@@ -64,3 +72,8 @@ expect_refused "$SCRATCH/rewritten-sums" "$SUMS_FILE rewritten to match a change
 
 copy_release "$SCRATCH/stray-package"
 expect_refused "$SCRATCH/stray-package" "$(add_stray_package "$SCRATCH/stray-package") beside it, which $SUMS_FILE does not list"
+
+if [ -f "$RELEASE_FOLDER/$PACKAGES_INDEX_FILE" ]; then
+  copy_release "$SCRATCH/changed-index"
+  expect_refused "$SCRATCH/changed-index" "$(change_packages_index "$SCRATCH/changed-index") changed to offer another version"
+fi

@@ -44,7 +44,8 @@ Four pieces make a showcase, each run by a skill:
 - [../tools/showcase/storyboard.mjs](../tools/showcase/storyboard.mjs) — turns the plan, the evidence, the PR body and the review rounds into scenes, and judges what is stale
 - [../tools/showcase/narration.mjs](../tools/showcase/narration.mjs) — applies the presenter's `narration.json` to the storyboard by scene id, for the deck and the reel
 - [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the deck's slides and `deck.css`
-- [../tools/showcase/deck-player.mjs](../tools/showcase/deck-player.mjs) — the deck page: one slide at a time, keys, swipe, notes and print
+- [../tools/showcase/deck-player.mjs](../tools/showcase/deck-player.mjs) — the deck page: one slide at a time, keys, swipe, notes, print, and the narration's Listen and Play all
+- [../tools/showcase/narration-audio.mjs](../tools/showcase/narration-audio.mjs) — voices each slide's narration with Amazon Polly, reusing a clip whose words have not changed; the voice is set here
 - [../tools/showcase/evidence-comments.mjs](../tools/showcase/evidence-comments.mjs) — reads the evidence back from the PR's marked comments when this checkout has no manifest
 - [../tools/showcase/review-rounds.mjs](../tools/showcase/review-rounds.mjs) — reads the `Review round N`, `Round N addressed` and `Nits addressed` comments
 - [../tools/showcase/reel.sh](../tools/showcase/reel.sh) — renders the storyboard into a reel, uploads it with a player and posts the Reel comment
@@ -446,8 +447,8 @@ script, so a headless agent presents a PR the same way:
 
 ```bash
 tools/showcase/present.sh <pr> [--fresh]          # checks, then writes the storyboard and the deck page; --fresh goes on either side of <pr>
-tools/showcase/present.sh publish --local <pr>    # renders the deck page again, after the narration is written; uploads nothing
-tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/deck/ and posts the Presentation comment
+tools/showcase/present.sh publish --local <pr>    # voices and renders the deck page again, after the narration is written; uploads nothing
+tools/showcase/present.sh publish <pr>            # voices, renders, uploads to pr/<pr>/deck/ and posts the Presentation comment
 ```
 
 - **It runs only once review has ended, with the gate green at head.** Review has ended when the
@@ -510,9 +511,47 @@ tools/showcase/present.sh publish <pr>            # renders, uploads to pr/<pr>/
   it.
 - **`publish` refuses a storyboard built before the PR's head**, as the reel does. `--local` renders
   whatever storyboard there is.
+- **Each slide's narration is spoken**, by Amazon Polly. `publish` voices every scene that has
+  narration before it renders; see [Spoken narration](#spoken-narration).
 - **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck, says how
-  to move through it, and names stale and left-out evidence. A rerun updates the same comment.
+  to move through it and how to hear a voiced deck, and names stale and left-out evidence. A rerun updates the same comment.
   Anyone who can read the PR can open the deck.
+
+### Spoken narration
+
+`publish` and `publish --local` run
+[`narration-audio.mjs`](../tools/showcase/narration-audio.mjs) before rendering, so the deck and the
+reel can be listened to as well as read.
+
+- **Polly voices each scene's narration** as an mp3, through the AWS CLI's
+  `polly synthesize-speech` with the same `AWS_PROFILE=wayfinder` sign-in the media bucket uses, in
+  `ca-central-1`. The words are the scene's `narration` with `narration.json` applied, as plain
+  text. The cover has no narration, so it has no clip.
+- **The voice is Ruth, a neural en-US voice**, chosen for sounding like a person giving a
+  briefing rather than reading. It is `POLLY_VOICE` in `narration-audio.mjs`. To change it, set
+  `voiceId` to another neural voice (`aws polly describe-voices --engine neural --region
+ca-central-1` lists them) and publish again: the voice is part of each clip's name, so every
+  slide is voiced again in the new voice.
+- **A clip is named by a hash of its words, voice and engine**, as
+  `deck/narration/<hash>.mp3`. Before calling Polly, `publish` reuses a clip already in
+  `dist/showcase/<pr>/deck/narration/`, then one already published under `pr/<pr>/deck/narration/`,
+  so publishing again, even from a fresh checkout, voices only slides whose words changed. Clips no
+  slide uses any more are deleted locally.
+- **Each run prints the voice, the clips voiced and reused, the characters sent to Polly and what
+  they cost.** Neural voices cost $16 a million characters, so a deck of ten slides of about 400
+  characters each costs about six cents to voice the first time, and nothing to republish
+  unchanged.
+- **The clips upload beside the deck**, under `pr/<pr>/deck/narration/`, through
+  `tools/lib/pull-request-media.sh`. `publish --local` links the local files and uploads nothing.
+  If Polly cannot be reached there, it warns and renders the deck muted; `publish` stops instead.
+- **The page gets Listen and Play all.** Listen, shown on a voiced slide, plays its clip. Play all
+  reads the deck from the current slide and turns each slide when its clip ends, or when its
+  walkthrough video ends if that is later; a slide with no clip is held for 4 s. It stops on the
+  last slide, or when pressed again. On a phone the bar wraps, with Listen and Play all on a line
+  of their own.
+- **Muted, it is the same deck.** The words stay on each slide and in the notes. If the browser
+  blocks sound, Play all stops and says the words are in the notes; a clip that fails to load is
+  skipped. Keys, swipe, notes and print work as before.
 
 ## A reel that plays by itself
 
@@ -527,11 +566,17 @@ tools/showcase/reel.sh <pr>                        # renders, uploads, and posts
 tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, such as a merged PR's follow-up
 ```
 
+- **It is narrated by the deck's clips.** `reel.sh` voices the narration first, as `publish`
+  does, reusing the deck's clips. Each part with a clip has it laid under the part, starting once
+  the part's 0.4 s fade-in ends, and the part is held until the clip ends plus a 1 s pause: a card
+  is held longer, a screenshot pair holds its after shot, and a walkthrough holds its last frame.
+  Those longer parts count against the two-minute budget. The clips are mixed into one AAC track
+  with ffmpeg once the parts are joined. A reel with no clips stays silent.
 - **It opens on a title card**, then the story cards (the problem, then the change and why), the
   desktop screenshots, the walkthrough, the API and red-green cards, the safety invariant, the
   checks, the review findings and the steps after merge, in the storyboard's order, and ends on a
   card linking the PR. Chapter scenes are left out, since the walkthrough clip shows them.
-- **Every card is held long enough to read**: 1.5 s to find the words, then a second for every
+- **Every card is held long enough to read**, or to hear, whichever is longer: 1.5 s to find the words, then a second for every
   three and a half, and never under 4.5 s, all of it fully on screen. The 0.4 s fades in and out
   come on top.
 - **A card stops above its footer.** Each step after merge shows its first sentence. When the
@@ -576,3 +621,4 @@ tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, suc
 - The plan or manifest format changes
 - A capture tool is added, or what one records or posts changes
 - The reel's timing, order or parts change
+- The narration's voice, price or reuse changes

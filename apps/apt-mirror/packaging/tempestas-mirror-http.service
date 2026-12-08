@@ -1,0 +1,24 @@
+[Unit]
+Description=tempestas mirror: serve the checked releases to the LAN over HTTP
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%%20Mirror.md
+After=network.target
+
+[Service]
+User=tempestas-mirror
+Group=tempestas-mirror
+Environment=TEMPESTAS_MIRROR_PORT=8642
+EnvironmentFile=-/etc/default/tempestas-mirror
+ExecStart=/usr/bin/python3 -m http.server --directory /var/lib/tempestas-mirror/www ${TEMPESTAS_MIRROR_PORT}
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

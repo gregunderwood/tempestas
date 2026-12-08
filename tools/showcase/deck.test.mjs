@@ -154,8 +154,11 @@ describe('the deck page', () => {
       page,
       /<button type="button" data-action="notes" aria-pressed="false">Notes<\/button>/,
     );
-    assert.match(page, /\(function runDeckPlayer\(slideWidth, slideHeight\)/);
-    assert.match(page, /\}\)\(1920, 1080\);/);
+    assert.match(
+      page,
+      /\(function runDeckPlayer\(\s*slideWidth,\s*slideHeight,\s*silentSlideMilliseconds,?\s*\)/,
+    );
+    assert.match(page, /\}\)\(1920, 1080, 4000\);/);
     assert.match(page, /@page \{\n {4}size: 1920px 1080px;/);
     assert.match(page, /break-after: page;/);
   });

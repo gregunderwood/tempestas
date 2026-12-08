@@ -15,6 +15,9 @@ const PNG_SIGNATURE = Buffer.from([
 const PNG_WIDTH_OFFSET = 16;
 const PNG_HEIGHT_OFFSET = 20;
 const SECONDS_DECIMALS = 3;
+const MILLISECONDS_PER_SECOND = 1000;
+const SOUNDTRACK_SAMPLE_RATE = 48000;
+const SOUNDTRACK_OPTIONS = ['-c:a', 'aac', '-b:a', '160k'];
 
 export function readPngSize(bytes) {
   if (!bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
@@ -99,16 +102,17 @@ export function buildCardArguments({ image, seconds, output }) {
   ];
 }
 
-// Inputs: 0 the before shot, 1 the after shot, 2 and 3 their overlays. Before pans down, the wipe shows after, and after pans back up.
+// Inputs: 0 the before shot, 1 the after shot, 2 and 3 their overlays. Before pans down, the wipe shows after, and after pans back up and holds while narration runs on.
 export function buildWipeArguments({
   before,
   after,
   beforeOverlay,
   afterOverlay,
   panDistance,
+  afterSeconds = SCREENSHOT_TIMING.afterSeconds,
   output,
 }) {
-  const { beforeSeconds, wipeSeconds, afterSeconds } = SCREENSHOT_TIMING;
+  const { beforeSeconds, wipeSeconds } = SCREENSHOT_TIMING;
   const totalSeconds = beforeSeconds + wipeSeconds + afterSeconds;
   const panDown = buildPanExpression({
     fromY: 0,
@@ -120,7 +124,7 @@ export function buildWipeArguments({
     fromY: panDistance,
     toY: 0,
     startSeconds: wipeSeconds,
-    seconds: afterSeconds,
+    seconds: SCREENSHOT_TIMING.afterSeconds,
   });
   const filter = [
     `[0:v]${buildFramedScreenshotFilter(panDown)}[beforeShot]`,
@@ -176,9 +180,20 @@ export function buildPanArguments({
   ];
 }
 
-// Inputs: 0 the walkthrough as recorded, 1 its overlay. Only the fades and the overlay are added; the clip keeps its own pace.
-export function buildClipArguments({ clip, overlay, seconds, output }) {
-  const filter = `[0:v]fps=${FRAMES_PER_SECOND},scale=${FRAME_SIZE.width}:${FRAME_SIZE.height},setsar=1[clip];[clip][1:v]overlay=0:0,${buildFadeFilter(seconds)},format=yuv420p[segment]`;
+// Inputs: 0 the walkthrough as recorded, 1 its overlay. Only the fades and the overlay are added; the clip keeps its own pace, and its last frame holds while narration runs on.
+export function buildClipArguments({
+  clip,
+  overlay,
+  seconds,
+  recordedSeconds = seconds,
+  output,
+}) {
+  const holdSeconds = Math.max(seconds - recordedSeconds, 0);
+  const hold =
+    holdSeconds > 0
+      ? `,tpad=stop_mode=clone:stop_duration=${formatSeconds(holdSeconds)}`
+      : '';
+  const filter = `[0:v]fps=${FRAMES_PER_SECOND},scale=${FRAME_SIZE.width}:${FRAME_SIZE.height},setsar=1${hold}[clip];[clip][1:v]overlay=0:0,${buildFadeFilter(seconds)},format=yuv420p[segment]`;
   return [
     '-v',
     'error',
@@ -214,6 +229,36 @@ export function buildJoinArguments({ listFile, output }) {
     listFile,
     '-c',
     'copy',
+    '-movflags',
+    '+faststart',
+    output,
+  ];
+}
+
+// Inputs: 0 the silent reel, then one per clip. Each clip is delayed to its part's start; the parts are long enough that no two overlap.
+export function buildSoundtrackArguments({ video, placements, output }) {
+  const delayedClips = placements.map(
+    (placement, index) =>
+      `[${index + 1}:a]adelay=delays=${Math.round(placement.startsAt * MILLISECONDS_PER_SECOND)}:all=1[voice${index}]`,
+  );
+  const mix = `${placements.map((placement, index) => `[voice${index}]`).join('')}amix=inputs=${placements.length}:normalize=0:duration=longest,aresample=${SOUNDTRACK_SAMPLE_RATE},apad[soundtrack]`;
+  return [
+    '-v',
+    'error',
+    '-y',
+    '-i',
+    video,
+    ...placements.flatMap((placement) => ['-i', placement.file]),
+    '-filter_complex',
+    [...delayedClips, mix].join(';'),
+    '-map',
+    '0:v',
+    '-map',
+    '[soundtrack]',
+    '-c:v',
+    'copy',
+    ...SOUNDTRACK_OPTIONS,
+    '-shortest',
     '-movflags',
     '+faststart',
     output,

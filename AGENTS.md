@@ -25,6 +25,7 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - Deploying, releases, rolling back → Read [./docs/Infrastructure/Deploys.md](./docs/Infrastructure/Deploys.md)
 - Packages, `.deb`s, installing with apt → Read [./docs/Infrastructure/Packages.md](./docs/Infrastructure/Packages.md)
 - Version tags, signed GitHub Releases, the release key → Read [./docs/Infrastructure/Releases.md](./docs/Infrastructure/Releases.md)
+- The LAN apt mirror, a box's apt source, bench builds → Read [./docs/Infrastructure/Apt Mirror.md](./docs/Infrastructure/Apt%20Mirror.md)
 - Thresholds, hysteresis, the control law, DST → Read [./docs/Rules and Climate.md](./docs/Rules%20and%20Climate.md)
 - Pins, polarity, relays, the SCD4x sensor, the boot window → Read [./docs/Hardware.md](./docs/Hardware.md)
 - The Angular dashboard, error handling, the banner → Read [./docs/Web App.md](./docs/Web%20App.md)

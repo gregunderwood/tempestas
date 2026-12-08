@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+
+ENABLED_UNIT_LINKS="/etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer
+/etc/systemd/system/multi-user.target.wants/tempestas-mirror-http.service"
+
+if [ "$1" = purge ]; then
+  rm -f $ENABLED_UNIT_LINKS
+  rm -rf /var/lib/tempestas-mirror
+fi
+
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+fi

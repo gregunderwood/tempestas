@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/showcase/reel.sh <pr>                       render the PR's storyboard into a reel, upload it with a player page, and post it on the PR
+# tools/showcase/reel.sh <pr>                       render the PR's storyboard into a reel narrated by its deck's clips, upload it with a player page, and post it on the PR
 # tools/showcase/reel.sh --comment-on <other> <pr>  the same, posted on another PR, such as the one building the reel tool
 # tools/showcase/reel.sh --local <pr>               render it only, into dist/showcase/<pr>/reel/player, leaving out a part whose media fails to download
 # Run tools/showcase/present.sh <pr> first: the reel is made from its storyboard. When and how: docs/Showcase.md.
@@ -10,6 +10,8 @@ readonly USAGE="Usage: tools/showcase/reel.sh [--local | --comment-on <pr>] <pr>
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly TOOL_NAME="reel"
 readonly REEL_SCRIPT="$REPO_ROOT/tools/showcase/reel.mjs"
+readonly NARRATION_AUDIO="$REPO_ROOT/tools/showcase/narration-audio.mjs"
+readonly DECK_FOLDER_NAME="deck"
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
@@ -34,6 +36,7 @@ main() {
   WORK_DIR="$(mktemp -d -t reel.XXXXXX)"
   trap tear_down EXIT
 
+  voice_narration
   render_reel
   convert_reel_to_gif
   if $IS_LOCAL; then
@@ -83,6 +86,14 @@ require_storyboard_at_head() {
   fi
   # pull-request-media.sh names the upload folder after HEAD_SHA, which here is the storyboard's head, not this checkout's.
   HEAD_SHA="$head_sha"
+}
+
+voice_narration() {
+  if $IS_LOCAL; then
+    node "$NARRATION_AUDIO" "$PULL_REQUEST" --local
+  else
+    node "$NARRATION_AUDIO" "$PULL_REQUEST" "$(replaceable_media_url_base "$DECK_FOLDER_NAME")"
+  fi
 }
 
 render_reel() {

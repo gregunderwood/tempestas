@@ -9,8 +9,12 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/gate.yml
       - packaging/keyring/**
+      - apps/apt-mirror/**
       - tools/build-*-deb.sh
       - tools/build-release.sh
+      - tools/build-apt-index.sh
+      - tools/fetch-earlier-releases.sh
+      - tools/mirror-tool.sh
       - tools/sign-release.sh
       - tools/verify-release.sh
       - tools/check-release-tampering.sh
@@ -37,7 +41,7 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/gate.yml
 
-  # Holds no secret and cannot write, since it runs npm ci and every build script.
+  # Holds no secret and cannot write, since it runs npm ci and every build script; the index step reads releases with a read-only token.
   build:
     needs: gate
     # A tag waits for the gate; a branch build and a pull request run without it.
@@ -76,6 +80,13 @@ jobs:
 
       - name: Build every package and list their checksums
         run: tools/build-release.sh "$RELEASE_FOLDER"
+
+      # A tag's index keeps listing the earlier releases a box may go back to; publish signs it.
+      - name: Write the apt index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INDEX_TAG: ${{ github.event_name == 'push' && github.ref_name || 'branch-build' }}
+        run: tools/build-apt-index.sh "$RELEASE_FOLDER" "$INDEX_TAG" "$PUBLIC_KEY_FILE"
 
       - uses: actions/upload-artifact@v4
         with:
