@@ -52,7 +52,7 @@ def test_hello_names_the_app_and_the_contract_minor():
     agent, _ = make_agent()
     hello = agent.build_hello_payload()
     assert hello["agentName"] == "agent-linux"
-    assert hello["capabilities"]["contractMinor"] == 5
+    assert hello["capabilities"]["contractMinor"] == 6
 
 
 def test_only_a_package_stamp_says_it_came_from_a_package(stamped_as):

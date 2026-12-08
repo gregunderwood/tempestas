@@ -261,7 +261,15 @@ class Agent:
             "configRevision": self.config.config_revision,
             "configId": self.config.config_id,
             "takesConfig": self.saved_settings_path is not None,
+            "updatesThrough": self.describe_update_path(),
         }
+
+    def describe_update_path(self) -> str:
+        if is_installed_from_a_package():
+            return contract.UpdatesThrough.APT
+        if self.layout is not None:
+            return contract.UpdatesThrough.BUNDLE
+        return contract.UpdatesThrough.HAND
 
     def build_status_payload(self, state: str) -> dict:
         return {**self._envelope("status"), "state": state}
