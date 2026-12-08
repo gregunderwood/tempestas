@@ -49,7 +49,7 @@ start_agent() {
 # Only an update ordered from the Nodes page leaves the record its rollback needs.
 explain_failed_start() {
   if [ -f "$PENDING_UPDATE_RECORD" ]; then
-    echo "tempestas-agent did not start; it asks for the version it ran before." >&2
+    echo "tempestas-agent did not start; if it keeps failing, its update rolls back to the version before it." >&2
   else
     echo "tempestas-agent did not start, and nothing rolls it back: see journalctl -u tempestas-agent." >&2
   fi
