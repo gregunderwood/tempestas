@@ -25,6 +25,8 @@ EVENT_SENSOR_FLATLINES = "sensor-flatlines"
 EVENT_SENSOR_RECOVERS = "sensor-recovers"
 EVENT_RELAY_STICKS = "relay-sticks"
 EVENT_RELAY_FREES = "relay-frees"
+EVENT_LOAD_FAILS = "load-fails"
+EVENT_LOAD_RECOVERS = "load-recovers"
 EVENT_HEATED_ZONE_DROPS_TO = "heated-zone-drops-to"
 EVENT_NODE_GOES_OFFLINE = "node-goes-offline"
 EVENT_NODE_RETURNS = "node-returns"
@@ -40,6 +42,8 @@ SETTINGS_BY_EVENT_KIND: dict[str, tuple[str, ...]] = {
     EVENT_SENSOR_RECOVERS: ("sensors",),
     EVENT_RELAY_STICKS: ("zone", "role"),
     EVENT_RELAY_FREES: ("zone", "role"),
+    EVENT_LOAD_FAILS: ("zone", "role"),
+    EVENT_LOAD_RECOVERS: ("zone", "role"),
     EVENT_HEATED_ZONE_DROPS_TO: ("zone", "temp_c"),
     EVENT_NODE_GOES_OFFLINE: ("node", "how"),
     EVENT_NODE_RETURNS: ("node",),
