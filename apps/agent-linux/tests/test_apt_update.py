@@ -11,7 +11,12 @@ from release_fixtures import make_layout
 from tempestas_agent import contract, roll_back_update
 from tempestas_agent.agent import INSTALLED_FROM_A_PACKAGE, NOT_INSTALLED_FROM_THE_PACKAGE
 from tempestas_agent.apt_installer import AptInstaller
-from tempestas_agent.apt_release_store import AptReleaseStore, to_agent_version
+from tempestas_agent.apt_release_store import (
+    AptReleaseStore,
+    read_installed_package_version,
+    to_agent_version,
+    to_debian_version,
+)
 from tempestas_agent.release_layout import PendingUpdate, StartedUpdate
 from tempestas_agent.update_gate import GATE_SECONDS
 from test_agent import make_agent
@@ -488,6 +493,43 @@ def test_reports_the_new_version_stays_when_it_cannot_ask_for_the_rollback(
     assert status == contract.UpdateState.FAILED
     assert reason.endswith(f"so {NEW_VERSION} stays")
     assert store.read_pending() is None
+
+
+@pytest.mark.parametrize(
+    ("agent_version", "debian_version"),
+    [
+        ("1.6.2", "1.6.2"),
+        (BENCH_VERSION, BENCH_DEBIAN_VERSION),
+        ("1.1.4-dev+ecdbbe7.dirty", "1.1.4~dev+ecdbbe7.dirty"),
+        ("1.6.2-dev+", None),
+        ("1.6.2 evil", None),
+    ],
+)
+def test_turns_an_agent_version_into_the_form_the_unit_accepts(agent_version, debian_version):
+    assert to_debian_version(agent_version) == debian_version
+
+
+def test_refuses_an_order_for_a_version_apt_could_not_name(store, unit, monkeypatch):
+    agent, _ = start_packaged_agent(store, monkeypatch)
+
+    agent.on_update(build_apt_update(version="1.6.3-dev+"), is_retained=False)
+
+    assert update_statuses(agent) == [
+        (
+            contract.UpdateState.FAILED,
+            "1.6.3-dev+ cannot be a Debian version, so apt cannot install it",
+        )
+    ]
+    assert not unit.request_file.exists()
+
+
+def test_knows_no_installed_version_when_dpkg_cannot_be_asked(monkeypatch):
+    def run_without_dpkg(*_arguments, **_options):
+        raise FileNotFoundError("dpkg-query")
+
+    monkeypatch.setattr("tempestas_agent.apt_release_store.subprocess.run", run_without_dpkg)
+
+    assert read_installed_package_version() is None
 
 
 def test_an_older_agent_reads_a_record_with_fields_it_does_not_know(store):
