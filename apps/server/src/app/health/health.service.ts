@@ -66,8 +66,8 @@ const CHANGE_WORDS: Readonly<
       : `CO2 has risen only ${Math.round(risenBy)} ppm`,
   temperature: (risenBy) =>
     risenBy < 0
-      ? `temperature has fallen ${(-risenBy).toFixed(2)} °C`
-      : `temperature has risen only ${risenBy.toFixed(2)} °C`,
+      ? `temperature has fallen ${(-risenBy).toFixed(1)} °C`
+      : `temperature has risen only ${risenBy.toFixed(1)} °C`,
 };
 
 @Injectable()

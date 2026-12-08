@@ -235,7 +235,7 @@ describe('HealthService', () => {
     }).check();
     expect(report.status).toBe('degraded');
     expect(report.problems).toContain(
-      'co2_generator in zone "greenhouse" has run since 2026-01-10T09:45:00.000Z without its zone rising: temperature has fallen 0.31 °C over the last 10 min',
+      'co2_generator in zone "greenhouse" has run since 2026-01-10T09:45:00.000Z without its zone rising: temperature has fallen 0.3 °C over the last 10 min',
     );
   });
 

@@ -445,16 +445,43 @@ export class RulesService implements OnApplicationBootstrap {
     zone: ZoneEntity,
     zoneClimate: ZoneClimate,
   ): Promise<void> {
+    let observation: BurnerObservation;
     try {
-      const observation = await this.observeBurner(zone, zoneClimate);
-      this.stuckOnCheck.observe(observation);
-      this.noProgressCheck.observe(observation);
+      observation = await this.observeBurner(zone, zoneClimate);
     } catch (error: unknown) {
-      // This zone's relays were already driven, so a failed alarm check must not call it unevaluated.
-      this.logger.error(
-        `Burner checks failed for zone "${zone.slug}": ${describeError(error)}`,
-      );
+      this.logBurnerCheckFailure(zone, 'Burner checks', error);
+      return;
     }
+    this.runBurnerCheck(zone, 'Stuck-on check', () =>
+      this.stuckOnCheck.observe(observation),
+    );
+    this.runBurnerCheck(zone, 'No-progress check', () =>
+      this.noProgressCheck.observe(observation),
+    );
+  }
+
+  // One check failing must not stop the other from watching the same burner.
+  private runBurnerCheck(
+    zone: ZoneEntity,
+    checkName: string,
+    observe: () => void,
+  ): void {
+    try {
+      observe();
+    } catch (error: unknown) {
+      this.logBurnerCheckFailure(zone, checkName, error);
+    }
+  }
+
+  // This zone's relays were already driven, so a failed alarm check must not call it unevaluated.
+  private logBurnerCheckFailure(
+    zone: ZoneEntity,
+    checkName: string,
+    error: unknown,
+  ): void {
+    this.logger.error(
+      `${checkName} failed for zone "${zone.slug}": ${describeError(error)}`,
+    );
   }
 
   private async observeBurner(

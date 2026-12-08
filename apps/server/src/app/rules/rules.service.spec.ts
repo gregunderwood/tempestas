@@ -117,6 +117,7 @@ interface Setup {
   }[];
   latestReadingsBySensor?: { slug: string; sensorId: string; latest: Date }[];
   quietSensors?: QuietSensors;
+  stuckOnCheck?: StuckOnCheck;
   devicesByRole?: Partial<Record<DeviceRole, DeviceEntity[]>>;
   turnOn?: ReturnType<typeof vi.fn>;
   turnOff?: ReturnType<typeof vi.fn>;
@@ -217,7 +218,7 @@ function makeService(setup: Setup = {}) {
             slug: row.slug,
           })),
       } as unknown as Repository<NodeEntity>),
-    new StuckOnCheck(),
+    setup.stuckOnCheck ?? new StuckOnCheck(),
     new NoProgressCheck(),
   );
   return {
@@ -722,7 +723,9 @@ describe('a burner that runs without its zone rising', () => {
   const SETTLED_RUN_MILLISECONDS = 600_000;
   const FALLING_CO2_STEP_PPM = 1;
 
-  async function runUnlitBurner(): Promise<ReturnType<typeof makeService>> {
+  async function runUnlitBurner(
+    stuckOnCheck?: StuckOnCheck,
+  ): Promise<ReturnType<typeof makeService>> {
     const clock = new FixedClock(NOW);
     const samples = [
       { slug: 'elantris', temperature: 20, co2: 1300, observedAt: NOW },
@@ -730,6 +733,7 @@ describe('a burner that runs without its zone rising', () => {
     const harness = makeService({
       clock,
       samples,
+      stuckOnCheck,
       devicesByRole: {
         [DeviceRole.Co2Generator]: [
           device({ onAt: new Date(NOW.getTime() - SETTLED_RUN_MILLISECONDS) }),
@@ -780,6 +784,16 @@ describe('a burner that runs without its zone rising', () => {
     expect(publishSystemStatus).toHaveBeenLastCalledWith(
       expect.objectContaining({ noProgressControls: [] }),
     );
+  });
+
+  it('is still reported when the stuck-on check fails', async () => {
+    const failingStuckOnCheck = new StuckOnCheck();
+    vi.spyOn(failingStuckOnCheck, 'observe').mockImplementation(() => {
+      throw new Error('stuck-on check broke');
+    });
+    const { service } = await runUnlitBurner(failingStuckOnCheck);
+
+    expect(service.findNoProgressControls()).toHaveLength(1);
   });
 
   it('commands nothing beyond what the rules decided', async () => {
