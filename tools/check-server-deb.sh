@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/check-server-deb.sh <tempestas-server amd64 .deb> <tempestas-archive-keyring .deb>
+# tools/check-server-deb.sh <tempestas-server amd64 .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
 # Boots trixie with systemd in a container and takes the package through install, reconfigure, update, refusal and removal.
 
 set -euo pipefail
@@ -7,6 +7,7 @@ shopt -s inherit_errexit
 
 PACKAGE_FILE="$(realpath "$1")"
 KEYRING_PACKAGE_FILE="$(realpath "$2")"
+UPGRADE_PACKAGE_FILE="$(realpath "$3")"
 DEBIAN_RELEASE=trixie
 IMAGE="tempestas-check-systemd:$DEBIAN_RELEASE"
 CONTAINER="tempestas-server-check-$$"
@@ -24,7 +25,8 @@ boot_container() {
   docker run --detach --name "$CONTAINER" --privileged --cgroupns=private \
     --tmpfs /run --tmpfs /run/lock \
     --volume "$PACKAGE_FILE:/srv/tempestas-server.deb:ro" \
-    --volume "$KEYRING_PACKAGE_FILE:/srv/tempestas-archive-keyring.deb:ro" "$IMAGE" >/dev/null
+    --volume "$KEYRING_PACKAGE_FILE:/srv/tempestas-archive-keyring.deb:ro" \
+    --volume "$UPGRADE_PACKAGE_FILE:/srv/tempestas-upgrade.deb:ro" "$IMAGE" >/dev/null
 }
 
 remove_container() {
@@ -194,7 +196,8 @@ ANSWERS
   refusal="$(apt-get install -y /srv/tempestas-server.deb 2>&1 || true)"
   grep -Eq "Depends:? tempestas-archive-keyring" <<<"$refusal" ||
     fail "the server was not refused for want of the keyring package it depends on"
-  apt-get install -y -qq /srv/tempestas-archive-keyring.deb >>"$STEP_LOG" 2>&1 || fail "installing the keyring failed"
+  apt-get install -y -qq /srv/tempestas-archive-keyring.deb /srv/tempestas-upgrade.deb >>"$STEP_LOG" 2>&1 ||
+    fail "installing the keyring and the upgrade unit failed"
 
   announce "Installing with nobody to answer, which installs Postgres and leaves the server unconfigured"
   apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "installing failed"

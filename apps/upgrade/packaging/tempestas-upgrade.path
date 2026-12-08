@@ -1,0 +1,12 @@
+# The tempestas user can ask for an upgrade only by writing this file; it cannot start any unit itself.
+
+[Unit]
+Description=Watch for a tempestas upgrade the app asks for
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Upgrades.md
+
+[Path]
+PathExists=/var/lib/tempestas-upgrade/requests/request
+Unit=tempestas-upgrade.service
+
+[Install]
+WantedBy=paths.target

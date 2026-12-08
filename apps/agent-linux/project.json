@@ -30,7 +30,7 @@
     "package": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "tools/check-agent-deb.sh \"$(tools/build-agent-deb.sh)\" \"$(tools/build-keyring-deb.sh)\""
+        "command": "tools/check-agent-deb.sh \"$(tools/build-agent-deb.sh)\" \"$(tools/build-keyring-deb.sh)\" \"$(tools/build-upgrade-deb.sh)\""
       }
     }
   }

@@ -10,6 +10,7 @@ on:
       - .github/workflows/gate.yml
       - packaging/keyring/**
       - apps/apt-mirror/**
+      - apps/upgrade/**
       - tools/build-*-deb.sh
       - tools/build-release.sh
       - tools/build-apt-index.sh

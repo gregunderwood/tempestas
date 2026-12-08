@@ -126,7 +126,7 @@ Version: $debian_version
 Architecture: $ARCHITECTURE
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
-Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), mosquitto, passwd, tempestas-archive-keyring, debconf (>= 0.5) | debconf-2.0
+Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), mosquitto, passwd, tempestas-archive-keyring, tempestas-upgrade, debconf (>= 0.5) | debconf-2.0
 Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas

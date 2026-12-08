@@ -1,0 +1,128 @@
+# Upgrades
+
+## What it is
+
+An **upgrade** is the app asking a box to install one version of a tempestas package. The server
+restarts partway through its own upgrade, and installing a package runs as root, so neither the
+server nor the agent installs anything itself. They leave a request, and a root unit from the
+**`tempestas-upgrade`** package installs exactly that version from the box's apt sources, which on
+the LAN is the [Apt Mirror](Apt%20Mirror.md), and writes how it went.
+
+The `tempestas` user, which the server and the agent run as, can leave a request and read the
+outcome. It cannot start, stop or restart any unit, and it cannot write anything root reads except
+its own request. apt checks every package against the release key, as for any `apt install`, so the
+unit installs nothing the release key did not sign.
+
+`tempestas-agent` and `tempestas-server` depend on the package, so every tempestas box has it. The
+Nodes-page button (#185) and the server's own upgrade are built on it.
+
+## Key files
+
+- [../../apps/upgrade/packaging/run-upgrade](../../apps/upgrade/packaging/run-upgrade) — what the unit runs: takes the request, checks it, runs apt, writes `status.json`
+- [../../apps/upgrade/packaging/](../../apps/upgrade/packaging/) — the unit, the path unit that starts it, and the install scripts
+- [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
+- [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, refusals, tampering, what the `tempestas` user cannot do, removal and purge
+
+## How it works
+
+### Asking for an upgrade
+
+The request is one line, `<request id> <package> <version>`, written as the `tempestas` user to
+`/var/lib/tempestas-upgrade/requests/request`. Write it beside that name and rename it into place,
+so the unit never reads half a request:
+
+```bash
+printf 'nodes-page-42 tempestas-agent 1.6.0\n' >/var/lib/tempestas-upgrade/requests/request.partial
+mv /var/lib/tempestas-upgrade/requests/request.partial /var/lib/tempestas-upgrade/requests/request
+```
+
+`tempestas-upgrade.path` sees the file and starts `tempestas-upgrade.service`, which first moves
+the request out of the `tempestas` user's folder and reads it once into a copy only root can
+change. A request written while one is running waits for that run to finish.
+
+### What it refuses
+
+The unit refuses, before apt runs:
+
+- anything but one line of printable text, at most 256 bytes, in a plain file: not a link, a
+  folder or a second name for another file;
+- a request id other than letters, digits and dashes;
+- a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`,
+  `tempestas-upgrade` and `tempestas-archive-keyring`, or one not installed on the box: an upgrade
+  installs nothing new, and a package removed but not purged counts as not installed;
+- a version that is not a tempestas version, which `dpkg --validate-version` must also accept: no
+  epoch, no revision, no spaces, no path, and no trailing `+` or `-`, which apt would read as
+  "install" or "remove" and then install another version than the one checked;
+- any package but `tempestas-agent` going back to an older version. A node returns to the agent it
+  had, but a server needs its migrations reverted with the newer package still installed
+  ([Packages](Packages.md#updating-it) says how), and the unit and the keyring must not return to
+  a version with a fault or a key since fixed.
+
+### What it runs
+
+It refreshes only `/etc/apt/sources.list.d/tempestas.sources`, so a box whose only way out is the
+mirror does not fail on Debian's sources, and stops on any error there. Another apt, such as
+`apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes in all for
+them. Then it runs
+`apt-get install --no-remove --allow-downgrades <package>=<version>`, keeping existing settings
+files. A changed `Packages`, an `InRelease` not signed by the release key, or a package whose hash
+does not match stops apt, and the installed version stays.
+
+### Reading the outcome
+
+`/var/lib/tempestas-upgrade/status.json` is root's and readable by everyone:
+
+```json
+{
+  "request": "nodes-page-42",
+  "package": "tempestas-agent",
+  "version": "1.6.0",
+  "state": "installed",
+  "reason": "",
+  "previousVersion": "1.5.9",
+  "installedVersion": "1.6.0",
+  "updatedAt": "2026-12-07T06:45:26Z"
+}
+```
+
+`state` is `installing` while apt runs, then `installed`, `failed` (apt stopped; `reason` is its
+first error, or the run was stopped, timed out after 30 minutes or was killed) or `refused`
+(`reason` says why). A refused request's fields stay empty from the first one that did not pass, so
+the file never repeats what was refused. `journalctl -u tempestas-upgrade` shows apt's full
+output. Only a power cut mid-run leaves `installing` behind, until the next request.
+
+### Installing it
+
+The agent and server packages depend on it, so it comes with them, from the mirror or beside them
+from a release's files. The package turns the path unit on when first installed. Removing it stops
+the path unit and keeps its state; purging it deletes `/var/lib/tempestas-upgrade`.
+
+### Checking it
+
+```bash
+npx nx run upgrade:package
+```
+
+It builds the package and runs `tools/check-upgrade-deb.sh` on bookworm and trixie under systemd,
+with no route out but a repository on the box signed by a throwaway key.
+
+## Pitfalls
+
+- **The state folder is root's on purpose.** `/var/lib/tempestas` belongs to the `tempestas` user,
+  who could swap a folder in it for a link that root would then write through. Only
+  `/var/lib/tempestas-upgrade/requests/` is the `tempestas` user's.
+- **A refused request is not a failed unit.** The unit records it in `status.json` and exits
+  cleanly, so the path unit keeps watching. The unit has no start limit, for the same reason: five
+  quick refusals would otherwise leave the path unit failed until someone restarted it.
+- **apt keeps an index it has verified.** A mirror serving a changed `Packages` under an unchanged
+  `InRelease` is not refused, it is never fetched: apt installs from the index it already checked.
+- **A box with the bench source can be upgraded to a bench build.** The unit installs from every
+  source the box has, and the [bench source](Apt%20Mirror.md#bench-builds) is unsigned. Only bench
+  boxes have it.
+- **It upgrades itself.** A request for `tempestas-upgrade` runs from the old copy to the end; the
+  new copy answers the next request.
+
+## When to update this file
+
+When the request's format, the packages it may name, the state folder, `status.json`, or what the
+unit runs change.

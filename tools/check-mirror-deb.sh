@@ -16,7 +16,6 @@ CHECK_NAME="tempestas-mirror-check-$$"
 NETWORK="$CHECK_NAME-lan"
 MIRROR_CONTAINER="$CHECK_NAME-mirror"
 MIRROR_RELEASE=bookworm
-SYSTEMD_IMAGE="tempestas-check-systemd:$MIRROR_RELEASE"
 BOX_RELEASES=(bookworm trixie)
 # Not the default, so the check shows the units read /etc/default/tempestas-mirror.
 MIRROR_PORT=8643
@@ -26,9 +25,9 @@ CHECK_FOLDER=/srv/check
 MIRROR_STATE=/var/lib/tempestas-mirror
 PROBE_PACKAGE=tempestas-agent
 MIRROR_UNITS=(tempestas-mirror-sync.timer tempestas-mirror-http.service)
-BOOT_WAIT_SECONDS=90
 
 source "$HERE/tools/lib/console.sh"
+source "$HERE/tools/lib/systemd-container.sh"
 
 fail() {
   echo "FAILED: $1" >&2
@@ -94,23 +93,9 @@ in_mirror() {
   docker exec "$MIRROR_CONTAINER" bash -euo pipefail -c "export DEBIAN_FRONTEND=noninteractive; $1"
 }
 
-build_systemd_image() {
-  docker build --quiet --tag "$SYSTEMD_IMAGE" - >/dev/null <<DOCKERFILE
-FROM debian:$MIRROR_RELEASE
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
-CMD ["/lib/systemd/systemd"]
-DOCKERFILE
-}
-
-# Its own cgroup namespace, not the host's: on GitHub's runners systemd never finishes booting in the host's.
 boot_mirror_container() {
-  docker run -d --name "$MIRROR_CONTAINER" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock \
-    --volume "$WORK:$CHECK_FOLDER:ro" "$SYSTEMD_IMAGE" >/dev/null
-  in_mirror "for attempt in \$(seq $BOOT_WAIT_SECONDS); do
-      case \$(systemctl is-system-running 2>/dev/null || true) in running | degraded) exit 0 ;; esac
-      sleep 1
-    done
-    exit 1" || fail "systemd did not finish booting in the mirror container"
+  boot_systemd_container "$MIRROR_CONTAINER" "$MIRROR_RELEASE" "$WORK" "$CHECK_FOLDER" ||
+    fail "systemd did not finish booting in the mirror container"
 }
 
 read_unit_state() {
@@ -165,7 +150,7 @@ start_on_lan_only() {
 # Debian's own packages first, from Debian; then on the LAN alone, the settings in place before the units first start.
 start_mirror() {
   say "Installing the mirror on $MIRROR_RELEASE under systemd, beside a stand-in for GitHub"
-  build_systemd_image
+  build_systemd_image "$MIRROR_RELEASE"
   boot_mirror_container
   in_mirror "apt-get update -qq && apt-get install -y -qq python3 gpgv procps >/dev/null"
   docker network disconnect bridge "$MIRROR_CONTAINER"

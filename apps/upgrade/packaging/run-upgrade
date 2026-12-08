@@ -1,0 +1,246 @@
+#!/bin/bash
+# Run as root by tempestas-upgrade.service when the tempestas user leaves a request; see docs/Infrastructure/Upgrades.md.
+# Installs exactly one version of one installed tempestas package from the configured sources, and writes status.json.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+STATE_FOLDER=/var/lib/tempestas-upgrade
+REQUEST_FILE="$STATE_FOLDER/requests/request"
+TAKEN_REQUEST_FILE="$STATE_FOLDER/taken-request"
+REQUEST_COPY_FILE="$STATE_FOLDER/request-copy"
+STATUS_FILE="$STATE_FOLDER/status.json"
+CURRENT_RUN_FILE="$STATE_FOLDER/current-run"
+MIRROR_SOURCE=/etc/apt/sources.list.d/tempestas.sources
+REQUEST_BYTE_LIMIT=256
+REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
+UPGRADABLE_PACKAGE_PATTERN='^(tempestas-agent|tempestas-server|tempestas-mirror|tempestas-upgrade|tempestas-archive-keyring)$'
+# A tempestas version as tools/lib/debian-version.sh makes it: no epoch, no revision, and no trailing + or -,
+# which apt would read as install or remove and then install another version than the one checked.
+VERSION_PATTERN='^[0-9]([A-Za-z0-9.+~]{0,98}[A-Za-z0-9.~])?$'
+SERVER_PACKAGE=tempestas-server
+# A node returns to the agent it had; the server needs its migrations reverted, and the unit and key must not go back.
+GOES_BACK_PACKAGE=tempestas-agent
+REASON_CHARACTER_LIMIT=300
+# apt-daily and unattended-upgrades hold apt's locks for minutes at a time.
+APT_LOCK_WAIT_SECONDS=600
+APT_LOCK_RETRY_SECONDS=5
+
+request_id=""
+package=""
+version=""
+previous_version=""
+lock_wait_deadline=0
+
+# Cut before escaping, so the cut never splits an escape.
+encode_json_string() {
+  local text
+  text="$(printf '%s' "$1" | LC_ALL=C tr -cd ' -~' | cut -c "1-$REASON_CHARACTER_LIMIT")"
+  text="${text//\\/\\\\}"
+  text="${text//\"/\\\"}"
+  printf '"%s"' "$text"
+}
+
+# dpkg keeps the version of a package removed but not purged, which is not installed.
+read_installed_version() {
+  local status version
+  read -r status version < <(dpkg-query -W -f '${db:Status-Status} ${Version}\n' "$1" 2>/dev/null || true) || true
+  if [ "${status:-}" = installed ]; then
+    echo "$version"
+  fi
+}
+
+write_status() {
+  local state="$1" reason="$2" installed_version=""
+  if [ -n "$package" ]; then
+    installed_version="$(read_installed_version "$package")"
+  fi
+  cat >"$STATUS_FILE.new" <<STATUS
+{
+  "request": $(encode_json_string "$request_id"),
+  "package": $(encode_json_string "$package"),
+  "version": $(encode_json_string "$version"),
+  "state": $(encode_json_string "$state"),
+  "reason": $(encode_json_string "$reason"),
+  "previousVersion": $(encode_json_string "$previous_version"),
+  "installedVersion": $(encode_json_string "$installed_version"),
+  "updatedAt": $(encode_json_string "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+}
+STATUS
+  chmod 0644 "$STATUS_FILE.new"
+  mv -f "$STATUS_FILE.new" "$STATUS_FILE"
+  echo "$state: ${reason:-$package $version}"
+}
+
+# Kept while apt runs, so a run that is killed can still say so.
+remember_current_run() {
+  printf '%s %s %s %s\n' "$request_id" "$package" "$version" "$previous_version" >"$CURRENT_RUN_FILE"
+}
+
+forget_current_run() {
+  rm -f "$CURRENT_RUN_FILE"
+}
+
+finish() {
+  write_status "$1" "$2"
+  forget_current_run
+  exit 0
+}
+
+# A refused request is an answer, not a failure of the unit, so the path unit keeps watching.
+refuse() {
+  finish refused "$1"
+}
+
+# Moved out of the folder the tempestas user owns before anything reads it, so it cannot be swapped underneath.
+take_request() {
+  rm -rf "${TAKEN_REQUEST_FILE:?}"
+  mv -f -T "$REQUEST_FILE" "$TAKEN_REQUEST_FILE"
+}
+
+is_plain_file() {
+  [ ! -L "$TAKEN_REQUEST_FILE" ] && [ -f "$TAKEN_REQUEST_FILE" ] && [ "$(stat -c %h "$TAKEN_REQUEST_FILE")" = 1 ]
+}
+
+# The moved file is still the tempestas user's, who may hold it open, so it is read once into root's own copy.
+copy_request() {
+  rm -f "$REQUEST_COPY_FILE"
+  (umask 077 && head -c "$((REQUEST_BYTE_LIMIT + 1))" -- "$TAKEN_REQUEST_FILE" >"$REQUEST_COPY_FILE")
+  rm -f "$TAKEN_REQUEST_FILE"
+}
+
+is_small() {
+  [ "$(stat -c %s "$REQUEST_COPY_FILE")" -le "$REQUEST_BYTE_LIMIT" ]
+}
+
+has_only_printable_text() {
+  [ "$(LC_ALL=C tr -d '\n -~' <"$REQUEST_COPY_FILE" | wc -c)" = 0 ]
+}
+
+has_one_line() {
+  [ "$(wc -l <"$REQUEST_COPY_FILE")" -le 1 ] && [ "$(grep -c '' "$REQUEST_COPY_FILE")" = 1 ]
+}
+
+# The pattern and dpkg both: what one lets through, the other may not.
+is_plain_version() {
+  [[ "$1" =~ $VERSION_PATTERN ]] && dpkg --validate-version "$1" 2>/dev/null
+}
+
+# Each value is checked before it is kept, so status.json never echoes what was refused.
+read_request() {
+  local line requested_id requested_package requested_version extra
+  if ! is_plain_file; then
+    rm -rf "${TAKEN_REQUEST_FILE:?}"
+    refuse "The request is not a plain file."
+  fi
+  copy_request
+  is_small || refuse "The request is longer than $REQUEST_BYTE_LIMIT bytes."
+  has_only_printable_text || refuse "The request holds characters other than printable text."
+  has_one_line || refuse "The request is not one line."
+  IFS= read -r line <"$REQUEST_COPY_FILE" || true
+  read -r requested_id requested_package requested_version extra <<<"$line"
+  [ -z "${extra:-}" ] && [ "$line" = "$requested_id $requested_package $requested_version" ] ||
+    refuse "The request is not '<request id> <package> <version>'."
+  [[ "$requested_id" =~ $REQUEST_ID_PATTERN ]] || refuse "The request id is not letters, digits and dashes."
+  request_id="$requested_id"
+  [[ "$requested_package" =~ $UPGRADABLE_PACKAGE_PATTERN ]] || refuse "Only a tempestas package can be upgraded."
+  package="$requested_package"
+  is_plain_version "$requested_version" || refuse "The version is not a plain Debian version."
+  version="$requested_version"
+}
+
+is_going_back() {
+  [ -n "$previous_version" ] && dpkg --compare-versions "$version" lt "$previous_version"
+}
+
+check_request_against_box() {
+  previous_version="$(read_installed_version "$package")"
+  [ -n "$previous_version" ] || refuse "$package is not installed here, and an upgrade installs nothing new."
+  if [ "$package" = "$GOES_BACK_PACKAGE" ] || ! is_going_back; then
+    return
+  fi
+  if [ "$package" = "$SERVER_PACKAGE" ]; then
+    refuse "Going back a server version needs its migrations reverted first; see docs/Infrastructure/Packages.md."
+  fi
+  refuse "Only $GOES_BACK_PACKAGE can go back to an older version."
+}
+
+find_apt_error() {
+  grep -m 1 '^E:' "$1" || echo "apt-get stopped with an error."
+}
+
+# Only the tempestas source is refreshed: a box whose only way out is the mirror cannot reach Debian's.
+refresh_tempestas_source_once() {
+  apt-get update --error-on=any \
+    -o Dir::Etc::sourcelist="$MIRROR_SOURCE" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+}
+
+is_only_waiting_for_a_lock() {
+  grep -q '^E: Could not get lock' "$1"
+}
+
+# apt's lists and download locks take no timeout, so a step is tried again while a held lock is all it hit.
+run_waiting_for_locks() {
+  local step="$1" attempt_log
+  attempt_log="$(mktemp)"
+  until "$step" >"$attempt_log" 2>&1; do
+    if ! is_only_waiting_for_a_lock "$attempt_log" || [ "$SECONDS" -ge "$lock_wait_deadline" ]; then
+      cat "$attempt_log"
+      return 1
+    fi
+    echo "Waiting for another apt to let go of its lock."
+    sleep "$APT_LOCK_RETRY_SECONDS"
+  done
+  cat "$attempt_log"
+}
+
+count_lock_wait_seconds_left() {
+  local seconds_left=$((lock_wait_deadline - SECONDS))
+  echo $((seconds_left > 0 ? seconds_left : 0))
+}
+
+install_requested_version() {
+  apt-get install --yes --no-remove --allow-downgrades -o DPkg::Lock::Timeout="$(count_lock_wait_seconds_left)" \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$package=$version"
+}
+
+run_apt() {
+  local apt_log
+  apt_log="$(mktemp)"
+  lock_wait_deadline=$((SECONDS + APT_LOCK_WAIT_SECONDS))
+  if ! { run_waiting_for_locks refresh_tempestas_source_once && run_waiting_for_locks install_requested_version; } >"$apt_log" 2>&1; then
+    cat "$apt_log"
+    finish failed "$(find_apt_error "$apt_log")"
+  fi
+  cat "$apt_log"
+}
+
+require_requested_version_installed() {
+  if [ "$(read_installed_version "$package")" != "$version" ]; then
+    finish failed "apt-get finished, but $package $version is not what is installed."
+  fi
+}
+
+# Run by ExecStopPost=: a run systemd stopped, timed out or killed never wrote its own outcome.
+record_stopped_run() {
+  [ "${SERVICE_RESULT:-success}" != success ] && [ -f "$CURRENT_RUN_FILE" ] || exit 0
+  read -r request_id package version previous_version <"$CURRENT_RUN_FILE" || true
+  finish failed "The run stopped before it finished: $SERVICE_RESULT."
+}
+
+run_request() {
+  [ -e "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ] || exit 0
+  take_request
+  read_request
+  check_request_against_box
+  remember_current_run
+  write_status installing ""
+  run_apt
+  require_requested_version_installed
+  finish installed ""
+}
+
+case "${1:-}" in
+  --record-stopped-run) record_stopped_run ;;
+  *) run_request ;;
+esac

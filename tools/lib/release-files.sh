@@ -6,6 +6,7 @@ PACKAGES_INDEX_FILE=Packages
 UNSIGNED_RELEASE_FILE=Release
 SIGNED_RELEASE_FILE=InRelease
 KEYRING_PACKAGE_NAME=tempestas-archive-keyring
+UPGRADE_PACKAGE_NAME=tempestas-upgrade
 RELEASE_PUBLIC_KEY_PATH=packaging/keyring/tempestas-release-key.asc
 GITHUB_REPOSITORY_NAME=gregunderwood/tempestas
 

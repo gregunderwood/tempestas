@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/check-agent-deb.sh <tempestas-agent .deb> <tempestas-archive-keyring .deb>
+# tools/check-agent-deb.sh <tempestas-agent .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
 # Installs the package in clean bookworm and trixie containers, checks its user, unit and imports,
 # starts it bare, takes settings from a stand-in leader and boots from them, then removes it;
 # then runs the unit under systemd on trixie through the same settings.
@@ -8,13 +8,15 @@ set -euo pipefail
 
 PACKAGE_FILE="$(realpath "$1")"
 KEYRING_PACKAGE_FILE="$(realpath "$2")"
+UPGRADE_PACKAGE_FILE="$(realpath "$3")"
 DEBIAN_RELEASES=(bookworm trixie)
 
 check_in_container() {
   local debian_release="$1"
   echo "Checking $(basename "$PACKAGE_FILE") on Debian $debian_release" >&2
   docker run --rm --interactive --volume "$PACKAGE_FILE:/tmp/tempestas-agent.deb:ro" \
-    --volume "$KEYRING_PACKAGE_FILE:/tmp/tempestas-archive-keyring.deb:ro" "debian:$debian_release" \
+    --volume "$KEYRING_PACKAGE_FILE:/tmp/tempestas-archive-keyring.deb:ro" \
+    --volume "$UPGRADE_PACKAGE_FILE:/tmp/tempestas-upgrade.deb:ro" "debian:$debian_release" \
     bash -euo pipefail -s <<'IN_CONTAINER'
 export DEBIAN_FRONTEND=noninteractive
 export PYTHONPATH=/usr/lib/tempestas/agent:/usr/lib/tempestas/agent/vendor
@@ -28,7 +30,7 @@ if ! grep -Eq 'Depends:? tempestas-archive-keyring' <<<"$refusal"; then
   echo "FAILED: the agent was not refused for want of the keyring package it depends on" >&2
   exit 1
 fi
-apt-get install -y -qq /tmp/tempestas-agent.deb /tmp/tempestas-archive-keyring.deb mosquitto mosquitto-clients >/dev/null
+apt-get install -y -qq /tmp/tempestas-agent.deb /tmp/tempestas-archive-keyring.deb /tmp/tempestas-upgrade.deb mosquitto mosquitto-clients >/dev/null
 getent passwd tempestas >/dev/null
 test -f /usr/share/keyrings/tempestas-archive-keyring.gpg
 test -f /usr/lib/systemd/system/tempestas-agent.service
@@ -137,7 +139,8 @@ DOCKERFILE
   docker run --detach --name "$SYSTEMD_CONTAINER" --privileged --cgroupns=private \
     --tmpfs /run --tmpfs /run/lock \
     --volume "$PACKAGE_FILE:/srv/tempestas-agent.deb:ro" \
-    --volume "$KEYRING_PACKAGE_FILE:/srv/tempestas-archive-keyring.deb:ro" "$SYSTEMD_IMAGE" >/dev/null
+    --volume "$KEYRING_PACKAGE_FILE:/srv/tempestas-archive-keyring.deb:ro" \
+    --volume "$UPGRADE_PACKAGE_FILE:/srv/tempestas-upgrade.deb:ro" "$SYSTEMD_IMAGE" >/dev/null
   docker exec --interactive "$SYSTEMD_CONTAINER" bash -euo pipefail -s <<'UNDER_SYSTEMD'
 export DEBIAN_FRONTEND=noninteractive
 SAVED_SETTINGS=/var/lib/tempestas/agent/node-config.json
@@ -169,7 +172,7 @@ has_restarted_into_saved_settings() {
 
 wait_until 90 is_system_up || fail "systemd did not finish booting"
 apt-get update -qq
-apt-get install -y -qq mosquitto /srv/tempestas-agent.deb /srv/tempestas-archive-keyring.deb >/dev/null
+apt-get install -y -qq mosquitto /srv/tempestas-agent.deb /srv/tempestas-archive-keyring.deb /srv/tempestas-upgrade.deb >/dev/null
 # The image's policy-rc.d keeps an install from starting services.
 systemctl start mosquitto
 # A virtual environment, so a simulated sensor is a setting the agent will take.

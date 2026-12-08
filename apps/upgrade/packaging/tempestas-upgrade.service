@@ -1,0 +1,21 @@
+# Started by tempestas-upgrade.path when the tempestas user leaves a request; see docs/Infrastructure/Upgrades.md.
+
+[Unit]
+Description=Install the tempestas version the app asked for
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Upgrades.md
+After=network-online.target
+Wants=network-online.target
+# Every run takes its request away first, so it cannot loop; a start limit would leave the watcher failed.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tempestas/upgrade/run-upgrade
+ExecStopPost=/usr/lib/tempestas/upgrade/run-upgrade --record-stopped-run
+Environment=DEBIAN_FRONTEND=noninteractive
+# A server upgrade backs up and migrates the database before it restarts.
+TimeoutStartSec=30min
+PrivateTmp=yes
+ProtectHome=yes
+StandardOutput=journal
+StandardError=journal
