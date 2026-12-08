@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tools/check-agent-deb.sh <tempestas-agent .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
-# Installs the package in clean bookworm and trixie containers, checks its user, unit and imports,
-# starts it bare, takes settings from a stand-in leader and boots from them, then removes it;
-# then runs the unit under systemd on trixie through the same settings.
+# Installs the package in clean bookworm and trixie containers, checks its user, units and imports,
+# starts it bare, takes settings from a stand-in leader and boots from them, asks for a rollback, then
+# removes it; then runs the units under systemd on trixie through the same settings and an apt order.
 
 set -euo pipefail
 
@@ -34,6 +34,7 @@ apt-get install -y -qq /tmp/tempestas-agent.deb /tmp/tempestas-archive-keyring.d
 getent passwd tempestas >/dev/null
 test -f /usr/share/keyrings/tempestas-archive-keyring.gpg
 test -f /usr/lib/systemd/system/tempestas-agent.service
+test -f /usr/lib/systemd/system/tempestas-agent-update-rollback.service
 test -d /etc/tempestas
 test ! -e /etc/tempestas/agent.toml
 cd /
@@ -65,6 +66,21 @@ run_agent_as_its_user() {
 }
 
 install -d -o tempestas -g tempestas -m 0750 /var/lib/tempestas/agent
+
+PENDING_RECORD=/var/lib/tempestas/agent/pending.json
+UPGRADE_REQUEST=/var/lib/tempestas-upgrade/requests/request
+INSTALLED_VERSION="$(dpkg-query --show --showformat='${Version}' tempestas-agent)"
+roll_back_as_its_user() {
+  runuser -u tempestas -- python3 -m tempestas_agent roll-back-update
+}
+roll_back_as_its_user | grep -q "no update is pending" || fail_with_log "roll-back-update acted with nothing pending"
+test ! -e "$UPGRADE_REQUEST"
+printf '{"command_id": "bench-apt-update", "version": "%s", "previous_release": "1.6.0", "request_id": "bench-apt-update"}' \
+  "${INSTALLED_VERSION//\~/-}" | runuser -u tempestas -- tee "$PENDING_RECORD" >/dev/null
+roll_back_as_its_user >/dev/null
+grep -qx "bench-apt-update-rollback tempestas-agent 1.6.0" "$UPGRADE_REQUEST" || fail_with_log "roll-back-update left no request for 1.6.0"
+rm -f "$UPGRADE_REQUEST" "$PENDING_RECORD"
+echo "  roll-back-update asks the upgrade unit for the version before one that keeps failing, as its own user"
 test "$(run_agent_as_its_user 5 mqtt://127.0.0.1:1)" = 124 || fail_with_log "the bare agent did not keep running"
 grep -q "starting bare" /tmp/agent.log
 grep -q "sensor=no sensor configured" /tmp/agent.log
@@ -199,6 +215,33 @@ wait_until 30 has_restarted_into_saved_settings || fail "systemd did not restart
 wait_until 20 is_agent_active || fail "the agent did not stay up on its saved settings"
 test "$(stat -c '%U %a' "$SAVED_SETTINGS")" = "tempestas 640" || fail "the saved settings have the wrong owner or mode"
 echo "  Under systemd it saves settings in its state directory and restarts into them"
+
+systemctl show tempestas-agent --property OnFailure | grep -q tempestas-agent-update-rollback.service ||
+  fail "the agent's unit does not name its rollback unit"
+systemctl start tempestas-agent-update-rollback || fail "the rollback unit failed with nothing to roll back"
+journalctl --unit tempestas-agent-update-rollback --no-pager | grep -q "no update is pending" ||
+  fail "the rollback unit did not say there was nothing to roll back"
+echo "  The rollback unit runs as its own user and does nothing with no update pending"
+
+APT_ORDER_VERSION=1.6.9999
+has_upgrade_unit_answered() {
+  python3 -c 'import json, sys; status = json.load(open("/var/lib/tempestas-upgrade/status.json")); sys.exit(status["request"] != "bench-apt-update" or status["state"] == "installing")' 2>/dev/null
+}
+mosquitto_sub -t "$NODE_ROOT/update/status" -C 2 -W 120 >/tmp/update-status.json &
+status_listener=$!
+sleep 1
+mosquitto_pub -t "$NODE_ROOT/control/heartbeat" -q 0 \
+  -m "{\"schema\":\"heartbeat/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"controller\":\"$LEADER\",\"epoch\":1,\"agentVersion\":null}"
+sleep 1
+mosquitto_pub -t "$NODE_ROOT/update" -q 1 \
+  -m "{\"schema\":\"update/1\",\"node\":\"server\",\"ts\":\"$(date -u +%FT%TZ)\",\"id\":\"bench-apt-update\",\"issuedBy\":\"$LEADER\",\"expiresAt\":\"$(date -u -d '+1 minute' +%FT%TZ)\",\"app\":\"agent-linux\",\"version\":\"$APT_ORDER_VERSION\",\"through\":\"apt\"}"
+wait "$status_listener" || fail "the agent did not report the apt order twice: $(cat /tmp/update-status.json)"
+wait_until 60 has_upgrade_unit_answered || fail "the upgrade unit did not answer the agent's request"
+grep -q '"state": "installing"' /tmp/update-status.json || fail "the agent did not report installing: $(cat /tmp/update-status.json)"
+grep -q "\"state\": \"failed\", \"reason\": \"the upgrade unit did not install $APT_ORDER_VERSION" /tmp/update-status.json ||
+  fail "the agent did not pass on the upgrade unit's answer: $(cat /tmp/update-status.json)"
+is_agent_active || fail "the agent did not carry on after the upgrade unit installed nothing"
+echo "  An apt order reaches the upgrade unit from the sandboxed agent, which reports what the unit said"
 UNDER_SYSTEMD
 }
 

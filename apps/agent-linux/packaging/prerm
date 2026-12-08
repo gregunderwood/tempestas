@@ -2,10 +2,11 @@
 set -e
 
 UNIT=tempestas-agent.service
+ROLLBACK_UNIT=tempestas-agent-update-rollback.service
 INSTALL_DIRECTORY=/usr/lib/tempestas/agent
 
 stop_agent() {
-  systemctl stop "$UNIT" || true
+  systemctl stop "$UNIT" "$ROLLBACK_UNIT" || true
   systemctl disable "$UNIT" >/dev/null || true
 }
 

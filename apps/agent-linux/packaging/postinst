@@ -4,6 +4,7 @@ set -e
 SERVICE_USER=tempestas
 CONFIG_DIRECTORY=/etc/tempestas
 UNIT=tempestas-agent.service
+ROLLBACK_UNIT=tempestas-agent-update-rollback.service
 
 create_service_user() {
   if ! getent passwd "$SERVICE_USER" >/dev/null; then
@@ -31,9 +32,15 @@ is_systemd_running() {
   [ -d /run/systemd/system ]
 }
 
+# A version that kept failing leaves the unit at its start limit, which refuses even this restart.
+forget_failed_runs() {
+  systemctl reset-failed "$UNIT" "$ROLLBACK_UNIT" 2>/dev/null || true
+}
+
 start_agent() {
   systemctl daemon-reload
   systemctl enable "$UNIT" >/dev/null
+  forget_failed_runs
   systemctl restart "$UNIT"
 }
 
