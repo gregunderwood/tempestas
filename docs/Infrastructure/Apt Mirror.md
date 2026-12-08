@@ -112,6 +112,9 @@ ssh <host> 'sudo apt update && apt policy tempestas-agent'
 From then on `apt install`, `apt upgrade` and `apt install tempestas-agent=<version>` work from the
 mirror. The source names the installed keyring, so apt takes nothing the release key did not sign.
 
+Upgrade with `apt upgrade`, not `apt-get upgrade`. A release can give a package a new dependency, and
+`apt-get upgrade` keeps such a package back rather than install the new one.
+
 A person writes the source for now. The packages' install scripts do not, as they cannot know the
 mirror's address; the install modes in #219 will, when a box joins a system and learns its leader.
 

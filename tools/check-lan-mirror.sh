@@ -92,7 +92,8 @@ for debian_release in "${BOX_RELEASES[@]}"; do
   on_box "$debian_release" "apt-get update 2>&1 | sed 's/^/    /'; apt-cache policy $CHECKED_PACKAGE | sed 's/^/    /'"
   on_box "$debian_release" "apt-get install -y -qq $CHECKED_PACKAGE=$OLDER_VERSION >/dev/null"
   show_installed_version "$debian_release" "installed with apt"
-  on_box "$debian_release" "apt-get upgrade -y -qq >/dev/null"
+  # As apt upgrade does: a release can add a package the newer version depends on.
+  on_box "$debian_release" "apt-get upgrade --with-new-pkgs -y -qq >/dev/null"
   show_installed_version "$debian_release" "after apt upgrade"
   [ "$(on_box "$debian_release" "dpkg-query -W -f '\${Version}' $CHECKED_PACKAGE")" = "$NEWER_VERSION" ] ||
     fail "$debian_release did not upgrade to $NEWER_VERSION"
