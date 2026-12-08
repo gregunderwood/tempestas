@@ -379,7 +379,8 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   lets the zone fall. The night rule turns the burner off as soon as the zone passes 3 C, so a long
   night burn already means a zone below its on point. On a night cold enough that a lit burner
   cannot gain on the loss the check raises its problem too, since that greenhouse is losing ground
-  toward frost. The figures are in `PROGRESS_THRESHOLDS` in
+  toward frost: by the model's provisional coupling that is any night below about 0 C outdoors, and
+  the `burner-outrun-by-frost` scenario plays it. The figures are in `PROGRESS_THRESHOLDS` in
   `apps/server/src/app/rules/no-progress-check.ts`, which shares its sampling, trend and alarm
   bookkeeping with the stuck-on check in `burner-watch.ts`.
 

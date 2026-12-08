@@ -3,7 +3,10 @@ import {
   type ClimateSample,
   type ZoneRulesConfig,
 } from '@tempestas/domain';
-import { MILLISECONDS_PER_SECOND } from '../common/time-units';
+import {
+  MILLISECONDS_PER_SECOND,
+  SECONDS_PER_MINUTE,
+} from '../common/time-units';
 import type { DeviceTimes } from '../devices/device-state';
 import type { BurnerObservation } from './burner-watch';
 import {
@@ -30,6 +33,10 @@ const COOLING_STEP_C = -0.005;
 const HEATING_STEP_C = 0.005;
 // By day the plants and the leak draw CO2 down at some 30 ppm/min with nothing burning.
 const DRAWDOWN_STEP_PPM = -5;
+// apps/sim/greenhouse-model.json: a lit burner's heat, and the provisional coupling that loses it to outdoors.
+const LIT_BURNER_C_PER_MINUTE = 0.067;
+const THERMAL_COUPLING_PER_MINUTE = 0.02;
+const HARD_FROST_OUTDOOR_C = -5;
 // Within the SCD4x's repeatability.
 const TEMPERATURE_NOISE_C = 0.03;
 const CO2_NOISE_PPM = 8;
@@ -228,6 +235,22 @@ describe('a burner kept on while its zone does not rise', () => {
     feedNight(
       check,
       steadySeries(2.5, 0, NIGHT_SAMPLES_PER_WINDOW),
+      NIGHT.settleSeconds,
+    );
+
+    expect(check.findNoProgressControls()).toHaveLength(1);
+  });
+
+  it('is reported by night for a lit burner the frost outruns', () => {
+    const check = new NoProgressCheck();
+    const insideC = 3;
+    const netCPerMinute =
+      LIT_BURNER_C_PER_MINUTE -
+      THERMAL_COUPLING_PER_MINUTE * (insideC - HARD_FROST_OUTDOOR_C);
+    const stepC = (netCPerMinute * SAMPLE_SPACING_SECONDS) / SECONDS_PER_MINUTE;
+    feedNight(
+      check,
+      steadySeries(insideC, stepC, NIGHT_SAMPLES_PER_WINDOW),
       NIGHT.settleSeconds,
     );
 
