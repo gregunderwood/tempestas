@@ -19,6 +19,8 @@ AGENT_APPS = ("agent-linux", "agent-micropython")
 AGENT_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.+-]+)?", re.ASCII)
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 MANIFEST_URL_SCHEMES = ("http", "https")
+# Absent before contract 1.6, when every update was a bundle.
+UPDATE_PATH_FIELD = "through"
 
 
 @dataclass
@@ -120,12 +122,27 @@ def describe_target_problem(body: dict, running_app: str) -> str | None:
             f"version {version} is for contract major {version_major}, "
             f"this node speaks {contract.SUPPORTED_MAJOR}"
         )
+    return describe_source_problem(body)
+
+
+# Whether this node can install through that path is its installer's call, as for a bundle.
+def describe_source_problem(body: dict) -> str | None:
+    update_path = read_update_path(body)
+    if update_path == contract.UpdatesThrough.APT:
+        return None
+    if update_path != contract.UpdatesThrough.BUNDLE:
+        return f"unknown update path {json.dumps(update_path)}"
     if not is_fetchable_url(body.get("manifestUrl")):
         return f"manifestUrl {json.dumps(body.get('manifestUrl'))} is not an http(s) URL"
     manifest_sha256 = body.get("manifestSha256")
     if not isinstance(manifest_sha256, str) or not SHA256_HEX.fullmatch(manifest_sha256):
         return "manifestSha256 is not 64 lowercase hex digits"
     return None
+
+
+def read_update_path(command: dict) -> object:
+    # Only an absent field means a bundle: the TypeScript judge refuses a null one.
+    return command.get(UPDATE_PATH_FIELD, contract.UpdatesThrough.BUNDLE)
 
 
 def is_fetchable_url(value) -> bool:

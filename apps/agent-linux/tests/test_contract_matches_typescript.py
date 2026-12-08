@@ -119,6 +119,24 @@ def test_every_update_state_matches(source: str):
     assert python_states == typescript_states
 
 
+def test_every_update_path_matches(source: str):
+    block = re.search(r"export enum UpdatesThrough \{(.*?)\}", source, re.S)
+    assert block, "UpdatesThrough not found in the TypeScript contract"
+    typescript_paths = set(re.findall(r"=\s*'([^']+)'", block.group(1)))
+
+    assert typescript_paths, "parsed no update paths"
+    python_paths = {
+        value for name, value in vars(contract.UpdatesThrough).items() if name.isupper()
+    }
+    assert python_paths == typescript_paths
+
+
+def test_hello_names_the_update_path_in_the_same_field(source: str):
+    block = re.search(r"interface HelloPayload extends MqttEnvelope \{(.*?)\n\}", source, re.S)
+    assert block, "HelloPayload not found in the TypeScript contract"
+    assert "updatesThrough" in re.findall(r"^\s*(\w+)\??:", block.group(1), re.M)
+
+
 def test_commands_are_never_retained():
     for command in ("gpioSet", "update", "nodeConfig"):
         _, retain = contract.QOS[command]

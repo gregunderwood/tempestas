@@ -12,6 +12,8 @@ ConditionPathExists=/etc/tempestas/agent.env
 # In [Unit], not [Service]: under [Service] systemd ignores them with "Unknown key".
 StartLimitIntervalSec=300
 StartLimitBurst=5
+# Acts only when the version that keeps failing is an apt update still on its gate.
+OnFailure=tempestas-agent-update-rollback.service
 
 [Service]
 Type=notify
@@ -32,6 +34,8 @@ RuntimeDirectoryMode=0755
 # The leader's settings, so a reboot with the server down still claims the lines at their failsafe levels.
 StateDirectory=tempestas/agent
 StateDirectoryMode=0750
+# Where it asks the upgrade unit for a version; the unit's package makes it.
+ReadWritePaths=-/var/lib/tempestas-upgrade/requests
 
 # A hung loop fails the run; 6x the longest pass.
 WatchdogSec=60
@@ -39,6 +43,9 @@ WatchdogSec=60
 # Never Restart=always; RestartSec is how long a killed agent leaves its pads unsupervised.
 Restart=on-failure
 RestartSec=5
+# Exit 75 restarts into new settings; counted as a failure, it would roll an update back.
+RestartForceExitStatus=75
+SuccessExitStatus=75
 
 OOMScoreAdjust=-900
 MemoryMin=64M

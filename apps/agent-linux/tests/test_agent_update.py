@@ -45,6 +45,8 @@ def build_fresh_update(**overrides) -> bytes:
 class InlineInstaller:
     """Installs on the calling thread, so a test sees the outcome without waiting."""
 
+    updates_through = contract.UpdatesThrough.BUNDLE
+
     def __init__(self, failure: str | None = None):
         self.failure = failure
         self.commands: list[dict] = []
