@@ -4,6 +4,7 @@ import type { DataSource, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import {
   DeviceRole,
+  type NoProgressControl,
   type RulesEvaluation,
   type StuckOnControl,
 } from '@tempestas/domain';
@@ -42,6 +43,7 @@ interface Setup {
   evaluations?: RulesEvaluation[];
   failingZones?: Map<string, string>;
   stuckOnControls?: StuckOnControl[];
+  noProgressControls?: NoProgressControl[];
   latestReadingPerSensor?: { slug: string; sensorId: string; latest: Date }[];
   refusals?: { slug: string; sensorId: string; reason: string }[];
   divergences?: DivergenceLog;
@@ -83,6 +85,7 @@ function makeService(setup: Setup = {}) {
     findLastEvaluations: vi.fn(() => setup.evaluations ?? [evaluation()]),
     findFailingZones: vi.fn(() => setup.failingZones ?? new Map()),
     findStuckOnControls: vi.fn(() => setup.stuckOnControls ?? []),
+    findNoProgressControls: vi.fn(() => setup.noProgressControls ?? []),
   } as unknown as RulesService;
 
   const quietSensors = new QuietSensors(
@@ -213,6 +216,44 @@ describe('HealthService', () => {
     expect(report.status).toBe('degraded');
     expect(report.problems).toContain(
       'co2_generator in zone "greenhouse" is still running after it was turned off at 2026-01-10T11:55:00.000Z: CO2 has risen 45 ppm over the last 1 min',
+    );
+  });
+
+  // A burner whose flame is out looks, to the relay, like one that is heating.
+  it('names a burner that has run without its zone rising, and is degraded', async () => {
+    const report = await makeService({
+      noProgressControls: [
+        {
+          zoneSlug: 'greenhouse',
+          zoneName: 'Greenhouse',
+          role: DeviceRole.Co2Generator,
+          turnedOnAt: '2026-01-10T09:45:00.000Z',
+          metric: 'temperature',
+          risenBy: -0.312,
+        },
+      ],
+    }).check();
+    expect(report.status).toBe('degraded');
+    expect(report.problems).toContain(
+      'co2_generator in zone "greenhouse" has run since 2026-01-10T09:45:00.000Z without its zone rising: temperature has fallen 0.31 °C over the last 10 min',
+    );
+  });
+
+  it('says how little CO2 rose by day under a burner that runs without its zone rising', async () => {
+    const report = await makeService({
+      noProgressControls: [
+        {
+          zoneSlug: 'greenhouse',
+          zoneName: 'Greenhouse',
+          role: DeviceRole.Co2Generator,
+          turnedOnAt: '2026-01-10T11:45:00.000Z',
+          metric: 'co2',
+          risenBy: 4.4,
+        },
+      ],
+    }).check();
+    expect(report.problems).toContain(
+      'co2_generator in zone "greenhouse" has run since 2026-01-10T11:45:00.000Z without its zone rising: CO2 has risen only 4 ppm over the last 5 min',
     );
   });
 

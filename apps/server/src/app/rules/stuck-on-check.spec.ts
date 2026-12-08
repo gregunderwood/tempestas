@@ -5,13 +5,12 @@ import {
 } from '@tempestas/domain';
 import { MILLISECONDS_PER_SECOND } from '../common/time-units';
 import type { DeviceTimes } from '../devices/device-state';
+import { MINIMUM_WINDOW_SAMPLES, type BurnerObservation } from './burner-watch';
 import {
-  MINIMUM_RISING_SAMPLES,
   RISE_THRESHOLDS,
   StuckOnCheck,
   measureRiseKeepingAlarm,
   measureSustainedRise,
-  type StuckOnInput,
 } from './stuck-on-check';
 
 // 12:00 and 02:00 in Vancouver, either side of the 06:30-18:30 day window.
@@ -84,7 +83,7 @@ function climate(
   };
 }
 
-function input(overrides: Partial<StuckOnInput> = {}): StuckOnInput {
+function input(overrides: Partial<BurnerObservation> = {}): BurnerObservation {
   return {
     zoneSlug: 'greenhouse',
     zoneName: 'Greenhouse',
@@ -102,7 +101,7 @@ function feedCo2(
   check: StuckOnCheck,
   co2Series: readonly number[],
   startSeconds: number,
-  overrides: Partial<StuckOnInput> = {},
+  overrides: Partial<BurnerObservation> = {},
 ): void {
   co2Series.forEach((co2Ppm, index) => {
     const observedAt = secondsAfterTurnOff(
@@ -119,7 +118,7 @@ function feedNightWarming(
   check: StuckOnCheck,
   sampleCount: number,
   startSeconds: number,
-  overrides: Partial<StuckOnInput> = {},
+  overrides: Partial<BurnerObservation> = {},
 ): void {
   for (let index = 0; index < sampleCount; index += 1) {
     const observedAt = secondsAfterTurnOff(
@@ -550,7 +549,7 @@ describe('a night rise with another cause', () => {
 });
 
 describe('a burner the check does not watch', () => {
-  it.each<[string, Partial<StuckOnInput>]>([
+  it.each<[string, Partial<BurnerObservation>]>([
     [
       'a zone that does not own the role',
       { config: rulesConfig({ enabledRoles: [] }) },
@@ -606,7 +605,7 @@ describe('what the check can reach', () => {
 });
 
 describe('measureSustainedRise', () => {
-  it(`needs ${MINIMUM_RISING_SAMPLES} samples across the window`, () => {
+  it(`needs ${MINIMUM_WINDOW_SAMPLES} samples across the window`, () => {
     const thresholds = RISE_THRESHOLDS.co2;
     const samples = [
       { observedAt: secondsAfterTurnOff(0), value: 1600 },
