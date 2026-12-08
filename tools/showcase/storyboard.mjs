@@ -14,7 +14,9 @@ import {
   toPlainText,
 } from './markdown-text.mjs';
 import {
+  ANSWER_LABELS,
   OUTCOMES,
+  UNANSWERED_TEXT,
   describeReviewState,
   listHardeningFindings,
 } from './review-rounds.mjs';
@@ -1026,13 +1028,13 @@ function describeFindingCount(findings) {
 
 function narrateFinding(finding) {
   const where = finding.location ? ` in ${finding.location}` : '';
-  const answer = {
-    [OUTCOMES.fixed]: `Fixed: ${finding.fix}`,
-    [OUTCOMES.partlyFixed]: `Partly fixed: ${finding.fix}`,
-    [OUTCOMES.declined]: `Declined: ${finding.fix}`,
-    [OUTCOMES.unanswered]: 'Its answer is not on the PR.',
-  }[finding.outcome];
-  return `Round ${finding.round}, ${finding.rating}${where}: ${finding.problem} ${answer}`;
+  return `Round ${finding.round}, ${finding.rating}${where}: ${finding.problem} ${narrateAnswer(finding)}`;
+}
+
+function narrateAnswer(finding) {
+  const label = ANSWER_LABELS[finding.outcome];
+  if (!label) return UNANSWERED_TEXT;
+  return `${label}: ${finding.fix}`;
 }
 
 function buildNextScenes(context) {

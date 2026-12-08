@@ -15,8 +15,16 @@ export const OUTCOMES = {
   fixed: 'fixed',
   partlyFixed: 'partly fixed',
   declined: 'declined',
+  left: 'left',
   unanswered: 'unanswered',
 };
+export const ANSWER_LABELS = {
+  [OUTCOMES.fixed]: 'Fixed',
+  [OUTCOMES.partlyFixed]: 'Partly fixed',
+  [OUTCOMES.declined]: 'Declined',
+  [OUTCOMES.left]: 'Left',
+};
+export const UNANSWERED_TEXT = 'The answer is not on the PR.';
 export const ROUND_CAP = 3;
 
 const REVIEW_ROUND_OPENING = /^\s*(?:#{1,3}\s*)?Review round (\d+)\b/i;
@@ -82,6 +90,7 @@ const ANSWER_RATING = /\b(blocking|important|nits?)\b/i;
 const ANSWER_RATING_REACH = 40;
 const ANSWER_OUTCOME_LEAD =
   /^(?:\*\*)?(?:fixed|left|declined|added|done)\b(?:[^`.:]|`[^`]*`)*?[.:](?:\*\*)?(?=\s|$)\s*/i;
+const BARE_KEPT_LEAD = /^kept[.:](?=\s|$)\s*/i;
 const LOCATION_LEAD =
   /^(?:`[^`]*`(?:\s*\([^)]*\))?(?:,?\s*(?:and\s+)?`[^`]*`)*)\s*:\s+/;
 const FIX_REQUEST = /\*\*Fix:\*\*/;
@@ -97,8 +106,8 @@ const OUTCOMES_BY_ANSWER_WORD = {
   'partially fixed': OUTCOMES.partlyFixed,
   'not fixed': OUTCOMES.declined,
   declined: OUTCOMES.declined,
-  left: OUTCOMES.declined,
-  kept: OUTCOMES.declined,
+  left: OUTCOMES.left,
+  kept: OUTCOMES.left,
 };
 const RATINGS_BY_WORD = {
   blocking: RATINGS.blocking,
@@ -210,14 +219,14 @@ function readAnswerLead(firstLine) {
   return readBoldLead(firstLine) ?? firstLine.slice(0, ANSWER_RATING_REACH);
 }
 
-// The answer's own words follow its bold lead, or a bare "Fixed:" or "Left." when there is none.
+// Many reasons open "Kept the ...", so only a bare "Kept." or "Kept:" counts as an answer's lead.
 function dropAnswerLead(text) {
   const lead = readBoldLead(text);
   if (lead) {
     const afterLead = text.slice(lead.length + 4).replace(/^[\s:.,—-]+/, '');
     return afterLead.replace(ANSWER_OUTCOME_LEAD, '');
   }
-  return text.replace(ANSWER_OUTCOME_LEAD, '');
+  return text.replace(ANSWER_OUTCOME_LEAD, '').replace(BARE_KEPT_LEAD, '');
 }
 
 function numberByRating(items) {
