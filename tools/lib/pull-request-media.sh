@@ -42,6 +42,12 @@ use_replaceable_media_folder() {
   MEDIA_FOLDER="$MEDIA_PREFIX/$PULL_REQUEST/$folder_name"
 }
 
+# Read by a tool that reuses what another publishes in a replaceable folder, such as the reel reusing the deck's narration.
+replaceable_media_url_base() {
+  local folder_name=$1
+  echo "https://$MEDIA_DOMAIN/$MEDIA_PREFIX/$PULL_REQUEST/$folder_name"
+}
+
 fail_to_find_media_storage() {
   fail "cannot read the $MEDIA_STACK_NAME stack, for the reason above. Sign in with aws login (with AWS_PROFILE set if needed), or deploy it with tools/pr-media/deploy.sh."
 }

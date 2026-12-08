@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/showcase/present.sh <pr> [--fresh]          with --fresh on either side of <pr>: check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
-# tools/showcase/present.sh publish <pr>            render the deck page from the storyboard and narration.json, upload it to the PR's deck folder and post the Presentation comment
-# tools/showcase/present.sh publish --local <pr>    render it only, into dist/showcase/<pr>/deck/, uploading and posting nothing
+# tools/showcase/present.sh publish <pr>            voice the narration, render the deck page from the storyboard and narration.json, upload it to the PR's deck folder and post the Presentation comment
+# tools/showcase/present.sh publish --local <pr>    voice and render it only, into dist/showcase/<pr>/deck/, uploading and posting nothing
 # tools/showcase/present.sh stale <pr>              list the evidence that changed since its capture, with the commands that capture it again, at any point in review
 # The present skill runs these in order: .claude/skills/present/SKILL.md. When and how: docs/Showcase.md.
 
@@ -11,10 +11,12 @@ readonly USAGE="Usage: tools/showcase/present.sh <pr> [--fresh]   or   tools/sho
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly TOOL_NAME="present"
 readonly PRESENT="$REPO_ROOT/tools/showcase/present.mjs"
+readonly NARRATION_AUDIO="$REPO_ROOT/tools/showcase/narration-audio.mjs"
 readonly DECK_FOLDER_NAME="deck"
 readonly DECK_PAGE_FILE="index.html"
 readonly DECK_STYLESHEET_FILE="deck.css"
 readonly DECK_CROPS_FOLDER_NAME="crops"
+readonly DECK_NARRATION_FOLDER_NAME="narration"
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
@@ -26,6 +28,7 @@ readonly DECK_UPLOAD_FILTERS=(
   --include "$DECK_PAGE_FILE"
   --include "$DECK_STYLESHEET_FILE"
   --include "$DECK_CROPS_FOLDER_NAME/*"
+  --include "$DECK_NARRATION_FOLDER_NAME/*"
 )
 
 PULL_REQUEST=""
@@ -45,6 +48,7 @@ publish_deck() {
   parse_publish_arguments "$@"
   cd "$REPO_ROOT"
   if $IS_LOCAL; then
+    node "$NARRATION_AUDIO" "$PULL_REQUEST" --local
     node "$PRESENT" render "$PULL_REQUEST"
     say "Nothing uploaded or posted. Open $(deck_folder)/$DECK_PAGE_FILE in a browser."
     return
@@ -53,6 +57,7 @@ publish_deck() {
   require_media_storage
   use_replaceable_media_folder "$DECK_FOLDER_NAME"
 
+  node "$NARRATION_AUDIO" "$PULL_REQUEST" "$(media_url_base)"
   node "$PRESENT" render "$PULL_REQUEST"
   publish_replaceable_folder "$(deck_folder)" "${DECK_UPLOAD_FILTERS[@]}"
   say "The deck: $(deck_url)"

@@ -18,6 +18,7 @@ import {
   readNarration,
   warnOfOrphanedEdits,
 } from './narration.mjs';
+import { findVoicedClips } from './narration-audio.mjs';
 import { manifestPath } from './showcase-manifest.mjs';
 import { readChangedFilesSinceCapture } from './capture-changes.mjs';
 import { buildStoryboard, shortenCommit } from './storyboard.mjs';
@@ -166,7 +167,7 @@ export function renderPresentationComment(storyboard, deckUrl) {
     '',
     `**[Open the deck](${deckUrl})**: ${storyboard.scenes.length + 1} slides with speaker notes that tell this PR's story for ${storyboard.audience}. Built at \`${shortenCommit(storyboard.head)}\` from ${source}, by the \`present\` skill.`,
     '',
-    'The arrow keys or a swipe move between slides, N shows the speaker notes, and printing the page saves a PDF of one slide a page.',
+    'The arrow keys or a swipe move between slides, N shows the speaker notes, and printing the page saves a PDF of one slide a page. A voiced deck can be heard with Listen on each slide, or with Play all, which reads it through.',
   ];
   if (storyboard.stale.length > 0) {
     lines.push(
@@ -395,7 +396,9 @@ async function warnOfUnreachableMedia(media) {
 }
 
 function writeDeckFiles(storyboard, paths) {
-  const deckFiles = renderDeck(storyboard);
+  const deckFiles = renderDeck(storyboard, {
+    narrationClips: findVoicedClips(storyboard, paths.deckDir),
+  });
   for (const [deckPath, content] of Object.entries(deckFiles)) {
     const file = join(paths.deckDir, deckPath);
     mkdirSync(dirname(file), { recursive: true });

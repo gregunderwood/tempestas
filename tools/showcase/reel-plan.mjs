@@ -19,6 +19,9 @@ export const SCREENSHOT_TIMING = {
   afterSeconds: 4,
 };
 export const AFTER_ONLY_SECONDS = 6;
+// A part's narration starts once its fade-in ends, and the part is held a breath past the clip's end.
+export const NARRATION_LEAD_SECONDS = FADE_SECONDS;
+export const NARRATION_PAUSE_SECONDS = 1;
 export const LEFT_OUT_REASONS = {
   forLength: 'left out to keep the reel under two minutes',
   insideClip: 'shown inside the walkthrough clip',
@@ -83,9 +86,20 @@ export function screenshotSeconds(hasBefore) {
   );
 }
 
+export function narratedPartSeconds(clipSeconds) {
+  return roundUpToTenth(
+    NARRATION_LEAD_SECONDS + clipSeconds + NARRATION_PAUSE_SECONDS,
+  );
+}
+
 // downloadedMedia has an entry for each picture or video that downloaded, with a video's length in seconds.
-export function planReel(storyboard, downloadedMedia) {
-  const { candidates, leftOut } = listCandidates(storyboard, downloadedMedia);
+// narrationClips maps a scene id to its voiced clip's file and length in seconds.
+export function planReel(storyboard, downloadedMedia, narrationClips = {}) {
+  const { candidates, leftOut } = listCandidates(
+    storyboard,
+    downloadedMedia,
+    narrationClips,
+  );
   const { chosen, leftOutForLength } = chooseWithinLength(candidates);
   const totalSeconds = sumSeconds(chosen);
   return {
@@ -100,7 +114,16 @@ export function planReel(storyboard, downloadedMedia) {
   };
 }
 
-function listCandidates(storyboard, downloadedMedia) {
+export function listNarrationPlacements(plan) {
+  return plan.segments
+    .filter((segment) => segment.narration)
+    .map((segment) => ({
+      file: segment.narration.file,
+      startsAt: roundUpToTenth(segment.startsAt + NARRATION_LEAD_SECONDS),
+    }));
+}
+
+function listCandidates(storyboard, downloadedMedia, narrationClips) {
   const candidates = [
     buildCardCandidate(describeTitleCard(storyboard), {
       id: 'title',
@@ -129,7 +152,7 @@ function listCandidates(storyboard, downloadedMedia) {
     if (outcome.candidate.segment.kind === 'walkthrough') {
       isFirstWalkthrough = false;
     }
-    candidates.push(outcome.candidate);
+    candidates.push(addNarration(outcome.candidate, narrationClips[scene.id]));
   });
   candidates.push(
     buildCardCandidate(describeEndCard(storyboard), {
@@ -139,6 +162,24 @@ function listCandidates(storyboard, downloadedMedia) {
     }),
   );
   return { candidates, leftOut };
+}
+
+function addNarration(candidate, narrationClip) {
+  if (!narrationClip) return candidate;
+  const narratedSeconds = narratedPartSeconds(narrationClip.seconds);
+  return {
+    ...candidate,
+    seconds: Math.max(candidate.seconds, narratedSeconds),
+    ...(candidate.detailedSeconds === undefined
+      ? {}
+      : {
+          detailedSeconds: Math.max(candidate.detailedSeconds, narratedSeconds),
+        }),
+    segment: {
+      ...candidate.segment,
+      narration: { file: narrationClip.file, seconds: narrationClip.seconds },
+    },
+  };
 }
 
 function buildSceneCandidate(storyboard, scene, context) {
@@ -228,6 +269,7 @@ function buildWalkthroughCandidate(
         staleCommits,
         clip: {
           video,
+          recordedSeconds: clipSeconds,
           staleNote: describeStaleNote(storyboard, staleCommits),
         },
       },
@@ -264,13 +306,12 @@ function chooseWithinLength(candidates) {
   return { chosen, leftOutForLength };
 }
 
-// A story card shows its heading alone when the reel is short of room, and its details when there is room.
+// A story card shows its heading alone when the reel is short of room, and its details when there is room, as it always is when its narration already holds it that long.
 function expandStoryWhileRoom(chosen) {
   let totalSeconds = sumSeconds(chosen);
   const storyCards = chosen.filter((candidate) => candidate.isStory);
   for (const candidate of storyCards.sort(byOrder)) {
     const extraSeconds = (candidate.detailedSeconds ?? 0) - candidate.seconds;
-    if (extraSeconds <= 0) continue;
     if (totalSeconds + extraSeconds > REEL_SECONDS_AT_MOST) continue;
     candidate.isDetailed = true;
     candidate.seconds = candidate.detailedSeconds;

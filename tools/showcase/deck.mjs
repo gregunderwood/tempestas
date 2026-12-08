@@ -48,16 +48,20 @@ const STATEMENT_CLASSES = {
   [ACTS.change]: 'accent',
 };
 
-export function renderDeck(storyboard) {
+// narrationClips maps a scene id to its voiced clip, relative to the deck page.
+export function renderDeck(storyboard, { narrationClips = {} } = {}) {
   assertOnScreenWordLimit(storyboard);
   const slides = [
     renderCover(storyboard),
-    ...storyboard.scenes.map((scene) => renderSceneSlide(storyboard, scene)),
+    ...storyboard.scenes.map((scene) =>
+      renderSceneSlide(storyboard, scene, narrationClips[scene.id]),
+    ),
   ];
   return {
     [DECK_PAGE_FILE]: renderDeckPage({
       title: escapeHtml(describeDeckTitle(storyboard)),
       slides,
+      isNarrated: Object.keys(narrationClips).length > 0,
     }),
     [DECK_STYLESHEET_FILE]: DECK_CSS,
   };
@@ -141,7 +145,7 @@ function describeCoverNotes(storyboard) {
   return sentences.join(' ');
 }
 
-function renderSceneSlide(storyboard, scene) {
+function renderSceneSlide(storyboard, scene, narrationClip) {
   const { classes = '', eyebrow, body } = SLIDE_RENDERERS[scene.layout](scene);
   return renderSection({
     id: scene.id,
@@ -153,12 +157,16 @@ function renderSceneSlide(storyboard, scene) {
     ],
     footer: describeFooter(storyboard, scene),
     notes: scene.narration,
+    narrationClip,
   });
 }
 
-function renderSection({ id, classes, body, footer, notes }) {
+function renderSection({ id, classes, body, footer, notes, narrationClip }) {
+  const narrationAttribute = narrationClip
+    ? ` data-narration="${escapeAttribute(narrationClip)}"`
+    : '';
   return [
-    `<section id="${id}" class="${classes}">`,
+    `<section id="${id}" class="${classes}"${narrationAttribute}>`,
     ...body,
     ...(footer ? [`<p class="footer">${escapeHtml(footer)}</p>`] : []),
     `<aside>${escapeHtml(notes)}</aside>`,
