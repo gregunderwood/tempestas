@@ -40,7 +40,11 @@ import { localTimeLabel, minutesSinceMidnight } from './local-time';
 import { QuietSensors } from '../readings/quiet-sensors';
 import { collectStaleRoles, isOnStalePolicy } from './stale-roles';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
-import { OTHER_HEAT_ROLES, type BurnerObservation } from './burner-watch';
+import {
+  OTHER_HEAT_ROLES,
+  VENTING_ROLES,
+  type BurnerObservation,
+} from './burner-watch';
 import { NoProgressCheck } from './no-progress-check';
 import { StuckOnCheck } from './stuck-on-check';
 
@@ -500,6 +504,9 @@ export class RulesService implements OnApplicationBootstrap {
       devices: isRoleOwned ? await this.devices.findByRole(zone.id, role) : [],
       otherHeatSources: isRoleOwned
         ? await this.devices.findByRoles(zone.id, OTHER_HEAT_ROLES)
+        : [],
+      ventingSources: isRoleOwned
+        ? await this.devices.findByRoles(zone.id, VENTING_ROLES)
         : [],
     };
   }

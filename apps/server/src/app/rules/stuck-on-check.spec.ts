@@ -92,6 +92,7 @@ function input(overrides: Partial<BurnerObservation> = {}): BurnerObservation {
     climate: climate(TURNED_OFF_AT, {}),
     devices: [burnerTurnedOff()],
     otherHeatSources: [],
+    ventingSources: [],
     ...overrides,
   };
 }

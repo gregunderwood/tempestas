@@ -6,6 +6,7 @@ import {
   WATCHED_ROLE,
   chooseMetric,
   hasOwnedBurner,
+  isFanVenting,
   isOtherHeatWarming,
   isWithinSeconds,
   measureTrendRise,
@@ -42,6 +43,8 @@ export const PROGRESS_THRESHOLDS: Readonly<
 const MULTIPLE_OF_RISE_TO_CLEAR_ALARM = 2;
 // Lights, a heater or heat tape just turned off keep warming the zone about as long as the burner's own afterglow.
 const OTHER_HEAT_AFTERWARM_SECONDS = 180;
+// The burner's own 4.5 min mixing lag, rounded up: a fan just turned off still draws CO2 down at the sensor that long.
+const FAN_MIXING_SECONDS = 300;
 
 interface WatchedReading {
   turnedOnAt: Date;
@@ -124,6 +127,13 @@ function readWatchedReading(
     OTHER_HEAT_AFTERWARM_SECONDS,
   );
   if (isOtherHeatMasking) return null;
+  const isFanMasking = isFanVenting(
+    observation,
+    metric,
+    sample.observedAt,
+    FAN_MIXING_SECONDS,
+  );
+  if (isFanMasking) return null;
   return { turnedOnAt, metric, sample, thresholds };
 }
 

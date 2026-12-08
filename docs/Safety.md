@@ -358,11 +358,17 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   in `/api/health`, naming the role, and a banner on every page. Once raised, it clears only when
   a whole window's trend rises twice that minimum, the burner is turned off, or a new on command
   arrives, so sensor noise around a flat zone cannot make it flicker; a stretch with nothing to
-  judge, such as a missing reading, stale sensors, the night ending, or the zone's lights, heater
-  or heat tape running at night (or within 3 min of turning off), keeps it raised and raises
-  nothing new, and the window starts afresh after it, so a zone warmed by other heat cannot read as
-  a burner's rise. A demoted leader drops it, as the stuck-on check's. It alarms only: it commands
-  nothing, retains nothing and changes no decision.
+  judge, such as a missing reading, stale sensors, the night ending, the zone's lights, heater or
+  heat tape running at night (or within 3 min of turning off), or its exhaust fan running by day
+  (or within 5 min of turning off), keeps it raised and raises nothing new, and the window starts
+  afresh after it, so a zone warmed by other heat cannot read as a burner's rise, nor a vented one
+  as a burner's failure. By the model's estimate the fan clears 25% of the excess CO2 a minute, some
+  245 ppm/min near 1400 ppm against the burner's 88, and the documented config runs it from the
+  warmest sensor while the burner judges its own, so both run together on an ordinary sunny
+  afternoon. Only a fan tempestas drives has on and off times to see: while the legacy app still
+  runs the fan (see [The transition interaction](#the-transition-interaction)), the check cannot
+  tell a vented zone from a failed burner by day. A demoted leader drops it, as the stuck-on
+  check's. It alarms only: it commands nothing, retains nothing and changes no decision.
 
   | Watching    | Waits after the on command | Over a window of | Raised below a rise of | Cleared at a rise of |
   | ----------- | -------------------------- | ---------------- | ---------------------- | -------------------- |

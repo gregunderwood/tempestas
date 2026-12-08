@@ -17,6 +17,9 @@ export const OTHER_HEAT_ROLES: readonly DeviceRole[] = [
   DeviceRole.HeatTape,
 ];
 
+// The fan clears CO2 several times faster than a lit burner adds it, so while it runs a CO2 change says nothing about the burner.
+export const VENTING_ROLES: readonly DeviceRole[] = [DeviceRole.ExhaustFan];
+
 // Several samples across a window, so a single odd reading cannot decide it.
 export const MINIMUM_WINDOW_SAMPLES = 4;
 
@@ -35,6 +38,8 @@ export interface BurnerObservation {
   devices: readonly DeviceTimes[];
   /** The zone's devices in OTHER_HEAT_ROLES. */
   otherHeatSources: readonly DeviceTimes[];
+  /** The zone's devices in VENTING_ROLES. */
+  ventingSources: readonly DeviceTimes[];
 }
 
 interface WatchedBurner {
@@ -168,11 +173,32 @@ export function isOtherHeatWarming(
   afterwarmSeconds: number,
 ): boolean {
   if (metric !== 'temperature') return false;
-  return observation.otherHeatSources.some(
-    (device) =>
-      isOn(device) ||
-      (device.offAt !== null &&
-        isWithinSeconds(observedAt, device.offAt, afterwarmSeconds)),
+  return observation.otherHeatSources.some((device) =>
+    isOnOrJustOff(device, observedAt, afterwarmSeconds),
+  );
+}
+
+export function isFanVenting(
+  observation: BurnerObservation,
+  metric: RisingMetric,
+  observedAt: Date,
+  mixingSeconds: number,
+): boolean {
+  if (metric !== 'co2') return false;
+  return observation.ventingSources.some((device) =>
+    isOnOrJustOff(device, observedAt, mixingSeconds),
+  );
+}
+
+function isOnOrJustOff(
+  device: DeviceTimes,
+  observedAt: Date,
+  seconds: number,
+): boolean {
+  return (
+    isOn(device) ||
+    (device.offAt !== null &&
+      isWithinSeconds(observedAt, device.offAt, seconds))
   );
 }
 

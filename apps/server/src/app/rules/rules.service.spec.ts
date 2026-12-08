@@ -724,7 +724,7 @@ describe('a burner that runs without its zone rising', () => {
   const FALLING_CO2_STEP_PPM = 1;
 
   async function runUnlitBurner(
-    stuckOnCheck?: StuckOnCheck,
+    options: { stuckOnCheck?: StuckOnCheck; exhaustFans?: DeviceEntity[] } = {},
   ): Promise<ReturnType<typeof makeService>> {
     const clock = new FixedClock(NOW);
     const samples = [
@@ -733,11 +733,12 @@ describe('a burner that runs without its zone rising', () => {
     const harness = makeService({
       clock,
       samples,
-      stuckOnCheck,
+      stuckOnCheck: options.stuckOnCheck,
       devicesByRole: {
         [DeviceRole.Co2Generator]: [
           device({ onAt: new Date(NOW.getTime() - SETTLED_RUN_MILLISECONDS) }),
         ],
+        [DeviceRole.ExhaustFan]: options.exhaustFans ?? [],
       },
       turnOn: vi
         .fn()
@@ -791,9 +792,21 @@ describe('a burner that runs without its zone rising', () => {
     vi.spyOn(failingStuckOnCheck, 'observe').mockImplementation(() => {
       throw new Error('stuck-on check broke');
     });
-    const { service } = await runUnlitBurner(failingStuckOnCheck);
+    const { service } = await runUnlitBurner({
+      stuckOnCheck: failingStuckOnCheck,
+    });
 
     expect(service.findNoProgressControls()).toHaveLength(1);
+  });
+
+  it('is not reported by day while the zone exhaust fan runs', async () => {
+    const runningFan = device({
+      role: DeviceRole.ExhaustFan,
+      onAt: new Date(NOW.getTime() - SETTLED_RUN_MILLISECONDS),
+    });
+    const { service } = await runUnlitBurner({ exhaustFans: [runningFan] });
+
+    expect(service.findNoProgressControls()).toEqual([]);
   });
 
   it('commands nothing beyond what the rules decided', async () => {

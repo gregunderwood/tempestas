@@ -79,7 +79,7 @@ function burnerOff(): DeviceTimes {
   };
 }
 
-function lightsOn(): DeviceTimes {
+function switchedOn(): DeviceTimes {
   return { onAt: TURNED_ON_AT, offAt: null, onDelayDuration: 0 };
 }
 
@@ -113,6 +113,7 @@ function observation(
     climate: climate(TURNED_ON_AT, {}),
     devices: [burnerOn()],
     otherHeatSources: [],
+    ventingSources: [],
     ...overrides,
   };
 }
@@ -331,7 +332,7 @@ describe('a burner kept on while its zone does not rise', () => {
       check,
       steadySeries(2.5, COOLING_STEP_C, NIGHT_SAMPLES_PER_WINDOW),
       NIGHT.settleSeconds,
-      { otherHeatSources: [lightsOn()] },
+      { otherHeatSources: [switchedOn()] },
     );
 
     expect(check.findNoProgressControls()).toEqual([]);
@@ -365,7 +366,53 @@ describe('a burner kept on while its zone does not rise', () => {
       check,
       steadySeries(1300, DRAWDOWN_STEP_PPM, DAY_SAMPLES_PER_WINDOW),
       DAY.settleSeconds,
-      { otherHeatSources: [lightsOn()] },
+      { otherHeatSources: [switchedOn()] },
+    );
+
+    expect(check.findNoProgressControls()).toHaveLength(1);
+  });
+
+  it('is not reported by day while the exhaust fan vents the zone', () => {
+    const check = new NoProgressCheck();
+    feedDay(
+      check,
+      steadySeries(1300, DRAWDOWN_STEP_PPM, DAY_SAMPLES_PER_WINDOW),
+      DAY.settleSeconds,
+      { ventingSources: [switchedOn()] },
+    );
+
+    expect(check.findNoProgressControls()).toEqual([]);
+  });
+
+  it('is not reported by day just after the exhaust fan turned off', () => {
+    const check = new NoProgressCheck();
+    const co2Series = steadySeries(
+      1300,
+      DRAWDOWN_STEP_PPM,
+      DAY_SAMPLES_PER_WINDOW,
+    );
+    for (const [index, co2Ppm] of co2Series.entries()) {
+      const startSeconds = DAY.settleSeconds + index * SAMPLE_SPACING_SECONDS;
+      const fanJustOff: DeviceTimes = {
+        onAt: TURNED_ON_AT,
+        offAt: secondsAfterTurnOn(startSeconds - 240),
+        onDelayDuration: 0,
+      };
+      feedDay(check, [co2Ppm], startSeconds, {
+        ventingSources: [fanJustOff],
+      });
+    }
+
+    expect(check.findNoProgressControls()).toEqual([]);
+  });
+
+  it('judges by temperature by night whatever the exhaust fan does', () => {
+    const check = new NoProgressCheck();
+    feedNight(
+      check,
+      steadySeries(2.5, COOLING_STEP_C, NIGHT_SAMPLES_PER_WINDOW),
+      NIGHT.settleSeconds,
+      { ventingSources: [switchedOn()] },
     );
 
     expect(check.findNoProgressControls()).toHaveLength(1);
@@ -419,7 +466,7 @@ describe('a raised alarm', () => {
       check,
       steadySeries(2.2, HEATING_STEP_C * 4, NIGHT_SAMPLES_PER_WINDOW),
       nightAfterSettle(NIGHT_SAMPLES_PER_WINDOW),
-      { otherHeatSources: [lightsOn()] },
+      { otherHeatSources: [switchedOn()] },
     );
 
     expect(check.findNoProgressControls()).toHaveLength(1);
@@ -435,7 +482,7 @@ describe('a raised alarm', () => {
       check,
       steadySeries(2.2, warmedByLightsStep, lightsSampleCount),
       lightsOnSeconds,
-      { otherHeatSources: [lightsOn()] },
+      { otherHeatSources: [switchedOn()] },
     );
     const lightsOffSeconds =
       lightsOnSeconds + lightsSampleCount * SAMPLE_SPACING_SECONDS;
@@ -452,6 +499,23 @@ describe('a raised alarm', () => {
     );
 
     expect(noticed).not.toContain(false);
+  });
+
+  it('outlasts the exhaust fan venting by day', () => {
+    const check = new NoProgressCheck();
+    feedDay(
+      check,
+      steadySeries(1300, DRAWDOWN_STEP_PPM, DAY_SAMPLES_PER_WINDOW),
+      DAY.settleSeconds,
+    );
+    feedDay(
+      check,
+      steadySeries(1150, 2 * DAY.minimumRise, DAY_SAMPLES_PER_WINDOW),
+      DAY.settleSeconds + DAY_SAMPLES_PER_WINDOW * SAMPLE_SPACING_SECONDS,
+      { ventingSources: [switchedOn()] },
+    );
+
+    expect(check.findNoProgressControls()).toHaveLength(1);
   });
 
   it('outlasts the night ending, then judges the day by CO2', () => {
