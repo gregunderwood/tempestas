@@ -102,11 +102,12 @@ through upgrades.
 ### Pointing a box at it
 
 A box needs the keyring package first, from a release's files, since apt checks the mirror with
-it. Then:
+it. Then, from this repository, copy the source over and install it in a terminal so sudo can ask
+for the password:
 
 ```bash
-tools/write-mirror-source.sh http://taldain:8642 | ssh <host> sudo tee /etc/apt/sources.list.d/tempestas.sources
-ssh <host> 'sudo apt update && apt policy tempestas-agent'
+tools/write-mirror-source.sh http://taldain:8642 | ssh <host> 'cat > /tmp/tempestas.sources'
+ssh -t <host> 'sudo install -m 0644 /tmp/tempestas.sources /etc/apt/sources.list.d/ && rm /tmp/tempestas.sources && sudo apt update && apt policy tempestas-agent'
 ```
 
 From then on `apt install`, `apt upgrade` and `apt install tempestas-agent=<version>` work from the
@@ -127,7 +128,8 @@ which would be writing into a folder the HTTP server owns:
 ```bash
 cp tempestas-agent_1.5.9~dev+1a2b3c4_all.deb /tmp/
 sudo -u tempestas-mirror tempestas-mirror add-bench-builds /tmp/tempestas-agent_1.5.9~dev+1a2b3c4_all.deb
-tools/write-mirror-source.sh http://taldain:8642 --bench | ssh <bench box> sudo tee /etc/apt/sources.list.d/tempestas-bench.sources
+tools/write-mirror-source.sh http://taldain:8642 --bench | ssh <bench box> 'cat > /tmp/tempestas-bench.sources'
+ssh -t <bench box> 'sudo install -m 0644 /tmp/tempestas-bench.sources /etc/apt/sources.list.d/ && rm /tmp/tempestas-bench.sources'
 sudo -u tempestas-mirror tempestas-mirror clear-bench-builds     # when the bench is done
 ```
 
