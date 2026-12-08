@@ -1,6 +1,7 @@
 import type { AgentApp } from '../hardware/mqtt-contract';
 
-const AGENT_VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.+-]+)?$/;
+/** A release such as `1.6.3`, or a bench build such as `1.6.3-dev+abc1234`. */
+export const AGENT_VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.+-]+)?$/;
 export const RELEASED_AGENT_VERSION = /^\d+\.\d+\.\d+$/;
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 
