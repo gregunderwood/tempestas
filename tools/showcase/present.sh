@@ -24,6 +24,7 @@ readonly DECK_NARRATION_FOLDER_NAME="narration"
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
+source "$REPO_ROOT/tools/lib/storyboard.sh"
 
 # Only what the page loads goes up, so files an older deck flow left in the folder stay local.
 readonly DECK_UPLOAD_FILTERS=(
@@ -62,7 +63,7 @@ publish_deck() {
     publish_draft_deck
     return
   fi
-  require_storyboard_not_draft
+  require_storyboard_not_draft "publish --draft to look at it"
   require_media_storage
   use_replaceable_media_folder "$DECK_FOLDER_NAME"
 
@@ -108,14 +109,6 @@ require_storyboard_at_head() {
     fail "the storyboard was built at ${head_sha:0:7}, but PR #$PULL_REQUEST is at ${pull_request_head:0:7}. Run tools/showcase/present.sh $PULL_REQUEST --fresh first."
   fi
   HEAD_SHA="$head_sha"
-}
-
-require_storyboard_not_draft() {
-  local storyboard="$REPO_ROOT/dist/showcase/$PULL_REQUEST/storyboard.json"
-  local is_draft
-  is_draft="$(node -e 'console.log(Boolean(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).isDraft))' "$storyboard")"
-  [[ "$is_draft" == false ]] ||
-    fail "the storyboard is a draft, built before review ended. Run tools/showcase/present.sh $PULL_REQUEST --fresh once it has, or publish --draft to look at it."
 }
 
 deck_folder() {

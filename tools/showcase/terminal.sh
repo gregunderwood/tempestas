@@ -30,6 +30,7 @@ ITEM_ID=""
 PLAN_FILE=""
 IS_LOCAL=false
 COMMAND_WORDS=()
+MASKED_COMMAND_LINE=""
 WORK_DIR=""
 SESSION_DIR=""
 FFMPEG_PATH=""
@@ -38,7 +39,7 @@ COMMAND_STATUS=0
 main() {
   parse_arguments "$@"
   cd "$REPO_ROOT"
-  node "$SESSION_SCRIPT" check -- "${COMMAND_WORDS[@]}" || exit 1
+  MASKED_COMMAND_LINE="$(node "$SESSION_SCRIPT" check -- "${COMMAND_WORDS[@]}")" || exit 1
   if ! $IS_LOCAL; then
     require_pull_request_checked_out
     require_media_storage
@@ -96,7 +97,7 @@ read_plan_item() {
 
 # The pty is sized before the command starts, so what it prints wraps as it does in the video; env runs any leading NAME=value words as a shell would.
 record_session() {
-  say "Recording: ${COMMAND_WORDS[*]}"
+  say "Recording: $MASKED_COMMAND_LINE"
   local sized_command
   sized_command="stty cols $TERMINAL_COLUMNS rows $TERMINAL_ROWS 2>/dev/null; exec env -- $(printf '%q ' "${COMMAND_WORDS[@]}")"
   TERM="$TERMINAL_TYPE" script --quiet --return \

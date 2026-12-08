@@ -14,6 +14,7 @@ import {
   findRealHostsNamed,
   findSecretVariables,
   formatCommandLine,
+  formatMaskedCommandLine,
   maskSecrets,
   readScriptRecording,
   renderAsciicast,
@@ -277,6 +278,39 @@ describe('a recorded session', () => {
     assert.deepEqual(typed.maskedVariables, ['API_TOKEN']);
   });
 
+  it('masks a multi-line credential printed with the line ends the pty writes', () => {
+    const madeUpKey =
+      '-----BEGIN MADE-UP KEY-----\nmadeupkeylineone\nmadeupkeylinetwo\n-----END MADE-UP KEY-----';
+    const multiLine = buildSession({
+      id: 'multi-line',
+      commandWords: ['printenv', 'DEMO_PRIVATE_KEY'],
+      recording: recordChunks([
+        { delay: 0.01, text: `${madeUpKey.replaceAll('\n', '\r\n')}\r\n` },
+      ]),
+      environment: { DEMO_PRIVATE_KEY: madeUpKey },
+      startedAt: '2026-12-08T00:00:00Z',
+    });
+    assert.doesNotMatch(JSON.stringify(multiLine), /madeupkeyline/);
+    assert.doesNotMatch(renderAsciicast(multiLine), /madeupkeyline/);
+    assert.deepEqual(multiLine.maskedVariables, ['DEMO_PRIVATE_KEY']);
+  });
+
+  it('masks a credential with an apostrophe set on the command line', () => {
+    const quoted = buildSession({
+      id: 'quoted',
+      commandWords: ["FOO_TOKEN=made-up'value", 'printenv', 'FOO_TOKEN'],
+      recording: recordChunks([]),
+      environment: {},
+      startedAt: '2026-12-08T00:00:00Z',
+    });
+    assert.equal(
+      quoted.commandLine,
+      `FOO_TOKEN=${REDACTED} printenv FOO_TOKEN`,
+    );
+    assert.doesNotMatch(JSON.stringify(quoted), /made-up/);
+    assert.deepEqual(quoted.maskedVariables, ['FOO_TOKEN']);
+  });
+
   it('names a credential that was printed split across two chunks', () => {
     const split = buildSession({
       id: 'split',
@@ -414,5 +448,14 @@ describe('quoting the command line', () => {
       formatCommandLine(['node', 'x.mjs', 'two words', "it's"]),
       `node x.mjs 'two words' 'it'\\''s'`,
     );
+  });
+
+  it('masks a word before quoting it, keeping the rest of the word quoted', () => {
+    const masked = formatMaskedCommandLine(
+      ['echo', `two ${MADE_UP_TOKEN}`],
+      [DEMO_TOKEN_VARIABLE],
+    );
+    assert.equal(masked.commandLine, `echo 'two ${REDACTED}'`);
+    assert.deepEqual(masked.maskedVariables, ['DEMO_TOKEN']);
   });
 });

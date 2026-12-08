@@ -17,6 +17,7 @@ source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/ffmpeg.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
+source "$REPO_ROOT/tools/lib/storyboard.sh"
 
 PULL_REQUEST=""
 COMMENT_ON=""
@@ -33,7 +34,7 @@ main() {
   FFPROBE_PATH="$(find_ffprobe "$FFMPEG_PATH")"
   require_storyboard_at_head
   if ! $IS_LOCAL; then
-    require_storyboard_not_draft
+    require_storyboard_not_draft "render it with --local"
     require_media_storage
   fi
   WORK_DIR="$(mktemp -d -t reel.XXXXXX)"
@@ -89,15 +90,6 @@ require_storyboard_at_head() {
   fi
   # pull-request-media.sh names the upload folder after HEAD_SHA, which here is the storyboard's head, not this checkout's.
   HEAD_SHA="$head_sha"
-}
-
-# A draft is built before review ends, so it can be rendered locally but never posted.
-require_storyboard_not_draft() {
-  local storyboard="$REPO_ROOT/dist/showcase/$PULL_REQUEST/storyboard.json"
-  local is_draft
-  is_draft="$(node -e 'console.log(Boolean(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).isDraft))' "$storyboard")"
-  [[ "$is_draft" == false ]] ||
-    fail "the storyboard is a draft, built before review ended. Run tools/showcase/present.sh $PULL_REQUEST --fresh once it has, or render it with --local."
 }
 
 voice_narration() {

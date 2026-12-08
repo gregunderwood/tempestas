@@ -37,6 +37,7 @@ const ASCIICAST_VERSION = 2;
 const MILLISECONDS_PER_SECOND = 1000;
 const PROMPT = '\u001b[1;32m$\u001b[0m ';
 const LINE_END = '\r\n';
+const LINE_END_AS_PRINTED = /\r?\n/g;
 const GIF_WIDTH = 800;
 const TRANSCRIPT_LINES_IN_COMMENT = 200;
 // Leaves room under GitHub's limit for the rest of the comment.
@@ -44,6 +45,7 @@ const TRANSCRIPT_CHARACTERS_IN_COMMENT = COMMENT_LENGTH_AT_MOST - 5_000;
 const TIMING_ENTRY = /^([IO]) (\d+(?:\.\d+)?) (\d+)$/;
 const EXIT_CODE_ENTRY = /^H \S+ EXIT_CODE (-?\d+)$/;
 const SHELL_SAFE_WORD = /^[\w@%+=:,./-]+$/;
+const SHELL_SAFE_STAND_IN = 'x';
 const ASSIGNMENT_WORD = /^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/;
 const BACKTICK_RUN = /`+/g;
 const SHORTEST_FENCE = 3;
@@ -76,8 +78,31 @@ export function formatCommandLine(commandWords) {
 }
 
 function quoteForShell(word) {
-  if (SHELL_SAFE_WORD.test(word)) return word;
+  if (isShellSafe(word)) return word;
   return `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+// The mask stands in for a value, so it never by itself makes a word need quoting.
+function isShellSafe(word) {
+  return SHELL_SAFE_WORD.test(word.replaceAll(REDACTED, SHELL_SAFE_STAND_IN));
+}
+
+// Each word is masked before it is quoted, since quoting rewrites an apostrophe in the value it would have to match.
+export function formatMaskedCommandLine(commandWords, secretVariables) {
+  const maskedWords = commandWords.map((word) =>
+    maskSecrets([word], secretVariables),
+  );
+  return {
+    commandLine: formatCommandLine(
+      maskedWords.map((maskedWord) => maskedWord.texts[0]),
+    ),
+    maskedVariables: listUnique(
+      maskedWords.flatMap((maskedWord) => maskedWord.maskedVariables),
+    ),
+    maskedPatterns: listUnique(
+      maskedWords.flatMap((maskedWord) => maskedWord.maskedPatterns),
+    ),
+  };
 }
 
 export function findRealHostsNamed(commandWords) {
@@ -171,10 +196,12 @@ export function shortenPauses(
 export function maskSecrets(texts, secretVariables) {
   const wholeText = texts.join('');
   const variableRanges = secretVariables.flatMap((variable) =>
-    findOccurrences(wholeText, variable.value).map((range) => ({
-      ...range,
-      variableName: variable.name,
-    })),
+    listPrintedForms(variable.value).flatMap((printedForm) =>
+      findOccurrences(wholeText, printedForm).map((range) => ({
+        ...range,
+        variableName: variable.name,
+      })),
+    ),
   );
   const patternRanges = CREDENTIAL_PATTERNS.flatMap((credential) =>
     findPatternMatches(wholeText, credential).map((range) => ({
@@ -192,13 +219,22 @@ export function maskSecrets(texts, secretVariables) {
   });
   return {
     texts: maskedTexts,
-    maskedVariables: listUnique(variableRanges, 'variableName'),
-    maskedPatterns: listUnique(patternRanges, 'patternDescription'),
+    maskedVariables: listUnique(
+      variableRanges.map((range) => range.variableName),
+    ),
+    maskedPatterns: listUnique(
+      patternRanges.map((range) => range.patternDescription),
+    ),
   };
 }
 
-function listUnique(ranges, field) {
-  return [...new Set(ranges.map((range) => range[field]))];
+function listUnique(names) {
+  return [...new Set(names)];
+}
+
+// The pty writes each line end a command prints as \r\n, so a multi-line value is also looked for in that form.
+function listPrintedForms(value) {
+  return listUnique([value, value.replace(LINE_END_AS_PRINTED, LINE_END)]);
 }
 
 function findOccurrences(text, value) {
@@ -255,11 +291,8 @@ export function buildSession({
   startedAt,
 }) {
   const secretVariables = findSecretVariables(environment, commandWords);
-  const maskedCommand = maskSecrets(
-    [formatCommandLine(commandWords)],
-    secretVariables,
-  );
-  const commandLine = maskedCommand.texts[0];
+  const maskedCommand = formatMaskedCommandLine(commandWords, secretVariables);
+  const commandLine = maskedCommand.commandLine;
   const outputEvents = shortenPauses(recording.events);
   const maskedOutput = maskSecrets(
     outputEvents.map((event) => event.text),
@@ -484,11 +517,17 @@ export function roundToMilliseconds(seconds) {
   );
 }
 
+// Prints the command as it will be recorded, masked, so the console never shows a credential typed on it.
 function checkCommand(options, commandWords) {
   const refusals = describeRefusals(process.env, commandWords);
   if (refusals.length > 0) {
     throw new Error(`refusing to record: ${refusals.join(' Also, ')}`);
   }
+  const { commandLine } = formatMaskedCommandLine(
+    commandWords,
+    findSecretVariables(process.env, commandWords),
+  );
+  console.log(commandLine);
 }
 
 async function writePlanItem(options) {

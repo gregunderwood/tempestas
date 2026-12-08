@@ -337,7 +337,8 @@ tools/showcase/terminal.sh --local <id> -- <command>...                 # into d
 - **A credential never reaches the recording.** Any variable in the environment, or set as
   `NAME=value` on the command line, whose name has a word from the secret list the API examples
   redact, such as `SHOWCASE_DEMO_TOKEN` or `MQTT_PASSWORD`, has its value replaced with
-  `[redacted]` wherever it is printed or typed, even split across two chunks, and so does any
+  `[redacted]` wherever it is printed or typed, even split across two chunks or over several
+  lines, as a key file is, and so does any
   bearer token or JWT and the password in a URL such as `mqtt://user:password@host`. The comment
   names each variable it masked, and says when it masked a token or a URL password. A credential
   under 4 characters is refused instead, since masking it would hide ordinary text.
