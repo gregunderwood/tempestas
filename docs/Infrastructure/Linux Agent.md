@@ -399,7 +399,10 @@ box's apt sources, normally its leader's LAN mirror:
    id, the version asked for and the one running), then writes the request
    `<id> tempestas-agent <version>`, with `-` written as `~` as apt orders versions. It watches the
    unit's `status.json` for that request on each main-loop tick: `refused` or `failed` reports
-   `failed` with the unit's reason, and the running agent carries on.
+   `failed` with the unit's reason, and the running agent carries on. If the unit has not named the
+   request within 120 s, its path unit is not watching, or another request replaced it: the agent
+   withdraws the request and reports `failed`, so the next order is not refused while nothing works
+   on this one. The same holds for a rollback it asks for.
 2. **The package restarts it.** Installing the package restarts the unit, and the new version finds
    the record naming itself and runs the same [health gate](#the-health-gate).
 3. **A gate that fails asks the unit for the version in the record.** That version's package
@@ -411,7 +414,8 @@ box's apt sources, normally its leader's LAN mirror:
    records and the gate, so a version broken at import still rolls back. If a recorded update names
    the installed version, it asks the unit for the previous one; a version that has already said
    `hello` is forgiven two failed runs first, as the bundle rollback is. With nothing recorded, it
-   does nothing.
+   does nothing. This needs systemd 254 or later, as the bundle rollback does, so a packaged agent
+   on an older systemd says it is updated by hand and refuses apt orders.
 
 The package's install never fails because its agent will not start: dpkg would otherwise leave it
 half-configured, and the unit refuses to work on a package that is not installed.

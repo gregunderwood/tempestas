@@ -18,7 +18,11 @@ import paho.mqtt.client as mqtt
 
 from . import contract, roll_back_update
 from .agent import Agent, build_backends
-from .apt_installer import AptInstaller
+from .apt_installer import (
+    MINIMUM_SYSTEMD_FOR_APT_UPDATES,
+    AptInstaller,
+    can_roll_back_a_version_that_cannot_start,
+)
 from .apt_release_store import AptReleaseStore
 from .config import (
     AgentConfig,
@@ -127,6 +131,12 @@ def choose_how_to_update() -> tuple[ReleaseStore | None, AptInstaller | None]:
     """apt for a packaged agent, bundles on a release layout, and otherwise none."""
     if is_installed_from_a_package():
         store = AptReleaseStore()
+        if not can_roll_back_a_version_that_cannot_start():
+            log.warning(
+                "systemd is older than %d, so this agent takes no updates through apt",
+                MINIMUM_SYSTEMD_FOR_APT_UPDATES,
+            )
+            return store, None
         return store, AptInstaller(store)
     return ReleaseLayout.from_environment(), None
 

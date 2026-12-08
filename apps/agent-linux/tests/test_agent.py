@@ -10,6 +10,8 @@ import pytest
 from tempestas_agent import contract
 from tempestas_agent import gpio as gpio_backends
 from tempestas_agent.agent import Agent, build_backends
+from tempestas_agent.apt_installer import AptInstaller
+from tempestas_agent.apt_release_store import AptReleaseStore
 from tempestas_agent.config import AgentConfig, ConfigError, GpioConfig, ProbeConfig, SensorConfig
 from tempestas_agent.release_layout import ReleaseLayout
 from tempestas_agent.sensor import (
@@ -108,10 +110,16 @@ class TestCapabilities:
         agent, _ = make_agent()
         assert agent.build_hello_payload()["environment"] == contract.PRODUCTION_ENVIRONMENT
 
-    def test_hello_says_a_packaged_agent_updates_through_apt(self, monkeypatch):
+    def test_hello_says_a_packaged_agent_updates_through_apt(self, monkeypatch, tmp_path):
         monkeypatch.setattr("tempestas_agent.agent.is_installed_from_a_package", lambda: True)
         agent, _ = make_agent()
+        agent.installer = AptInstaller(AptReleaseStore(state=tmp_path))
         assert agent.build_hello_payload()["updatesThrough"] == contract.UpdatesThrough.APT
+
+    def test_hello_says_a_packaged_agent_on_an_old_systemd_is_updated_by_hand(self, monkeypatch):
+        monkeypatch.setattr("tempestas_agent.agent.is_installed_from_a_package", lambda: True)
+        agent, _ = make_agent()
+        assert agent.build_hello_payload()["updatesThrough"] == contract.UpdatesThrough.HAND
 
     def test_hello_says_an_agent_on_a_release_layout_updates_through_bundles(self, tmp_path):
         agent, _ = make_agent()

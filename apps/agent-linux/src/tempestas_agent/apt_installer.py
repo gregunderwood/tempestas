@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import re
+import subprocess
 from collections.abc import Callable
 
 from . import contract
@@ -11,6 +13,34 @@ from .release_installer import UpdateFailed
 from .release_layout import PendingUpdate
 
 log = logging.getLogger("tempestas.agent")
+
+# Before 254 a restarting unit fails only at its start limit, too late for OnFailure.
+MINIMUM_SYSTEMD_FOR_APT_UPDATES = 254
+SYSTEMD_VERSION_PATTERN = re.compile(r"systemd (\d+)")
+SYSTEMCTL_TIMEOUT_S = 10
+
+
+def read_systemd_version() -> int | None:
+    try:
+        query = subprocess.run(
+            ["systemctl", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=SYSTEMCTL_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        log.error("could not ask systemctl for its version: %s", error)
+        return None
+    version = SYSTEMD_VERSION_PATTERN.match(query.stdout)
+    return int(version.group(1)) if version else None
+
+
+def can_roll_back_a_version_that_cannot_start(
+    read_version: Callable[[], int | None] = read_systemd_version,
+) -> bool:
+    version = read_version()
+    return version is not None and version >= MINIMUM_SYSTEMD_FOR_APT_UPDATES
 
 
 class AptInstaller:

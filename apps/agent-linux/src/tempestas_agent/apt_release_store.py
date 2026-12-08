@@ -140,6 +140,18 @@ class AptReleaseStore(ReleaseStore):
             return None
         return status.get("reason") or f"the upgrade unit {state} the request"
 
+    def is_switch_under_way(self, pending: PendingUpdate) -> bool:
+        status = self.read_unit_status()
+        return status is not None and status.get("request") == pending.request_id
+
+    def withdraw_switch_request(self, pending: PendingUpdate) -> None:
+        try:
+            request_id = self.request_file.read_text().split(" ", 1)[0]
+        except FileNotFoundError:
+            return
+        if request_id == pending.request_id:
+            self.request_file.unlink(missing_ok=True)
+
     def read_unit_status(self) -> dict | None:
         try:
             status = json.loads(self.status_file.read_text())

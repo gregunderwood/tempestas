@@ -82,6 +82,12 @@ class ReleaseStore(ABC):
     def read_switch_refusal(self, pending: PendingUpdate) -> str | None: ...
 
     @abstractmethod
+    def is_switch_under_way(self, pending: PendingUpdate) -> bool: ...
+
+    @abstractmethod
+    def withdraw_switch_request(self, pending: PendingUpdate) -> None: ...
+
+    @abstractmethod
     def prune_releases(self, protected: set[str], should_wait: bool = True) -> list[str]: ...
 
     @abstractmethod
@@ -155,6 +161,12 @@ class ReleaseLayout(ReleaseStore):
 
     def read_switch_refusal(self, pending: PendingUpdate) -> str | None:
         # Nothing stands between asking for a switch and having it, so nothing can refuse it.
+        return None
+
+    def is_switch_under_way(self, pending: PendingUpdate) -> bool:
+        return True
+
+    def withdraw_switch_request(self, pending: PendingUpdate) -> None:
         return None
 
     def read_current_release(self) -> str | None:

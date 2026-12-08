@@ -170,6 +170,17 @@ def settle_refused_switch(layout: ReleaseStore, pending: PendingUpdate) -> Updat
     return record_outcome(layout, describe_refused_switch(pending, refusal))
 
 
+def settle_lost_switch(
+    layout: ReleaseStore, pending: PendingUpdate, waited_seconds: int
+) -> UpdateOutcome | None:
+    if layout.is_switch_under_way(pending):
+        return None
+    # Withdrawn, so a unit that starts watching later cannot install what was given up on.
+    layout.withdraw_switch_request(pending)
+    refusal = f"it did not take the request within {waited_seconds} s"
+    return record_outcome(layout, describe_refused_switch(pending, refusal))
+
+
 def describe_refused_switch(pending: PendingUpdate, refusal: str) -> UpdateOutcome:
     if is_rolling_back(pending):
         reason = (

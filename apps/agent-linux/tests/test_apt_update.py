@@ -9,8 +9,13 @@ import pytest
 
 from release_fixtures import make_layout
 from tempestas_agent import contract, roll_back_update
-from tempestas_agent.agent import INSTALLED_FROM_A_PACKAGE, NOT_INSTALLED_FROM_THE_PACKAGE
-from tempestas_agent.apt_installer import AptInstaller
+from tempestas_agent.agent import (
+    APT_UPDATES_NEED_NEWER_SYSTEMD,
+    INSTALLED_FROM_A_PACKAGE,
+    NOT_INSTALLED_FROM_THE_PACKAGE,
+    UPGRADE_UNIT_PICKUP_SECONDS,
+)
+from tempestas_agent.apt_installer import AptInstaller, can_roll_back_a_version_that_cannot_start
 from tempestas_agent.apt_release_store import (
     AptReleaseStore,
     read_installed_package_version,
@@ -199,6 +204,86 @@ def test_waits_for_the_unit_and_refuses_a_second_order_meanwhile(store, unit, mo
         "another update is in progress",
     )
     assert unit.request_file.read_text().startswith("update-1 ")
+
+
+def test_gives_up_on_a_request_the_unit_never_takes_and_takes_the_next_order(
+    store, unit, monkeypatch
+):
+    agent, clock = start_packaged_agent(store, monkeypatch)
+    agent.on_update(build_apt_update(), is_retained=False)
+
+    clock.advance(UPGRADE_UNIT_PICKUP_SECONDS)
+    agent.tend_update()
+
+    assert update_statuses(agent)[-1] == (
+        contract.UpdateState.FAILED,
+        f"the upgrade unit did not install {NEW_VERSION}: "
+        f"it did not take the request within {UPGRADE_UNIT_PICKUP_SECONDS} s",
+    )
+    assert not unit.request_file.exists()
+    assert store.read_pending() is None
+    agent.on_update(build_apt_update(id="update-2"), is_retained=False)
+    assert update_statuses(agent)[-1] == (contract.UpdateState.INSTALLING, None)
+
+
+def test_gives_up_on_a_request_another_overwrote(store, unit, monkeypatch):
+    agent, clock = start_packaged_agent(store, monkeypatch)
+    agent.on_update(build_apt_update(), is_retained=False)
+    unit.request_file.write_text("server-upgrade-7 tempestas-server 0.1.1\n")
+
+    clock.advance(UPGRADE_UNIT_PICKUP_SECONDS)
+    agent.tend_update()
+
+    assert update_statuses(agent)[-1][0] == contract.UpdateState.FAILED
+    assert unit.request_file.read_text().startswith("server-upgrade-7 ")
+
+
+def test_waits_past_the_pickup_deadline_while_the_unit_works_on_the_request(
+    store, unit, monkeypatch
+):
+    agent, clock = start_packaged_agent(store, monkeypatch)
+    agent.on_update(build_apt_update(), is_retained=False)
+    unit.answer("installing")
+
+    clock.advance(UPGRADE_UNIT_PICKUP_SECONDS)
+    agent.tend_update()
+
+    assert update_statuses(agent) == [(contract.UpdateState.INSTALLING, None)]
+    assert store.read_pending() is not None
+
+
+def test_reports_the_new_version_stays_when_the_unit_never_takes_the_rollback(
+    store, unit, monkeypatch
+):
+    agent, clock = install_through_the_unit(store, unit, monkeypatch)
+    fail_the_gate(agent, clock)
+
+    clock.advance(UPGRADE_UNIT_PICKUP_SECONDS)
+    agent.tend_update()
+
+    status, reason = update_statuses(agent)[-1]
+    assert status == contract.UpdateState.FAILED
+    assert reason.endswith(f"so {NEW_VERSION} stays")
+    assert not unit.request_file.exists()
+
+
+def test_a_packaged_agent_on_an_old_systemd_refuses_an_apt_order(store, unit, monkeypatch):
+    agent, _ = start_packaged_agent(store, monkeypatch)
+    agent.installer = None
+
+    agent.on_update(build_apt_update(), is_retained=False)
+
+    assert update_statuses(agent) == [(contract.UpdateState.FAILED, APT_UPDATES_NEED_NEWER_SYSTEMD)]
+    assert not unit.request_file.exists()
+
+
+@pytest.mark.parametrize(
+    ("systemd_version", "can_roll_back"), [(257, True), (254, True), (252, False), (None, False)]
+)
+def test_takes_apt_updates_only_where_systemd_rolls_back_a_failed_start(
+    systemd_version, can_roll_back
+):
+    assert can_roll_back_a_version_that_cannot_start(lambda: systemd_version) == can_roll_back
 
 
 def test_a_packaged_agent_refuses_a_bundle(store, unit, monkeypatch):
