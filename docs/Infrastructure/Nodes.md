@@ -143,8 +143,13 @@ What is offered depends on how the node's `hello` says it updates:
   it, `1.6.3-dev+abc1234`, and a release sorts above a bench build with the same numbers. The node
   installs it through the root upgrade unit ([Upgrades](Upgrades.md)), and the order carries only
   the version.
-- **Any other agent** is offered the bundles the server holds, as below, and downloads one from
-  `AGENT_RELEASES_URL`.
+- **An agent updated by hand** (`updatesThrough: hand`) is offered nothing, and its card says so.
+  A git checkout says this, and so does a packaged agent on a systemd older than 254, where a
+  version that cannot start would not roll back.
+- **Any other agent** (`bundle`, or one before contract 1.6 that does not say) is offered the
+  bundles the server holds, as below, and downloads one from `AGENT_RELEASES_URL`.
+- **A missing or unreadable mirror** is logged once until it clears, and the server's start does
+  not wait for it.
 
 - **The request names the version the operator confirmed.** What is offered can change while the
   confirmation is open, through another browser or a deploy's new bundles. A version that no longer

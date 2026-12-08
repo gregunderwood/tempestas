@@ -11,8 +11,6 @@ export const MQTT_CONTRACT_MINOR = 6;
 export const UPDATE_COMMAND_CONTRACT = { major: 1, minor: 1 } as const;
 /** The contract that added `config`: a node on an older one never subscribes to it. */
 export const NODE_CONFIG_CONTRACT = { major: 1, minor: 5 } as const;
-/** The contract that added apt updates: a node on an older one is only ever sent a bundle. */
-export const APT_UPDATE_CONTRACT = { major: 1, minor: 6 } as const;
 export const MQTT_ROOT = `tempestas/${MQTT_CONTRACT_VERSION}` as const;
 
 export const mqttTopics = {
@@ -225,7 +223,8 @@ export interface AptUpdateCommandPayload extends UpdateCommandFields {
   through: UpdatesThrough.Apt;
 }
 
-export type UpdateCommandPayload = BundleUpdateCommandPayload | AptUpdateCommandPayload;
+export type UpdateCommandPayload =
+  BundleUpdateCommandPayload | AptUpdateCommandPayload;
 
 export enum UpdateState {
   Downloading = 'downloading',

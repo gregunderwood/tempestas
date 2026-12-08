@@ -82,11 +82,35 @@ class AptUpdateSource implements AgentUpdateSource {
   }
 }
 
+const UPDATED_BY_HAND =
+  'This node is updated by hand, so it takes no updates from this page.';
+
+class HandUpdateSource implements AgentUpdateSource {
+  describeProblem(): string | null {
+    return UPDATED_BY_HAND;
+  }
+
+  findAvailableUpdate(): string | null {
+    return null;
+  }
+
+  isOffered(): boolean {
+    return false;
+  }
+
+  buildOrder(): UpdateOrder | null {
+    return null;
+  }
+}
+
 @Injectable()
 export class AgentUpdateSourcesService implements OnModuleInit {
   private readonly logger = new Logger(AgentUpdateSourcesService.name);
   private readonly bundles: BundleUpdateSource;
-  private readonly packages: AptUpdateSource;
+  private readonly sourcesByUpdatePath: Record<
+    UpdatesThrough,
+    AgentUpdateSource
+  >;
 
   constructor(
     agentReleases: AgentReleasesService,
@@ -97,7 +121,11 @@ export class AgentUpdateSourcesService implements OnModuleInit {
       agentReleases,
       readReleasesAddress(config.get<string>(AGENT_RELEASES_URL_SETTING, '')),
     );
-    this.packages = new AptUpdateSource(agentPackages);
+    this.sourcesByUpdatePath = {
+      [UpdatesThrough.Apt]: new AptUpdateSource(agentPackages),
+      [UpdatesThrough.Bundle]: this.bundles,
+      [UpdatesThrough.Hand]: new HandUpdateSource(),
+    };
   }
 
   onModuleInit(): void {
@@ -110,8 +138,9 @@ export class AgentUpdateSourcesService implements OnModuleInit {
   }
 
   forNode(node: UpdatableNode): AgentUpdateSource {
-    return node.updatesThrough === UpdatesThrough.Apt
-      ? this.packages
+    // An agent before contract 1.6 does not say, and only bundles reached it.
+    return node.updatesThrough
+      ? this.sourcesByUpdatePath[node.updatesThrough]
       : this.bundles;
   }
 }

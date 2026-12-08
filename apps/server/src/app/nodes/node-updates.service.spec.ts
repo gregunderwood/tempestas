@@ -597,6 +597,22 @@ describe('NodeUpdatesService for a node installed from the package', () => {
     );
   });
 
+  it('offers nothing to a node updated by hand, and says why', async () => {
+    const { service, sendUpdate } = await makeService({
+      nodes: [taldain({ updatesThrough: UpdatesThrough.Hand })],
+    });
+
+    await expect(
+      service.updateToOffered('taldain-uuid', '1.6.2'),
+    ).rejects.toMatchObject({
+      response: {
+        code: ApiErrorCode.UpdatesNotConfigured,
+        message: expect.stringContaining('updated by hand'),
+      },
+    });
+    expect(sendUpdate).not.toHaveBeenCalled();
+  });
+
   it('keeps sending bundles to a node that does not say it updates through apt', async () => {
     const { service, sendUpdate } = await makeService();
 

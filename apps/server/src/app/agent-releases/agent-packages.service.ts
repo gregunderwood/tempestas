@@ -34,6 +34,7 @@ export class AgentPackagesService implements OnModuleInit {
   private readonly indexAddresses: string[];
   private versions: PackagedAgentVersion[] = [];
   private problem: string | null = null;
+  private loggedProblems = new Set<string>();
 
   constructor(config: ConfigService) {
     this.indexAddresses = readIndexAddresses(
@@ -41,8 +42,9 @@ export class AgentPackagesService implements OnModuleInit {
     );
   }
 
-  async onModuleInit(): Promise<void> {
-    await this.refresh();
+  // Not awaited, so a missing mirror never holds up the server's start.
+  onModuleInit(): void {
+    void this.refresh();
   }
 
   @Interval(INDEX_REFRESH_MS)
@@ -51,6 +53,7 @@ export class AgentPackagesService implements OnModuleInit {
       this.indexAddresses.map((address) => this.readIndex(address)),
     );
     const failures = results.filter((result) => 'problem' in result);
+    this.logNewProblems(failures.map((failure) => failure.problem));
     const found = results.flatMap((result) =>
       'versions' in result ? result.versions : [],
     );
@@ -90,19 +93,24 @@ export class AgentPackagesService implements OnModuleInit {
         signal: AbortSignal.timeout(INDEX_FETCH_TIMEOUT_MS),
       });
       if (!response.ok) {
-        return this.noteProblem(`${packagesUrl} answered ${response.status}.`);
+        return { problem: `${packagesUrl} answered ${response.status}.` };
       }
       return { versions: readAgentVersions(await response.text()) };
     } catch (error: unknown) {
-      return this.noteProblem(
-        `${packagesUrl} could not be read: ${describeError(error)}.`,
-      );
+      return {
+        problem: `${packagesUrl} could not be read: ${describeError(error)}.`,
+      };
     }
   }
 
-  private noteProblem(problem: string): { problem: string } {
-    this.logger.warn(`No agent packages from the mirror: ${problem}`);
-    return { problem };
+  // Each refresh repeats a lasting problem, so it is logged once until it clears.
+  private logNewProblems(problems: string[]): void {
+    for (const problem of problems) {
+      if (!this.loggedProblems.has(problem)) {
+        this.logger.warn(`No agent packages from the mirror: ${problem}`);
+      }
+    }
+    this.loggedProblems = new Set(problems);
   }
 }
 

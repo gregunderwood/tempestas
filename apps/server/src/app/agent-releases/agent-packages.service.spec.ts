@@ -132,4 +132,19 @@ describe('AgentPackagesService', () => {
     );
     expect(agentPackages.findAvailableUpdate(runningAgent())).toBeNull();
   });
+
+  it('warns about a lasting problem once, not on every refresh', async () => {
+    const agentPackages = await readMirror({
+      'http://127.0.0.1:8642/release/': null,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    );
+
+    await agentPackages.refresh();
+    vi.unstubAllGlobals();
+
+    expect(Logger.prototype.warn).toHaveBeenCalledTimes(1);
+  });
 });
