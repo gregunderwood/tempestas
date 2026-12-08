@@ -37,11 +37,13 @@ forget_failed_runs() {
   systemctl reset-failed "$UNIT" "$ROLLBACK_UNIT" 2>/dev/null || true
 }
 
+# A version that cannot start must still install, so the unit's OnFailure can ask for the one before it.
 start_agent() {
   systemctl daemon-reload
   systemctl enable "$UNIT" >/dev/null
   forget_failed_runs
-  systemctl restart "$UNIT"
+  systemctl restart "$UNIT" ||
+    echo "tempestas-agent did not start; if it was updated through apt, it rolls back by itself." >&2
 }
 
 if [ "$1" = configure ]; then
