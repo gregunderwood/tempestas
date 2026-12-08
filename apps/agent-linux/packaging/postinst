@@ -5,6 +5,7 @@ SERVICE_USER=tempestas
 CONFIG_DIRECTORY=/etc/tempestas
 UNIT=tempestas-agent.service
 ROLLBACK_UNIT=tempestas-agent-update-rollback.service
+PENDING_UPDATE_RECORD=/var/lib/tempestas/agent/pending.json
 
 create_service_user() {
   if ! getent passwd "$SERVICE_USER" >/dev/null; then
@@ -42,8 +43,16 @@ start_agent() {
   systemctl daemon-reload
   systemctl enable "$UNIT" >/dev/null
   forget_failed_runs
-  systemctl restart "$UNIT" ||
-    echo "tempestas-agent did not start; if it was updated through apt, it rolls back by itself." >&2
+  systemctl restart "$UNIT" || explain_failed_start
+}
+
+# Only an update ordered from the Nodes page leaves the record its rollback needs.
+explain_failed_start() {
+  if [ -f "$PENDING_UPDATE_RECORD" ]; then
+    echo "tempestas-agent did not start; it asks for the version it ran before." >&2
+  else
+    echo "tempestas-agent did not start, and nothing rolls it back: see journalctl -u tempestas-agent." >&2
+  fi
 }
 
 if [ "$1" = configure ]; then
