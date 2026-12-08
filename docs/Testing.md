@@ -225,7 +225,7 @@ SCREENSHOTS_BASE_URL=http://localhost:4299 SCREENSHOTS_FOLDER=/tmp/held SCREENSH
 ```
 
 The stubs come from the checkout that runs the script, so a before shot of a fixture change runs
-from the base's checkout.
+from the base's checkout, with any shoot script the branch adds copied into it first.
 
 The fixture's node is `north-pi`, a made-up name from the sandbox's sample site. The e2e app's
 lint refuses a string naming a real host, so none reaches a frame.

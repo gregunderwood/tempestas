@@ -14,7 +14,7 @@ export function readScreenshotsFolder(defaultFolder: string): string {
 }
 
 // Two frames let a pinboard measure its cards and pack them before the shot.
-export async function waitForLayoutToSettle(page: Page): Promise<void> {
+async function waitForLayoutToSettle(page: Page): Promise<void> {
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>
