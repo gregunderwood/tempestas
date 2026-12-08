@@ -31,19 +31,21 @@ describe('summarizeNoProgress', () => {
     );
   });
 
-  it('says how far the temperature fell by night, to a tenth of a degree', () => {
+  it('says how far the temperature fell over the night window, to a tenth of a degree', () => {
     const [line] = summarizeNoProgress(statusWith([noProgress()]));
-    expect(line.change).toBe('temperature has fallen 0.3 °C');
+    expect(line.change).toBe(
+      'temperature has fallen 0.3 °C in the last 10 min',
+    );
   });
 
-  it('says how little CO2 rose by day, in whole ppm', () => {
+  it('says how little CO2 rose over the day window, in whole ppm', () => {
     const [line] = summarizeNoProgress(
       statusWith([noProgress({ metric: 'co2', risenBy: 4.4 })]),
     );
     expect(line.headline).toBe(
       'Greenhouse: CO₂ generator running without raising CO₂',
     );
-    expect(line.change).toBe('CO₂ has risen only 4 ppm');
+    expect(line.change).toBe('CO₂ has risen only 4 ppm in the last 5 min');
   });
 
   it('gives each zone its own line', () => {

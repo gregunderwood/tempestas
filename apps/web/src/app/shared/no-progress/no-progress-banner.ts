@@ -22,9 +22,8 @@ import { summarizeNoProgress } from './no-progress-summary';
           <p class="banner__headline" role="alert">{{ line.headline }}</p>
           <p>
             On since {{ line.turnedOnAt | date: 'HH:mm' }}, yet
-            {{ line.change }} in the minutes since its output should have shown.
-            Its flame may be out, a door left open, or the cold more than it can
-            make up: check the burner itself.
+            {{ line.change }}. Its flame may be out, a door left open, or the
+            cold more than it can make up: check the burner itself.
           </p>
         </div>
       </div>
