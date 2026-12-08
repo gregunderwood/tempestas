@@ -13,7 +13,7 @@ import {
   NO_UPDATE_SUMMARY,
 } from '@tempestas/domain';
 
-export const NODE_SLUG = 'elantris';
+export const NODE_SLUG = 'north-pi';
 export const NODE_DISPLAY_NAME = 'Greenhouse controller';
 export const ZONE_DISPLAY_NAME = 'Greenhouse';
 const SENSOR_ID = 'scd4x';
@@ -29,7 +29,7 @@ const BURNER_CO2_RISE_PPM = 46;
 
 export function buildNode(): Node {
   return {
-    id: 'node-elantris',
+    id: `node-${NODE_SLUG}`,
     slug: NODE_SLUG,
     displayName: NODE_DISPLAY_NAME,
     location: 'Greenhouse',
