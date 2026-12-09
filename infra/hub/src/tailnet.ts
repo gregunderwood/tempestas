@@ -1,6 +1,6 @@
 const TAILSCALE_REPOSITORY_FILE =
   'https://pkgs.tailscale.com/stable/amazon-linux/2023/tailscale.repo';
-// Under /run, which is memory only, and removed once the host has joined.
+// Under /run, which is memory only, and removed when the boot script exits.
 const AUTH_KEY_FILE = '/run/tailscale-auth-key';
 // An OAuth client secret joins as an auth key with these; the node is tagged and needs no approval.
 const OAUTH_SECRET_AS_AUTH_KEY = '?ephemeral=false&preauthorized=true';
@@ -22,10 +22,11 @@ export function buildJoinTailnetCommands(
     `curl -fsSL -o /etc/yum.repos.d/tailscale.repo ${TAILSCALE_REPOSITORY_FILE}`,
     'dnf install -y tailscale',
     'systemctl enable --now tailscaled',
+    // Set before the read, so the secret goes however the boot ends, a failed join included.
+    `trap 'rm -f ${AUTH_KEY_FILE}' EXIT`,
     ...writeAuthKeyFile(options),
     // The host keeps the VPC's resolver, which SSM, ECR and Let's Encrypt depend on.
     `tailscale up --auth-key=file:${AUTH_KEY_FILE} --hostname=${HUB_TAILNET_HOSTNAME} --advertise-tags=${HUB_TAILNET_TAG} --accept-dns=false --timeout=${JOIN_TIMEOUT}`,
-    `rm -f ${AUTH_KEY_FILE}`,
   ];
 }
 

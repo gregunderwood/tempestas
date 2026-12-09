@@ -65,6 +65,14 @@ describe('the hub host', () => {
     expect(userData).not.toContain('--auth-key="$(');
   });
 
+  it('removes the key file however the boot ends, a failed join included', () => {
+    const removeOnExit = userData.indexOf("trap 'rm -f /run/");
+    const readKey = userData.indexOf('aws ssm get-parameter');
+    expect(removeOnExit).toBeGreaterThan(-1);
+    expect(removeOnExit).toBeLessThan(readKey);
+    expect(removeOnExit).toBeGreaterThan(userData.lastIndexOf('set +x'));
+  });
+
   it('keeps the instance role out of reach of every container', () => {
     Template.fromStack(stacks.host).hasResourceProperties(
       'AWS::EC2::LaunchTemplate',
