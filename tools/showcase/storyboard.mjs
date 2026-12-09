@@ -4,6 +4,7 @@ import { VERDICTS, describeRun } from './red-green-proof.mjs';
 import { listMaskedCredentials } from './terminal-session.mjs';
 import {
   OUTCOMES as SCENARIO_OUTCOMES,
+  SCENARIO_COMPARISON_KIND,
   hasPassedAtHead,
 } from './scenario-comparison.mjs';
 import {
@@ -58,8 +59,7 @@ const BENCH_LEAD = /^(?:\*\*)?Bench run on ([A-Za-z0-9_-]+)(?::\*\*|\*\*:|:)/;
 const SCENARIO_LEAD =
   /^(?:\*\*)?Scenario run:(?:\*\*)?\s+`?([a-z0-9][a-z0-9-]*)`?/;
 const SCENARIO_COMMAND =
-  /\btools\/(?:sandbox\/scenario|showcase\/scenarios)\.sh\s+`?([a-z0-9][a-z0-9-]*)/;
-const SCENARIO_COMPARISON_KIND = 'scenario-comparison';
+  /\btools\/(?:sandbox\/scenario|showcase\/scenarios)\.sh\s+`?([a-z0-9][a-z0-9-]*)/g;
 const CAPPED_REVIEW_NOTE = 'Review stopped at the round-3 cap';
 const CONVENTIONAL_PREFIX = /^\w+(\([^)]*\))?!?:\s*/;
 const CLOSING_KEYWORD =
@@ -78,10 +78,15 @@ const SERVER_SOURCES = [
   SHARED_LIBRARIES,
 ];
 const SCENARIO_SOURCES = [
-  'apps/server/src/',
+  ...SERVER_SOURCES,
   'apps/sim/',
-  SHARED_LIBRARIES,
+  'apps/agent-linux/',
+  'apps/agent-micropython/',
+  'apps/broker/',
   'tools/sandbox/',
+  'tools/showcase/scenarios.sh',
+  'tools/showcase/scenarios.mjs',
+  'tools/showcase/scenario-comparison.mjs',
   INSTALLED_PACKAGES,
 ];
 const WEB_SOURCES = [
@@ -138,6 +143,8 @@ const RECAPTURE_COMMANDS = {
     `tools/showcase/red-green.sh ${context.pullRequest.number}`,
   terminal: (context, item) =>
     `tools/showcase/terminal.sh ${describePlanOption(context)}${context.pullRequest.number} ${item.id} -- ${readTerminalCommand(context, item) ?? '<command>'}`,
+  [SCENARIO_COMPARISON_KIND]: (context) =>
+    `tools/showcase/scenarios.sh ${describePlanOption(context)}${context.pullRequest.number}`,
   reel: (context) => `tools/showcase/reel.sh ${context.pullRequest.number}`,
 };
 
@@ -967,10 +974,22 @@ function isFailedProof(proof) {
   return Boolean(proof.failedBy);
 }
 
-// A captured comparison outranks a hand-run bullet, and one that failed at head outranks one that passed.
 function findScenarioRunStatus(context, proof) {
-  const scenario = readScenarioNamed(proof);
-  if (!scenario) return null;
+  const statuses = readScenariosNamed(proof).map((scenario) =>
+    findOneScenarioStatus(context, scenario),
+  );
+  if (statuses.length === 0) return null;
+  const failedStatus = statuses.find((status) => status?.failedBy);
+  if (failedStatus) return failedStatus;
+  if (statuses.includes(null)) return null;
+  return {
+    shownBy: statuses.map((status) => status.shownBy).join(', and '),
+    failedBy: null,
+  };
+}
+
+// A captured comparison outranks a hand-run bullet, and one that failed at head outranks one that passed.
+function findOneScenarioStatus(context, scenario) {
   const comparedRuns = listCurrentComparedRuns(context, scenario);
   const failedRun = comparedRuns.find(
     ({ compared }) => !hasPassedAtHead(compared),
@@ -993,8 +1012,11 @@ function findScenarioRunStatus(context, proof) {
   return null;
 }
 
-function readScenarioNamed(proof) {
-  return SCENARIO_COMMAND.exec(proof.replaceAll('`', ''))?.[1] ?? null;
+function readScenariosNamed(proof) {
+  const scenarios = [
+    ...proof.replaceAll('`', '').matchAll(SCENARIO_COMMAND),
+  ].map((match) => match[1]);
+  return [...new Set(scenarios)];
 }
 
 function listCurrentComparedRuns(context, scenario) {

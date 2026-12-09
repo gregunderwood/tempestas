@@ -69,7 +69,8 @@ These rules are not optional:
 
 - **A safety item is mandatory** when the change touches a relay, a failsafe level, GPIO, the
   dead-man, a retained or command topic, or the hardware seam. State the invariant and name the
-  specs or bench run that prove it.
+  specs, scenarios or bench run that prove it, each scenario as its own
+  `tools/sandbox/scenario.sh <name>`.
 - **A rule or control change gets a scenario comparison**: the same scenarios run on the base and
   the branch, named in `details.scenarios` from `tools/sandbox/scenarios`.
 - **A change under `apps/server/src/app/rules` or the hardware seam, `apps/server/src/app/hardware`,

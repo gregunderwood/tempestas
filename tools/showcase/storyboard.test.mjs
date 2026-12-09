@@ -37,6 +37,7 @@ import {
   HEAD_RESULTS,
   SAFETY_ITEM_ID,
   SCENARIO,
+  SCENARIO_ITEM_ID,
   SCENARIO_PROOF,
   SCENARIOS_DATA_URL,
   buildPlanProvenByScenario,
@@ -844,9 +845,14 @@ describe('a scenario proof (#275)', () => {
   it('shows a stale comparison as planned, never proven', () => {
     for (const changedFile of [
       'apps/server/src/app/rules/no-progress-check.ts',
+      'apps/server/webpack.config.js',
       'apps/sim/src/burner.ts',
+      'apps/agent-linux/src/failsafe.ts',
+      'apps/agent-micropython/src/relays.py',
+      'apps/broker/mosquitto/tempestas.acl',
       'libs/contracts/src/topics.ts',
       'tools/sandbox/scenarios/burner-will-not-light.json',
+      'tools/showcase/scenarios.mjs',
       'package-lock.json',
     ]) {
       const safety = buildSafetyScene({
@@ -861,6 +867,56 @@ describe('a scenario proof (#275)', () => {
       );
       assert.match(safety.narration, /To be proven by/, changedFile);
     }
+  });
+
+  it('names the command that plays a stale comparison again', () => {
+    const inputs = buildInputs({ plan: buildPlanProvenByScenario() });
+    const capture = buildScenarioCapture({
+      headResult: HEAD_RESULTS.passes,
+      commit: OLD_COMMIT,
+    });
+    const storyboard = buildStoryboard({
+      ...inputs,
+      evidence: [capture.item],
+      evidenceData: {
+        ...inputs.evidenceData,
+        [SCENARIOS_DATA_URL]: capture.comparison,
+      },
+      changedFilesSinceCapture: {
+        [OLD_COMMIT]: ['apps/agent-linux/src/failsafe.ts'],
+      },
+    });
+    assert.equal(
+      storyboard.stale.find((item) => item.id === SCENARIO_ITEM_ID).command,
+      `tools/showcase/scenarios.sh ${inputs.pullRequest.number}`,
+    );
+  });
+
+  it('proves a proof naming two scenarios only once both have passed', () => {
+    const proof = `tools/sandbox/scenario.sh ${SCENARIO} and tools/sandbox/scenario.sh stale-co2`;
+    const withOnlyOne = buildSafetyScene({
+      proof,
+      headResult: HEAD_RESULTS.passes,
+    });
+    assert.equal(withOnlyOne.content.proofs[0].shownBy, null);
+    const withBoth = buildSafetyScene({
+      proof,
+      headResult: HEAD_RESULTS.passes,
+      body: 'Closes #244.\n\nWhy.\n\n## Verified locally\n\n- **Scenario run: stale-co2.** It passed.\n',
+    });
+    assert.equal(
+      withBoth.content.proofs[0].shownBy,
+      'passing at head, abc1234, in the scenario comparison, and the scenario run of stale-co2 in Verified locally',
+    );
+  });
+
+  it('marks a proof naming two scenarios failed when either fails', () => {
+    const safety = buildSafetyScene({
+      proof: `tools/sandbox/scenario.sh stale-co2 and tools/sandbox/scenario.sh ${SCENARIO}`,
+      headResult: HEAD_RESULTS.fails,
+      body: 'Closes #244.\n\nWhy.\n\n## Verified locally\n\n- **Scenario run: stale-co2.** It passed.\n',
+    });
+    assert.equal(safety.content.isFailed, true);
   });
 
   it('counts a Verified locally bullet led by "Scenario run: <name>", bold or not', () => {
