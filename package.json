@@ -88,7 +88,6 @@
     "jsdom": "~22.1.0",
     "nx": "22.0.3",
     "prettier": "^3.3.0",
-    "ptah": "github:gregunderwood/ptah#39877a0ed6171793ecfdff8546df60fc9ddfd032",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "tslib": "^2.3.0",

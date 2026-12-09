@@ -63,7 +63,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@v7
 
-      - uses: ./.github/actions/install-dependencies
+      - run: npm ci
 
       - name: Refuse a tag whose packages carry other versions
         if: github.event_name == 'push'

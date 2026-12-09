@@ -1,6 +1,14 @@
 {
   "extraKnownMarketplaces": {
-    "ptah": { "source": { "source": "github", "repo": "gregunderwood/ptah" } }
+    "ptah": {
+      "source": {
+        "source": "github",
+        "repo": "gregunderwood/ptah",
+        "ref": "v0.2.0"
+      }
+    }
   },
-  "enabledPlugins": { "ptah@ptah": true }
+  "enabledPlugins": {
+    "ptah@ptah": true
+  }
 }

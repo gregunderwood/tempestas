@@ -14,7 +14,9 @@
     "commands": [
       "npx nx run-many -t lint,typecheck,test,build,migration-round-trip",
       "npx nx test server --coverage",
-      "npx nx test hub --coverage"
+      "npx nx test hub --coverage",
+      "tools/typecheck-ptah-scripts.sh",
+      "ptah doctor"
     ],
     "checkName": "gate"
   },
@@ -55,9 +57,17 @@
       "apps/server/src/app/hardware/",
       "apps/server/src/app/devices/",
       "apps/server/src/app/rules/",
+      "apps/server/src/app/nodes/",
+      "apps/server/src/app/readings/",
+      "apps/server/packaging/",
       "apps/agent-linux/",
       "apps/agent-micropython/",
-      "apps/broker/"
+      "apps/broker/",
+      "libs/domain/",
+      "tools/sandbox/",
+      "tools/relay-check.py",
+      "tools/probe-bench.sh",
+      "tools/lib/fake-stack.sh"
     ]
   },
   "app": {
@@ -98,7 +108,7 @@
   "walkthroughs": {
     "folder": "apps/web-e2e/src/walkthroughs",
     "suffix": ".walk.ts",
-    "record": "E2E_STACK_PLAYWRIGHT_CONFIG=apps/web-e2e/playwright.walkthrough.config.ts tools/e2e-stack.sh",
+    "record": "E2E_STACK_PLAYWRIGHT_CONFIG=apps/web-e2e/playwright.walkthrough.config.ts tools/with-ptah.sh tools/e2e-stack.sh",
     "recordingsFolder": "dist/showcase/walkthroughs"
   },
   "video": {
@@ -140,10 +150,8 @@
       "apps/server/src/",
       "apps/server/webpack.config.js",
       "libs/",
-      "tools/showcase-app.sh",
-      "tools/lib/fake-stack.sh",
-      "tools/lib/write-fake-agent-releases.mjs",
       "package-lock.json",
+      "tools/showcase-app.sh",
       "tools/seed-reading-history.mjs",
       "tools/seed-runtime-history.mjs",
       "tools/lib/"
@@ -167,11 +175,25 @@
       "apps/server/src/",
       "apps/server/webpack.config.js",
       "libs/",
+      "package-lock.json",
       "tools/showcase-app.sh",
-      "tools/lib/fake-stack.sh",
-      "tools/lib/write-fake-agent-releases.mjs",
+      "tools/lib/"
+    ],
+    "scenario-comparison": [
+      "apps/server/src/",
+      "apps/server/webpack.config.js",
+      "libs/",
+      "apps/sim/",
+      "apps/agent-linux/",
+      "apps/agent-micropython/",
+      "apps/broker/",
+      "tools/sandbox/",
+      "tools/scenario-comparison/",
       "package-lock.json"
     ]
+  },
+  "doctor": {
+    "allowedCopies": ["tools/lib/console.sh", "tools/lib/failure.sh"]
   },
   "media": {
     "stackName": "tempestas-pr-media",

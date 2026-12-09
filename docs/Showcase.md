@@ -19,7 +19,7 @@ run it:
 4. **Present**, after review: `ptah:present` builds a deck from the plan and the evidence and posts
    its link on the PR.
 
-The evidence kinds, the plan format, the manifest, every `npx ptah` command and the deck are
+The evidence kinds, the plan format, the manifest, every `ptah` command and the deck are
 described in the plugin's showcase reference, `plugins/ptah/reference/showcase.md` in ptah. This
 file covers only what is tempestas's own: the adapter, the app the tools start, the walkthroughs'
 page parts, the demos, and the scenario comparison.
@@ -30,23 +30,38 @@ page parts, the demos, and the scenario comparison.
   in any checkout or worktree is offered it once the folder is trusted. Install it once per
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the private
   `gregunderwood/ptah` repo, fetched with your own git credentials.
-- **The tools** are the `ptah` dev dependency in [../package.json](../package.json), pinned to a
-  ptah commit, so `npm ci` installs them and `npx ptah` runs them. Move the pin on purpose, in a PR
-  of its own. Run `npm ci` before `npx ptah`: without ptah installed, `npx` offers an unrelated npm
-  package of the same name.
+- **The tools** are installed once per machine, never as a dependency of this repo:
+  `npm install -g github:gregunderwood/ptah#v0.2.0`, which puts `ptah` on your `PATH`. ptah is
+  private and stays out of CI, so no workflow needs a token for it. Run it as `ptah`, not
+  `npx ptah`: without the global install, `npx` fetches an unrelated public package of that name.
+- **Both are pinned to the same ptah release**, `v0.2.0`: the tools by the tag you install, and the
+  marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
+  the pin moves, move both in a PR of their own, and reinstall the tools at the new tag.
+- **tempestas's own code that uses ptah finds it through the global install.**
+  [../tools/lib/ptah-install.sh](../tools/lib/ptah-install.sh) finds it for the stack tools, and
+  [../tools/with-ptah.sh](../tools/with-ptah.sh) runs a walkthrough's or demo's Playwright with
+  ptah linked into `dist/`, so ptah's recorder uses this repo's `@playwright/test`. CI's
+  `typecheck` skips the scripts that import ptah;
+  [../tools/typecheck-ptah-scripts.sh](../tools/typecheck-ptah-scripts.sh) checks them in the
+  local gate.
 - **Change the process in ptah, never here.** A fix to a skill or a capture tool is a ptah issue and
-  PR, then a pin bump here.
+  PR, then a pin bump here. `ptah doctor`, in the local gate, fails on any copy of a ptah skill or
+  tool, and on settings that do not enable the plugin.
 
 ## Key files
 
 - [../ptah.config.json](../ptah.config.json) — the adapter: what tempestas is, for the plugin and
-  the tools. `npx ptah config check` says whether it is valid, `npx ptah config show` prints it with
+  the tools. `ptah config check` says whether it is valid, `ptah config show` prints it with
   the defaults filled in
 - [../tools/showcase-app.sh](../tools/showcase-app.sh) — the app `ptah screenshots` and
   `ptah api-examples` start on each side: the fake-driver stack from
   [../tools/lib/fake-stack.sh](../tools/lib/fake-stack.sh)
 - [../tools/e2e-stack.sh](../tools/e2e-stack.sh) — the e2e stack `ptah walkthrough` and
   `ptah video` record on
+- [../tools/lib/ptah-install.sh](../tools/lib/ptah-install.sh),
+  [../tools/with-ptah.sh](../tools/with-ptah.sh) and
+  [../tools/typecheck-ptah-scripts.sh](../tools/typecheck-ptah-scripts.sh) — find this machine's
+  ptah, run Playwright against it, and typecheck the scripts that import it
 - [../tools/lib/ptah-libraries.sh](../tools/lib/ptah-libraries.sh) — lets tempestas's stack tools
   share ptah's stack locks, so a tool nested under a ptah capture runs inside its turn
 - [../apps/web-e2e/src/support/walkthrough.ts](../apps/web-e2e/src/support/walkthrough.ts) —
@@ -62,10 +77,17 @@ page parts, the demos, and the scenario comparison.
 
 [../ptah.config.json](../ptah.config.json) tells ptah:
 
-- **The gate**: the `run-many` line and both coverage runs, and the `gate` check `present` waits for.
+- **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck and
+  `ptah doctor`, and the `gate` check
+  `present` waits for.
 - **The safety doc and its triggers**: [Safety.md](Safety.md), read first by the planner and the
-  reviewer when a change touches the hardware seam, devices, rules, either agent or the broker,
-  anything that can energise a relay. A safety item is then mandatory.
+  reviewer, and a safety item made mandatory, when a change touches anything Safety.md governs:
+  the hardware seam, devices, rules, node admission, readings, the server's `postinst`, either
+  agent, the broker, the MQTT contract in `libs/domain`, the sandbox, and the bench and fake-stack
+  tools. Add a path here when Safety.md takes on a new one.
+- **What tempestas asks of two evidence kinds**: an `event-timeline` names the MQTT topics with their
+  retain flag and QoS, before and after; `api-examples` cover the happy path and each
+  `ApiErrorCode` the endpoint can answer.
 - **What exists**: pages read from `app.routes.ts` and the report tabs, API routes from the
   server's controllers, scenarios from `tools/sandbox/scenarios`.
 - **How to start the app**: `tools/showcase-app.sh`, on ports 7020 and 4220 for screenshots and
@@ -76,7 +98,11 @@ page parts, the demos, and the scenario comparison.
 - **Where media goes**: the `tempestas-pr-media` stack in `ca-central-1`, through the `wayfinder`
   profile, under `pr/tempestas/<pr>/`. PRs captured before ptah keep their media under `pr/<pr>/`.
 - **What makes evidence stale**: for screenshots, walkthroughs and API examples, the app's sources
-  and what sets each up; any other kind counts the whole checkout.
+  and what sets each up; for a scenario comparison, the server, `apps/sim`, both agents, the broker,
+  `libs`, the sandbox and the comparison tool; any other kind counts the whole checkout.
+- **Copies kept on purpose**: `tools/lib/console.sh` and `tools/lib/failure.sh`, under
+  `doctor.allowedCopies`, since the deploy and release scripts source them on boxes with no
+  `node_modules`.
 
 Change the adapter, not ptah, when tempestas changes one of these.
 
@@ -105,8 +131,8 @@ tempestas's page parts: the 80-pixel header that stays over the page, and Materi
 selects and options. How to write one is in [the walkthroughs README](../apps/web-e2e/src/walkthroughs/README.md).
 
 ```bash
-npx ptah walkthrough <pr> [name...]        # records on the e2e stack and posts them on the PR
-npx ptah walkthrough --local [name...]     # records them and writes the player page, posting nothing
+ptah walkthrough <pr> [name...]            # records on the e2e stack and posts them on the PR
+ptah walkthrough --local [name...]         # records them and writes the player page, posting nothing
 ```
 
 The hub's walkthroughs, in `apps/web-e2e/src/hub-walkthroughs/`, record against the hub stack
@@ -120,7 +146,7 @@ does that, against the dev box's own web app:
 
 ```bash
 DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demos \
-  npx playwright test --config apps/web-e2e/playwright.demo.config.ts apps/web-e2e/src/demos/admit-the-box.demo.ts
+  tools/with-ptah.sh npx playwright test --config apps/web-e2e/playwright.demo.config.ts apps/web-e2e/src/demos/admit-the-box.demo.ts
 ```
 
 - **The scripts are `apps/web-e2e/src/demos/*.demo.ts`**, written with the same verbs and recorded
@@ -138,6 +164,9 @@ DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demo
 ptah has no demo mode yet, so this runs Playwright directly and makes no GIF:
 [ptah#16](https://github.com/gregunderwood/ptah/issues/16). Nor can a terminal session reach the
 dev box yet, for the install chapter's typed session: [ptah#13](https://github.com/gregunderwood/ptah/issues/13).
+Its step script stays here, in
+[../tools/demo-box/install-first-controller.steps](../tools/demo-box/install-first-controller.steps),
+ready for when it does.
 
 ## Comparing scenarios
 
@@ -192,15 +221,21 @@ since each checks a promise in [Safety.md](Safety.md) that such a change could b
 `burner-sticks-on` is left out while it fails on every checkout: nothing yet notices a burner that
 keeps burning after the leader turned it off. Add it once that check exists.
 
+A safety proof that names `tools/sandbox/scenario.sh <name>` is proven by that scenario passing at
+head in the comparison, or by a Verified locally bullet that opens `**Scenario run: <name>.**`.
+ptah's `present` does not read either yet, so its deck shows such a proof as planned:
+[ptah#23](https://github.com/gregunderwood/ptah/issues/23).
+
 ## What ptah does not do yet
 
-tempestas dropped its copies of the tools when it moved to ptah, including four changes made here
+tempestas dropped its copies of the tools when it moved to ptah, including five changes made here
 while ptah was being extracted. Each is a ptah issue rather than a copy kept here:
 
 - Typed terminal sessions on the dev box: [ptah#13](https://github.com/gregunderwood/ptah/issues/13)
 - apt's pinned progress bar in a terminal recording: [ptah#14](https://github.com/gregunderwood/ptah/issues/14)
 - A review answer's bare or linked lead, read by `present`: [ptah#15](https://github.com/gregunderwood/ptah/issues/15)
 - Demos on the dev box: [ptah#16](https://github.com/gregunderwood/ptah/issues/16)
+- A scenario run proving a safety item, in `present` (#325): [ptah#23](https://github.com/gregunderwood/ptah/issues/23)
 - Waiting for the app's own setup before sending API requests: [ptah#20](https://github.com/gregunderwood/ptah/issues/20)
 
 ## When to update this file

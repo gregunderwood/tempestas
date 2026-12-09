@@ -169,10 +169,11 @@ changes what a page shows posts before-and-after screenshots at desktop and phon
 review, and the reviewer compares them:
 
 ```bash
-npx ptah screenshots 138 dashboard nodes nodes/sim-pi       # <pr> then page paths
-npx ptah screenshots --after-only 138 reports/new-report    # a page that did not exist before
-npx ptah screenshots --history 139 reports/runtime           # with 30 days of simulated history
-npx ptah screenshots 192 reports=reports/freeze-margin       # a page that moved: <before>=<after>
+ptah screenshots 138                                    # every screenshots item in the plan, each in its own comment
+ptah screenshots 138 dashboard nodes nodes/sim-pi       # <pr> then page paths
+ptah screenshots --after-only 138 reports/new-report    # a page that did not exist before
+ptah screenshots --history 139 reports/runtime           # with 30 days of simulated history
+ptah screenshots 192 reports=reports/freeze-margin       # a page that moved: <before>=<after>
 ```
 
 A page given as `<before>=<after>` is shot at the first path on the base and the second on the PR,
@@ -231,7 +232,7 @@ bucket's stack; the adapter, [../ptah.config.json](../ptah.config.json), names i
 - **Uploading needs AWS credentials.** Sign in with `aws login --profile wayfinder`. A sign-in that
   has expired stops the tools before they record anything.
 
-To create the stack, or to change it after ptah changes its template, run `npx ptah media-deploy`.
+To create the stack, or to change it after ptah changes its template, run `ptah media-deploy`.
 
 Earlier PRs stored their media on the `pr-screenshots` branch. That branch is frozen: nothing
 is added to it, and old comments still link to it. **Never delete or force-push it**, or the

@@ -2,7 +2,7 @@ import type { Browser } from '@playwright/test';
 import {
   recordWalkthrough,
   type PageParts,
-  type Walkthrough as RecordedStory,
+  type Walkthrough as PtahWalkthrough,
 } from 'ptah/walkthrough';
 import { findField, findOpenDialog, findOption } from './dialog';
 import { test, type StackApi } from './stack';
@@ -14,7 +14,7 @@ export interface StackHands {
 }
 
 export interface Walkthrough extends Omit<
-  RecordedStory,
+  PtahWalkthrough,
   'prepare' | 'cleanUp'
 > {
   prepare?: (hands: StackHands) => Promise<void>;

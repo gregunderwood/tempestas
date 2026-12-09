@@ -104,7 +104,7 @@ started with, and the hub only allows plain HTTP to an issuer on this machine.
 
 `npx nx record-hub-walkthroughs web-e2e` records the walkthroughs in
 `apps/web-e2e/src/hub-walkthroughs/` against that stack. They have their own folder because
-`npx ptah walkthrough` records every walkthrough in `src/walkthroughs/` on the controller's
+`ptah walkthrough` records every walkthrough in `src/walkthroughs/` on the controller's
 e2e stack, which has no hub.
 
 ### Setting up Google

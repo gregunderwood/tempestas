@@ -48,6 +48,8 @@ npx nx run-many -t lint,typecheck,test,build,migration-round-trip    # the gate 
 npx nx test server --coverage         # also the gate: thresholds are checked ONLY here
 npx nx test hub --coverage            # and the hub's sign-in and session thresholds
                                       # GitHub Actions runs both on every PR: .github/workflows/gate.yml
+tools/typecheck-ptah-scripts.sh       # local gate only: the walkthrough and demo scripts that import ptah
+ptah doctor                           # local gate only: no local copy of a ptah skill or tool
 npx nx test server                    # one project
 npx nx e2e web-e2e                    # Playwright smoke test, stubbed API and socket; not in the gate
 tools/e2e-stack.sh                    # Playwright use cases on a real server with the fake driver; not in the gate
@@ -75,15 +77,18 @@ npx prettier --write .                # format
 
 ## Workflow: issue, branch, PR
 
-Work is tracked on GitHub (`gregunderwood/tempestas`, private) with `gh`.
+Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
 
 - **An issue first** for anything bigger than a typo: what and why, and how we will know it is
   done. A bug found mid-task becomes its own issue rather than a silent detour.
 - **A branch per issue**, off `main`: `<issue#>-<short-slug>`, e.g. `12-zones-page`.
 - **The cycle comes from [ptah](https://github.com/gregunderwood/ptah)**: its plugin, declared in
   [.claude/settings.json](.claude/settings.json), gives every session the rules and the four
-  skills below, and its tools run as `npx ptah`, configured by [ptah.config.json](ptah.config.json).
-  Install the plugin once per machine with `claude plugin install ptah@ptah --scope project`.
+  skills below, and its tools run as `ptah`, configured by [ptah.config.json](ptah.config.json).
+  Both are pinned to the same ptah release, moved together. Install both once per machine:
+  `npm install -g github:gregunderwood/ptah#v0.2.0` and
+  `claude plugin install ptah@ptah --scope project`. ptah is private and never runs in CI; its
+  `ptah doctor` runs in the local gate.
   **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).
 - **When an issue starts, plan its showcase** with the `ptah:plan-showcase` skill: the evidence its
   PR will show, posted on the issue before any code.

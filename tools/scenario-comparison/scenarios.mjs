@@ -3,10 +3,6 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import {
-  readCapturePlan,
-  selectEvidence,
-} from 'ptah/showcase/capture-plan.mjs';
 import { listKnownScenarioNames } from './sandbox-scenarios.mjs';
 import {
   SCENARIO_COMPARISON_KIND,
@@ -77,7 +73,18 @@ async function writeItems(options, namedScenarios) {
   writeJson(options.out, items);
 }
 
+// ptah is installed per machine rather than in the repo, so compare.sh says where.
+async function importCapturePlan() {
+  const toolsRoot = process.env['PTAH_TOOLS_ROOT'];
+  if (!toolsRoot)
+    throw new Error('PTAH_TOOLS_ROOT must name the installed ptah');
+  return import(
+    pathToFileURL(join(toolsRoot, 'tools/showcase/capture-plan.mjs')).href
+  );
+}
+
 async function readPlannedItems(options) {
+  const { readCapturePlan, selectEvidence } = await importCapturePlan();
   const plan = await readCapturePlan({
     pullRequest: options['pull-request'],
     planFile: options.plan,

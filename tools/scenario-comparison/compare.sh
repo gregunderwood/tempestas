@@ -63,7 +63,7 @@ require_plan_or_scenarios() {
 read_scenarios() {
   local scenario_source=("${PLAN_SOURCE[@]}")
   [[ ${#NAMED_ARGUMENTS[@]} -eq 0 ]] || scenario_source=("${NAMED_ARGUMENTS[@]}")
-  node "$SCENARIOS" items "${scenario_source[@]}" --out "$WORK_DIR/items.json" ||
+  PTAH_TOOLS_ROOT="$TOOLS_ROOT" node "$SCENARIOS" items "${scenario_source[@]}" --out "$WORK_DIR/items.json" ||
     fail "could not find the scenarios to play"
 }
 

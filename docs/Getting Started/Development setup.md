@@ -9,8 +9,8 @@ Everything up to phase 7 runs on the Mac with **no Pi, no broker and no relays**
 - Docker (local Postgres only; production Postgres on the Pi is native apt)
 - `mosquitto-clients` for phase 7 onward (`brew install mosquitto`)
 - Google Chrome, for the e2e specs, which run in the installed Chrome rather than a downloaded one
-- ffmpeg, for the ptah tools that record video (`sudo apt install ffmpeg`, or `brew install
-ffmpeg`). Set `FFMPEG` to use one that is not on the `PATH`
+- ffmpeg, for the ptah tools that record video (`sudo apt install ffmpeg`, or
+  `brew install ffmpeg`). Set `FFMPEG` to use one that is not on the `PATH`
 
 ## Develop against the simulator, not the greenhouse
 
@@ -47,6 +47,16 @@ npm run migration:run
 npx nx serve server           # http://localhost:7000/api
 npx nx serve web              # http://localhost:4200
 ```
+
+The development cycle's tools come from [ptah](https://github.com/gregunderwood/ptah), which is
+private and is installed once per machine rather than by `npm ci`:
+
+```bash
+npm install -g github:gregunderwood/ptah#v0.2.0     # the tag .claude/settings.json pins
+claude plugin install ptah@ptah --scope project      # after trusting the folder in Claude Code
+```
+
+See [Showcase.md](../Showcase.md#setting-it-up) for why both are pinned to one release.
 
 `apps/server/.env` is **gitignored**; `apps/server/.env.example` is the committed template and its
 defaults work as-is — 5433, `HARDWARE_DRIVER=fake`, `TEMPESTAS_TZ=America/Vancouver`. Port **5433**,
