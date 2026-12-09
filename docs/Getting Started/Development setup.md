@@ -52,7 +52,7 @@ The development cycle's tools come from [ptah](https://github.com/gregunderwood/
 private and is installed once per machine rather than by `npm ci`:
 
 ```bash
-npm install -g github:gregunderwood/ptah#v0.2.1     # the tag .claude/settings.json pins
+npm install -g github:gregunderwood/ptah#v0.3.0     # the tag .claude/settings.json pins
 claude plugin install ptah@ptah --scope project      # after trusting the folder in Claude Code
 ```
 
