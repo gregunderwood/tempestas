@@ -35,6 +35,14 @@ export enum ApiErrorCode {
   /** Only the hub's owner may do this. */
   OwnerOnly = 'OWNER_ONLY',
   PersonAlreadyInvited = 'PERSON_ALREADY_INVITED',
+  /** No one the owner invited has that email. */
+  PersonNotInvited = 'PERSON_NOT_INVITED',
+  /** A site with that slug is already entered. */
+  SiteAlreadyEntered = 'SITE_ALREADY_ENTERED',
+  /** The person already holds a grant on that site. */
+  SiteGrantExists = 'SITE_GRANT_EXISTS',
+  /** The signed-in person holds no grant on that site. */
+  SiteAccessDenied = 'SITE_ACCESS_DENIED',
   /** A change came from a page other than the hub's own, such as a site's subdomain. */
   ForeignOrigin = 'FOREIGN_ORIGIN',
   ValidationFailed = 'VALIDATION_FAILED',

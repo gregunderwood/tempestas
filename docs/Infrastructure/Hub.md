@@ -7,7 +7,8 @@ steps, open the sites you have been given. It is two apps in this monorepo:
 
 - **`apps/hub`**, NestJS with its own PostgreSQL database. It signs people in, keeps their
   sessions, and issues the single-use tickets that will carry a person to a site's subdomain.
-- **`apps/hub-web`**, Angular, with the sign-in page, a signed-in home and the refusal page.
+- **`apps/hub-web`**, Angular, with the sign-in page, the sites a person may open, the owner's
+  access page and the refusal page.
 
 It never talks to a controller, a node or the broker. Nothing here changes what can reach a
 relay. Reaching a site's dashboard through the hub is a later issue, with its own section in
@@ -21,6 +22,8 @@ relay. Reaching a site's dashboard through the hub is a later issue, with its ow
 - [../../apps/hub/src/app/auth/sign-in.service.ts](../../apps/hub/src/app/auth/sign-in.service.ts): who gets in
 - [../../apps/hub/src/app/auth/sessions.service.ts](../../apps/hub/src/app/auth/sessions.service.ts): sessions, refresh rotation and reuse detection
 - [../../apps/hub/src/app/tickets/site-tickets.service.ts](../../apps/hub/src/app/tickets/site-tickets.service.ts): hand-off tickets
+- [../../apps/hub/src/app/sites/grants.service.ts](../../apps/hub/src/app/sites/grants.service.ts): who may view which site, and the history of every grant and revoke
+- [../../apps/hub/src/app/sites/site-hand-off.service.ts](../../apps/hub/src/app/sites/site-hand-off.service.ts): the only way to a site's ticket
 - [../../apps/hub/src/testing/fake-oidc-issuer.ts](../../apps/hub/src/testing/fake-oidc-issuer.ts): the OpenID provider used in tests, walkthroughs and local development
 - [../../apps/hub/src/app/hub.api.postgres.ts](../../apps/hub/src/app/hub.api.postgres.ts): the whole sign-in over HTTP, against real Postgres
 - [../../infra/hub/src/hub-config.ts](../../infra/hub/src/hub-config.ts): the hub's AWS stacks, as one nuwa config
@@ -75,15 +78,43 @@ URLs. A site's subdomain will get its own cookie from a single-use ticket instea
 - **All cookies are host-only**, `Secure`, `HttpOnly`, and named `__Host-…`, so a page served from
   a site's subdomain can never set or read them.
 
+### Sites and grants
+
+A site is a slug, which becomes its subdomain, a display name and its leader's tailnet address.
+The owner enters each one from a shell. A grant gives one invited person one role on one site,
+and the only role is `viewer`: the `site_grants` table refuses any other, as does the API. Nobody
+can change anything at a site through the hub; the owner does that over Tailscale directly.
+
+- **Every grant and revoke** writes a line to `site_grant_events`, in the same transaction, with
+  who did it and when. Revoking deletes the live grant and any unredeemed ticket for that person
+  and site.
+- **The sites list** shows the owner every site, to manage it, and anyone else only the sites
+  they hold a grant on, read fresh on every request.
+- **A ticket** goes only to a person holding a live grant on that site, the owner included, so the
+  owner lists every site but opens only those they granted themselves with `grant-viewer`. Anyone
+  else gets 403 `SITE_ACCESS_DENIED` and no ticket row is written; an unknown site is 404. Issuing
+  holds the grant row `FOR SHARE`, so a revoke at the same moment waits and then deletes the
+  ticket.
+
+| Request                                    | Who       | Does                                       |
+| ------------------------------------------ | --------- | ------------------------------------------ |
+| `GET /api/sites`                           | signed in | every site for the owner, else the granted |
+| `POST /api/sites/:slug/ticket`             | signed in | a hand-off ticket, with a live grant only  |
+| `GET /api/sites/access`                    | owner     | every site, its viewers and its history    |
+| `POST /api/sites/:slug/grants`             | owner     | grants `{ email, role: 'viewer' }`         |
+| `DELETE /api/sites/:slug/grants/:personId` | owner     | revokes that person's grant                |
+
 ### Owner commands
 
-| Request                        | Who     | Does                                |
-| ------------------------------ | ------- | ----------------------------------- |
-| `GET /api/people`              | owner   | everyone invited, oldest first      |
-| `POST /api/people/invitations` | owner   | invites `{ email }`; 409 when known |
-| `GET /api/sessions`            | owner   | every unexpired, unended session    |
-| `DELETE /api/sessions/:id`     | owner   | ends that session now               |
-| `node main.js invite <email>`  | a shell | invites before anyone can sign in   |
+| Request                                                        | Who     | Does                                   |
+| -------------------------------------------------------------- | ------- | -------------------------------------- |
+| `GET /api/people`                                              | owner   | everyone invited, oldest first         |
+| `POST /api/people/invitations`                                 | owner   | invites `{ email }`; 409 when known    |
+| `GET /api/sessions`                                            | owner   | every unexpired, unended session       |
+| `DELETE /api/sessions/:id`                                     | owner   | ends that session now                  |
+| `node main.js invite <email>`                                  | a shell | invites before anyone can sign in      |
+| `node main.js add-site <slug> <leader address> <display name>` | a shell | enters a site                          |
+| `node main.js grant-viewer <slug> <email>`                     | a shell | grants viewer, recorded as the owner's |
 
 ### Running it locally
 
@@ -92,14 +123,16 @@ docker compose up -d
 docker exec tempestas-db psql -U tempestas -c "CREATE DATABASE tempestas_hub"
 cp apps/hub/.env.example apps/hub/.env
 npx nx build hub && node dist/apps/hub/main.js migrate:run
-node dist/apps/hub/main.js invite visitor@example.com
+tools/seed-hub-development.sh   # two made-up sites, invites, viewer on one for the visitor
 npx nx fake-issuer hub          # an OpenID provider on :7199, no Google needed
 node dist/apps/hub/main.js      # the hub on :7100
 npx nx serve hub-web            # http://localhost:4300
 ```
 
-The fake issuer offers four accounts: the owner, an invited visitor, a stranger nobody invited,
-and an account whose email is not verified. It only accepts the redirect addresses it was
+The fake issuer offers five accounts: the owner, an invited visitor, an invited newcomer, a
+stranger nobody invited, and an account whose email is not verified. The seed invites the visitor
+and the newcomer; `--without-grants` leaves the visitor with no grant, as the grants walkthrough
+expects. It only accepts the redirect addresses it was
 started with, and the hub only allows plain HTTP to an issuer on this machine.
 
 `npx nx record-hub-walkthroughs web-e2e` records the walkthroughs in

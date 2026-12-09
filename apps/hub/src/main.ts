@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { type INestApplicationContext, Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { config as loadEnvironmentFile } from 'dotenv';
@@ -14,10 +14,46 @@ import {
 import { HUB_CONFIG } from './app/config/config.module';
 import type { HubConfig } from './app/config/hub-config';
 import { PeopleService } from './app/people/people.service';
+import { GrantsService } from './app/sites/grants.service';
+import { SitesService } from './app/sites/sites.service';
 import { runMigrationCommand } from './migrate';
 
 const MIGRATION_COMMAND_PREFIX = 'migrate:';
-const INVITE_COMMAND = 'invite';
+
+type ShellCommand = (
+  application: INestApplicationContext,
+  commandArguments: string[],
+) => Promise<string>;
+
+interface ShellCommandEntry {
+  usage: string;
+  minimumArguments: number;
+  run: ShellCommand;
+}
+
+/** For the owner at a shell, e.g. the first invitations before anyone can sign in to send them. */
+const SHELL_COMMANDS = new Map<string, ShellCommandEntry>([
+  [
+    'invite',
+    { usage: 'invite <email>', minimumArguments: 1, run: inviteByEmail },
+  ],
+  [
+    'add-site',
+    {
+      usage: 'add-site <slug> <leader tailnet address> <display name>',
+      minimumArguments: 3,
+      run: enterSite,
+    },
+  ],
+  [
+    'grant-viewer',
+    {
+      usage: 'grant-viewer <slug> <email>',
+      minimumArguments: 2,
+      run: grantViewerAsOwner,
+    },
+  ],
+]);
 
 async function serveHub(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(
@@ -33,24 +69,55 @@ async function serveHub(): Promise<void> {
   );
 }
 
-/** For the owner at a shell, e.g. the first invitations before anyone can sign in to send them. */
-async function inviteFromCommandLine(
-  email: string | undefined,
+async function inviteByEmail(
+  application: INestApplicationContext,
+  [email]: string[],
+): Promise<string> {
+  const invited = await application.get(PeopleService).invite(email, null);
+  return `Invited ${invited.email}`;
+}
+
+async function enterSite(
+  application: INestApplicationContext,
+  [slug, leaderAddress, ...displayNameWords]: string[],
+): Promise<string> {
+  const site = await application
+    .get(SitesService)
+    .enter({ slug, leaderAddress, displayName: displayNameWords.join(' ') });
+  return `Entered ${site.slug} (${site.displayName}) at ${site.leaderAddress}`;
+}
+
+async function grantViewerAsOwner(
+  application: INestApplicationContext,
+  [slug, email]: string[],
+): Promise<string> {
+  const owner = await application.get(PeopleService).findOwner();
+  if (!owner) {
+    throw new Error('The hub has no owner yet; set HUB_OWNER_EMAIL');
+  }
+  const grant = await application
+    .get(GrantsService)
+    .grant(slug, email, 'viewer', owner);
+  return `Granted viewer on ${slug} to ${grant.personEmail}`;
+}
+
+async function runShellCommand(
+  entry: ShellCommandEntry,
+  commandArguments: string[],
 ): Promise<number> {
-  if (!email) {
-    Logger.error('Usage: main.js invite <email>');
+  if (commandArguments.length < entry.minimumArguments) {
+    Logger.error(`Usage: main.js ${entry.usage}`);
     return EXIT_FAILURE;
   }
-  const app = await NestFactory.createApplicationContext(AppModule, {
+  const application = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error'],
   });
   try {
-    const invited = await app.get(PeopleService).invite(email, null);
     // Not Logger: the context logs errors only, which would hide this.
-    process.stdout.write(`Invited ${invited.email}\n`);
+    process.stdout.write(`${await entry.run(application, commandArguments)}\n`);
     return EXIT_SUCCESS;
   } finally {
-    await app.close();
+    await application.close();
   }
 }
 
@@ -63,7 +130,8 @@ function runCommandAndExit(command: Promise<number>): void {
     });
 }
 
-const [, , command, argument] = process.argv;
+const [, , command, ...commandArguments] = process.argv;
+const shellCommand = SHELL_COMMANDS.get(command ?? '');
 if (command?.startsWith(MIGRATION_COMMAND_PREFIX)) {
   loadEnvironmentFile({ path: ENVIRONMENT_FILES, quiet: true });
   runCommandAndExit(
@@ -72,8 +140,8 @@ if (command?.startsWith(MIGRATION_COMMAND_PREFIX)) {
       readProcessEnvironment,
     ),
   );
-} else if (command === INVITE_COMMAND) {
-  runCommandAndExit(inviteFromCommandLine(argument));
+} else if (shellCommand) {
+  runCommandAndExit(runShellCommand(shellCommand, commandArguments));
 } else {
   serveHub().catch((error: unknown) => {
     Logger.error(`Hub failed to start: ${String(error)}`);

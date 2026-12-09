@@ -5,6 +5,11 @@ const DEVELOPMENT_ACCOUNTS: FakeAccount[] = [
   { email: 'owner@example.com', name: 'Owen Owner', isEmailVerified: true },
   { email: 'visitor@example.com', name: 'Vera Visitor', isEmailVerified: true },
   {
+    email: 'newcomer@example.com',
+    name: 'Nia Newcomer',
+    isEmailVerified: true,
+  },
+  {
     email: 'stranger@example.com',
     name: 'Sam Stranger',
     isEmailVerified: true,

@@ -15,5 +15,16 @@ export const signedOutOnly: CanActivateFn = async () => {
   const auth = inject(HubAuthService);
   const router = inject(Router);
   const person = await auth.loadPerson();
-  return person ? router.parseUrl(HUB_PAGE_PATHS.home) : true;
+  return person ? router.parseUrl(HUB_PAGE_PATHS.sites) : true;
+};
+
+/** Only a convenience: the hub itself refuses every owner request from anyone else. */
+export const ownerOnly: CanActivateFn = async () => {
+  const auth = inject(HubAuthService);
+  const router = inject(Router);
+  const person = await auth.loadPerson();
+  if (!person) {
+    return router.parseUrl(HUB_PAGE_PATHS.signIn);
+  }
+  return person.isOwner ? true : router.parseUrl(HUB_PAGE_PATHS.sites);
 };
