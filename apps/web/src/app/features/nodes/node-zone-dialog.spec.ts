@@ -20,12 +20,14 @@ const GREENHOUSE = {
   slug: 'greenhouse',
   displayName: 'Greenhouse',
   rulesConfig: RULES_OFF,
+  updatedAt: PUMPHOUSE.updatedAt,
 } as Zone;
 const SEED_ROOM = {
   id: 'z2',
   slug: 'seed-room',
   displayName: 'Seed room',
   rulesConfig: RULES_OFF,
+  updatedAt: PUMPHOUSE.updatedAt,
 } as Zone;
 
 interface DialogSetting {
