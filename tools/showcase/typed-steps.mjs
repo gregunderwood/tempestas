@@ -1,4 +1,4 @@
-// Reads a typed session's step script, for tools/showcase/typed-session.mjs and the host rule in real-hosts.mjs.
+// Reads a typed session's step script, for tools/showcase/typed-session.mjs and the host rule in recording-rules.mjs.
 
 export const WAIT_SECONDS_BY_DEFAULT = 30;
 export const KEYS = {

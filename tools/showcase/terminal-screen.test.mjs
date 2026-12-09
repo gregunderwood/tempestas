@@ -103,6 +103,12 @@ describe('the alternate screen', () => {
     assert.equal(screen.readTranscript(), '$ menu\njoin\n$');
   });
 
+  it('keeps what was above a full-screen program that never left', () => {
+    const screen = new TerminalScreen({ columns: 20, rows: 2 });
+    screen.write('$ menu\r\n\u001b[?1049h\u001b[HMenu box');
+    assert.equal(screen.readTranscript(), '$ menu\n\nMenu box');
+  });
+
   it('keeps nothing the program drew in the transcript', () => {
     const screen = new TerminalScreen({ columns: 20, rows: 2 });
     screen.write('\u001b[?1049hone\r\ntwo\r\nthree\u001b[?1049l');

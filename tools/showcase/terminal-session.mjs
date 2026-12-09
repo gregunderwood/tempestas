@@ -17,13 +17,10 @@ import { TerminalScreen } from './terminal-screen.mjs';
 import {
   ASSIGNMENT_INSIDE_WORD,
   RECORDING_MODE_VARIABLE,
-  REAL_HOSTS,
   describeTypedScriptRefusals,
   findRealHostsNamed,
-} from './real-hosts.mjs';
+} from './recording-rules.mjs';
 import { parseTypedSteps } from './typed-steps.mjs';
-
-export { REAL_HOSTS, findRealHostsNamed };
 
 export const TERMINAL_KIND = 'terminal';
 export const TERMINAL_MARKER_PREFIX = '<!-- showcase-terminal:';

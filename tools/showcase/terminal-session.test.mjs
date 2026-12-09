@@ -1,17 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { REDACTED } from './api-examples.mjs';
+import { REAL_HOSTS, findRealHostsNamed } from './recording-rules.mjs';
 import {
   PAUSE_SECONDS_AT_MOST,
   PROMPT_SECONDS,
-  REAL_HOSTS,
   buildPlayerData,
   buildSession,
   buildTerminalManifestItem,
   describeMasking,
   describeRefusals,
   describeTerminalMarker,
-  findRealHostsNamed,
   findSecretVariables,
   formatCommandLine,
   formatMaskedCommandLine,

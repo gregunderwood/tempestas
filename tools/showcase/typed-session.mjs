@@ -9,10 +9,10 @@ import { TEMPOS, planTyping } from './pacing.mjs';
 import { TERMINAL_SIZE } from './terminal-session.mjs';
 import { TerminalScreen } from './terminal-screen.mjs';
 import {
-  PULL_REQUEST_RECORDING,
+  LOCAL_RECORDING,
   RECORDING_MODE_VARIABLE,
   describeTypedScriptRefusals,
-} from './real-hosts.mjs';
+} from './recording-rules.mjs';
 import {
   KEYS,
   WAIT_SECONDS_BY_DEFAULT,
@@ -51,8 +51,7 @@ export function buildSessionCommand(host) {
 
 // Checked here as well as in terminal.sh's check, since a session wrapped in another command reaches this runner unseen.
 export function refuseUnlessAllowed(script, environment) {
-  const isLocal =
-    environment[RECORDING_MODE_VARIABLE] !== PULL_REQUEST_RECORDING;
+  const isLocal = environment[RECORDING_MODE_VARIABLE] === LOCAL_RECORDING;
   const refusals = describeTypedScriptRefusals(script, {
     isLocal,
     environment,

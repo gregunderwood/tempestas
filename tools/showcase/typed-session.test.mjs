@@ -204,15 +204,16 @@ describe('where a typed session opens', () => {
 
   it('runs on the dev box only when the recording stays here', () => {
     const onTaldain = parseTypedSteps('host taldain\ntype hostname');
-    refuseUnlessAllowed(onTaldain, {});
     refuseUnlessAllowed(onTaldain, { SHOWCASE_TERMINAL_RECORDING: 'local' });
-    assert.throws(
-      () =>
-        refuseUnlessAllowed(onTaldain, {
-          SHOWCASE_TERMINAL_RECORDING: 'pull-request',
-        }),
-      /refusing to run: the typed session opens on taldain, a real host, so it records only under --local/,
-    );
+    for (const environment of [
+      { SHOWCASE_TERMINAL_RECORDING: 'pull-request' },
+      {},
+    ]) {
+      assert.throws(
+        () => refuseUnlessAllowed(onTaldain, environment),
+        /refusing to run: the typed session opens on taldain, a real host, so it records only under --local/,
+      );
+    }
   });
 
   for (const host of ['elantris', 'patji', 'braize']) {

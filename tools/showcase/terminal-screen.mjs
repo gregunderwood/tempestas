@@ -126,9 +126,12 @@ export class TerminalScreen {
 
   // Everything printed, scrolled off or still on screen, without trailing blank lines.
   readTranscript() {
+    const mainScreenUnderneath = this.savedMainScreen?.lines ?? [];
     const allLines = [
       ...this.scrolledOff,
-      ...this.lines.map((line) => readLineText(line)),
+      ...[...mainScreenUnderneath, ...this.lines].map((line) =>
+        readLineText(line),
+      ),
     ];
     while (allLines.length > 0 && allLines.at(-1) === '') allLines.pop();
     return allLines.join('\n');

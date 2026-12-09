@@ -400,16 +400,20 @@ tools/showcase/terminal.sh <pr> <id> -- node tools/showcase/typed-session.mjs to
   session with the text it waited for and the screen's last lines, instead of typing into the wrong
   prompt.
 - **It runs on the dev box and nowhere else real.** `host` may name only a dev box, today taldain,
-  and only under `--local`, which uploads and posts nothing. [`real-hosts.mjs`](../tools/showcase/real-hosts.mjs)
+  and only under `--local`, which uploads and posts nothing. [`recording-rules.mjs`](../tools/showcase/recording-rules.mjs)
   holds the rule, and both `terminal.sh`'s check and the runner apply it; `terminal.sh` tells the
   runner where the recording goes through `SHOWCASE_TERMINAL_RECORDING`, so a session wrapped in
-  another command is still held to it. elantris, patji and braize are refused
+  another command is still held to it. A dev box opens only when that variable is `local`, so to
+  rehearse a dev-box session outside `terminal.sh`, set `SHOWCASE_TERMINAL_RECORDING=local`. elantris, patji and braize are refused
   everywhere, and so is a session that types another real host's name. Without `host` it runs in a
   local bash, under any mode.
 - **Typed text is masked like printed text.** `type-secret NAME` types the value of an environment
   variable whose name looks like a credential, so it is masked wherever it shows; a name that does
   not look like one, or is unset, is refused. A `type` line that sets a credential-named variable
   is refused, since its value would be recorded in clear.
+- **End the script with `type exit`, or a `wait` for the last thing it prints.** Once the steps
+  run out the session gets 5 s to finish and is then stopped, so a command still running, such as
+  an install, would be cut off.
 - **The recording opens on the session's own prompt**, not on the command that runs it.
 
 ## Waiting for a stack

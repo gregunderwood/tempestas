@@ -1,4 +1,4 @@
-// Which real hosts a recording may reach: none, except a typed session on a dev box recorded under --local. Both terminal.sh's check and typed-session.mjs hold a session to it.
+// What a terminal recording may do: reach no real host except a dev box under --local, and type no credential it cannot mask. terminal.sh's check and typed-session.mjs both apply it.
 
 import { isSecretLookingName } from './api-examples.mjs';
 import { listTypedSecrets, listTypedTexts } from './typed-steps.mjs';
@@ -7,7 +7,7 @@ export const REAL_HOSTS = ['elantris', 'patji', 'braize', 'taldain'];
 export const DEV_BOXES = ['taldain'];
 // terminal.sh sets it to local or pull-request, so a session wrapped in another command still knows where its recording goes.
 export const RECORDING_MODE_VARIABLE = 'SHOWCASE_TERMINAL_RECORDING';
-export const PULL_REQUEST_RECORDING = 'pull-request';
+export const LOCAL_RECORDING = 'local';
 export const ASSIGNMENT_INSIDE_WORD = /(?:^|[^\w-])([A-Za-z_][A-Za-z0-9_]*)=/g;
 
 export function findRealHostsNamed(texts) {

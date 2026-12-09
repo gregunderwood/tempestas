@@ -102,7 +102,7 @@ read_plan_item() {
     fail "could not find the terminal item $ITEM_ID in the plan"
 }
 
-# SHOWCASE_TERMINAL_RECORDING tells a typed session whether its recording leaves this machine. The pty is sized before the command starts, so what it prints wraps as it does in the video; env runs any leading NAME=value words as a shell would.
+# The pty is sized before the command starts, so what it prints wraps as it does in the video; env runs any leading NAME=value words as a shell would.
 record_session() {
   say "Recording: $MASKED_COMMAND_LINE"
   local sized_command
