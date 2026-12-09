@@ -165,9 +165,11 @@ whether a site exists before requesting its certificate, comes with the proxy (#
   gh workflow run hub-deploy.yml -f sha=<full commit SHA>
   ```
 
-  Only a commit on `main` is accepted. Nothing is rebuilt while that SHA's images are still in
-  ECR, which keeps the last 20 of each. An older SHA, or a `main` commit that never touched the
-  hub and so was never deployed, is built fresh from its source first. The schema stays where it
+  Only a commit on `main`'s first-parent line is accepted: a commit `main` itself was at, and so was
+  gated at. Hub PRs merge by squash, as every PR here does, so each merge adds one such commit; a
+  branch's own commits never become rollback targets. Nothing is rebuilt while that SHA's images are
+  still in ECR, which keeps the last 20 of each. An older SHA, or a `main` commit that never touched
+  the hub and so was never deployed, is built fresh from its source first. The schema stays where it
   is, which is safe as long as migrations expand before they contract.
 
 - **Before pushing a change to `deploy/hub/`**, run the release on this machine. It builds both
@@ -204,11 +206,12 @@ No container can read that secret: the host's metadata service answers one netwo
 the instance role, and every secret it may read, is out of reach of the hub and Caddy.
 
 The hub does not use the tailnet yet; the proxy (#329) will. The tailnet policy keeps what it can
-reach to one port on the leader, and lets nothing reach it. That holds only when no grant lets
-everyone reach everything, so the policy file must not keep the default
-`{ "src": ["*"], "dst": ["*"], "ip": ["*"] }`. Replace it with the grants your own devices and the
-greenhouse boxes need, none of which may have `*` as its source or name `tag:hub` as a
-destination. The whole policy then reads:
+reach to one port on the leader, and lets nothing reach it. That holds only when no rule lets
+everyone reach everything, so the policy file must keep neither default allow-all: the
+`{ "src": ["*"], "dst": ["*"], "ip": ["*"] }` grant, nor, in an older tailnet, the
+`{ "action": "accept", "src": ["*"], "dst": ["*:*"] }` entry under `"acls"`. Replace them with the
+grants your own devices and the greenhouse boxes need, none of which may have `*` as its source or
+name `tag:hub` as a destination. The whole policy then reads:
 
 ```jsonc
 {
