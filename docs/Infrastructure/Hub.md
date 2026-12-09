@@ -63,6 +63,9 @@ URLs. A site's subdomain will get its own cookie from a single-use ticket instea
   add one only if it bites.
 - **A session expires** when its latest refresh token does, so one abandoned without signing out
   drops off the owner's list after 14 days.
+- **A change must come from the hub's own pages.** Every `POST`, `PUT`, `PATCH` and `DELETE` needs
+  an `Origin` equal to `HUB_PUBLIC_ORIGIN`, or gets 403 `FOREIGN_ORIGIN`, and only JSON bodies are
+  parsed. A site's subdomain is same-site, so its pages could otherwise post with the Lax cookie.
 - **All cookies are host-only**, `Secure`, `HttpOnly`, and named `__Host-…`, so a page served from
   a site's subdomain can never set or read them.
 

@@ -13,6 +13,7 @@ import { HealthModule } from './health/health.module';
 import { IdentityModule } from './identity/identity.module';
 import { PeopleModule } from './people/people.module';
 import { TicketsModule } from './tickets/tickets.module';
+import { SameOriginGuard } from './auth/same-origin.guard';
 import { ENVIRONMENT_FILES } from './common/process-settings';
 
 // The hub faces the internet, so it is tighter than the LAN server's runaway-client limit.
@@ -41,6 +42,9 @@ const REQUESTS_PER_MINUTE_LIMIT = { ttl: MILLISECONDS_PER_MINUTE, limit: 120 };
     TicketsModule,
     HealthModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: SameOriginGuard },
+  ],
 })
 export class AppModule {}

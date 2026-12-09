@@ -30,6 +30,8 @@ export enum ApiErrorCode {
   /** Only the hub's owner may do this. */
   OwnerOnly = 'OWNER_ONLY',
   PersonAlreadyInvited = 'PERSON_ALREADY_INVITED',
+  /** A change came from a page other than the hub's own, such as a site's subdomain. */
+  ForeignOrigin = 'FOREIGN_ORIGIN',
   ValidationFailed = 'VALIDATION_FAILED',
   NotFound = 'NOT_FOUND',
 }

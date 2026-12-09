@@ -1,5 +1,6 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
+import { ApiErrorCode } from '@tempestas/domain';
 import {
   buildHubConfig,
   buildPerson,
@@ -7,6 +8,7 @@ import {
   type HubRepositories,
 } from '../../testing/hub.fixtures';
 import { OwnerGuard } from './owner.guard';
+import { SameOriginGuard } from './same-origin.guard';
 import { ACCESS_COOKIE } from './session-cookies';
 import { SessionsService } from './sessions.service';
 import { SignedInGuard } from './signed-in.guard';
@@ -81,5 +83,56 @@ describe('the hub guards', () => {
     expect(() => ownerGuard.canActivate(contextFor({}))).toThrow(
       ForbiddenException,
     );
+  });
+});
+
+describe('SameOriginGuard', () => {
+  const guard = new SameOriginGuard(
+    buildHubConfig({ publicOrigin: new URL('https://tempestas.app') }),
+  );
+
+  function requestFrom(
+    method: string,
+    origin: string | undefined,
+  ): ExecutionContext {
+    const request = {
+      method,
+      get: (name: string) => (name === 'origin' ? origin : undefined),
+    };
+    return {
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as unknown as ExecutionContext;
+  }
+
+  it("lets a change through from the hub's own origin", () => {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      expect(
+        guard.canActivate(requestFrom(method, 'https://tempestas.app')),
+      ).toBe(true);
+    }
+  });
+
+  it('refuses a change from another site, a sibling subdomain, or no origin at all', () => {
+    for (const origin of [
+      'https://evil.example',
+      'https://greenhouse.tempestas.app',
+      'http://tempestas.app',
+      undefined,
+    ]) {
+      expect(() => guard.canActivate(requestFrom('POST', origin))).toThrow(
+        expect.objectContaining({
+          response: expect.objectContaining({
+            code: ApiErrorCode.ForeignOrigin,
+          }),
+        }),
+      );
+    }
+  });
+
+  it('leaves reads alone, wherever they come from', () => {
+    expect(
+      guard.canActivate(requestFrom('GET', 'https://greenhouse.tempestas.app')),
+    ).toBe(true);
+    expect(guard.canActivate(requestFrom('GET', undefined))).toBe(true);
   });
 });

@@ -1,12 +1,10 @@
-import type { INestApplication } from '@nestjs/common';
-import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import {
   ApiErrorCode,
   type HubPerson,
   type HubSessionSummary,
 } from '@tempestas/domain';
-import cookieParser from 'cookie-parser';
 import { createServer } from 'node:net';
 import {
   type RunningFakeIssuer,
@@ -16,7 +14,7 @@ import { followAuthorization } from '../testing/follow-authorization';
 import { createMigrationDataSource } from '../migrate';
 import { createHubDatabase } from '../migrations/round-trip/hub-databases';
 import { AppModule } from './app.module';
-import { API_PREFIX } from './common/api-prefix';
+import { configureHubApp, HUB_APP_OPTIONS } from './hub-app';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './auth/session-cookies';
 
 const DATABASE = 'hub_api';
@@ -31,7 +29,7 @@ const HTTP_FOUND = 302;
 type CookieJar = Map<string, string>;
 
 describe('the hub API, signed in through the fake issuer', () => {
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let issuer: RunningFakeIssuer;
   let origin: URL;
 
@@ -66,16 +64,11 @@ describe('the hub API, signed in through the fake issuer', () => {
     const testingModule = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
-    app = testingModule.createNestApplication();
-    app.setGlobalPrefix(API_PREFIX);
-    app.use(cookieParser());
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
+    app =
+      testingModule.createNestApplication<NestExpressApplication>(
+        HUB_APP_OPTIONS,
+      );
+    configureHubApp(app);
     await app.listen(port, '127.0.0.1');
   });
 
@@ -98,6 +91,7 @@ describe('the hub API, signed in through the fake issuer', () => {
       headers: {
         cookie: cookieHeader,
         'content-type': 'application/json',
+        origin: origin.origin,
         ...init.headers,
       },
     }).then((response) => {
@@ -245,6 +239,39 @@ describe('the hub API, signed in through the fake issuer', () => {
     ).toBe(HTTP_NO_CONTENT);
     const stale: CookieJar = new Map([[ACCESS_COOKIE, accessToken]]);
     expect((await request('/api/auth/me', stale)).status).toBe(401);
+  });
+
+  it("refuses a change from any page but the hub's own, and a form-encoded body", async () => {
+    const owner: CookieJar = new Map();
+    await signIn(OWNER, owner);
+    const invite = (headers: Record<string, string>, body: string) =>
+      request('/api/people/invitations', owner, {
+        method: 'POST',
+        headers,
+        body,
+      });
+    const asJson = JSON.stringify({ email: 'forged@example.com' });
+    for (const foreignOrigin of [
+      'https://evil.example',
+      `${origin.protocol}//site.${origin.host}`,
+    ]) {
+      const refused = await invite({ origin: foreignOrigin }, asJson);
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({
+        code: ApiErrorCode.ForeignOrigin,
+      });
+    }
+    const asForm = await invite(
+      { 'content-type': 'application/x-www-form-urlencoded' },
+      'email=forged%40example.com',
+    );
+    expect(asForm.status).toBe(400);
+    const people = (await (
+      await request('/api/people', owner)
+    ).json()) as HubPerson[];
+    expect(people.map((person) => person.email)).not.toContain(
+      'forged@example.com',
+    );
   });
 
   it("lets the owner see live sessions and end someone else's at once", async () => {

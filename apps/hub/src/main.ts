@@ -1,8 +1,9 @@
-import { type INestApplication, Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import cookieParser from 'cookie-parser';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { config as loadEnvironmentFile } from 'dotenv';
 import { AppModule } from './app/app.module';
+import { configureHubApp, HUB_APP_OPTIONS } from './app/hub-app';
 import { API_PREFIX } from './app/common/api-prefix';
 import { readProcessEnvironment } from './app/common/postgres-connection';
 import {
@@ -19,25 +20,16 @@ const MIGRATION_COMMAND_PREFIX = 'migrate:';
 const INVITE_COMMAND = 'invite';
 
 async function serveHub(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
-  app.setGlobalPrefix(API_PREFIX);
-  app.use(cookieParser());
-  enforceDtoValidation(app);
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    HUB_APP_OPTIONS,
+  );
+  configureHubApp(app);
   app.enableShutdownHooks();
   const { port } = app.get<HubConfig>(HUB_CONFIG);
   await app.listen(port);
   Logger.log(
     `tempestas hub listening on http://localhost:${port}/${API_PREFIX}`,
-  );
-}
-
-function enforceDtoValidation(app: INestApplication): void {
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
   );
 }
 
