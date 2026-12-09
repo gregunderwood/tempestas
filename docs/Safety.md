@@ -520,10 +520,10 @@ other path (`/socket.io` without its slash, `/socket.io/x`, `/socket.io/../api/â
 absolute request target, and a `GET`, `HEAD` or upgrade that carries a body, by
 `Transfer-Encoding` or a `Content-Length` other than 0, since bytes in it could reach the leader
 as a request of their own. Only the polling `POST` is ever sent on with a body, framed by its own
-length or as chunked; every other request reaches the leader with none. The rule runs before the session is even read, so a refused change
-costs the hub no database query. The leader also never sees the hub's cookie, an
-`Authorization` header or a method-override header, and nothing the leader answers can set a
-cookie on the site.
+length or as chunked; every other request reaches the leader with none. The rule runs before the
+session is even read, so a refused change costs the hub no database query. The leader also never
+sees the hub's cookie, an `Authorization` header or a method-override header, and nothing the
+leader answers can set a cookie on the site.
 
 **Who gets through**, checked again on every request, with nothing cached past it:
 
