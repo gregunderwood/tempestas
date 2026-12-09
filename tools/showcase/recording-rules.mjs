@@ -1,4 +1,4 @@
-// What a terminal recording may do: reach no real host except a dev box under --local, and type no credential it cannot mask. terminal.sh's check and typed-session.mjs both apply it.
+// What a recording may do: reach no real host except a dev box under --local, and type no credential it cannot mask. terminal.sh, typed-session.mjs, walkthrough.sh and the demo config all apply it.
 
 import { isSecretLookingName } from './api-examples.mjs';
 import { listTypedSecrets, listTypedTexts } from './typed-steps.mjs';
@@ -15,6 +15,26 @@ export function findRealHostsNamed(texts) {
   return REAL_HOSTS.filter((host) =>
     new RegExp(`\\b${host}\\b`, 'i').test(joinedText),
   );
+}
+
+// A box is named, never given by number, so an address cannot quietly point at a production box.
+export function describeBoxAddressRefusals(address) {
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    return [`${address} is not an address, such as http://taldain:7000.`];
+  }
+  const boxName = url.hostname.split('.')[0].toLowerCase();
+  if (DEV_BOXES.includes(boxName)) return [];
+  if (REAL_HOSTS.includes(boxName)) {
+    return [
+      `${address} is ${boxName}, a production box. A demo records only on a dev box: ${DEV_BOXES.join(', ')}.`,
+    ];
+  }
+  return [
+    `${address} is not a dev box. Give one by name: ${DEV_BOXES.map((box) => `http://${box}:7000`).join(', ')}.`,
+  ];
 }
 
 export function describeTypedScriptRefusals(script, { isLocal, environment }) {
