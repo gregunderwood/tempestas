@@ -165,8 +165,10 @@ whether a site exists before requesting its certificate, comes with the proxy (#
   gh workflow run hub-deploy.yml -f sha=<full commit SHA>
   ```
 
-  Its images are still in ECR, so nothing is rebuilt. The schema stays where it is, which is
-  safe as long as migrations expand before they contract.
+  Only a commit on `main` is accepted. Nothing is rebuilt while that SHA's images are still in
+  ECR, which keeps the last 20 of each. An older SHA, or a `main` commit that never touched the
+  hub and so was never deployed, is built fresh from its source first. The schema stays where it
+  is, which is safe as long as migrations expand before they contract.
 
 - **Before pushing a change to `deploy/hub/`**, run the release on this machine. It builds both
   images, runs the compose file and Caddyfile with throwaway secrets, and runs the same smoke
@@ -193,18 +195,50 @@ since the host scripts a deploy runs come from the package.
 
 ### The tailnet
 
-At first boot the host installs Tailscale and joins the tailnet as `tag:hub`, with an auth key
-read from SSM while the boot log's tracing is off. Funnel and Tailscale SSH stay off. The hub
-does not use the tailnet yet; the proxy (#329) will. The tailnet policy keeps what it can reach
-to one port on the leader, and lets nothing reach it:
+At first boot the host installs Tailscale and joins the tailnet as `tag:hub`. It reads a Tailscale
+OAuth client secret from SSM into a root-only file under `/run`, with the boot log's tracing off,
+passes it as `--auth-key=file:`, and deletes it. An unreadable or empty secret stops the boot
+rather than leaving Tailscale waiting for a login. Funnel and Tailscale SSH stay off.
+
+No container can read that secret: the host's metadata service answers one network hop only, so
+the instance role, and every secret it may read, is out of reach of the hub and Caddy.
+
+The hub does not use the tailnet yet; the proxy (#329) will. The tailnet policy keeps what it can
+reach to one port on the leader, and lets nothing reach it. That holds only when no grant lets
+everyone reach everything, so the policy file must not keep the default
+`{ "src": ["*"], "dst": ["*"], "ip": ["*"] }`. Replace it with the grants your own devices and the
+greenhouse boxes need, none of which may have `*` as its source or name `tag:hub` as a
+destination. The whole policy then reads:
 
 ```jsonc
-"tagOwners": { "tag:hub": ["autogroup:admin"] },
-"hosts": { "leader": "<taldain's tailnet IP, the leader today>" },
-"grants": [{ "src": ["tag:hub"], "dst": ["leader"], "ip": ["tcp:7000"] }],
+{
+  "tagOwners": {
+    "tag:hub": ["autogroup:admin"],
+  },
+  "hosts": {
+    "leader": "<taldain's tailnet IP, the leader today>",
+  },
+  "grants": [
+    // Your own devices and the greenhouse boxes, among themselves; adjust to what they need.
+    { "src": ["autogroup:member"], "dst": ["autogroup:member"], "ip": ["*"] },
+    // The hub reaches the leader's API and nothing else.
+    { "src": ["tag:hub"], "dst": ["leader"], "ip": ["tcp:7000"] },
+  ],
+  // Tailscale refuses to save a policy that fails these.
+  "tests": [
+    {
+      "src": "tag:hub",
+      "accept": ["leader:7000"],
+      "deny": ["leader:22", "leader:1883", "leader:5432", "<another tailnet device>:22"],
+    },
+    {
+      "src": "<your Tailscale login>",
+      "deny": ["tag:hub:22", "tag:hub:80", "tag:hub:443", "tag:hub:7100"],
+    },
+  ],
+}
 ```
 
-This holds only if no other rule lets everything reach everything, as the default policy does.
 Replacing the host joins a new machine, so remove the old one in the admin console.
 
 ### First-time setup
@@ -237,17 +271,23 @@ Once, in this order. Each step names who can do it.
 
    Never overwrite `database-password` once the database exists: Postgres keeps the first one.
 
-5. **Create a Tailscale auth key** in the admin console: reusable, pre-approved, tagged
-   `tag:hub`. Then store it without echoing it, and apply the tailnet policy above:
+5. **Create a Tailscale OAuth client** in the admin console, under Settings, OAuth clients:
+   with write access to Auth Keys, limited to `tag:hub`. An OAuth client never expires, unlike an
+   auth key, so a host replaced months later still joins. Store its secret without echoing it,
+   then apply the tailnet policy above:
 
    ```bash
-   read -rsp 'Tailscale auth key: ' tailscale_auth_key && echo
+   read -rsp 'Tailscale OAuth client secret: ' tailscale_oauth_secret && echo
    aws ssm put-parameter --profile wayfinder --region ca-central-1 --type SecureString \
-     --name /tempestas-hub/production/tailscale-auth-key --value="$tailscale_auth_key" --overwrite >/dev/null
-   unset tailscale_auth_key
+     --name /tempestas-hub/production/tailscale-oauth-client-secret \
+     --value="$tailscale_oauth_secret" --overwrite >/dev/null
+   unset tailscale_oauth_secret
    ```
 
-6. **Deploy the host**: `npx cdk deploy TempestasHubHost`. It needs the Tailscale key already in SSM.
+   To rotate it, generate a new secret, store it with the same command and revoke the old
+   client. A running host is unaffected, since the secret is read only at first boot.
+
+6. **Deploy the host**: `npx cdk deploy TempestasHubHost`. It needs the Tailscale secret already in SSM.
 7. **Connect GitHub**: a `hub-production` environment that accepts only `main`, with its
    `AWS_DEPLOY_ROLE_ARN` variable set to the foundation's `DeployRoleArn` output.
 8. **Release**: merge, or run `gh workflow run hub-deploy.yml`.
