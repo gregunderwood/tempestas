@@ -78,10 +78,6 @@ function sensorLossAcceptance(page: Page): Locator {
   return findDialog(page).locator('mat-checkbox');
 }
 
-function relaysNote(page: Page): Locator {
-  return findDialog(page).locator('.relays-note');
-}
-
 function linkTo(path: string): (page: Page) => Locator {
   return (page) => page.locator(`a[href="${path}"]`).first();
 }
@@ -131,8 +127,6 @@ walkthrough({
         emphasis(sensorWarning),
         caption('Save waits until a person agrees to that.'),
         click(sensorLossAcceptance),
-        caption('Its relays do not move with it.'),
-        emphasis(relaysNote),
         click(dialogButton('Save')),
         waitFor(zoneCard, `In ${NEW_ZONE_NAME}`),
         caption('sim-pi is now in Seed room.'),
