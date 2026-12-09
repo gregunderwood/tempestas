@@ -117,11 +117,14 @@ checkout, with the head checkout's copy of the script, so a base that predates i
 It creates a database for the side, builds and migrates the server, copies zones from the dev
 database, starts the server with the fake hardware driver, admits the two simulated nodes, puts a
 device on each simulated relay pin, waits for the first readings and rules cycle, and seeds 30
-days of history when the screenshots asked for `--history`. All of that runs on a setup port, 100
-above the one ptah gave, since `ptah api-examples` sends its requests as soon as the server
-answers ([ptah#20](https://github.com/gregunderwood/ptah/issues/20)). The server is then restarted
-on ptah's port and the web app started. No relay is real: the fake driver only records what it
-is told. ptah stops it after each side, and `tools/showcase-app.sh stop` drops the database.
+days of history when the screenshots asked for `--history` or a plan item has `history`. All of
+that runs on a setup port, 100 above the one ptah gave, since `ptah api-examples` sends its
+requests as soon as the server answers
+([ptah#20](https://github.com/gregunderwood/ptah/issues/20)). The server is then restarted on
+ptah's port and the web app started. No relay is real: the fake driver only records what it is
+told. A side gets a second app when the plan has screenshots items both with and without history.
+ptah stops each app as soon as it is done with it, and `tools/showcase-app.sh stop` drops that
+app's database.
 
 It needs the dev database up, `docker compose up -d`, with at least one zone.
 
@@ -135,8 +138,10 @@ tempestas's page parts: the 80-pixel header that stays over the page, and Materi
 selects and options. How to write one is in [the walkthroughs README](../apps/web-e2e/src/walkthroughs/README.md).
 
 ```bash
-ptah walkthrough <pr> [name...]            # records on the e2e stack and posts them on the PR
-ptah walkthrough --local [name...]         # records them and writes the player page, posting nothing
+ptah walkthrough <pr> [name...]                 # the plan's walkthroughs, or the named ones, posted on the PR
+ptah walkthrough --plan <file> <pr> [name...]   # the same, for a Part of #N PR
+ptah walkthrough --local [name...]              # every walkthrough, with the player page, posted nowhere
+ptah walkthrough --local --plan <file>          # the plan's walkthroughs, posted nowhere
 ```
 
 The hub's walkthroughs, in `apps/web-e2e/src/hub-walkthroughs/`, record against the hub stack
