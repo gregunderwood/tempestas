@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: deploy/hub/run-locally.sh: builds the hub's two images, runs the release's compose file and
-# Caddyfile on this machine with throwaway secrets, and runs the deploy's smoke check against them.
+# Caddyfile on this machine with throwaway secrets and a fake leader, and runs the deploy's smoke check
+# against them, as a viewer of one made-up site.
 set -euo pipefail
 
 HUB_DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,7 +12,13 @@ readonly LOCAL_IMAGE_TAG=local
 # A .internal name, so Caddy signs it with its own local authority instead of asking Let's Encrypt.
 readonly LOCAL_SITE_DOMAIN=hub.tempestas.internal
 readonly CADDY_ROOT_CERTIFICATE=/data/caddy/pki/authorities/local/root.crt
+readonly SITE_SLUG=north-greenhouse
+readonly VIEWER_EMAIL=viewer@example.com
+readonly ACCESS_COOKIE=__Host-hub_access
+readonly SITE_COOKIE=__Host-hub_site
+readonly REFUSED_CHANGE='POST /api/devices/1/on'
 certificate_file=""
+caddy_address=""
 
 main() {
   require_nuwa_installed
@@ -19,7 +26,11 @@ main() {
   export_release_environment
   trap stop_stack EXIT
   start_stack
+  enter_site_with_viewer
+  trust_local_certificates
+  open_viewer_session
   run_smoke_check
+  require_change_never_reached_leader
 }
 
 require_nuwa_installed() {
@@ -59,16 +70,67 @@ start_stack() {
   docker compose ps --format '{{.Service}}: {{.Status}}'
 }
 
-run_smoke_check() {
-  local caddy_address
+run_hub_command() {
+  docker compose exec -T hub node main.js "$@"
+}
+
+enter_site_with_viewer() {
+  echo "Entering $SITE_SLUG at the fake leader, with viewer granted to $VIEWER_EMAIL"
+  run_hub_command invite "$VIEWER_EMAIL"
+  run_hub_command add-site "$SITE_SLUG" fake-leader North greenhouse
+  run_hub_command grant-viewer "$SITE_SLUG" "$VIEWER_EMAIL"
+}
+
+trust_local_certificates() {
   certificate_file="$(mktemp)"
   docker compose cp "caddy:$CADDY_ROOT_CERTIFICATE" "$certificate_file" >/dev/null
   caddy_address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' \
     "$(docker compose ps --quiet caddy)")"
-  echo "Smoke check against $SITE_DOMAIN at $caddy_address"
-  CURL_CA_BUNDLE="$certificate_file" HOST_PUBLIC_IP="$caddy_address" \
+  export CURL_CA_BUNDLE="$certificate_file"
+}
+
+# Signing in needs Google, so the viewer's hub session is written straight to the database
+# and its cookie signed with this run's throwaway key. Everything after that is the real path.
+open_viewer_session() {
+  local session_id expires_at_milliseconds access_token ticket_answer enter_url
+  session_id="$(docker compose exec -T postgres psql -U hub -d hub -tAq -c \
+    "INSERT INTO sessions (person_id, expires_at) SELECT id, now() + interval '1 hour' FROM people WHERE email = '$VIEWER_EMAIL' RETURNING id")"
+  expires_at_milliseconds=$(( ($(date +%s) + 600) * 1000 ))
+  access_token="$session_id.$expires_at_milliseconds.$(sign_claims "$session_id.$expires_at_milliseconds")"
+  ticket_answer="$(curl -s --resolve "$SITE_DOMAIN:443:$caddy_address" -X POST \
+    -H "Origin: https://$SITE_DOMAIN" -H "Cookie: $ACCESS_COOKIE=$access_token" \
+    "https://$SITE_DOMAIN/api/sites/$SITE_SLUG/ticket")"
+  enter_url="$(sed -n 's/.*"enterUrl":"\([^"]*\)".*/\1/p' <<<"$ticket_answer")"
+  [ -n "$enter_url" ] || { echo "No ticket for $SITE_SLUG: $ticket_answer" >&2; exit 1; }
+  echo "Opening $SITE_SLUG as $VIEWER_EMAIL through ${enter_url%%\?*}"
+  SMOKE_SITE_COOKIE="$(curl -s -o /dev/null -D - --resolve "$SITE_SLUG.$SITE_DOMAIN:443:$caddy_address" "$enter_url" |
+    sed -n "s/^set-cookie: \($SITE_COOKIE=[^;]*\);.*/\1/Ip" | tr -d '\r')"
+  [ -n "$SMOKE_SITE_COOKIE" ] || { echo "No site cookie from $enter_url" >&2; exit 1; }
+  export SMOKE_SITE_COOKIE
+}
+
+sign_claims() {
+  printf '%s' "$1" | openssl dgst -sha256 -hmac "$HUB_SESSION_KEY" -binary | base64 | tr '+/' '-_' | tr -d '='
+}
+
+run_smoke_check() {
+  echo "Smoke check against $SITE_DOMAIN and $SITE_SLUG.$SITE_DOMAIN at $caddy_address"
+  HOST_PUBLIC_IP="$caddy_address" SMOKE_SITE_SLUG="$SITE_SLUG" \
     SMOKE_CHECK_HELPERS="$NUWA_HOST_SCRIPTS/smoke-check-helpers.sh" "$HUB_DEPLOY_DIR/smoke-check.sh"
   echo "Smoke check passed"
+}
+
+require_change_never_reached_leader() {
+  local leader_log
+  leader_log="$(docker compose logs --no-log-prefix fake-leader)"
+  grep -q 'received GET /api/nodes' <<<"$leader_log" ||
+    { echo "The fake leader never saw the viewer's GET /api/nodes" >&2; exit 1; }
+  if grep -q "received $REFUSED_CHANGE" <<<"$leader_log"; then
+    echo "The fake leader received $REFUSED_CHANGE" >&2
+    exit 1
+  fi
+  echo "The fake leader saw the viewer's looks and never saw $REFUSED_CHANGE:"
+  grep -v 'GET /fake-leader-health' <<<"$leader_log" | grep 'received' || true
 }
 
 stop_stack() {

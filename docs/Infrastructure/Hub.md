@@ -2,17 +2,19 @@
 
 ## What it is
 
-The hub is the app that will live at `tempestas.app`: the one place to sign in and, in later
-steps, open the sites you have been given. It is two apps in this monorepo:
+The hub is the app at `tempestas.app`: the one place to sign in and open the sites you have been
+given, read-only. It is two apps in this monorepo:
 
 - **`apps/hub`**, NestJS with its own PostgreSQL database. It signs people in, keeps their
-  sessions, and issues the single-use tickets that will carry a person to a site's subdomain.
+  sessions, issues the single-use tickets that carry a person to a site's subdomain, and proxies
+  that subdomain to the site's leader over the tailnet.
 - **`apps/hub-web`**, Angular, with the sign-in page, the sites a person may open, the owner's
   access page and the refusal page.
 
-It never talks to a controller, a node or the broker. Nothing here changes what can reach a
-relay. Reaching a site's dashboard through the hub is a later issue, with its own section in
-[Safety](../Safety.md).
+It reaches a site's leader only through its proxy, and only to look: `GET` and `HEAD`, and the
+dashboard's socket. It never talks to a node or the broker. The proxy is the system's first route
+from the internet, and [Safety](../Safety.md#the-hubs-way-in-from-the-internet) says what it
+allows and refuses.
 
 ## Key files
 
@@ -23,7 +25,12 @@ relay. Reaching a site's dashboard through the hub is a later issue, with its ow
 - [../../apps/hub/src/app/auth/sessions.service.ts](../../apps/hub/src/app/auth/sessions.service.ts): sessions, refresh rotation and reuse detection
 - [../../apps/hub/src/app/tickets/site-tickets.service.ts](../../apps/hub/src/app/tickets/site-tickets.service.ts): hand-off tickets
 - [../../apps/hub/src/app/sites/grants.service.ts](../../apps/hub/src/app/sites/grants.service.ts): who may view which site, and the history of every grant and revoke
-- [../../apps/hub/src/app/sites/site-hand-off.service.ts](../../apps/hub/src/app/sites/site-hand-off.service.ts): the only way to a site's ticket
+- [../../apps/hub/src/app/sites/site-hand-off.service.ts](../../apps/hub/src/app/sites/site-hand-off.service.ts): the only way to and through a site's ticket
+- [../../apps/hub/src/app/proxy/viewer-rule.ts](../../apps/hub/src/app/proxy/viewer-rule.ts): the only requests a viewer may send a leader
+- [../../apps/hub/src/app/proxy/site-request-handler.ts](../../apps/hub/src/app/proxy/site-request-handler.ts): everything on a site's subdomain, in order
+- [../../apps/hub/src/app/proxy/site-access.service.ts](../../apps/hub/src/app/proxy/site-access.service.ts): who may look at a site, checked on every request
+- [../../apps/hub/src/app/proxy/site-connections.service.ts](../../apps/hub/src/app/proxy/site-connections.service.ts): what a revoke closes
+- [../../apps/hub/src/testing/fake-leader.ts](../../apps/hub/src/testing/fake-leader.ts): the leader used in specs, local runs and captures, which logs every request
 - [../../apps/hub/src/testing/fake-oidc-issuer.ts](../../apps/hub/src/testing/fake-oidc-issuer.ts): the OpenID provider used in tests, walkthroughs and local development
 - [../../apps/hub/src/app/hub.api.postgres.ts](../../apps/hub/src/app/hub.api.postgres.ts): the whole sign-in over HTTP, against real Postgres
 - [../../infra/hub/src/hub-config.ts](../../infra/hub/src/hub-config.ts): the hub's AWS stacks, as one nuwa config
@@ -59,7 +66,8 @@ there first when the Google client is new. A reused refresh token is logged too,
 only: `Refresh token reused; ended session <id>`.
 
 Every sign-in happens at the hub's own address, because Google does not accept wildcard callback
-URLs. A site's subdomain will get its own cookie from a single-use ticket instead (#328, #329).
+URLs. A site's subdomain gets its own cookie from a single-use ticket instead; see
+[Opening a site](#opening-a-site).
 
 ### Sessions
 
@@ -89,7 +97,9 @@ can change anything at a site through the hub; the owner does that over Tailscal
   who did it and when. Revoking deletes the live grant and any unredeemed ticket for that person
   and site.
 - **The sites list** shows the owner every site, to manage it, and anyone else only the sites
-  they hold a grant on, read fresh on every request.
+  they hold a grant on, read fresh on every request. Each site says whether this person holds a
+  viewer grant on it (`hasViewerGrant`), and only those have an **Open** button. The owner's other
+  sites carry a note linking to the access page.
 - **A ticket** goes only to a person holding a live grant on that site, the owner included, so the
   owner lists every site but opens only those they granted themselves with `grant-viewer`. Anyone
   else gets 403 `SITE_ACCESS_DENIED` and no ticket row is written; an unknown site is 404. Issuing
@@ -99,10 +109,41 @@ can change anything at a site through the hub; the owner does that over Tailscal
 | Request                                    | Who       | Does                                       |
 | ------------------------------------------ | --------- | ------------------------------------------ |
 | `GET /api/sites`                           | signed in | every site for the owner, else the granted |
-| `POST /api/sites/:slug/ticket`             | signed in | a hand-off ticket, with a live grant only  |
+| `POST /api/sites/:slug/ticket`             | signed in | a ticket and its `enterUrl`, granted only  |
 | `GET /api/sites/access`                    | owner     | every site, its viewers and its history    |
 | `POST /api/sites/:slug/grants`             | owner     | grants `{ email, role: 'viewer' }`         |
 | `DELETE /api/sites/:slug/grants/:personId` | owner     | revokes that person's grant                |
+
+### Opening a site
+
+Each site is served at its own subdomain, `<slug>.tempestas.app`, because the dashboard assumes it
+is at the root (`<base href="/">`, `/api`, `/socket.io`). The hub decides the site from the
+`Host` header before anything else.
+
+1. **Open** asks for a ticket, and the browser goes to the `enterUrl` it comes with:
+   `https://<slug>.tempestas.app/.hub/enter?ticket=…`.
+2. There the hub redeems the ticket and checks the grant again in one transaction, then sets
+   `__Host-hub_site`, a host-only cookie on that subdomain, and redirects to `/`. A refused ticket
+   goes to `/refused?reason=site-link` on the hub instead. The address is never cached and never
+   sent on as a referrer.
+3. Every later request on the subdomain goes through, in this order: the viewer rule (403
+   `VIEWER_READ_ONLY`), the site (404 for a subdomain that is no site), and a live grant and hub
+   session for the cookie's person on this site. A page with no such access is sent to
+   `/refused?reason=site-access`; the dashboard's own requests get 403 `SITE_ACCESS_DENIED`. Only
+   then does the hub open a connection to the leader, at the site's address on port 7000.
+
+A revoke, the owner ending a session, or a sign-out closes that person's open sockets and
+in-flight polls on the site at once. The cookie lasts 12 hours, after which the person opens the
+site from the hub again.
+
+Caddy asks `GET /internal/tls-allowed?domain=<host>` before getting a subdomain's certificate,
+and the hub answers 200 only for an entered site. The path sits outside `/api`, and Caddy passes
+nothing from outside to it.
+
+| Setting           | Default             | Means                                                           |
+| ----------------- | ------------------- | --------------------------------------------------------------- |
+| `HUB_SITE_ORIGIN` | `HUB_PUBLIC_ORIGIN` | sites are `<slug>.<its host>`, with its scheme and port         |
+| `HUB_LEADER_PORT` | `7000`              | the port the hub reaches each leader on, at its entered address |
 
 ### Owner commands
 
@@ -125,9 +166,16 @@ cp apps/hub/.env.example apps/hub/.env
 npx nx build hub && node dist/apps/hub/main.js migrate:run
 tools/seed-hub-development.sh   # two made-up sites, invites, viewer on one for the visitor
 npx nx fake-issuer hub          # an OpenID provider on :7199, no Google needed
-node dist/apps/hub/main.js      # the hub on :7100
+npx nx build web                # optional: the fake leader then serves the real dashboard
+npx nx fake-leader hub          # both sites' leader, on :7300
+node dist/apps/hub/main.js      # the hub on :7100, and each site at http://<slug>.localhost:7100
 npx nx serve hub-web            # http://localhost:4300
 ```
+
+The fake leader answers the dashboard's requests with one empty greenhouse, pushes a reading over
+its socket every three seconds, and prints every request it receives, so a refused change can be
+seen not to arrive. The seed enters both made-up sites at `127.0.0.1`, which `HUB_LEADER_PORT`
+in `.env.example` points at it.
 
 The fake issuer offers five accounts: the owner, an invited visitor, an invited newcomer, a
 stranger nobody invited, and an account whose email is not verified. The seed invites the visitor
@@ -178,13 +226,15 @@ On the host, Docker Compose runs three containers from `deploy/hub/`:
 
 - **`caddy`**: an image built from `deploy/hub/caddy.Dockerfile`, which bakes `hub-web` in as
   static files. It serves them, sends `/api/*` to the hub, and gets the certificate from Let's
-  Encrypt on the first request. There is no server-side rendering, since nothing here is for
-  search engines.
+  Encrypt on the first request. Every site's subdomain goes to the hub whole, with a certificate
+  got on demand once the hub says the site exists. There is no server-side rendering, since
+  nothing here is for search engines.
 - **`hub`**: `apps/hub`, built from `deploy/hub/hub.Dockerfile`, with Google as its issuer.
 - **`postgres`**: Postgres 17, the hub's own database.
 
-Only the apex is served for now. Each site's subdomain, with on-demand TLS so Caddy asks the hub
-whether a site exists before requesting its certificate, comes with the proxy (#329).
+`TempestasHubFoundation` also holds a wildcard record, `*.tempestas.app`, pointing at the same
+address, so every site's subdomain reaches Caddy. A subdomain that is no site gets no certificate,
+since the hub's answer to Caddy's ask is no.
 
 ### Deploying and rolling back
 
@@ -208,12 +258,25 @@ whether a site exists before requesting its certificate, comes with the proxy (#
   contract.
 
 - **Before pushing a change to `deploy/hub/`**, run the release on this machine. It builds both
-  images, runs the compose file and Caddyfile with throwaway secrets, and runs the same smoke
-  check against them:
+  images, runs the compose file and Caddyfile with throwaway secrets and a fake leader, enters a
+  made-up site, opens it as a viewer through the ticket and the wildcard block, and runs the same
+  smoke check against them. It ends by checking the fake leader's log: the viewer's reads arrived,
+  and the refused `POST /api/devices/1/on` did not.
 
   ```bash
   npx nx install hub-infra
   deploy/hub/run-locally.sh
+  ```
+
+- **Check a site live** with the same smoke check, from this machine. `SMOKE_SITE_SLUG` adds the
+  checks of that site's subdomain: a page with no session goes back to the hub, and a `POST` gets 403. `SMOKE_SITE_COOKIE`, a viewer's `__Host-hub_site=…` cookie copied from the browser after
+  opening the site, adds what a viewer may do: an API read and a polling handshake pass, and the
+  `POST` still gets 403. The check never prints the cookie.
+
+  ```bash
+  read -rsp 'Site cookie: ' SMOKE_SITE_COOKIE && echo && export SMOKE_SITE_COOKIE
+  SITE_DOMAIN=tempestas.app HOST_PUBLIC_IP=<the Elastic IP> SMOKE_SITE_SLUG=taldain \
+    SMOKE_CHECK_HELPERS=infra/hub/node_modules/nuwa/host/smoke-check-helpers.sh deploy/hub/smoke-check.sh
   ```
 
 - **A change to `infra/hub/`** is deployed by hand, after reading the diff:
@@ -240,8 +303,12 @@ rather than leaving Tailscale waiting for a login. Funnel and Tailscale SSH stay
 No container can read that secret: the host's metadata service answers one network hop only, so
 the instance role, and every secret it may read, is out of reach of the hub and Caddy.
 
-The hub does not use the tailnet yet; the proxy (#329) will. The tailnet policy keeps what it can
-reach to one port on the leader, and lets nothing reach it. That holds only when no rule lets
+The hub's container reaches a leader at the tailnet address the owner entered for its site. Its
+traffic leaves Docker's bridge, is masqueraded by the host and goes out through the host's
+`tailscale0`, so it reaches the tailnet as the host, `tag:hub`. The host keeps the VPC's resolver
+(`--accept-dns=false`), so a site's leader address must be its tailnet IP, not a MagicDNS name.
+The tailnet policy keeps what the hub can reach to one port on the leader, and lets nothing reach
+it. That holds only when no rule lets
 everyone reach everything, so the policy file must keep neither default allow-all: the
 `{ "src": ["*"], "dst": ["*"], "ip": ["*"] }` grant, nor, in an older tailnet, the
 `{ "action": "accept", "src": ["*"], "dst": ["*:*"] }` entry under `"acls"`. Replace them with the
@@ -344,5 +411,5 @@ Once, in this order. Each step names who can do it.
 
 - A setting is added or changes meaning
 - Who may sign in, or what a session allows, changes
-- The hub starts to reach a site
+- What the hub sends to a site, or how it decides who may look at one
 - Anything the host runs, how it is deployed or rolled back, or what it may reach on the tailnet

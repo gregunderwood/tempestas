@@ -7,6 +7,7 @@ import type {
   HubSite,
   HubSiteAccess,
   HubSiteGrant,
+  HubSiteTicket,
 } from '@tempestas/domain';
 import { firstValueFrom } from 'rxjs';
 
@@ -20,6 +21,13 @@ export class HubSitesService {
 
   listSites(): Promise<HubSite[]> {
     return firstValueFrom(this.http.get<HubSite[]>('/api/sites'));
+  }
+
+  /** A single-use ticket and the site's own address that takes it. */
+  requestTicket(slug: string): Promise<HubSiteTicket> {
+    return firstValueFrom(
+      this.http.post<HubSiteTicket>(`/api/sites/${slug}/ticket`, null),
+    );
   }
 
   listAccess(): Promise<HubSiteAccess[]> {

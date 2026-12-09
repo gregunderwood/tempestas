@@ -59,7 +59,7 @@ describe('SitesService', () => {
     expect(tables.sites.rows).toHaveLength(0);
   });
 
-  it('shows the owner every site, and anyone else only the sites granted to them', async () => {
+  it('shows the owner every site, and anyone else only the sites granted to them, marking the ones each may open', async () => {
     const owner = buildPerson({ id: 'person-owner', isOwner: true });
     const visitor = buildPerson();
     const newcomer = buildPerson({ id: 'person-newcomer' });
@@ -79,12 +79,20 @@ describe('SitesService', () => {
       grantedByPersonId: owner.id,
       grantedAt: new Date(),
     });
+    tables.grants.rows.push({
+      id: 'grant-2',
+      siteId: 'site-elantris',
+      personId: owner.id,
+      role: 'viewer',
+      grantedByPersonId: owner.id,
+      grantedAt: new Date(),
+    });
     expect(await sites.listVisibleTo(owner)).toEqual([
-      { slug: 'elantris', displayName: 'Elantris' },
-      { slug: 'taldain', displayName: 'Taldain' },
+      { slug: 'elantris', displayName: 'Elantris', hasViewerGrant: true },
+      { slug: 'taldain', displayName: 'Taldain', hasViewerGrant: false },
     ]);
     expect(await sites.listVisibleTo(visitor)).toEqual([
-      { slug: 'taldain', displayName: 'Taldain' },
+      { slug: 'taldain', displayName: 'Taldain', hasViewerGrant: true },
     ]);
     expect(await sites.listVisibleTo(newcomer)).toEqual([]);
   });

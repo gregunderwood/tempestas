@@ -27,19 +27,35 @@ export const NIA: HubPerson = {
   firstSignedInAt: null,
 };
 
-export const TALDAIN: HubSite = { slug: 'taldain', displayName: 'Taldain' };
-export const ELANTRIS: HubSite = { slug: 'elantris', displayName: 'Elantris' };
+export const TALDAIN: HubSite = {
+  slug: 'taldain',
+  displayName: 'Taldain',
+  hasViewerGrant: true,
+};
+export const ELANTRIS: HubSite = {
+  slug: 'elantris',
+  displayName: 'Elantris',
+  hasViewerGrant: false,
+};
 
 /** Taldain viewed by Vera, with its history; Elantris shared with nobody. */
 export function buildAccess(): HubSiteAccess[] {
   return [
     {
-      site: { ...ELANTRIS, leaderAddress: '100.64.0.51' },
+      site: {
+        slug: ELANTRIS.slug,
+        displayName: ELANTRIS.displayName,
+        leaderAddress: '100.64.0.51',
+      },
       grants: [],
       history: [],
     },
     {
-      site: { ...TALDAIN, leaderAddress: '100.64.0.50' },
+      site: {
+        slug: TALDAIN.slug,
+        displayName: TALDAIN.displayName,
+        leaderAddress: '100.64.0.50',
+      },
       grants: [
         {
           personId: VERA.id,

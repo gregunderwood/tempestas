@@ -13,6 +13,7 @@ import {
   type HubSiteRole,
 } from '@tempestas/domain';
 import { DataSource, type EntityManager, IsNull, Repository } from 'typeorm';
+import { AccessRevocations } from '../common/access-revocations';
 import { isUniqueViolation } from '../common/postgres-errors';
 import type { PersonEntity } from '../people/models';
 import { PeopleService } from '../people/people.service';
@@ -36,6 +37,7 @@ export class GrantsService {
     @InjectRepository(SiteGrantEventEntity)
     private readonly events: Repository<SiteGrantEventEntity>,
     @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly revocations: AccessRevocations,
   ) {}
 
   async grant(
@@ -77,6 +79,7 @@ export class GrantsService {
         message: `That person holds no grant on ${site.slug}`,
       });
     }
+    this.revocations.announce({ kind: 'grant', siteId: site.id, personId });
   }
 
   findLiveGrant(

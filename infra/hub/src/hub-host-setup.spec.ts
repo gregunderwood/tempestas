@@ -125,6 +125,13 @@ describe('the hub stacks', () => {
     },
   );
 
+  it("point every site's subdomain at the host", () => {
+    Template.fromStack(stacks.foundation).hasResourceProperties(
+      'AWS::Route53::RecordSet',
+      { Type: 'A', Name: '*.tempestas.app.' },
+    );
+  });
+
   it("allow only Let's Encrypt certificates for tempestas.app", () => {
     Template.fromStack(stacks.foundation).hasResourceProperties(
       'AWS::Route53::RecordSet',

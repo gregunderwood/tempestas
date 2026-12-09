@@ -23,6 +23,7 @@ describe('SessionsService', () => {
       tables.refreshTokens.asRepository(),
       buildHubConfig(),
       tables.clock,
+      tables.revocations,
     );
   });
 
@@ -179,5 +180,19 @@ describe('SessionsService', () => {
     const issued = await sessions.start('person-visitor', null);
     expect(await sessions.endSession(issued.sessionId)).toBe(true);
     expect(await sessions.endSession(issued.sessionId)).toBe(false);
+  });
+
+  it('announces each session it ends, once, so the open sockets on a site close with it', async () => {
+    const announced: unknown[] = [];
+    tables.revocations.subscribe((revocation) => announced.push(revocation));
+    const signedOut = await sessions.start('person-visitor', null);
+    const revoked = await sessions.start('person-visitor', null);
+    await sessions.endSession(signedOut.sessionId);
+    await sessions.endSession(signedOut.sessionId);
+    await sessions.revoke(revoked.sessionId);
+    expect(announced).toEqual([
+      { kind: 'session', sessionId: signedOut.sessionId },
+      { kind: 'session', sessionId: revoked.sessionId },
+    ]);
   });
 });

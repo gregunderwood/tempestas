@@ -43,6 +43,13 @@
         "command": "ts-node --project apps/hub/tsconfig.spec.json apps/hub/src/testing/run-fake-oidc-issuer.ts"
       }
     },
+    "fake-leader": {
+      "continuous": true,
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "ts-node --project apps/hub/tsconfig.spec.json -r tsconfig-paths/register apps/hub/src/testing/run-fake-leader.ts"
+      }
+    },
     "test": {
       "inputs": [
         "default",

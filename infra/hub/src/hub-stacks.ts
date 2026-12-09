@@ -1,5 +1,6 @@
 import { Aspects, type App, type IAspect } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as route53 from 'aws-cdk-lib/aws-route53';
 import type { IConstruct } from 'constructs';
 import { createNuwaStacks, type NuwaStacks } from 'nuwa';
 import { HUB_CONFIG, TAILSCALE_OAUTH_SECRET_PARAMETER } from './hub-config';
@@ -16,7 +17,19 @@ export function createHubStacks(app: App): NuwaStacks {
     }),
   });
   Aspects.of(stacks.host).add(new KeepInstanceRoleFromContainers());
+  addSiteSubdomains(stacks);
   return stacks;
+}
+
+// Every site is a subdomain served by this host; Caddy gets each one's certificate on demand, once the hub knows the site.
+function addSiteSubdomains(stacks: NuwaStacks): void {
+  new route53.ARecord(stacks.foundation, 'SiteSubdomains', {
+    zone: stacks.foundation.zone,
+    recordName: '*',
+    target: route53.RecordTarget.fromIpAddresses(
+      stacks.foundation.elasticIp.attrPublicIp,
+    ),
+  });
 }
 
 // A container that could read the instance role could read every secret the host may, the tailnet key included.

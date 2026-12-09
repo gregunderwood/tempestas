@@ -45,6 +45,7 @@ describe('GrantsService', () => {
       tables.grants.asRepository(),
       tables.grantEvents.asRepository(),
       tables.dataSource,
+      tables.revocations,
     );
   });
 
@@ -135,6 +136,20 @@ describe('GrantsService', () => {
     ]);
   });
 
+  it('announces a revoke once it is recorded, so the open sockets of that person on that site close at once', async () => {
+    const announced: unknown[] = [];
+    tables.revocations.subscribe((revocation) => announced.push(revocation));
+    await grants.grant('taldain', VISITOR.email, 'viewer', OWNER);
+    expect(announced).toEqual([]);
+    await grants.revoke('taldain', VISITOR.id, OWNER);
+    await expect(
+      grants.revoke('taldain', VISITOR.id, OWNER),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(announced).toEqual([
+      { kind: 'grant', siteId: TALDAIN.id, personId: VISITOR.id },
+    ]);
+  });
+
   it('answers 404 for a revoke with no live grant, and records nothing', async () => {
     const revoked = grants.revoke('taldain', VISITOR.id, OWNER);
     await expect(revoked).rejects.toBeInstanceOf(NotFoundException);
@@ -184,6 +199,7 @@ function buildTicket(overrides: {
   return {
     tokenHash: `hash-${overrides.id}`,
     personId: VISITOR.id,
+    sessionId: 'session-visitor',
     expiresAt: new Date(SIGN_IN_INSTANT.getTime() + 30_000),
     redeemedAt: null,
     ...overrides,

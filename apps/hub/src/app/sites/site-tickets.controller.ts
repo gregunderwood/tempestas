@@ -11,10 +11,10 @@ export class SiteTicketsController {
   constructor(private readonly handOff: SiteHandOffService) {}
 
   @Post(':slug/ticket')
-  async issue(
+  issue(
     @Param('slug') slug: string,
     @CurrentSignIn() signedIn: SignedIn,
   ): Promise<HubSiteTicket> {
-    return { ticket: await this.handOff.issueTicket(signedIn.person, slug) };
+    return this.handOff.issueTicket(signedIn, slug);
   }
 }

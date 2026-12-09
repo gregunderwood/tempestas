@@ -12,6 +12,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatListModule } from '@angular/material/list';
 import { Router, RouterLink } from '@angular/router';
 import { HUB_PAGE_PATHS, type HubSite } from '@tempestas/domain';
+import { BrowserLocation } from '../../core/browser-location';
 import { HubAuthService } from '../../core/hub-auth.service';
 import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
 
@@ -55,9 +56,27 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
             } @else {
               <mat-list class="sites" aria-label="Sites">
                 @for (site of visibleSites; track site.slug) {
-                  <mat-list-item>
+                  <mat-list-item class="site">
                     <span matListItemTitle>{{ site.displayName }}</span>
-                    <span matListItemLine>{{ site.slug }}</span>
+                    @if (site.hasViewerGrant) {
+                      <span matListItemLine>{{ site.slug }}</span>
+                      <button
+                        matListItemMeta
+                        mat-flat-button
+                        type="button"
+                        [attr.aria-label]="'Open ' + site.displayName"
+                        [disabled]="openingSlug() !== null"
+                        (click)="open(site)"
+                      >
+                        Open
+                      </button>
+                    } @else {
+                      <span matListItemLine class="not-granted"
+                        >Not shared with you.
+                        <a [routerLink]="accessPath">Give yourself viewer</a>
+                        to open it.</span
+                      >
+                    }
                   </mat-list-item>
                 }
               </mat-list>
@@ -75,17 +94,19 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
       </mat-card>
     }
   `,
-  styleUrl: '../panel.scss',
+  styleUrls: ['../panel.scss', './sites.page.scss'],
 })
 export class SitesPage implements OnInit {
   private readonly auth = inject(HubAuthService);
   private readonly sitesService = inject(HubSitesService);
   private readonly router = inject(Router);
+  private readonly location = inject(BrowserLocation);
 
   protected readonly accessPath = HUB_PAGE_PATHS.access;
   protected readonly person = this.auth.person;
   protected readonly sites = signal<HubSite[] | null>(null);
   protected readonly problem = signal<string | null>(null);
+  protected readonly openingSlug = signal<string | null>(null);
   protected readonly greetingName = computed(
     () => this.person()?.displayName ?? this.person()?.email ?? '',
   );
@@ -95,6 +116,18 @@ export class SitesPage implements OnInit {
       this.sites.set(await this.sitesService.listSites());
     } catch (error) {
       this.problem.set(describeProblem(error));
+    }
+  }
+
+  /** Only a viewer grant opens a site, the owner's included; the hub refuses a ticket to anyone else. */
+  protected async open(site: HubSite): Promise<void> {
+    this.openingSlug.set(site.slug);
+    try {
+      const { enterUrl } = await this.sitesService.requestTicket(site.slug);
+      this.location.assign(enterUrl);
+    } catch (error) {
+      this.problem.set(describeProblem(error));
+      this.openingSlug.set(null);
     }
   }
 

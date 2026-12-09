@@ -36,6 +36,7 @@ describe('the hub guards', () => {
       tables.refreshTokens.asRepository(),
       buildHubConfig(),
       tables.clock,
+      tables.revocations,
     );
     signedInGuard = new SignedInGuard(sessions);
   });

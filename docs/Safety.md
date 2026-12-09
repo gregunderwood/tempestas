@@ -488,12 +488,77 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    silent** and looks exactly like success — check for `PUBACK RC:135`, do not infer from no error.
 
 2. **No WAN port-forward.** If remote access is wanted, Tailscale/WireGuard — not authentication.
+   The one way in from the internet is the hub's, which only ever looks; see
+   [The hub's way in from the internet](#the-hubs-way-in-from-the-internet).
 3. **One shared token on mutating verbs only** (`X-Tempestas-Token` on POST/PUT/PATCH/DELETE
    including `/on`, `/off`, `/force-on`). GETs stay open so a phone dashboard is frictionless. The
    realistic threat is not an attacker; it is a guest device or a stale browser tab turning on a
    CO2 generator.
 4. **Keep the global throttler.** It protects against a runaway client loop, which is the failure
    that actually happens on a home LAN.
+
+## The hub's way in from the internet
+
+`https://<site>.tempestas.app` is the system's first route from the internet. It runs from Caddy
+on the hub's host to the hub's proxy, and from there over the tailnet to port 7000 on the site's
+leader. **The leader has no login of its own**: it answers any request that reaches port 7000.
+Until leaders check roles themselves, the hub's rule is the only barrier on this path, so it is
+written as one small function, [viewer-rule.ts](../apps/hub/src/app/proxy/viewer-rule.ts), with
+its own spec, and the proxy calls it before it opens any connection to the leader.
+
+**What a viewer may do**, and nothing more:
+
+| Request                                             | Why                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------- |
+| `GET` and `HEAD`, anywhere                          | The dashboard and every API read. No leader route changes anything on GET |
+| A WebSocket upgrade, `GET` at exactly `/socket.io/` | The live readings. The realtime gateway handles no incoming messages      |
+| A polling `POST` at exactly `/socket.io/`           | The same socket when the upgrade is blocked                               |
+
+**Everything else gets 403 `VIEWER_READ_ONLY` from the hub, and the leader never hears of it:**
+`POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` or any other method, a `POST` or an upgrade at any
+other path (`/socket.io` without its slash, `/socket.io/x`, `/socket.io/../api/…`), and an
+absolute request target. The rule runs before the session is even read, so a refused change
+costs the hub no database query. The leader also never sees the hub's cookie, an
+`Authorization` header or a method-override header, and nothing the leader answers can set a
+cookie on the site.
+
+**Who gets through**, checked again on every request, with nothing cached past it:
+
+- **A live viewer grant for that person on that one site**, and a live hub session. The owner
+  has no bypass: they open a site only through a viewer grant of their own.
+- **A ticket carries the person from the hub to the site.** It is single-use, lives 30 seconds,
+  names one site and one hub session, and is redeemed at `/.hub/enter` with the grant row locked
+  `FOR SHARE` in the same transaction, so a revoke at that moment either waits for it or wins. A
+  ticket that is expired, reused, for another site, unknown, or whose grant or session has gone is
+  refused, and the person lands on the hub's "This link no longer works" page.
+- **The site's cookie is host-only on that subdomain**: `__Host-hub_site`, `Secure`, `HttpOnly`,
+  `SameSite=Lax`, with no `Domain`. It is signed and names its site, so one copied to another
+  site's subdomain is refused there too. It lasts 12 hours at most, and no longer than the hub
+  session it rides on.
+- **Ending access closes what is open.** A revoke, the owner ending a session, or signing out
+  closes that person's WebSockets and in-flight polls on that site at once. A sweep every 30
+  seconds closes anything whose access has lapsed by other means, such as the cookie's expiry.
+- **No code path grants or proxies `operator`.** `HUB_SITE_ROLES` is `['viewer']`, and the
+  database, the API and the grants service each refuse any other role.
+
+**The tailnet keeps the hub to one port on the leader.** The hub's host joins as `tag:hub`, and
+the policy in [Hub](Infrastructure/Hub.md#the-tailnet) grants `tag:hub` only `tcp:7000` on the
+leader: not the broker on 1883, not SSH, not Postgres, not the apt mirror. Nothing may reach
+`tag:hub`. The policy's own tests refuse to save a change that breaks either half.
+
+⚠ **Adding a handler for an incoming socket message to the leader's realtime gateway opens a
+write path through the hub.** The viewer rule lets the socket through because the gateway only
+sends. A `@SubscribeMessage` handler there must wait for leader-side roles, or the rule must stop
+passing `/socket.io/` first.
+
+Proven by [viewer-rule.spec.ts](../apps/hub/src/app/proxy/viewer-rule.spec.ts),
+[site-proxy.spec.ts](../apps/hub/src/app/proxy/site-proxy.spec.ts), with a fake leader that
+logs every request it receives,
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), which runs the whole path against
+real Postgres, the [hand-off](../apps/hub/src/app/sites/site-hand-off.service.spec.ts) and
+[grants](../apps/hub/src/app/sites/grants.service.spec.ts) specs, and
+[run-locally.sh](../deploy/hub/run-locally.sh), which runs the release's own images and
+Caddyfile and checks the leader's log for the refused change.
 
 ## Only production reaches real equipment
 
@@ -645,3 +710,5 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
 - What a node refuses in a configuration from the leader changes
+- What a hub viewer may send to a leader, who the hub lets through, or what the hub may reach on
+  the tailnet changes

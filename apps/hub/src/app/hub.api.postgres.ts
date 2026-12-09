@@ -8,8 +8,22 @@ import {
   type HubSiteAccess,
   type HubSiteTicket,
 } from '@tempestas/domain';
+import { REALTIME_EVENTS } from '@tempestas/domain';
 import { DataSource } from 'typeorm';
 import { createServer } from 'node:net';
+import type { Socket } from 'socket.io-client';
+import {
+  type RunningFakeLeader,
+  startFakeLeader,
+} from '../testing/fake-leader';
+import {
+  connectSiteWebSocket,
+  openPollingSession,
+  requestSite,
+  type SiteAnswer,
+} from '../testing/site-client';
+import { hashSecretToken } from './common/secret-tokens';
+import { SITE_COOKIE } from './proxy/site-cookie';
 import {
   type RunningFakeIssuer,
   startFakeOidcIssuer,
@@ -32,13 +46,19 @@ const STRANGER = 'stranger@example.com';
 const HTTP_NO_CONTENT = 204;
 const HTTP_FOUND = 302;
 const REVOKE_IN_FLIGHT_MS = 300;
+const READING_INTERVAL_MS = 100;
+const SOCKET_EVENT_TIMEOUT_MS = 5_000;
+const NORTH_HOST = 'north-greenhouse.localhost';
+const SOUTH_HOST = 'south-greenhouse.localhost';
 
 type CookieJar = Map<string, string>;
 
 describe('the hub API, signed in through the fake issuer', () => {
   let app: NestExpressApplication;
   let issuer: RunningFakeIssuer;
+  let leader: RunningFakeLeader;
   let origin: URL;
+  let port: number;
 
   beforeAll(async () => {
     const readSetting = createHubDatabase(DATABASE);
@@ -47,8 +67,9 @@ describe('the hub API, signed in through the fake issuer', () => {
     await migrations.runMigrations();
     await migrations.destroy();
 
-    const port = await findFreePort();
+    port = await findFreePort();
     origin = new URL(`http://127.0.0.1:${port}`);
+    leader = await startFakeLeader({ readingIntervalMs: READING_INTERVAL_MS });
     issuer = await startFakeOidcIssuer({
       clientId: CLIENT_ID,
       clientSecret: CLIENT_SECRET,
@@ -62,6 +83,8 @@ describe('the hub API, signed in through the fake issuer', () => {
       DATABASE_PASSWORD: readSetting('DATABASE_PASSWORD'),
       DATABASE_NAME: DATABASE,
       HUB_PUBLIC_ORIGIN: origin.href,
+      HUB_SITE_ORIGIN: `http://localhost:${port}`,
+      HUB_LEADER_PORT: String(leader.port),
       HUB_OWNER_EMAIL: OWNER,
       HUB_SESSION_KEY: 'a-session-key-for-the-api-spec-that-is-long-enough',
       OIDC_ISSUER_URL: issuer.issuerUrl.href,
@@ -82,6 +105,7 @@ describe('the hub API, signed in through the fake issuer', () => {
   afterAll(async () => {
     await app?.close();
     await issuer?.stop();
+    await leader?.stop();
   });
 
   function request(
@@ -497,7 +521,318 @@ describe('the hub API, signed in through the fake issuer', () => {
       expect(await countTickets()).toBe(ticketsBefore);
     });
   });
+
+  describe('opening a site through the hub', () => {
+    const WATCHER = 'watcher@example.com';
+    let watcherId: string;
+    const owner: CookieJar = new Map();
+    const watcher: CookieJar = new Map();
+    const openSockets: Socket[] = [];
+
+    beforeAll(async () => {
+      const sites = app.get(SitesService);
+      for (const [slug, displayName] of [
+        ['north-greenhouse', 'North greenhouse'],
+        ['south-greenhouse', 'South greenhouse'],
+      ]) {
+        await sites.enter({ slug, displayName, leaderAddress: '127.0.0.1' });
+      }
+      watcherId = (await app.get(PeopleService).invite(WATCHER, null)).id;
+      await signIn(OWNER, owner);
+      await signIn(WATCHER, watcher);
+    });
+
+    beforeEach(async () => {
+      await app
+        .get(DataSource)
+        .query('DELETE FROM site_grants WHERE person_id = $1', [watcherId]);
+      await grantWatcher('north-greenhouse');
+      leader.requests.length = 0;
+    });
+
+    afterEach(() => {
+      for (const socket of openSockets.splice(0)) {
+        socket.disconnect();
+      }
+    });
+
+    async function grantWatcher(slug: string): Promise<void> {
+      const granted = await request(`/api/sites/${slug}/grants`, owner, {
+        method: 'POST',
+        body: JSON.stringify({ email: WATCHER, role: 'viewer' }),
+      });
+      expect(granted.status).toBe(201);
+    }
+
+    async function revokeWatcher(slug: string): Promise<void> {
+      const revoked = await request(
+        `/api/sites/${slug}/grants/${watcherId}`,
+        owner,
+        { method: 'DELETE' },
+      );
+      expect(revoked.status).toBe(HTTP_NO_CONTENT);
+    }
+
+    async function issueTicket(
+      slug: string,
+      jar: CookieJar = watcher,
+    ): Promise<HubSiteTicket> {
+      const issued = await request(`/api/sites/${slug}/ticket`, jar, {
+        method: 'POST',
+      });
+      expect(issued.status).toBe(201);
+      return (await issued.json()) as HubSiteTicket;
+    }
+
+    function enter(host: string, ticket: string): Promise<SiteAnswer> {
+      return requestSite(port, host, {
+        path: `/.hub/enter?ticket=${encodeURIComponent(ticket)}`,
+      });
+    }
+
+    function readSiteCookie(answer: SiteAnswer): string | undefined {
+      const header = (answer.headers['set-cookie'] ?? []).find((cookie) =>
+        cookie.startsWith(`${SITE_COOKIE}=`),
+      );
+      return header?.split(';')[0];
+    }
+
+    async function enterNorth(): Promise<string> {
+      const { ticket } = await issueTicket('north-greenhouse');
+      const cookie = readSiteCookie(await enter(NORTH_HOST, ticket));
+      if (!cookie) {
+        throw new Error('No site cookie was set');
+      }
+      return cookie;
+    }
+
+    function expectRefusedHandOff(answer: SiteAnswer): void {
+      expect(answer.status).toBe(HTTP_FOUND);
+      expect(answer.headers.location).toBe(
+        new URL('/refused?reason=site-link', origin).href,
+      );
+      expect(readSiteCookie(answer)).toBeUndefined();
+    }
+
+    function connectWebSocket(host: string, cookie: string): Socket {
+      const socket = connectSiteWebSocket(port, host, cookie);
+      openSockets.push(socket);
+      return socket;
+    }
+
+    it("sends the person to the site's own address, where the ticket becomes a host-only cookie and a redirect to the dashboard", async () => {
+      const { ticket, enterUrl } = await issueTicket('north-greenhouse');
+      expect(enterUrl).toBe(
+        `http://${NORTH_HOST}:${port}/.hub/enter?ticket=${ticket}`,
+      );
+      const entered = await enter(NORTH_HOST, ticket);
+      expect(entered.status).toBe(HTTP_FOUND);
+      expect(entered.headers.location).toBe('/');
+      expect(entered.headers['cache-control']).toBe('no-store');
+      const setCookie = (entered.headers['set-cookie'] ?? []).join();
+      expect(setCookie).toMatch(
+        /^__Host-hub_site=[^;]+; Max-Age=43200; Path=\/; Expires=[^;]+; HttpOnly; Secure; SameSite=Lax$/,
+      );
+      expect(setCookie).not.toMatch(/Domain=/i);
+
+      const cookie = readSiteCookie(entered) ?? '';
+      const dashboard = await requestSite(port, NORTH_HOST, {
+        path: '/api/nodes',
+        headers: { cookie },
+      });
+      expect(dashboard.status).toBe(200);
+      expect(leader.requests.map(({ path }) => path)).toEqual(['/api/nodes']);
+    });
+
+    it('answers a change with 403 from the hub, and the leader hears nothing', async () => {
+      const cookie = await enterNorth();
+      const change = await requestSite(port, NORTH_HOST, {
+        method: 'POST',
+        path: '/api/devices/1/on',
+        headers: { cookie },
+      });
+      expect(change.status).toBe(403);
+      expect(JSON.parse(change.body)).toMatchObject({
+        code: ApiErrorCode.ViewerReadOnly,
+      });
+      expect(leader.requests).toEqual([]);
+    });
+
+    it('refuses a ticket that is reused, for another site, unknown or expired', async () => {
+      const { ticket } = await issueTicket('north-greenhouse');
+      expect((await enter(NORTH_HOST, ticket)).status).toBe(HTTP_FOUND);
+      expectRefusedHandOff(await enter(NORTH_HOST, ticket));
+
+      const forNorth = await issueTicket('north-greenhouse');
+      expectRefusedHandOff(await enter(SOUTH_HOST, forNorth.ticket));
+      expectRefusedHandOff(await enter(NORTH_HOST, 'made-up'));
+
+      const expiredTicket = 'an-expired-ticket-for-the-api-spec';
+      await app.get(DataSource).query(
+        `INSERT INTO site_tickets (token_hash, person_id, session_id, site_slug, expires_at)
+           SELECT $1, person_id, session_id, 'north-greenhouse', now() - interval '1 second'
+           FROM site_tickets WHERE person_id = $2 LIMIT 1`,
+        [hashSecretToken(expiredTicket), watcherId],
+      );
+      expectRefusedHandOff(await enter(NORTH_HOST, expiredTicket));
+      expect(leader.requests).toEqual([]);
+    });
+
+    it('re-checks the grant when the ticket is redeemed, and refuses one whose grant has gone', async () => {
+      const { ticket } = await issueTicket('north-greenhouse');
+      await app
+        .get(DataSource)
+        .query('DELETE FROM site_grants WHERE person_id = $1', [watcherId]);
+      expectRefusedHandOff(await enter(NORTH_HOST, ticket));
+      const revokedAfterIssue = await (async () => {
+        await grantWatcher('north-greenhouse');
+        const issued = await issueTicket('north-greenhouse');
+        await revokeWatcher('north-greenhouse');
+        return issued.ticket;
+      })();
+      expectRefusedHandOff(await enter(NORTH_HOST, revokedAfterIssue));
+    });
+
+    it('waits for a revoke in flight when a ticket is redeemed, then refuses it', async () => {
+      const { ticket } = await issueTicket('north-greenhouse');
+      const revokeInFlight = app.get(DataSource).createQueryRunner();
+      await revokeInFlight.startTransaction();
+      await revokeInFlight.query(
+        'DELETE FROM site_grants WHERE person_id = $1',
+        [watcherId],
+      );
+      const enteredDuringRevoke = enter(NORTH_HOST, ticket);
+      await new Promise((resolve) => setTimeout(resolve, REVOKE_IN_FLIGHT_MS));
+      await revokeInFlight.commitTransaction();
+      await revokeInFlight.release();
+      expectRefusedHandOff(await enteredDuringRevoke);
+    });
+
+    it('refuses a cookie from one site at another, and a person with no cookie, without asking either leader', async () => {
+      await grantWatcher('south-greenhouse');
+      const northCookie = await enterNorth();
+      const crossed = await requestSite(port, SOUTH_HOST, {
+        path: '/api/nodes',
+        headers: { cookie: northCookie },
+      });
+      expect(crossed.status).toBe(403);
+      expect(JSON.parse(crossed.body)).toMatchObject({
+        code: ApiErrorCode.SiteAccessDenied,
+      });
+      const page = await requestSite(port, NORTH_HOST, {
+        path: '/',
+        headers: { accept: 'text/html' },
+      });
+      expect(page.status).toBe(HTTP_FOUND);
+      expect(page.headers.location).toBe(
+        new URL('/refused?reason=site-access', origin).href,
+      );
+      expect(leader.requests).toEqual([]);
+    });
+
+    it('carries the dashboard socket over WebSocket and polling, and the revoke closes both at once', async () => {
+      const cookie = await enterNorth();
+      const socket = connectWebSocket(NORTH_HOST, cookie);
+      await expect(
+        waitForEvent(socket, REALTIME_EVENTS.readingLatest),
+      ).resolves.toMatchObject({ sensorId: 'scd4x' });
+      const polling = await openPollingSession(port, NORTH_HOST, cookie);
+      expect((await polling.poll()).status).toBe(200);
+
+      const disconnected = waitForEvent(socket, 'disconnect');
+      await revokeWatcher('north-greenhouse');
+      await disconnected;
+      expect((await polling.poll()).status).toBe(403);
+      const page = await requestSite(port, NORTH_HOST, {
+        path: '/',
+        headers: { cookie, accept: 'text/html' },
+      });
+      expect(page.headers.location).toBe(
+        new URL('/refused?reason=site-access', origin).href,
+      );
+    });
+
+    it("closes the site's socket when the person's hub session ends", async () => {
+      const ownJar: CookieJar = new Map();
+      await signIn(WATCHER, ownJar);
+      const { ticket } = await issueTicket('north-greenhouse', ownJar);
+      const cookie = readSiteCookie(await enter(NORTH_HOST, ticket)) ?? '';
+      const socket = connectWebSocket(NORTH_HOST, cookie);
+      await waitForEvent(socket, 'connect');
+      const disconnected = waitForEvent(socket, 'disconnect');
+      expect(
+        (await request('/api/auth/sign-out', ownJar, { method: 'POST' }))
+          .status,
+      ).toBe(HTTP_NO_CONTENT);
+      await disconnected;
+      const after = await requestSite(port, NORTH_HOST, {
+        path: '/api/nodes',
+        headers: { cookie },
+      });
+      expect(after.status).toBe(403);
+    });
+
+    it('lets Caddy get a certificate only for a subdomain that is an entered site', async () => {
+      const ask = (domain: string) =>
+        request(`/internal/tls-allowed?domain=${encodeURIComponent(domain)}`);
+      expect((await ask(NORTH_HOST)).status).toBe(200);
+      for (const domain of [
+        'nowhere.localhost',
+        'localhost',
+        'a.north-greenhouse.localhost',
+        '',
+      ]) {
+        expect((await ask(domain)).status).toBe(404);
+      }
+      const unknown = await requestSite(port, 'nowhere.localhost', {
+        path: '/',
+      });
+      expect(unknown.status).toBe(404);
+      expect(leader.requests).toEqual([]);
+    });
+
+    it('shows the owner which sites they can open, and opens none without a grant of their own', async () => {
+      const sites = (await (
+        await request('/api/sites', owner)
+      ).json()) as HubSite[];
+      expect(
+        sites.find((site) => site.slug === 'north-greenhouse'),
+      ).toMatchObject({ hasViewerGrant: false });
+      const refused = await request(
+        '/api/sites/north-greenhouse/ticket',
+        owner,
+        {
+          method: 'POST',
+        },
+      );
+      expect(refused.status).toBe(403);
+      const watcherSites = (await (
+        await request('/api/sites', watcher)
+      ).json()) as HubSite[];
+      expect(watcherSites).toEqual([
+        {
+          slug: 'north-greenhouse',
+          displayName: 'North greenhouse',
+          hasViewerGrant: true,
+        },
+      ]);
+    });
+  });
 });
+
+function waitForEvent(socket: Socket, event: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () =>
+        reject(new Error(`No ${event} within ${SOCKET_EVENT_TIMEOUT_MS} ms`)),
+      SOCKET_EVENT_TIMEOUT_MS,
+    );
+    socket.once(event, (payload: unknown) => {
+      clearTimeout(timer);
+      resolve(payload ?? event);
+    });
+  });
+}
 
 function storeCookies(response: Response, jar: CookieJar): void {
   for (const header of response.headers.getSetCookie()) {

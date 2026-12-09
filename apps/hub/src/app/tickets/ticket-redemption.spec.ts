@@ -11,6 +11,7 @@ function buildTicket(
     id: 'ticket-1',
     tokenHash: 'hash',
     personId: 'person-1',
+    sessionId: 'session-1',
     siteSlug: 'taldain',
     expiresAt: SOON,
     redeemedAt: null,

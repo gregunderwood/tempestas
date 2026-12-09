@@ -1,6 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-
-const SIGNATURE_ALGORITHM = 'sha256';
+import { hasValidSignature, signClaims } from '../common/claim-signatures';
 const PART_SEPARATOR = '.';
 const PART_COUNT = 3;
 
@@ -15,7 +13,7 @@ export function issueAccessToken(
   signing: Pick<AccessTokenSigning, 'key'>,
 ): string {
   const claims = `${sessionId}${PART_SEPARATOR}${expiresAt.getTime()}`;
-  return `${claims}${PART_SEPARATOR}${sign(claims, signing.key)}`;
+  return `${claims}${PART_SEPARATOR}${signClaims(claims, signing.key)}`;
 }
 
 export function readSessionIdFrom(
@@ -28,27 +26,9 @@ export function readSessionIdFrom(
   }
   const [sessionId, expiresAtMilliseconds, signature] = parts;
   const claims = `${sessionId}${PART_SEPARATOR}${expiresAtMilliseconds}`;
-  if (!isSignatureValid(claims, signature, signing.key)) {
+  if (!hasValidSignature(claims, signature, signing.key)) {
     return null;
   }
   const isExpired = Number(expiresAtMilliseconds) <= signing.now.getTime();
   return isExpired ? null : sessionId;
-}
-
-function sign(claims: string, key: Buffer): string {
-  return createHmac(SIGNATURE_ALGORITHM, key)
-    .update(claims)
-    .digest('base64url');
-}
-
-function isSignatureValid(
-  claims: string,
-  presentedSignature: string,
-  key: Buffer,
-): boolean {
-  const expected = Buffer.from(sign(claims, key));
-  const presented = Buffer.from(presentedSignature);
-  return (
-    expected.length === presented.length && timingSafeEqual(expected, presented)
-  );
 }

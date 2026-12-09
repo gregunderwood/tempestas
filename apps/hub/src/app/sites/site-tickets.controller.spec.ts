@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { ApiErrorCode } from '@tempestas/domain';
 import {
+  buildHubConfig,
   buildPerson,
   buildSite,
   createHubRepositories,
@@ -58,13 +59,19 @@ describe('SiteTicketsController', () => {
       tables.grants.asRepository(),
       tables.grantEvents.asRepository(),
       tables.dataSource,
+      tables.revocations,
     );
     tickets = new SiteTicketsService(
       tables.tickets.asRepository(),
       tables.clock,
     );
     controller = new SiteTicketsController(
-      new SiteHandOffService(sites, tickets, tables.dataSource),
+      new SiteHandOffService(
+        sites,
+        tickets,
+        tables.dataSource,
+        buildHubConfig({ siteOrigin: new URL('https://tempestas.app') }),
+      ),
     );
     await grants.grant('taldain', VISITOR.email, 'viewer', OWNER);
   });
@@ -75,8 +82,14 @@ describe('SiteTicketsController', () => {
     );
   });
 
-  it('issues a ticket for the site the person holds a grant on, good there and nowhere else', async () => {
-    const { ticket } = await controller.issue('taldain', signedInAs(VISITOR));
+  it('issues a ticket for the site the person holds a grant on, good there and nowhere else, with where to take it', async () => {
+    const { ticket, enterUrl } = await controller.issue(
+      'taldain',
+      signedInAs(VISITOR),
+    );
+    expect(enterUrl).toBe(
+      `https://taldain.tempestas.app/.hub/enter?ticket=${ticket}`,
+    );
     expect(tables.tickets.rows).toHaveLength(1);
     expect(await tickets.redeem(ticket, 'elantris')).toMatchObject({
       isRedeemed: false,
@@ -84,6 +97,7 @@ describe('SiteTicketsController', () => {
     expect(await tickets.redeem(ticket, 'taldain')).toEqual({
       isRedeemed: true,
       personId: VISITOR.id,
+      sessionId: `session-${VISITOR.id}`,
     });
   });
 
