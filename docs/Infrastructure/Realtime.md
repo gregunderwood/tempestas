@@ -2,7 +2,7 @@
 
 ## What it is
 
-The socket.io contract to the browser: five named events on one connection, and nothing else. No
+The socket.io contract to the browser: seven named events on one connection, and nothing else. No
 request/response, no rooms, no per-client subscriptions.
 
 The old feed was a bare `rxjs/webSocket` with no event envelope and no reconnect. A Pi on home WiFi
@@ -20,6 +20,7 @@ needs both, which is the whole reason for socket.io here.
 | `reading:latest`   | `Reading`           | a sample is **persisted** — roughly every 10 s per node                                                               |
 | `device:state`     | `Device`            | a relay write succeeded, or a device was added or edited                                                              |
 | `node:state`       | `Node`              | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
+| `zone:state`       | `Zone`              | a zone is created                                                                                                     |
 | `system:status`    | `SystemStatus`      | once per rules evaluation cycle, and at a follower's boot                                                             |
 | `rules:cycle`      | `RulesCycle`        | once per rules evaluation cycle, on the leader only                                                                   |
 | `site:environment` | `EnvironmentNotice` | to each browser as it connects                                                                                        |
@@ -95,12 +96,11 @@ until then a reconnecting browser would keep the old leader's status. A leader d
 only its first evaluation can say whether a sensor is stale. On a follower the zones page says the
 rules run on the leader instead of flagging an old evaluation.
 
-`device:state` and `node:state` are deliberately **not** replayed. Device and node state are
+`device:state`, `node:state` and `zone:state` are deliberately **not** replayed. Device and node state are
 authoritative from `GET /api/devices` and `GET /api/nodes`, and a cached copy replayed on connect
 could contradict them. A client renders them from the API and patches them from the socket.
 
-Devices, readings, the rules cycle, the zones page's zones and nodes, and the nodes screens' nodes
-are fetched through `injectLiveSource`. It times a request out after 15 s and **fetches again on
+Devices, readings, the rules cycle, zones and nodes are fetched through `injectLiveSource`. It times a request out after 15 s and **fetches again on
 every reconnect**, so a change made while the browser was offline is seen. A failed request is
 tried again after 10 s, doubling to at most a minute, and the wait resets on success. Retries and
 reconnect refetches are background requests: the error snackbar skips them, because the page
@@ -119,10 +119,12 @@ again, once per push. `injectLiveReadings` keeps
 whichever reading per sensor is newer by `createdAt`, so a push cached before the socket dropped
 never hides a fresher fetch.
 
-Nodes work the same way, through `RealtimeService.nodePushes` and `injectLiveNodes`, with one
+Nodes work the same way, through `RealtimeService.nodePushes` and `injectLiveNodes`, and so do zones,
+through `RealtimeService.zonePushes` and `injectLiveZones`; both merge with `applyNewerPushes`. One
 addition: a node pushed after the request was sent but missing from its response is added, which
 is how a node announcing itself as pending appears without a reload. A push from before the
 request that the response does not contain is dropped, because that node has since been deleted.
+A zone created in another browser appears the same way.
 
 ## `system:status` is a safety feature
 

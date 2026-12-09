@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
+import { MatDialog } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import {
@@ -15,8 +16,10 @@ import {
   createFakeRealtime,
   pushDevice,
   pushNode,
+  pushZone,
   type FakeRealtime,
 } from '../../testing/fake-realtime';
+import { findButton } from '../../testing/find-button';
 import { ZonesPage } from './zones-page';
 import {
   NOW,
@@ -34,6 +37,7 @@ import {
 interface RenderedPage {
   page: HTMLElement;
   realtime: FakeRealtime;
+  openDialog: ReturnType<typeof vi.fn>;
   render(): void;
   countHistoryFetches(): number;
 }
@@ -72,6 +76,7 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
   vi.setSystemTime(NOW.getTime() + browserClockAheadMilliseconds);
   const realtime = createFakeRealtime();
   let historyFetches = 0;
+  const openDialog = vi.fn(() => ({ afterClosed: () => of(undefined) }));
   realtime.serverClockOffsetMilliseconds.set(-browserClockAheadMilliseconds);
   const firstCycle =
     options.firstCycle === undefined
@@ -105,6 +110,7 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
         },
       },
       { provide: RealtimeService, useValue: realtime },
+      { provide: MatDialog, useValue: { open: openDialog } },
     ],
   });
   const fixture = TestBed.createComponent(ZonesPage);
@@ -116,6 +122,7 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
   return {
     page: fixture.nativeElement as HTMLElement,
     realtime,
+    openDialog,
     render,
     countHistoryFetches: () => historyFetches,
   };
@@ -154,6 +161,25 @@ function countFollowerNotices(page: HTMLElement): number {
   return (page.textContent ?? '').split(FOLLOWER_NOTICE).length - 1;
 }
 
+const SEED_ROOM: Zone = {
+  id: 'z-seed',
+  slug: 'seed-room',
+  displayName: 'Seed room',
+  updatedAt: '2026-11-20T21:00:00.000Z',
+  rulesConfig: {
+    enabledRoles: [],
+    sensorPolicy: { default: { source: 'mean', maxAgeMs: 120_000 } },
+    rules: {},
+    timezone: 'America/Vancouver',
+  },
+};
+
+function zoneNamesOf(page: HTMLElement): string[] {
+  return [...page.querySelectorAll('.zone__name')].map(
+    (name) => name.textContent?.trim() ?? '',
+  );
+}
+
 function alertText(page: HTMLElement): string | undefined {
   return page.querySelector('[role="alert"]')?.textContent ?? undefined;
 }
@@ -171,7 +197,44 @@ describe('ZonesPage', () => {
     expect(page.querySelector('.probe--controlling')?.textContent).toContain(
       'pipes',
     );
-    expect(page.textContent).toContain('Read-only');
+    expect(page.textContent).toContain(
+      'Rules change only through reviewed SQL',
+    );
+  });
+
+  it('shows a zone created in another browser without a reload', () => {
+    const { page, realtime, render } = renderZonesPage();
+    vi.advanceTimersByTime(1);
+
+    pushZone(realtime, SEED_ROOM);
+    render();
+
+    expect(zoneNamesOf(page)).toEqual(['Pumphouse', 'Seed room']);
+  });
+
+  it('says a zone with every rule off drives nothing', () => {
+    const { page } = renderZonesPage({ zones: [SEED_ROOM] });
+
+    expect(page.textContent).toContain(
+      'Every rule is off, so this zone drives nothing.',
+    );
+  });
+
+  it('opens the New zone form on the leader', () => {
+    const { page, openDialog, render } = renderZonesPage();
+
+    findButton(page, 'New zone').click();
+    render();
+
+    expect(openDialog).toHaveBeenCalledOnce();
+  });
+
+  it('offers no New zone on a follower, which writes no zones', () => {
+    const { page, realtime, render } = renderZonesPage();
+    realtime.status.set(statusWhile(false));
+    render();
+
+    expect(page.textContent).not.toContain('New zone');
   });
 
   it('follows each rules cycle pushed over the socket', () => {

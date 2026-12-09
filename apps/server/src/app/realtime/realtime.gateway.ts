@@ -15,6 +15,7 @@ import {
   type RulesCycle,
   type SystemStatus,
   type UnsentSystemStatus,
+  type Zone,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
@@ -67,6 +68,11 @@ export class RealtimeGateway
   // Not cached either: GET /api/nodes is authoritative, as for devices.
   publishNodeState(node: Node): void {
     this.emit(REALTIME_EVENTS.nodeState, node);
+  }
+
+  // Not cached either: GET /api/zones is authoritative.
+  publishZoneState(zone: Zone): void {
+    this.emit(REALTIME_EVENTS.zoneState, zone);
   }
 
   publishSystemStatus(status: UnsentSystemStatus): void {

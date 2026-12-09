@@ -7,6 +7,7 @@ import type {
   Co2EnrichmentQuery,
   Co2EnrichmentReport,
   CreateDevicePayload,
+  CreateZonePayload,
   DayNightStats,
   Device,
   EquipmentRuntimeQuery,
@@ -19,6 +20,7 @@ import type {
   NodeHealthQuery,
   NodeHealthReport,
   NodeUpdateRequest,
+  NewZoneDefaults,
   Reading,
   ReadingStats,
   ReadingsQuery,
@@ -197,6 +199,14 @@ export class ApiService {
 
   fetchZones(options: RequestOptions = {}): Observable<Zone[]> {
     return this.getFromApi<Zone[]>('/zones', options);
+  }
+
+  fetchNewZoneDefaults(): Observable<NewZoneDefaults> {
+    return this.getFromApi<NewZoneDefaults>('/zones/defaults');
+  }
+
+  createZone(payload: CreateZonePayload): Observable<Zone> {
+    return this.postToApi<Zone>('/zones', payload);
   }
 
   fetchZoneHistory(

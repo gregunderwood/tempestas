@@ -25,6 +25,9 @@ export enum ApiErrorCode {
   ConfigurationChanged = 'CONFIGURATION_CHANGED',
   /** The node cannot be sent its configuration now, for the reason given. */
   ConfigurationNotSendable = 'CONFIGURATION_NOT_SENDABLE',
+  ZoneSlugTaken = 'ZONE_SLUG_TAKEN',
+  ZoneSlugInvalid = 'ZONE_SLUG_INVALID',
+  TimezoneUnknown = 'TIMEZONE_UNKNOWN',
   ValidationFailed = 'VALIDATION_FAILED',
   NotFound = 'NOT_FOUND',
 }

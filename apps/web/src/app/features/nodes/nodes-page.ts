@@ -2,10 +2,17 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
+import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { injectLiveNodes } from '../../core/live-nodes';
+import { injectLiveZones } from '../../core/live-zones';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
+import {
+  NODE_ZONE_DIALOG_SIZE,
+  NodeZoneDialog,
+  type NodeZoneDialogData,
+} from './node-zone-dialog';
 import {
   describeAgent,
   NodeStatus,
@@ -103,7 +110,9 @@ const CONTRACT_STANDING_NOTES: Record<
 })
 export class NodesPage {
   private readonly api = inject(ApiService);
+  private readonly dialog = inject(MatDialog);
   private readonly liveNodes = injectLiveNodes();
+  private readonly zones = injectLiveZones().zones;
   protected readonly nodes = this.liveNodes.nodes;
 
   protected readonly describeAgent = describeAgent;
@@ -119,10 +128,26 @@ export class NodesPage {
   }
 
   protected admit(node: Node): void {
-    refreshAfterSuccess(this.api.admitNode(node.id), this.liveNodes.refresh);
+    if (this.zones().length === 0) {
+      refreshAfterSuccess(this.api.admitNode(node.id), this.liveNodes.refresh);
+      return;
+    }
+    this.chooseZoneAndAdmit(node);
   }
 
   protected disable(node: Node): void {
     refreshAfterSuccess(this.api.disableNode(node.id), this.liveNodes.refresh);
+  }
+
+  private chooseZoneAndAdmit(node: Node): void {
+    this.dialog
+      .open<NodeZoneDialog, NodeZoneDialogData, Node>(NodeZoneDialog, {
+        ...NODE_ZONE_DIALOG_SIZE,
+        data: { node, zones: this.zones(), purpose: 'admit' },
+      })
+      .afterClosed()
+      .subscribe((admitted) => {
+        if (admitted) this.liveNodes.refresh();
+      });
   }
 }

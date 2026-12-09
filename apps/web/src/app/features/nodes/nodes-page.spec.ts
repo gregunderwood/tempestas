@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { of, type Observable } from 'rxjs';
-import { NodeStatus, type Node } from '@tempestas/domain';
+import { MatDialog } from '@angular/material/dialog';
+import { NodeStatus, type Node, type Zone } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
@@ -34,6 +35,7 @@ interface RenderedPage {
   realtime: FakeRealtime;
   admittedNodeIds: string[];
   disabledNodeIds: string[];
+  openDialog: ReturnType<typeof vi.fn>;
   nodesRequestCount(): number;
   render(): void;
   pressAndRender(buttonText: string): void;
@@ -48,10 +50,14 @@ function recordNodeIdsInto(
   };
 }
 
-function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
+function renderNodesPage(
+  fetchedNodes: Node[] = [node()],
+  zones: Zone[] = [],
+): RenderedPage {
   const realtime = createFakeRealtime();
   const admittedNodeIds: string[] = [];
   const disabledNodeIds: string[] = [];
+  const openDialog = vi.fn(() => ({ afterClosed: () => of(node()) }));
   let nodesRequests = 0;
   TestBed.configureTestingModule({
     imports: [NodesPage],
@@ -65,10 +71,12 @@ function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
             nodesRequests += 1;
             return of(fetchedNodes);
           },
+          fetchZones: () => of(zones),
           admitNode: recordNodeIdsInto(admittedNodeIds),
           disableNode: recordNodeIdsInto(disabledNodeIds),
         },
       },
+      { provide: MatDialog, useValue: { open: openDialog } },
       { provide: RealtimeService, useValue: realtime },
     ],
   });
@@ -84,6 +92,7 @@ function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
     realtime,
     admittedNodeIds,
     disabledNodeIds,
+    openDialog,
     nodesRequestCount: () => nodesRequests,
     render,
     pressAndRender: (buttonText) => {
@@ -153,6 +162,28 @@ describe('NodesPage', () => {
     ]);
     rendered.pressAndRender('Admit');
     expect(rendered.admittedNodeIds).toEqual(['braize-id']);
+    expect(rendered.nodesRequestCount()).toBe(2);
+  });
+
+  it('asks which zone to admit a node into once a zone exists', () => {
+    const greenhouse = { id: 'z1', slug: 'greenhouse' } as Zone;
+    const rendered = renderNodesPage(
+      [node({ id: 'braize-id', status: NodeStatus.Pending })],
+      [greenhouse],
+    );
+
+    rendered.pressAndRender('Admit');
+
+    expect(rendered.admittedNodeIds).toEqual([]);
+    expect(rendered.openDialog).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        data: expect.objectContaining({
+          zones: [greenhouse],
+          purpose: 'admit',
+        }),
+      }),
+    );
     expect(rendered.nodesRequestCount()).toBe(2);
   });
 

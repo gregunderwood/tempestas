@@ -6,13 +6,14 @@ import type {
   Reading,
   RulesCycle,
   SystemStatus,
+  Zone,
 } from '@tempestas/domain';
 import {
   storeDevicePush,
   type NumberedPush,
   type PushedDevice,
 } from '../core/device-pushes';
-import { recordNodePush, type PushedNode } from '../core/node-pushes';
+import { recordEntityPush, type PushedEntities } from '../core/entity-pushes';
 import type { RealtimeService } from '../core/realtime.service';
 
 export type FakeRealtime = Pick<
@@ -24,6 +25,7 @@ export type FakeRealtime = Pick<
   | 'devicePushes'
   | 'recentDevicePushes'
   | 'nodePushes'
+  | 'zonePushes'
   | 'latestRulesCycle'
   | 'serverClockOffsetMilliseconds'
   | 'environmentName'
@@ -40,7 +42,8 @@ export function createFakeRealtime(
     reconnectCount: signal(0),
     devicePushes: signal<ReadonlyMap<string, PushedDevice>>(new Map()),
     recentDevicePushes: signal<readonly NumberedPush[]>([]),
-    nodePushes: signal<ReadonlyMap<string, PushedNode>>(new Map()),
+    nodePushes: signal<PushedEntities<Node>>(new Map()),
+    zonePushes: signal<PushedEntities<Zone>>(new Map()),
     latestRulesCycle: signal<RulesCycle | null>(null),
     serverClockOffsetMilliseconds: signal(0),
     environmentName: signal<EnvironmentName | null>(null),
@@ -55,6 +58,12 @@ export function pushDevice(realtime: FakeRealtime, device: Device): void {
 
 export function pushNode(realtime: FakeRealtime, node: Node): void {
   realtime.nodePushes.update((pushes) =>
-    recordNodePush(pushes, node, Date.now()),
+    recordEntityPush(pushes, node, Date.now()),
+  );
+}
+
+export function pushZone(realtime: FakeRealtime, zone: Zone): void {
+  realtime.zonePushes.update((pushes) =>
+    recordEntityPush(pushes, zone, Date.now()),
   );
 }

@@ -88,7 +88,9 @@ Anything other than `fake` or `mqtt` throws at boot rather than falling back to 
 ## Seeding a zone and a device
 
 A device needs a node and a zone to exist first (FK order: `zones → nodes → devices`). Nodes create
-themselves from `hello`; zones and devices do not:
+themselves from `hello`. **New zone** on the zones page makes a zone with every rule off, and a
+node's page puts the node in it. A zone's rules are still set with SQL, as here for a development
+greenhouse:
 
 ```bash
 docker exec -i tempestas-db psql -U tempestas -d tempestas <<'SQL'

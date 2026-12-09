@@ -10,13 +10,14 @@ import {
   type EnvironmentName,
   type EnvironmentNotice,
   type SystemStatus,
+  type Zone,
 } from '@tempestas/domain';
 import {
   storeDevicePush,
   type NumberedPush,
   type PushedDevice,
 } from './device-pushes';
-import { recordNodePush, type PushedNode } from './node-pushes';
+import { recordEntityPush, type PushedEntities } from './entity-pushes';
 import { isFollowing } from '../shared/leadership';
 
 const SOCKET_TRANSPORTS = ['websocket', 'polling'];
@@ -41,7 +42,8 @@ export class RealtimeService implements OnDestroy {
   readonly devicePushes = signal<ReadonlyMap<string, PushedDevice>>(new Map());
   // Every push in arrival order, so two switches of one relay between reads are both seen.
   readonly recentDevicePushes = signal<readonly NumberedPush[]>([]);
-  readonly nodePushes = signal<ReadonlyMap<string, PushedNode>>(new Map());
+  readonly nodePushes = signal<PushedEntities<Node>>(new Map());
+  readonly zonePushes = signal<PushedEntities<Zone>>(new Map());
   readonly latestRulesCycle = signal<RulesCycle | null>(null);
   readonly serverClockOffsetMilliseconds = signal(0);
   // Kept across a disconnect: a virtual environment does not stop being one while its socket is down.
@@ -66,7 +68,12 @@ export class RealtimeService implements OnDestroy {
     );
     socket.on(REALTIME_EVENTS.nodeState, (node: Node) =>
       this.nodePushes.update((pushes) =>
-        recordNodePush(pushes, node, Date.now()),
+        recordEntityPush(pushes, node, Date.now()),
+      ),
+    );
+    socket.on(REALTIME_EVENTS.zoneState, (zone: Zone) =>
+      this.zonePushes.update((pushes) =>
+        recordEntityPush(pushes, zone, Date.now()),
       ),
     );
     socket.on(REALTIME_EVENTS.systemStatus, (status: SystemStatus) =>

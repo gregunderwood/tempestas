@@ -4,6 +4,7 @@ import {
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
+import { MatDialog } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
 import { of, Subject, type Observable } from 'rxjs';
 import type {
@@ -17,6 +18,7 @@ import type {
   SystemStatus,
   ReadingStats,
   SegmentStats,
+  Zone,
 } from '@tempestas/domain';
 import {
   NO_CONFIGURATION_SUMMARY,
@@ -184,6 +186,7 @@ function renderNodeDetail(
     slug?: string;
     updateNode?: (id: string, request: NodeUpdateRequest) => Observable<Node>;
     quietSensors?: QuietSensor[];
+    zones?: Zone[];
     sendNodeConfiguration?: (
       id: string,
       confirmed: NodeConfigurationRequest,
@@ -216,6 +219,7 @@ function renderNodeDetail(
             return of(options.stats ?? dayNight());
           },
           fetchDevices: () => of(options.devices ?? []),
+          fetchZones: () => of(options.zones ?? []),
           updateNode: options.updateNode,
           sendNodeConfiguration: options.sendNodeConfiguration,
           fetchNodeConfigurations:
@@ -263,6 +267,86 @@ function clickButton(page: HTMLElement, label: string): void {
   if (!button) throw new Error(`No "${label}" button on the page`);
   button.click();
 }
+
+function zone(overrides: Partial<Zone> = {}): Zone {
+  return {
+    id: 'z1',
+    slug: 'greenhouse',
+    displayName: 'Greenhouse',
+    rulesConfig: {
+      enabledRoles: [],
+      sensorPolicy: { default: { source: 'mean' } },
+      rules: {},
+      timezone: 'America/Vancouver',
+    },
+    updatedAt: '2026-09-10T22:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function findZoneCard(page: HTMLElement): HTMLElement {
+  const card = page.querySelector<HTMLElement>('.zone-card');
+  if (!card) throw new Error('No zone card on the page');
+  return card;
+}
+
+function findChangeZoneButton(page: HTMLElement): HTMLButtonElement {
+  const button = [...findZoneCard(page).querySelectorAll('button')].find(
+    (candidate) => candidate.textContent?.includes('Change zone'),
+  );
+  if (!button) throw new Error('No Change zone button');
+  return button;
+}
+
+describe('NodeDetail zone', () => {
+  it('names the zone the node is in', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone()],
+    });
+
+    expect(findZoneCard(page).textContent).toContain('In Greenhouse');
+  });
+
+  it('says plainly when the node is in no zone', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: null }),
+      zones: [zone()],
+    });
+
+    expect(findZoneCard(page).textContent).toContain('In no zone');
+  });
+
+  it('sends a person to the zones page when no zone exists yet', () => {
+    const page = renderNodeDetail({ node: node({ zoneId: null }), zones: [] });
+
+    expect(findZoneCard(page).textContent).toContain('Create a zone');
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('opens the zone choice for this node, to move it', () => {
+    const shownNode = node({ zoneId: 'z1' });
+    const page = renderNodeDetail({
+      node: shownNode,
+      zones: [zone(), zone({ id: 'z2', slug: 'seed-room' })],
+    });
+    const open = vi
+      .spyOn(TestBed.inject(MatDialog), 'open')
+      .mockReturnValue({ afterClosed: () => of(undefined) } as never);
+
+    findChangeZoneButton(page).click();
+
+    expect(open).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        data: expect.objectContaining({
+          node: expect.objectContaining({ id: shownNode.id }),
+          purpose: 'move',
+        }),
+      }),
+    );
+  });
+});
 
 describe('NodeDetail', () => {
   it('sends a confirmed update for this node', async () => {

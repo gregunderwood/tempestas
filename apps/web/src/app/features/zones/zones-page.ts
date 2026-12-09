@@ -6,10 +6,13 @@ import {
   type Signal,
 } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
-import { ApiService } from '../../core/api.service';
-import { injectLiveSource, type SourceState } from '../../core/live-source';
+import type { SourceState } from '../../core/live-source';
+import { injectLiveNodes } from '../../core/live-nodes';
+import { injectLiveZones } from '../../core/live-zones';
 import { injectLiveDevices } from '../../core/live-devices';
 import { injectLiveReadings } from '../../core/live-readings';
 import { injectLiveRulesCycle } from '../../core/live-rules-cycle';
@@ -27,6 +30,7 @@ import {
 } from './zone-view';
 import { formatDuration } from './zone-words';
 import { ZoneHistoryPanel } from './zone-history-panel';
+import { NEW_ZONE_DIALOG_SIZE, NewZoneDialog } from './new-zone-dialog';
 import type { SensorSource, Zone, ZoneRulesConfig } from '@tempestas/domain';
 import { findControllingSources } from './temperature-lines';
 import {
@@ -94,6 +98,7 @@ interface NamedSource {
 @Component({
   selector: 'temp-zones-page',
   imports: [
+    MatButtonModule,
     MatCardModule,
     RouterLink,
     DatePipe,
@@ -123,6 +128,14 @@ interface NamedSource {
         <p>No zones yet.</p>
       }
     </div>
+
+    @if (!isFollower()) {
+      <div class="page-actions">
+        <button mat-flat-button type="button" (click)="openNewZone()">
+          New zone
+        </button>
+      </div>
+    }
 
     <temp-pinboard
       [items]="cards()"
@@ -354,10 +367,17 @@ interface NamedSource {
                   </p>
                 }
               </section>
+            } @empty {
+              @if (zone.problems.length === 0) {
+                <p class="note">
+                  Every rule is off, so this zone drives nothing.
+                </p>
+              }
             }
 
             <p class="source muted">
-              Read-only: changed by reviewed SQL, not from here. Last changed
+              Rules change only through reviewed SQL, not from here. Last
+              changed
               {{ zone.updatedAt | date: 'MMM d, y, HH:mm' }}.
             </p>
           </mat-card-content>
@@ -369,6 +389,11 @@ interface NamedSource {
     .follower {
       margin: 0 0 0.75rem;
       font-weight: 500;
+    }
+    .page-actions {
+      display: flex;
+      justify-content: flex-end;
+      margin: 0 0 0.75rem;
     }
     .zone__name {
       margin: 0;
@@ -634,15 +659,11 @@ interface NamedSource {
   `,
 })
 export class ZonesPage {
-  private readonly api = inject(ApiService);
   private readonly realtime = inject(RealtimeService);
+  private readonly dialog = inject(MatDialog);
 
-  private readonly zones = injectLiveSource((options) =>
-    this.api.fetchZones(options),
-  );
-  private readonly nodes = injectLiveSource((options) =>
-    this.api.fetchNodes(options),
-  );
+  private readonly zones = injectLiveZones();
+  private readonly nodes = injectLiveNodes();
   private readonly cycle = injectLiveRulesCycle();
   private readonly readings = injectLiveReadings();
   private readonly devices = injectLiveDevices();
@@ -693,9 +714,9 @@ export class ZonesPage {
     if (!hasEverySource) return [];
     return this.cardArrangement.arrange(
       buildZoneCards({
-        zones: this.zones.latest()?.payload ?? [],
+        zones: this.zones.zones(),
         cycle: this.cycle.cycle(),
-        nodes: this.nodes.latest()?.payload ?? [],
+        nodes: this.nodes.nodes(),
         readings: this.readings.readings(),
         devices: this.devices.devices(),
         now: this.now(),
@@ -709,7 +730,7 @@ export class ZonesPage {
   private readonly historyZones = computed(
     () => {
       const zonesById = new Map(
-        (this.zones.latest()?.payload ?? []).map((zone) => [zone.id, zone]),
+        this.zones.zones().map((zone) => [zone.id, zone]),
       );
       return this.cards().map((card) =>
         toHistoryZone(card, zonesById.get(card.id)),
@@ -721,9 +742,11 @@ export class ZonesPage {
   private readonly zoneIdByNodeSlug = computed(
     () =>
       new Map(
-        (this.nodes.latest()?.payload ?? []).flatMap((node) =>
-          node.zoneId ? [[node.slug, node.zoneId] as const] : [],
-        ),
+        this.nodes
+          .nodes()
+          .flatMap((node) =>
+            node.zoneId ? [[node.slug, node.zoneId] as const] : [],
+          ),
       ),
   );
 
@@ -743,6 +766,15 @@ export class ZonesPage {
       });
     },
   );
+
+  protected openNewZone(): void {
+    this.dialog
+      .open<NewZoneDialog, void, Zone>(NewZoneDialog, NEW_ZONE_DIALOG_SIZE)
+      .afterClosed()
+      .subscribe((created) => {
+        if (created) this.zones.refresh();
+      });
+  }
 
   private nameSourcesIn(state: SourceState): string[] {
     return this.sources

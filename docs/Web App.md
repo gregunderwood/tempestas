@@ -190,6 +190,9 @@ pending, being admitted elsewhere or upgrading its agent shows without a reload.
 also refetch the list after they succeed, so the button still works with the socket down. See
 [Realtime](Infrastructure/Realtime.md).
 
+Once a zone exists, **Admit** first asks which zone the node goes in, with "No zone yet" as a
+choice; with exactly one zone it starts on that one. With no zones it admits straight away.
+
 ## The node screen
 
 `/nodes/:slug` is the drill-in: live gauges, then min, max and average per metric across the last
@@ -236,6 +239,11 @@ outcome and time, and a refusal's reason and each refused pin, fetched again fro
 server would refuse, the button is disabled and `cannotSendBecause` says why; on a follower the card
 is read-only. A node configured on the node itself says so instead. See
 [Nodes](Infrastructure/Nodes.md#configuring-a-node-from-the-web).
+
+**Zone** says which zone the node is in, and so whose rules its readings count for. **Change zone**
+opens a dialog that saves `zoneId` with `PUT /api/nodes/:id`, and before saving says whose rules
+lose the node's readings and whose gain them, from their next run. With no zones it points at the
+zones page instead. A node cannot be taken out of every zone from here.
 
 There is no combined 24-hour row, deliberately: the burner is enrichment by day and heat by night,
 so a figure spanning both describes neither. See
@@ -509,10 +517,25 @@ message can always be missed. So the socket feed _patches_ what the API establis
 this.devices.update((all) => all.map((d) => (d.id === pushed.id ? pushed : d)));
 ```
 
-Nodes follow the same rule: `GET /api/nodes` is authoritative and `node:state` patches it.
-Device and node state are deliberately **not** cached or replayed by the server for the same
+Nodes follow the same rule: `GET /api/nodes` is authoritative and `node:state` patches it, and so do
+zones, with `GET /api/zones` and `zone:state`.
+Device, node and zone state are deliberately **not** cached or replayed by the server for the same
 reason. Readings and system status are, because for those a stale-but-present value beats an empty
 screen.
+
+## Creating a zone
+
+The zones page's **New zone** opens a dialog (`features/zones/new-zone-dialog.ts`) that saves
+through `POST /api/zones`. It asks for a name, a slug made from the name until the slug is typed
+over, and a timezone that starts as the server's own, from `GET /api/zones/defaults`. The new zone
+has every rule off: no owned role, no rule, the default sensor policy (`mean`, two minutes) and the
+chosen timezone, so it drives nothing, and its card says so. The server refuses a slug taken
+(`ZONE_SLUG_TAKEN`), a slug that is not kebab-case (`ZONE_SLUG_INVALID`) and a timezone that is not
+an IANA name (`TIMEZONE_UNKNOWN`), and a follower refuses with `CONTROLLER_IS_FOLLOWER`, so a
+follower shows no New zone. A zone's rules still change only through reviewed SQL.
+
+The created zone arrives in every open zones page over `zone:state`. See
+[Realtime](Infrastructure/Realtime.md).
 
 ## Adding and editing a device
 

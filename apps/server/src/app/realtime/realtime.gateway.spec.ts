@@ -6,6 +6,7 @@ import {
   type Reading,
   type RulesCycle,
   type UnsentSystemStatus,
+  type Zone,
 } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
 import { EnvironmentSetting } from '../common/environment-setting';
@@ -86,12 +87,14 @@ describe('RealtimeGateway', () => {
     gateway.publishReading(reading('elantris'));
     gateway.publishDeviceState({ id: 'dev-1' } as Device);
     gateway.publishNodeState({ id: 'node-1' } as Node);
+    gateway.publishZoneState({ id: 'zone-1' } as Zone);
     gateway.publishSystemStatus(STATUS);
 
     expect(emit.mock.calls.map((call) => call[0])).toEqual([
       REALTIME_EVENTS.readingLatest,
       REALTIME_EVENTS.deviceState,
       REALTIME_EVENTS.nodeState,
+      REALTIME_EVENTS.zoneState,
       REALTIME_EVENTS.systemStatus,
     ]);
   });
@@ -131,11 +134,12 @@ describe('RealtimeGateway', () => {
     ]);
   });
 
-  it('does not replay device or node state', () => {
+  it('does not replay device, node or zone state', () => {
     const gateway = createGateway();
     attach(gateway);
     gateway.publishDeviceState({ id: 'dev-1' } as Device);
     gateway.publishNodeState({ id: 'node-1' } as Node);
+    gateway.publishZoneState({ id: 'zone-1' } as Zone);
 
     const client = fakeClient();
     gateway.handleConnection(client);
