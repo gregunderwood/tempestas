@@ -20,7 +20,7 @@ export const appRoutes: Route[] = [
   {
     path: 'refused',
     component: RefusedPage,
-    title: 'Not invited · tempestas hub',
+    title: "Can't sign in · tempestas hub",
   },
   { path: '**', redirectTo: '' },
 ];
