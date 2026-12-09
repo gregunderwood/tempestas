@@ -145,7 +145,7 @@ check <file> --site <snapshot>` refuses an event or expectation naming a node
   [docs/Safety.md](../../docs/Safety.md#layer-3--bounded-run-time-on-the-burner).
   `burner-sticks-on`, `cold-snap` and `stale-co2` raise no such problem: their
   burners light, or are not kept on long enough to be judged.
-- **`burner-outrun-by-frost` is caught by it too.** The check judges the zone,
+- **`burner-outrun-by-frost` is caught by it too, as intended.** The check judges the zone,
   not the flame: by the model's provisional thermal coupling a lit burner holds
   the greenhouse only about 3.4 C above outdoors, so at -5 C it keeps falling.
   It runs past the 15 min a first alarm takes, which `cold-snap` does not.

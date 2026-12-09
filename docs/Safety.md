@@ -386,7 +386,9 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   night burn already means a zone below its on point. On a night cold enough that a lit burner
   cannot gain on the loss the check raises its problem too, since that greenhouse is losing ground
   toward frost: by the model's provisional coupling that is any night below about 0 C outdoors, and
-  the `burner-outrun-by-frost` scenario plays it. The figures are in `PROGRESS_THRESHOLDS` in
+  the `burner-outrun-by-frost` scenario plays it. That frost-night alarm is intended: this layer
+  asks whether the zone has risen at all, not whether the flame is lit, and on such a night the
+  burner is losing to the cold, which someone should know. The figures are in `PROGRESS_THRESHOLDS` in
   `apps/server/src/app/rules/no-progress-check.ts`, which shares its sampling, trend and alarm
   bookkeeping with the stuck-on check in `burner-watch.ts`.
 
