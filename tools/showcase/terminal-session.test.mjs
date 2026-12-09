@@ -1,17 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { REDACTED } from './api-examples.mjs';
+import { REAL_HOSTS, findRealHostsNamed } from './recording-rules.mjs';
 import {
   PAUSE_SECONDS_AT_MOST,
   PROMPT_SECONDS,
-  REAL_HOSTS,
   buildPlayerData,
   buildSession,
   buildTerminalManifestItem,
   describeMasking,
   describeRefusals,
   describeTerminalMarker,
-  findRealHostsNamed,
   findSecretVariables,
   formatCommandLine,
   formatMaskedCommandLine,
@@ -303,6 +302,21 @@ describe('a recorded session', () => {
     assert.deepEqual(session.maskedVariables, ['SHOWCASE_DEMO_TOKEN']);
   });
 
+  it('opens a typed session on its own prompt, masking what it typed', () => {
+    const typedSession = buildSession({
+      id: 'typed-session',
+      commandWords: ['node', 'tools/showcase/typed-session.mjs', 'x.steps'],
+      recording: recordChunks([
+        { delay: 0.5, text: 'gunderwood@taldain:~$ ' },
+        { delay: 0.1, text: `${MADE_UP_TOKEN}\r\n` },
+      ]),
+      environment: { SHOWCASE_DEMO_TOKEN: MADE_UP_TOKEN },
+      startedAt: '2026-12-08T00:00:00Z',
+    });
+    assert.equal(typedSession.events[0].seconds, 0.5);
+    assert.equal(typedSession.transcript, `gunderwood@taldain:~$ ${REDACTED}`);
+  });
+
   it('masks a credential set on the command line itself', () => {
     const typed = buildSession({
       id: 'typed',
@@ -508,5 +522,150 @@ describe('quoting the command line', () => {
     );
     assert.equal(masked.commandLine, `echo 'two ${REDACTED}'`);
     assert.deepEqual(masked.maskedVariables, ['DEMO_TOKEN']);
+  });
+});
+
+describe('the host rule for a typed session', () => {
+  const TYPED_COMMAND = [
+    'node',
+    'tools/showcase/typed-session.mjs',
+    'install.steps',
+  ];
+
+  function describeTypedRefusals(
+    steps,
+    { isLocal = true, environment = {} } = {},
+  ) {
+    return describeRefusals(environment, TYPED_COMMAND, {
+      isLocal,
+      readStepsFile: () => steps,
+    });
+  }
+
+  it('records a session on the dev box under --local', () => {
+    assert.deepEqual(
+      describeTypedRefusals('host taldain\ntype hostname\n'),
+      [],
+    );
+  });
+
+  it('refuses the dev box without --local', () => {
+    assert.match(
+      describeTypedRefusals('host taldain\n', { isLocal: false }).join(' '),
+      /opens on taldain, a real host, so it records only under --local/,
+    );
+  });
+
+  for (const host of ['elantris', 'patji', 'braize']) {
+    it(`refuses a session on ${host}, even under --local`, () => {
+      assert.match(
+        describeTypedRefusals(`host ${host}\n`).join(' '),
+        new RegExp(`opens on ${host}, which is not a dev box`),
+      );
+    });
+  }
+
+  it('refuses typing the name of another real host', () => {
+    assert.match(
+      describeTypedRefusals('host taldain\ntype ssh elantris\n').join(' '),
+      /types the real host elantris/,
+    );
+  });
+
+  it('records a local session anywhere', () => {
+    assert.deepEqual(
+      describeTypedRefusals('type ls\n', { isLocal: false }),
+      [],
+    );
+  });
+
+  it('lets the steps file be named after the dev box', () => {
+    assert.deepEqual(
+      describeRefusals(
+        {},
+        ['node', 'tools/showcase/typed-session.mjs', 'taldain-install.steps'],
+        {
+          isLocal: true,
+          readStepsFile: () => 'host taldain\n',
+        },
+      ),
+      [],
+    );
+  });
+
+  it('refuses a credential typed in clear', () => {
+    assert.match(
+      describeTypedRefusals('type export MQTT_PASSWORD=made-up\n').join(' '),
+      /types a value for MQTT_PASSWORD, where it cannot be masked/,
+    );
+  });
+
+  it('refuses a typed secret whose name would not be masked', () => {
+    assert.match(
+      describeTypedRefusals('type-secret GREETING\n', {
+        environment: { GREETING: 'hello there' },
+      }).join(' '),
+      /GREETING, which does not look like a credential/,
+    );
+  });
+
+  it('refuses a typed secret that is not set', () => {
+    assert.match(
+      describeTypedRefusals('type-secret DEMO_PASSWORD\n').join(' '),
+      /DEMO_PASSWORD, which is not set/,
+    );
+  });
+
+  it('records a typed secret that will be masked', () => {
+    assert.deepEqual(
+      describeTypedRefusals('type-secret DEMO_PASSWORD\n', {
+        environment: { DEMO_PASSWORD: 'made-up-password' },
+      }),
+      [],
+    );
+  });
+
+  it('refuses a steps file it cannot read, naming it', () => {
+    assert.deepEqual(
+      describeRefusals({}, TYPED_COMMAND, {
+        readStepsFile: () => {
+          throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+        },
+      }),
+      ['cannot read the steps file install.steps (ENOENT).'],
+    );
+  });
+
+  it('refuses a command that sets where the recording goes', () => {
+    assert.match(
+      describeRefusals(
+        {},
+        [
+          'env',
+          'SHOWCASE_TERMINAL_RECORDING=local',
+          'node',
+          'tools/showcase/typed-session.mjs',
+          'install.steps',
+        ],
+        { readStepsFile: () => 'host taldain\n' },
+      ).join(' '),
+      /sets SHOWCASE_TERMINAL_RECORDING, which only terminal.sh sets/,
+    );
+  });
+
+  it('refuses a typed secret whose value names a real host', () => {
+    assert.match(
+      describeTypedRefusals('type-secret DEMO_PASSWORD\n', {
+        environment: { DEMO_PASSWORD: 'ssh-to-elantris' },
+      }).join(' '),
+      /DEMO_PASSWORD, whose value names the real host elantris/,
+    );
+  });
+
+  it('refuses a typed session that names no steps file', () => {
+    assert.deepEqual(
+      describeRefusals({}, ['node', 'tools/showcase/typed-session.mjs']),
+      ['the typed session names no steps file.'],
+    );
   });
 });

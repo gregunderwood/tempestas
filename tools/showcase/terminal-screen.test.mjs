@@ -94,6 +94,28 @@ describe('a terminal screen', () => {
   });
 });
 
+describe('the alternate screen', () => {
+  it('brings back the main screen when a full-screen program leaves', () => {
+    const screen = new TerminalScreen({ columns: 20, rows: 4 });
+    screen.write('$ menu\r\n');
+    screen.write('\u001b[?1049h\u001b[2J\u001b[Hthe menu\r\n\r\n\r\n\r\nmore');
+    screen.write('\u001b[?1049ljoin\r\n$ ');
+    assert.equal(screen.readTranscript(), '$ menu\njoin\n$');
+  });
+
+  it('keeps what was above a full-screen program that never left', () => {
+    const screen = new TerminalScreen({ columns: 20, rows: 2 });
+    screen.write('$ menu\r\n\u001b[?1049h\u001b[HMenu box');
+    assert.equal(screen.readTranscript(), '$ menu\n\nMenu box');
+  });
+
+  it('keeps nothing the program drew in the transcript', () => {
+    const screen = new TerminalScreen({ columns: 20, rows: 2 });
+    screen.write('\u001b[?1049hone\r\ntwo\r\nthree\u001b[?1049l');
+    assert.equal(screen.readTranscript(), '');
+  });
+});
+
 describe('the 256-colour palette', () => {
   it('starts with the sixteen ANSI colours, then the cube, then the greys', () => {
     assert.equal(paletteColour(1), ANSI_COLOURS[1]);

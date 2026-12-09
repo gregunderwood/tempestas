@@ -39,7 +39,7 @@ COMMAND_STATUS=0
 main() {
   parse_arguments "$@"
   cd "$REPO_ROOT"
-  MASKED_COMMAND_LINE="$(node "$SESSION_SCRIPT" check -- "${COMMAND_WORDS[@]}")" || exit 1
+  check_command
   if ! $IS_LOCAL; then
     require_pull_request_checked_out
     require_media_storage
@@ -83,6 +83,13 @@ parse_arguments() {
   COMMAND_WORDS=("${@:3}")
 }
 
+# Under --local a typed session may open on a dev box, since nothing it records leaves this machine.
+check_command() {
+  local check_options=()
+  ! $IS_LOCAL || check_options=(--local)
+  MASKED_COMMAND_LINE="$(node "$SESSION_SCRIPT" check "${check_options[@]}" -- "${COMMAND_WORDS[@]}")" || exit 1
+}
+
 fail_with_usage() {
   echo "$USAGE" >&2
   exit 2
@@ -100,7 +107,9 @@ record_session() {
   say "Recording: $MASKED_COMMAND_LINE"
   local sized_command
   sized_command="stty cols $TERMINAL_COLUMNS rows $TERMINAL_ROWS 2>/dev/null; exec env -- $(printf '%q ' "${COMMAND_WORDS[@]}")"
-  TERM="$TERMINAL_TYPE" script --quiet --return \
+  local recording_mode="pull-request"
+  ! $IS_LOCAL || recording_mode="local"
+  SHOWCASE_TERMINAL_RECORDING="$recording_mode" TERM="$TERMINAL_TYPE" script --quiet --return \
     --log-io "$WORK_DIR/io.log" --log-timing "$WORK_DIR/timing.log" --logging-format advanced \
     --command "$sized_command" </dev/null >/dev/null || COMMAND_STATUS=$?
 }
