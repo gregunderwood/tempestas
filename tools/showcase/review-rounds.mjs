@@ -90,7 +90,19 @@ const ANSWER_RATING = /\b(blocking|important|nits?)\b/i;
 const ANSWER_RATING_REACH = 40;
 const ANSWER_OUTCOME_LEAD =
   /^(?:\*\*)?(?:fixed|left|declined|added|done)\b(?:[^`.:]|`[^`]*`)*?[.:](?:\*\*)?(?=\s|$)\s*/i;
-const BARE_KEPT_LEAD = /^kept[.:](?=\s|$)\s*/i;
+const BARE_OUTCOME_LEAD =
+  /^(?:fixed|left|declined|added|done|kept)[.:](?=\s|$)\s*/i;
+const LEADING_URL = /^(https?:\/\/\S+?)([.,:;]?)(?=\s|$)\s*/;
+const SENTENCE_GLUE = /^[:;,—-]\s*/;
+const STARTS_LOWERCASE = /^[a-z]/;
+const LINKED_THINGS = [
+  { pattern: /#issuecomment-\d+$/, name: 'comment' },
+  { pattern: /#discussion_r\d+$/, name: 'comment' },
+  { pattern: /\/commit\/[0-9a-f]+$/i, name: 'commit' },
+  { pattern: /\/pull\/\d+/, name: 'pull request' },
+  { pattern: /\/issues\/\d+/, name: 'issue' },
+];
+const LINKED_THING_FALLBACK = 'page';
 const LOCATION_LEAD =
   /^(?:`[^`]*`(?:\s*\([^)]*\))?(?:,?\s*(?:and\s+)?`[^`]*`)*)\s*:\s+/;
 const FIX_REQUEST = /\*\*Fix:\*\*/;
@@ -219,14 +231,14 @@ function readAnswerLead(firstLine) {
   return readBoldLead(firstLine) ?? firstLine.slice(0, ANSWER_RATING_REACH);
 }
 
-// Many reasons open "Kept the ...", so only a bare "Kept." or "Kept:" counts as an answer's lead.
+// Many reasons open "Left the ..." or "Kept the ...", so with no bold lead only a bare "Left." or "Kept:" counts as one.
 function dropAnswerLead(text) {
   const lead = readBoldLead(text);
   if (lead) {
     const afterLead = text.slice(lead.length + 4).replace(/^[\s:.,—-]+/, '');
     return afterLead.replace(ANSWER_OUTCOME_LEAD, '');
   }
-  return text.replace(ANSWER_OUTCOME_LEAD, '').replace(BARE_KEPT_LEAD, '');
+  return text.replace(BARE_OUTCOME_LEAD, '');
 }
 
 function numberByRating(items) {
@@ -357,7 +369,7 @@ export function listHardeningFindings(comments) {
         location: findLocation(finding.text),
         problem: describeProblem(finding.text),
         outcome: answer?.outcome ?? OUTCOMES.unanswered,
-        fix: answer ? readFirstPlainSentence(answer.text) : null,
+        fix: answer ? describeFix(answer.text) : null,
       };
     }),
   );
@@ -436,7 +448,32 @@ function isOnlyLocation(sentence) {
   return words.length <= LOCATION_SENTENCE_WORDS_AT_MOST;
 }
 
-function readFirstPlainSentence(markdown) {
-  const plain = toPlainText(markdown.replace(/^\s*[-*] +/gm, ''));
-  return splitSentences(plain)[0] ?? '';
+// The slide and its narration both read this, so a link that opens a fix is read as words here, once.
+function describeFix(answerText) {
+  const plain = toPlainText(answerText.replace(/^\s*[-*] +/gm, ''));
+  const leadingUrl = LEADING_URL.exec(plain);
+  if (!leadingUrl) return readFirstSentence(plain);
+  const [urlWithSeparator, url, separator] = leadingUrl;
+  const afterUrl = plain.slice(urlWithSeparator.length);
+  const linkedThing = `A linked ${nameLinkedThing(url)}`;
+  if (afterUrl === '') return `${linkedThing}.`;
+  if (isUrlTheSubject(separator, afterUrl)) {
+    return readFirstSentence(`${linkedThing} ${afterUrl}`);
+  }
+  return capitalize(readFirstSentence(afterUrl.replace(SENTENCE_GLUE, '')));
+}
+
+function isUrlTheSubject(separator, afterUrl) {
+  return separator === '' && STARTS_LOWERCASE.test(afterUrl);
+}
+
+function nameLinkedThing(url) {
+  return (
+    LINKED_THINGS.find(({ pattern }) => pattern.test(url))?.name ??
+    LINKED_THING_FALLBACK
+  );
+}
+
+function readFirstSentence(plainText) {
+  return splitSentences(plainText)[0] ?? '';
 }
