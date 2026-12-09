@@ -48,6 +48,28 @@ function listSlideIds(page) {
   return [...page.matchAll(/<section id="([^"]+)"/g)].map((match) => match[1]);
 }
 
+describe('the cover slide', () => {
+  const coverOf = (pullRequestBody) =>
+    findSlide(
+      renderDeck(
+        buildStoryboardForDeck({
+          pullRequest: { ...buildInputs().pullRequest, body: pullRequestBody },
+        }),
+      )['index.html'],
+      'cover',
+    );
+
+  it('says the PR closes the issue its body closes', () => {
+    assert.match(coverOf('Closes #244.\n\nWhy.'), /PR #270 · closes #244/);
+  });
+
+  it('says a Part of PR is only part of its issue', () => {
+    const cover = coverOf('Part of #244.\n\nWhy.');
+    assert.match(cover, /PR #270 · part of #244/);
+    assert.doesNotMatch(cover, /closes/);
+  });
+});
+
 describe('the deck page', () => {
   const storyboard = buildStoryboardForDeck();
   const files = renderDeck(storyboard);

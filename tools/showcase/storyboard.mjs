@@ -1,4 +1,5 @@
 import { isAsExpected } from './api-examples.mjs';
+import { findClosedIssue } from './capture-plan.mjs';
 import { VERDICTS, describeRun } from './red-green-proof.mjs';
 import { listMaskedCredentials } from './terminal-session.mjs';
 import {
@@ -25,6 +26,10 @@ import {
 export const STORYBOARD_VERSION = 1;
 export const SHORT_COMMIT_LENGTH = 7;
 export const ON_SCREEN_WORDS_AT_MOST = 12;
+export const ISSUE_RELATIONS = {
+  closes: 'closes',
+  partOf: 'part of',
+};
 export const ACTS = {
   problem: 'Problem',
   change: 'Change',
@@ -176,6 +181,7 @@ export function buildStoryboard(inputs) {
     url: inputs.pullRequest.url,
     head: inputs.pullRequest.headSha,
     issue: inputs.plan?.issue ?? null,
+    issueRelation: describeIssueRelation(inputs),
     audience: inputs.plan?.audience ?? 'developers and product owners',
     builtAt: inputs.builtAt,
     scenes,
@@ -183,6 +189,13 @@ export function buildStoryboard(inputs) {
     recaptureCommands: [...new Set(stale.map((item) => item.command))],
     leftOut: listLeftOutEvidence(context),
   };
+}
+
+function describeIssueRelation({ pullRequest, plan }) {
+  if (!plan) return null;
+  return findClosedIssue(pullRequest.body) === plan.issue
+    ? ISSUE_RELATIONS.closes
+    : ISSUE_RELATIONS.partOf;
 }
 
 function createContext({

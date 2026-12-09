@@ -1,5 +1,6 @@
 import {
   ACTS,
+  ISSUE_RELATIONS,
   findWordyScenes,
   ON_SCREEN_WORDS_AT_MOST,
   describeExchangeStatus,
@@ -123,12 +124,14 @@ function describeImage(url) {
 }
 
 function renderCover(storyboard) {
-  const closes = storyboard.issue ? ` · closes #${storyboard.issue}` : '';
+  const issueLink = storyboard.issue
+    ? ` · ${storyboard.issueRelation ?? ISSUE_RELATIONS.closes} #${storyboard.issue}`
+    : '';
   return renderSection({
     id: COVER_SLIDE_ID,
     classes: 'cover',
     body: [
-      `<p class="eyebrow">PR #${storyboard.pullRequest}${closes}</p>`,
+      `<p class="eyebrow">PR #${storyboard.pullRequest}${issueLink}</p>`,
       `<h1 class="cover-title">${escapeHtml(storyboard.title)}</h1>`,
       `<p class="cover-meta">For ${escapeHtml(storyboard.audience)} · head ${shortenCommit(storyboard.head)}</p>`,
     ],
