@@ -47,6 +47,9 @@ jobs:
       - name: Server coverage
         run: npx nx test server --coverage
 
+      - name: Hub coverage
+        run: npx nx test hub --coverage
+
   linux-agent-on-trixie:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

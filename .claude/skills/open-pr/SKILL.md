@@ -14,6 +14,7 @@ Run it before opening the PR, not after.
 ```bash
 npx nx run-many -t lint,typecheck,test,build,migration-round-trip
 npx nx test server --coverage
+npx nx test hub --coverage
 ```
 
 - `migration-round-trip` needs Docker running.
