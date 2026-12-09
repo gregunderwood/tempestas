@@ -18,6 +18,12 @@ import {
   buildCommentsAnsweredAs,
   buildInputs,
 } from './storyboard-fixtures.mjs';
+import {
+  HEAD_RESULTS,
+  SCENARIOS_DATA_URL,
+  buildPlanProvenByScenario,
+  buildScenarioCapture,
+} from './scenario-proof-fixtures.mjs';
 
 function buildStoryboardForDeck(overrides) {
   const inputs = buildInputs(overrides);
@@ -246,6 +252,24 @@ describe('the deck page', () => {
     assert.match(
       safety,
       /node-configurations.service.spec.ts <span class="proof-status">\(not shown on the PR yet\)/,
+    );
+  });
+
+  it('heads a failed scenario proof as failed, marked apart (#275)', () => {
+    const capture = buildScenarioCapture({ headResult: HEAD_RESULTS.fails });
+    const inputs = buildInputs({ plan: buildPlanProvenByScenario() });
+    const failedPage = renderDeck(
+      buildStoryboard({
+        ...inputs,
+        evidence: [capture.item],
+        evidenceData: { [SCENARIOS_DATA_URL]: capture.comparison },
+      }),
+    )['index.html'];
+    const safety = findSlide(failedPage, 'nothing-sent-unseen');
+    assert.match(safety, /<h3 class="list-title">Proof failed<\/h3>/);
+    assert.match(
+      safety,
+      /<li class="failed-proof">tools\/sandbox\/scenario.sh burner-will-not-light.*\(failed: burner-will-not-light fails at head, abc1234, in the scenario comparison\)/,
     );
   });
 

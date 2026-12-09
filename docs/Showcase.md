@@ -634,13 +634,22 @@ tools/showcase/present.sh publish <pr>            # voices, renders, uploads to 
   (12 at most), its narration for the speaker notes, its evidence and its length in seconds.
 - **A scene with no evidence is left out, never faked.** Planned items nothing captured are listed
   as left out, and so are kinds with no capture tool yet: event timelines and scenario comparisons.
-  With no manifest in the checkout, the screenshots, walkthrough, API examples, red-green proof and
-  terminal sessions are read from their marked PR comments; a walkthrough read that way has no
-  chapter stills. With both, items are matched by id. A copy captured at head wins; between two
-  stale copies the later capture wins, and the comment's copy wins a tie. A safety proof the plan names is
-  shown as **planned** until the PR shows it ran: the red-green spec at exactly the path the proof
-  names, green at head, or a "Verified locally" bullet that opens `Bench run on <host>:` (the lead
-  may be bold) for a proof that names that host. A proof is never read from other prose.
+  With no manifest in the checkout, the screenshots, walkthrough, API examples, red-green proof,
+  scenario comparisons and terminal sessions are read from their marked PR comments; a walkthrough
+  read that way has no chapter stills. With both, items are matched by id. A copy captured at head
+  wins; between two stale copies the later capture wins, and the comment's copy wins a tie. A safety
+  proof the plan names is shown as **planned** until the PR shows it ran: the red-green spec at
+  exactly the path the proof names, green at head; for a proof that names
+  `tools/sandbox/scenario.sh <name>`, that scenario passing at head in a scenario comparison,
+  read from the manifest or the Scenarios comment's `scenarios.json`; or a "Verified locally" bullet that opens `Bench run on <host>:` for a proof
+  that names that host, or `Scenario run: <name>` for a proof that names that scenario (either lead
+  may be bold). A proof that names several scenarios, each with its own command, is shown only
+  once every one has. A comparison is stale once the server, `apps/sim`, either agent,
+  `apps/broker`, `libs`, `tools/sandbox`, the scenarios tool or `package-lock.json` changes after
+  it, and `present.sh stale` prints `tools/showcase/scenarios.sh <pr>` to play it again. A
+  scenario that fails or did not play at head marks its proof **failed**, never planned or proven:
+  the slide heads it "Proof failed", sets it apart and the narration says so. A proof is never
+  read from other prose.
 - **Stale evidence is listed with why and the command that captures it again.** `present` does
   not recapture itself, since capture is slow and uses the shared stacks. A slide's footer says
   which commit its evidence was captured at, and either "nothing it shows has changed since" or,

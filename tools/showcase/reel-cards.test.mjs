@@ -122,6 +122,34 @@ describe('reel cards', () => {
     ]);
   });
 
+  it('calls a failed safety proof failed, never to be proven (#275)', () => {
+    const scene = {
+      id: 'nothing-sent-unseen',
+      act: 'Proof',
+      layout: 'safety',
+      onScreen: 'Nothing is sent that the operator did not see',
+      narration: '',
+      evidence: [],
+      content: {
+        invariant: 'A send carries exactly what the card showed.',
+        provenBy: ['tools/sandbox/scenario.sh burner-will-not-light'],
+        isProven: false,
+        isFailed: true,
+        proofs: [
+          {
+            proof: 'tools/sandbox/scenario.sh burner-will-not-light',
+            shownBy: null,
+            failedBy: 'burner-will-not-light fails at head, abc1234',
+          },
+        ],
+      },
+    };
+    assert.deepEqual(describeSceneCard(storyboard, scene).details, [
+      'A send carries exactly what the card showed.',
+      'Failed: tools/sandbox/scenario.sh burner-will-not-light.',
+    ]);
+  });
+
   it('carries the verified scene’s review note onto its card', () => {
     const verified = storyboard.scenes.find((scene) => scene.id === 'verified');
     const card = describeSceneCard(storyboard, {

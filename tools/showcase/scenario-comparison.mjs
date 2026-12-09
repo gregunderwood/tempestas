@@ -212,10 +212,13 @@ export function hasEveryScenarioPlayedAtHead(comparison) {
 }
 
 export function hasEveryScenarioPassedAtHead(comparison) {
-  return listComparedScenarios(comparison).every(
-    (compared) =>
-      compared.outcome !== OUTCOMES.unplayedAtHead &&
-      compared.outcome !== OUTCOMES.failsAtHead,
+  return listComparedScenarios(comparison).every(hasPassedAtHead);
+}
+
+export function hasPassedAtHead(compared) {
+  return (
+    compared.outcome !== OUTCOMES.unplayedAtHead &&
+    compared.outcome !== OUTCOMES.failsAtHead
   );
 }
 

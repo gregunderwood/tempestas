@@ -466,7 +466,7 @@ function renderSafetyBody(scene) {
   return {
     body: [
       `<div class="card invariant"><p class="invariant-text">${escapeHtml(content.invariant)}</p></div>`,
-      `<h3 class="list-title">${content.isProven ? 'Proven by' : 'Planned proof'}</h3>`,
+      `<h3 class="list-title">${describeProofsTitle(content)}</h3>`,
       '<ul class="plain-list">',
       ...content.proofs.map(renderProof),
       '</ul>',
@@ -474,7 +474,14 @@ function renderSafetyBody(scene) {
   };
 }
 
-function renderProof({ proof, shownBy }) {
+function describeProofsTitle(content) {
+  if (content.isFailed) return 'Proof failed';
+  return content.isProven ? 'Proven by' : 'Planned proof';
+}
+
+function renderProof({ proof, shownBy, failedBy }) {
+  if (failedBy)
+    return `<li class="failed-proof">${escapeHtml(proof)} <span class="proof-status">(failed: ${escapeHtml(failedBy)})</span></li>`;
   const status = shownBy ?? 'not shown on the PR yet';
   return `<li>${escapeHtml(proof)} <span class="proof-status">(${escapeHtml(status)})</span></li>`;
 }
@@ -830,6 +837,12 @@ section {
 
 .proof-status {
   color: var(--muted);
+}
+
+.failed-proof,
+.failed-proof .proof-status {
+  color: var(--warm);
+  font-weight: 600;
 }
 
 .finding {

@@ -24,8 +24,10 @@ node tools/showcase/plan-comment.mjs read <issue>
 Every planned item should have its comment on the PR, captured as [open-pr](../open-pr/SKILL.md)
 step 4 says, or be named under the PR body's `## Not captured` with a reason. Look at each piece:
 compare screenshots before with after, watch each walkthrough, read the API examples and the
-red-green proof. A safety item is proven by the red-green spec it names or by a Verified locally
-bullet that opens `**Bench run on <host>:**`.
+red-green proof. A safety item is proven by the red-green spec it names, by the scenario it names
+(`tools/sandbox/scenario.sh <name>`) passing at head in the Scenarios comment, or by a Verified
+locally bullet that opens `**Bench run on <host>:**` or `**Scenario run: <name>.**`. A scenario
+that fails or did not play at head shows that proof as failed on the deck, and is **blocking**.
 
 - **Planned evidence that is missing**, with no sound reason under Not captured, is **important**.
 - **Evidence that shows wrong behaviour** is **blocking**, as the behaviour itself would be.
