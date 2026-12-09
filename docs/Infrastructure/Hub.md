@@ -137,8 +137,9 @@ in-flight polls on the site at once. The cookie lasts 12 hours, after which the 
 site from the hub again.
 
 Caddy asks `GET /internal/tls-allowed?domain=<host>` before getting a subdomain's certificate,
-and the hub answers 200 only for an entered site. The path sits outside `/api`, and Caddy passes
-nothing from outside to it.
+and the hub answers 200 only for an entered site. The path sits outside `/api`, which is all Caddy
+passes on from the hub's own address, and a request to any name under the sites, a valid site or
+not, is answered by the site handler, never by the hub's own routes.
 
 | Setting           | Default             | Means                                                           |
 | ----------------- | ------------------- | --------------------------------------------------------------- |

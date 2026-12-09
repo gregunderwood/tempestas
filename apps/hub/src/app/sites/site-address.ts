@@ -9,13 +9,19 @@ export function readSiteSlug(
   host: string | undefined,
   siteOrigin: URL,
 ): string | null {
-  const hostName = stripPort(host?.trim().toLowerCase() ?? '');
-  const parentSuffix = `${LABEL_SEPARATOR}${siteOrigin.hostname}`;
-  if (!hostName.endsWith(parentSuffix)) {
+  if (!isUnderSiteOrigin(host, siteOrigin)) {
     return null;
   }
-  const slug = hostName.slice(0, -parentSuffix.length);
+  const slug = readHostName(host).slice(0, -parentSuffixOf(siteOrigin).length);
   return isDnsLabel(slug) ? slug : null;
+}
+
+/** Any name below the sites' own host, a site or not; none of them is the hub's own address. */
+export function isUnderSiteOrigin(
+  host: string | undefined,
+  siteOrigin: URL,
+): boolean {
+  return readHostName(host).endsWith(parentSuffixOf(siteOrigin));
 }
 
 export function buildSiteOrigin(slug: string, siteOrigin: URL): string {
@@ -31,6 +37,14 @@ export function buildSiteEnterUrl(
   const enterUrl = new URL(SITE_ENTRY_PATH, buildSiteOrigin(slug, siteOrigin));
   enterUrl.searchParams.set(SITE_TICKET_QUERY, ticket);
   return enterUrl.href;
+}
+
+function readHostName(host: string | undefined): string {
+  return stripPort(host?.trim().toLowerCase() ?? '');
+}
+
+function parentSuffixOf(siteOrigin: URL): string {
+  return `${LABEL_SEPARATOR}${siteOrigin.hostname}`;
 }
 
 // An IPv6 literal is never a site, so it is left whole and fails the suffix check.

@@ -3,12 +3,15 @@ import {
   type OutgoingHttpHeaders,
   request as sendRequest,
 } from 'node:http';
+import { connect as connectRaw } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
 
 const HUB_ADDRESS = '127.0.0.1';
 const ENGINE_OPEN = '0';
 const NAMESPACE_CONNECT = '40';
 const POLLING_PATH = '/socket.io/?EIO=4&transport=polling';
+const LINE_END = '\r\n';
+const STATUS_LINE = /^HTTP\/1\.1 (\d{3})/;
 
 export interface SiteAnswer {
   status: number;
@@ -54,6 +57,35 @@ export function requestSite(
     );
     outgoing.on('error', reject);
     outgoing.end(siteRequest.body);
+  });
+}
+
+/**
+ * Writes a request byte for byte, framing and all, as no HTTP client will, and reads back the status
+ * the hub answers with. The request asks the hub to close the connection after answering.
+ */
+export function sendRawToSite(
+  hubPort: number,
+  siteHost: string,
+  head: string[],
+  body: string,
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const socket = connectRaw(hubPort, HUB_ADDRESS);
+    let answer = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => (answer += chunk));
+    socket.on('error', reject);
+    socket.on('end', () => resolve(Number(STATUS_LINE.exec(answer)?.[1] ?? 0)));
+    socket.write(
+      [
+        ...head,
+        `Host: ${siteHost}:${hubPort}`,
+        'Connection: close',
+        '',
+        body,
+      ].join(LINE_END),
+    );
   });
 }
 

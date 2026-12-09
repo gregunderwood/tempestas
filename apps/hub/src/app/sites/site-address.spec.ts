@@ -1,6 +1,7 @@
 import {
   buildSiteEnterUrl,
   buildSiteOrigin,
+  isUnderSiteOrigin,
   readSiteSlug,
 } from './site-address';
 
@@ -31,6 +32,26 @@ describe('readSiteSlug', () => {
     ['[::1]:7100'],
   ])('reads %s as no site at all', (host) => {
     expect(readSiteSlug(host, PRODUCTION)).toBeNull();
+  });
+});
+
+describe('isUnderSiteOrigin', () => {
+  it.each([
+    ['north-greenhouse.tempestas.app'],
+    ['north_greenhouse.tempestas.app'],
+    ['a.b.tempestas.app:443'],
+  ])('counts %s as under the sites, valid site or not', (host) => {
+    expect(isUnderSiteOrigin(host, PRODUCTION)).toBe(true);
+  });
+
+  it.each([
+    [undefined],
+    ['tempestas.app'],
+    ['northtempestas.app'],
+    ['north.tempestas.app.evil.example'],
+    ['hub:7100'],
+  ])("leaves %s to the hub's own address", (host) => {
+    expect(isUnderSiteOrigin(host, PRODUCTION)).toBe(false);
   });
 });
 

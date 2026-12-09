@@ -1,5 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { type IncomingMessage, request as requestFromLeader } from 'node:http';
+import {
+  type ClientRequest,
+  type IncomingMessage,
+  request as requestFromLeader,
+} from 'node:http';
 import { isIPv6 } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { Request, Response } from 'express';
@@ -13,6 +17,7 @@ import {
 } from './leader-headers';
 import type { SiteViewer } from './site-access.service';
 import { SiteConnectionsService } from './site-connections.service';
+import { hasRequestBody } from './viewer-rule';
 import {
   answerWithError,
   closeWithStatus,
@@ -68,7 +73,7 @@ export class LeaderForwarder {
       this.warnUnreachable(viewer, error);
       answerWithError(response, HTTP_BAD_GATEWAY, SITE_UNREACHABLE);
     });
-    request.pipe(leaderRequest);
+    sendBodyOnward(request, leaderRequest);
   }
 
   forwardUpgrade(
@@ -133,4 +138,20 @@ export class LeaderForwarder {
       `Could not reach the leader of ${viewer.site.slug}: ${error.message}`,
     );
   }
+}
+
+/**
+ * Only the polling POST reaches here with a body, so it alone is piped, with its framing kept. Ending
+ * every other request at once means no bytes a viewer sends can ever be read by the leader as a
+ * request of their own.
+ */
+function sendBodyOnward(
+  request: IncomingMessage,
+  leaderRequest: ClientRequest,
+): void {
+  if (!hasRequestBody(request.headers)) {
+    leaderRequest.end();
+    return;
+  }
+  request.pipe(leaderRequest);
 }

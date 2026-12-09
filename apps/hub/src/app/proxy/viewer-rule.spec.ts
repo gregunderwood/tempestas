@@ -1,11 +1,23 @@
-import { isAllowedForViewer, type ViewerRequest } from './viewer-rule';
+import {
+  hasRequestBody,
+  isAllowedForViewer,
+  type ViewerRequest,
+} from './viewer-rule';
 
 function request(
   method: string,
   target: string,
   upgrade?: string,
 ): ViewerRequest {
-  return { method, target, upgrade };
+  return { method, target, upgrade, hasBody: false };
+}
+
+function requestWithBody(
+  method: string,
+  target: string,
+  upgrade?: string,
+): ViewerRequest {
+  return { ...request(method, target, upgrade), hasBody: true };
 }
 
 describe('the viewer rule', () => {
@@ -73,12 +85,44 @@ describe('the viewer rule', () => {
     },
   );
 
+  it('lets only the polling POST carry a body', () => {
+    expect(
+      isAllowedForViewer(
+        requestWithBody('POST', '/socket.io/?EIO=4&transport=polling&sid=abc'),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['GET', '/api/nodes', undefined],
+    ['HEAD', '/', undefined],
+    ['GET', '/socket.io/?EIO=4&transport=polling', undefined],
+    ['GET', '/socket.io/?EIO=4&transport=websocket', 'websocket'],
+  ])(
+    'refuses %s %s carrying a body, so nothing can ride inside it to the leader',
+    (method, target, upgrade) => {
+      expect(isAllowedForViewer(requestWithBody(method, target, upgrade))).toBe(
+        false,
+      );
+    },
+  );
+
+  it.each([
+    [{ 'transfer-encoding': 'chunked' }, true],
+    [{ 'content-length': '12' }, true],
+    [{ 'content-length': '0' }, false],
+    [{}, false],
+  ])('reads %j as carrying a body: %s', (headers, isBody) => {
+    expect(hasRequestBody(headers)).toBe(isBody);
+  });
+
   it('refuses a request with no method or no target at all', () => {
     expect(
       isAllowedForViewer({
         method: undefined,
         target: '/',
         upgrade: undefined,
+        hasBody: false,
       }),
     ).toBe(false);
     expect(
@@ -86,6 +130,7 @@ describe('the viewer rule', () => {
         method: 'GET',
         target: undefined,
         upgrade: undefined,
+        hasBody: false,
       }),
     ).toBe(false);
   });

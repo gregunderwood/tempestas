@@ -30,6 +30,8 @@ const WITHHELD_FROM_LEADER = [
 // Only the hub sets cookies on a site's subdomain.
 const WITHHELD_FROM_VIEWER = ['set-cookie'];
 
+const CHUNKED_FRAMING = { 'transfer-encoding': 'chunked' };
+
 const WEBSOCKET_UPGRADE_HEADERS = {
   connection: 'Upgrade',
   upgrade: 'websocket',
@@ -46,6 +48,7 @@ export function buildLeaderHeaders(
       ...WITHHELD_FROM_LEADER,
       'host',
     ]),
+    ...chunkedFramingFor(viewerHeaders),
     host: leaderHost,
   };
 }
@@ -82,6 +85,16 @@ export function formatSwitchingProtocols(
     ([name, value]) => `${name}: ${String(value)}`,
   );
   return ['HTTP/1.1 101 Switching Protocols', ...lines, '', ''].join('\r\n');
+}
+
+// A polling POST of unknown length is sent on chunked, said outright rather than left to Node's default for POST.
+function chunkedFramingFor(
+  viewerHeaders: IncomingHttpHeaders,
+): OutgoingHttpHeaders {
+  const isChunkedWithoutLength =
+    viewerHeaders['transfer-encoding'] !== undefined &&
+    viewerHeaders['content-length'] === undefined;
+  return isChunkedWithoutLength ? CHUNKED_FRAMING : {};
 }
 
 function namedInConnection(headers: IncomingHttpHeaders): string[] {

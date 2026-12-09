@@ -12,7 +12,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { HUB_CONFIG } from '../config/config.module';
 import type { HubConfig } from '../config/hub-config';
 import type { SiteEntity } from '../sites/models';
-import { readSiteSlug } from '../sites/site-address';
+import { isUnderSiteOrigin, readSiteSlug } from '../sites/site-address';
 import { LeaderForwarder } from './leader-forwarder';
 import { SiteAccessService } from './site-access.service';
 import { SiteConnectionsService } from './site-connections.service';
@@ -34,7 +34,11 @@ import {
   UNKNOWN_SITE,
   VIEWER_READ_ONLY,
 } from './site-refusals';
-import { isAllowedForViewer, type ViewerRequest } from './viewer-rule';
+import {
+  hasRequestBody,
+  isAllowedForViewer,
+  type ViewerRequest,
+} from './viewer-rule';
 
 // The hub's own paths on a site's subdomain; the dashboard has nothing under them.
 const HUB_PATH_PREFIX = '/.hub/';
@@ -61,9 +65,13 @@ export class SiteRequestHandler {
     response: Response,
     next: NextFunction,
   ): Promise<void> {
+    if (!isUnderSiteOrigin(request.headers.host, this.config.siteOrigin)) {
+      next();
+      return;
+    }
     const slug = readSiteSlug(request.headers.host, this.config.siteOrigin);
     if (!slug) {
-      next();
+      answerWithError(response, HTTP_NOT_FOUND, UNKNOWN_SITE);
       return;
     }
     try {
@@ -198,6 +206,7 @@ function viewerRequestOf(request: IncomingMessage): ViewerRequest {
     method: request.method,
     target: request.url,
     upgrade: request.headers.upgrade,
+    hasBody: hasRequestBody(request.headers),
   };
 }
 

@@ -510,14 +510,17 @@ its own spec, and the proxy calls it before it opens any connection to the leade
 
 | Request                                             | Why                                                                       |
 | --------------------------------------------------- | ------------------------------------------------------------------------- |
-| `GET` and `HEAD`, anywhere                          | The dashboard and every API read. No leader route changes anything on GET |
+| `GET` and `HEAD` with no body, anywhere             | The dashboard and every API read. No leader route changes anything on GET |
 | A WebSocket upgrade, `GET` at exactly `/socket.io/` | The live readings. The realtime gateway handles no incoming messages      |
 | A polling `POST` at exactly `/socket.io/`           | The same socket when the upgrade is blocked                               |
 
 **Everything else gets 403 `VIEWER_READ_ONLY` from the hub, and the leader never hears of it:**
 `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` or any other method, a `POST` or an upgrade at any
-other path (`/socket.io` without its slash, `/socket.io/x`, `/socket.io/../api/…`), and an
-absolute request target. The rule runs before the session is even read, so a refused change
+other path (`/socket.io` without its slash, `/socket.io/x`, `/socket.io/../api/…`), an
+absolute request target, and a `GET`, `HEAD` or upgrade that carries a body, by
+`Transfer-Encoding` or a `Content-Length` other than 0, since bytes in it could reach the leader
+as a request of their own. Only the polling `POST` is ever sent on with a body, framed by its own
+length or as chunked; every other request reaches the leader with none. The rule runs before the session is even read, so a refused change
 costs the hub no database query. The leader also never sees the hub's cookie, an
 `Authorization` header or a method-override header, and nothing the leader answers can set a
 cookie on the site.

@@ -11,6 +11,7 @@ import {
   connectSiteWebSocket,
   openPollingSession,
   requestSite,
+  sendRawToSite,
   type SiteAnswer,
 } from '../../testing/site-client';
 import { AccessRevocations } from '../common/access-revocations';
@@ -38,6 +39,13 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_BAD_GATEWAY = 502;
 const READING_INTERVAL_MS = 100;
 const SOCKET_EVENT_TIMEOUT_MS = 5_000;
+const SMUGGLED_WRITE = [
+  'POST /api/devices/1/on HTTP/1.1',
+  'Host: leader',
+  'Content-Length: 0',
+  '',
+  '',
+].join('\r\n');
 
 /** Stands in for the grant and session checks, which the Postgres spec covers; here only the proxy is under test. */
 class GrantedViewers {
@@ -204,6 +212,43 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       },
     );
 
+    it('refuses a GET whose chunked body hides a write, and the leader hears nothing', async () => {
+      const chunkedBody = [
+        SMUGGLED_WRITE.length.toString(16),
+        SMUGGLED_WRITE,
+        '0',
+        '',
+        '',
+      ].join('\r\n');
+      const status = await sendRawToSite(
+        hubPort,
+        NORTH_HOST,
+        [
+          'GET /api/nodes HTTP/1.1',
+          `Cookie: ${VIEWER_COOKIE}`,
+          'Transfer-Encoding: chunked',
+        ],
+        chunkedBody,
+      );
+      expect(status).toBe(HTTP_FORBIDDEN);
+      expect(leader.requests).toEqual([]);
+    });
+
+    it('refuses a GET whose Content-Length body hides a write, and the leader hears nothing', async () => {
+      const status = await sendRawToSite(
+        hubPort,
+        NORTH_HOST,
+        [
+          'GET /api/nodes HTTP/1.1',
+          `Cookie: ${VIEWER_COOKIE}`,
+          `Content-Length: ${SMUGGLED_WRITE.length}`,
+        ],
+        SMUGGLED_WRITE,
+      );
+      expect(status).toBe(HTTP_FORBIDDEN);
+      expect(leader.requests).toEqual([]);
+    });
+
     it('refuses a WebSocket upgrade anywhere but /socket.io/, and the leader hears nothing', async () => {
       const refused = await requestSite(hubPort, NORTH_HOST, {
         path: '/api/devices',
@@ -245,6 +290,32 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       expect(
         leader.requests.every(({ path }) => path.startsWith('/socket.io/')),
       ).toBe(true);
+    });
+
+    it('passes a chunked polling POST on still framed as chunked', async () => {
+      const session = await openPollingSession(
+        hubPort,
+        NORTH_HOST,
+        VIEWER_COOKIE,
+      );
+      leader.requests.length = 0;
+      const sent = await requestSite(hubPort, NORTH_HOST, {
+        method: 'POST',
+        path: `/socket.io/?EIO=4&transport=polling&sid=${session.sessionId}`,
+        headers: {
+          cookie: VIEWER_COOKIE,
+          'content-type': 'text/plain;charset=UTF-8',
+          'transfer-encoding': 'chunked',
+        },
+        body: '42["probe"]',
+      });
+      expect(sent.status).toBe(HTTP_OK);
+      expect(leader.requests).toEqual([
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({ 'transfer-encoding': 'chunked' }),
+        }),
+      ]);
     });
 
     it('closes an open WebSocket the moment the grant is revoked, and refuses it again', async () => {
@@ -331,6 +402,17 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       expect((await askNorth('GET', '/.hub/anything')).status).toBe(
         HTTP_NOT_FOUND,
       );
+      expect(leader.requests).toEqual([]);
+    });
+
+    it('answers 404 for a name under the sites that is no valid site, and never hands it to the hub', async () => {
+      const notASlug = await requestSite(hubPort, 'x_y.localhost', {
+        path: '/internal/tls-allowed?domain=north-greenhouse.localhost',
+      });
+      expect(notASlug.status).toBe(HTTP_NOT_FOUND);
+      expect(JSON.parse(notASlug.body)).toMatchObject({
+        code: ApiErrorCode.NotFound,
+      });
       expect(leader.requests).toEqual([]);
     });
 

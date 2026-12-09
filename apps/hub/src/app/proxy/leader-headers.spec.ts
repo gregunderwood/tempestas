@@ -31,6 +31,19 @@ describe('the headers passed between viewer and leader', () => {
     });
   });
 
+  it('frames a polling body of unknown length as chunked toward the leader', () => {
+    expect(
+      buildLeaderHeaders(
+        { 'transfer-encoding': 'chunked', 'content-type': 'text/plain' },
+        'leader:7000',
+      ),
+    ).toEqual({
+      host: 'leader:7000',
+      'content-type': 'text/plain',
+      'transfer-encoding': 'chunked',
+    });
+  });
+
   it('asks the leader for a WebSocket only on an upgrade', () => {
     expect(
       buildLeaderUpgradeHeaders(
