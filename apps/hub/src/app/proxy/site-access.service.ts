@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { HubSiteContext } from '@tempestas/domain';
 import { SessionsService } from '../auth/sessions.service';
 import { Clock } from '../common/clock';
 import { HUB_CONFIG } from '../config/config.module';
@@ -10,6 +11,7 @@ import {
   SiteHandOffService,
 } from '../sites/site-hand-off.service';
 import { SitesService } from '../sites/sites.service';
+import { buildSiteContext } from './site-context';
 import { SITE_SESSION_LIFETIME_MS } from './site-cookie';
 import {
   issueSiteSessionToken,
@@ -92,6 +94,16 @@ export class SiteAccessService {
       site,
       accessEndsAt: claims.expiresAt,
     };
+  }
+
+  /** Names only the sites the viewer holds a live grant on, read afresh like every other check here. */
+  async describeContext(viewer: SiteViewer): Promise<HubSiteContext> {
+    const grantedSites = await this.grants.listGrantedSites(viewer.personId);
+    return buildSiteContext(
+      viewer.site,
+      grantedSites,
+      this.config.publicOrigin,
+    );
   }
 
   async isStillLive(viewer: SiteViewer): Promise<boolean> {

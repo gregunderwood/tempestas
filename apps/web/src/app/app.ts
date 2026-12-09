@@ -20,6 +20,7 @@ import {
 } from '@angular/router';
 import { filter } from 'rxjs';
 import { isVirtualEnvironment, type EnvironmentName } from '@tempestas/domain';
+import { HubContextService } from './core/hub-context.service';
 import { RealtimeService } from './core/realtime.service';
 import { PageHeading } from './core/page-heading';
 import { ArrangeMode } from './shared/arrange/card-arrangement';
@@ -36,6 +37,8 @@ interface NavLink {
 export function describeVirtualEnvironment(name: EnvironmentName): string {
   return `Virtual environment: ${name} · no real equipment`;
 }
+
+const BRAND = 'tempestas';
 
 export const REPLAY_NOTICE = 'Replay: readings are recorded, not simulated';
 
@@ -60,6 +63,9 @@ const NAV_LINKS: readonly NavLink[] = [
   },
 ];
 
+const SITE_GLYPH = 'M3 11l9-7 9 7 M5 10v10h14V10';
+const ALL_SITES_GLYPH = 'M19 12H5 M11 6l-6 6 6 6';
+
 @Component({
   selector: 'temp-root',
   imports: [
@@ -79,9 +85,16 @@ export class App implements OnInit {
   private readonly realtime = inject(RealtimeService);
   private readonly router = inject(Router);
   private readonly pageHeading = inject(PageHeading);
+  private readonly hub = inject(HubContextService);
   readonly arrangeMode = inject(ArrangeMode);
 
   readonly navLinks = NAV_LINKS;
+  readonly siteGlyph = SITE_GLYPH;
+  readonly allSitesGlyph = ALL_SITES_GLYPH;
+  readonly hubContext = this.hub.context;
+  readonly siteName = computed(
+    () => this.hubContext()?.site.displayName ?? BRAND,
+  );
   readonly heading = this.pageHeading.text;
 
   // A signal rather than CSS alone, so a closed menu's links leave the tab order.
@@ -124,6 +137,7 @@ export class App implements OnInit {
 
   ngOnInit(): void {
     this.realtime.connect();
+    void this.hub.load();
   }
 
   toggleMenu(): void {

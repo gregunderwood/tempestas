@@ -1,6 +1,7 @@
 import type { Route } from '@angular/router';
 import { ownerOnly, signedInOnly, signedOutOnly } from './core/sign-in-guards';
 import { AccessPage } from './features/access/access.page';
+import { OpenSitePage } from './features/open-site/open-site.page';
 import { RefusedPage } from './features/refused/refused.page';
 import { SignInPage } from './features/sign-in/sign-in.page';
 import { SitesPage } from './features/sites/sites.page';
@@ -12,6 +13,12 @@ export const appRoutes: Route[] = [
     component: SitesPage,
     canActivate: [signedInOnly],
     title: 'Sites · tempestas hub',
+  },
+  {
+    path: 'sites/:slug/open',
+    component: OpenSitePage,
+    canActivate: [signedInOnly],
+    title: 'Opening a site · tempestas hub',
   },
   {
     path: 'access',

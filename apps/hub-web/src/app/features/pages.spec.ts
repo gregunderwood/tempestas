@@ -8,6 +8,7 @@ import { BrowserLocation } from '../core/browser-location';
 import { HubAuthService } from '../core/hub-auth.service';
 import { HubSitesService } from '../core/hub-sites.service';
 import { ELANTRIS, OWEN, TALDAIN, VERA } from '../testing/hub-people.fixtures';
+import { OpenSitePage } from './open-site/open-site.page';
 import { SitesPage } from './sites/sites.page';
 import { RefusedPage } from './refused/refused.page';
 import { SignInPage } from './sign-in/sign-in.page';
@@ -16,7 +17,7 @@ function configure(
   person: HubPerson | null = null,
   visibleSites: HubSite[] = [],
 ) {
-  const location = { assign: vi.fn() };
+  const location = { assign: vi.fn(), replace: vi.fn() };
   const sites = {
     listSites: vi.fn(async () => visibleSites),
     requestTicket: vi.fn(async (slug: string) => ({
@@ -222,6 +223,37 @@ describe('the hub pages', () => {
       expect(location.assign).toHaveBeenCalledWith('/sites');
     },
   );
+
+  it('open-site goes on to the site with a fresh ticket, leaving itself out of the history', async () => {
+    const { sites, location } = configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(OpenSitePage);
+    fixture.componentRef.setInput('slug', 'taldain');
+    await render(fixture);
+    expect(textOf(fixture.nativeElement)).toContain('Opening taldain');
+    expect(sites.requestTicket).toHaveBeenCalledWith('taldain');
+    expect(location.replace).toHaveBeenCalledWith(
+      'https://taldain.tempestas.app/.hub/enter?ticket=ticket-1',
+    );
+    expect(location.assign).not.toHaveBeenCalled();
+  });
+
+  it('open-site lands a refused ticket on the refused page', async () => {
+    const { sites, location } = configure(VERA, []);
+    sites.requestTicket.mockRejectedValue(
+      new HttpErrorResponse({ status: 403 }),
+    );
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+    const fixture = TestBed.createComponent(OpenSitePage);
+    fixture.componentRef.setInput('slug', 'elantris');
+    await render(fixture);
+    expect(navigate).toHaveBeenCalledWith(['/refused'], {
+      queryParams: { reason: 'site-link' },
+      replaceUrl: true,
+    });
+    expect(location.replace).not.toHaveBeenCalled();
+  });
 
   it('sites says so when nothing has been shared yet', async () => {
     configure(VERA, []);

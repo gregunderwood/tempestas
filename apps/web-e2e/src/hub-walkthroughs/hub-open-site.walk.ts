@@ -8,11 +8,11 @@ import {
   type Target,
   waitFor,
 } from 'ptah/walkthrough';
+import { actAsOwner, revokeVisitor } from '../support/hub-owner';
 import { walkthrough } from '../support/walkthrough';
 
 const HUB_ADDRESS = process.env['HUB_WALKTHROUGH_BASE_URL'] ?? 'http://localhost:4300';
 const SITE_SLUG = 'north-greenhouse';
-const VISITOR_EMAIL = 'visitor@example.com';
 // The fake leader steps CO2 by 3 ppm every three seconds and comes back round every 30.
 const HIGHEST_FAKE_CO2 = '839';
 const READING_CYCLE_WAIT_MILLISECONDS = 45_000;
@@ -56,34 +56,9 @@ async function revokeVisitorAsOwner(): Promise<void> {
   if (!browserForOwner) {
     throw new Error('No browser for the owner');
   }
-  const context = await browserForOwner.newContext({ baseURL: HUB_ADDRESS });
-  try {
-    const page = await context.newPage();
-    await page.goto('/sign-in');
-    await page.getByRole('button', { name: 'Sign in with Google' }).click();
-    await page.getByRole('link', { name: /Owen Owner/ }).click();
-    await page.waitForURL('**/sites');
-    const access = await page.request.get('/api/sites/access');
-    const entries = (await access.json()) as {
-      site: { slug: string };
-      grants: { personId: string; personEmail: string }[];
-    }[];
-    const grant = entries
-      .find((entry) => entry.site.slug === SITE_SLUG)
-      ?.grants.find((candidate) => candidate.personEmail === VISITOR_EMAIL);
-    if (!grant) {
-      throw new Error(`${VISITOR_EMAIL} holds no grant on ${SITE_SLUG}`);
-    }
-    const revoked = await page.request.delete(
-      `/api/sites/${SITE_SLUG}/grants/${grant.personId}`,
-      { headers: { origin: new URL(HUB_ADDRESS).origin } },
-    );
-    if (!revoked.ok()) {
-      throw new Error(`The revoke answered ${revoked.status()}`);
-    }
-  } finally {
-    await context.close();
-  }
+  await actAsOwner(browserForOwner, HUB_ADDRESS, (owner) =>
+    revokeVisitor(owner, HUB_ADDRESS, SITE_SLUG),
+  );
 }
 
 walkthrough({
