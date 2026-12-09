@@ -29,10 +29,8 @@ describe('the hub behind Caddy', () => {
       controllers: [ProbeController],
       providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
     }).compile();
-    app = moduleRef.createNestApplication<NestExpressApplication>(
-      undefined,
-      HUB_APP_OPTIONS,
-    );
+    app =
+      moduleRef.createNestApplication<NestExpressApplication>(HUB_APP_OPTIONS);
     configureHubApp(app);
     await app.listen(0, '127.0.0.1');
     probeUrl = `${await app.getUrl()}/api/probe`;
