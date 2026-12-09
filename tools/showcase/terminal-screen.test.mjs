@@ -116,6 +116,81 @@ describe('the alternate screen', () => {
   });
 });
 
+describe('a scrolling region', () => {
+  // As apt draws it: the rows above the last scroll, and its bar is drawn on the last row between a cursor save and restore.
+  function drawProgress(screen, percent) {
+    screen.write(`\u001b7\u001b[4;0fProgress: ${percent}\u001b8`);
+  }
+
+  function startAptLikeRun() {
+    const screen = createScreen(20, 4);
+    screen.write('$ apt\r\n\u001b7\u001b[0;3r\u001b8\u001b[1A');
+    return screen;
+  }
+
+  it('scrolls only its own rows, leaving a bar pinned below them', () => {
+    const screen = startAptLikeRun();
+    for (const step of ['one', 'two', 'three', 'four']) {
+      screen.write(`\r\nSetting up ${step}`);
+      drawProgress(screen, `${step.length}0%`);
+    }
+    assert.deepEqual(
+      [0, 1, 2, 3].map((row) => readRowText(screen, row)),
+      [
+        'Setting up two',
+        'Setting up three',
+        'Setting up four',
+        'Progress: 40%',
+      ],
+    );
+  });
+
+  it('keeps the scrolled lines in the transcript, and drops the bar once erased', () => {
+    const screen = startAptLikeRun();
+    for (const step of ['one', 'two', 'three', 'four']) {
+      screen.write(`\r\nSetting up ${step}`);
+      drawProgress(screen, '50%');
+    }
+    screen.write('\u001b7\u001b[0;4r\u001b8\r\n\u001b[J$ ');
+    assert.equal(
+      screen.readTranscript(),
+      '$ apt\nSetting up one\nSetting up two\nSetting up three\nSetting up four\n$',
+    );
+  });
+
+  it('drops lines scrolled off a region that starts below the top', () => {
+    const screen = createScreen(10, 4);
+    screen.write('title\u001b[2;4r\u001b[4;1Hone\r\ntwo\r\nthree');
+    assert.equal(readRowText(screen, 0), 'title');
+    assert.equal(screen.readTranscript(), 'title\none\ntwo\nthree');
+    screen.write('\r\nfour');
+    assert.equal(screen.readTranscript(), 'title\ntwo\nthree\nfour');
+  });
+
+  it('ignores a region with its edges the wrong way round', () => {
+    const screen = createScreen(10, 3);
+    screen.write('\u001b[3;2rone\r\ntwo\r\nthree\r\nfour');
+    assert.equal(screen.readTranscript(), 'one\ntwo\nthree\nfour');
+  });
+});
+
+describe('saving the cursor', () => {
+  for (const [description, save, restore] of [
+    ['ESC 7 and ESC 8', '\u001b7', '\u001b8'],
+    ['CSI s and CSI u', '\u001b[s', '\u001b[u'],
+  ]) {
+    it(`returns to where it was, in the same colour, with ${description}`, () => {
+      const screen = createScreen(10, 3);
+      screen.write(`\u001b[31mab${save}\u001b[0m\u001b[3;1Hbar${restore}c`);
+      assert.equal(readRowText(screen, 0), 'abc');
+      assert.equal(
+        screen.readStyledRows()[0][0].style.foreground,
+        ANSI_COLOURS[1],
+      );
+    });
+  }
+});
+
 describe('the 256-colour palette', () => {
   it('starts with the sixteen ANSI colours, then the cube, then the greys', () => {
     assert.equal(paletteColour(1), ANSI_COLOURS[1]);

@@ -1,4 +1,4 @@
-// A small terminal screen: enough of what a pty prints (text, colours, carriage returns, cursor moves and erases) to draw a recorded command's frames and its transcript.
+// A small terminal screen: enough of what a pty prints (text, colours, carriage returns, cursor moves, erases and scrolling regions) to draw a recorded command's frames and its transcript.
 
 const ESCAPE = '\u001b';
 const BELL = '\u0007';
@@ -12,6 +12,8 @@ const RGB_COLOUR_MODE = 2;
 const PRIVATE_MODE_PREFIX = '?';
 const ALTERNATE_SCREEN_MODES = new Set([47, 1047, 1049]);
 const SET_MODE = 'h';
+const SAVE_CURSOR = '7';
+const RESTORE_CURSOR = '8';
 const RESET_MODE = 'l';
 
 export const ANSI_COLOURS = [
@@ -102,6 +104,9 @@ export class TerminalScreen {
     this.style = PLAIN_STYLE;
     this.unfinishedSequence = '';
     this.savedMainScreen = null;
+    this.scrollTop = 0;
+    this.scrollBottom = rows - 1;
+    this.savedCursor = null;
   }
 
   write(text) {
@@ -179,15 +184,45 @@ export class TerminalScreen {
 
   feedLine() {
     this.isWrapPending = false;
-    if (this.cursorRow < this.rows - 1) {
-      this.cursorRow += 1;
+    if (this.cursorRow === this.scrollBottom) {
+      this.scrollRegionUp();
       return;
     }
-    const lineScrolledOff = this.lines.shift();
-    if (!this.isOnAlternateScreen()) {
+    if (this.cursorRow < this.rows - 1) this.cursorRow += 1;
+  }
+
+  // Only a region that starts at the top row scrolls lines off the screen; one below it, such as above a pinned progress bar, drops them.
+  scrollRegionUp() {
+    const [lineScrolledOff] = this.lines.splice(this.scrollTop, 1);
+    if (this.scrollTop === 0 && !this.isOnAlternateScreen()) {
       this.scrolledOff.push(readLineText(lineScrolledOff));
     }
-    this.lines.push(this.createBlankLine());
+    this.lines.splice(this.scrollBottom, 0, this.createBlankLine());
+  }
+
+  // A zero or missing edge means the screen's own, as terminals read it.
+  setScrollRegion(parameters) {
+    const top = (parameters[0] || 1) - 1;
+    const bottom = (parameters[1] || this.rows) - 1;
+    if (top >= bottom || bottom >= this.rows) return;
+    this.scrollTop = top;
+    this.scrollBottom = bottom;
+    this.moveCursorTo(0, 0);
+  }
+
+  saveCursor() {
+    this.savedCursor = {
+      row: this.cursorRow,
+      column: this.cursorColumn,
+      style: this.style,
+    };
+  }
+
+  restoreCursor() {
+    if (this.savedCursor === null) return;
+    this.moveCursorTo(this.savedCursor.row, this.savedCursor.column);
+    this.style = this.savedCursor.style;
+    this.isWrapPending = false;
   }
 
   returnCarriage() {
@@ -212,6 +247,8 @@ export class TerminalScreen {
     if (text.length < 2) return 0;
     if (text[1] === '[') return this.readControlSequence(text);
     if (text[1] === ']') return readOperatingSystemCommand(text);
+    if (text[1] === SAVE_CURSOR) this.saveCursor();
+    if (text[1] === RESTORE_CURSOR) this.restoreCursor();
     return 2;
   }
 
@@ -248,6 +285,9 @@ export class TerminalScreen {
       f: () => this.moveCursorTo(first - 1, (parameters[1] ?? 1) - 1),
       K: () => this.eraseInLine(parameters[0] ?? 0),
       J: () => this.eraseInDisplay(parameters[0] ?? 0),
+      r: () => this.setScrollRegion(parameters),
+      s: () => this.saveCursor(),
+      u: () => this.restoreCursor(),
     };
     controlSequences[final]?.();
   }
