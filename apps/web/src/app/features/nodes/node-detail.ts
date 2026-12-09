@@ -45,6 +45,7 @@ import { RealtimeService } from '../../core/realtime.service';
 import { injectLiveDevices } from '../../core/live-devices';
 import { injectLiveNodes } from '../../core/live-nodes';
 import { injectLiveZones } from '../../core/live-zones';
+import { hasLoadedOnce } from '../../core/live-source';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveReadings } from '../../core/live-readings';
 import { Gauge } from '../../shared/gauge/gauge';
@@ -208,30 +209,34 @@ function describeNodeHeading(slug: string, node: Node | null) {
       <mat-card appearance="outlined" class="zone-card">
         <mat-card-header><mat-card-title>Zone</mat-card-title></mat-card-header>
         <mat-card-content>
-          @if (zoneName(); as shownZoneName) {
+          @if (shownNode.zoneId === null) {
+            <p>In no zone: its readings count for no zone's rules.</p>
+          } @else if (zoneName(); as shownZoneName) {
             <p>
               In <a routerLink="/zones">{{ shownZoneName }}</a
               >: its readings count for that zone's rules.
             </p>
-          } @else {
-            <p>In no zone: its readings count for no zone's rules.</p>
           }
-          @if (zones().length === 0) {
+          @if (isFollower()) {
+            <p class="sub">Only the leader moves a node between zones.</p>
+          } @else if (hasNoZoneToChoose()) {
             <p class="sub">
               Create a zone on the <a routerLink="/zones">zones page</a> first.
             </p>
           }
         </mat-card-content>
-        <mat-card-actions>
-          <button
-            mat-button
-            type="button"
-            [disabled]="zones().length === 0"
-            (click)="changeZone(shownNode)"
-          >
-            Change zone
-          </button>
-        </mat-card-actions>
+        @if (!isFollower()) {
+          <mat-card-actions>
+            <button
+              mat-button
+              type="button"
+              [disabled]="!canChangeZone()"
+              (click)="changeZone(shownNode)"
+            >
+              Change zone
+            </button>
+          </mat-card-actions>
+        }
       </mat-card>
       <temp-node-update-card
         [node]="shownNode"
@@ -569,7 +574,17 @@ export class NodeDetail {
   private readonly allDevices = injectLiveDevices().devices;
   private readonly liveNodes = injectLiveNodes();
   private readonly nodes = this.liveNodes.nodes;
-  protected readonly zones = injectLiveZones().zones;
+  private readonly liveZones = injectLiveZones();
+  protected readonly zones = this.liveZones.zones;
+  private readonly haveZonesLoaded = computed(() =>
+    hasLoadedOnce(this.liveZones.sourceState()),
+  );
+  protected readonly hasNoZoneToChoose = computed(
+    () => this.haveZonesLoaded() && this.zones().length === 0,
+  );
+  protected readonly canChangeZone = computed(
+    () => this.haveZonesLoaded() && this.zones().length > 0,
+  );
   protected readonly stats = signal<DayNightStats | null>(null);
   private readonly sentUpdate = signal<SentUpdate | null>(null);
   private readonly sentConfiguration = signal<SentConfiguration | null>(null);
@@ -714,7 +729,12 @@ export class NodeDetail {
     this.dialog
       .open<NodeZoneDialog, NodeZoneDialogData, Node>(NodeZoneDialog, {
         ...NODE_ZONE_DIALOG_SIZE,
-        data: { node, zones: this.zones(), purpose: 'move' },
+        data: {
+          node,
+          zones: this.zones(),
+          nodes: this.nodes(),
+          purpose: 'move',
+        },
       })
       .afterClosed()
       .subscribe((saved) => {

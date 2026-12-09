@@ -8,6 +8,7 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import {
   MAT_DIALOG_DATA,
   MatDialogModule,
@@ -24,10 +25,17 @@ import {
   labelZoneChoice,
   type NodeZonePurpose,
 } from './node-zone-choice';
+import {
+  describeRelaysStaying,
+  describeRolesLeftWithNoSensor,
+  findRolesLeftWithNoSensor,
+  labelSensorLossAcceptance,
+} from './zone-departure';
 
 export interface NodeZoneDialogData {
   node: Node;
   zones: readonly Zone[];
+  nodes: readonly Node[];
   purpose: NodeZonePurpose;
 }
 
@@ -42,6 +50,7 @@ export const NODE_ZONE_DIALOG_SIZE = {
     ReactiveFormsModule,
     MatDialogModule,
     MatButtonModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatSelectModule,
   ],
@@ -66,7 +75,16 @@ export const NODE_ZONE_DIALOG_SIZE = {
           </mat-select>
         </mat-form-field>
         @if (moveNote(); as note) {
-          <p class="temp-note">{{ note }}</p>
+          <p class="temp-note move-note">{{ note }}</p>
+        }
+        @if (sensorWarning(); as warning) {
+          <p class="temp-note temp-warn sensor-warning">{{ warning }}</p>
+          <mat-checkbox formControlName="isSensorLossAccepted">{{
+            sensorLossAcceptanceLabel()
+          }}</mat-checkbox>
+        }
+        @if (relaysNote(); as note) {
+          <p class="temp-note relays-note">{{ note }}</p>
         }
       </mat-dialog-content>
       <mat-dialog-actions align="end">
@@ -82,7 +100,10 @@ export const NODE_ZONE_DIALOG_SIZE = {
       width: 100%;
     }
     .temp-note {
-      margin: 0;
+      margin: 0 0 0.75rem;
+    }
+    .temp-warn {
+      color: var(--mat-sys-error);
     }
   `,
 })
@@ -101,22 +122,70 @@ export class NodeZoneDialog {
     chooseStartingZoneId(this.node, this.zones, this.dialogInput.purpose),
   );
 
-  protected readonly form = new FormGroup({ zoneId: this.zoneChoice });
+  private readonly sensorLossAcceptance = new FormControl(false, {
+    nonNullable: true,
+  });
+
+  protected readonly form = new FormGroup({
+    zoneId: this.zoneChoice,
+    isSensorLossAccepted: this.sensorLossAcceptance,
+  });
 
   private readonly chosenZoneId = toSignal(this.zoneChoice.valueChanges, {
     initialValue: this.zoneChoice.value,
+  });
+
+  private readonly isSensorLossAccepted = toSignal(
+    this.sensorLossAcceptance.valueChanges,
+    { initialValue: this.sensorLossAcceptance.value },
+  );
+
+  private readonly zoneLeft =
+    this.zones.find((zone) => zone.id === this.node.zoneId) ?? null;
+
+  private readonly isLeavingZone = computed(() => {
+    const chosenZoneId = this.chosenZoneId();
+    return chosenZoneId !== null && chosenZoneId !== this.node.zoneId;
+  });
+
+  private readonly rolesLeftWithNoSensor = computed(() => {
+    if (!this.isLeavingZone() || this.zoneLeft === null) return [];
+    return findRolesLeftWithNoSensor(
+      this.node,
+      this.dialogInput.nodes,
+      this.zoneLeft,
+    );
   });
 
   protected readonly moveNote = computed(() =>
     describeZoneMove(this.node, this.zones, this.chosenZoneId()),
   );
 
+  protected readonly sensorWarning = computed(() => {
+    const roles = this.rolesLeftWithNoSensor();
+    if (roles.length === 0 || this.zoneLeft === null) return null;
+    return describeRolesLeftWithNoSensor(this.zoneLeft.displayName, roles);
+  });
+
+  protected readonly sensorLossAcceptanceLabel = computed(() =>
+    labelSensorLossAcceptance(this.rolesLeftWithNoSensor()),
+  );
+
+  protected readonly relaysNote = computed(() =>
+    this.isLeavingZone() ? describeRelaysStaying(this.node) : null,
+  );
+
+  private readonly isAwaitingSensorLossAcceptance = computed(
+    () =>
+      this.rolesLeftWithNoSensor().length > 0 && !this.isSensorLossAccepted(),
+  );
+
   // Moving to the zone it is already in would save nothing.
   protected readonly canSave = computed(() => {
     if (this.isSaving()) return false;
+    if (this.isAwaitingSensorLossAcceptance()) return false;
     if (this.isAdmitting) return true;
-    const chosenZoneId = this.chosenZoneId();
-    return chosenZoneId !== null && chosenZoneId !== this.node.zoneId;
+    return this.isLeavingZone();
   });
 
   save(): void {

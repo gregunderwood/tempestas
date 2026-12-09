@@ -22,6 +22,10 @@ export const LONGEST_RETRY_AFTER_MILLISECONDS = 60_000;
 
 export type SourceState = 'loading' | 'loaded' | 'out-of-date' | 'failed';
 
+export function hasLoadedOnce(state: SourceState): boolean {
+  return state === 'loaded' || state === 'out-of-date';
+}
+
 export interface FetchedPayload<Payload> {
   payload: Payload;
   requestedAt: number;

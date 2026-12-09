@@ -67,7 +67,19 @@ function changeZoneButton(page: Page): Locator {
 }
 
 function moveNote(page: Page): Locator {
-  return findDialog(page).locator('.temp-note');
+  return findDialog(page).locator('.move-note');
+}
+
+function sensorWarning(page: Page): Locator {
+  return findDialog(page).locator('.sensor-warning');
+}
+
+function sensorLossAcceptance(page: Page): Locator {
+  return findDialog(page).locator('mat-checkbox');
+}
+
+function relaysNote(page: Page): Locator {
+  return findDialog(page).locator('.relays-note');
 }
 
 function linkTo(path: string): (page: Page) => Locator {
@@ -113,6 +125,14 @@ walkthrough({
           'Before saving, it says whose rules lose and gain its readings.',
         ),
         emphasis(moveNote),
+        caption(
+          "sim-pi is Pumphouse's only probe, so its Heater and Heat tape would be left with no sensor.",
+        ),
+        emphasis(sensorWarning),
+        caption('Save waits until a person agrees to that.'),
+        click(sensorLossAcceptance),
+        caption('Its relays do not move with it.'),
+        emphasis(relaysNote),
         click(dialogButton('Save')),
         waitFor(zoneCard, `In ${NEW_ZONE_NAME}`),
         caption('sim-pi is now in Seed room.'),

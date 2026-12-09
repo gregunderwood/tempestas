@@ -117,6 +117,7 @@ interface ServiceCollaborators {
   clock?: Clock;
   agentReleases?: AgentReleasesService;
   hardware?: HardwareService;
+  isLeader?: boolean;
   nodeConfigurations?: NodeConfigurationsService;
   devices?: DevicesService;
 }
@@ -128,6 +129,7 @@ function makeService(
     clock = new SystemClock(),
     agentReleases = new AgentReleasesService(NO_AGENT_RELEASES_DIRECTORY),
     hardware,
+    isLeader = true,
     nodeConfigurations = nodeConfigurationsWithNoHistory,
     devices = devicesWithNoChanges,
   }: ServiceCollaborators = {},
@@ -191,7 +193,10 @@ function makeService(
     ),
   } as unknown as Repository<ZoneEntity>;
   const recordAcceptedHello = vi.fn();
-  const hardwareDouble = { recordAcceptedHello } as unknown as HardwareService;
+  const hardwareDouble = {
+    recordAcceptedHello,
+    isLeader,
+  } as unknown as HardwareService;
   const publishNodeState = vi.fn();
   const realtime = { publishNodeState } as unknown as RealtimeGateway;
 
@@ -627,6 +632,57 @@ describe('NodesService admission lifecycle', () => {
       ConflictException,
     );
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe('NodesService zone changes on a follower', () => {
+  const otherZone = { id: 'zone-2' } as ZoneEntity;
+
+  it('refuses to move a node to another zone, which is policy', async () => {
+    const { service, rows } = makeService([node()], [otherZone], {
+      isLeader: false,
+    });
+
+    await expect(
+      service.update('node-uuid', { zoneId: 'zone-2' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: ApiErrorCode.ControllerIsFollower },
+    });
+    expect(rows[0].zoneId).toBe('zone-uuid');
+  });
+
+  it('refuses to admit a node into a zone', async () => {
+    const { service, rows } = makeService(
+      [node({ status: NodeStatus.Pending, zoneId: null })],
+      [otherZone],
+      { isLeader: false },
+    );
+
+    await expect(
+      service.admit('node-uuid', { zoneId: 'zone-2' }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.ControllerIsFollower },
+    });
+    expect(rows[0]).toMatchObject({ status: NodeStatus.Pending, zoneId: null });
+  });
+
+  it('still saves the fields a follower may set, with the zone unchanged', async () => {
+    const { service, rows } = makeService([node()], [otherZone], {
+      isLeader: false,
+    });
+
+    await service.update('node-uuid', {
+      zoneId: 'zone-uuid',
+      displayName: 'Bench',
+      location: 'Shed',
+    });
+
+    expect(rows[0]).toMatchObject({
+      zoneId: 'zone-uuid',
+      displayName: 'Bench',
+      location: 'Shed',
+    });
   });
 });
 

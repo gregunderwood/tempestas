@@ -31,6 +31,7 @@ import {
 } from '../hardware/hardware.service';
 import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
 import { Clock } from '../common/clock';
+import { assertIsLeader } from '../common/assert-is-leader';
 import { describeError } from '../common/describe-error';
 import { DeviceEntity } from '../devices/models';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -480,7 +481,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     node: NodeEntity,
     fields: NodeOperatorFieldsDto,
   ): Promise<void> {
-    if (fields.zoneId !== undefined) {
+    if (isZoneChange(node, fields)) {
+      assertIsLeader(this.hardware.isLeader, 'moves a node between zones');
       node.zoneId = await this.findZoneId(fields.zoneId);
     }
     if (fields.displayName !== undefined) node.displayName = fields.displayName;
@@ -621,4 +623,11 @@ function requireSettableSensor(
     code: ApiErrorCode.ValidationFailed,
     message: problem,
   });
+}
+
+function isZoneChange(
+  node: NodeEntity,
+  fields: NodeOperatorFieldsDto,
+): fields is NodeOperatorFieldsDto & { zoneId: string } {
+  return fields.zoneId !== undefined && fields.zoneId !== node.zoneId;
 }

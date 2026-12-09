@@ -6,7 +6,7 @@ import {
 } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
-import { of, Subject, type Observable } from 'rxjs';
+import { NEVER, isObservable, of, Subject, type Observable } from 'rxjs';
 import type {
   DayNightStats,
   Device,
@@ -186,7 +186,7 @@ function renderNodeDetail(
     slug?: string;
     updateNode?: (id: string, request: NodeUpdateRequest) => Observable<Node>;
     quietSensors?: QuietSensor[];
-    zones?: Zone[];
+    zones?: Zone[] | Observable<Zone[]>;
     sendNodeConfiguration?: (
       id: string,
       confirmed: NodeConfigurationRequest,
@@ -219,7 +219,10 @@ function renderNodeDetail(
             return of(options.stats ?? dayNight());
           },
           fetchDevices: () => of(options.devices ?? []),
-          fetchZones: () => of(options.zones ?? []),
+          fetchZones: () => {
+            const zones = options.zones ?? [];
+            return isObservable(zones) ? zones : of(zones);
+          },
           updateNode: options.updateNode,
           sendNodeConfiguration: options.sendNodeConfiguration,
           fetchNodeConfigurations:
@@ -322,6 +325,33 @@ describe('NodeDetail zone', () => {
 
     expect(findZoneCard(page).textContent).toContain('Create a zone');
     expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('waits for the zones before saying the node is in none, or that none exist', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: NEVER,
+    });
+
+    expect(findZoneCard(page).textContent).not.toContain('In no zone');
+    expect(findZoneCard(page).textContent).not.toContain('Create a zone');
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('offers no zone change on a follower, which writes no policy', async () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone()],
+    });
+
+    realtime.status.set({ isLeading: false } as SystemStatus);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(findZoneCard(page).textContent).toContain('In Greenhouse');
+    expect(findZoneCard(page).textContent).toContain(
+      'Only the leader moves a node between zones.',
+    );
+    expect(findZoneCard(page).textContent).not.toContain('Change zone');
   });
 
   it('opens the zone choice for this node, to move it', () => {

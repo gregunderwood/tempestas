@@ -14,6 +14,7 @@ import {
   type Zone,
   type ZoneRulesConfig,
 } from '@tempestas/domain';
+import { assertIsLeader } from '../common/assert-is-leader';
 import { HardwareService } from '../hardware/hardware.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { resolveDefaultTimezone } from '../readings/zone-daylight';
@@ -47,7 +48,7 @@ export class ZonesService {
   }
 
   async create(request: CreateZoneDto): Promise<Zone> {
-    assertIsLeader(this.hardware.isLeader);
+    assertIsLeader(this.hardware.isLeader, 'creates zones');
     assertIsKebabCase(request.slug);
     const rulesConfig = buildCheckedRulesConfig(
       requireIanaTimezone(request.timezone),
@@ -87,15 +88,6 @@ function toZone(row: ZoneEntity): Zone {
     rulesConfig: row.rulesConfig,
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-// Zones are policy, and only the leader writes policy.
-function assertIsLeader(isLeader: boolean): void {
-  if (isLeader) return;
-  throw new ConflictException({
-    code: ApiErrorCode.ControllerIsFollower,
-    message: 'This server is a follower; only the leader creates zones.',
-  });
 }
 
 function assertIsKebabCase(slug: string): void {

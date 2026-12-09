@@ -1,9 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of, type Observable } from 'rxjs';
+import { NEVER, isObservable, of, type Observable } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
-import { NodeStatus, type Node, type Zone } from '@tempestas/domain';
+import {
+  NodeStatus,
+  type Node,
+  type SystemStatus,
+  type Zone,
+} from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
@@ -52,7 +57,7 @@ function recordNodeIdsInto(
 
 function renderNodesPage(
   fetchedNodes: Node[] = [node()],
-  zones: Zone[] = [],
+  zones: Zone[] | Observable<Zone[]> = [],
 ): RenderedPage {
   const realtime = createFakeRealtime();
   const admittedNodeIds: string[] = [];
@@ -71,7 +76,7 @@ function renderNodesPage(
             nodesRequests += 1;
             return of(fetchedNodes);
           },
-          fetchZones: () => of(zones),
+          fetchZones: () => (isObservable(zones) ? zones : of(zones)),
           admitNode: recordNodeIdsInto(admittedNodeIds),
           disableNode: recordNodeIdsInto(disabledNodeIds),
         },
@@ -185,6 +190,30 @@ describe('NodesPage', () => {
       }),
     );
     expect(rendered.nodesRequestCount()).toBe(2);
+  });
+
+  it('holds Admit until the zones have loaded, so it never admits into no zone by mistake', () => {
+    const { page } = renderNodesPage(
+      [node({ id: 'braize-id', status: NodeStatus.Pending })],
+      NEVER,
+    );
+
+    expect(findButton(page, 'Admit').disabled).toBe(true);
+  });
+
+  it('admits into no zone on a follower, which may not choose one', () => {
+    const greenhouse = { id: 'z1', slug: 'greenhouse' } as Zone;
+    const rendered = renderNodesPage(
+      [node({ id: 'braize-id', status: NodeStatus.Pending })],
+      [greenhouse],
+    );
+    rendered.realtime.status.set({ isLeading: false } as SystemStatus);
+    rendered.render();
+
+    rendered.pressAndRender('Admit');
+
+    expect(rendered.openDialog).not.toHaveBeenCalled();
+    expect(rendered.admittedNodeIds).toEqual(['braize-id']);
   });
 
   it('disables an admitted node, then fetches the nodes again', () => {

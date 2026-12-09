@@ -1,4 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
@@ -6,7 +11,10 @@ import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { injectLiveNodes } from '../../core/live-nodes';
+import { hasLoadedOnce } from '../../core/live-source';
 import { injectLiveZones } from '../../core/live-zones';
+import { RealtimeService } from '../../core/realtime.service';
+import { isFollowing } from '../../shared/leadership';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import {
   NODE_ZONE_DIALOG_SIZE,
@@ -75,7 +83,13 @@ const CONTRACT_STANDING_NOTES: Record<
           </mat-card-content>
           <mat-card-actions>
             @if (isPending(node)) {
-              <button mat-flat-button (click)="admit(node)">Admit</button>
+              <button
+                mat-flat-button
+                [disabled]="isAdmitWaitingForZones()"
+                (click)="admit(node)"
+              >
+                Admit
+              </button>
             } @else {
               <button mat-button (click)="disable(node)">Disable</button>
             }
@@ -112,8 +126,24 @@ export class NodesPage {
   private readonly api = inject(ApiService);
   private readonly dialog = inject(MatDialog);
   private readonly liveNodes = injectLiveNodes();
-  private readonly zones = injectLiveZones().zones;
+  private readonly realtime = inject(RealtimeService);
+  private readonly liveZones = injectLiveZones();
+  private readonly zones = this.liveZones.zones;
   protected readonly nodes = this.liveNodes.nodes;
+
+  private readonly isFollower = computed(() =>
+    isFollowing(this.realtime.status()),
+  );
+
+  // Before the zones arrive, an empty list would admit with no zone and never ask which.
+  protected readonly isAdmitWaitingForZones = computed(
+    () => !this.isFollower() && !hasLoadedOnce(this.liveZones.sourceState()),
+  );
+
+  // Only the leader puts a node in a zone, so a follower admits it into none.
+  private readonly isZoneChoiceOffered = computed(
+    () => !this.isFollower() && this.zones().length > 0,
+  );
 
   protected readonly describeAgent = describeAgent;
 
@@ -128,7 +158,7 @@ export class NodesPage {
   }
 
   protected admit(node: Node): void {
-    if (this.zones().length === 0) {
+    if (!this.isZoneChoiceOffered()) {
       refreshAfterSuccess(this.api.admitNode(node.id), this.liveNodes.refresh);
       return;
     }
@@ -143,7 +173,12 @@ export class NodesPage {
     this.dialog
       .open<NodeZoneDialog, NodeZoneDialogData, Node>(NodeZoneDialog, {
         ...NODE_ZONE_DIALOG_SIZE,
-        data: { node, zones: this.zones(), purpose: 'admit' },
+        data: {
+          node,
+          zones: this.zones(),
+          nodes: this.nodes(),
+          purpose: 'admit',
+        },
       })
       .afterClosed()
       .subscribe((admitted) => {

@@ -17,6 +17,7 @@ import {
   FIRST_RETRY_AFTER_MILLISECONDS,
   LONGEST_RETRY_AFTER_MILLISECONDS,
   waitBeforeRetry,
+  hasLoadedOnce,
   injectLiveSource,
   type LiveSource,
 } from './live-source';
@@ -64,6 +65,18 @@ function answerInTurn(
 ): (options: RequestOptions) => Observable<string> {
   return () => answers.shift() ?? NEVER;
 }
+
+describe('hasLoadedOnce', () => {
+  it('is true once a payload has arrived, even if a later request failed', () => {
+    expect(hasLoadedOnce('loaded')).toBe(true);
+    expect(hasLoadedOnce('out-of-date')).toBe(true);
+  });
+
+  it('is false until the first payload arrives', () => {
+    expect(hasLoadedOnce('loading')).toBe(false);
+    expect(hasLoadedOnce('failed')).toBe(false);
+  });
+});
 
 describe('injectLiveSource', () => {
   beforeEach(() => vi.useFakeTimers());
