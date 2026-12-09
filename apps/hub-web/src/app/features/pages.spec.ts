@@ -161,7 +161,7 @@ describe('the hub pages', () => {
     await render(fixture);
     const page: HTMLElement = fixture.nativeElement;
     const [elantris, taldain] = Array.from(
-      page.querySelectorAll<HTMLElement>('mat-list-item'),
+      page.querySelectorAll<HTMLElement>('li.site'),
     );
     expect(buttonNamed(elantris, 'Open')).toBeUndefined();
     expect(textOf(elantris)).toContain('Not shared with you');

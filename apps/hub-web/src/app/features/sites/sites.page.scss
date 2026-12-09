@@ -1,8 +1,29 @@
-.site {
-  height: auto;
-  min-height: 64px;
+.sites {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.not-granted {
-  white-space: normal;
+.site {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+}
+
+.site-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.site-name {
+  font: var(--mat-sys-body-large);
+  color: var(--mat-sys-on-surface);
+}
+
+.site-detail {
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant);
 }

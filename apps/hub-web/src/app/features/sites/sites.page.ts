@@ -9,7 +9,6 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
-import { MatListModule } from '@angular/material/list';
 import { Router, RouterLink } from '@angular/router';
 import { HUB_PAGE_PATHS, type HubSite } from '@tempestas/domain';
 import { BrowserLocation } from '../../core/browser-location';
@@ -22,7 +21,6 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
     MatButtonModule,
     MatCardModule,
     MatChipsModule,
-    MatListModule,
     RouterLink,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -54,14 +52,23 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
                 }}
               </p>
             } @else {
-              <mat-list class="sites" aria-label="Sites">
+              <ul class="sites" aria-label="Sites">
                 @for (site of visibleSites; track site.slug) {
-                  <mat-list-item class="site">
-                    <span matListItemTitle>{{ site.displayName }}</span>
+                  <li class="site">
+                    <div class="site-text">
+                      <span class="site-name">{{ site.displayName }}</span>
+                      @if (site.hasViewerGrant) {
+                        <span class="site-detail">{{ site.slug }}</span>
+                      } @else {
+                        <span class="site-detail"
+                          >Not shared with you.
+                          <a [routerLink]="accessPath">Give yourself viewer</a>
+                          to open it.</span
+                        >
+                      }
+                    </div>
                     @if (site.hasViewerGrant) {
-                      <span matListItemLine>{{ site.slug }}</span>
                       <button
-                        matListItemMeta
                         mat-flat-button
                         type="button"
                         [attr.aria-label]="'Open ' + site.displayName"
@@ -70,16 +77,10 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
                       >
                         Open
                       </button>
-                    } @else {
-                      <span matListItemLine class="not-granted"
-                        >Not shared with you.
-                        <a [routerLink]="accessPath">Give yourself viewer</a>
-                        to open it.</span
-                      >
                     }
-                  </mat-list-item>
+                  </li>
                 }
-              </mat-list>
+              </ul>
             }
           }
         </mat-card-content>

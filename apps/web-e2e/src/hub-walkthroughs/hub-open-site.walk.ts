@@ -119,7 +119,7 @@ walkthrough({
     ),
     scene(
       'The owner revokes her grant while she watches',
-      'From another browser, on the access page.',
+      'From another browser, through the hub.',
       [
         caption('The hub closes her socket the moment the revoke is recorded.'),
         waitFor(afterDoing(revokeVisitorAsOwner, dashboard), 'Offline', {
