@@ -113,7 +113,11 @@ describe('findRolesLeftWithNoSensor', () => {
         rules: {
           ...PUMPHOUSE.rulesConfig.rules,
           heater: {
-            ...PUMPHOUSE.rulesConfig.rules.heater!,
+            kind: 'thermostat',
+            mode: 'heat',
+            onAtC: 2,
+            offAtC: 5,
+            onStale: 'on',
             sensor: { source: 'sensor:sim-pi/probe-1' },
           },
         },
