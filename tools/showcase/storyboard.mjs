@@ -3,6 +3,10 @@ import { findClosedIssue } from './capture-plan.mjs';
 import { VERDICTS, describeRun } from './red-green-proof.mjs';
 import { listMaskedCredentials } from './terminal-session.mjs';
 import {
+  OUTCOMES as SCENARIO_OUTCOMES,
+  hasPassedAtHead,
+} from './scenario-comparison.mjs';
+import {
   capitalize,
   countWords,
   dropBoldLead,
@@ -51,6 +55,11 @@ const SPEAKER_NOTES_LENGTH_AT_MOST = 4000;
 const SLIDE_ID_LENGTH_AT_MOST = 64;
 const RESERVED_SLIDE_IDS = ['cover'];
 const BENCH_LEAD = /^(?:\*\*)?Bench run on ([A-Za-z0-9_-]+)(?::\*\*|\*\*:|:)/;
+const SCENARIO_LEAD =
+  /^(?:\*\*)?Scenario run:(?:\*\*)?\s+`?([a-z0-9][a-z0-9-]*)`?/;
+const SCENARIO_COMMAND =
+  /\btools\/(?:sandbox\/scenario|showcase\/scenarios)\.sh\s+`?([a-z0-9][a-z0-9-]*)/;
+const SCENARIO_COMPARISON_KIND = 'scenario-comparison';
 const CAPPED_REVIEW_NOTE = 'Review stopped at the round-3 cap';
 const CONVENTIONAL_PREFIX = /^\w+(\([^)]*\))?!?:\s*/;
 const CLOSING_KEYWORD =
@@ -67,6 +76,13 @@ const SERVER_SOURCES = [
   'apps/server/src/',
   'apps/server/webpack.config.js',
   SHARED_LIBRARIES,
+];
+const SCENARIO_SOURCES = [
+  'apps/server/src/',
+  'apps/sim/',
+  SHARED_LIBRARIES,
+  'tools/sandbox/',
+  INSTALLED_PACKAGES,
 ];
 const WEB_SOURCES = [
   'apps/web/src/',
@@ -141,6 +157,7 @@ const EVIDENCE_DEPENDENCIES = {
   ],
   'red-green': (context, item) => listRedGreenDependencies(context, item),
   terminal: () => [WHOLE_CHECKOUT],
+  [SCENARIO_COMPARISON_KIND]: () => SCENARIO_SOURCES,
 };
 
 const EVIDENCE_SCENE_BUILDERS = {
@@ -903,7 +920,7 @@ function buildSafetyScenes(context) {
   return listPlanItemsOfKind(context, 'safety').map((planItem) => {
     const proofs = planItem.details.provenBy.map((proof) => ({
       proof,
-      shownBy: findProofShown(context, proof),
+      ...findProofStatus(context, proof),
     }));
     return createScene({
       id: planItem.id,
@@ -924,6 +941,7 @@ function buildSafetyScenes(context) {
         invariant: planItem.details.invariant,
         provenBy: planItem.details.provenBy,
         isProven: proofs.every((proof) => proof.shownBy !== null),
+        isFailed: proofs.some(isFailedProof),
         proofs,
       },
     });
@@ -931,12 +949,91 @@ function buildSafetyScenes(context) {
 }
 
 // The plan is written before the work, so a proof counts only once the PR shows it ran, never from prose.
+function findProofStatus(context, proof) {
+  const scenarioRun = findScenarioRunStatus(context, proof);
+  if (scenarioRun) return scenarioRun;
+  return { shownBy: findProofShown(context, proof), failedBy: null };
+}
+
 function findProofShown(context, proof) {
   const redGreenRun = findCurrentRedGreenRun(context, proof);
   if (redGreenRun) return redGreenRun;
   const benchHost = findBenchHostNamed(context, proof);
   if (benchHost) return `the bench run on ${benchHost} in Verified locally`;
   return null;
+}
+
+function isFailedProof(proof) {
+  return Boolean(proof.failedBy);
+}
+
+// A captured comparison outranks a hand-run bullet, and one that failed at head outranks one that passed.
+function findScenarioRunStatus(context, proof) {
+  const scenario = readScenarioNamed(proof);
+  if (!scenario) return null;
+  const comparedRuns = listCurrentComparedRuns(context, scenario);
+  const failedRun = comparedRuns.find(
+    ({ compared }) => !hasPassedAtHead(compared),
+  );
+  if (failedRun)
+    return {
+      shownBy: null,
+      failedBy: describeFailedScenario(context, failedRun),
+    };
+  if (comparedRuns.length > 0)
+    return {
+      shownBy: describePassedScenario(context, comparedRuns[0]),
+      failedBy: null,
+    };
+  if (listScenarioRunLeads(context).includes(scenario))
+    return {
+      shownBy: `the scenario run of ${scenario} in Verified locally`,
+      failedBy: null,
+    };
+  return null;
+}
+
+function readScenarioNamed(proof) {
+  return SCENARIO_COMMAND.exec(proof.replaceAll('`', ''))?.[1] ?? null;
+}
+
+function listCurrentComparedRuns(context, scenario) {
+  return context.evidence
+    .filter(
+      (item) =>
+        item.kind === SCENARIO_COMPARISON_KIND && !isStale(context, item),
+    )
+    .flatMap((item) => {
+      const comparison = context.evidenceData[item.files?.data];
+      return (comparison?.items ?? [])
+        .filter((comparedItem) => comparedItem.id === item.id)
+        .flatMap((comparedItem) => comparedItem.scenarios)
+        .filter((compared) => compared.scenario === scenario)
+        .map((compared) => ({ item, compared }));
+    });
+}
+
+function describePassedScenario(context, { item }) {
+  const capturedAt = shortenCommit(item.commit);
+  if (isCapturedAt(item, context.headSha))
+    return `passing at head, ${capturedAt}, in the scenario comparison`;
+  return `passing at ${capturedAt} in the scenario comparison, and nothing it plays has changed since`;
+}
+
+function describeFailedScenario(context, { item, compared }) {
+  const capturedAt = shortenCommit(item.commit);
+  const commit = isCapturedAt(item, context.headSha)
+    ? `head, ${capturedAt},`
+    : capturedAt;
+  return compared.outcome === SCENARIO_OUTCOMES.unplayedAtHead
+    ? `${compared.scenario} did not play at ${commit} in the scenario comparison`
+    : `${compared.scenario} fails at ${commit} in the scenario comparison`;
+}
+
+function listScenarioRunLeads(context) {
+  return readBullets(readSection(context.pullRequest.body, 'Verified locally'))
+    .map((bullet) => SCENARIO_LEAD.exec(bullet)?.[1])
+    .filter(Boolean);
 }
 
 function findCurrentRedGreenRun(context, proof) {
@@ -981,10 +1078,16 @@ function listBenchHosts(context) {
 
 function narrateProofs(proofs) {
   const shown = proofs.filter((proof) => proof.shownBy !== null);
-  const planned = proofs.filter((proof) => proof.shownBy === null);
+  const failed = proofs.filter(isFailedProof);
+  const planned = proofs.filter(
+    (proof) => proof.shownBy === null && !isFailedProof(proof),
+  );
   return [
     shown.length > 0
       ? `Proven by ${shown.map((proof) => `${proof.proof} (${proof.shownBy})`).join('; ')}.`
+      : '',
+    failed.length > 0
+      ? `Failed: ${failed.map((proof) => `${proof.proof} (${proof.failedBy})`).join('; ')}.`
       : '',
     planned.length > 0
       ? `To be proven by ${planned.map((proof) => proof.proof).join('; ')}: the plan names it, but the PR does not show it ran yet.`

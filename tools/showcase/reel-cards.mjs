@@ -207,12 +207,18 @@ function describeRedGreenCard(scene) {
 function describeSafetyCard(scene) {
   const { invariant, proofs } = scene.content;
   const shown = proofs.filter((proof) => proof.shownBy !== null);
-  const planned = proofs.filter((proof) => proof.shownBy === null);
+  const failed = proofs.filter((proof) => Boolean(proof.failedBy));
+  const planned = proofs.filter(
+    (proof) => proof.shownBy === null && !proof.failedBy,
+  );
   return {
     details: [
       invariant,
       ...(shown.length > 0
         ? [`Proven by ${shown.map((proof) => proof.proof).join('; ')}.`]
+        : []),
+      ...(failed.length > 0
+        ? [`Failed: ${failed.map((proof) => proof.proof).join('; ')}.`]
         : []),
       ...(planned.length > 0
         ? [`To be proven by ${planned.map((proof) => proof.proof).join('; ')}.`]

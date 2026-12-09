@@ -1,5 +1,9 @@
 import { API_EXAMPLES_KIND, API_EXAMPLES_MARKER } from './api-examples.mjs';
 import { RED_GREEN_KIND, RED_GREEN_MARKER } from './red-green-proof.mjs';
+import {
+  SCENARIOS_MARKER,
+  SCENARIO_COMPARISON_KIND,
+} from './scenario-comparison.mjs';
 import { isCapturedAt } from './storyboard.mjs';
 import {
   TERMINAL_KIND,
@@ -29,6 +33,7 @@ const MP4_LINK = /\[Download the mp4\]\((https:[^)\s]+)\)/;
 const ITEM_HEADING = /^### `([a-z0-9-]+)`\s*$/gm;
 const API_DATA_LINK = /\[api\.json\]\((https:[^)\s]+)\)/;
 const RED_GREEN_DATA_LINK = /\[red-green\.json\]\((https:[^)\s]+)\)/;
+const SCENARIOS_DATA_LINK = /\[scenarios\.json\]\((https:[^)\s]+)\)/;
 const PNG_EXTENSION = /\.png$/;
 const TERMINAL_MARKER = /^<!-- showcase-terminal:([a-z0-9-]+) -->/;
 const TERMINAL_DATA_LINK = /\[terminal\.json\]\((https:[^)\s]+)\)/;
@@ -62,6 +67,16 @@ const READERS = [
         marker: RED_GREEN_MARKER,
         commitPattern: HEAD_COMMIT,
         dataLink: RED_GREEN_DATA_LINK,
+      }),
+  },
+  {
+    marker: SCENARIOS_MARKER,
+    read: (body) =>
+      readDataComment(body, {
+        kind: SCENARIO_COMPARISON_KIND,
+        marker: SCENARIOS_MARKER,
+        commitPattern: HEAD_COMMIT,
+        dataLink: SCENARIOS_DATA_LINK,
       }),
   },
 ];

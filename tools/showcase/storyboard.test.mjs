@@ -33,6 +33,15 @@ import {
   buildInputs,
 } from './storyboard-fixtures.mjs';
 import { buildManifestItems, buildPlayerEntry } from './walkthrough-media.mjs';
+import {
+  HEAD_RESULTS,
+  SAFETY_ITEM_ID,
+  SCENARIO,
+  SCENARIO_PROOF,
+  SCENARIOS_DATA_URL,
+  buildPlanProvenByScenario,
+  buildScenarioCapture,
+} from './scenario-proof-fixtures.mjs';
 
 function buildFullStoryboard() {
   const inputs = buildInputs();
@@ -148,10 +157,15 @@ describe('the storyboard', () => {
   it('says a planned proof is still to come until the PR shows it ran', () => {
     const safety = findScene(storyboard, 'nothing-sent-unseen');
     assert.deepEqual(safety.content.proofs, [
-      { proof: 'node-configurations.service.spec.ts', shownBy: null },
+      {
+        proof: 'node-configurations.service.spec.ts',
+        shownBy: null,
+        failedBy: null,
+      },
       {
         proof: 'taldain bench run',
         shownBy: 'the bench run on taldain in Verified locally',
+        failedBy: null,
       },
     ]);
     assert.equal(safety.content.isProven, false);
@@ -730,6 +744,149 @@ describe('a spec proof', () => {
         findScene(storyboard, 'nothing-sent-unseen').content.isProven,
         isShown,
         provenBy,
+      );
+    }
+  });
+});
+
+describe('a scenario proof (#275)', () => {
+  function buildSafetyScene({
+    proof = SCENARIO_PROOF,
+    headResult,
+    commit,
+    changedFilesSinceCapture = {},
+    body,
+  } = {}) {
+    const inputs = buildInputs({ plan: buildPlanProvenByScenario(proof) });
+    const capture = headResult
+      ? buildScenarioCapture({ headResult, commit })
+      : null;
+    const storyboard = buildStoryboard({
+      ...inputs,
+      pullRequest: {
+        ...inputs.pullRequest,
+        body: body ?? inputs.pullRequest.body,
+      },
+      evidence: capture ? [capture.item] : [],
+      evidenceData: capture
+        ? { ...inputs.evidenceData, [SCENARIOS_DATA_URL]: capture.comparison }
+        : inputs.evidenceData,
+      changedFilesSinceCapture,
+    });
+    return findScene(storyboard, SAFETY_ITEM_ID);
+  }
+
+  function buildWithVerified(verifiedBullets) {
+    return buildSafetyScene({
+      body: `Closes #244.\n\nWhy.\n\n## Verified locally\n\n${verifiedBullets}\n`,
+    });
+  }
+
+  it('counts a scenario passing at head in the comparison, naming the commit', () => {
+    const safety = buildSafetyScene({ headResult: HEAD_RESULTS.passes });
+    assert.equal(safety.content.isProven, true);
+    assert.equal(safety.content.isFailed, false);
+    assert.deepEqual(safety.content.proofs, [
+      {
+        proof: SCENARIO_PROOF,
+        shownBy: 'passing at head, abc1234, in the scenario comparison',
+        failedBy: null,
+      },
+    ]);
+    assert.match(safety.narration, /Proven by tools\/sandbox\/scenario.sh/);
+  });
+
+  it('reads the scenario from tools/showcase/scenarios.sh too, in backticks', () => {
+    const safety = buildSafetyScene({
+      proof: `\`tools/showcase/scenarios.sh ${SCENARIO}\``,
+      headResult: HEAD_RESULTS.passes,
+    });
+    assert.equal(safety.content.isProven, true);
+  });
+
+  it('marks the proof failed when its scenario fails at head', () => {
+    const safety = buildSafetyScene({ headResult: HEAD_RESULTS.fails });
+    assert.equal(safety.content.isProven, false);
+    assert.equal(safety.content.isFailed, true);
+    assert.deepEqual(safety.content.proofs, [
+      {
+        proof: SCENARIO_PROOF,
+        shownBy: null,
+        failedBy: `${SCENARIO} fails at head, abc1234, in the scenario comparison`,
+      },
+    ]);
+    assert.match(safety.narration, /Failed: tools\/sandbox\/scenario.sh/);
+    assert.doesNotMatch(safety.narration, /Proven by|To be proven by/);
+    console.log(JSON.stringify(safety.content.proofs, null, 2));
+  });
+
+  it('marks the proof failed when its scenario did not play at head', () => {
+    const safety = buildSafetyScene({ headResult: HEAD_RESULTS.unplayed });
+    assert.equal(safety.content.isFailed, true);
+    assert.equal(
+      safety.content.proofs[0].failedBy,
+      `${SCENARIO} did not play at head, abc1234, in the scenario comparison`,
+    );
+  });
+
+  it('keeps a comparison from before head when nothing it plays has changed', () => {
+    const safety = buildSafetyScene({
+      headResult: HEAD_RESULTS.passes,
+      commit: OLD_COMMIT,
+      changedFilesSinceCapture: { [OLD_COMMIT]: ['apps/web/src/main.ts'] },
+    });
+    assert.equal(
+      safety.content.proofs[0].shownBy,
+      'passing at 0ld0000 in the scenario comparison, and nothing it plays has changed since',
+    );
+  });
+
+  it('shows a stale comparison as planned, never proven', () => {
+    for (const changedFile of [
+      'apps/server/src/app/rules/no-progress-check.ts',
+      'apps/sim/src/burner.ts',
+      'libs/contracts/src/topics.ts',
+      'tools/sandbox/scenarios/burner-will-not-light.json',
+      'package-lock.json',
+    ]) {
+      const safety = buildSafetyScene({
+        headResult: HEAD_RESULTS.passes,
+        commit: OLD_COMMIT,
+        changedFilesSinceCapture: { [OLD_COMMIT]: [changedFile] },
+      });
+      assert.deepEqual(
+        safety.content.proofs[0],
+        { proof: SCENARIO_PROOF, shownBy: null, failedBy: null },
+        changedFile,
+      );
+      assert.match(safety.narration, /To be proven by/, changedFile);
+    }
+  });
+
+  it('counts a Verified locally bullet led by "Scenario run: <name>", bold or not', () => {
+    for (const bullet of [
+      `- **Scenario run: ${SCENARIO}.** It raised its problem in 9.6 min.`,
+      `- **Scenario run:** \`${SCENARIO}\` raised its problem in 9.6 min.`,
+      `- Scenario run: ${SCENARIO}, the problem appeared in 9.6 min.`,
+    ]) {
+      assert.equal(
+        buildWithVerified(bullet).content.proofs[0].shownBy,
+        `the scenario run of ${SCENARIO} in Verified locally`,
+        bullet,
+      );
+    }
+  });
+
+  it('never infers a scenario run from other prose', () => {
+    for (const bullet of [
+      `- Ran ${SCENARIO} by hand and it passed.`,
+      '- **Scenario run: stale-co2.** It passed.',
+      `- **Scenario comparison, by hand:** ${SCENARIO} passes.`,
+    ]) {
+      assert.equal(
+        buildWithVerified(bullet).content.proofs[0].shownBy,
+        null,
+        bullet,
       );
     }
   });

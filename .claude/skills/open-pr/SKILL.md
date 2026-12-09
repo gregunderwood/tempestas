@@ -60,7 +60,9 @@ Closes #N.
 If the branch has been deployed to elantris for a bench test, say so under Verified locally,
 because the box is then running code `main` does not have. Write a bench run as a bullet that
 opens `**Bench run on <host>:**`. That lead is the only way `present` counts a bench run as the
-proof of a planned safety item.
+proof of a planned safety item. A sandbox scenario played by hand is written the same way, as a
+bullet that opens `**Scenario run: <name>.**`, and counts for a safety proof naming
+`tools/sandbox/scenario.sh <name>`.
 
 ## 4. Capture what the showcase plan lists
 
@@ -83,7 +85,7 @@ and pass `--plan` to the tool.
 | `api-examples`        | `tools/showcase/api-capture.sh <pr>`, for every `api-examples` item.                                                                                                                                                                             |
 | `red-green`           | `tools/showcase/red-green.sh <pr>`, for every `red-green` item.                                                                                                                                                                                  |
 | `scenario-comparison` | `tools/showcase/scenarios.sh <pr>`, for every `scenario-comparison` item. Slow: run it in the background, and keep the time each side took in the PR body.                                                                                       |
-| `safety`              | No tool. Its proof is the red-green spec it names, or a `**Bench run on <host>:**` bullet under Verified locally.                                                                                                                                |
+| `safety`              | No tool. Its proof is the red-green spec it names, the scenario it names passing at head in the Scenarios comment, or a `**Bench run on <host>:**` or `**Scenario run: <name>.**` bullet. A scenario failing at head shows as failed.            |
 | `terminal`            | `tools/showcase/terminal.sh <pr> <id> -- <command>`, once per item, with the command its `setup` names. Add `--plan <file>` when the body says `Part of #N`. A credential goes in as `env NAME=value` before the command, never inside a script. |
 | `event-timeline`      | No tool yet. Name the item under Not captured, and put anything checked by hand under Verified locally.                                                                                                                                          |
 
