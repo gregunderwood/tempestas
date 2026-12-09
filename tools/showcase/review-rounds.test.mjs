@@ -426,6 +426,82 @@ describe('real review comments, answered with a rating in the explanation (#296)
   });
 });
 
+describe('real review comments, with a fix that opens with a link (#269)', () => {
+  const comments = readRealComments(269, 2);
+  const findings = listHardeningFindings(comments);
+
+  it('shows the sentence after the link as the fix, not the link', () => {
+    const doneWhenFinding = findings.find(
+      (finding) => finding.rating === 'important' && finding.number === 2,
+    );
+    assert.equal(doneWhenFinding.outcome, 'fixed');
+    assert.equal(
+      doneWhenFinding.fix,
+      "A linked comment says waits under 3 s play at real speed, node-configuration's 1.9 s wait on sim-pi plays at real speed on screen, and node-update's 8 s waits are the time-lapse proof.",
+    );
+  });
+
+  it('keeps every other fix as it was written', () => {
+    assert.ok(findings.every((finding) => !finding.fix.includes('https://')));
+    assert.match(findings[0].fix, /^waitFor now scrolls its target into view/);
+  });
+});
+
+describe('a fix that opens with a bare link', () => {
+  function readFix(answer) {
+    const [finding] = listHardeningFindings(
+      asComments(
+        '## Review round 1\n\n1. **important**: the relay starts on.\n\nCount: 0 blocking, 1 important.',
+        `## Round 1 addressed\n\n1. **Fixed.** ${answer}`,
+      ),
+    );
+    return finding.fix;
+  }
+
+  it('reads as the sentence after the link', () => {
+    assert.equal(
+      readFix(
+        'https://github.com/owner/repo/pull/12 The relay now starts off. More.',
+      ),
+      'The relay now starts off.',
+    );
+  });
+
+  it('reads as the sentence after a colon that follows the link', () => {
+    assert.equal(
+      readFix('https://example.com/notes: the relay now starts off.'),
+      'The relay now starts off.',
+    );
+  });
+
+  it('names the link by what it points at when nothing follows it', () => {
+    assert.equal(
+      readFix(
+        'https://github.com/owner/repo/issues/258#issuecomment-7338354698',
+      ),
+      'A linked comment.',
+    );
+    assert.equal(
+      readFix('https://github.com/owner/repo/commit/a9855f2'),
+      'A linked commit.',
+    );
+    assert.equal(readFix('https://example.com/notes'), 'A linked page.');
+  });
+
+  it('reads an autolinked <link> as words too', () => {
+    assert.equal(
+      readFix(
+        '<https://github.com/owner/repo/issues/3#issuecomment-1> says so.',
+      ),
+      'A linked comment says so.',
+    );
+    assert.equal(
+      readFix('<https://github.com/owner/repo/commit/a9855f2>'),
+      'A linked commit.',
+    );
+  });
+});
+
 describe('the findings that hardened the change', () => {
   const findings = listHardeningFindings(
     asComments(ROUND_ONE, ROUND_ONE_ADDRESSED, ROUND_TWO_NITS_ONLY),
@@ -558,6 +634,168 @@ describe('the outcome of each answer the review-round skill offers', () => {
       'Kept the two scripts apart, since they differ. More here.',
     );
     assert.equal(rated.text, 'Kept the two scripts apart.');
+  });
+
+  it('keeps a sentence that only opens with an outcome word, whole', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Left the old name in place, since it says more.
+2. Fixed the relay so it starts off.
+3. Declined the shared helper, since the two scripts differ.`);
+    assert.deepEqual(
+      answers.map((answer) => [answer.outcome, answer.text]),
+      [
+        ['left', 'Left the old name in place, since it says more.'],
+        ['fixed', 'Fixed the relay so it starts off.'],
+        [
+          'declined',
+          'Declined the shared helper, since the two scripts differ.',
+        ],
+      ],
+    );
+  });
+
+  it('takes a bare outcome word off only as a lead of its own', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed: the relay now starts off.
+2. Left. The old name says more.
+3. Declined: the two scripts differ.
+4. Done. The note is on the issue.
+5. Added: a spec for the empty case.`);
+    assert.deepEqual(
+      answers.map((answer) => [answer.outcome, answer.text]),
+      [
+        ['fixed', 'the relay now starts off.'],
+        ['left', 'The old name says more.'],
+        ['declined', 'the two scripts differ.'],
+        ['fixed', 'The note is on the issue.'],
+        ['fixed', 'a spec for the empty case.'],
+      ],
+    );
+  });
+
+  it('takes a "Fixed in <ref>" lead off when more follows it', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed in a9855f2. The relay now starts off.
+2. Fixed in a9855f2: the relay now starts off.
+3. Fixed in \`mqtt-contract.ts\` and MQTT Contract.md: the revision is null.
+4. Fixed in the PR body.
+5. Left in place, since the old name says more.`);
+    assert.deepEqual(
+      answers.map((answer) => [answer.outcome, answer.text]),
+      [
+        ['fixed', 'The relay now starts off.'],
+        ['fixed', 'the relay now starts off.'],
+        ['fixed', 'the revision is null.'],
+        ['fixed', 'Fixed in the PR body.'],
+        ['left', 'Left in place, since the old name says more.'],
+      ],
+    );
+  });
+
+  it('keeps a "Fixed in <file> by <how>." sentence whole, since its place is no reference', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed in review-rounds.mjs by reading the lead only. Specs cover both shapes.
+2. Fixed in v1.2.3, released today. Nothing else.
+3. Fixed in the relay module by defaulting it off. The spec covers it.
+4. Fixed in e.g. the PR body. Then more.
+5. Fixed in #330 and tools/showcase/plan.mjs. Both shapes read.
+6. Fixed in the PR body. The gate passes.`);
+    assert.deepEqual(
+      answers.map((answer) => answer.text),
+      [
+        'Fixed in review-rounds.mjs by reading the lead only. Specs cover both shapes.',
+        'Fixed in v1.2.3, released today. Nothing else.',
+        'Fixed in the relay module by defaulting it off. The spec covers it.',
+        'Fixed in e.g. the PR body. Then more.',
+        'Both shapes read.',
+        'The gate passes.',
+      ],
+    );
+  });
+
+  it('takes a "Fixed in <link>" lead off when more follows it', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed in https://github.com/owner/repo/commit/abc1234. Relay off.
+2. Fixed in <https://github.com/owner/repo/commit/abc1234>: relay off.`);
+    assert.deepEqual(
+      answers.map((answer) => answer.text),
+      ['Relay off.', 'relay off.'],
+    );
+  });
+
+  it('takes a lead off when a dash follows it', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed — the relay now starts off.
+2. Fixed in a9855f2 — the relay now starts off.
+3. Left - the old name says more.
+4. Left—the old name says more.`);
+    assert.deepEqual(
+      answers.map((answer) => answer.text),
+      [
+        'the relay now starts off.',
+        'the relay now starts off.',
+        'the old name says more.',
+        'Left—the old name says more.',
+      ],
+    );
+  });
+
+  it('takes a bare partly fixed or not fixed lead off too', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Partly fixed: the relay starts off; the fan does not.
+2. Partially fixed. The retry count shows.
+3. Not fixed. The two scripts differ.`);
+    assert.deepEqual(
+      answers.map((answer) => [answer.outcome, answer.text]),
+      [
+        ['partly fixed', 'the relay starts off; the fan does not.'],
+        ['partly fixed', 'The retry count shows.'],
+        ['declined', 'The two scripts differ.'],
+      ],
+    );
+  });
+
+  it('keeps #237’s plain "Left for #225, where …" answer whole', () => {
+    const roundFourAddressed = readRealComments(237, 8).at(-1);
+    const leftAnswer = parseAnswers(roundFourAddressed.body).find(
+      (answer) => answer.number === 5,
+    );
+    assert.equal(leftAnswer.outcome, 'left');
+    assert.match(
+      leftAnswer.text,
+      /^Left for #225, where the server will clear a removed line's retained/,
+    );
+  });
+
+  it('reads a rating only from the bold lead, so prose naming one answers by number', () => {
+    const findings = listHardeningFindings(
+      asComments(
+        `## Review round 1
+
+1. **important**: the relay starts on.
+2. **important**: the fan starts on.
+
+Count: 0 blocking, 2 important.`,
+        `## Round 1 addressed
+
+1. **Fixed.** The important relay is now off
+2. **Fixed.** The fan now starts off.`,
+      ),
+    );
+    assert.deepEqual(
+      findings.map((finding) => [finding.number, finding.outcome, finding.fix]),
+      [
+        [1, 'fixed', 'The important relay is now off'],
+        [2, 'fixed', 'The fan now starts off.'],
+      ],
+    );
   });
 
   it('labels every answered outcome, and leaves only unanswered without one', () => {

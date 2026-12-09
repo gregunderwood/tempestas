@@ -20,3 +20,4 @@ export * from './lib/reports/equipment-runtime.model';
 export * from './lib/reports/freeze-margin.model';
 export * from './lib/reports/node-health.model';
 export * from './lib/reports/time-in-range.model';
+export * from './lib/hub/hub.model';

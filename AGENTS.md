@@ -30,6 +30,7 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - Thresholds, hysteresis, the control law, DST → Read [./docs/Rules and Climate.md](./docs/Rules%20and%20Climate.md)
 - Pins, polarity, relays, the SCD4x sensor, the boot window → Read [./docs/Hardware.md](./docs/Hardware.md)
 - The Angular dashboard, error handling, the banner → Read [./docs/Web App.md](./docs/Web%20App.md)
+- The hub at tempestas.app, signing in, sessions, the fake OpenID issuer → Read [./docs/Infrastructure/Hub.md](./docs/Infrastructure/Hub.md)
 - Tests (`*.spec.ts`) → Read [./docs/Testing.md](./docs/Testing.md)
 - Starting an issue, or what its PR should show: screenshots, a walkthrough, API examples, a deck → Read [./docs/Showcase.md](./docs/Showcase.md)
 - Two controllers, failover, running on both greenhouse boxes → Read [./docs/Multi-Controller.md](./docs/Multi-Controller.md)
@@ -45,6 +46,7 @@ npx nx serve server                   # API on :7000, HARDWARE_DRIVER=fake
 npx nx serve web                      # Angular dev server (on the Mac, never on the Pi)
 npx nx run-many -t lint,typecheck,test,build,migration-round-trip    # the gate — every project, Python and tools/ included
 npx nx test server --coverage         # also the gate: thresholds are checked ONLY here
+npx nx test hub --coverage            # and the hub's sign-in and session thresholds
                                       # GitHub Actions runs both on every PR: .github/workflows/gate.yml
 npx nx test server                    # one project
 npx nx e2e web-e2e                    # Playwright smoke test, stubbed API and socket; not in the gate
@@ -123,7 +125,8 @@ See [docs/Architecture.md](docs/Architecture.md) for full details.
   and actuates a relay at the other.
 - **Nx monorepo**: `apps/server` (NestJS), `apps/web` (Angular), `libs/domain` (shared contract),
   `apps/agent-linux` (the CPython node agent), `apps/agent-micropython` (the MicroPython node
-  agent), and `apps/broker` (Mosquitto's config and ACL).
+  agent), `apps/broker` (Mosquitto's config and ACL), and `apps/hub` with `apps/hub-web` (the
+  hub at tempestas.app, which signs people in and never reaches a relay).
 - **One seam to hardware**: the abstract `HardwareService`. Nothing outside `app/hardware/` may
   import `mqtt`. `HARDWARE_DRIVER=fake|mqtt` is what lets everything be built and tested with no
   Pi, no sidecar and no relays.

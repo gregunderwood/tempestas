@@ -116,6 +116,131 @@ describe('the alternate screen', () => {
   });
 });
 
+describe('a scrolling region', () => {
+  // As apt draws it: the rows above the last scroll, and its bar is drawn on the last row between a cursor save and restore.
+  function drawProgress(screen, percent) {
+    screen.write(`\u001b7\u001b[4;0fProgress: ${percent}\u001b8`);
+  }
+
+  function startAptLikeRun() {
+    const screen = createScreen(20, 4);
+    screen.write('$ apt\r\n\n\u001b7\u001b[0;3r\u001b8\u001b[1A');
+    return screen;
+  }
+
+  function runFourSteps(screen) {
+    for (const [step, percent] of [
+      ['one', '25%'],
+      ['two', '50%'],
+      ['three', '75%'],
+      ['four', '99%'],
+    ]) {
+      screen.write(`Setting up ${step}\r\n`);
+      drawProgress(screen, percent);
+    }
+  }
+
+  it('scrolls only its own rows, leaving a bar pinned below them', () => {
+    const screen = startAptLikeRun();
+    runFourSteps(screen);
+    assert.deepEqual(
+      [0, 1, 2, 3].map((row) => readRowText(screen, row)),
+      ['Setting up three', 'Setting up four', '', 'Progress: 99%'],
+    );
+  });
+
+  it('keeps the scrolled lines in the transcript, and drops the bar once apt ends', () => {
+    const screen = startAptLikeRun();
+    runFourSteps(screen);
+    screen.write('\n\u001b7\u001b[0;4r\u001b8\u001b[1A\u001b[J$ ');
+    assert.equal(
+      screen.readTranscript(),
+      '$ apt\nSetting up one\nSetting up two\nSetting up three\nSetting up four\n$',
+    );
+  });
+
+  it('gives the whole screen back on a bare reset', () => {
+    const screen = createScreen(10, 3);
+    screen.write('\u001b[1;2r\u001b[rone\r\ntwo\r\nthree\r\nfour');
+    assert.equal(screen.readTranscript(), 'one\ntwo\nthree\nfour');
+  });
+
+  it('drops lines scrolled off a region that starts below the top', () => {
+    const screen = createScreen(10, 4);
+    screen.write('title\u001b[2;4r\u001b[4;1Hone\r\ntwo\r\nthree');
+    assert.equal(readRowText(screen, 0), 'title');
+    assert.equal(screen.readTranscript(), 'title\none\ntwo\nthree');
+    screen.write('\r\nfour');
+    assert.equal(screen.readTranscript(), 'title\ntwo\nthree\nfour');
+  });
+
+  it('ignores a region with its edges the wrong way round', () => {
+    const screen = createScreen(10, 3);
+    screen.write('\u001b[3;2rone\r\ntwo\r\nthree\r\nfour');
+    assert.equal(screen.readTranscript(), 'one\ntwo\nthree\nfour');
+  });
+
+  it('takes a bottom edge past the last row as the last row', () => {
+    const screen = createScreen(10, 3);
+    screen.write('top\u001b[2;99r\u001b[3;1Hone\r\ntwo');
+    assert.deepEqual(
+      [0, 1, 2].map((row) => readRowText(screen, row)),
+      ['top', 'one', 'two'],
+    );
+  });
+
+  it('stops the cursor at its edges on a line up or down, at the start of the line', () => {
+    const screen = createScreen(10, 5);
+    screen.write('\u001b[2;4r\u001b[3;5H\u001b[9Fup\u001b[9Edown');
+    assert.equal(readRowText(screen, 1), 'up');
+    assert.equal(readRowText(screen, 3), 'down');
+  });
+
+  it('stops the cursor at its edges when moving up or down inside it', () => {
+    const screen = createScreen(10, 5);
+    screen.write('\u001b[2;4r\u001b[3;1H\u001b[9Aup\u001b[9Bdown');
+    assert.equal(readRowText(screen, 1), 'up');
+    assert.equal(readRowText(screen, 3), '  down');
+  });
+});
+
+describe('saving the cursor', () => {
+  for (const [description, save, restore] of [
+    ['ESC 7 and ESC 8', '\u001b7', '\u001b8'],
+    ['CSI s and CSI u', '\u001b[s', '\u001b[u'],
+  ]) {
+    it(`returns to where it was, in the same colour, with ${description}`, () => {
+      const screen = createScreen(10, 3);
+      screen.write(`\u001b[31mab${save}\u001b[0m\u001b[3;1Hbar${restore}c`);
+      assert.equal(readRowText(screen, 0), 'abc');
+      assert.equal(
+        screen.readStyledRows()[0][0].style.foreground,
+        ANSI_COLOURS[1],
+      );
+    });
+  }
+
+  it('goes to the top-left in the plain style when nothing was saved', () => {
+    const screen = createScreen(10, 3);
+    screen.write('\u001b[3;5H\u001b[31m\u001b8x');
+    assert.equal(readRowText(screen, 0), 'x');
+    assert.equal(screen.readStyledRows()[0][0].style.foreground, null);
+  });
+
+  it('keeps a full line wrapping after a restore', () => {
+    const screen = createScreen(5, 3);
+    screen.write('abcde\u001b7\u001b[3;1Hbar\u001b8f');
+    assert.equal(readRowText(screen, 0), 'abcde');
+    assert.equal(readRowText(screen, 1), 'f');
+  });
+
+  it('ignores keyboard sequences that share the save and restore finals', () => {
+    const screen = createScreen(10, 3);
+    screen.write('ab\u001b[s\u001b[3;1H\u001b[>1u\u001b[<u\u001b[1;5uc');
+    assert.equal(readRowText(screen, 2), 'c');
+  });
+});
+
 describe('the 256-colour palette', () => {
   it('starts with the sixteen ANSI colours, then the cube, then the greys', () => {
     assert.equal(paletteColour(1), ANSI_COLOURS[1]);

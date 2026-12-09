@@ -10,7 +10,9 @@ wrong answer has physical consequences.
 Coverage **thresholds** are enforced on exactly two paths, both in
 [../apps/server/vitest.config.ts](../apps/server/vitest.config.ts): `src/app/devices/**` and
 `src/app/rules/**`, at 90% lines / 90% functions / 85% branches / 90% statements. `libs/domain`
-collects coverage but sets no thresholds. Everything else is smoke-tested.
+collects coverage but sets no thresholds. The hub has its own thresholds at the same levels, on
+who gets in and for how long: `apps/hub`'s auth, people, identity and tickets, run by
+`npx nx test hub --coverage`. Everything else is smoke-tested.
 
 Coverage only runs when asked — `npx nx test server --coverage` — and it is **part of the gate**,
 because a threshold nobody runs is decoration. It went unrun through phases 1-4 and was failing when

@@ -14,14 +14,17 @@ export interface StackHands {
   baseURL: string | undefined;
 }
 
-export interface Walkthrough {
+export interface RecordedStory {
   name: string;
   title: string;
   startAt: string;
   preparePage?: (page: Page) => Promise<void>;
+  scenes: Scene[];
+}
+
+export interface Walkthrough extends RecordedStory {
   prepare?: (hands: StackHands) => Promise<void>;
   cleanUp?: (hands: StackHands) => Promise<void>;
-  scenes: Scene[];
 }
 
 const DEFAULT_OUTPUT_FOLDER = resolve(
@@ -36,10 +39,10 @@ function findOutputFolder(name: string): string {
   return resolve(root, name);
 }
 
-async function recordWalkthrough(
+export async function recordWalkthrough(
   page: Page,
   browser: Browser,
-  script: Walkthrough,
+  script: RecordedStory,
 ): Promise<void> {
   const tempo = findTempo(process.env['WALKTHROUGH_TEMPO'] ?? DEFAULT_TEMPO);
   const folder = findOutputFolder(script.name);
