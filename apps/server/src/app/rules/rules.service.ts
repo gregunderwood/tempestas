@@ -20,6 +20,7 @@ import {
   type QuietSensor,
   type StaleControl,
   type StaleControlDevice,
+  type NoProgressControl,
   type StuckOnControl,
   type ZoneRulesConfig,
 } from '@tempestas/domain';
@@ -39,7 +40,13 @@ import { localTimeLabel, minutesSinceMidnight } from './local-time';
 import { QuietSensors } from '../readings/quiet-sensors';
 import { collectStaleRoles, isOnStalePolicy } from './stale-roles';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
-import { OTHER_HEAT_ROLES, StuckOnCheck } from './stuck-on-check';
+import {
+  OTHER_HEAT_ROLES,
+  VENTING_ROLES,
+  type BurnerObservation,
+} from './burner-watch';
+import { NoProgressCheck } from './no-progress-check';
+import { StuckOnCheck } from './stuck-on-check';
 
 // One evaluation per sensor sample: 8,640 a day.
 const EVALUATION_INTERVAL_MS = 10_000;
@@ -96,6 +103,7 @@ export class RulesService implements OnApplicationBootstrap {
     private readonly staleSensorPeriods: StaleSensorPeriodLog,
     private readonly quietSensors: QuietSensors,
     private readonly stuckOnCheck: StuckOnCheck,
+    private readonly noProgressCheck: NoProgressCheck,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -166,7 +174,9 @@ export class RulesService implements OnApplicationBootstrap {
     }
 
     this.forgetFailuresOfRemovedZones(zones);
-    this.stuckOnCheck.forgetZonesOtherThan(zones.map((zone) => zone.slug));
+    const zoneSlugs = zones.map((zone) => zone.slug);
+    this.stuckOnCheck.forgetZonesOtherThan(zoneSlugs);
+    this.noProgressCheck.forgetZonesOtherThan(zoneSlugs);
     if (!this.hardware.isLeader) {
       await this.publishStatus([]);
       return evaluations;
@@ -206,6 +216,7 @@ export class RulesService implements OnApplicationBootstrap {
 
   private forgetCycleAsFollower(): void {
     this.stuckOnCheck.forgetAll();
+    this.noProgressCheck.forgetAll();
     if (!this.latestRulesCycle) {
       return;
     }
@@ -240,6 +251,9 @@ export class RulesService implements OnApplicationBootstrap {
       ),
       stuckOnControls: this.hardware.isLeader
         ? this.stuckOnCheck.findStuckOnControls()
+        : [],
+      noProgressControls: this.hardware.isLeader
+        ? this.noProgressCheck.findNoProgressControls()
         : [],
       nodesOnline: counts.online,
       nodesTotal: counts.total,
@@ -356,7 +370,7 @@ export class RulesService implements OnApplicationBootstrap {
       climateByRole,
     );
     await this.recordStaleSensorPeriods(zone, decisions, now);
-    await this.checkBurnerStuckOn(zone, {
+    await this.checkBurner(zone, {
       config,
       climateByRole,
       staleRoles,
@@ -381,6 +395,10 @@ export class RulesService implements OnApplicationBootstrap {
 
   findStuckOnControls(): StuckOnControl[] {
     return this.stuckOnCheck.findStuckOnControls();
+  }
+
+  findNoProgressControls(): NoProgressControl[] {
+    return this.noProgressCheck.findNoProgressControls();
   }
 
   findFailingZones(): ReadonlyMap<string, string> {
@@ -426,29 +444,58 @@ export class RulesService implements OnApplicationBootstrap {
     );
   }
 
-  // After dispatch, so an off command sent this tick is the one the check times its wait from.
-  private async checkBurnerStuckOn(
+  // After dispatch, so a command sent this tick is the one the checks time their wait from.
+  private async checkBurner(
     zone: ZoneEntity,
     zoneClimate: ZoneClimate,
   ): Promise<void> {
+    let observation: BurnerObservation;
     try {
-      await this.observeBurner(zone, zoneClimate);
+      observation = await this.observeBurner(zone, zoneClimate);
     } catch (error: unknown) {
-      // This zone's relays were already driven, so a failed alarm check must not call it unevaluated.
-      this.logger.error(
-        `Stuck-on check failed for zone "${zone.slug}": ${describeError(error)}`,
-      );
+      this.logBurnerCheckFailure(zone, 'Burner checks', error);
+      return;
     }
+    this.runBurnerCheck(zone, 'Stuck-on check', () =>
+      this.stuckOnCheck.observe(observation),
+    );
+    this.runBurnerCheck(zone, 'No-progress check', () =>
+      this.noProgressCheck.observe(observation),
+    );
+  }
+
+  // One check failing must not stop the other from watching the same burner.
+  private runBurnerCheck(
+    zone: ZoneEntity,
+    checkName: string,
+    observe: () => void,
+  ): void {
+    try {
+      observe();
+    } catch (error: unknown) {
+      this.logBurnerCheckFailure(zone, checkName, error);
+    }
+  }
+
+  // This zone's relays were already driven, so a failed alarm check must not call it unevaluated.
+  private logBurnerCheckFailure(
+    zone: ZoneEntity,
+    checkName: string,
+    error: unknown,
+  ): void {
+    this.logger.error(
+      `${checkName} failed for zone "${zone.slug}": ${describeError(error)}`,
+    );
   }
 
   private async observeBurner(
     zone: ZoneEntity,
     zoneClimate: ZoneClimate,
-  ): Promise<void> {
+  ): Promise<BurnerObservation> {
     const role = DeviceRole.Co2Generator;
     const isRoleOwned = zoneClimate.config.enabledRoles.includes(role);
     const isRoleStale = zoneClimate.staleRoles.includes(role);
-    this.stuckOnCheck.observe({
+    return {
       zoneSlug: zone.slug,
       zoneName: zone.displayName,
       config: zoneClimate.config,
@@ -458,7 +505,10 @@ export class RulesService implements OnApplicationBootstrap {
       otherHeatSources: isRoleOwned
         ? await this.devices.findByRoles(zone.id, OTHER_HEAT_ROLES)
         : [],
-    });
+      ventingSources: isRoleOwned
+        ? await this.devices.findByRoles(zone.id, VENTING_ROLES)
+        : [],
+    };
   }
 
   private async dispatchDecisions(

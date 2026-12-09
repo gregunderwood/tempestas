@@ -225,6 +225,23 @@ def test_a_heated_zone_drop_sets_that_zone_through_the_world_conditions() -> Non
     )
 
 
+def test_a_load_failing_and_recovering_go_through_the_world_load_faults() -> None:
+    scenario = read_scenario(
+        "unlit",
+        build_scenario(
+            events=[{"name": "unlit", "kind": "load-fails", "at_minutes": 0,
+                     "zone": "greenhouse", "role": "co2_generator"},
+                    {"name": "lit", "kind": "load-recovers", "at_minutes": 5,
+                     "zone": "greenhouse", "role": "co2_generator"}],
+            expectations=[OFF_WITHIN],
+        ),
+    )  # fmt: skip
+    assert [describe_event_request(event) for event in scenario.events] == [
+        ("/faults/load", {"zone": "greenhouse", "role": "co2_generator", "is_failed": True}),
+        ("/faults/load", {"zone": "greenhouse", "role": "co2_generator", "is_failed": False}),
+    ]
+
+
 NEVER_BELOW = {
     "kind": "never-below", "description": "above freezing",
     "floors_c": {"pumphouse": 1.8, "crawlspace": 1.8},

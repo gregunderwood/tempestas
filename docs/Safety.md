@@ -350,8 +350,48 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   expected and fine.
 - **No duty-cycle cap.** A long continuous burn on a cold night is legitimate behaviour, not a fault.
 - **A no-progress check instead.** If the burner has run continuously for a long window and the
-  temperature has not risen at all, something is wrong — stale sensor, burner not lighting, door
-  left open. Alarm and surface it; do not silently cut the heat. Not built yet: #294.
+  zone has not risen at all, something is wrong: a burner not lighting, a door left open, a cold
+  the burner cannot make up. Alarm and surface it; do not silently cut the heat. While any of a
+  zone's `co2_generator` devices is on, the leader waits from the earliest on command for a lit
+  burner's output to reach the sensor, then fits a least-squares trend across a window: CO2 by
+  day, temperature by night. A trend that rises less than a lit burner's minimum raises a problem
+  in `/api/health`, naming the role, and a banner on every page. Once raised, it clears only when
+  a whole window's trend rises twice that minimum, the burner is turned off, or a new on command
+  arrives, so sensor noise around a flat zone cannot make it flicker; a stretch with nothing to
+  judge, such as a missing reading, stale sensors, the night ending, the zone's lights, heater or
+  heat tape running at night (or within 3 min of turning off), or its exhaust fan running by day
+  (or within 5 min of turning off), keeps it raised and raises nothing new, and the window starts
+  afresh after it, so a zone warmed by other heat cannot read as a burner's rise, nor a vented one
+  as a burner's failure. By the model's estimate the fan clears 25% of the excess CO2 a minute, some
+  245 ppm/min near 1400 ppm against the burner's 88, and the documented config runs it from the
+  warmest sensor while the burner judges its own, so both run together on an ordinary sunny
+  afternoon. Only a fan tempestas drives has on and off times to see: while the legacy app still
+  runs the fan (see [The transition interaction](#the-transition-interaction)), the check cannot
+  tell a vented zone from a failed burner by day. A demoted leader drops it, as the stuck-on
+  check's. It alarms only: it commands nothing, retains nothing and changes no decision.
+
+  | Watching    | Waits after the on command | Over a window of | Raised below a rise of | Cleared at a rise of |
+  | ----------- | -------------------------- | ---------------- | ---------------------- | -------------------- |
+  | CO2, by day | 10 min                     | 5 min            | 25 ppm                 | 50 ppm               |
+  | Temperature | 5 min                      | 10 min           | 0.1 °C                 | 0.2 °C               |
+
+  The figures come from the greenhouse model's burner (`apps/sim/greenhouse-model.json`). By day it
+  adds 88 ppm/min gross behind a 4.5 min mixing lag, after some 3.7 min to light, so from 10 min in
+  a lit burner delivers 65-80 ppm/min against the 33 ppm/min the house leaks near the 1400 ppm on
+  point: some +200 ppm over the 5 min window, eight times the minimum, where an unlit one lets CO2
+  fall. A normal day burn reaches its cut-off in 7-8 min, before it is ever judged. By night it
+  adds about 1 C per 15 min, 0.67 °C over the 10 min window, after waiting out the 3.7 min it takes
+  to light; the 0.1 °C minimum leaves most of that to a cold night's losses, while an unlit burner
+  lets the zone fall. The night rule turns the burner off as soon as the zone passes 3 C, so a long
+  night burn already means a zone below its on point. On a night cold enough that a lit burner
+  cannot gain on the loss the check raises its problem too, since that greenhouse is losing ground
+  toward frost: by the model's provisional coupling that is any night below about 0 C outdoors, and
+  the `burner-outrun-by-frost` scenario plays it. That frost-night alarm is intended: this layer
+  asks whether the zone has risen at all, not whether the flame is lit, and on such a night the
+  burner is losing to the cold, which someone should know. The figures are in `PROGRESS_THRESHOLDS` in
+  `apps/server/src/app/rules/no-progress-check.ts`, which shares its sampling, trend and alarm
+  bookkeeping with the stuck-on check in `burner-watch.ts`.
+
 - **A stuck-on check beside it.** A relay whose contact welds closed looks, to every part of the
   system, exactly like a burner that switched off as commanded: the agent drives the line, reports
   `gpio/state` off, and the leader records it. So the leader watches the zone after every off

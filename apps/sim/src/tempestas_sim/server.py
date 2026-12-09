@@ -106,6 +106,18 @@ class Simulation:
             )
             return {"lines": [describe_line(line) for line in lines], "is_stuck": is_stuck}
 
+    def set_load_fault(self, payload: dict) -> dict:
+        with self._lock:
+            self._advance_locked()
+            zone, role = str(payload["zone"]), str(payload["role"])
+            is_failed = bool(payload["is_failed"])
+            lines = (
+                self.world.fail_loads(zone, role)
+                if is_failed
+                else self.world.restore_loads(zone, role)
+            )
+            return {"lines": [describe_line(line) for line in lines], "is_failed": is_failed}
+
     def set_level(self, node_id: str, pin: int, level: int) -> dict:
         with self._lock:
             self._advance_locked()
@@ -143,6 +155,7 @@ class Simulation:
                         "level": world.levels[key],
                         "running": world.is_line_running(key),
                         "is_stuck": key in world.stuck_running,
+                        "is_load_failed": key in world.failed_loads,
                     }
                     for key, fixture in sorted(world.fixtures.items())
                 ],
@@ -252,6 +265,7 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
                 "/weather": self._post_weather,
                 "/faults/sensor": self._post_sensor_fault,
                 "/faults/relay": self._post_relay_fault,
+                "/faults/load": self._post_load_fault,
             }
             try:
                 route = routes.get(url.path)
@@ -289,6 +303,9 @@ def build_request_handler(simulation: Simulation) -> type[BaseHTTPRequestHandler
 
         def _post_relay_fault(self, payload: dict) -> None:
             self._send(200, simulation.set_relay_fault(payload))
+
+        def _post_load_fault(self, payload: dict) -> None:
+            self._send(200, simulation.set_load_fault(payload))
 
     return SimulationRequestHandler
 

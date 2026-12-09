@@ -26,6 +26,7 @@ import { ArrangeMode } from './shared/arrange/card-arrangement';
 import { ActivityLog } from './features/dashboard/activity-log';
 import { QuietSensorBanner } from './shared/quiet-sensors/quiet-sensor-banner';
 import { StuckOnBanner } from './shared/stuck-on/stuck-on-banner';
+import { NoProgressBanner } from './shared/no-progress/no-progress-banner';
 
 interface NavLink {
   path: string;
@@ -69,6 +70,7 @@ const NAV_LINKS: readonly NavLink[] = [
     NgTemplateOutlet,
     QuietSensorBanner,
     StuckOnBanner,
+    NoProgressBanner,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',

@@ -36,6 +36,7 @@ const STATUS: UnsentSystemStatus = {
   quietSensors: [],
   staleControls: [],
   stuckOnControls: [],
+  noProgressControls: [],
   nodesOnline: 1,
   nodesTotal: 2,
   nodesPending: 0,

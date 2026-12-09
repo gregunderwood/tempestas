@@ -200,6 +200,8 @@ class World:
         self.outdoor_override_c: float | None = None
         # A stuck contact keeps doing what it did, whatever its line is driven to.
         self.stuck_running: dict[tuple[str, int], bool] = {}
+        # A failed load runs on its contact yet does nothing, as a burner that will not light.
+        self.failed_loads: set[tuple[str, int]] = set()
 
     def set_level(self, node_id: str, pin: int, level: int) -> None:
         key = (node_id, pin)
@@ -215,6 +217,16 @@ class World:
             for key, fixture in self.fixtures.items()
             if fixture.role == role and fixture.zone == zone
         )
+
+    def is_role_working(self, role: str, zone: str = GREENHOUSE_ZONE) -> bool:
+        return any(
+            self.is_line_working(key)
+            for key, fixture in self.fixtures.items()
+            if fixture.role == role and fixture.zone == zone
+        )
+
+    def is_line_working(self, key: tuple[str, int]) -> bool:
+        return self.is_line_running(key) and key not in self.failed_loads
 
     def is_line_running(self, key: tuple[str, int]) -> bool:
         if key in self.stuck_running:
@@ -242,6 +254,18 @@ class World:
             self.stuck_running.pop(key, None)
         return lines
 
+    def fail_loads(self, zone: str, role: str) -> list[tuple[str, int]]:
+        lines = self.list_lines(zone, role)
+        if not lines:
+            raise ValueError(f"no {role} line wired in zone {zone!r}")
+        self.failed_loads.update(lines)
+        return lines
+
+    def restore_loads(self, zone: str, role: str) -> list[tuple[str, int]]:
+        lines = self.list_lines(zone, role)
+        self.failed_loads.difference_update(lines)
+        return lines
+
     def set_outdoor_temp(self, outdoor_c: float | None) -> None:
         self.outdoor_override_c = outdoor_c
 
@@ -263,11 +287,11 @@ class World:
             self.air.vapour_hpa = min(self.air.vapour_hpa, saturation_pressure(temp_c))
         self.heated_zone_temps_c.update(heated_zone_temps_c or {})
 
-    def list_running_roles(self, zone: str) -> set[str]:
+    def list_working_roles(self, zone: str) -> set[str]:
         return {
             fixture.role
             for key, fixture in self.fixtures.items()
-            if fixture.zone == zone and self.is_line_running(key)
+            if fixture.zone == zone and self.is_line_working(key)
         }
 
     def calculate_outdoor_temp_c(self, minute_of_day: float) -> float:
@@ -286,8 +310,8 @@ class World:
 
     def _step_once(self, step_minutes: float, minute_of_day: float) -> None:
         outdoor_c = self.calculate_outdoor_temp_c(minute_of_day)
-        is_burner_on = self.is_role_running(ROLE_CO2)
-        is_fan_on = self.is_role_running(ROLE_FAN)
+        is_burner_on = self.is_role_working(ROLE_CO2)
+        is_fan_on = self.is_role_working(ROLE_FAN)
 
         self._step_co2(step_minutes, is_burner_on, is_fan_on)
         self._step_temperature(step_minutes, outdoor_c, is_burner_on, is_fan_on)
@@ -323,9 +347,9 @@ class World:
         )
         if is_burner_on:
             self.air.temp_c += model.burner_deg_c_per_minute * step_minutes
-        if self.is_role_running(ROLE_HPS):
+        if self.is_role_working(ROLE_HPS):
             self.air.temp_c += model.hps_deg_c_per_minute * step_minutes
-        if self.is_role_running(ROLE_MH):
+        if self.is_role_working(ROLE_MH):
             self.air.temp_c += model.mh_deg_c_per_minute * step_minutes
         if is_fan_on:
             self.air.temp_c += (
@@ -348,7 +372,7 @@ class World:
             self.heated_zone_temps_c[name] = zone.calculate_next_temp_c(
                 self.heated_zone_temps_c[name],
                 outdoor_c,
-                self.list_running_roles(name),
+                self.list_working_roles(name),
                 step_minutes,
             )
 

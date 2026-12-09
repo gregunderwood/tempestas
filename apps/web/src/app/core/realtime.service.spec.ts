@@ -34,6 +34,7 @@ function statusSentAt(sentAt: string): SystemStatus {
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],
+    noProgressControls: [],
     nodesOnline: 1,
     nodesTotal: 1,
     nodesPending: 0,
