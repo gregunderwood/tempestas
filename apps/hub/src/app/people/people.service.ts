@@ -27,6 +27,10 @@ export class PeopleService {
     return this.people.findOneBy({ email: normalizeEmail(email) });
   }
 
+  findOwner(): Promise<PersonEntity | null> {
+    return this.people.findOneBy({ isOwner: true });
+  }
+
   findById(personId: string): Promise<PersonEntity | null> {
     return this.people.findOneBy({ id: personId });
   }

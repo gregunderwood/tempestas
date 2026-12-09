@@ -4,7 +4,8 @@ import { provideRouter, Router } from '@angular/router';
 import type { HubPerson } from '@tempestas/domain';
 import { appRoutes } from './app.routes';
 import { HubAuthService } from './core/hub-auth.service';
-import { VERA } from './testing/hub-people.fixtures';
+import { HubSitesService } from './core/hub-sites.service';
+import { OWEN, VERA } from './testing/hub-people.fixtures';
 
 function routerSignedInAs(person: HubPerson | null): Router {
   TestBed.configureTestingModule({
@@ -19,6 +20,14 @@ function routerSignedInAs(person: HubPerson | null): Router {
           signOut: async () => undefined,
         },
       },
+      {
+        provide: HubSitesService,
+        useValue: {
+          listSites: async () => [],
+          listAccess: async () => [],
+          listPeople: async () => [],
+        },
+      },
     ],
   });
   return TestBed.inject(Router);
@@ -31,10 +40,26 @@ describe('the hub routes', () => {
     expect(router.url).toBe('/sign-in');
   });
 
-  it('send a signed-in person from the sign-in page to home', async () => {
+  it('send a signed-in person from the sign-in page, or home, to their sites', async () => {
     const router = routerSignedInAs(VERA);
     await router.navigateByUrl('/sign-in');
-    expect(router.url).toBe('/');
+    expect(router.url).toBe('/sites');
+    await router.navigateByUrl('/');
+    expect(router.url).toBe('/sites');
+  });
+
+  it('let only the owner onto the access page', async () => {
+    const asViewer = routerSignedInAs(VERA);
+    await asViewer.navigateByUrl('/access');
+    expect(asViewer.url).toBe('/sites');
+    TestBed.resetTestingModule();
+    const asOwner = routerSignedInAs(OWEN);
+    await asOwner.navigateByUrl('/access');
+    expect(asOwner.url).toBe('/access');
+    TestBed.resetTestingModule();
+    const signedOut = routerSignedInAs(null);
+    await signedOut.navigateByUrl('/access');
+    expect(signedOut.url).toBe('/sign-in');
   });
 
   it('show the refusal page to anyone, and send unknown paths home', async () => {

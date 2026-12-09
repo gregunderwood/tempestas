@@ -29,6 +29,12 @@ describe('PeopleService', () => {
     expect(tables.people.rows).toHaveLength(2);
   });
 
+  it('finds the owner, and nobody before one is configured', async () => {
+    expect(await people.findOwner()).toBeNull();
+    await people.ensureOwner('owner@example.com');
+    expect((await people.findOwner())?.email).toBe('owner@example.com');
+  });
+
   it('invites by a normalized email and records who invited', async () => {
     const owner = buildPerson({
       id: 'owner',

@@ -4,7 +4,11 @@ import {
   ApiErrorCode,
   type HubPerson,
   type HubSessionSummary,
+  type HubSite,
+  type HubSiteAccess,
+  type HubSiteTicket,
 } from '@tempestas/domain';
+import { DataSource } from 'typeorm';
 import { createServer } from 'node:net';
 import {
   type RunningFakeIssuer,
@@ -16,6 +20,8 @@ import { createHubDatabase } from '../migrations/round-trip/hub-databases';
 import { AppModule } from './app.module';
 import { configureHubApp, HUB_APP_OPTIONS } from './hub-app';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './auth/session-cookies';
+import { PeopleService } from './people/people.service';
+import { SitesService } from './sites/sites.service';
 
 const DATABASE = 'hub_api';
 const CLIENT_ID = 'hub-api-specs';
@@ -295,6 +301,179 @@ describe('the hub API, signed in through the fake issuer', () => {
     );
     expect(revoked.status).toBe(HTTP_NO_CONTENT);
     expect((await request('/api/auth/me', visitor)).status).toBe(401);
+  });
+
+  describe('sites and viewer grants', () => {
+    const VIEWER = 'viewer@example.com';
+    const NEWCOMER = 'newcomer@example.com';
+    let viewerId: string;
+    const owner: CookieJar = new Map();
+    const viewer: CookieJar = new Map();
+    const newcomer: CookieJar = new Map();
+
+    beforeAll(async () => {
+      const sites = app.get(SitesService);
+      await sites.enter({
+        slug: 'taldain',
+        displayName: 'Taldain',
+        leaderAddress: '100.64.0.50',
+      });
+      await sites.enter({
+        slug: 'elantris',
+        displayName: 'Elantris',
+        leaderAddress: '100.64.0.51',
+      });
+      const people = app.get(PeopleService);
+      viewerId = (await people.invite(VIEWER, null)).id;
+      await people.invite(NEWCOMER, null);
+      await signIn(OWNER, owner);
+      await signIn(VIEWER, viewer);
+      await signIn(NEWCOMER, newcomer);
+    });
+
+    function grant(
+      jar: CookieJar,
+      slug: string,
+      body: Record<string, unknown>,
+    ): Promise<Response> {
+      return request(`/api/sites/${slug}/grants`, jar, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+    }
+
+    function revoke(jar: CookieJar, slug: string): Promise<Response> {
+      return request(`/api/sites/${slug}/grants/${viewerId}`, jar, {
+        method: 'DELETE',
+      });
+    }
+
+    function askForTicket(jar: CookieJar, slug: string): Promise<Response> {
+      return request(`/api/sites/${slug}/ticket`, jar, { method: 'POST' });
+    }
+
+    async function listSites(jar: CookieJar): Promise<string[]> {
+      const sites = (await (
+        await request('/api/sites', jar)
+      ).json()) as HubSite[];
+      return sites.map((site) => site.slug);
+    }
+
+    async function countTickets(): Promise<number> {
+      const [{ count }] = (await app
+        .get(DataSource)
+        .query('SELECT count(*)::int AS count FROM site_tickets')) as {
+        count: number;
+      }[];
+      return count;
+    }
+
+    it('answers 401 to anyone signed out, for the list and for a ticket', async () => {
+      expect((await request('/api/sites')).status).toBe(401);
+      const ticket = await askForTicket(new Map(), 'taldain');
+      expect(ticket.status).toBe(401);
+      expect(await ticket.json()).toMatchObject({
+        code: ApiErrorCode.NotSignedIn,
+      });
+    });
+
+    it('refuses any role but viewer with 400, and grants nothing', async () => {
+      for (const body of [
+        { email: VIEWER, role: 'operator' },
+        { email: VIEWER, role: 'owner' },
+        { email: VIEWER },
+      ]) {
+        expect((await grant(owner, 'taldain', body)).status).toBe(400);
+      }
+      expect(await listSites(viewer)).toEqual([]);
+    });
+
+    it('answers 403 OWNER_ONLY when anyone but the owner grants, revokes or lists access', async () => {
+      for (const response of [
+        await grant(viewer, 'taldain', { email: VIEWER, role: 'viewer' }),
+        await revoke(viewer, 'taldain'),
+        await request('/api/sites/access', viewer),
+      ]) {
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          code: ApiErrorCode.OwnerOnly,
+        });
+      }
+      expect(await listSites(viewer)).toEqual([]);
+    });
+
+    it('shows the owner every site, and someone with no grants none', async () => {
+      expect(await listSites(owner)).toEqual(['elantris', 'taldain']);
+      expect(await listSites(newcomer)).toEqual([]);
+    });
+
+    it('lets the owner grant viewer on one site once, after which the viewer sees that site and nothing else', async () => {
+      const [first, second] = await Promise.all([
+        grant(owner, 'taldain', { email: VIEWER, role: 'viewer' }),
+        grant(owner, 'taldain', { email: VIEWER, role: 'viewer' }),
+      ]);
+      expect([first.status, second.status].sort()).toEqual([201, 409]);
+      expect(await listSites(viewer)).toEqual(['taldain']);
+      expect(await listSites(newcomer)).toEqual([]);
+    });
+
+    it('issues a ticket for a granted site, and 403 SITE_ACCESS_DENIED with no ticket written for any other', async () => {
+      const issued = await askForTicket(viewer, 'taldain');
+      expect(issued.status).toBe(201);
+      expect(((await issued.json()) as HubSiteTicket).ticket).toMatch(
+        /^[\w-]{43}$/,
+      );
+      const ticketsBefore = await countTickets();
+      for (const [jar, slug] of [
+        [viewer, 'elantris'],
+        [newcomer, 'taldain'],
+        [owner, 'taldain'],
+      ] as const) {
+        const refused = await askForTicket(jar, slug);
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toMatchObject({
+          code: ApiErrorCode.SiteAccessDenied,
+        });
+      }
+      expect(await countTickets()).toBe(ticketsBefore);
+    });
+
+    it('answers 404 for a site nobody entered, and writes no ticket', async () => {
+      const ticketsBefore = await countTickets();
+      const unknown = await askForTicket(viewer, 'nowhere');
+      expect(unknown.status).toBe(404);
+      expect(await countTickets()).toBe(ticketsBefore);
+      expect(
+        (await grant(owner, 'nowhere', { email: VIEWER, role: 'viewer' }))
+          .status,
+      ).toBe(404);
+    });
+
+    it('revokes, after which the next request gets no site and no ticket, and the history says who did what', async () => {
+      expect((await revoke(owner, 'taldain')).status).toBe(HTTP_NO_CONTENT);
+      expect((await revoke(owner, 'taldain')).status).toBe(404);
+      expect(await listSites(viewer)).toEqual([]);
+      const ticketsBefore = await countTickets();
+      expect((await askForTicket(viewer, 'taldain')).status).toBe(403);
+      expect(await countTickets()).toBe(ticketsBefore);
+
+      const access = (await (
+        await request('/api/sites/access', owner)
+      ).json()) as HubSiteAccess[];
+      const taldain = access.find((entry) => entry.site.slug === 'taldain');
+      expect(taldain?.grants).toEqual([]);
+      expect(
+        taldain?.history.map((event) => [
+          event.action,
+          event.role,
+          event.personEmail,
+          event.actedByEmail,
+        ]),
+      ).toEqual([
+        ['revoked', 'viewer', VIEWER, OWNER],
+        ['granted', 'viewer', VIEWER, OWNER],
+      ]);
+    });
   });
 });
 

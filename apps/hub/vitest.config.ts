@@ -22,6 +22,7 @@ export default defineConfig({
         'src/app/people/**',
         'src/app/identity/**',
         'src/app/tickets/**',
+        'src/app/sites/**',
       ],
       exclude: [
         '**/*.module.ts',

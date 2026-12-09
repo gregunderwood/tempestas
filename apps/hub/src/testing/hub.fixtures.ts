@@ -7,8 +7,15 @@ import { FixedClock } from '../app/common/clock';
 import type { HubConfig } from '../app/config/hub-config';
 import type { VerifiedIdentity } from '../app/identity/identity-provider';
 import type { PersonEntity } from '../app/people/models';
-import type { SiteTicketEntity } from '../app/tickets/models';
+import {
+  SiteEntity,
+  SiteGrantEntity,
+  SiteGrantEventEntity,
+} from '../app/sites/models';
+import { SiteTicketEntity } from '../app/tickets/models';
 import { InMemoryRepository } from './in-memory-repository';
+import { createInMemoryDataSource } from './in-memory-data-source';
+import type { DataSource } from 'typeorm';
 
 export const SIGN_IN_INSTANT = new Date('2026-12-08T18:00:00.000Z');
 
@@ -63,6 +70,11 @@ export interface HubRepositories {
   sessions: InMemoryRepository<SessionEntity>;
   refreshTokens: InMemoryRepository<RefreshTokenEntity>;
   tickets: InMemoryRepository<SiteTicketEntity>;
+  sites: InMemoryRepository<SiteEntity>;
+  grants: InMemoryRepository<SiteGrantEntity>;
+  grantEvents: InMemoryRepository<SiteGrantEventEntity>;
+  /** Runs a transaction's work against these same tables. */
+  dataSource: DataSource;
 }
 
 /** In-memory tables with the defaults and relations the migration gives the real ones. */
@@ -79,8 +91,31 @@ export function createHubRepositories(): HubRepositories {
       lastSignedInAt: null,
     }),
   });
-  const findPerson = (row: Record<string, unknown>): PersonEntity | undefined =>
-    people.rows.find((person) => person.id === row['personId']);
+  const findPersonIn =
+    (column: string) =>
+    (row: Record<string, unknown>): PersonEntity | undefined =>
+      people.rows.find((person) => person.id === row[column]);
+  const sites = new InMemoryRepository<SiteEntity>({
+    defaults: () => ({ enteredAt: clock.now() }),
+  });
+  const tickets = new InMemoryRepository<SiteTicketEntity>({
+    defaults: () => ({ redeemedAt: null }),
+  });
+  const grants = new InMemoryRepository<SiteGrantEntity>({
+    defaults: () => ({ grantedAt: clock.now(), grantedByPersonId: null }),
+    relations: {
+      person: findPersonIn('personId'),
+      grantedBy: findPersonIn('grantedByPersonId'),
+      site: (row) => sites.rows.find((site) => site.id === row['siteId']),
+    },
+  });
+  const grantEvents = new InMemoryRepository<SiteGrantEventEntity>({
+    defaults: () => ({ actedAt: clock.now(), actedByPersonId: null }),
+    relations: {
+      person: findPersonIn('personId'),
+      actedBy: findPersonIn('actedByPersonId'),
+    },
+  });
   return {
     clock,
     people,
@@ -92,13 +127,33 @@ export function createHubRepositories(): HubRepositories {
         endedAt: null,
         userAgent: null,
       }),
-      relations: { person: findPerson },
+      relations: { person: findPersonIn('personId') },
     }),
     refreshTokens: new InMemoryRepository<RefreshTokenEntity>({
       defaults: () => ({ usedAt: null }),
     }),
-    tickets: new InMemoryRepository<SiteTicketEntity>({
-      defaults: () => ({ redeemedAt: null }),
-    }),
+    tickets,
+    sites,
+    grants,
+    grantEvents,
+    dataSource: createInMemoryDataSource(
+      new Map<unknown, InMemoryRepository<object>>([
+        [SiteEntity, sites],
+        [SiteGrantEntity, grants],
+        [SiteGrantEventEntity, grantEvents],
+        [SiteTicketEntity, tickets],
+      ]),
+    ),
+  };
+}
+
+export function buildSite(overrides: Partial<SiteEntity> = {}): SiteEntity {
+  return {
+    id: 'site-taldain',
+    slug: 'taldain',
+    displayName: 'Taldain',
+    leaderAddress: '100.64.0.50',
+    enteredAt: SIGN_IN_INSTANT,
+    ...overrides,
   };
 }
