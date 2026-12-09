@@ -259,7 +259,10 @@
     ]
   },
   "terminal": {
-    "refusedHosts": ["elantris", "patji", "braize", "taldain"]
+    "refusedHosts": ["elantris", "patji", "braize"]
+  },
+  "demos": {
+    "devBoxes": ["taldain"]
   },
   "evidenceDependencies": {
     "scenario-comparison": [

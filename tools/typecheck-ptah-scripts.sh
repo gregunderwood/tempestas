@@ -28,9 +28,11 @@ write_tsconfig() {
     '{
       extends: $webE2eTsconfig,
       compilerOptions: {
+        maxNodeModuleJsDepth: 1,
         paths: ($basePaths + {
           "ptah/walkthrough": [$ptahRoot + "/tools/walkthrough/walkthrough.d.mts"],
-          "ptah/walkthrough/settings": [$ptahRoot + "/tools/walkthrough/recording-settings.d.mts"]
+          "ptah/walkthrough/settings": [$ptahRoot + "/tools/walkthrough/recording-settings.d.mts"],
+          "ptah/showcase/*": [$ptahRoot + "/tools/showcase/*"]
         })
       },
       include: [$webE2eFolder + "/**/*.ts"],

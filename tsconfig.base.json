@@ -15,8 +15,7 @@
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@tempestas/domain": ["libs/domain/src/index.ts"],
-      "@tempestas/demo-box": ["tools/demo-box/demo-box.mjs"]
+      "@tempestas/domain": ["libs/domain/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]
