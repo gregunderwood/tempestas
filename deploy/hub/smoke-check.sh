@@ -4,18 +4,28 @@ set -euo pipefail
 # shellcheck source=/dev/null
 . "$SMOKE_CHECK_HELPERS"
 
-expect_body() {
-  local url=$1 body_pattern=$2
-  fetch_from_host "$url" | grep -q "$body_pattern" ||
-    { echo "$url has no body matching $body_pattern"; return 1; }
-  echo "body matches $body_pattern at $url"
+# Read whole, never piped to grep -q, which fails curl's next write under pipefail (gregunderwood/nuwa#8).
+expect_whole_response() {
+  local url=$1 pattern=$2 response
+  shift 2
+  response=$(fetch_from_host "$@" "$url")
+  grep -qi "$pattern" <<<"$response" || { echo "$url has nothing matching $pattern"; return 1; }
+  echo "matches $pattern at $url"
+}
+
+expect_response_header() {
+  expect_whole_response "$1" "$2" -o /dev/null -D -
+}
+
+expect_response_body() {
+  expect_whole_response "$1" "$2"
 }
 
 expect_status 200 "https://$SITE_DOMAIN/"
-expect_header "https://$SITE_DOMAIN/" '^strict-transport-security:'
-expect_header "https://$SITE_DOMAIN/" '^cache-control: no-cache'
+expect_response_header "https://$SITE_DOMAIN/" '^strict-transport-security:'
+expect_response_header "https://$SITE_DOMAIN/" '^cache-control: no-cache'
 expect_status 308 "http://$SITE_DOMAIN/"
 expect_status 200 "https://$SITE_DOMAIN/api/health"
-expect_body "https://$SITE_DOMAIN/api/health" '"status":"ok"'
+expect_response_body "https://$SITE_DOMAIN/api/health" '"status":"ok"'
 expect_status 302 "https://$SITE_DOMAIN/api/auth/sign-in"
-expect_header "https://$SITE_DOMAIN/api/auth/sign-in" '^location: https://accounts.google.com/'
+expect_response_header "https://$SITE_DOMAIN/api/auth/sign-in" '^location: https://accounts.google.com/'
