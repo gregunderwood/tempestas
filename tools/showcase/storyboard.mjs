@@ -1,5 +1,7 @@
 import { isAsExpected } from './api-examples.mjs';
+import { findClosedIssue } from './capture-plan.mjs';
 import { VERDICTS, describeRun } from './red-green-proof.mjs';
+import { listMaskedCredentials } from './terminal-session.mjs';
 import {
   capitalize,
   countWords,
@@ -24,6 +26,10 @@ import {
 export const STORYBOARD_VERSION = 1;
 export const SHORT_COMMIT_LENGTH = 7;
 export const ON_SCREEN_WORDS_AT_MOST = 12;
+export const ISSUE_RELATIONS = {
+  closes: 'closes',
+  partOf: 'part of',
+};
 export const ACTS = {
   problem: 'Problem',
   change: 'Change',
@@ -97,6 +103,9 @@ const API_EXAMPLE_SETUP = [
   'tools/showcase/api-examples.mjs',
   CAPTURE_LIBRARIES,
 ];
+// A terminal session can run anything in the checkout, so any change but docs and tests can alter what it prints.
+const WHOLE_CHECKOUT = '';
+const TRANSCRIPT_LINES_ON_SLIDE = 14;
 const NEVER_SHOWN_FILE = /\.md$/i;
 const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
 const PROJECT_ROOT = /^((?:apps|libs)\/[^/]+\/)/;
@@ -111,10 +120,12 @@ const RECAPTURE_COMMANDS = {
     `tools/showcase/api-capture.sh ${context.pullRequest.number}`,
   'red-green': (context) =>
     `tools/showcase/red-green.sh ${context.pullRequest.number}`,
+  terminal: (context, item) =>
+    `tools/showcase/terminal.sh ${describePlanOption(context)}${context.pullRequest.number} ${item.id} -- ${readTerminalCommand(context, item) ?? '<command>'}`,
   reel: (context) => `tools/showcase/reel.sh ${context.pullRequest.number}`,
 };
 
-// A path ending in a slash covers everything under it but tests, which change nothing on screen; any other path is one file.
+// A path ending in a slash, or the whole checkout, covers everything under it but tests, which change nothing on screen; any other path is one file.
 const EVIDENCE_DEPENDENCIES = {
   screenshots: () => [...APP_SOURCES, INSTALLED_PACKAGES, ...SCREENSHOT_SETUP],
   walkthrough: (context, item) => [
@@ -129,6 +140,7 @@ const EVIDENCE_DEPENDENCIES = {
     ...API_EXAMPLE_SETUP,
   ],
   'red-green': (context, item) => listRedGreenDependencies(context, item),
+  terminal: () => [WHOLE_CHECKOUT],
 };
 
 const EVIDENCE_SCENE_BUILDERS = {
@@ -136,6 +148,7 @@ const EVIDENCE_SCENE_BUILDERS = {
   walkthrough: buildWalkthroughScenes,
   'api-examples': buildApiScenes,
   'red-green': buildRedGreenScenes,
+  terminal: buildTerminalScenes,
 };
 
 const CAPTURED_KINDS = Object.keys(EVIDENCE_SCENE_BUILDERS);
@@ -150,7 +163,7 @@ export function buildStoryboard(inputs) {
   const context = createContext(inputs);
   const scenes = [
     ...buildStoryScenes(context),
-    ...buildEvidenceScenes(context, ['screenshots', 'walkthrough']),
+    ...buildEvidenceScenes(context, ['screenshots', 'walkthrough', 'terminal']),
     ...buildEvidenceScenes(context, ['api-examples']),
     ...buildEvidenceScenes(context, ['red-green']),
     ...buildSafetyScenes(context),
@@ -168,6 +181,7 @@ export function buildStoryboard(inputs) {
     url: inputs.pullRequest.url,
     head: inputs.pullRequest.headSha,
     issue: inputs.plan?.issue ?? null,
+    issueRelation: describeIssueRelation(inputs),
     audience: inputs.plan?.audience ?? 'developers and product owners',
     builtAt: inputs.builtAt,
     scenes,
@@ -175,6 +189,13 @@ export function buildStoryboard(inputs) {
     recaptureCommands: [...new Set(stale.map((item) => item.command))],
     leftOut: listLeftOutEvidence(context),
   };
+}
+
+function describeIssueRelation({ pullRequest, plan }) {
+  if (!plan) return null;
+  return findClosedIssue(pullRequest.body) === plan.issue
+    ? ISSUE_RELATIONS.closes
+    : ISSUE_RELATIONS.partOf;
 }
 
 function createContext({
@@ -185,10 +206,12 @@ function createContext({
   changedFilesSinceCapture,
   comments,
   gate,
+  planFile,
 }) {
   return {
     pullRequest,
     plan,
+    planFile: planFile ?? null,
     evidence,
     evidenceData: evidenceData ?? {},
     changedFilesSinceCapture: changedFilesSinceCapture ?? {},
@@ -246,10 +269,14 @@ export function isStale(context, item) {
 
 function isCoveredBy(dependencies, file) {
   return dependencies.some((dependency) =>
-    dependency.endsWith('/')
+    isFolderDependency(dependency)
       ? file.startsWith(dependency) && !TEST_FILE.test(file)
       : file === dependency,
   );
+}
+
+function isFolderDependency(dependency) {
+  return dependency === WHOLE_CHECKOUT || dependency.endsWith('/');
 }
 
 function summarizeFiles(files) {
@@ -794,6 +821,82 @@ function buildRedGreenScenes(context, item) {
       content: { base: proof.base, head: proof.head, specs },
     }),
   ];
+}
+
+function buildTerminalScenes(context, item) {
+  const files = item.files ?? {};
+  const picture = files.poster ?? files.gif ?? null;
+  if (!files.mp4 && !picture) return [];
+  const session = context.evidenceData[files.data] ?? null;
+  const proves =
+    findPlanItem(context, item)?.proves ??
+    item.summary ??
+    'The terminal session.';
+  return [
+    createScene({
+      id: item.id,
+      act: ACTS.seeIt,
+      layout: 'terminal',
+      onScreen: makeHeadline(proves, ON_SCREEN_WORDS_AT_MOST),
+      narration: `${proves} ${narrateSession(session)}`.trim(),
+      evidence: [referToEvidence(context, item)],
+      content: {
+        command: readTerminalCommand(context, item),
+        video: files.mp4 ?? null,
+        picture,
+        player: files.player ?? null,
+        exitCode: session?.exitCode ?? null,
+        seconds: session?.seconds ?? null,
+        maskedCredentials: session ? listMaskedCredentials(session) : [],
+        transcript: readTranscriptEnd(session?.transcript),
+        transcriptUrl: files.data ?? null,
+      },
+    }),
+  ];
+}
+
+// A Part of #N PR closes no issue, so its plan is found only through the file present.sh was given.
+function describePlanOption(context) {
+  return context.planFile ? `--plan ${context.planFile} ` : '';
+}
+
+function readTerminalCommand(context, item) {
+  return (
+    context.evidenceData[item.files?.data]?.commandLine ?? item.command ?? null
+  );
+}
+
+function narrateSession(session) {
+  if (!session) return '';
+  const exit =
+    session.exitCode === null ? '' : `, and exits ${session.exitCode}`;
+  return [
+    `The command runs for ${describeWholeSeconds(session.seconds)} as recorded${exit}.`,
+    narrateMaskedVariables(session.maskedVariables ?? []),
+    narrateMaskedPatterns(session.maskedPatterns ?? []),
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function narrateMaskedVariables(variableNames) {
+  if (variableNames.length === 0) return '';
+  return `The value of ${variableNames.join(', ')} is masked wherever it was printed.`;
+}
+
+function narrateMaskedPatterns(patternDescriptions) {
+  if (patternDescriptions.length === 0) return '';
+  return `${capitalize(patternDescriptions.join(' and '))} ${patternDescriptions.length === 1 ? 'is' : 'are'} masked wherever it was printed.`;
+}
+
+function describeWholeSeconds(seconds) {
+  const wholeSeconds = Math.max(1, Math.round(seconds));
+  return `${wholeSeconds} ${wholeSeconds === 1 ? 'second' : 'seconds'}`;
+}
+
+function readTranscriptEnd(transcript) {
+  if (!transcript) return '';
+  return transcript.split('\n').slice(-TRANSCRIPT_LINES_ON_SLIDE).join('\n');
 }
 
 function buildSafetyScenes(context) {

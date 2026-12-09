@@ -384,6 +384,10 @@ describe('renderPlanComment', () => {
       comment,
       /`POST \/api\/nodes\/\{sim-pi\}\/configuration` → 202/,
     );
+    assert.match(
+      comment,
+      /\| `box-before` \| Terminal \|.*`tools\/showcase\/terminal.sh`: the commands and their output/,
+    );
   });
 
   it('names the stubbed API as the tool for a state set up from a stub', () => {

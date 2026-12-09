@@ -17,6 +17,7 @@ source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/ffmpeg.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
+source "$REPO_ROOT/tools/lib/storyboard.sh"
 
 PULL_REQUEST=""
 COMMENT_ON=""
@@ -32,7 +33,10 @@ main() {
   FFMPEG_PATH="$(find_ffmpeg)"
   FFPROBE_PATH="$(find_ffprobe "$FFMPEG_PATH")"
   require_storyboard_at_head
-  $IS_LOCAL || require_media_storage
+  if ! $IS_LOCAL; then
+    require_storyboard_not_draft "render it with --local"
+    require_media_storage
+  fi
   WORK_DIR="$(mktemp -d -t reel.XXXXXX)"
   trap tear_down EXIT
 

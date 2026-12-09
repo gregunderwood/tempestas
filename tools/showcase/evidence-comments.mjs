@@ -1,6 +1,12 @@
 import { API_EXAMPLES_KIND, API_EXAMPLES_MARKER } from './api-examples.mjs';
 import { RED_GREEN_KIND, RED_GREEN_MARKER } from './red-green-proof.mjs';
 import { isCapturedAt } from './storyboard.mjs';
+import {
+  TERMINAL_KIND,
+  TERMINAL_MARKER_PREFIX,
+  describeMediaFiles,
+  describeTerminalMarker,
+} from './terminal-session.mjs';
 
 export const SCREENSHOTS_MARKER = '<!-- pr-screenshots -->';
 export const SCREENSHOTS_KIND = 'screenshots';
@@ -24,6 +30,9 @@ const ITEM_HEADING = /^### `([a-z0-9-]+)`\s*$/gm;
 const API_DATA_LINK = /\[api\.json\]\((https:[^)\s]+)\)/;
 const RED_GREEN_DATA_LINK = /\[red-green\.json\]\((https:[^)\s]+)\)/;
 const PNG_EXTENSION = /\.png$/;
+const TERMINAL_MARKER = /^<!-- showcase-terminal:([a-z0-9-]+) -->/;
+const TERMINAL_DATA_LINK = /\[terminal\.json\]\((https:[^)\s]+)\)/;
+const CONSOLE_COMMAND = /^`{3,}console\n\$ (.+)$/m;
 const SECONDS_PER_MINUTE = 60;
 
 const READERS = [
@@ -59,12 +68,39 @@ const READERS = [
 
 // The manifest lives only in the checkout that captured, so another checkout reads the same items back from the PR.
 export function readEvidenceFromComments(comments) {
-  return READERS.flatMap(({ marker, read }) => {
+  const singleCommentItems = READERS.flatMap(({ marker, read }) => {
     const comment = comments.find((candidate) =>
       (candidate.body ?? '').startsWith(marker),
     );
     return comment ? read(comment.body) : [];
   });
+  return [...singleCommentItems, ...readTerminalComments(comments)];
+}
+
+// Each terminal item has a comment of its own, marked with its plan id.
+function readTerminalComments(comments) {
+  return comments
+    .map((comment) => comment.body ?? '')
+    .filter((body) => body.startsWith(TERMINAL_MARKER_PREFIX))
+    .flatMap(readTerminalComment);
+}
+
+function readTerminalComment(body) {
+  const id = TERMINAL_MARKER.exec(body)?.[1];
+  const dataUrl = TERMINAL_DATA_LINK.exec(body)?.[1];
+  if (!id || !dataUrl) return [];
+  const command = CONSOLE_COMMAND.exec(body)?.[1] ?? null;
+  return [
+    {
+      id,
+      kind: TERMINAL_KIND,
+      commit: RECORDED_AT_COMMIT.exec(body)?.[1] ?? null,
+      commentMarker: describeTerminalMarker(id),
+      command,
+      files: describeMediaFiles(dataUrl.slice(0, dataUrl.lastIndexOf('/'))),
+      summary: command ? `$ ${command}` : '',
+    },
+  ];
 }
 
 // A copy taken at head wins; between two stale copies the later capture wins, and the comment, posted after its capture, wins a tie.

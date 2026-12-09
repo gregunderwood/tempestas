@@ -94,10 +94,20 @@ const COMMANDS = {
   manifest: { argumentCount: 3, run: recordReelInManifest },
 };
 
+const CLIP_LAYOUTS = ['walkthrough', 'terminal'];
+const CLIP_NAMES = {
+  walkthrough: { one: 'the walkthrough plays', many: 'each walkthrough plays' },
+  terminal: {
+    one: 'the terminal session plays',
+    many: 'each terminal session plays',
+  },
+};
+
 const SEGMENT_ENCODERS = {
   card: encodeCardSegment,
   screenshots: encodeScreenshotsSegment,
-  walkthrough: encodeWalkthroughSegment,
+  walkthrough: encodeClipSegment,
+  terminal: encodeClipSegment,
 };
 
 export function describeReelPaths(pullRequest) {
@@ -128,7 +138,7 @@ export function listReelMedia(storyboard) {
         if (scene.layout === 'screenshots') {
           return [scene.content.desktop.before, scene.content.desktop.after];
         }
-        if (scene.layout === 'walkthrough') return [scene.content.video];
+        if (CLIP_LAYOUTS.includes(scene.layout)) return [scene.content.video];
         return [];
       }),
     ),
@@ -194,15 +204,15 @@ export function renderReelComment({
 }
 
 function describePace(plan) {
-  const walkthroughCount = plan.segments.filter(
-    (segment) => segment.kind === 'walkthrough',
-  ).length;
   const cards = 'Each card is held long enough to read';
-  if (walkthroughCount === 0) return `${cards}.`;
-  if (walkthroughCount === 1) {
-    return `${cards}; the walkthrough plays at its recorded pace.`;
-  }
-  return `${cards}; each walkthrough plays at its recorded pace.`;
+  const clipNames = CLIP_LAYOUTS.flatMap((kind) => {
+    const count = plan.segments.filter(
+      (segment) => segment.kind === kind,
+    ).length;
+    return count === 0 ? [] : [CLIP_NAMES[kind][count === 1 ? 'one' : 'many']];
+  });
+  if (clipNames.length === 0) return `${cards}.`;
+  return `${cards}; ${clipNames.join(' and ')} at its recorded pace.`;
 }
 
 export function describeNarration(plan) {
@@ -399,7 +409,7 @@ function describeSegmentPictures(segment) {
       },
     };
   }
-  if (segment.kind === 'walkthrough') {
+  if (segment.clip) {
     return {
       overlay: overlayPicture({ staleNote: segment.clip.staleNote }),
     };
@@ -474,12 +484,7 @@ function encodeScreenshotsSegment(
   });
 }
 
-function encodeWalkthroughSegment(
-  segment,
-  index,
-  output,
-  { paths, mediaFiles },
-) {
+function encodeClipSegment(segment, index, output, { paths, mediaFiles }) {
   return buildClipArguments({
     clip: mediaFiles[segment.clip.video],
     overlay: picturePath(paths, index, 'overlay'),

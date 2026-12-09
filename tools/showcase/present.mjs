@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { findClosedIssue } from './capture-plan.mjs';
+import { findClosedIssue, readCapturePlan } from './capture-plan.mjs';
 import { listDeckMedia, renderDeck } from './deck.mjs';
 import { DECK_PAGE_FILE } from './deck-player.mjs';
 import {
@@ -30,13 +30,18 @@ const SECONDS_PER_MINUTE = 60;
 const EVIDENCE_DATA_FILES = ['data', 'chapters'];
 const GATE_CHECK_NAME = 'gate';
 const FRESH_OPTION = '--fresh';
+const DRAFT_OPTION = '--draft';
+const PLAN_OPTION = '--plan';
 const CROPS_FOLDER = 'crops';
 const SUCCESS = 'success';
 const COMPLETED = 'completed';
 
 const USAGE = `Usage, from tools/showcase/present.sh:
-  present.mjs [gather] <pr> [--fresh]   with --fresh on either side of <pr>: check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
-  present.mjs stale <pr>                list the evidence that changed since its capture, with the commands that capture it again, at any point in review
+  present.mjs [gather] <pr> [--fresh] [--draft] [--plan <file>]
+                                        check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page;
+                                        --draft skips the review and gate checks for a look before review, and publish refuses what it builds
+  present.mjs stale <pr> [--plan <file>]
+                                        list the evidence that changed since its capture, with the commands that capture it again, at any point in review
   present.mjs render <pr>               render the deck page again from storyboard.json and narration.json
   present.mjs comment <pr> <deck url>   post or update the Presentation comment`;
 
@@ -44,10 +49,10 @@ const GATHER_COMMAND = 'gather';
 const COMMANDS = {
   [GATHER_COMMAND]: {
     argumentCount: 1,
-    options: [FRESH_OPTION],
+    options: [FRESH_OPTION, DRAFT_OPTION, PLAN_OPTION],
     run: gatherAndRender,
   },
-  stale: { argumentCount: 1, options: [], run: listStaleEvidence },
+  stale: { argumentCount: 1, options: [PLAN_OPTION], run: listStaleEvidence },
   render: { argumentCount: 1, options: [], run: renderFromStoryboard },
   comment: { argumentCount: 2, options: [], run: postPresentationComment },
 };
@@ -57,8 +62,10 @@ export function parseArguments(commandLine) {
     ? commandLine
     : [GATHER_COMMAND, ...commandLine];
   const command = COMMANDS[commandName];
-  const options = commandArguments.filter(isOption);
-  const [pullRequestArgument, ...rest] = commandArguments.filter(
+  const { planFile, remainingArguments } = takePlanFile(commandArguments);
+  const options = remainingArguments.filter(isOption);
+  if (planFile !== null) options.push(PLAN_OPTION);
+  const [pullRequestArgument, ...rest] = remainingArguments.filter(
     (part) => !isOption(part),
   );
   const pullRequest = Number(pullRequestArgument);
@@ -75,6 +82,25 @@ export function parseArguments(commandLine) {
     pullRequest,
     rest,
     isFresh: options.includes(FRESH_OPTION),
+    isDraft: options.includes(DRAFT_OPTION),
+    planFile,
+  };
+}
+
+// A PR that is only part of its issue closes nothing, so its plan is named as a file.
+function takePlanFile(commandArguments) {
+  const planPosition = commandArguments.indexOf(PLAN_OPTION);
+  if (planPosition === -1) {
+    return { planFile: null, remainingArguments: commandArguments };
+  }
+  const planFile = commandArguments[planPosition + 1];
+  if (!planFile || isOption(planFile)) throw new Error(USAGE);
+  return {
+    planFile,
+    remainingArguments: commandArguments.filter(
+      (part, position) =>
+        position !== planPosition && position !== planPosition + 1,
+    ),
   };
 }
 
@@ -143,7 +169,7 @@ export function describeStoryboardProblem(
   headSha,
   isFresh,
 ) {
-  if (!existingStoryboard || isFresh) return null;
+  if (!existingStoryboard || isFresh || existingStoryboard.isDraft) return null;
   const builtAt = shortenCommit(existingStoryboard.head);
   const sameHead =
     existingStoryboard.head === headSha
@@ -201,19 +227,27 @@ export async function publishMarkedComment(
   return { action: 'posted', commentId: createdComment.id };
 }
 
-async function gatherAndRender(pullRequestNumber, { isFresh }) {
+async function gatherAndRender(
+  pullRequestNumber,
+  { isFresh, isDraft, planFile },
+) {
   const pullRequest = readPullRequest(pullRequestNumber);
   const comments = await gitHubIssueComments.list(pullRequestNumber);
   const paths = describePresentPaths(pullRequestNumber);
-  requireReviewEnded(comments);
-  const gate = requireGateGreenAtHead(pullRequest);
+  const gate = isDraft
+    ? skipReviewChecks()
+    : requireReviewEndedAndGateGreen(comments, pullRequest);
   requireHeadPushedAndClean(pullRequest);
   requireNoBuiltStoryboard(paths, pullRequest, isFresh);
-  const draftStoryboard = await buildStoryboardFromEvidence(
-    pullRequest,
-    comments,
-    gate,
-  );
+  const draftStoryboard = {
+    ...(await buildStoryboardFromEvidence({
+      pullRequest,
+      comments,
+      gate,
+      planFile,
+    })),
+    ...(isDraft ? { isDraft: true } : {}),
+  };
   writeJson(paths.storyboard, draftStoryboard);
   const storyboard = warnOfOrphanedEdits(
     applyNarration(draftStoryboard, readNarration(paths.narration)),
@@ -223,15 +257,41 @@ async function gatherAndRender(pullRequestNumber, { isFresh }) {
   reportGathered(storyboard, paths);
 }
 
-async function listStaleEvidence(pullRequestNumber) {
+function requireReviewEndedAndGateGreen(comments, pullRequest) {
+  requireReviewEnded(comments);
+  return requireGateGreenAtHead(pullRequest);
+}
+
+function skipReviewChecks() {
+  console.log(
+    'A draft: review and the gate are not checked, so present.sh publish refuses it. Gather again once review ends.',
+  );
+  return null;
+}
+
+async function listStaleEvidence(pullRequestNumber, { planFile }) {
   const pullRequest = readPullRequest(pullRequestNumber);
   const comments = await gitHubIssueComments.list(pullRequestNumber);
   requireHeadPushedAndClean(pullRequest);
-  reportStale(await buildStoryboardFromEvidence(pullRequest, comments, null));
+  reportStale(
+    await buildStoryboardFromEvidence({
+      pullRequest,
+      comments,
+      gate: null,
+      planFile,
+    }),
+  );
 }
 
-async function buildStoryboardFromEvidence(pullRequest, comments, gate) {
-  const plan = await readPlanIfAny(pullRequest.body);
+async function buildStoryboardFromEvidence({
+  pullRequest,
+  comments,
+  gate,
+  planFile,
+}) {
+  const plan = planFile
+    ? await readCapturePlan({ planFile })
+    : await readPlanIfAny(pullRequest.body);
   const evidence = combineEvidence(
     readManifestItems(pullRequest.number),
     readEvidenceFromComments(comments),
@@ -248,6 +308,7 @@ async function buildStoryboardFromEvidence(pullRequest, comments, gate) {
     ),
     comments,
     gate,
+    planFile,
     builtAt: new Date().toISOString(),
   });
 }
@@ -497,10 +558,9 @@ function writeJson(file, value) {
 }
 
 async function main() {
-  const { command, pullRequest, rest, isFresh } = parseArguments(
-    process.argv.slice(2),
-  );
-  await command.run(pullRequest, ...rest, { isFresh });
+  const { command, pullRequest, rest, isFresh, isDraft, planFile } =
+    parseArguments(process.argv.slice(2));
+  await command.run(pullRequest, ...rest, { isFresh, isDraft, planFile });
 }
 
 function isRunAsScript() {

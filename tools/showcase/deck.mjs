@@ -1,5 +1,6 @@
 import {
   ACTS,
+  ISSUE_RELATIONS,
   findWordyScenes,
   ON_SCREEN_WORDS_AT_MOST,
   describeExchangeStatus,
@@ -29,6 +30,7 @@ const IMAGE_BOXES = {
   phoneAlone: { width: 300, height: 560 },
   video: { width: 996, height: 560 },
   focus: { width: 1240, height: 560 },
+  terminalStill: { width: 560, height: 315 },
 };
 
 const SLIDE_RENDERERS = {
@@ -36,6 +38,7 @@ const SLIDE_RENDERERS = {
   screenshots: renderScreenshotsBody,
   walkthrough: renderWalkthroughBody,
   chapter: renderChapterBody,
+  terminal: renderTerminalBody,
   'api-examples': renderApiBody,
   'red-green': renderRedGreenBody,
   safety: renderSafetyBody,
@@ -107,6 +110,12 @@ function listSceneMedia(scene) {
     ];
   }
   if (scene.layout === 'chapter') return [describeImage(content.still)];
+  if (scene.layout === 'terminal') {
+    return [
+      describeImage(content.picture),
+      { url: content.video, role: 'video' },
+    ];
+  }
   return [];
 }
 
@@ -115,12 +124,14 @@ function describeImage(url) {
 }
 
 function renderCover(storyboard) {
-  const closes = storyboard.issue ? ` · closes #${storyboard.issue}` : '';
+  const issueLink = storyboard.issue
+    ? ` · ${storyboard.issueRelation ?? ISSUE_RELATIONS.closes} #${storyboard.issue}`
+    : '';
   return renderSection({
     id: COVER_SLIDE_ID,
     classes: 'cover',
     body: [
-      `<p class="eyebrow">PR #${storyboard.pullRequest}${closes}</p>`,
+      `<p class="eyebrow">PR #${storyboard.pullRequest}${issueLink}</p>`,
       `<h1 class="cover-title">${escapeHtml(storyboard.title)}</h1>`,
       `<p class="cover-meta">For ${escapeHtml(storyboard.audience)} · head ${shortenCommit(storyboard.head)}</p>`,
     ],
@@ -329,6 +340,57 @@ function renderChapterBody(scene) {
       '</div>',
     ],
   };
+}
+
+// The video when there is one, else the still beside the end of the transcript.
+function renderTerminalBody(scene) {
+  const { content } = scene;
+  if (!content.video) {
+    return {
+      body: [
+        '<div class="media-row">',
+        renderImage({
+          url: content.picture,
+          alt: scene.onScreen,
+          box: IMAGE_BOXES.terminalStill,
+          classes: 'video-frame',
+        }),
+        `<pre class="transcript">${escapeHtml(content.transcript)}</pre>`,
+        '</div>',
+      ],
+    };
+  }
+  return {
+    body: [
+      '<div class="media-row">',
+      renderVideo({
+        url: content.video,
+        poster: content.picture,
+        alt: scene.onScreen,
+        box: IMAGE_BOXES.video,
+        classes: 'video-frame',
+      }),
+      '<div class="media-side">',
+      content.command
+        ? `<p class="command">$ ${escapeHtml(content.command)}</p>`
+        : '',
+      describeTerminalOutcome(content),
+      renderPlayerLink(content.player),
+      '</div>',
+      '</div>',
+    ],
+  };
+}
+
+function describeTerminalOutcome(content) {
+  const facts = [
+    content.exitCode === null ? '' : `Exited ${content.exitCode}`,
+    content.maskedCredentials.length > 0
+      ? `${content.maskedCredentials.join(', ')} masked`
+      : '',
+  ].filter(Boolean);
+  if (facts.length === 0) return '';
+  return `<p class="side-fact">${escapeHtml(facts.join(' · '))}</p>`;
 }
 
 function renderPlayerLink(playerUrl) {
@@ -684,6 +746,36 @@ section {
 .side-note {
   font-size: 28px;
   color: var(--accent);
+}
+
+.side-fact {
+  font-size: 28px;
+  color: var(--muted);
+}
+
+.command,
+.transcript {
+  font-family: 'JetBrains Mono', 'Courier New', monospace;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.command {
+  font-size: 26px;
+  line-height: 1.35;
+}
+
+.transcript {
+  flex: 1;
+  max-height: 560px;
+  overflow: hidden;
+  font-size: 18px;
+  line-height: 1.35;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 8px;
+  padding: 24px;
 }
 
 .evidence-table {

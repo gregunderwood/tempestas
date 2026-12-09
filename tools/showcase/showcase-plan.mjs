@@ -95,7 +95,7 @@ const CAPTURE_TOOLS = {
   'event-timeline': 'The walkthrough recorder',
   'scenario-comparison': '`tools/showcase/scenarios`',
   safety: 'Written up by hand',
-  terminal: 'Captured by hand',
+  terminal: '`tools/showcase/terminal.sh`',
 };
 
 const DETAILS_DESCRIBERS = {

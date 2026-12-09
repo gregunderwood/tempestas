@@ -23,6 +23,10 @@ import {
   PLAN,
   REVIEW_COMMENT,
   SCREENSHOTS_COMMENT,
+  TERMINAL_COMMENT,
+  TERMINAL_ITEM,
+  TERMINAL_PLAN_ITEM,
+  TERMINAL_SESSION,
   WALKTHROUGH_COMMENT,
   WALKTHROUGH_ITEM,
   buildCommentsAnsweredAs,
@@ -1127,5 +1131,134 @@ describe('the title', () => {
       describePullRequestTitle('feat(tools): capture API examples'),
       'Capture API examples',
     );
+  });
+});
+
+describe('a terminal session', () => {
+  const planWithTerminal = {
+    ...PLAN,
+    evidence: [...PLAN.evidence, TERMINAL_PLAN_ITEM],
+  };
+
+  function buildTerminalStoryboard({
+    evidence = [TERMINAL_ITEM],
+    changedFiles,
+  } = {}) {
+    return buildStoryboard(
+      buildInputs({
+        plan: planWithTerminal,
+        evidence,
+        evidenceData: { [TERMINAL_ITEM.files.data]: TERMINAL_SESSION },
+        changedFilesSinceCapture:
+          changedFiles === undefined ? {} : { [OLD_COMMIT]: changedFiles },
+      }),
+    );
+  }
+
+  function findTerminalScene(storyboard) {
+    return storyboard.scenes.find((scene) => scene.layout === 'terminal');
+  }
+
+  it('becomes a See it slide with its video, the command and the end of its transcript', () => {
+    const scene = findTerminalScene(buildTerminalStoryboard());
+    assert.equal(scene.id, 'agent-update');
+    assert.equal(scene.act, ACTS.seeIt);
+    assert.equal(scene.content.video, TERMINAL_ITEM.files.mp4);
+    assert.equal(scene.content.picture, TERMINAL_ITEM.files.poster);
+    assert.equal(scene.content.command, 'tools/agent-update.sh --dry-run');
+    assert.equal(scene.content.exitCode, 0);
+    assert.match(scene.content.transcript, /now 1\.3\.0$/);
+    assert.match(scene.narration, /^The agent updates itself.*exits 0\./);
+  });
+
+  it('is no longer left out of the deck', () => {
+    const storyboard = buildTerminalStoryboard();
+    assert.equal(
+      storyboard.leftOut.some((item) => item.id === TERMINAL_PLAN_ITEM.id),
+      false,
+    );
+  });
+
+  it('is left out, with its reason, when nothing captured it', () => {
+    const storyboard = buildTerminalStoryboard({ evidence: [] });
+    assert.deepEqual(
+      storyboard.leftOut.find((item) => item.id === TERMINAL_PLAN_ITEM.id),
+      {
+        id: 'agent-update',
+        kind: 'terminal',
+        reason:
+          'planned, but nothing on the PR or in this checkout’s manifest captured it',
+      },
+    );
+  });
+
+  it('turns stale when any file but docs and tests changes, since the command can run anything', () => {
+    const oldItem = { ...TERMINAL_ITEM, commit: OLD_COMMIT };
+    const staleAfter = (changedFiles) =>
+      buildTerminalStoryboard({ evidence: [oldItem], changedFiles }).stale;
+    assert.deepEqual(staleAfter(['docs/Showcase.md', 'tools/x.test.mjs']), []);
+    const [stale] = staleAfter(['packaging/debian/postinst']);
+    assert.equal(
+      stale.reason,
+      'changed since 0ld0000: packaging/debian/postinst',
+    );
+    assert.equal(
+      stale.command,
+      'tools/showcase/terminal.sh 270 agent-update -- tools/agent-update.sh --dry-run',
+    );
+  });
+
+  it('names the plan file in its recapture command when present.sh was given one', () => {
+    const [stale] = buildStoryboard(
+      buildInputs({
+        plan: planWithTerminal,
+        planFile: 'dist/showcase/plans/283.json',
+        evidence: [{ ...TERMINAL_ITEM, commit: OLD_COMMIT }],
+        evidenceData: { [TERMINAL_ITEM.files.data]: TERMINAL_SESSION },
+        changedFilesSinceCapture: { [OLD_COMMIT]: ['tools/x.mjs'] },
+      }),
+    ).stale;
+    assert.equal(
+      stale.command,
+      'tools/showcase/terminal.sh --plan dist/showcase/plans/283.json 270 agent-update -- tools/agent-update.sh --dry-run',
+    );
+  });
+
+  it('narrates a token it masked without a variable', () => {
+    const scene = findTerminalScene(
+      buildStoryboard(
+        buildInputs({
+          plan: planWithTerminal,
+          evidence: [TERMINAL_ITEM],
+          evidenceData: {
+            [TERMINAL_ITEM.files.data]: {
+              ...TERMINAL_SESSION,
+              maskedPatterns: ['a password in a URL'],
+            },
+          },
+        }),
+      ),
+    );
+    assert.match(
+      scene.narration,
+      /A password in a URL is masked wherever it was printed\.$/,
+    );
+    assert.deepEqual(scene.content.maskedCredentials, ['a password in a URL']);
+  });
+
+  it('is read back from its Terminal comment when this checkout has no manifest', () => {
+    const [item] = readEvidenceFromComments([
+      { body: 'unrelated' },
+      { body: TERMINAL_COMMENT },
+    ]);
+    assert.deepEqual(item, {
+      id: 'agent-update',
+      kind: 'terminal',
+      commit: HEAD.slice(0, 7),
+      commentMarker: '<!-- showcase-terminal:agent-update -->',
+      command: 'tools/agent-update.sh --dry-run',
+      files: TERMINAL_ITEM.files,
+      summary: '$ tools/agent-update.sh --dry-run',
+    });
   });
 });

@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# tools/showcase/present.sh <pr> [--fresh]          with --fresh on either side of <pr>: check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
+# tools/showcase/present.sh <pr> [--fresh] [--plan <file>]   with --fresh on either side of <pr>: check review has ended, the gate is green at head and head is pushed, then write the storyboard and render the deck page
+# tools/showcase/present.sh <pr> --draft [--plan <file>]     the same before review, without the review and gate checks; publish refuses what it builds
 # tools/showcase/present.sh publish <pr>            voice the narration, render the deck page from the storyboard and narration.json, upload it to the PR's deck folder and post the Presentation comment
 # tools/showcase/present.sh publish --local <pr>    voice and render it only, into dist/showcase/<pr>/deck/, uploading and posting nothing
-# tools/showcase/present.sh stale <pr>              list the evidence that changed since its capture, with the commands that capture it again, at any point in review
+# tools/showcase/present.sh publish --draft <pr>    render a draft's deck page unvoiced and upload it to the PR's deck-draft folder, posting nothing
+# tools/showcase/present.sh stale <pr> [--plan <file>]   list the evidence that changed since its capture, with the commands that capture it again, at any point in review
 # The present skill runs these in order: .claude/skills/present/SKILL.md. When and how: docs/Showcase.md.
 
 set -euo pipefail
 
-readonly USAGE="Usage: tools/showcase/present.sh <pr> [--fresh]   or   tools/showcase/present.sh publish [--local] <pr>   or   tools/showcase/present.sh stale <pr>"
+readonly USAGE="Usage: tools/showcase/present.sh <pr> [--fresh | --draft] [--plan <file>]   or   tools/showcase/present.sh publish [--local | --draft] <pr>   or   tools/showcase/present.sh stale <pr> [--plan <file>]"
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly TOOL_NAME="present"
 readonly PRESENT="$REPO_ROOT/tools/showcase/present.mjs"
 readonly NARRATION_AUDIO="$REPO_ROOT/tools/showcase/narration-audio.mjs"
 readonly DECK_FOLDER_NAME="deck"
+readonly DRAFT_DECK_FOLDER_NAME="deck-draft"
 readonly DECK_PAGE_FILE="index.html"
 readonly DECK_STYLESHEET_FILE="deck.css"
 readonly DECK_CROPS_FOLDER_NAME="crops"
@@ -21,6 +24,7 @@ readonly DECK_NARRATION_FOLDER_NAME="narration"
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
 source "$REPO_ROOT/tools/lib/pull-request-media.sh"
+source "$REPO_ROOT/tools/lib/storyboard.sh"
 
 # Only what the page loads goes up, so files an older deck flow left in the folder stay local.
 readonly DECK_UPLOAD_FILTERS=(
@@ -33,6 +37,7 @@ readonly DECK_UPLOAD_FILTERS=(
 
 PULL_REQUEST=""
 IS_LOCAL=false
+IS_DRAFT=false
 
 main() {
   [[ $# -ge 1 ]] || fail_with_usage
@@ -54,6 +59,11 @@ publish_deck() {
     return
   fi
   require_storyboard_at_head
+  if $IS_DRAFT; then
+    publish_draft_deck
+    return
+  fi
+  require_storyboard_not_draft "publish --draft to look at it"
   require_media_storage
   use_replaceable_media_folder "$DECK_FOLDER_NAME"
 
@@ -64,11 +74,20 @@ publish_deck() {
   node "$PRESENT" comment "$PULL_REQUEST" "$(deck_url)"
 }
 
+# Unvoiced and never announced on the PR, since review has not ended and its words are still the drafted ones.
+publish_draft_deck() {
+  require_media_storage
+  use_replaceable_media_folder "$DRAFT_DECK_FOLDER_NAME"
+  node "$PRESENT" render "$PULL_REQUEST"
+  publish_replaceable_folder "$(deck_folder)" "${DECK_UPLOAD_FILTERS[@]}"
+  say "The draft deck, posted nowhere: $(deck_url)"
+}
+
 parse_publish_arguments() {
-  if [[ "${1:-}" == --local ]]; then
-    IS_LOCAL=true
-    shift
-  fi
+  case "${1:-}" in
+    --local) IS_LOCAL=true && shift ;;
+    --draft) IS_DRAFT=true && shift ;;
+  esac
   [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || fail_with_usage
   PULL_REQUEST="$1"
 }

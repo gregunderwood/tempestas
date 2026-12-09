@@ -244,7 +244,7 @@
 
 <script>
   // tools/pr-video.sh uploads videos.json beside this page: { pullRequest, commit, videos: [{ spec, file, steps: [{ title, seconds }] }] }.
-  // tools/showcase/walkthrough.sh adds kind: 'walkthrough', and a title for each video; tools/showcase/reel.sh uses kind: 'reel'.
+  // tools/showcase/walkthrough.sh adds kind: 'walkthrough', and a title for each video; tools/showcase/reel.sh uses kind: 'reel', and tools/showcase/terminal.sh kind: 'terminal'.
   const WORDING = {
     tests: {
       heading: (pullRequest) => `PR #${pullRequest}, as it runs`,
@@ -259,6 +259,13 @@
         `Recorded at ${commit} by tools/showcase/walkthrough.sh, on a real server with the fake driver, paced for reading.`,
       steps: 'Jump to a chapter',
       note: 'A real wait is sped up and labelled with how long it really took.',
+    },
+    terminal: {
+      heading: (pullRequest) => `PR #${pullRequest}, in a terminal`,
+      meta: (commit) =>
+        `Recorded at ${commit} by tools/showcase/terminal.sh, with any value that looks like a credential masked.`,
+      steps: 'Jump to a moment',
+      note: 'A pause longer than 2 s is cut to 2 s, and the last screen is held for 3 s.',
     },
     reel: {
       heading: (pullRequest) => `PR #${pullRequest}, as a reel`,
