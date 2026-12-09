@@ -311,6 +311,20 @@ describe('NodeDetail zone', () => {
     expect(findZoneCard(page).textContent).toContain('In Greenhouse');
   });
 
+  it('says a pending node in a zone feeds none of its rules yet', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1', status: NodeStatus.Pending }),
+      zones: [zone()],
+    });
+
+    expect(findZoneCard(page).textContent).toContain(
+      'its readings are dropped until it is admitted',
+    );
+    expect(findZoneCard(page).textContent).not.toContain(
+      "count for that zone's rules",
+    );
+  });
+
   it('says plainly when the node is in no zone', () => {
     const page = renderNodeDetail({
       node: node({ zoneId: null }),

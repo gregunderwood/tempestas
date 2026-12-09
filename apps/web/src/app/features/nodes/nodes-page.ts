@@ -11,6 +11,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { injectLiveNodes } from '../../core/live-nodes';
+import { injectLiveDevices } from '../../core/live-devices';
 import { hasLoadedOnce } from '../../core/live-source';
 import { injectLiveZones } from '../../core/live-zones';
 import { RealtimeService } from '../../core/realtime.service';
@@ -129,6 +130,7 @@ export class NodesPage {
   private readonly realtime = inject(RealtimeService);
   private readonly liveZones = injectLiveZones();
   private readonly zones = this.liveZones.zones;
+  private readonly devices = injectLiveDevices().devices;
   protected readonly nodes = this.liveNodes.nodes;
 
   private readonly isFollower = computed(() =>
@@ -177,6 +179,7 @@ export class NodesPage {
           node,
           zones: this.zones(),
           nodes: this.nodes(),
+          devices: this.devices(),
           purpose: 'admit',
         },
       })

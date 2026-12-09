@@ -1,6 +1,7 @@
 import {
   DeviceRole,
   NodeStatus,
+  type Device,
   type Node,
   type SensorSource,
   type Zone,
@@ -14,6 +15,7 @@ import {
 } from './zone-departure';
 
 const REPORTED_AT = '2026-11-20T21:13:00.000Z';
+const PROBE = 'probe-1';
 
 function nodeInPumphouse(slug: string, overrides: Partial<Node> = {}): Node {
   return {
@@ -23,8 +25,31 @@ function nodeInPumphouse(slug: string, overrides: Partial<Node> = {}): Node {
     status: NodeStatus.Admitted,
     latestReadingAt: REPORTED_AT,
     deviceCount: 0,
+    capabilities: { sensors: [{ sensorId: PROBE }] },
     ...overrides,
   } as Node;
+}
+
+function relayInPumphouse(
+  role: DeviceRole,
+  overrides: Partial<Device> = {},
+): Device {
+  return {
+    id: `relay-${role}`,
+    zoneId: PUMPHOUSE.id,
+    role,
+    rulesEnabled: true,
+    ...overrides,
+  } as Device;
+}
+
+const PUMPHOUSE_RELAYS = [
+  relayInPumphouse(DeviceRole.Heater),
+  relayInPumphouse(DeviceRole.HeatTape),
+];
+
+function membersOf(nodes: Node[], devices: Device[] = PUMPHOUSE_RELAYS) {
+  return { nodes, devices };
 }
 
 function pumphouseReadingFrom(source: SensorSource): Zone {
@@ -41,18 +66,17 @@ describe('findRolesLeftWithNoSensor', () => {
   const simPi = nodeInPumphouse('sim-pi');
 
   it("names every owned role when the node is the zone's only reporting node", () => {
-    expect(findRolesLeftWithNoSensor(simPi, [simPi], PUMPHOUSE)).toEqual([
-      DeviceRole.Heater,
-      DeviceRole.HeatTape,
-    ]);
+    expect(
+      findRolesLeftWithNoSensor(simPi, PUMPHOUSE, membersOf([simPi])),
+    ).toEqual([DeviceRole.Heater, DeviceRole.HeatTape]);
   });
 
   it('names none while another node in the zone still reports', () => {
     const patji = nodeInPumphouse('patji');
 
-    expect(findRolesLeftWithNoSensor(simPi, [simPi, patji], PUMPHOUSE)).toEqual(
-      [],
-    );
+    expect(
+      findRolesLeftWithNoSensor(simPi, PUMPHOUSE, membersOf([simPi, patji])),
+    ).toEqual([]);
   });
 
   it('counts a node that went quiet long ago, since its old readings make the role stale, not sensorless', () => {
@@ -61,7 +85,11 @@ describe('findRolesLeftWithNoSensor', () => {
     });
 
     expect(
-      findRolesLeftWithNoSensor(simPi, [simPi, quietPatji], PUMPHOUSE),
+      findRolesLeftWithNoSensor(
+        simPi,
+        PUMPHOUSE,
+        membersOf([simPi, quietPatji]),
+      ),
     ).toEqual([]);
   });
 
@@ -73,16 +101,20 @@ describe('findRolesLeftWithNoSensor', () => {
     ];
 
     expect(
-      findRolesLeftWithNoSensor(simPi, [simPi, ...others], PUMPHOUSE),
+      findRolesLeftWithNoSensor(
+        simPi,
+        PUMPHOUSE,
+        membersOf([simPi, ...others]),
+      ),
     ).toEqual([DeviceRole.Heater, DeviceRole.HeatTape]);
   });
 
   it('names none when the moving node feeds nothing itself', () => {
     const silentPi = nodeInPumphouse('sim-pi', { latestReadingAt: null });
 
-    expect(findRolesLeftWithNoSensor(silentPi, [silentPi], PUMPHOUSE)).toEqual(
-      [],
-    );
+    expect(
+      findRolesLeftWithNoSensor(silentPi, PUMPHOUSE, membersOf([silentPi])),
+    ).toEqual([]);
   });
 
   it('counts only the node a role reads by name', () => {
@@ -91,15 +123,15 @@ describe('findRolesLeftWithNoSensor', () => {
     expect(
       findRolesLeftWithNoSensor(
         simPi,
-        [simPi, patji],
         pumphouseReadingFrom('node:sim-pi'),
+        membersOf([simPi, patji]),
       ),
     ).toEqual([DeviceRole.Heater, DeviceRole.HeatTape]);
     expect(
       findRolesLeftWithNoSensor(
         simPi,
-        [simPi, patji],
         pumphouseReadingFrom('sensor:patji/probe-1'),
+        membersOf([simPi, patji]),
       ),
     ).toEqual([]);
   });
@@ -125,8 +157,33 @@ describe('findRolesLeftWithNoSensor', () => {
     };
 
     expect(
-      findRolesLeftWithNoSensor(simPi, [simPi, patji], heaterReadsSimPi),
+      findRolesLeftWithNoSensor(
+        simPi,
+        heaterReadsSimPi,
+        membersOf([simPi, patji]),
+      ),
     ).toEqual([DeviceRole.Heater]);
+  });
+
+  it('leaves out a role that drives nothing, with no relay of its own in the zone that rules switch', () => {
+    const relays = [
+      relayInPumphouse(DeviceRole.Heater, { rulesEnabled: false }),
+      relayInPumphouse(DeviceRole.HeatTape, { zoneId: 'z-green' }),
+    ];
+
+    expect(
+      findRolesLeftWithNoSensor(simPi, PUMPHOUSE, membersOf([simPi], relays)),
+    ).toEqual([]);
+  });
+
+  it('matches a sensor source on the whole sensor key, not just the node', () => {
+    expect(
+      findRolesLeftWithNoSensor(
+        simPi,
+        pumphouseReadingFrom('sensor:sim-pi/probe-2'),
+        membersOf([simPi]),
+      ),
+    ).toEqual([]);
   });
 
   it('ignores a role with a rule that the zone does not own', () => {
@@ -135,7 +192,9 @@ describe('findRolesLeftWithNoSensor', () => {
       rulesConfig: { ...PUMPHOUSE.rulesConfig, enabledRoles: [] },
     };
 
-    expect(findRolesLeftWithNoSensor(simPi, [simPi], ownsNothing)).toEqual([]);
+    expect(
+      findRolesLeftWithNoSensor(simPi, ownsNothing, membersOf([simPi])),
+    ).toEqual([]);
   });
 });
 

@@ -57,7 +57,7 @@ import { isHeldOffByInterlock } from '../devices/device-hold';
 import { NodeConfigurationCard } from './node-configuration-card';
 import { NodeUpdateCard, type UpdateConfirmation } from './node-update-card';
 import { buildNodeSensors, countQuietSensors } from './node-sensors';
-import { findZoneName } from './node-zone-choice';
+import { describeReadingsUse, findZoneName } from './node-zone-choice';
 import {
   NODE_ZONE_DIALOG_SIZE,
   NodeZoneDialog,
@@ -210,11 +210,11 @@ function describeNodeHeading(slug: string, node: Node | null) {
         <mat-card-header><mat-card-title>Zone</mat-card-title></mat-card-header>
         <mat-card-content>
           @if (shownNode.zoneId === null) {
-            <p>In no zone: its readings count for no zone's rules.</p>
+            <p>In no zone: {{ describeReadingsUse(shownNode) }}</p>
           } @else if (zoneName(); as shownZoneName) {
             <p>
               In <a routerLink="/zones">{{ shownZoneName }}</a
-              >: its readings count for that zone's rules.
+              >: {{ describeReadingsUse(shownNode) }}
             </p>
           }
           @if (isFollower()) {
@@ -598,6 +598,7 @@ export class NodeDetail {
     isFollowing(this.realtime.status()),
   );
   protected readonly isHeldOffByInterlock = isHeldOffByInterlock;
+  protected readonly describeReadingsUse = describeReadingsUse;
 
   protected readonly node = computed(
     () => this.nodes().find((node) => node.slug === this.slug()) ?? null,
@@ -733,6 +734,7 @@ export class NodeDetail {
           node,
           zones: this.zones(),
           nodes: this.nodes(),
+          devices: this.allDevices(),
           purpose: 'move',
         },
       })

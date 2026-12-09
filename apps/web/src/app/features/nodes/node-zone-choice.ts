@@ -1,6 +1,14 @@
-import type { Node, Zone } from '@tempestas/domain';
+import { NodeStatus, type Node, type Zone } from '@tempestas/domain';
 
 export type NodeZonePurpose = 'admit' | 'move';
+
+const DROPPED_READINGS: Record<NodeStatus, string | null> = {
+  [NodeStatus.Pending]:
+    "its readings are dropped until it is admitted, so they count for no zone's rules.",
+  [NodeStatus.Disabled]:
+    "its readings are dropped while it is disabled, so they count for no zone's rules.",
+  [NodeStatus.Admitted]: null,
+};
 
 export function labelZoneChoice(zone: Zone): string {
   return `${zone.displayName} (${zone.slug})`;
@@ -13,13 +21,13 @@ export function findZoneName(
   return zones.find((zone) => zone.id === zoneId)?.displayName ?? null;
 }
 
-// With one zone there is nothing to choose between, so it is taken; otherwise a person picks.
+// With one zone there is nothing to choose between, so a node in none takes it; otherwise a person picks.
 export function chooseStartingZoneId(
   node: Node,
   zones: readonly Zone[],
   purpose: NodeZonePurpose,
 ): string | null {
-  if (purpose === 'move') return node.zoneId;
+  if (purpose === 'move' || node.zoneId !== null) return node.zoneId;
   return zones.length === 1 ? zones[0].id : null;
 }
 
@@ -36,4 +44,12 @@ export function describeZoneMove(
     return `Its readings will count for ${chosenName}'s rules from their next run.`;
   }
   return `Its readings stop counting for ${currentName}'s rules and count for ${chosenName}'s from their next run.`;
+}
+
+export function describeReadingsUse(node: Node): string {
+  const dropped = DROPPED_READINGS[node.status];
+  if (dropped !== null) return dropped;
+  return node.zoneId === null
+    ? "its readings count for no zone's rules."
+    : "its readings count for that zone's rules.";
 }

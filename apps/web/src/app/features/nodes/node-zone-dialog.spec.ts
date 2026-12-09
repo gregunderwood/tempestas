@@ -2,7 +2,13 @@ import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of } from 'rxjs';
-import { NodeStatus, type Node, type Zone } from '@tempestas/domain';
+import {
+  DeviceRole,
+  NodeStatus,
+  type Device,
+  type Node,
+  type Zone,
+} from '@tempestas/domain';
 import { PUMPHOUSE } from '../zones/zone-fixtures';
 import { ApiService } from '../../core/api.service';
 import type { NodeZonePurpose } from './node-zone-choice';
@@ -23,12 +29,23 @@ interface DialogSetting {
   zoneId?: string | null;
   nodeFields?: Partial<Node>;
   otherNodes?: Node[];
+  devices?: Device[];
 }
+
+const PUMPHOUSE_RELAYS = [DeviceRole.Heater, DeviceRole.HeatTape].map(
+  (role) =>
+    ({ id: role, zoneId: PUMPHOUSE.id, role, rulesEnabled: true }) as Device,
+);
 
 function renderDialog(
   purpose: NodeZonePurpose,
   zones: Zone[],
-  { zoneId = 'z1', nodeFields = {}, otherNodes = [] }: DialogSetting = {},
+  {
+    zoneId = 'z1',
+    nodeFields = {},
+    otherNodes = [],
+    devices = PUMPHOUSE_RELAYS,
+  }: DialogSetting = {},
 ) {
   const node = {
     id: 'n1',
@@ -38,6 +55,7 @@ function renderDialog(
     status: NodeStatus.Admitted,
     latestReadingAt: null,
     deviceCount: 0,
+    capabilities: { sensors: [{ sensorId: 'probe-1' }] },
     ...nodeFields,
   } as Node;
   const nodes = [node, ...otherNodes];
@@ -52,7 +70,7 @@ function renderDialog(
       { provide: MatDialogRef, useValue: { close } },
       {
         provide: MAT_DIALOG_DATA,
-        useValue: { node, zones, nodes, purpose },
+        useValue: { node, zones, nodes, devices, purpose },
       },
     ],
   });
@@ -60,6 +78,7 @@ function renderDialog(
   fixture.detectChanges();
   const component = fixture.componentInstance as unknown as {
     zoneChoice: { setValue(zoneId: string | null): void };
+    isNoZoneOffered: boolean;
     form: {
       controls: {
         isSensorLossAccepted: { setValue(isAccepted: boolean): void };
@@ -72,6 +91,7 @@ function renderDialog(
     close,
     editNode,
     admitNode,
+    isNoZoneOffered: component.isNoZoneOffered,
     choose(zoneId: string | null) {
       component.zoneChoice.setValue(zoneId);
       fixture.detectChanges();
@@ -116,6 +136,20 @@ describe('NodeZoneDialog', () => {
     );
 
     choose('z2');
+    findSubmit()?.click();
+
+    expect(admitNode).toHaveBeenCalledWith('n1', { zoneId: 'z2' });
+  });
+
+  it('admits a node already in a zone into that zone, offering no "No zone yet"', () => {
+    const { admitNode, findSubmit, isNoZoneOffered } = renderDialog(
+      'admit',
+      [GREENHOUSE, SEED_ROOM],
+      { zoneId: 'z2', nodeFields: { status: NodeStatus.Pending } },
+    );
+
+    expect(isNoZoneOffered).toBe(false);
+
     findSubmit()?.click();
 
     expect(admitNode).toHaveBeenCalledWith('n1', { zoneId: 'z2' });

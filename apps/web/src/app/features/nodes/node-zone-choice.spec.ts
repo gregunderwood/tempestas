@@ -1,6 +1,7 @@
-import type { Node, Zone } from '@tempestas/domain';
+import { NodeStatus, type Node, type Zone } from '@tempestas/domain';
 import {
   chooseStartingZoneId,
+  describeReadingsUse,
   describeZoneMove,
   labelZoneChoice,
 } from './node-zone-choice';
@@ -16,8 +17,11 @@ const SEED_ROOM = {
   displayName: 'Seed room',
 } as Zone;
 
-function nodeIn(zoneId: string | null): Node {
-  return { id: 'n1', slug: 'sim-pi', zoneId } as Node;
+function nodeIn(
+  zoneId: string | null,
+  status: NodeStatus = NodeStatus.Admitted,
+): Node {
+  return { id: 'n1', slug: 'sim-pi', zoneId, status } as Node;
 }
 
 describe('labelZoneChoice', () => {
@@ -37,6 +41,16 @@ describe('chooseStartingZoneId', () => {
     expect(chooseStartingZoneId(nodeIn(null), [GREENHOUSE], 'admit')).toBe(
       'z1',
     );
+  });
+
+  it('starts an admit on the zone a pending node is already in', () => {
+    expect(
+      chooseStartingZoneId(
+        nodeIn('z2', NodeStatus.Pending),
+        [GREENHOUSE, SEED_ROOM],
+        'admit',
+      ),
+    ).toBe('z2');
   });
 
   it('leaves the choice to a person when there are several zones', () => {
@@ -64,5 +78,25 @@ describe('describeZoneMove', () => {
   it('says nothing while the choice is unchanged or empty', () => {
     expect(describeZoneMove(nodeIn('z1'), zones, 'z1')).toBeNull();
     expect(describeZoneMove(nodeIn('z1'), zones, null)).toBeNull();
+  });
+});
+
+describe('describeReadingsUse', () => {
+  it("says an admitted node's readings count for its zone's rules", () => {
+    expect(describeReadingsUse(nodeIn('z1'))).toBe(
+      "its readings count for that zone's rules.",
+    );
+    expect(describeReadingsUse(nodeIn(null))).toBe(
+      "its readings count for no zone's rules.",
+    );
+  });
+
+  it('says the readings are dropped for a node not admitted', () => {
+    expect(describeReadingsUse(nodeIn('z1', NodeStatus.Pending))).toBe(
+      "its readings are dropped until it is admitted, so they count for no zone's rules.",
+    );
+    expect(describeReadingsUse(nodeIn('z1', NodeStatus.Disabled))).toBe(
+      "its readings are dropped while it is disabled, so they count for no zone's rules.",
+    );
   });
 });

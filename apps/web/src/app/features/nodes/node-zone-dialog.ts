@@ -17,7 +17,7 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import type { Observable } from 'rxjs';
-import type { Node, Zone } from '@tempestas/domain';
+import type { Device, Node, Zone } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import {
   chooseStartingZoneId,
@@ -36,6 +36,7 @@ export interface NodeZoneDialogData {
   node: Node;
   zones: readonly Zone[];
   nodes: readonly Node[];
+  devices: readonly Device[];
   purpose: NodeZonePurpose;
 }
 
@@ -64,7 +65,7 @@ export const NODE_ZONE_DIALOG_SIZE = {
         <mat-form-field>
           <mat-label>Zone</mat-label>
           <mat-select formControlName="zoneId">
-            @if (isAdmitting) {
+            @if (isNoZoneOffered) {
               <mat-option [value]="null">No zone yet</mat-option>
             }
             @for (zone of zones; track zone.id) {
@@ -115,6 +116,9 @@ export class NodeZoneDialog {
   protected readonly node = this.dialogInput.node;
   protected readonly zones = this.dialogInput.zones;
   protected readonly isAdmitting = this.dialogInput.purpose === 'admit';
+  // The server cannot take a node out of a zone, so "no zone" is offered only to a node in none.
+  protected readonly isNoZoneOffered =
+    this.isAdmitting && this.node.zoneId === null;
   protected readonly labelZoneChoice = labelZoneChoice;
   protected readonly isSaving = signal(false);
 
@@ -150,11 +154,10 @@ export class NodeZoneDialog {
 
   private readonly rolesLeftWithNoSensor = computed(() => {
     if (!this.isLeavingZone() || this.zoneLeft === null) return [];
-    return findRolesLeftWithNoSensor(
-      this.node,
-      this.dialogInput.nodes,
-      this.zoneLeft,
-    );
+    return findRolesLeftWithNoSensor(this.node, this.zoneLeft, {
+      nodes: this.dialogInput.nodes,
+      devices: this.dialogInput.devices,
+    });
   });
 
   protected readonly moveNote = computed(() =>

@@ -77,6 +77,7 @@ function renderNodesPage(
             return of(fetchedNodes);
           },
           fetchZones: () => (isObservable(zones) ? zones : of(zones)),
+          fetchDevices: () => of([]),
           admitNode: recordNodeIdsInto(admittedNodeIds),
           disableNode: recordNodeIdsInto(disabledNodeIds),
         },
