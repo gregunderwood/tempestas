@@ -109,11 +109,25 @@ describe('findRolesLeftWithNoSensor', () => {
     ).toEqual([DeviceRole.Heater, DeviceRole.HeatTape]);
   });
 
-  it('names none when the moving node feeds nothing itself', () => {
-    const silentPi = nodeInPumphouse('sim-pi', { latestReadingAt: null });
+  it('warns for a moving node whose readings the web has not seen yet, since the zone may already read them', () => {
+    const justAdmittedPi = nodeInPumphouse('sim-pi', { latestReadingAt: null });
 
     expect(
-      findRolesLeftWithNoSensor(silentPi, PUMPHOUSE, membersOf([silentPi])),
+      findRolesLeftWithNoSensor(
+        justAdmittedPi,
+        PUMPHOUSE,
+        membersOf([justAdmittedPi]),
+      ),
+    ).toEqual([DeviceRole.Heater, DeviceRole.HeatTape]);
+  });
+
+  it('names none when the moving node is not admitted, since its readings are dropped', () => {
+    const pendingPi = nodeInPumphouse('sim-pi', {
+      status: NodeStatus.Pending,
+    });
+
+    expect(
+      findRolesLeftWithNoSensor(pendingPi, PUMPHOUSE, membersOf([pendingPi])),
     ).toEqual([]);
   });
 
@@ -176,14 +190,14 @@ describe('findRolesLeftWithNoSensor', () => {
     ).toEqual([]);
   });
 
-  it('matches a sensor source on the whole sensor key, not just the node', () => {
+  it('counts the moving node for any sensor key of its own, declared or not, since it may have reported from it', () => {
     expect(
       findRolesLeftWithNoSensor(
         simPi,
-        pumphouseReadingFrom('sensor:sim-pi/probe-2'),
+        pumphouseReadingFrom('sensor:sim-pi/old-probe'),
         membersOf([simPi]),
       ),
-    ).toEqual([]);
+    ).toEqual([DeviceRole.Heater, DeviceRole.HeatTape]);
   });
 
   it('ignores a role with a rule that the zone does not own', () => {

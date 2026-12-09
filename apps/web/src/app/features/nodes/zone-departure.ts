@@ -19,18 +19,19 @@ export interface InstallationMembers {
   devices: readonly Device[];
 }
 
-// The engine reads the newest reading of every admitted node in the zone, however old, so only a node that never reported is no sensor.
+// The engine reads every admitted node's newest reading however old, and the web's copy lags, so the moving node counts unseen and a staying node only once seen.
 export function findRolesLeftWithNoSensor(
   movingNode: Node,
   zoneLeft: Zone,
   members: InstallationMembers,
 ): DeviceRole[] {
-  if (!canFeedRules(movingNode)) return [];
+  if (!isAdmitted(movingNode)) return [];
   const stayingFeeders = members.nodes.filter(
     (node) =>
       node.id !== movingNode.id &&
       node.zoneId === zoneLeft.id &&
-      canFeedRules(node),
+      isAdmitted(node) &&
+      hasReported(node),
   );
   const drivenRoles = zoneLeft.rulesConfig.enabledRoles.filter((role) =>
     isDrivenInZone(role, zoneLeft, members.devices),
@@ -79,8 +80,12 @@ function isDrivenInZone(
   );
 }
 
-function canFeedRules(node: Node): boolean {
-  return node.status === NodeStatus.Admitted && node.latestReadingAt !== null;
+function isAdmitted(node: Node): boolean {
+  return node.status === NodeStatus.Admitted;
+}
+
+function hasReported(node: Node): boolean {
+  return node.latestReadingAt !== null;
 }
 
 function resolveRoleSource(
@@ -98,13 +103,11 @@ function isReadFrom(source: SensorSource, node: Node): boolean {
   }
   if (source.startsWith(SENSOR_SOURCE_PREFIX)) {
     const sensorKey = source.slice(SENSOR_SOURCE_PREFIX.length);
-    return listSensorKeys(node).includes(sensorKey);
+    return sensorKey.startsWith(buildSensorKeyPrefix(node));
   }
   return true;
 }
 
-function listSensorKeys(node: Node): string[] {
-  return node.capabilities.sensors.map((sensor) =>
-    buildSensorKey({ nodeId: node.slug, sensorId: sensor.sensorId }),
-  );
+function buildSensorKeyPrefix(node: Node): string {
+  return buildSensorKey({ nodeId: node.slug, sensorId: '' });
 }

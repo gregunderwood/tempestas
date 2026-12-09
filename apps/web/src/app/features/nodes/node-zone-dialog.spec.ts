@@ -14,15 +14,18 @@ import { ApiService } from '../../core/api.service';
 import type { NodeZonePurpose } from './node-zone-choice';
 import { NodeZoneDialog } from './node-zone-dialog';
 
+const RULES_OFF = { ...PUMPHOUSE.rulesConfig, enabledRoles: [], rules: {} };
 const GREENHOUSE = {
   id: 'z1',
   slug: 'greenhouse',
   displayName: 'Greenhouse',
+  rulesConfig: RULES_OFF,
 } as Zone;
 const SEED_ROOM = {
   id: 'z2',
   slug: 'seed-room',
   displayName: 'Seed room',
+  rulesConfig: RULES_OFF,
 } as Zone;
 
 interface DialogSetting {

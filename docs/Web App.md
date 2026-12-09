@@ -192,9 +192,10 @@ also refetch the list after they succeed, so the button still works with the soc
 
 Once a zone exists, **Admit** first asks which zone the node goes in. A node already in a zone
 starts on that one, and is not offered "No zone yet", since the server cannot take a node out of a
-zone. A node in none is offered "No zone yet", and with exactly one zone it starts on that one. With no zones it admits straight away. Admit
-waits until the zones have loaded, so an empty list on the way in never reads as "no zone exists".
-A follower admits straight into no zone, since only the leader puts a node in a zone.
+zone. A node in none is offered "No zone yet", and with exactly one zone it starts on that one. With
+no zones it admits straight away. Admit waits until the zones have loaded, so an empty list on the
+way in never reads as "no zone exists". A follower admits straight into no zone, since only the
+leader puts a node in a zone.
 
 ## The node screen
 
@@ -243,25 +244,28 @@ server would refuse, the button is disabled and `cannotSendBecause` says why; on
 is read-only. A node configured on the node itself says so instead. See
 [Nodes](Infrastructure/Nodes.md#configuring-a-node-from-the-web).
 
-**Zone** says which zone the node is in, and so whose rules its readings count for. For a pending
-or disabled node it says instead that its readings are dropped, so they count for no zone's rules. **Change zone**
-opens a dialog that saves `zoneId` with `PUT /api/nodes/:id`, and before saving says whose rules
-lose the node's readings and whose gain them, from their next run. With no zones it points at the
-zones page instead. A node cannot be taken out of every zone from here.
+**Zone** says which zone the node is in, and so whose rules its readings count for. For a pending or
+disabled node it says instead that its readings are dropped, so they count for no zone's rules.
+**Change zone** opens a dialog that saves `zoneId` with `PUT /api/nodes/:id`, and before saving says
+whose rules lose the node's readings and whose gain them, from their next run, or for a pending or
+disabled node that they count only once it is admitted. With no zones it points at the zones page
+instead, and it waits until the relays have loaded, saying so if they could not. A node cannot be
+taken out of every zone from here.
 
 The dialog also says what the move leaves behind (`features/nodes/zone-departure.ts`). The node's
-relays do not move with it: each keeps its own zone. When the node is the only one its zone's
-owned roles could read, and a relay in the zone with that role is under rules, the dialog names those roles and says they will be left with no sensor,
-holding whatever state they are in, with their "If its sensors go quiet" setting not applying,
-since the engine reads a role with no candidate sensor as `no-sensor`, not stale. Save stays
-disabled until a person ticks that they accept it. A node counts as a candidate when it is admitted,
-in the zone, has ever reported and matches the role's sensor source (a `sensor:` source on the
-whole sensor key, against the sensors the node declares), because the engine reads the
-newest reading of each such node however old it is.
+relays do not move with it: each keeps its own zone. When the node is the only one its zone's owned
+roles could read, and the zone has a relay with that role under rules, the dialog names those roles
+and says they will be left with no sensor, holding whatever state they are in, with their "If its
+sensors go quiet" setting not applying, since the engine reads a role with no candidate sensor as
+`no-sensor`, not stale. Save stays disabled until a person ticks that they accept it. The engine
+reads the newest reading of each admitted node in the zone however old, and the web's copy of a node
+can lag its readings, so the check errs towards warning: the moving node counts as a candidate once
+admitted, for any source that could read it, including any `sensor:` key under its slug, while a
+staying node counts only once it has reported and matches the role's source.
 
-Moving a node between zones is policy, so a follower shows no Change zone, and `PUT
-/api/nodes/:id` and admit refuse a `zoneId` change on a follower with `CONTROLLER_IS_FOLLOWER`. Its
-other fields, such as the name, location and sensor settings, still save there.
+Moving a node between zones is policy, so a follower shows no Change zone, and `PUT /api/nodes/:id`
+and admit refuse a `zoneId` change on a follower with `CONTROLLER_IS_FOLLOWER`. Its other fields,
+such as the name, location and sensor settings, still save there.
 
 There is no combined 24-hour row, deliberately: the burner is enrichment by day and heat by night,
 so a figure spanning both describes neither. See

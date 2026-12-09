@@ -39,6 +39,12 @@ export function describeZoneMove(
 ): string | null {
   if (chosenZoneId === null || chosenZoneId === node.zoneId) return null;
   const chosenName = findZoneName(zones, chosenZoneId);
+  if (node.status === NodeStatus.Pending) {
+    return `Its readings will count for ${chosenName}'s rules once it is admitted.`;
+  }
+  if (node.status === NodeStatus.Disabled) {
+    return `Its readings are dropped while it is disabled; if it is admitted again they will count for ${chosenName}'s rules.`;
+  }
   const currentName = findZoneName(zones, node.zoneId);
   if (currentName === null) {
     return `Its readings will count for ${chosenName}'s rules from their next run.`;

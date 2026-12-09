@@ -223,6 +223,10 @@ function describeNodeHeading(slug: string, node: Node | null) {
             <p class="sub">
               Create a zone on the <a routerLink="/zones">zones page</a> first.
             </p>
+          } @else if (haveDevicesFailed()) {
+            <p class="sub">
+              The relays could not be loaded, so Change zone waits for them.
+            </p>
           }
         </mat-card-content>
         @if (!isFollower()) {
@@ -571,7 +575,8 @@ export class NodeDetail {
   private newestReadingInStatsMilliseconds = Number.POSITIVE_INFINITY;
 
   private readonly liveReadings = injectLiveReadings().readings;
-  private readonly allDevices = injectLiveDevices().devices;
+  private readonly liveDevices = injectLiveDevices();
+  private readonly allDevices = this.liveDevices.devices;
   private readonly liveNodes = injectLiveNodes();
   private readonly nodes = this.liveNodes.nodes;
   private readonly liveZones = injectLiveZones();
@@ -582,8 +587,18 @@ export class NodeDetail {
   protected readonly hasNoZoneToChoose = computed(
     () => this.haveZonesLoaded() && this.zones().length === 0,
   );
+  // The no-sensor warning reads the zone's relays, so an empty list before they load would hide it.
+  private readonly haveDevicesLoaded = computed(() =>
+    hasLoadedOnce(this.liveDevices.sourceState()),
+  );
+  protected readonly haveDevicesFailed = computed(
+    () => this.liveDevices.sourceState() === 'failed',
+  );
   protected readonly canChangeZone = computed(
-    () => this.haveZonesLoaded() && this.zones().length > 0,
+    () =>
+      this.haveZonesLoaded() &&
+      this.haveDevicesLoaded() &&
+      this.zones().length > 0,
   );
   protected readonly stats = signal<DayNightStats | null>(null);
   private readonly sentUpdate = signal<SentUpdate | null>(null);

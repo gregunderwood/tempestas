@@ -75,6 +75,22 @@ describe('describeZoneMove', () => {
     );
   });
 
+  it('says a pending node starts counting for the chosen zone only once admitted', () => {
+    expect(
+      describeZoneMove(nodeIn('z1', NodeStatus.Pending), zones, 'z2'),
+    ).toBe(
+      "Its readings will count for Seed room's rules once it is admitted.",
+    );
+  });
+
+  it('says a disabled node counts for no zone until it is admitted again', () => {
+    expect(
+      describeZoneMove(nodeIn('z1', NodeStatus.Disabled), zones, 'z2'),
+    ).toBe(
+      "Its readings are dropped while it is disabled; if it is admitted again they will count for Seed room's rules.",
+    );
+  });
+
   it('says nothing while the choice is unchanged or empty', () => {
     expect(describeZoneMove(nodeIn('z1'), zones, 'z1')).toBeNull();
     expect(describeZoneMove(nodeIn('z1'), zones, null)).toBeNull();

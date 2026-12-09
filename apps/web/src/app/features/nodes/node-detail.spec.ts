@@ -6,7 +6,14 @@ import {
 } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
-import { NEVER, isObservable, of, Subject, type Observable } from 'rxjs';
+import {
+  NEVER,
+  isObservable,
+  of,
+  Subject,
+  throwError,
+  type Observable,
+} from 'rxjs';
 import type {
   DayNightStats,
   Device,
@@ -180,7 +187,7 @@ function renderNodeDetail(
     stats?: DayNightStats;
     latest?: Reading[];
     live?: Record<string, Reading>;
-    devices?: Device[];
+    devices?: Device[] | Observable<Device[]>;
     node?: Node;
     fetchNode?: () => Node;
     slug?: string;
@@ -218,7 +225,10 @@ function renderNodeDetail(
             statsRequestCount++;
             return of(options.stats ?? dayNight());
           },
-          fetchDevices: () => of(options.devices ?? []),
+          fetchDevices: () => {
+            const devices = options.devices ?? [];
+            return isObservable(devices) ? devices : of(devices);
+          },
           fetchZones: () => {
             const zones = options.zones ?? [];
             return isObservable(zones) ? zones : of(zones);
@@ -349,6 +359,29 @@ describe('NodeDetail zone', () => {
 
     expect(findZoneCard(page).textContent).not.toContain('In no zone');
     expect(findZoneCard(page).textContent).not.toContain('Create a zone');
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('holds Change zone until the relays load, since the no-sensor warning reads them', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone(), zone({ id: 'z2', slug: 'seed-room' })],
+      devices: NEVER,
+    });
+
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('says the relays could not load rather than moving the node without them', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone(), zone({ id: 'z2', slug: 'seed-room' })],
+      devices: throwError(() => new Error('503')),
+    });
+
+    expect(findZoneCard(page).textContent).toContain(
+      'The relays could not be loaded, so Change zone waits for them.',
+    );
     expect(findChangeZoneButton(page).disabled).toBe(true);
   });
 
