@@ -49,6 +49,7 @@ npx nx test server --coverage         # also the gate: thresholds are checked ON
 npx nx test hub --coverage            # and the hub's sign-in and session thresholds
                                       # GitHub Actions runs both on every PR: .github/workflows/gate.yml
 tools/typecheck-ptah-scripts.sh       # local gate only: the walkthrough and demo scripts that import ptah
+tools/check-demo-box-rule.sh          # local gate only: the demo config refuses every refused host, lists on the dev box
 ptah doctor                           # local gate only: no local copy of a ptah skill or tool
 npx nx test server                    # one project
 npx nx e2e web-e2e                    # Playwright smoke test, stubbed API and socket; not in the gate

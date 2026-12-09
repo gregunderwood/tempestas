@@ -86,7 +86,8 @@ page parts, the demos, and the scenario comparison.
 
 [../ptah.config.json](../ptah.config.json) tells ptah:
 
-- **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck and
+- **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck, the demo
+  config's box check, [../tools/check-demo-box-rule.sh](../tools/check-demo-box-rule.sh), and
   `ptah doctor`, and the `gate` check `present` waits for.
 - **The safety doc and its triggers**: [Safety.md](Safety.md), read first by the planner and the
   reviewer, and a safety item made mandatory, when a change touches anything Safety.md governs:
@@ -193,7 +194,9 @@ DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demo
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
 
-This runs Playwright directly, not `ptah walkthrough --local --box`, so it makes no GIF.
+This runs Playwright directly, not `ptah walkthrough --local --box`, so it makes no GIF: the
+adapter's `demos` section names only the dev box so far, not the demos' folder or recorder
+([#369](https://github.com/gregunderwood/tempestas/issues/369)).
 
 The install chapter is a typed session on the dev box, recorded only under `--local`:
 
