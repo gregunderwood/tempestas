@@ -249,17 +249,20 @@ disabled node it says instead that its readings are dropped, so they count for n
 **Change zone** opens a dialog that saves `zoneId` with `PUT /api/nodes/:id`, and before saving says
 whose rules lose the node's readings and whose gain them, from their next run, or for a pending or
 disabled node that they count only once it is admitted. With no zones it points at the zones page
-instead, and it waits until the relays have loaded, saying so if they could not. A node cannot be
-taken out of every zone from here.
+instead, and it waits until the zones, nodes and relays are all current, saying so if any has fallen
+behind. A node cannot be taken out of every zone from here.
 
 The dialog also says what the move leaves behind (`features/nodes/zone-departure.ts`). The node's
 relays do not move with it: each keeps its own zone. When the node is the only one its zone's owned
 roles could read, and the zone has a relay with that role under rules, the dialog names those roles
 and says they will be left with no sensor, holding whatever state they are in, with their "If its
 sensors go quiet" setting not applying, since the engine reads a role with no candidate sensor as
-`no-sensor`, not stale. Save stays disabled until a person ticks that they accept it. The engine
-reads the newest reading of each admitted node in the zone however old, and the web's copy of a node
-can lag its readings, so the check errs towards warning: the moving node counts as a candidate once
+`no-sensor`, not stale. Save stays disabled until a person ticks that they accept it. The dialog
+reads the page's live zones, nodes and relays, so a push while it is open, such as a relay put under
+rules or this node moved elsewhere, changes the warning; a change in the roles it names clears the
+tick, and if any of those sources falls behind, Save waits and the dialog says why. The engine reads
+the newest reading of each admitted node in the zone however old, and the web's copy of a node can
+lag its readings, so the check errs towards warning: the moving node counts as a candidate once
 admitted, for any source that could read it, including any `sensor:` key under its slug, while a
 staying node counts only once it has reported and matches the role's source.
 

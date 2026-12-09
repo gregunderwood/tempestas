@@ -80,6 +80,10 @@ function isDrivenInZone(
   );
 }
 
+export function canLeaveRolesWithNoSensor(node: Node): boolean {
+  return isAdmitted(node) && node.zoneId !== null;
+}
+
 function isAdmitted(node: Node): boolean {
   return node.status === NodeStatus.Admitted;
 }

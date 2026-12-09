@@ -17,6 +17,7 @@ import {
   type FakeRealtime,
 } from '../../testing/fake-realtime';
 import { findButton } from '../../testing/find-button';
+import type { NodeZoneDialogData } from './node-zone-dialog';
 import { NodesPage } from './nodes-page';
 
 function node(overrides: Partial<Node> = {}): Node {
@@ -181,15 +182,12 @@ describe('NodesPage', () => {
     rendered.pressAndRender('Admit');
 
     expect(rendered.admittedNodeIds).toEqual([]);
-    expect(rendered.openDialog).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        data: expect.objectContaining({
-          zones: [greenhouse],
-          purpose: 'admit',
-        }),
-      }),
-    );
+    const [[, dialogConfig]] = rendered.openDialog.mock.calls as unknown as [
+      [unknown, { data: NodeZoneDialogData }],
+    ];
+    expect(dialogConfig.data.purpose).toBe('admit');
+    expect(dialogConfig.data.zones()).toEqual([greenhouse]);
+    expect(dialogConfig.data.node().id).toBe('braize-id');
     expect(rendered.nodesRequestCount()).toBe(2);
   });
 

@@ -26,6 +26,14 @@ export function hasLoadedOnce(state: SourceState): boolean {
   return state === 'loaded' || state === 'out-of-date';
 }
 
+export function isCurrent(state: SourceState): boolean {
+  return state === 'loaded';
+}
+
+export function hasFallenBehind(state: SourceState): boolean {
+  return state === 'failed' || state === 'out-of-date';
+}
+
 export interface FetchedPayload<Payload> {
   payload: Payload;
   requestedAt: number;

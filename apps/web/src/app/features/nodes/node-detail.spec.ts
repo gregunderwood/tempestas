@@ -43,6 +43,7 @@ import {
   pushNode,
   type FakeRealtime,
 } from '../../testing/fake-realtime';
+import type { NodeZoneDialogData } from './node-zone-dialog';
 import { NodeDetail, STATS_REFRESH_THROTTLE_MILLISECONDS } from './node-detail';
 import {
   configurationSend,
@@ -380,7 +381,7 @@ describe('NodeDetail zone', () => {
     });
 
     expect(findZoneCard(page).textContent).toContain(
-      'The relays could not be loaded, so Change zone waits for them.',
+      'The zones, nodes or relays are not up to date, so Change zone waits for them.',
     );
     expect(findChangeZoneButton(page).disabled).toBe(true);
   });
@@ -413,15 +414,10 @@ describe('NodeDetail zone', () => {
 
     findChangeZoneButton(page).click();
 
-    expect(open).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        data: expect.objectContaining({
-          node: expect.objectContaining({ id: shownNode.id }),
-          purpose: 'move',
-        }),
-      }),
-    );
+    const dialogData = open.mock.calls[0][1]?.data as NodeZoneDialogData;
+    expect(dialogData.purpose).toBe('move');
+    expect(dialogData.node().id).toBe(shownNode.id);
+    expect(dialogData.areSourcesCurrent()).toBe(true);
   });
 });
 

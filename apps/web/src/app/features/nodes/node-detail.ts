@@ -45,7 +45,11 @@ import { RealtimeService } from '../../core/realtime.service';
 import { injectLiveDevices } from '../../core/live-devices';
 import { injectLiveNodes } from '../../core/live-nodes';
 import { injectLiveZones } from '../../core/live-zones';
-import { hasLoadedOnce } from '../../core/live-source';
+import {
+  hasFallenBehind,
+  hasLoadedOnce,
+  isCurrent,
+} from '../../core/live-source';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveReadings } from '../../core/live-readings';
 import { Gauge } from '../../shared/gauge/gauge';
@@ -223,9 +227,10 @@ function describeNodeHeading(slug: string, node: Node | null) {
             <p class="sub">
               Create a zone on the <a routerLink="/zones">zones page</a> first.
             </p>
-          } @else if (haveDevicesFailed()) {
+          } @else if (haveZoneSourcesFallenBehind()) {
             <p class="sub">
-              The relays could not be loaded, so Change zone waits for them.
+              The zones, nodes or relays are not up to date, so Change zone
+              waits for them.
             </p>
           }
         </mat-card-content>
@@ -581,25 +586,26 @@ export class NodeDetail {
   private readonly nodes = this.liveNodes.nodes;
   private readonly liveZones = injectLiveZones();
   protected readonly zones = this.liveZones.zones;
-  private readonly haveZonesLoaded = computed(() =>
-    hasLoadedOnce(this.liveZones.sourceState()),
+  private readonly zoneSourceStates = computed(() => [
+    this.liveZones.sourceState(),
+    this.liveNodes.sourceState(),
+    this.liveDevices.sourceState(),
+  ]);
+  // The no-sensor warning reads the zones, nodes and relays, so a stale copy of any of them could hide it.
+  protected readonly areZoneSourcesCurrent = computed(() =>
+    this.zoneSourceStates().every(isCurrent),
+  );
+  protected readonly haveZoneSourcesFallenBehind = computed(() =>
+    this.zoneSourceStates().some(hasFallenBehind),
   );
   protected readonly hasNoZoneToChoose = computed(
-    () => this.haveZonesLoaded() && this.zones().length === 0,
-  );
-  // The no-sensor warning reads the zone's relays, so an empty list before they load would hide it.
-  private readonly haveDevicesLoaded = computed(() =>
-    hasLoadedOnce(this.liveDevices.sourceState()),
-  );
-  protected readonly haveDevicesFailed = computed(
-    () => this.liveDevices.sourceState() === 'failed',
+    () =>
+      hasLoadedOnce(this.liveZones.sourceState()) && this.zones().length === 0,
   );
   protected readonly canChangeZone = computed(
-    () =>
-      this.haveZonesLoaded() &&
-      this.haveDevicesLoaded() &&
-      this.zones().length > 0,
+    () => this.areZoneSourcesCurrent() && this.zones().length > 0,
   );
+
   protected readonly stats = signal<DayNightStats | null>(null);
   private readonly sentUpdate = signal<SentUpdate | null>(null);
   private readonly sentConfiguration = signal<SentConfiguration | null>(null);
@@ -746,10 +752,11 @@ export class NodeDetail {
       .open<NodeZoneDialog, NodeZoneDialogData, Node>(NodeZoneDialog, {
         ...NODE_ZONE_DIALOG_SIZE,
         data: {
-          node,
-          zones: this.zones(),
-          nodes: this.nodes(),
-          devices: this.allDevices(),
+          node: computed(() => this.node() ?? node),
+          zones: this.zones,
+          nodes: this.nodes,
+          devices: this.allDevices,
+          areSourcesCurrent: this.areZoneSourcesCurrent,
           purpose: 'move',
         },
       })

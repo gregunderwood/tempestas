@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of } from 'rxjs';
 import {
@@ -12,7 +12,7 @@ import {
 import { PUMPHOUSE } from '../zones/zone-fixtures';
 import { ApiService } from '../../core/api.service';
 import type { NodeZonePurpose } from './node-zone-choice';
-import { NodeZoneDialog } from './node-zone-dialog';
+import { NodeZoneDialog, STALE_SOURCES_NOTE } from './node-zone-dialog';
 
 const RULES_OFF = { ...PUMPHOUSE.rulesConfig, enabledRoles: [], rules: {} };
 const GREENHOUSE = {
@@ -63,7 +63,11 @@ function renderDialog(
     capabilities: { sensors: [{ sensorId: 'probe-1' }] },
     ...nodeFields,
   } as Node;
-  const nodes = [node, ...otherNodes];
+  const liveNode = signal(node);
+  const liveNodes = signal<readonly Node[]>([node, ...otherNodes]);
+  const liveDevices = signal<readonly Device[]>(devices);
+  const liveZones = signal<readonly Zone[]>(zones);
+  const areSourcesCurrent = signal(true);
   const close = vi.fn();
   const editNode = vi.fn().mockReturnValue(of(node));
   const admitNode = vi.fn().mockReturnValue(of(node));
@@ -75,7 +79,14 @@ function renderDialog(
       { provide: MatDialogRef, useValue: { close } },
       {
         provide: MAT_DIALOG_DATA,
-        useValue: { node, zones, nodes, devices, purpose },
+        useValue: {
+          node: liveNode,
+          zones: liveZones,
+          nodes: liveNodes,
+          devices: liveDevices,
+          areSourcesCurrent,
+          purpose,
+        },
       },
     ],
   });
@@ -84,11 +95,6 @@ function renderDialog(
   const component = fixture.componentInstance as unknown as {
     zoneChoice: { setValue(zoneId: string | null): void };
     isNoZoneOffered: boolean;
-    form: {
-      controls: {
-        isSensorLossAccepted: { setValue(isAccepted: boolean): void };
-      };
-    };
   };
   const dialog = fixture.nativeElement as HTMLElement;
   return {
@@ -102,7 +108,22 @@ function renderDialog(
       fixture.detectChanges();
     },
     acceptSensorLoss() {
-      component.form.controls.isSensorLossAccepted.setValue(true);
+      dialog.querySelector<HTMLInputElement>('mat-checkbox input')?.click();
+      fixture.detectChanges();
+    },
+    isSensorLossTicked: () =>
+      dialog.querySelector<HTMLInputElement>('mat-checkbox input')?.checked ??
+      false,
+    pushDevices(pushed: readonly Device[]) {
+      liveDevices.set(pushed);
+      fixture.detectChanges();
+    },
+    pushNode(fields: Partial<Node>) {
+      liveNode.set({ ...liveNode(), ...fields });
+      fixture.detectChanges();
+    },
+    fallBehind() {
+      areSourcesCurrent.set(false);
       fixture.detectChanges();
     },
     findSubmit: () =>
@@ -233,6 +254,83 @@ describe('NodeZoneDialog', () => {
 
       expect(dialog.textContent).not.toContain('left with no sensor');
       expect(findSubmit()?.disabled).toBe(false);
+    });
+  });
+
+  describe('while it is open', () => {
+    const reportingInPumphouse = {
+      zoneId: PUMPHOUSE.id,
+      nodeFields: { latestReadingAt: '2026-11-20T21:13:00.000Z' },
+    };
+
+    it('warns once a relay under rules is pushed into the zone it leaves, and waits for the tick', () => {
+      const { dialog, choose, pushDevices, findSubmit } = renderDialog(
+        'move',
+        [PUMPHOUSE, SEED_ROOM],
+        { ...reportingInPumphouse, devices: [] },
+      );
+      choose('z2');
+      expect(dialog.textContent).not.toContain('left with no sensor');
+      expect(findSubmit()?.disabled).toBe(false);
+
+      pushDevices([PUMPHOUSE_RELAYS[0]]);
+
+      expect(dialog.textContent).toContain(
+        "Pumphouse's Heater will be left with no sensor.",
+      );
+      expect(findSubmit()?.disabled).toBe(true);
+    });
+
+    it('clears the tick when the roles it names change', () => {
+      const {
+        choose,
+        acceptSensorLoss,
+        isSensorLossTicked,
+        pushDevices,
+        findSubmit,
+      } = renderDialog('move', [PUMPHOUSE, SEED_ROOM], {
+        ...reportingInPumphouse,
+        devices: [PUMPHOUSE_RELAYS[0]],
+      });
+      choose('z2');
+      acceptSensorLoss();
+      expect(isSensorLossTicked()).toBe(true);
+      expect(findSubmit()?.disabled).toBe(false);
+
+      pushDevices(PUMPHOUSE_RELAYS);
+
+      expect(isSensorLossTicked()).toBe(false);
+      expect(findSubmit()?.disabled).toBe(true);
+    });
+
+    it('checks the zone the node is really in after it was moved elsewhere', () => {
+      const { dialog, choose, pushNode } = renderDialog(
+        'move',
+        [GREENHOUSE, PUMPHOUSE, SEED_ROOM],
+        { ...reportingInPumphouse, zoneId: 'z1' },
+      );
+      choose('z2');
+      expect(dialog.textContent).not.toContain('left with no sensor');
+
+      pushNode({ zoneId: PUMPHOUSE.id });
+
+      expect(dialog.textContent).toContain(
+        "Pumphouse's Heater and Heat tape will be left with no sensor.",
+      );
+    });
+
+    it('will not save while the zones, nodes or relays are out of date', () => {
+      const { dialog, choose, fallBehind, findSubmit } = renderDialog(
+        'move',
+        [PUMPHOUSE, SEED_ROOM],
+        { ...reportingInPumphouse, devices: [] },
+      );
+      choose('z2');
+
+      fallBehind();
+
+      expect(dialog.textContent).toContain(STALE_SOURCES_NOTE);
+      expect(findSubmit()?.disabled).toBe(true);
     });
   });
 });

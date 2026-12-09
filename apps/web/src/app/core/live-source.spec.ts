@@ -18,6 +18,8 @@ import {
   LONGEST_RETRY_AFTER_MILLISECONDS,
   waitBeforeRetry,
   hasLoadedOnce,
+  isCurrent,
+  hasFallenBehind,
   injectLiveSource,
   type LiveSource,
 } from './live-source';
@@ -75,6 +77,21 @@ describe('hasLoadedOnce', () => {
   it('is false until the first payload arrives', () => {
     expect(hasLoadedOnce('loading')).toBe(false);
     expect(hasLoadedOnce('failed')).toBe(false);
+  });
+});
+
+describe('isCurrent and hasFallenBehind', () => {
+  it('counts only a source whose newest request answered as current', () => {
+    expect(isCurrent('loaded')).toBe(true);
+    expect(isCurrent('out-of-date')).toBe(false);
+    expect(isCurrent('loading')).toBe(false);
+  });
+
+  it('says a source has fallen behind once a request failed, but not while it loads', () => {
+    expect(hasFallenBehind('failed')).toBe(true);
+    expect(hasFallenBehind('out-of-date')).toBe(true);
+    expect(hasFallenBehind('loading')).toBe(false);
+    expect(hasFallenBehind('loaded')).toBe(false);
   });
 });
 

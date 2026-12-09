@@ -12,7 +12,7 @@ import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { injectLiveNodes } from '../../core/live-nodes';
 import { injectLiveDevices } from '../../core/live-devices';
-import { hasLoadedOnce } from '../../core/live-source';
+import { hasLoadedOnce, isCurrent } from '../../core/live-source';
 import { injectLiveZones } from '../../core/live-zones';
 import { RealtimeService } from '../../core/realtime.service';
 import { isFollowing } from '../../shared/leadership';
@@ -130,7 +130,14 @@ export class NodesPage {
   private readonly realtime = inject(RealtimeService);
   private readonly liveZones = injectLiveZones();
   private readonly zones = this.liveZones.zones;
-  private readonly devices = injectLiveDevices().devices;
+  private readonly liveDevices = injectLiveDevices();
+  private readonly areZoneSourcesCurrent = computed(() =>
+    [
+      this.liveZones.sourceState(),
+      this.liveNodes.sourceState(),
+      this.liveDevices.sourceState(),
+    ].every(isCurrent),
+  );
   protected readonly nodes = this.liveNodes.nodes;
 
   private readonly isFollower = computed(() =>
@@ -176,10 +183,13 @@ export class NodesPage {
       .open<NodeZoneDialog, NodeZoneDialogData, Node>(NodeZoneDialog, {
         ...NODE_ZONE_DIALOG_SIZE,
         data: {
-          node,
-          zones: this.zones(),
-          nodes: this.nodes(),
-          devices: this.devices(),
+          node: computed(
+            () => this.nodes().find((listed) => listed.id === node.id) ?? node,
+          ),
+          zones: this.zones,
+          nodes: this.nodes,
+          devices: this.liveDevices.devices,
+          areSourcesCurrent: this.areZoneSourcesCurrent,
           purpose: 'admit',
         },
       })
