@@ -138,8 +138,10 @@ tempestas's page parts: the 80-pixel header that stays over the page, and Materi
 selects and options. How to write one is in [the walkthroughs README](../apps/web-e2e/src/walkthroughs/README.md).
 
 ```bash
-ptah walkthrough <pr> [name...]            # records the plan's walkthroughs, or the named ones, and posts them on the PR
-ptah walkthrough --local [name...]         # records them and writes the player page, posting nothing
+ptah walkthrough <pr> [name...]                 # the plan's walkthroughs, or the named ones, posted on the PR
+ptah walkthrough --plan <file> <pr> [name...]   # the same, for a Part of #N PR
+ptah walkthrough --local [name...]              # every walkthrough, with the player page, posted nowhere
+ptah walkthrough --local --plan <file>          # the plan's walkthroughs, posted nowhere
 ```
 
 The hub's walkthroughs, in `apps/web-e2e/src/hub-walkthroughs/`, record against the hub stack
