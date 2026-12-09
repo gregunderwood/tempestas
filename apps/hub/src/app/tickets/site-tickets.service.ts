@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, LessThan, Repository } from 'typeorm';
+import { type EntityManager, IsNull, LessThan, Repository } from 'typeorm';
 import { Clock } from '../common/clock';
 import { generateSecretToken, hashSecretToken } from '../common/secret-tokens';
 import { MILLISECONDS_PER_SECOND } from '../common/time-units';
@@ -23,10 +23,15 @@ export class SiteTicketsService {
     private readonly clock: Clock,
   ) {}
 
-  async issue(personId: string, siteSlug: string): Promise<string> {
+  async issue(
+    personId: string,
+    siteSlug: string,
+    manager?: EntityManager,
+  ): Promise<string> {
+    const tickets = manager?.getRepository(SiteTicketEntity) ?? this.tickets;
     const ticket = generateSecretToken();
-    await this.tickets.delete({ expiresAt: LessThan(this.clock.now()) });
-    await this.tickets.insert({
+    await tickets.delete({ expiresAt: LessThan(this.clock.now()) });
+    await tickets.insert({
       tokenHash: hashSecretToken(ticket),
       personId,
       siteSlug,

@@ -31,6 +31,7 @@ const VISITOR = 'visitor@example.com';
 const STRANGER = 'stranger@example.com';
 const HTTP_NO_CONTENT = 204;
 const HTTP_FOUND = 302;
+const REVOKE_IN_FLIGHT_MS = 300;
 
 type CookieJar = Map<string, string>;
 
@@ -473,6 +474,27 @@ describe('the hub API, signed in through the fake issuer', () => {
         ['revoked', 'viewer', VIEWER, OWNER],
         ['granted', 'viewer', VIEWER, OWNER],
       ]);
+    });
+
+    it('waits for a revoke in flight, then refuses the ticket and writes none', async () => {
+      expect(
+        (await grant(owner, 'elantris', { email: VIEWER, role: 'viewer' }))
+          .status,
+      ).toBe(201);
+      const ticketsBefore = await countTickets();
+      const revokeInFlight = app.get(DataSource).createQueryRunner();
+      await revokeInFlight.startTransaction();
+      await revokeInFlight.query(
+        `DELETE FROM site_grants WHERE person_id = $1
+           AND site_id = (SELECT id FROM sites WHERE slug = 'elantris')`,
+        [viewerId],
+      );
+      const askedDuringRevoke = askForTicket(viewer, 'elantris');
+      await new Promise((resolve) => setTimeout(resolve, REVOKE_IN_FLIGHT_MS));
+      await revokeInFlight.commitTransaction();
+      await revokeInFlight.release();
+      expect((await askedDuringRevoke).status).toBe(403);
+      expect(await countTickets()).toBe(ticketsBefore);
     });
   });
 });

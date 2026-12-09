@@ -64,7 +64,7 @@ describe('SiteTicketsController', () => {
       tables.clock,
     );
     controller = new SiteTicketsController(
-      new SiteHandOffService(sites, grants, tickets),
+      new SiteHandOffService(sites, tickets, tables.dataSource),
     );
     await grants.grant('taldain', VISITOR.email, 'viewer', OWNER);
   });

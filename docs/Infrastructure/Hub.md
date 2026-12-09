@@ -90,16 +90,19 @@ can change anything at a site through the hub; the owner does that over Tailscal
   and site.
 - **The sites list** shows the owner every site, to manage it, and anyone else only the sites
   they hold a grant on, read fresh on every request.
-- **A ticket** goes only to a person holding a live grant on that site, the owner included.
-  Anyone else gets 403 `SITE_ACCESS_DENIED` and no ticket row is written; an unknown site is 404.
+- **A ticket** goes only to a person holding a live grant on that site, the owner included, so the
+  owner lists every site but opens only those they granted themselves with `grant-viewer`. Anyone
+  else gets 403 `SITE_ACCESS_DENIED` and no ticket row is written; an unknown site is 404. Issuing
+  holds the grant row `FOR SHARE`, so a revoke at the same moment waits and then deletes the
+  ticket.
 
-| Request                                    | Who       | Does                                      |
-| ------------------------------------------ | --------- | ----------------------------------------- |
-| `GET /api/sites`                           | signed in | the sites this person may open            |
-| `POST /api/sites/:slug/ticket`             | signed in | a hand-off ticket, with a live grant only |
-| `GET /api/sites/access`                    | owner     | every site, its viewers and its history   |
-| `POST /api/sites/:slug/grants`             | owner     | grants `{ email, role: 'viewer' }`        |
-| `DELETE /api/sites/:slug/grants/:personId` | owner     | revokes that person's grant               |
+| Request                                    | Who       | Does                                       |
+| ------------------------------------------ | --------- | ------------------------------------------ |
+| `GET /api/sites`                           | signed in | every site for the owner, else the granted |
+| `POST /api/sites/:slug/ticket`             | signed in | a hand-off ticket, with a live grant only  |
+| `GET /api/sites/access`                    | owner     | every site, its viewers and its history    |
+| `POST /api/sites/:slug/grants`             | owner     | grants `{ email, role: 'viewer' }`         |
+| `DELETE /api/sites/:slug/grants/:personId` | owner     | revokes that person's grant                |
 
 ### Owner commands
 
