@@ -511,7 +511,7 @@ on its own:
    production's. Only a virtual environment's broker carries a marker: the sandbox appends
    [../tools/sandbox/conf/virtual-environment.acl](../tools/sandbox/conf/virtual-environment.acl)
    to the production ACL, and the production ACL lets no identity write the topic, so it cannot be
-   forged onto a real broker. Some production identities may read it, so on a real broker the probe
+   forged onto a real broker. `tempestas-observer` may read it, so on a real broker the probe
    is refused either by its subscription or by the timeout; `production-acl.spec.ts` fails if
    `tempestas.acl` ever grants a write that covers the marker. The probe carries no will because a
    virtual server's will on a real broker would tell every real node the server is gone. The check
