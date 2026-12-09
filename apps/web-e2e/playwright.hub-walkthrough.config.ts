@@ -8,6 +8,11 @@ const ACTION_TIMEOUT_MILLISECONDS = 15_000;
 
 // tools/hub-e2e-stack.sh starts the fake issuer, the hub and hub-web and passes the URL hub-web answers on.
 const baseURL = process.env['HUB_WALKTHROUGH_BASE_URL'];
+if (!baseURL) {
+  throw new Error(
+    'HUB_WALKTHROUGH_BASE_URL is not set: record hub walkthroughs through tools/hub-e2e-stack.sh',
+  );
+}
 
 // Walkthroughs are recordings for people, not tests, so they never retry and run one at a time.
 export default defineConfig({

@@ -113,8 +113,9 @@ page parts, the demos, and the scenario comparison.
 - **Where media goes**: the `tempestas-pr-media` stack in `ca-central-1`, through the `wayfinder`
   profile, under `pr/tempestas/<pr>/`. PRs captured before ptah keep their media under `pr/<pr>/`.
 - **What makes evidence stale**: for screenshots, walkthroughs and API examples, each app's own
-  sources and what sets each up, so a hub change leaves the controller's captures fresh; for a scenario comparison, the server, `apps/sim`, both agents, the broker,
-  `libs`, the sandbox and the comparison tool; any other kind counts the whole checkout.
+  sources and what sets each up, so a hub change leaves the controller's captures fresh; for a
+  scenario comparison, the server, `apps/sim`, both agents, the broker, `libs`, the sandbox and
+  the comparison tool; any other kind counts the whole checkout.
 - **Copies kept on purpose**: `tools/lib/console.sh` and `tools/lib/failure.sh`, under
   `doctor.allowedCopies`, since the deploy and release scripts source them on boxes with no
   `node_modules`.
