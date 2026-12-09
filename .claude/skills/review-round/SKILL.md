@@ -143,9 +143,9 @@ The PR is then ready to merge. Merging is the user's call: never merge your own 
 ## Present the PR
 
 Once the loop has ended, with a round that found nothing, a `Nits addressed`, or an answered
-round 3, build the deck with the [present](../present/SKILL.md) skill. Every PR can be presented.
-A plan with no showcase still gives the story; with no plan, the deck tells it from the PR body.
-Either way it shows the checks and what review hardened. If `present.sh` says review has not
-ended, it names the round and why: fix the comment's format or finish the loop, never present
-around it. Then, if a reel is wanted, make it with `tools/showcase/reel.sh`, as that skill's last
-step says.
+round 3, build the deck with the [present](../present/SKILL.md) skill. Every PR whose review has
+ended can be presented. A plan with no showcase still gives the story; with no plan, the deck
+tells it from the PR body. Either way it shows the checks and what review hardened. If
+`present.sh` says review has not ended, it names the round and why: fix the comment's format or
+finish the loop, never present around it. Then, if a reel is wanted, make it with
+`tools/showcase/reel.sh`, as that skill's last step says.
