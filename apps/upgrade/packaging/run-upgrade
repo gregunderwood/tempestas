@@ -50,6 +50,15 @@ read_installed_version() {
   fi
 }
 
+# A version apt left part-way, such as one whose start failed, is still there to replace or go back from.
+read_present_version() {
+  local status version
+  read -r status version < <(dpkg-query -W -f '${db:Status-Status} ${Version}\n' "$1" 2>/dev/null || true) || true
+  case "${status:-}" in
+    installed | half-configured | unpacked | half-installed | triggers-awaited | triggers-pending) echo "$version" ;;
+  esac
+}
+
 write_status() {
   local state="$1" reason="$2" installed_version=""
   if [ -n "$package" ]; then
@@ -154,7 +163,7 @@ is_going_back() {
 }
 
 check_request_against_box() {
-  previous_version="$(read_installed_version "$package")"
+  previous_version="$(read_present_version "$package")"
   [ -n "$previous_version" ] || refuse "$package is not installed here, and an upgrade installs nothing new."
   if [ "$package" = "$GOES_BACK_PACKAGE" ] || ! is_going_back; then
     return

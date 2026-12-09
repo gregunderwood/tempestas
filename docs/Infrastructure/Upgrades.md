@@ -49,7 +49,9 @@ The unit refuses, before apt runs:
 - a request id other than letters, digits and dashes;
 - a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`,
   `tempestas-upgrade` and `tempestas-archive-keyring`, or one not installed on the box: an upgrade
-  installs nothing new, and a package removed but not purged counts as not installed;
+  installs nothing new, and a package removed but not purged counts as not installed. One apt left
+  part-way, half-configured or unpacked, still counts as installed, so a failed install can be
+  replaced or gone back from;
 - a version that is not a tempestas version, which `dpkg --validate-version` must also accept: no
   epoch, no revision, no spaces, no path, and no trailing `+` or `-`, which apt would read as
   "install" or "remove" and then install another version than the one checked;

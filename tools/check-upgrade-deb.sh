@@ -62,6 +62,25 @@ CONTROL
   rm -rf "${package_root:?}"
 }
 
+# Kept off the mirror and installed by hand, so dpkg leaves it half-configured as a failed start does.
+build_failing_stand_in_package() {
+  local output_folder="$1" package_root
+  package_root="$(mktemp -d)"
+  mkdir -p "$package_root/DEBIAN"
+  cat >"$package_root/DEBIAN/control" <<CONTROL
+Package: tempestas-agent
+Version: $HALF_CONFIGURED_VERSION
+Architecture: all
+Maintainer: tempestas <packages@tempestas.invalid>
+Description: a stand-in whose install fails
+ Its postinst exits 1.
+CONTROL
+  printf '#!/bin/sh\nexit 1\n' >"$package_root/DEBIAN/postinst"
+  chmod 0755 "$package_root/DEBIAN/postinst"
+  dpkg-deb --root-owner-group --build "$package_root" "$output_folder/tempestas-agent_${HALF_CONFIGURED_VERSION}_all.deb" >/dev/null
+  rm -rf "${package_root:?}"
+}
+
 # The package under test, relabelled one version up, so the unit can be seen upgrading itself.
 build_next_upgrade_package() {
   local output_folder="$1" package_root
@@ -208,6 +227,14 @@ check_upgrading_and_going_back() {
   [ "$(read_status_field request)" = check-while-running ] || fail "a request left during a run was not taken after it"
   expect_status installed "a request left while another ran"
   expect_installed tempestas-agent 9.0.1
+  on_box "! dpkg -i $CHECK_FOLDER/tempestas-agent_${HALF_CONFIGURED_VERSION}_all.deb >/dev/null 2>&1"
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Status}' tempestas-agent")" = half-configured ] ||
+    fail "the failing stand-in was not left half-configured, so this proves nothing"
+  ask_for "check-half-configured tempestas-agent 9.0.0"
+  expect_status installed "tempestas-agent back to 9.0.0 from a half-configured version"
+  expect_installed tempestas-agent 9.0.0
+  ask_for "check-after-half-configured tempestas-agent 9.0.1"
+  expect_status installed "tempestas-agent 9.0.1 again"
 }
 
 expect_refused() {
@@ -368,10 +395,12 @@ WORK="$(mktemp -d)"
 KEYS="$(mktemp -d)"
 trap 'remove_check_containers; rm -rf "${WORK:?}" "${KEYS:?}"' EXIT
 NEXT_UPGRADE_VERSION="$(dpkg-deb --field "$UPGRADE_PACKAGE_FILE" Version)+next"
+HALF_CONFIGURED_VERSION=9.0.2
 cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$WORK/"
 make_signing_key "$KEYS/release" "check release <release@tempestas.invalid>"
 make_signing_key "$KEYS/other" "someone else <other@tempestas.invalid>"
 make_repository
+build_failing_stand_in_package "$WORK"
 chmod -R a+rX "$WORK"
 
 for BOX_RELEASE in "${BOX_RELEASES[@]}"; do
