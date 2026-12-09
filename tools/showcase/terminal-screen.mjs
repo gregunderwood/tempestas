@@ -12,9 +12,9 @@ const RGB_COLOUR_MODE = 2;
 const PRIVATE_MODE_PREFIX = '?';
 const ALTERNATE_SCREEN_MODES = new Set([47, 1047, 1049]);
 const SET_MODE = 'h';
-const SAVE_CURSOR = '7';
-const RESTORE_CURSOR = '8';
 const RESET_MODE = 'l';
+// Sequences such as the kitty keyboard's CSI >1u reuse finals this screen acts on, so any other private prefix is ignored.
+const IGNORED_PRIVATE_PREFIXES = new Set(['<', '=', '>']);
 
 export const ANSI_COLOURS = [
   '#1d1f21',
@@ -203,8 +203,8 @@ export class TerminalScreen {
   // A zero or missing edge means the screen's own, as terminals read it.
   setScrollRegion(parameters) {
     const top = (parameters[0] || 1) - 1;
-    const bottom = (parameters[1] || this.rows) - 1;
-    if (top >= bottom || bottom >= this.rows) return;
+    const bottom = Math.min(parameters[1] || this.rows, this.rows) - 1;
+    if (top >= bottom) return;
     this.scrollTop = top;
     this.scrollBottom = bottom;
     this.moveCursorTo(0, 0);
@@ -215,6 +215,7 @@ export class TerminalScreen {
       row: this.cursorRow,
       column: this.cursorColumn,
       style: this.style,
+      isWrapPending: this.isWrapPending,
     };
   }
 
@@ -222,7 +223,25 @@ export class TerminalScreen {
     if (this.savedCursor === null) return;
     this.moveCursorTo(this.savedCursor.row, this.savedCursor.column);
     this.style = this.savedCursor.style;
-    this.isWrapPending = false;
+    this.isWrapPending = this.savedCursor.isWrapPending;
+  }
+
+  // Inside a scrolling region, up and down stop at its edges; outside it, at the screen's.
+  moveCursorUp(count) {
+    const topmost = this.cursorRow >= this.scrollTop ? this.scrollTop : 0;
+    this.moveCursorTo(
+      Math.max(this.cursorRow - count, topmost),
+      this.cursorColumn,
+    );
+  }
+
+  moveCursorDown(count) {
+    const bottommost =
+      this.cursorRow <= this.scrollBottom ? this.scrollBottom : this.rows - 1;
+    this.moveCursorTo(
+      Math.min(this.cursorRow + count, bottommost),
+      this.cursorColumn,
+    );
   }
 
   returnCarriage() {
@@ -247,8 +266,11 @@ export class TerminalScreen {
     if (text.length < 2) return 0;
     if (text[1] === '[') return this.readControlSequence(text);
     if (text[1] === ']') return readOperatingSystemCommand(text);
-    if (text[1] === SAVE_CURSOR) this.saveCursor();
-    if (text[1] === RESTORE_CURSOR) this.restoreCursor();
+    const escapes = {
+      7: () => this.saveCursor(),
+      8: () => this.restoreCursor(),
+    };
+    escapes[text[1]]?.();
     return 2;
   }
 
@@ -267,14 +289,15 @@ export class TerminalScreen {
       this.setPrivateModes(parameterText.slice(1), final);
       return;
     }
+    if (IGNORED_PRIVATE_PREFIXES.has(parameterText[0])) return;
     const parameters = parameterText
       .split(';')
       .map((parameter) => (parameter === '' ? null : Number(parameter)));
     const first = parameters[0] ?? DEFAULT_PARAMETER;
     const controlSequences = {
       m: () => this.applyGraphicRendition(parameters),
-      A: () => this.moveCursorTo(this.cursorRow - first, this.cursorColumn),
-      B: () => this.moveCursorTo(this.cursorRow + first, this.cursorColumn),
+      A: () => this.moveCursorUp(first),
+      B: () => this.moveCursorDown(first),
       C: () => this.moveCursorTo(this.cursorRow, this.cursorColumn + first),
       D: () => this.moveCursorTo(this.cursorRow, this.cursorColumn - first),
       E: () => this.moveCursorTo(this.cursorRow + first, 0),
@@ -286,8 +309,8 @@ export class TerminalScreen {
       K: () => this.eraseInLine(parameters[0] ?? 0),
       J: () => this.eraseInDisplay(parameters[0] ?? 0),
       r: () => this.setScrollRegion(parameters),
-      s: () => this.saveCursor(),
-      u: () => this.restoreCursor(),
+      s: () => parameterText === '' && this.saveCursor(),
+      u: () => parameterText === '' && this.restoreCursor(),
     };
     controlSequences[final]?.();
   }

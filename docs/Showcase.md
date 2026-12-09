@@ -330,10 +330,9 @@ tools/showcase/terminal.sh --local <id> -- <command>...                 # into d
   than 2 s is cut to 2 s. The command runs in the checkout, with stdin closed, through `env`, so
   leading `NAME=value` words set variables as they would at a shell prompt.
 - **It is drawn by our own renderer**: [`terminal-screen.mjs`](../tools/showcase/terminal-screen.mjs)
-  plays the output into a screen that knows colours, carriage returns, cursor moves and saves,
-  erases, the alternate screen a menu draws on, and scrolling regions such as the one apt keeps its
-  progress bar under, and
-  [`terminal-render.mjs`](../tools/showcase/terminal-render.mjs) draws a frame each time the screen
+  plays the output into a screen that knows colours, carriage returns, cursor moves and saves, and
+  erases. It also knows the alternate screen a menu draws on, and the scrolling region apt keeps its
+  progress bar under. [`terminal-render.mjs`](../tools/showcase/terminal-render.mjs) draws a frame each time the screen
   changes in the Chrome the reel uses, then encodes the frames with the reel's frame size, rate and
   H.264 settings from `video-encoding.mjs`. The last screen is held for 3 s and kept as
   `terminal.png`. The GIF is made with `SHOWCASE_GIF_FILTER` from `tools/lib/ffmpeg.sh`, as the
