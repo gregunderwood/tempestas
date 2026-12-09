@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   ACTS,
   ON_SCREEN_WORDS_AT_MOST,
@@ -756,6 +757,25 @@ describe('the narration of an answered finding', () => {
       /Left: The card now reads the revision from the node's state\./,
     );
     assert.doesNotMatch(narration, /Declined|not on the PR/);
+  });
+
+  it('reads a fix that opens with a link as the sentence after it, on the slide and aloud (#269)', () => {
+    const comments = [1, 2].map((part) => ({
+      id: part,
+      body: readFileSync(
+        new URL(`./review-fixtures/pr-269-${part}.md`, import.meta.url),
+        'utf8',
+      ),
+    }));
+    const review = findScene(
+      buildStoryboard(buildInputs({ comments })),
+      'review',
+    );
+    const doneWhenFix =
+      "A linked comment says waits under 3 s play at real speed, node-configuration's 1.9 s wait on sim-pi plays at real speed on screen, and node-update's 8 s waits are the time-lapse proof.";
+    assert.equal(review.content.findings[1].fix, doneWhenFix);
+    assert.ok(review.narration.includes(`Fixed: ${doneWhenFix}`));
+    assert.doesNotMatch(review.narration, /https:/);
   });
 });
 
