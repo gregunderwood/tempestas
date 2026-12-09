@@ -8,6 +8,7 @@ on:
       - apps/hub-web/**
       - libs/domain/**
       - nx.json
+      - package.json
       - tsconfig.base.json
       - deploy/hub/**
       - infra/hub/package-lock.json
@@ -57,8 +58,9 @@ jobs:
             echo "Give the full 40-character commit SHA, not '$ROLLBACK_SHA'."
             exit 1
           fi
-          if ! git merge-base --is-ancestor "$ROLLBACK_SHA" origin/main; then
-            echo "$ROLLBACK_SHA is not on main, so it was never reviewed and gated; refusing to deploy it."
+          # The first-parent line holds only the commits main itself was gated at, not a merged branch's own.
+          if ! git rev-list --first-parent origin/main | grep -qx "$ROLLBACK_SHA"; then
+            echo "$ROLLBACK_SHA is not a commit main itself was at, so it was never gated as main; refusing to deploy it."
             exit 1
           fi
 
