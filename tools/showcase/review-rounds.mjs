@@ -91,7 +91,9 @@ const ANSWER_RATING_REACH = 40;
 const ANSWER_OUTCOME_LEAD =
   /^(?:\*\*)?(?:fixed|left|declined|added|done)\b(?:[^`.:]|`[^`]*`)*?[.:](?:\*\*)?(?=\s|$)\s*/i;
 const BARE_OUTCOME_LEAD =
-  /^(?:fixed|left|declined|added|done|kept)[.:](?=\s|$)\s*/i;
+  /^(?:partly fixed|partially fixed|not fixed|fixed|left|declined|added|done|kept)[.:](?=\s|$)\s*/i;
+const FIXED_IN_LEAD =
+  /^(?:partly fixed|partially fixed|fixed|added|done) in (?:`[^`]*`|[.:](?!\s)|[^`.:])+?[.:](?=\s+\S)\s*/i;
 const LEADING_URL = /^(https?:\/\/\S+?)([.,:;]?)(?=\s|$)\s*/;
 const SENTENCE_GLUE = /^[:;,—-]\s*/;
 const STARTS_LOWERCASE = /^[a-z]/;
@@ -231,14 +233,14 @@ function readAnswerLead(firstLine) {
   return readBoldLead(firstLine) ?? firstLine.slice(0, ANSWER_RATING_REACH);
 }
 
-// Many reasons open "Left the ..." or "Kept the ...", so with no bold lead only a bare "Left." or "Kept:" counts as one.
+// Many reasons open "Left the ..." or "Kept the ...", so with no bold lead only a bare "Left." or a "Fixed in <ref>:" with more after it counts as one.
 function dropAnswerLead(text) {
   const lead = readBoldLead(text);
   if (lead) {
     const afterLead = text.slice(lead.length + 4).replace(/^[\s:.,—-]+/, '');
     return afterLead.replace(ANSWER_OUTCOME_LEAD, '');
   }
-  return text.replace(BARE_OUTCOME_LEAD, '');
+  return text.replace(BARE_OUTCOME_LEAD, '').replace(FIXED_IN_LEAD, '');
 }
 
 function numberByRating(items) {

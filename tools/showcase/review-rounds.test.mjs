@@ -662,6 +662,42 @@ describe('the outcome of each answer the review-round skill offers', () => {
     );
   });
 
+  it('takes a "Fixed in <ref>" lead off when more follows it', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed in a9855f2. The relay now starts off.
+2. Fixed in a9855f2: the relay now starts off.
+3. Fixed in \`mqtt-contract.ts\` and MQTT Contract.md: the revision is null.
+4. Fixed in the PR body.
+5. Left in place, since the old name says more.`);
+    assert.deepEqual(
+      answers.map((answer) => [answer.outcome, answer.text]),
+      [
+        ['fixed', 'The relay now starts off.'],
+        ['fixed', 'the relay now starts off.'],
+        ['fixed', 'the revision is null.'],
+        ['fixed', 'Fixed in the PR body.'],
+        ['left', 'Left in place, since the old name says more.'],
+      ],
+    );
+  });
+
+  it('takes a bare partly fixed or not fixed lead off too', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Partly fixed: the relay starts off; the fan does not.
+2. Partially fixed. The retry count shows.
+3. Not fixed. The two scripts differ.`);
+    assert.deepEqual(
+      answers.map((answer) => [answer.outcome, answer.text]),
+      [
+        ['partly fixed', 'the relay starts off; the fan does not.'],
+        ['partly fixed', 'The retry count shows.'],
+        ['declined', 'The two scripts differ.'],
+      ],
+    );
+  });
+
   it('keeps #237’s plain "Left for #225, where …" answer whole', () => {
     const roundFourAddressed = readRealComments(237, 8).at(-1);
     const leftAnswer = parseAnswers(roundFourAddressed.body).find(
