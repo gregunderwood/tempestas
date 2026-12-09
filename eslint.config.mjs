@@ -26,9 +26,8 @@ export default [
               onlyDependOnLibsWithTags: ['type:domain'],
             },
             {
-              // A demo checks its box with the rule in tools/demo-box before it records.
               sourceTag: 'type:e2e',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:tooling'],
+              onlyDependOnLibsWithTags: ['type:domain'],
             },
             {
               // Interfaces and consts only, so the web app, API and Python agents can all consume it.

@@ -16,6 +16,7 @@
       "npx nx test server --coverage",
       "npx nx test hub --coverage",
       "tools/typecheck-ptah-scripts.sh",
+      "tools/check-demo-box-rule.sh",
       "ptah doctor"
     ],
     "checkName": "gate"
@@ -259,7 +260,10 @@
     ]
   },
   "terminal": {
-    "refusedHosts": ["elantris", "patji", "braize", "taldain"]
+    "refusedHosts": ["elantris", "patji", "braize"]
+  },
+  "demos": {
+    "devBoxes": ["taldain"]
   },
   "evidenceDependencies": {
     "scenario-comparison": [

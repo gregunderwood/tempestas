@@ -1,6 +1,6 @@
 import { test } from '@playwright/test';
 import { recordWalkthrough, type Walkthrough } from 'ptah/walkthrough';
-import { readBoxName } from '@tempestas/demo-box';
+import { readBoxName } from 'ptah/showcase/dev-box-rule.mjs';
 import { TEMPESTAS_PAGE_PARTS } from './walkthrough';
 
 // A demo sets a dev box up as the viewer would, so it has no prepare or cleanUp, and no stack fixtures.

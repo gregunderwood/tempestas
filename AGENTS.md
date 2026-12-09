@@ -49,6 +49,7 @@ npx nx test server --coverage         # also the gate: thresholds are checked ON
 npx nx test hub --coverage            # and the hub's sign-in and session thresholds
                                       # GitHub Actions runs both on every PR: .github/workflows/gate.yml
 tools/typecheck-ptah-scripts.sh       # local gate only: the walkthrough and demo scripts that import ptah
+tools/check-demo-box-rule.sh          # local gate only: the demo config refuses every refused host, lists on the dev box
 ptah doctor                           # local gate only: no local copy of a ptah skill or tool
 npx nx test server                    # one project
 npx nx e2e web-e2e                    # Playwright smoke test, stubbed API and socket; not in the gate
@@ -86,7 +87,7 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
   [.claude/settings.json](.claude/settings.json), gives every session the rules and the four
   skills below, and its tools run as `ptah`, configured by [ptah.config.json](ptah.config.json).
   Both are pinned to the same ptah release, moved together. Install both once per machine:
-  `npm install -g github:gregunderwood/ptah#v0.4.0` and
+  `npm install -g github:gregunderwood/ptah#v0.5.0` and
   `claude plugin install ptah@ptah --scope project`. ptah is private and never runs in CI; its
   `ptah doctor` runs in the local gate.
   **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).

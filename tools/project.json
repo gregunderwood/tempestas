@@ -9,7 +9,7 @@
       "cache": true,
       "inputs": ["default"],
       "options": {
-        "command": "node --test tools/lib/*.test.mjs tools/sandbox/*.test.mjs tools/scenario-comparison/*.test.mjs tools/demo-box/*.test.mjs"
+        "command": "node --test tools/lib/*.test.mjs tools/sandbox/*.test.mjs tools/scenario-comparison/*.test.mjs"
       }
     }
   }

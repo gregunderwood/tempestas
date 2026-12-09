@@ -31,10 +31,10 @@ page parts, the demos, and the scenario comparison.
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the private
   `gregunderwood/ptah` repo, fetched with your own git credentials.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.4.0`, which puts `ptah` on your `PATH`. ptah is
+  `npm install -g github:gregunderwood/ptah#v0.5.0`, which puts `ptah` on your `PATH`. ptah is
   private and stays out of CI, so no workflow needs a token for it. Run it as `ptah`, not
   `npx ptah`: without the global install, `npx` fetches an unrelated public package of that name.
-- **Both are pinned to the same ptah release**, `v0.4.0`: the tools by the tag you install, and the
+- **Both are pinned to the same ptah release**, `v0.5.0`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
   the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
   in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
@@ -77,8 +77,8 @@ page parts, the demos, and the scenario comparison.
   `walkthrough()` on the e2e stack's fixtures, and the Angular Material page parts the recorder
   needs
 - [../apps/web-e2e/src/support/demo.ts](../apps/web-e2e/src/support/demo.ts) and
-  [../tools/demo-box/demo-box.mjs](../tools/demo-box/demo-box.mjs) — demos on the dev box, and
-  which box they may record on
+  [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts) — demos
+  on the dev box, and the check, with ptah's rule, of which box they may record on
 - [../tools/scenario-comparison/compare.sh](../tools/scenario-comparison/compare.sh) — plays the
   plan's sandbox scenarios at the merge-base and at head, and posts the comparison
 
@@ -86,7 +86,8 @@ page parts, the demos, and the scenario comparison.
 
 [../ptah.config.json](../ptah.config.json) tells ptah:
 
-- **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck and
+- **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck, the demo
+  config's box check, [../tools/check-demo-box-rule.sh](../tools/check-demo-box-rule.sh), and
   `ptah doctor`, and the `gate` check `present` waits for.
 - **The safety doc and its triggers**: [Safety.md](Safety.md), read first by the planner and the
   reviewer, and a safety item made mandatory, when a change touches anything Safety.md governs:
@@ -109,7 +110,8 @@ page parts, the demos, and the scenario comparison.
 - **How to record**: the controller's walkthroughs and video through `tools/e2e-stack.sh` on 7030
   and 4230, the hub's walkthroughs through `tools/hub-e2e-stack.sh` on 7330 and 4330; red-green
   specs by the Nx project holding them, found by its `project.json`.
-- **Which hosts a terminal recording may never name**: elantris, patji, braize and taldain.
+- **Which hosts a terminal recording may never name**: elantris, patji and braize.
+- **The dev box**: taldain, which only a recording under `--local` may reach.
 - **Where media goes**: the `tempestas-pr-media` stack in `ca-central-1`, through the `wayfinder`
   profile, under `pr/tempestas/<pr>/`. PRs captured before ptah keep their media under `pr/<pr>/`.
 - **What makes evidence stale**: for screenshots, walkthroughs and API examples, each app's own
@@ -184,19 +186,28 @@ DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demo
   what the viewer is meant to do, and they stay done. The box's name comes from its address, so a
   script never spells one out.
 - **Only a dev box.** [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts)
-  refuses any box but taldain before a browser opens: elantris, patji and braize are production
-  boxes, and an address by number could be any of them.
+  refuses any box the adapter's `demos.devBoxes` does not list before a browser opens, with ptah's
+  rule: elantris, patji and braize are production boxes, and an address by number could be any of
+  them.
 - **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 goes to
   `dist/showcase/local/demos/<name>/`.
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
 
-ptah has no demo mode yet, so this runs Playwright directly and makes no GIF:
-[ptah#16](https://github.com/gregunderwood/ptah/issues/16). Nor can a terminal session reach the
-dev box yet, for the install chapter's typed session: [ptah#13](https://github.com/gregunderwood/ptah/issues/13).
-Its step script stays here, in
+This runs Playwright directly, not `ptah walkthrough --local --box`, so it makes no GIF: the
+adapter's `demos` section names only the dev box so far, not the demos' folder or recorder
+([#369](https://github.com/gregunderwood/tempestas/issues/369)).
+
+The install chapter is a typed session on the dev box, recorded only under `--local`:
+
+```bash
+ptah terminal --local install-first-controller -- \
+  ptah typed-session tools/demo-box/install-first-controller.steps
+```
+
+Its step script,
 [../tools/demo-box/install-first-controller.steps](../tools/demo-box/install-first-controller.steps),
-ready for when it does.
+installs for real, so run it on a box purged for the purpose.
 
 ## Comparing scenarios
 
@@ -258,13 +269,11 @@ ptah's `present` does not read either yet, so its deck shows such a proof as pla
 
 ## What ptah does not do yet
 
-tempestas dropped its copies of the tools when it moved to ptah, including five changes made here
+tempestas dropped its copies of the tools when it moved to ptah, including changes made here
 while ptah was being extracted. Each is a ptah issue rather than a copy kept here:
 
-- Typed terminal sessions on the dev box: [ptah#13](https://github.com/gregunderwood/ptah/issues/13)
 - apt's pinned progress bar in a terminal recording: [ptah#14](https://github.com/gregunderwood/ptah/issues/14)
 - A review answer's bare or linked lead, read by `present`: [ptah#15](https://github.com/gregunderwood/ptah/issues/15)
-- Demos on the dev box: [ptah#16](https://github.com/gregunderwood/ptah/issues/16)
 - A scenario run proving a safety item, in `present` (#325): [ptah#23](https://github.com/gregunderwood/ptah/issues/23)
 - Waiting for the app's own setup before sending API requests: [ptah#20](https://github.com/gregunderwood/ptah/issues/20)
 
