@@ -6,9 +6,8 @@ import {
 
 const ACTION_TIMEOUT_MILLISECONDS = 15_000;
 
-// The hub stack is the fake issuer, the hub and hub-web, started as docs/Infrastructure/Hub.md says.
-const baseURL =
-  process.env['HUB_WALKTHROUGH_BASE_URL'] ?? 'http://localhost:4300';
+// tools/hub-e2e-stack.sh starts the fake issuer, the hub and hub-web and passes the URL hub-web answers on.
+const baseURL = process.env['HUB_WALKTHROUGH_BASE_URL'];
 
 // Walkthroughs are recordings for people, not tests, so they never retry and run one at a time.
 export default defineConfig({
