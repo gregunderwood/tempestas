@@ -1,4 +1,4 @@
-// What a terminal recording may do: reach no real host except a dev box under --local, and type no credential it cannot mask. terminal.sh's check and typed-session.mjs both apply it.
+// What a recording may do: reach no real host except a dev box under --local, and type no credential it cannot mask. terminal.sh, typed-session.mjs, walkthrough.sh and the demo config all apply it.
 
 import { isSecretLookingName } from './api-examples.mjs';
 import { listTypedSecrets, listTypedTexts } from './typed-steps.mjs';
@@ -14,6 +14,56 @@ export function findRealHostsNamed(texts) {
   const joinedText = texts.join(' ');
   return REAL_HOSTS.filter((host) =>
     new RegExp(`\\b${host}\\b`, 'i').test(joinedText),
+  );
+}
+
+const WEB_SCHEMES = ['http:', 'https:'];
+const LOCAL_DOMAIN_SUFFIX = '.local';
+const EXAMPLE_BOX_ADDRESS = 'http://taldain:7000';
+
+export function readBoxName(address) {
+  const hostname = new URL(address).hostname.toLowerCase();
+  return hostname.endsWith(LOCAL_DOMAIN_SUFFIX)
+    ? hostname.slice(0, -LOCAL_DOMAIN_SUFFIX.length)
+    : hostname;
+}
+
+// A box is named exactly, never given by number or under another domain, so an address cannot quietly point at a production box.
+export function describeBoxAddressRefusals(address) {
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    return [
+      `the box address is not an address, such as ${EXAMPLE_BOX_ADDRESS}.`,
+    ];
+  }
+  if (url.username || url.password) {
+    return [
+      'the box address carries a username or password. Give the box by name alone.',
+    ];
+  }
+  if (!WEB_SCHEMES.includes(url.protocol)) {
+    return [
+      `the box address is not a web address. Give one such as ${EXAMPLE_BOX_ADDRESS}.`,
+    ];
+  }
+  if (DEV_BOXES.includes(readBoxName(address))) return [];
+  const productionBox = findProductionBoxNamedIn(url.hostname);
+  if (productionBox) {
+    return [
+      `${url.host} names ${productionBox}, a production box. A demo records only on a dev box: ${DEV_BOXES.join(', ')}.`,
+    ];
+  }
+  return [
+    `${url.host} is not a dev box. Give one by name: ${DEV_BOXES.map((box) => `http://${box}:7000`).join(', ')}.`,
+  ];
+}
+
+function findProductionBoxNamedIn(hostname) {
+  const labels = hostname.toLowerCase().split('.');
+  return REAL_HOSTS.filter((host) => !DEV_BOXES.includes(host)).find((host) =>
+    labels.includes(host),
   );
 }
 

@@ -30,7 +30,8 @@ Four pieces make a showcase, each run by a skill:
 - [../tools/showcase/showcase-plan.mjs](../tools/showcase/showcase-plan.mjs) — parses, validates and renders a plan; import it rather than parsing the comment again
 - [../tools/showcase/api-capture.sh](../tools/showcase/api-capture.sh) — runs the plan's API requests at the merge-base and at head, and posts them
 - [../tools/showcase/api-examples.mjs](../tools/showcase/api-examples.mjs) — resolves braces, redacts secrets, picks the `ApiErrorCode` and renders the comment
-- [../tools/showcase/walkthrough.sh](../tools/showcase/walkthrough.sh) — records the paced walkthroughs, and posts them with a player
+- [../tools/showcase/walkthrough.sh](../tools/showcase/walkthrough.sh) — records the paced walkthroughs, and posts them with a player; or records demos on a dev box, posting nothing
+- [../tools/showcase/recording-rules.mjs](../tools/showcase/recording-rules.mjs) — which hosts a recording may reach, for the terminal sessions and the demos; [../tools/showcase/check-box.mjs](../tools/showcase/check-box.mjs) checks a demo's box
 - [../tools/pr-video.sh](../tools/pr-video.sh) — records the stack specs, and posts them with a player
 - [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh) — makes each capture tool wait its turn for its stack, and names the run it waits for
 - [../tools/showcase/red-green.sh](../tools/showcase/red-green.sh) — runs the plan's regression specs at the merge-base and at head, and posts the proof
@@ -516,6 +517,31 @@ WALKTHROUGH_TEMPO=present npx nx record-walkthroughs web-e2e   # slower, with la
   a `walkthrough` item per walkthrough in `dist/showcase/<pr>/manifest.json`.
 - **`record-walkthroughs` is not in the gate.** It runs every walkthrough on the e2e stack, so a
   walkthrough that no longer matches the app fails the next time anyone records it.
+
+### A demo on the dev box
+
+A walkthrough runs on the e2e stack's simulated nodes and puts them back. The install demo needs
+the opposite: a real box set up the way its viewer will set up theirs, and left that way. A demo
+does that, against the dev box's own web app:
+
+```bash
+tools/showcase/walkthrough.sh --local --box http://taldain:7000 admit-the-box
+```
+
+- **The scripts are `apps/web-e2e/src/demos/*.demo.ts`**, written with the same verbs and recorded
+  by the same recorder, so the pacing, captions, cursor, chapter cards and encoding match the
+  walkthroughs. A demo has no `prepare` or `cleanUp`: its steps are what the viewer is meant to do,
+  and they stay done. The box's name comes from its address, so a script never spells one out.
+- **Only a dev box, only under `--local`.** The box is given by name, today only taldain; elantris,
+  patji and braize are refused as production boxes, and an address by number is refused since it
+  could be any of them. Both `walkthrough.sh` and
+  [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts) check it,
+  before a browser opens. A walkthrough written for the stack is refused against a box.
+- **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 and GIF go to
+  `dist/showcase/local/demos/<name>/`.
+- **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
+  a demo that failed part-way is rerun on a box purged and reinstalled, as the install chapter does.
+  Check each locator against the box's pages first, without clicking.
 
 ### Video of a PR
 
