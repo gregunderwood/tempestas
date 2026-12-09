@@ -1,0 +1,22 @@
+:host {
+  display: block;
+  width: min(440px, 100%);
+}
+
+.panel {
+  padding: 8px;
+}
+
+mat-card-content {
+  padding-top: 16px;
+}
+
+.problem {
+  margin: 0;
+  color: var(--mat-sys-error);
+}
+
+.detail {
+  margin: 0 0 8px;
+  color: var(--mat-sys-on-surface-variant);
+}
