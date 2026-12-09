@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApiErrorCode, type HubSessionSummary } from '@tempestas/domain';
 import { type FindOptionsWhere, IsNull, MoreThan, Repository } from 'typeorm';
@@ -20,6 +20,8 @@ export class SessionEndedError extends Error {}
 
 @Injectable()
 export class SessionsService {
+  private readonly logger = new Logger(SessionsService.name);
+
   constructor(
     @InjectRepository(SessionEntity)
     private readonly sessions: Repository<SessionEntity>,
@@ -50,7 +52,7 @@ export class SessionsService {
       : null;
     const outcome = decideRefresh(storedToken, session, this.clock.now());
     if (outcome === 'token-reused' && session) {
-      await this.endSession(session.id);
+      await this.endSessionForReuse(session.id);
     }
     if (outcome !== 'rotate' || !storedToken) {
       throw new SessionEndedError(outcome);
@@ -58,7 +60,7 @@ export class SessionsService {
     // Losing this race means another request used the token first, so it was copied.
     const isFirstUse = await this.markUsed(storedToken);
     if (!isFirstUse) {
-      await this.endSession(storedToken.sessionId);
+      await this.endSessionForReuse(storedToken.sessionId);
       throw new SessionEndedError('token-reused');
     }
     await this.sessions.update(
@@ -98,12 +100,8 @@ export class SessionsService {
     return storedToken?.sessionId ?? null;
   }
 
-  async endSession(sessionId: string): Promise<boolean> {
-    const result = await this.sessions.update(
-      { id: sessionId, endedAt: IsNull() },
-      { endedAt: this.clock.now() },
-    );
-    return result.affected === 1;
+  endSession(sessionId: string): Promise<boolean> {
+    return this.endSessionWhere({ id: sessionId, endedAt: IsNull() });
   }
 
   async listLive(): Promise<HubSessionSummary[]> {
@@ -122,12 +120,27 @@ export class SessionsService {
   }
 
   async revoke(sessionId: string): Promise<void> {
-    if (!(await this.endSession(sessionId))) {
+    if (!(await this.endSessionWhere({ id: sessionId, ...this.isLive() }))) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
         message: 'No live session has that id',
       });
     }
+  }
+
+  // A reused refresh token is the one sign a session's cookie was copied, so it must be seen.
+  private async endSessionForReuse(sessionId: string): Promise<void> {
+    await this.endSession(sessionId);
+    this.logger.warn(`Refresh token reused; ended session ${sessionId}`);
+  }
+
+  private async endSessionWhere(
+    criteria: FindOptionsWhere<SessionEntity>,
+  ): Promise<boolean> {
+    const result = await this.sessions.update(criteria, {
+      endedAt: this.clock.now(),
+    });
+    return result.affected === 1;
   }
 
   private isLive(): Pick<

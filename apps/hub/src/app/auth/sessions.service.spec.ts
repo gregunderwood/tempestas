@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import {
   buildHubConfig,
   buildPerson,
@@ -87,6 +87,23 @@ describe('SessionsService', () => {
     expect(await sessions.findSignedInPerson(issued.sessionId)).toBeNull();
   });
 
+  it('logs which session a reused refresh token ended, and never the token', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const first = await sessions.start('person-visitor', null);
+    await sessions.refresh(first.refreshToken);
+    await expect(sessions.refresh(first.refreshToken)).rejects.toThrow(
+      SessionEndedError,
+    );
+    const logged = warn.mock.calls.map(([message]) => String(message));
+    expect(logged).toEqual([
+      `Refresh token reused; ended session ${first.sessionId}`,
+    ]);
+    expect(logged.join('\n')).not.toContain(first.refreshToken);
+    warn.mockRestore();
+  });
+
   it('refuses a refresh token that is missing, unknown or expired', async () => {
     const issued = await sessions.start('person-visitor', null);
     await expect(sessions.refresh(undefined)).rejects.toBeInstanceOf(
@@ -145,6 +162,17 @@ describe('SessionsService', () => {
       kept.sessionId,
     ]);
     expect(await sessions.findSignedInPerson(abandoned.sessionId)).toBeNull();
+  });
+
+  it('revokes only a session on the live list', async () => {
+    const lapsed = await sessions.start('person-visitor', null);
+    tables.clock.advanceMilliseconds(REFRESH_TOKEN_LIFETIME_MS + 1);
+    await expect(sessions.revoke(lapsed.sessionId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(sessions.revoke('no-such-session')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 
   it('says whether ending a session ended anything', async () => {

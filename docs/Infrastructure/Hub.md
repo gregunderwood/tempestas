@@ -44,9 +44,10 @@ relay. Reaching a site's dashboard through the hub is a later issue, with its ow
    else is.
 
 A failed or refused sign-in is logged as a warning with its reason, such as
-`Sign-in refused: not-invited`, never with the email or a token. A wrong client secret or redirect
-URI shows as `Sign-in failed: server responded with an error in the response body`, so look there
-first when the Google client is new.
+`Sign-in refused: not-invited`, never with the email or a token. A wrong client ID, secret or
+redirect URI shows as `Sign-in failed: the provider answered 401 invalid_client (…)`, so look
+there first when the Google client is new. A reused refresh token is logged too, by session id
+only: `Refresh token reused; ended session <id>`.
 
 Every sign-in happens at the hub's own address, because Google does not accept wildcard callback
 URLs. A site's subdomain will get its own cookie from a single-use ticket instead (#328, #329).
@@ -56,7 +57,10 @@ URLs. A site's subdomain will get its own cookie from a single-use ticket instea
 - **An access cookie** (15 minutes) names the session, signed with `HUB_SESSION_KEY`. Every
   request also checks that the session is live, so the owner's revoke takes effect at once.
 - **A refresh cookie** (14 days) is rotated on every use, and only its hash is stored. A used
-  refresh token coming back means it was copied, so the whole session ends.
+  refresh token coming back means it was copied, so the whole session ends. Two tabs refreshing at
+  the same moment, as when a browser restores both after the access cookie has lapsed, look the same
+  and sign the person out. That fails safe, so there is no grace window for a token just rotated;
+  add one only if it bites.
 - **A session expires** when its latest refresh token does, so one abandoned without signing out
   drops off the owner's list after 14 days.
 - **All cookies are host-only**, `Secure`, `HttpOnly`, and named `__Host-…`, so a page served from
