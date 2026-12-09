@@ -70,46 +70,166 @@
       "tools/lib/fake-stack.sh"
     ]
   },
-  "app": {
-    "start": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" start",
-    "stop": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" stop",
-    "ports": {
-      "screenshots": {
-        "server": 7020,
-        "web": 4220
+  "apps": {
+    "web": {
+      "start": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" start",
+      "stop": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" stop",
+      "ports": {
+        "screenshots": {
+          "server": 7020,
+          "web": 4220
+        },
+        "apiExamples": {
+          "server": 7050,
+          "web": 4250
+        }
       },
-      "apiExamples": {
-        "server": 7050,
-        "web": 4250
+      "readyPath": "/",
+      "apiReadyPath": "/api/nodes",
+      "apiPrefix": "/api",
+      "curlBaseUrl": "http://localhost:7000",
+      "routes": {
+        "fromSources": {
+          "pageFiles": [
+            {
+              "file": "apps/web/src/app/app.routes.ts",
+              "prefix": ""
+            },
+            {
+              "file": "apps/web/src/app/features/reports/report-tabs.ts",
+              "prefix": "reports"
+            }
+          ],
+          "controllerFolder": "apps/server/src/app",
+          "controllerSuffix": ".controller.ts",
+          "apiPrefix": "/api"
+        }
+      },
+      "walkthroughs": {
+        "folder": "apps/web-e2e/src/walkthroughs",
+        "suffix": ".walk.ts",
+        "record": "E2E_STACK_PLAYWRIGHT_CONFIG=apps/web-e2e/playwright.walkthrough.config.ts tools/with-ptah.sh tools/e2e-stack.sh",
+        "recordingsFolder": "dist/showcase/walkthroughs"
+      },
+      "evidenceDependencies": {
+        "screenshots": [
+          "apps/web/src/",
+          "apps/web/public/",
+          "apps/web/project.json",
+          "apps/web/proxy.conf.json",
+          "apps/server/src/",
+          "apps/server/webpack.config.js",
+          "libs/",
+          "package-lock.json",
+          "tools/showcase-app.sh",
+          "tools/seed-reading-history.mjs",
+          "tools/seed-runtime-history.mjs",
+          "tools/lib/"
+        ],
+        "walkthrough": [
+          "apps/web/src/",
+          "apps/web/public/",
+          "apps/web/project.json",
+          "apps/web/proxy.conf.json",
+          "apps/server/src/",
+          "apps/server/webpack.config.js",
+          "libs/",
+          "package-lock.json",
+          "apps/web-e2e/src/support/",
+          "apps/web-e2e/src/stack/",
+          "apps/web-e2e/playwright.walkthrough.config.ts",
+          "tools/e2e-stack.sh",
+          "tools/lib/"
+        ],
+        "api-examples": [
+          "apps/server/src/",
+          "apps/server/webpack.config.js",
+          "libs/",
+          "package-lock.json",
+          "tools/showcase-app.sh",
+          "tools/lib/"
+        ]
       }
     },
-    "readyPath": "/",
-    "apiReadyPath": "/api/nodes",
-    "apiPrefix": "/api",
-    "curlBaseUrl": "http://localhost:7000"
-  },
-  "routes": {
-    "fromSources": {
-      "pageFiles": [
-        {
-          "file": "apps/web/src/app/app.routes.ts",
-          "prefix": ""
+    "hub": {
+      "start": "\"$PTAH_PROJECT_ROOT/tools/hub-showcase-app.sh\" start",
+      "stop": "\"$PTAH_PROJECT_ROOT/tools/hub-showcase-app.sh\" stop",
+      "ports": {
+        "screenshots": {
+          "server": 7320,
+          "web": 4320
         },
-        {
-          "file": "apps/web/src/app/features/reports/report-tabs.ts",
-          "prefix": "reports"
+        "apiExamples": {
+          "server": 7350,
+          "web": 4350
         }
-      ],
-      "controllerFolder": "apps/server/src/app",
-      "controllerSuffix": ".controller.ts",
-      "apiPrefix": "/api"
+      },
+      "readyPath": "/sign-in",
+      "apiReadyPath": "/api/health",
+      "apiPrefix": "/api",
+      "curlBaseUrl": "http://localhost:7100",
+      "routes": {
+        "fromSources": {
+          "pageFiles": [
+            {
+              "file": "apps/hub-web/src/app/app.routes.ts",
+              "prefix": ""
+            }
+          ],
+          "controllerFolder": "apps/hub/src/app",
+          "controllerSuffix": ".controller.ts",
+          "apiPrefix": "/api"
+        }
+      },
+      "walkthroughs": {
+        "folder": "apps/web-e2e/src/hub-walkthroughs",
+        "suffix": ".walk.ts",
+        "record": "tools/with-ptah.sh tools/hub-e2e-stack.sh",
+        "recordingsFolder": "dist/showcase/hub-walkthroughs"
+      },
+      "evidenceDependencies": {
+        "screenshots": [
+          "apps/hub/src/",
+          "apps/hub/webpack.config.js",
+          "apps/hub/project.json",
+          "apps/hub-web/src/",
+          "apps/hub-web/public/",
+          "apps/hub-web/project.json",
+          "libs/",
+          "package-lock.json",
+          "tools/seed-hub-development.sh",
+          "tools/lib/hub-stack.sh",
+          "tools/lib/fake-stack.sh",
+          "tools/hub-showcase-app.sh"
+        ],
+        "walkthrough": [
+          "apps/hub/src/",
+          "apps/hub/webpack.config.js",
+          "apps/hub/project.json",
+          "apps/hub-web/src/",
+          "apps/hub-web/public/",
+          "apps/hub-web/project.json",
+          "libs/",
+          "package-lock.json",
+          "tools/seed-hub-development.sh",
+          "tools/lib/hub-stack.sh",
+          "tools/lib/fake-stack.sh",
+          "apps/web-e2e/src/support/",
+          "apps/web-e2e/playwright.hub-walkthrough.config.ts",
+          "tools/hub-e2e-stack.sh"
+        ],
+        "api-examples": [
+          "apps/hub/src/",
+          "apps/hub/webpack.config.js",
+          "apps/hub/project.json",
+          "libs/",
+          "package-lock.json",
+          "tools/hub-showcase-app.sh",
+          "tools/lib/hub-stack.sh",
+          "tools/lib/fake-stack.sh"
+        ]
+      }
     }
-  },
-  "walkthroughs": {
-    "folder": "apps/web-e2e/src/walkthroughs",
-    "suffix": ".walk.ts",
-    "record": "E2E_STACK_PLAYWRIGHT_CONFIG=apps/web-e2e/playwright.walkthrough.config.ts tools/with-ptah.sh tools/e2e-stack.sh",
-    "recordingsFolder": "dist/showcase/walkthroughs"
   },
   "video": {
     "record": "E2E_STACK_VIDEOS_FOLDER=\"$PTAH_VIDEOS_FOLDER\" tools/e2e-stack.sh",
@@ -142,43 +262,6 @@
     "refusedHosts": ["elantris", "patji", "braize", "taldain"]
   },
   "evidenceDependencies": {
-    "screenshots": [
-      "apps/web/src/",
-      "apps/web/public/",
-      "apps/web/project.json",
-      "apps/web/proxy.conf.json",
-      "apps/server/src/",
-      "apps/server/webpack.config.js",
-      "libs/",
-      "package-lock.json",
-      "tools/showcase-app.sh",
-      "tools/seed-reading-history.mjs",
-      "tools/seed-runtime-history.mjs",
-      "tools/lib/"
-    ],
-    "walkthrough": [
-      "apps/web/src/",
-      "apps/web/public/",
-      "apps/web/project.json",
-      "apps/web/proxy.conf.json",
-      "apps/server/src/",
-      "apps/server/webpack.config.js",
-      "libs/",
-      "package-lock.json",
-      "apps/web-e2e/src/support/",
-      "apps/web-e2e/src/stack/",
-      "apps/web-e2e/playwright.walkthrough.config.ts",
-      "tools/e2e-stack.sh",
-      "tools/lib/"
-    ],
-    "api-examples": [
-      "apps/server/src/",
-      "apps/server/webpack.config.js",
-      "libs/",
-      "package-lock.json",
-      "tools/showcase-app.sh",
-      "tools/lib/"
-    ],
     "scenario-comparison": [
       "apps/server/src/",
       "apps/server/webpack.config.js",
