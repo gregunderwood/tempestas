@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { findDialog } from '../support/dialog';
-import { demo, readBoxName } from '../support/walkthrough/demo';
+import { demo, readDemoBoxName } from '../support/walkthrough/demo';
 import {
   caption,
   choose,
@@ -10,12 +10,16 @@ import {
   waitFor,
 } from '../support/walkthrough/script';
 
-const BOX_NAME = readBoxName(process.env['DEMO_BOX_URL']);
+const BOX_NAME = readDemoBoxName(process.env['DEMO_BOX_URL']);
 const SENSOR = 'SCD4x (CO₂, temperature, humidity)';
 const SEND_ANSWERED_WITHIN_MILLISECONDS = 60_000;
 
 function boxCard(page: Page): Locator {
   return page.locator('mat-card').filter({ hasText: `${BOX_NAME} ·` });
+}
+
+function boxStatus(page: Page): Locator {
+  return boxCard(page).locator('mat-chip').first();
 }
 
 function boxCardButton(label: string): (page: Page) => Locator {
@@ -70,7 +74,7 @@ demo({
       'Every box that commands or reports is let in by a person.',
       [
         click(boxCardButton('Admit')),
-        waitFor(boxCard, 'admitted'),
+        waitFor(boxStatus, 'admitted'),
         caption('Admitted. It still has no sensor and claims no pin.'),
         emphasis(boxCard),
       ],

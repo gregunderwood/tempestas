@@ -159,7 +159,6 @@ record_demos_on_box() {
   done
   FFMPEG_PATH="$(find_ffmpeg)"
   say "Recording ${WALKTHROUGHS[*]} on $BOX_ADDRESS"
-  rm -rf "${DEMO_RECORDINGS_FOLDER:?}"
   FFMPEG="$FFMPEG_PATH" DEMO_BOX_URL="$BOX_ADDRESS" WALKTHROUGH_OUTPUT_FOLDER="$DEMO_RECORDINGS_FOLDER" \
     npx playwright test --config "$DEMO_CONFIG" "${scripts[@]}"
   say "Converting the demos to GIFs"

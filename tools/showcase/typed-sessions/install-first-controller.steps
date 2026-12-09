@@ -1,4 +1,4 @@
-# The install demo's first chapter: a blank Pi becomes the first controller, as docs/Getting Started/Installing the first controller.md says.
+# The install demo's first chapter: a blank Pi becomes the first controller.
 host taldain
 wait gunderwood@taldain:
 type ls /dev/i2c-1
