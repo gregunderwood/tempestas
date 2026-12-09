@@ -86,7 +86,8 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, private) with `gh`.
   the gate, the PR body, and capturing the evidence the showcase plan lists.
 - **Reviewing one follows the `review-round` skill** in [.claude/skills/review-round](.claude/skills/review-round/SKILL.md):
   rated rounds, the evidence checked against the plan, until only nits remain, then a
-  `Nits addressed` clean-up with no further review.
+  `Nits addressed` clean-up with no further review. Round 3 is the last round, and rounds 2 and 3
+  review only what changed since the round before.
 - **Then the `present` skill** in [.claude/skills/present](.claude/skills/present/SKILL.md) builds
   the PR's deck from its plan and evidence.
 - **Merging is the user's call.** Do not merge your own PR; do not push to `main`.

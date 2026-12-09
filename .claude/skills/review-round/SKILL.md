@@ -5,13 +5,20 @@ description: Review a tempestas pull request in rated rounds, or answer one as i
 
 # Review a PR in rounds
 
-The review loop runs for up to three rounds. It ends when a round finds only nits.
+The review loop runs for at most three rounds. It ends when a round finds only nits, or when
+round 3's blocking and important findings are all answered fixed. There is never a round 4.
 
 ## As the reviewer
 
-The reviewer must not be the author of the change. Review the PR fresh each round, against its
-issue and against [AGENTS.md](../../../AGENTS.md). Read [docs/Safety.md](../../../docs/Safety.md)
-first if anything in the change can energise a relay.
+The reviewer must not be the author of the change. Review against the PR's issue and
+[AGENTS.md](../../../AGENTS.md). Read [docs/Safety.md](../../../docs/Safety.md) first if anything in
+the change can energise a relay.
+
+- **Round 1 reviews the whole PR**, its evidence included.
+- **Rounds 2 and 3 review only what changed since the previous round.** Check that each blocking
+  and important finding answered `**Fixed.**` is fixed, and review the commits pushed after the
+  previous `Review round` comment, with any evidence captured again. Do not go looking through the
+  rest of the PR again. Report something blocking that you happen to see outside those commits.
 
 ### Check the evidence against the plan
 
@@ -99,7 +106,15 @@ Count: 1 blocking, 1 important, 1 nit.
    the words blocking, important and nit out of an answer's first line, even as ordinary words:
    `present` reads one there as the answer's rating and matches it to the wrong finding.
 
-5. Start the next round. It reviews afresh rather than only checking the fixes.
+5. After round 1 or 2, start the next round. After round 3, review has ended once every blocking
+   and important finding is answered `**Fixed.**`: go to [Present the PR](#present-the-pr).
+
+## At the round-3 cap
+
+Round 3 is the last round. Fix every blocking and important finding in it, and the cheap, clearly
+right nits in the same pass, then answer it as above. Do not decline a round-3 finding into a
+round 4. If one should not be fixed, ask the user, and review stays open until they decide.
+`present` shows that review stopped at the round-3 cap.
 
 ## Once a round finds only nits
 
@@ -115,9 +130,10 @@ The PR is then ready to merge. Merging is the user's call: never merge your own 
 
 ## Present the PR
 
-Once the loop has ended, with a round that found nothing or a `Nits addressed`, build the deck with
-the [present](../present/SKILL.md) skill. Every PR can be presented. A plan with no showcase still
-gives the story; with no plan, the deck tells it from the PR body. Either way it shows the checks
-and what review hardened. If `present.sh` says review has not ended, it names the
-round and why: fix the comment's format or finish the loop, never present around it. Then, if a
-reel is wanted, make it with `tools/showcase/reel.sh`, as that skill's last step says.
+Once the loop has ended, with a round that found nothing, a `Nits addressed`, or an answered
+round 3, build the deck with the [present](../present/SKILL.md) skill. Every PR can be presented.
+A plan with no showcase still gives the story; with no plan, the deck tells it from the PR body.
+Either way it shows the checks and what review hardened. If `present.sh` says review has not
+ended, it names the round and why: fix the comment's format or finish the loop, never present
+around it. Then, if a reel is wanted, make it with `tools/showcase/reel.sh`, as that skill's last
+step says.
