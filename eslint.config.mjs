@@ -26,7 +26,7 @@ export default [
               onlyDependOnLibsWithTags: ['type:domain'],
             },
             {
-              // Walkthroughs are paced by the same code the showcase tools test.
+              // A demo checks its box with the rule in tools/demo-box before it records.
               sourceTag: 'type:e2e',
               onlyDependOnLibsWithTags: ['type:domain', 'type:tooling'],
             },

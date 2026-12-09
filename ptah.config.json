@@ -1,0 +1,182 @@
+{
+  "name": "tempestas",
+  "evidenceKinds": [
+    "screenshots",
+    "walkthrough",
+    "api-examples",
+    "red-green",
+    "event-timeline",
+    "scenario-comparison",
+    "safety",
+    "terminal"
+  ],
+  "gate": {
+    "commands": [
+      "npx nx run-many -t lint,typecheck,test,build,migration-round-trip",
+      "npx nx test server --coverage",
+      "npx nx test hub --coverage"
+    ],
+    "checkName": "gate"
+  },
+  "codeMap": [
+    {
+      "area": "pages",
+      "paths": ["apps/web/src/app/app.routes.ts", "apps/web/src/app/features/"]
+    },
+    {
+      "area": "endpoints",
+      "paths": ["apps/server/src/app/", "libs/domain/"]
+    },
+    {
+      "area": "rules and control",
+      "paths": ["apps/server/src/app/rules/", "apps/sim/"]
+    },
+    {
+      "area": "relays, GPIO, MQTT and failsafes",
+      "paths": [
+        "apps/server/src/app/hardware/",
+        "apps/server/src/app/devices/",
+        "apps/agent-linux/",
+        "apps/agent-micropython/"
+      ]
+    },
+    {
+      "area": "cloud hub",
+      "paths": ["apps/hub/", "apps/hub-web/"]
+    },
+    {
+      "area": "install and releases",
+      "paths": ["apps/upgrade/", "apps/apt-mirror/", "tools/"]
+    }
+  ],
+  "safety": {
+    "doc": "docs/Safety.md",
+    "triggers": [
+      "apps/server/src/app/hardware/",
+      "apps/server/src/app/devices/",
+      "apps/server/src/app/rules/",
+      "apps/agent-linux/",
+      "apps/agent-micropython/",
+      "apps/broker/"
+    ]
+  },
+  "app": {
+    "start": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" start",
+    "stop": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" stop",
+    "ports": {
+      "screenshots": {
+        "server": 7020,
+        "web": 4220
+      },
+      "apiExamples": {
+        "server": 7050,
+        "web": 4250
+      }
+    },
+    "readyPath": "/",
+    "apiReadyPath": "/api/nodes",
+    "apiPrefix": "/api",
+    "curlBaseUrl": "http://localhost:7000"
+  },
+  "routes": {
+    "fromSources": {
+      "pageFiles": [
+        {
+          "file": "apps/web/src/app/app.routes.ts",
+          "prefix": ""
+        },
+        {
+          "file": "apps/web/src/app/features/reports/report-tabs.ts",
+          "prefix": "reports"
+        }
+      ],
+      "controllerFolder": "apps/server/src/app",
+      "controllerSuffix": ".controller.ts",
+      "apiPrefix": "/api"
+    }
+  },
+  "walkthroughs": {
+    "folder": "apps/web-e2e/src/walkthroughs",
+    "suffix": ".walk.ts",
+    "record": "E2E_STACK_PLAYWRIGHT_CONFIG=apps/web-e2e/playwright.walkthrough.config.ts tools/e2e-stack.sh",
+    "recordingsFolder": "dist/showcase/walkthroughs"
+  },
+  "video": {
+    "record": "E2E_STACK_VIDEOS_FOLDER=\"$PTAH_VIDEOS_FOLDER\" tools/e2e-stack.sh",
+    "videosFolder": "dist/.playwright/apps/web-e2e/stack/videos"
+  },
+  "redGreen": {
+    "projectMarker": "project.json",
+    "projectFolders": ["apps/", "libs/"],
+    "sharedPaths": ["libs/", "package-lock.json"]
+  },
+  "scenarios": {
+    "folder": "tools/sandbox/scenarios",
+    "suffix": ".toml",
+    "capture": "tools/scenario-comparison/compare.sh",
+    "safetySet": [
+      "stale-co2",
+      "cold-snap",
+      "node-stops-cleanly",
+      "node-killed",
+      "broker-restart",
+      "spring-forward",
+      "fall-back"
+    ],
+    "safetySetTriggers": [
+      "apps/server/src/app/rules/",
+      "apps/server/src/app/hardware/"
+    ]
+  },
+  "terminal": {
+    "refusedHosts": ["elantris", "patji", "braize", "taldain"]
+  },
+  "evidenceDependencies": {
+    "screenshots": [
+      "apps/web/src/",
+      "apps/web/public/",
+      "apps/web/project.json",
+      "apps/web/proxy.conf.json",
+      "apps/server/src/",
+      "apps/server/webpack.config.js",
+      "libs/",
+      "tools/showcase-app.sh",
+      "tools/lib/fake-stack.sh",
+      "tools/lib/write-fake-agent-releases.mjs",
+      "package-lock.json",
+      "tools/seed-reading-history.mjs",
+      "tools/seed-runtime-history.mjs",
+      "tools/lib/"
+    ],
+    "walkthrough": [
+      "apps/web/src/",
+      "apps/web/public/",
+      "apps/web/project.json",
+      "apps/web/proxy.conf.json",
+      "apps/server/src/",
+      "apps/server/webpack.config.js",
+      "libs/",
+      "package-lock.json",
+      "apps/web-e2e/src/support/",
+      "apps/web-e2e/src/stack/",
+      "apps/web-e2e/playwright.walkthrough.config.ts",
+      "tools/e2e-stack.sh",
+      "tools/lib/"
+    ],
+    "api-examples": [
+      "apps/server/src/",
+      "apps/server/webpack.config.js",
+      "libs/",
+      "tools/showcase-app.sh",
+      "tools/lib/fake-stack.sh",
+      "tools/lib/write-fake-agent-releases.mjs",
+      "package-lock.json"
+    ]
+  },
+  "media": {
+    "stackName": "tempestas-pr-media",
+    "region": "ca-central-1",
+    "profile": "wayfinder",
+    "prefix": "pr/{repository}"
+  }
+}

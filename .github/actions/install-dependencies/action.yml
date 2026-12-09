@@ -1,0 +1,9 @@
+name: Install dependencies
+description: npm ci, fetching git dependencies such as ptah over HTTPS, since a runner has no SSH key.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+    - shell: bash
+      run: npm ci

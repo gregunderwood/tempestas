@@ -20,8 +20,8 @@ import {
   waitFor,
   type Scene,
   type Target,
-} from '../support/walkthrough/script';
-import { walkthrough } from '../support/walkthrough/walkthrough';
+} from 'ptah/walkthrough';
+import { walkthrough } from '../support/walkthrough';
 
 const DEVICE_NAME_PREFIX = 'Walkthrough';
 const FIRST_ANSWER_DELAY_MILLISECONDS = 12_000;

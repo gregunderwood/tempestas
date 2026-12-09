@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { findDialog } from '../support/dialog';
-import { demo, readDemoBoxName } from '../support/walkthrough/demo';
+import { demo, readDemoBoxName } from '../support/demo';
 import {
   caption,
   choose,
@@ -8,7 +8,7 @@ import {
   emphasis,
   scene,
   waitFor,
-} from '../support/walkthrough/script';
+} from 'ptah/walkthrough';
 
 const BOX_NAME = readDemoBoxName(process.env['DEMO_BOX_URL']);
 const SENSOR = 'SCD4x (CO₂, temperature, humidity)';

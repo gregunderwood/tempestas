@@ -39,7 +39,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@v7
 
-      - run: npm ci
+      - uses: ./.github/actions/install-dependencies
 
       - name: Lint, typecheck, test, build and migration round trip
         run: npx nx run-many -t lint,typecheck,test,build,migration-round-trip
@@ -126,7 +126,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - run: npm ci
+      - uses: ./.github/actions/install-dependencies
 
       # The runner is x86, so the amd64 build is the one a container can run; the arm64 build differs only in Node.
       - name: Build the server .deb for amd64, then set it up and serve it on trixie

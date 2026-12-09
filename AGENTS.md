@@ -80,17 +80,19 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, private) with `gh`.
 - **An issue first** for anything bigger than a typo: what and why, and how we will know it is
   done. A bug found mid-task becomes its own issue rather than a silent detour.
 - **A branch per issue**, off `main`: `<issue#>-<short-slug>`, e.g. `12-zones-page`.
-- **When an issue starts, plan its showcase** with the `plan-showcase` skill in
-  [.claude/skills/plan-showcase](.claude/skills/plan-showcase/SKILL.md): the evidence its PR will
-  show, posted on the issue before any code. See [docs/Showcase.md](docs/Showcase.md).
+- **The cycle comes from [ptah](https://github.com/gregunderwood/ptah)**: its plugin, declared in
+  [.claude/settings.json](.claude/settings.json), gives every session the rules and the four
+  skills below, and its tools run as `npx ptah`, configured by [ptah.config.json](ptah.config.json).
+  Install the plugin once per machine with `claude plugin install ptah@ptah --scope project`.
+  **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).
+- **When an issue starts, plan its showcase** with the `ptah:plan-showcase` skill: the evidence its
+  PR will show, posted on the issue before any code.
 - **Related issues share a milestone**, and each one closes from its own PR: one PR per step.
-- **Opening a PR follows the `open-pr` skill** in [.claude/skills/open-pr](.claude/skills/open-pr/SKILL.md):
-  the gate, the PR body, and capturing the evidence the showcase plan lists.
-- **Reviewing one follows the `review-round` skill** in [.claude/skills/review-round](.claude/skills/review-round/SKILL.md):
-  rated rounds, the evidence checked against the plan, until only nits remain, then a
-  `Nits addressed` clean-up with no further review.
-- **Then the `present` skill** in [.claude/skills/present](.claude/skills/present/SKILL.md) builds
-  the PR's deck from its plan and evidence.
+- **Opening a PR follows the `ptah:open-pr` skill**: the gate, the PR body, and capturing the
+  evidence the showcase plan lists.
+- **Reviewing one follows the `ptah:review-round` skill**: rated rounds, the evidence checked
+  against the plan, until only nits remain, then a `Nits addressed` clean-up with no further review.
+- **Then the `ptah:present` skill** builds the PR's deck from its plan and evidence.
 - **Merging is the user's call.** Do not merge your own PR; do not push to `main`.
 - Deploying to elantris from a branch is fine for a bench test; say so in the PR, because the
   box is then running code `main` does not have.

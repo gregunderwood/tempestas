@@ -1,9 +1,9 @@
 import { defineConfig } from '@playwright/test';
+import {
+  RECORDING_USE,
+  WALKTHROUGH_TIMEOUT_MILLISECONDS,
+} from 'ptah/walkthrough/settings';
 
-const MILLISECONDS_PER_MINUTE = 60_000;
-// The app's 1280-pixel layout, rendered at 1.5× so the screencast is a sharp 1920 × 1080.
-const VIEWPORT = { width: 1280, height: 720 };
-const DEVICE_SCALE = 1.5;
 const ACTION_TIMEOUT_MILLISECONDS = 15_000;
 
 // The hub stack is the fake issuer, the hub and hub-web, started as docs/Infrastructure/Hub.md says.
@@ -18,18 +18,13 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 10 * MILLISECONDS_PER_MINUTE,
+  timeout: WALKTHROUGH_TIMEOUT_MILLISECONDS,
   reporter: [['list']],
   expect: { timeout: ACTION_TIMEOUT_MILLISECONDS },
   use: {
+    ...RECORDING_USE,
     baseURL,
     actionTimeout: ACTION_TIMEOUT_MILLISECONDS,
     channel: 'chrome',
-    viewport: VIEWPORT,
-    deviceScaleFactor: DEVICE_SCALE,
-    launchOptions: {
-      // Without it the screencast comes out at the viewport's size, whatever the scale factor.
-      args: [`--force-device-scale-factor=${DEVICE_SCALE}`],
-    },
   },
 });

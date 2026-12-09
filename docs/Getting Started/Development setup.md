@@ -9,8 +9,8 @@ Everything up to phase 7 runs on the Mac with **no Pi, no broker and no relays**
 - Docker (local Postgres only; production Postgres on the Pi is native apt)
 - `mosquitto-clients` for phase 7 onward (`brew install mosquitto`)
 - Google Chrome, for the e2e specs, which run in the installed Chrome rather than a downloaded one
-- ffmpeg, for `tools/pr-video.sh` (`sudo apt install ffmpeg`, or `brew install ffmpeg`). Set
-  `FFMPEG` to use one that is not on the `PATH`
+- ffmpeg, for the ptah tools that record video (`sudo apt install ffmpeg`, or `brew install
+ffmpeg`). Set `FFMPEG` to use one that is not on the `PATH`
 
 ## Develop against the simulator, not the greenhouse
 

@@ -1,8 +1,8 @@
 import { defineConfig } from '@playwright/test';
-import { describeBoxAddressRefusals } from '@tempestas/showcase/recording-rules.mjs';
+import { describeBoxAddressRefusals } from '@tempestas/demo-box';
 import walkthroughConfig from './playwright.walkthrough.config';
 
-// tools/showcase/walkthrough.sh --local --box passes the box it records on; any other box is refused before a browser opens.
+// DEMO_BOX_URL names the box it records on; any other box is refused before a browser opens.
 const boxAddress = process.env['DEMO_BOX_URL'] ?? '';
 const refusals = describeBoxAddressRefusals(boxAddress);
 if (refusals.length > 0) {
