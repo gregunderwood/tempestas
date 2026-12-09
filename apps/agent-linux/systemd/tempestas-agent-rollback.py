@@ -58,7 +58,7 @@ def roll_back_a_pending_update(home: Path) -> int:
         print(f"{running_release} is not the pending update, so it stays")
         return EXIT_NOTHING_TO_ROLL_BACK
     if has_said_hello(home, command_id):
-        failed_runs = count_failed_run(home, command_id)
+        failed_runs = record_failed_run(home, command_id)
         if failed_runs < FAILED_RUNS_BEFORE_ROLLBACK:
             print(
                 f"{pending_version} said hello before; failed run {failed_runs}, so it runs again"
@@ -76,7 +76,7 @@ def has_said_hello(home: Path, command_id: str) -> bool:
     return started.get("command_id") == command_id
 
 
-def count_failed_run(home: Path, command_id: str) -> int:
+def record_failed_run(home: Path, command_id: str) -> int:
     path = home / STATE_DIRECTORY / FAILED_RUNS_FILE
     record = read_record(path)
     earlier_runs = record.get("count", 0) if record.get("command_id") == command_id else 0

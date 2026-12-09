@@ -9,6 +9,7 @@ import type {
   NodeId,
   NodeKind,
   RefusedPin,
+  UpdatesThrough,
   UpdateState,
 } from '@tempestas/domain';
 
@@ -61,6 +62,8 @@ export interface NodeHello {
   configId: string | null;
   /** False for a node configured on the node itself, or whose agent cannot take settings. */
   takesConfig: boolean;
+  /** How the agent installs an update; null for one older than contract 1.6, which takes bundles. */
+  updatesThrough: UpdatesThrough | null;
   receivedAt: Date;
 }
 
@@ -88,13 +91,23 @@ export interface PinCommand {
   label?: string;
 }
 
-export interface UpdateOrder {
+interface UpdateOrderFields {
   id: string;
   app: AgentApp;
   version: string;
+}
+
+export interface BundleUpdateOrder extends UpdateOrderFields {
   manifestUrl: string;
   manifestSha256: string;
 }
+
+/** apt checks the signed index and each package's hash, so it carries only the version. */
+export interface AptUpdateOrder extends UpdateOrderFields {
+  through: UpdatesThrough.Apt;
+}
+
+export type UpdateOrder = BundleUpdateOrder | AptUpdateOrder;
 
 export interface NodeConfigOrder {
   id: string;

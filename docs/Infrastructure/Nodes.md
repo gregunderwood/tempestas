@@ -133,6 +133,24 @@ bundles it comes from are listed at `GET /api/agent-releases`; see
 [`update` command](MQTT%20Contract.md#the-update-command) for its `availableUpdate`, and answers
 `202` once the broker has it. The node does the rest and reports each step on `update/status`.
 
+What is offered depends on how the node's `hello` says it updates:
+
+- **An agent installed from the package** (`updatesThrough: apt`) is offered the
+  `tempestas-agent` versions the leader's LAN mirror serves, read from its `Packages` index every
+  five minutes. `AGENT_PACKAGE_INDEXES` lists the mirror folders to read, separated by commas, and
+  defaults to the box's own mirror, `http://127.0.0.1:8642/release/`. Add its `bench/` folder to
+  offer bench builds. A bench build, `1.6.3~dev+abc1234` to apt, is offered as the agent writes
+  it, `1.6.3-dev+abc1234`, and a release sorts above a bench build with the same numbers. The node
+  installs it through the root upgrade unit ([Upgrades](Upgrades.md)), and the order carries only
+  the version.
+- **An agent updated by hand** (`updatesThrough: hand`) is offered nothing, and its card says so.
+  A git checkout says this, and so does a packaged agent on a systemd older than 254, where a
+  version that cannot start would not roll back.
+- **Any other agent** (`bundle`, or one before contract 1.6 that does not say) is offered the
+  bundles the server holds, as below, and downloads one from `AGENT_RELEASES_URL`.
+- **A missing or unreadable mirror** is logged once until it clears, and the server's start does
+  not wait for it.
+
 - **The request names the version the operator confirmed.** What is offered can change while the
   confirmation is open, through another browser or a deploy's new bundles. A version that no longer
   matches is refused with `409 UPDATE_NOT_AVAILABLE`, rather than sending one nobody saw.
@@ -145,10 +163,11 @@ bundles it comes from are listed at `GET /api/agent-releases`; see
 - **One node at a time.** The server refuses with `409 UPDATE_IN_PROGRESS` while any node's update
   is still in progress, so a bad release cannot take out every node at once. Two quick presses are
   queued, so the second sees the first.
-- **Only an admitted, online node, from the leader**, and only once `AGENT_RELEASES_URL` is set to
-  a plain http(s) server address, with no path, query or user name
-  (`409 UPDATES_NOT_CONFIGURED`): it is the address the node downloads the bundle from, as the
-  node sees the server. Online is the derived `online` the page shows, not the stored flag, so a
+- **Only an admitted, online node, from the leader**, and only once its update source can send:
+  for a bundle, `AGENT_RELEASES_URL` set to a plain http(s) server address, with no path, query or
+  user name, the address the node downloads the bundle from as the node sees the server; for apt,
+  a mirror index the leader could read. Otherwise it is `409 UPDATES_NOT_CONFIGURED`, naming
+  which. Online is the derived `online` the page shows, not the stored flag, so a
   node whose agent hung is not sent an update. `updateSummary.blockedBecause` says which of these
   stands in the way, so the page disables the button and says why before anyone presses it.
 - **A node that can never take an update from here says why** in
@@ -164,8 +183,9 @@ bundles it comes from are listed at `GET /api/agent-releases`; see
   nothing during the download itself, so a download slower than that still times out. The node
   may still finish: a final state it sends later replaces the
   time-out, since the node knows what happened and the server only stopped waiting.
-- **Roll back** sends the version the node ran before its last healthy update, while that bundle
-  is still offered. It is offered only straight after that update: once the node has moved on, or
+- **Roll back** sends the version the node ran before its last healthy update, while that bundle,
+  or for apt that package on the mirror, is still offered. The mirror keeps the newest release
+  and the two before it. It is offered only straight after that update: once the node has moved on, or
   for a roll back itself, there is nothing to undo. It is an ordinary update to an older version,
   with the same checks and the same automatic rollback on the node.
 

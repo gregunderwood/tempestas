@@ -31,7 +31,9 @@ import type { NodeUpdatesService } from './node-updates.service';
 import type { NodeConfigurationsService } from './node-configurations.service';
 import type { DevicesService } from '../devices/devices.service';
 import { EMPTY, Subject } from 'rxjs';
+import { AgentPackagesService } from '../agent-releases/agent-packages.service';
 import { AgentReleasesService } from '../agent-releases/agent-releases.service';
+import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
 import {
   makeAgentReleasesRoot,
   writeBundle,
@@ -82,6 +84,7 @@ function hello(overrides: Partial<NodeHello> = {}): NodeHello {
     configRevision: null,
     configId: null,
     takesConfig: false,
+    updatesThrough: null,
     receivedAt: AT,
     ...overrides,
   };
@@ -200,7 +203,11 @@ function makeService(
     hardware ?? hardwareDouble,
     realtime,
     clock,
-    agentReleases,
+    new AgentUpdateSourcesService(
+      agentReleases,
+      new AgentPackagesService(new ConfigService({})),
+      new ConfigService({}),
+    ),
     nodeUpdatesWithNoHistory,
     nodeConfigurations,
     devices,

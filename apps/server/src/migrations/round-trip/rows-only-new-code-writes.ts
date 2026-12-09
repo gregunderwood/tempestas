@@ -3,6 +3,7 @@ import {
   AddDeviceInputBtuPerHour1795488489699,
   AddNodeConfigurations1796083200000,
   AddNodeUpdates1795546658688,
+  AddNodeUpdatesThrough1796767269567,
   AddHeatingRoles1794976900000,
   AddNodeAgentName1795330000000,
   AddNodeBootId1788923106173,
@@ -261,6 +262,18 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               '[]',
               '2026-12-01T12:05:00Z',
             ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddNodeUpdatesThrough1796767269567.name,
+      {
+        statements: [
+          {
+            sql: `UPDATE nodes SET updates_through = $1 WHERE id = $2`,
+            parameters: ['apt', NODE_ID],
           },
         ],
         revert: REVERTS,

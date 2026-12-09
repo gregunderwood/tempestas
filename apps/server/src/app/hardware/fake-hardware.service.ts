@@ -13,6 +13,7 @@ import {
   UpdateState,
   type NodeCapabilities,
   type NodeId,
+  type UpdatesThrough,
 } from '@tempestas/domain';
 import {
   HardwareError,
@@ -106,6 +107,8 @@ export interface FakeNodeSpec {
   sensorId: string | null;
   /** Takes its settings from the leader, as a Linux agent with no agent.toml does. */
   takesConfig?: boolean;
+  /** How it installs an update; absent says nothing, as an agent older than contract 1.6. */
+  updatesThrough?: UpdatesThrough;
 }
 
 export interface FakeStartingClimate {
@@ -387,6 +390,7 @@ export class FakeHardwareService
         this.appliedConfigByNode.get(spec.nodeId)?.revision ?? null,
       configId: this.appliedConfigByNode.get(spec.nodeId)?.id ?? null,
       takesConfig: spec.takesConfig === true,
+      updatesThrough: spec.updatesThrough ?? null,
       receivedAt: this.clock.now(),
     };
   }

@@ -8,6 +8,7 @@ import {
   type AgentApp,
   MQTT_CONTRACT_MAJOR,
   readSchemaMajor,
+  UpdatesThrough,
   UpdateState,
   type UpdateCommandPayload,
   type UpdateStatusPayload,
@@ -149,7 +150,7 @@ function describeTargetProblem(
   body: Record<string, unknown>,
   runningApp: AgentApp,
 ): string | null {
-  const { app, version, manifestUrl, manifestSha256 } = body;
+  const { app, version } = body;
   if (!isAgentApp(app)) {
     return `unknown app ${JSON.stringify(app)}`;
   }
@@ -163,6 +164,18 @@ function describeTargetProblem(
   }
   if (versionMajor !== MQTT_CONTRACT_MAJOR) {
     return `version ${String(version)} is for contract major ${versionMajor}, this node speaks ${MQTT_CONTRACT_MAJOR}`;
+  }
+  return describeSourceProblem(body);
+}
+
+// Whether this node can install through that path is its installer's call, as for a bundle today.
+function describeSourceProblem(body: Record<string, unknown>): string | null {
+  const { through, manifestUrl, manifestSha256 } = body;
+  if (through === UpdatesThrough.Apt) {
+    return null;
+  }
+  if (through !== undefined && through !== UpdatesThrough.Bundle) {
+    return `unknown update path ${JSON.stringify(through)}`;
   }
   if (!isFetchableUrl(manifestUrl)) {
     return `manifestUrl ${JSON.stringify(manifestUrl)} is not an http(s) URL`;

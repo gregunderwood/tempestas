@@ -19,6 +19,7 @@ import {
   type NodeConfigurationOutcome,
   type RefusedPin,
   type NodeUpdateOutcome,
+  type UpdatesThrough,
   type UpdateState,
 } from '@tempestas/domain';
 import { ZoneEntity } from '../zones/models';
@@ -73,6 +74,10 @@ export class NodeEntity {
   // From the hello: a node run from agent.toml refuses every configuration.
   @Column({ type: 'boolean', name: 'takes_config', default: false })
   takesConfig!: boolean;
+
+  /** From the hello since contract 1.6; null for an older agent, which takes bundles. */
+  @Column({ type: 'text', name: 'updates_through', nullable: true })
+  updatesThrough!: UpdatesThrough | null;
 
   @Column({ type: 'integer', name: 'config_revision', nullable: true })
   configRevision!: number | null;

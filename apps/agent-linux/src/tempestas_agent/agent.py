@@ -17,6 +17,7 @@ from paho.mqtt.enums import MQTTErrorCode
 from . import board, contract
 from . import gpio as gpio_backends
 from . import sensor as sensor_backends
+from .apt_installer import AptInstaller
 from .config import (
     NO_SENSOR_KIND,
     AgentConfig,
@@ -34,18 +35,28 @@ from .node_config import (
     save_settings,
 )
 from .release_installer import ReleaseInstaller
-from .release_layout import ReleaseLayout, UpdateOutcome
-from .update_command import ANSWER_ALARM, ANSWER_FAILED_STATUS, UpdateVerdict, judge_update_command
+from .release_layout import PendingUpdate, ReleaseLayout, ReleaseStore, UpdateOutcome
+from .update_command import (
+    ANSWER_ALARM,
+    ANSWER_FAILED_STATUS,
+    UpdateVerdict,
+    judge_update_command,
+    read_update_path,
+)
 from .update_gate import (
     HealthGate,
+    describe_refused_switch,
     is_already_settled,
     is_running_another_release,
     is_still_current,
     is_still_pending,
     pass_gate,
     prune_after_update,
+    record_outcome,
     record_start,
     roll_back_gate,
+    settle_lost_switch,
+    settle_refused_switch,
     settle_update_on_start,
 )
 from .version import AGENT_NAME, is_installed_from_a_package, read_agent_version
@@ -66,6 +77,10 @@ LAST_OUTCOME_UNDELIVERED = "the last update's result has not reached the server 
 LAST_UPDATE_UNSETTLED = "the last update is not settled yet, as its state cannot be read"
 STOPPING = "the agent is stopping or restarting"
 ANOTHER_UPDATE_IN_PROGRESS = "another update is in progress"
+# The path unit takes a request within moments, so this long untaken means it is not watching.
+UPGRADE_UNIT_PICKUP_SECONDS = 120
+# A request taken by then has long shown in the unit's status, so one gone without it was lost.
+UPGRADE_UNIT_ANSWER_SECONDS = 2 * UPGRADE_UNIT_PICKUP_SECONDS
 PENDING_RECORD_LOST = (
     "its pending record was lost before its health gate finished, so {version} stays"
 )
@@ -85,6 +100,13 @@ NOT_INSTALLED_FROM_A_RELEASE = (
 )
 INSTALLED_FROM_A_PACKAGE = (
     "this agent was installed from a package, so it updates through apt, not a bundle"
+)
+APT_UPDATES_NEED_NEWER_SYSTEMD = (
+    "this agent takes no updates through apt: before systemd 254, "
+    "a version that cannot start would not roll back"
+)
+NOT_INSTALLED_FROM_THE_PACKAGE = (
+    "this agent was not installed from the tempestas-agent package, so it cannot update through apt"
 )
 
 
@@ -181,8 +203,8 @@ class Agent:
         sensor,
         gpio,
         clock=time.monotonic,
-        layout: ReleaseLayout | None = None,
-        installer: ReleaseInstaller | None = None,
+        layout: ReleaseStore | None = None,
+        installer: ReleaseInstaller | AptInstaller | None = None,
         saved_settings_path: str | None = None,
         has_started_from_saved_settings: bool = False,
         is_simulated: bool = False,
@@ -207,8 +229,10 @@ class Agent:
         self._clock = clock
         self._wall_clock = wall_clock
         self.layout = layout
-        self.installer = installer or (ReleaseInstaller(layout) if layout else None)
+        self.installer = installer or build_bundle_installer(layout)
         self.update_gate = None
+        self.awaited_switch: PendingUpdate | None = None
+        self._awaited_since: float | None = None
         self.outcome_to_report = None
         self._outcome_delivery = None
         self._is_update_settled = False
@@ -261,7 +285,19 @@ class Agent:
             "configRevision": self.config.config_revision,
             "configId": self.config.config_id,
             "takesConfig": self.saved_settings_path is not None,
+            "updatesThrough": self.describe_update_path(),
         }
+
+    def describe_update_path(self) -> str:
+        if is_installed_from_a_package():
+            return (
+                contract.UpdatesThrough.APT
+                if self.installer is not None
+                else contract.UpdatesThrough.HAND
+            )
+        if self.layout is not None:
+            return contract.UpdatesThrough.BUNDLE
+        return contract.UpdatesThrough.HAND
 
     def build_status_payload(self, state: str) -> dict:
         return {**self._envelope("status"), "state": state}
@@ -438,6 +474,7 @@ class Agent:
             self.request_restart()
             return
         self.update_gate = settlement.gate
+        self._await_switch(settlement.awaited_switch)
         self.outcome_to_report = settlement.outcome
         # Last: on_update trusts the gate and outcome once this is set.
         self._is_update_settled = True
@@ -473,7 +510,7 @@ class Agent:
             return
         # Shared with stop_updates, so nothing is claimed once stopping.
         with self._update_claim_lock:
-            refusal = self._claim_update_or_explain_refusal(verdict.command_id)
+            refusal = self._claim_update_or_explain_refusal(verdict.command)
         if refusal is not None:
             self._report_install(verdict.command_id, contract.UpdateState.FAILED, refusal)
             return
@@ -647,6 +684,7 @@ class Agent:
             self.settle_update()
         self._record_start_of_gated_release()
         self._settle_update_gate()
+        self._watch_the_upgrade_unit()
         self._forget_delivered_outcome()
 
     def publish_update_status(self, command_id: str, state: str, reason: str | None = None):
@@ -794,6 +832,83 @@ class Agent:
         # Described once, so a heartbeat arriving meanwhile cannot split the log from the record.
         reason = gate.describe_failure()
         log.error("update gate failed: %s - rolling back", reason)
+        if self.layout.is_switch_immediate:
+            self._switch_back_and_restart(gate, reason)
+        else:
+            self._ask_the_upgrade_unit_to_roll_back(gate, reason)
+
+    def _ask_the_upgrade_unit_to_roll_back(self, gate: HealthGate, reason: str) -> None:
+        try:
+            # Unreported: the package restarts the previous agent, which reports it.
+            self._await_switch(self.layout.request_rollback(gate.pending, reason))
+        except (OSError, ValueError) as error:
+            rolling_back = replace(gate.pending, rollback_reason=reason)
+            refusal = f"could not leave the upgrade unit a request: {error}"
+            failure = describe_refused_switch(rolling_back, refusal)
+            self.outcome_to_report = record_outcome(self.layout, failure)
+            self.report_settled_update()
+            return
+        log.warning("asked the upgrade unit for %s", gate.pending.previous_release)
+
+    def _watch_the_upgrade_unit(self) -> None:
+        awaited = self.awaited_switch
+        if awaited is None:
+            return
+        try:
+            with self.layout.hold_switch_lock(should_wait=False):
+                is_still_awaited = self.layout.read_pending() == awaited
+                has_changed_the_package = (
+                    is_still_awaited and self.layout.has_switch_changed_the_package(awaited)
+                )
+                outcome = (
+                    self._settle_unanswered_switch(awaited)
+                    if is_still_awaited and not has_changed_the_package
+                    else None
+                )
+        except BlockingIOError:
+            return
+        except OSError as error:
+            log.error("could not read the upgrade unit's answer for %s: %s", awaited.version, error)
+            return
+        if has_changed_the_package:
+            self._restart_into_the_changed_package(awaited)
+            return
+        if is_still_awaited and outcome is None:
+            return
+        self.awaited_switch = None
+        if outcome is not None:
+            log.error("the upgrade unit refused a switch: %s", outcome.reason)
+            self.outcome_to_report = outcome
+            self.report_settled_update()
+
+    def _await_switch(self, pending: PendingUpdate | None) -> None:
+        self.awaited_switch = pending
+        self._awaited_since = self._clock()
+
+    def _has_awaited_for(self, seconds: int) -> bool:
+        return self._awaited_since is not None and self._clock() - self._awaited_since >= seconds
+
+    def _settle_unanswered_switch(self, awaited: PendingUpdate) -> UpdateOutcome | None:
+        outcome = settle_refused_switch(self.layout, awaited)
+        if outcome is not None or not self._has_awaited_for(UPGRADE_UNIT_PICKUP_SECONDS):
+            return outcome
+        return settle_lost_switch(
+            self.layout,
+            awaited,
+            UPGRADE_UNIT_PICKUP_SECONDS,
+            has_had_time_to_answer=self._has_awaited_for(UPGRADE_UNIT_ANSWER_SECONDS),
+        )
+
+    def _restart_into_the_changed_package(self, awaited: PendingUpdate) -> None:
+        # The record stays, so the version dpkg now holds runs its gate after the restart.
+        log.warning(
+            "the upgrade unit changed the package for %s but left this agent running - restarting",
+            awaited.version,
+        )
+        self.awaited_switch = None
+        self.request_restart()
+
+    def _switch_back_and_restart(self, gate: HealthGate, reason: str) -> None:
         try:
             # Unsent: the previous release reports it after the restart.
             self.outcome_to_report = roll_back_gate(self.layout, gate, reason)
@@ -825,9 +940,20 @@ class Agent:
             return INSTALLED_FROM_A_PACKAGE
         return NOT_INSTALLED_FROM_A_RELEASE
 
-    def _claim_update_or_explain_refusal(self, command_id: str) -> str | None:
-        if self.installer is None:
+    def _explain_why_it_cannot_install_through(self, update_path) -> str:
+        if is_installed_from_a_package() and self.installer is None:
+            return APT_UPDATES_NEED_NEWER_SYSTEMD
+        if update_path != contract.UpdatesThrough.APT:
             return self._explain_why_it_cannot_install_bundles()
+        return NOT_INSTALLED_FROM_THE_PACKAGE
+
+    def _can_install_through(self, update_path) -> bool:
+        return self.installer is not None and self.installer.updates_through == update_path
+
+    def _claim_update_or_explain_refusal(self, command: dict) -> str | None:
+        update_path = read_update_path(command)
+        if not self._can_install_through(update_path):
+            return self._explain_why_it_cannot_install_through(update_path)
         if self.is_stopping or self.restart_requested.is_set():
             return STOPPING
         if not self._is_update_settled:
@@ -835,21 +961,22 @@ class Agent:
         if self._has_undelivered_outcome():
             # Installing would clear an outcome the server has not heard.
             return LAST_OUTCOME_UNDELIVERED
-        if self.update_gate is not None:
+        if self.update_gate is not None or self.awaited_switch is not None:
             return ANOTHER_UPDATE_IN_PROGRESS
         if not self._update_in_progress.acquire(blocking=False):
             return ANOTHER_UPDATE_IN_PROGRESS
-        self._installing_command_id = command_id
+        self._installing_command_id = command["id"]
         return None
 
     def _is_known_update(self, command_id: str | None) -> bool:
         if command_id is None:
             return False
-        gate, outcome = self.update_gate, self.outcome_to_report
+        gate, outcome, awaited = self.update_gate, self.outcome_to_report, self.awaited_switch
         known_ids = {
             self._installing_command_id,
             gate.pending.command_id if gate is not None else None,
             outcome.command_id if outcome is not None else None,
+            awaited.command_id if awaited is not None else None,
         }
         return command_id in known_ids or command_id in self._settled_command_ids
 
@@ -898,7 +1025,7 @@ class Agent:
     def _install_update(self, command: dict) -> None:
         command_id = command["id"]
         try:
-            self.installer.install(
+            pending = self.installer.install(
                 command, report=lambda state: self._report_install(command_id, state)
             )
         except Exception as error:  # noqa: BLE001 - reported to the server, never swallowed
@@ -915,8 +1042,19 @@ class Agent:
                 self._installing_command_id = None
                 self._update_in_progress.release()
             return
+        if not self.layout.is_switch_immediate:
+            self._await_the_upgrade_unit(pending)
+            return
         log.warning("installed %s - restarting into it", command["version"])
         self._report_restart_into(command_id)
+
+    def _await_the_upgrade_unit(self, pending: PendingUpdate) -> None:
+        log.warning("asked the upgrade unit to install %s", pending.version)
+        with self._update_claim_lock:
+            # Set before the release, so no second update is claimed between them.
+            self._await_switch(pending)
+            self._installing_command_id = None
+            self._update_in_progress.release()
 
     def _report_restart_into(self, command_id: str) -> None:
         try:
@@ -989,6 +1127,10 @@ class Agent:
 
     def _is_heartbeat_overdue(self) -> bool:
         return self._clock() - self.last_heartbeat_at >= self.config.deadman_s
+
+
+def build_bundle_installer(layout: ReleaseStore | None) -> ReleaseInstaller | None:
+    return ReleaseInstaller(layout) if isinstance(layout, ReleaseLayout) else None
 
 
 def has_any_valid_measurement(reading: sensor_backends.Reading) -> bool:

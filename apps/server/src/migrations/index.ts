@@ -20,3 +20,4 @@ export { AddDeviceInputBtuPerHour1795488489699 } from './1795488489699-AddDevice
 export { AddNodeUpdates1795546658688 } from './1795546658688-AddNodeUpdates';
 export { AddStaleSensorPeriods1795905221325 } from './1795905221325-AddStaleSensorPeriods';
 export { AddNodeConfigurations1796083200000 } from './1796083200000-AddNodeConfigurations';
+export { AddNodeUpdatesThrough1796767269567 } from './1796767269567-AddNodeUpdatesThrough';

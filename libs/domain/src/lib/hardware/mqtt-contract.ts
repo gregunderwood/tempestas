@@ -6,7 +6,7 @@ export const MQTT_CONTRACT_VERSION = 'v1' as const;
 
 /** Semver for the contract: a major changes it, a minor only adds to it. Agents version as major.minor.patch. */
 export const MQTT_CONTRACT_MAJOR = 1;
-export const MQTT_CONTRACT_MINOR = 5;
+export const MQTT_CONTRACT_MINOR = 6;
 /** The contract that added `update`: a node on an older one never subscribes to it. */
 export const UPDATE_COMMAND_CONTRACT = { major: 1, minor: 1 } as const;
 /** The contract that added `config`: a node on an older one never subscribes to it. */
@@ -95,6 +95,21 @@ export interface HelloPayload extends MqttEnvelope {
   configId?: string | null;
   /** Added in 1.5: true when the node takes its settings from the leader, as one with no agent.toml does. */
   takesConfig?: boolean;
+  /** Added in 1.6: how this agent installs an update; absent from older agents, which take bundles. */
+  updatesThrough?: UpdatesThrough;
+}
+
+/** `apt` for an agent installed from the package, `bundle` for one on a release layout, `hand` for neither. */
+export enum UpdatesThrough {
+  Apt = 'apt',
+  Bundle = 'bundle',
+  Hand = 'hand',
+}
+
+const UPDATE_PATHS = new Set<unknown>(Object.values(UpdatesThrough));
+
+export function isUpdatesThrough(value: unknown): value is UpdatesThrough {
+  return UPDATE_PATHS.has(value);
 }
 
 export interface HeartbeatPayload extends MqttEnvelope {
@@ -185,18 +200,31 @@ export function isAgentApp(value: unknown): value is AgentApp {
 }
 
 /** Added in contract 1.1. Owned, expiring and never retained, exactly like `gpio/set`. */
-export interface UpdateCommandPayload extends MqttEnvelope {
+interface UpdateCommandFields extends MqttEnvelope {
   id: string;
   issuedBy: string;
   /** Rejected as COMMAND_EXPIRED after this instant. */
   expiresAt: string;
   app: AgentApp;
-  /** `<contract major>.<contract minor>.<patch>`; a node refuses one for another major. */
+  /** `<contract major>.<contract minor>.<patch>`, with `-dev+<commit>` for a bench build; a node refuses one for another major. */
   version: string;
+}
+
+export interface BundleUpdateCommandPayload extends UpdateCommandFields {
+  /** Absent before 1.6, so a bundle is what an order without it means. */
+  through?: UpdatesThrough.Bundle;
   manifestUrl: string;
   /** Lowercase hex of the manifest's bytes; the manifest carries each file's own sha256. */
   manifestSha256: string;
 }
+
+/** Added in 1.6: apt checks the signed index and each package's hash, so the order names only the version. */
+export interface AptUpdateCommandPayload extends UpdateCommandFields {
+  through: UpdatesThrough.Apt;
+}
+
+export type UpdateCommandPayload =
+  BundleUpdateCommandPayload | AptUpdateCommandPayload;
 
 export enum UpdateState {
   Downloading = 'downloading',

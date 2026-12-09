@@ -7,9 +7,12 @@ import json
 import logging
 import os
 import shutil
+from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from dataclasses import fields as dataclass_fields
+from enum import Enum
 from pathlib import Path
 
 HOME_ENVIRONMENT_VARIABLE = "TEMPESTAS_AGENT_HOME"
@@ -37,6 +40,10 @@ class PendingUpdate:
     command_id: str
     version: str
     previous_release: str
+    # Set once a rollback is asked for, so the previous agent can say why when it starts.
+    rollback_reason: str | None = None
+    # Only an update through apt asks the upgrade unit, under an id the unit accepts.
+    request_id: str | None = None
 
 
 @dataclass
@@ -51,17 +58,50 @@ class UpdateOutcome:
     reason: str | None = None
 
 
-class ReleaseLayout:
-    def __init__(self, home: Path):
-        self.home = home
-        self.releases = home / RELEASES_DIRECTORY
-        self.current_link = home / CURRENT_LINK
-        self.state = home / STATE_DIRECTORY
+@dataclass
+class FailedRuns:
+    command_id: str
+    count: int
 
-    @classmethod
-    def from_environment(cls) -> ReleaseLayout | None:
-        home = os.environ.get(HOME_ENVIRONMENT_VARIABLE)
-        return cls(Path(home)) if home else None
+
+class Withdrawal(Enum):
+    WITHDRAWN = "withdrawn"
+    REPLACED = "replaced"
+    GONE = "gone"
+
+
+class ReleaseStore(ABC):
+    """Where the running release comes from and how it switches; the gate's records live here."""
+
+    # False when another process makes the switch, and restarts the agent once it has.
+    is_switch_immediate: bool
+
+    def __init__(self, state: Path):
+        self.state = state
+
+    @abstractmethod
+    def read_current_release(self) -> str | None: ...
+
+    @abstractmethod
+    def is_running_another_release(self, loaded_release: Path | None) -> bool: ...
+
+    @abstractmethod
+    def read_switch_refusal(self, pending: PendingUpdate) -> str | None: ...
+
+    @abstractmethod
+    def is_switch_under_way(self, pending: PendingUpdate) -> bool: ...
+
+    @abstractmethod
+    def withdraw_switch_request(self, pending: PendingUpdate) -> Withdrawal: ...
+
+    @abstractmethod
+    def has_switch_changed_the_package(self, pending: PendingUpdate) -> bool: ...
+
+    @abstractmethod
+    def prune_releases(self, protected: set[str], should_wait: bool = True) -> list[str]: ...
+
+    @abstractmethod
+    def remove_unfinished_downloads(self) -> list[str]: ...
 
     @contextmanager
     def hold_switch_lock(self, should_wait: bool = True) -> Iterator[None]:
@@ -69,6 +109,78 @@ class ReleaseLayout:
         with open(self.state / SWITCH_LOCK_FILE, "w") as lock_file:
             fcntl.flock(lock_file, fcntl.LOCK_EX if should_wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
             yield
+
+    def read_pending(self) -> PendingUpdate | None:
+        return read_record(self.state / PENDING_FILE, PendingUpdate)
+
+    def write_pending(self, pending: PendingUpdate) -> None:
+        write_record(self.state / PENDING_FILE, pending)
+
+    def clear_pending(self) -> None:
+        (self.state / PENDING_FILE).unlink(missing_ok=True)
+
+    def write_started(self, started: StartedUpdate) -> None:
+        write_record(self.state / STARTED_FILE, started)
+
+    def read_started(self) -> StartedUpdate | None:
+        return read_record(self.state / STARTED_FILE, StartedUpdate)
+
+    def record_failed_run(self, command_id: str) -> int:
+        recorded = read_record(self.state / FAILED_RUNS_FILE, FailedRuns)
+        is_same_update = recorded is not None and recorded.command_id == command_id
+        failed_runs = FailedRuns(command_id, (recorded.count if is_same_update else 0) + 1)
+        write_record(self.state / FAILED_RUNS_FILE, failed_runs)
+        return failed_runs.count
+
+    def clear_start_records(self) -> None:
+        (self.state / STARTED_FILE).unlink(missing_ok=True)
+        (self.state / FAILED_RUNS_FILE).unlink(missing_ok=True)
+
+    def read_outcome(self) -> UpdateOutcome | None:
+        return read_record(self.state / OUTCOME_FILE, UpdateOutcome)
+
+    def write_outcome(self, outcome: UpdateOutcome) -> None:
+        write_record(self.state / OUTCOME_FILE, outcome)
+
+    def clear_outcome(self) -> None:
+        (self.state / OUTCOME_FILE).unlink(missing_ok=True)
+
+
+class ReleaseLayout(ReleaseStore):
+    """Releases side by side under a home, `current` naming the one the unit runs."""
+
+    # The switch is a link renamed into place, done the moment it returns.
+    is_switch_immediate = True
+
+    def __init__(self, home: Path):
+        super().__init__(home / STATE_DIRECTORY)
+        self.home = home
+        self.releases = home / RELEASES_DIRECTORY
+        self.current_link = home / CURRENT_LINK
+
+    @classmethod
+    def from_environment(cls) -> ReleaseLayout | None:
+        home = os.environ.get(HOME_ENVIRONMENT_VARIABLE)
+        return cls(Path(home)) if home else None
+
+    def is_running_another_release(self, loaded_release: Path | None) -> bool:
+        if loaded_release is None or loaded_release.parent != self.releases.resolve():
+            return False
+        current_release = self.read_current_release()
+        return current_release is not None and current_release != loaded_release.name
+
+    def read_switch_refusal(self, pending: PendingUpdate) -> str | None:
+        # Nothing stands between asking for a switch and having it, so nothing can refuse it.
+        return None
+
+    def is_switch_under_way(self, pending: PendingUpdate) -> bool:
+        return True
+
+    def withdraw_switch_request(self, pending: PendingUpdate) -> Withdrawal:
+        return Withdrawal.GONE
+
+    def has_switch_changed_the_package(self, pending: PendingUpdate) -> bool:
+        return False
 
     def read_current_release(self) -> str | None:
         try:
@@ -101,34 +213,6 @@ class ReleaseLayout:
         staged_link.symlink_to(Path(RELEASES_DIRECTORY) / release)
         os.replace(staged_link, self.current_link)
         sync_directory(self.home)
-
-    def read_pending(self) -> PendingUpdate | None:
-        return read_record(self.state / PENDING_FILE, PendingUpdate)
-
-    def write_pending(self, pending: PendingUpdate) -> None:
-        write_record(self.state / PENDING_FILE, pending)
-
-    def clear_pending(self) -> None:
-        (self.state / PENDING_FILE).unlink(missing_ok=True)
-
-    def write_started(self, started: StartedUpdate) -> None:
-        write_record(self.state / STARTED_FILE, started)
-
-    def read_started(self) -> StartedUpdate | None:
-        return read_record(self.state / STARTED_FILE, StartedUpdate)
-
-    def clear_start_records(self) -> None:
-        (self.state / STARTED_FILE).unlink(missing_ok=True)
-        (self.state / FAILED_RUNS_FILE).unlink(missing_ok=True)
-
-    def read_outcome(self) -> UpdateOutcome | None:
-        return read_record(self.state / OUTCOME_FILE, UpdateOutcome)
-
-    def write_outcome(self, outcome: UpdateOutcome) -> None:
-        write_record(self.state / OUTCOME_FILE, outcome)
-
-    def clear_outcome(self) -> None:
-        (self.state / OUTCOME_FILE).unlink(missing_ok=True)
 
     def prune_releases(self, protected: set[str], should_wait: bool = True) -> list[str]:
         # Moved aside under the lock, so no switch can pick one meanwhile.
@@ -189,7 +273,7 @@ def read_modified_time(entry: Path) -> float:
 
 def read_record(path: Path, record_type):
     try:
-        return record_type(**json.loads(path.read_text()))
+        return record_type(**keep_known_fields(json.loads(path.read_text()), record_type))
     except FileNotFoundError:
         return None
     except (ValueError, TypeError, UnicodeDecodeError) as error:
@@ -199,11 +283,24 @@ def read_record(path: Path, record_type):
         return None
 
 
+def keep_known_fields(fields, record_type):
+    # A rollback starts an older agent on a record a newer one may have written.
+    if not isinstance(fields, dict):
+        return fields
+    known = {field.name for field in dataclass_fields(record_type)}
+    return {name: value for name, value in fields.items() if name in known}
+
+
+def drop_unset_fields(fields: dict) -> dict:
+    # An older agent refuses a field it does not know, and an unset one says nothing.
+    return {name: value for name, value in fields.items() if value is not None}
+
+
 def write_record(path: Path, record) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_name(f"{UNFINISHED_PREFIX}{path.name}")
     with staged.open("w") as staged_file:
-        staged_file.write(json.dumps(asdict(record)))
+        staged_file.write(json.dumps(drop_unset_fields(asdict(record))))
         staged_file.flush()
         os.fsync(staged_file.fileno())
     os.replace(staged, path)

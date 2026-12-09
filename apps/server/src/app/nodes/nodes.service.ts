@@ -29,7 +29,7 @@ import {
   type NodeHello,
   type SettingsProblemReport,
 } from '../hardware/hardware.service';
-import { AgentReleasesService } from '../agent-releases/agent-releases.service';
+import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import { DeviceEntity } from '../devices/models';
@@ -131,7 +131,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly hardware: HardwareService,
     private readonly realtime: RealtimeGateway,
     private readonly clock: Clock,
-    private readonly agentReleases: AgentReleasesService,
+    private readonly updateSources: AgentUpdateSourcesService,
     private readonly nodeUpdates: NodeUpdatesService,
     private readonly nodeConfigurations: NodeConfigurationsService,
     private readonly devicesService: DevicesService,
@@ -537,7 +537,9 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
         agentName: node.agentName,
         agentVersion: node.agentVersion,
         contractStanding: findContractStanding(node.capabilities),
-        availableUpdate: this.agentReleases.findAvailableUpdate(node),
+        availableUpdate: this.updateSources
+          .forNode(node)
+          .findAvailableUpdate(node),
         updateSummary: updateSummaries.get(node.id) ?? NO_UPDATE_SUMMARY,
         configuration:
           configurationSummaries.get(node.id) ?? NO_CONFIGURATION_SUMMARY,
@@ -604,6 +606,7 @@ function toHelloFacts(hello: NodeHello): HelloFacts {
     configRevision: hello.configRevision,
     configId: hello.configId,
     takesConfig: hello.takesConfig,
+    updatesThrough: hello.updatesThrough,
     receivedAt: hello.receivedAt,
   };
 }

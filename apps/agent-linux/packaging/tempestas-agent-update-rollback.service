@@ -1,0 +1,29 @@
+# The packaged agent's OnFailure= unit; see docs/Infrastructure/Packages.md.
+
+[Unit]
+Description=Ask for the previous tempestas-agent when an apt update keeps failing
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md
+
+[Service]
+Type=oneshot
+User=tempestas
+Group=tempestas
+ExecStart=/usr/bin/python3 -m tempestas_agent.roll_back_update
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/usr/lib/tempestas/agent:/usr/lib/tempestas/agent/vendor
+
+StateDirectory=tempestas/agent
+StateDirectoryMode=0750
+ReadWritePaths=-/var/lib/tempestas-upgrade/requests
+
+StandardOutput=journal
+StandardError=journal
+
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes

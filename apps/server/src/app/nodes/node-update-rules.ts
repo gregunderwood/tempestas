@@ -30,7 +30,8 @@ export interface UpdateRefusal {
 export type ReleasesAddress = { url: string } | { problem: string };
 
 export interface UpdateConditions {
-  releasesUrlProblem: string | null;
+  /** Why the node's own update source can send nothing: bundles need AGENT_RELEASES_URL, apt a readable mirror. */
+  updateSourceProblem: string | null;
   isLeader: boolean;
   updateInProgress: { nodeSlug: string } | null;
 }
@@ -84,10 +85,10 @@ export function findUpdateRefusal(
   { node, isOnline }: UpdateCandidate,
   conditions: UpdateConditions,
 ): UpdateRefusal | null {
-  if (conditions.releasesUrlProblem) {
+  if (conditions.updateSourceProblem) {
     return {
       code: ApiErrorCode.UpdatesNotConfigured,
-      message: conditions.releasesUrlProblem,
+      message: conditions.updateSourceProblem,
     };
   }
   if (!conditions.isLeader) {

@@ -129,7 +129,9 @@ interface MqttEnvelope {
   or on saved settings it could not wholly apply. Each leader numbers its own revisions, so only
   the `id` says whose they are. It carries `takesConfig` too, true when the node takes its
   settings from the leader, so the leader offers its pins only to a node that will claim them.
-  See [Nodes](Nodes.md).
+  See [Nodes](Nodes.md). From 1.6 it carries `updatesThrough`: `apt` for an agent installed from
+  the package, `bundle` for one on a release layout, `hand` for neither. An agent before 1.6 says
+  nothing, and is offered bundles as before.
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
   reports `valid: false, value: null` and **never** substitutes a last-known-good value.
 - **`gpio/set`** — `id`, `issuedBy`, `expiresAt`, and `lines: [{ pin, level, label? }]`.
@@ -153,9 +155,9 @@ interface MqttEnvelope {
   `null` again after a restart until each node says `hello`, and stays after a node is deleted.
 - **`alarm`** — an `AlarmCode` plus severity. Never retained: a retained alarm resurrects a cleared
   fault.
-- **`update`** (1.1) — `id`, `issuedBy`, `expiresAt`, `app`, `version`, `manifestUrl`,
-  `manifestSha256`. Tells a node to install a version of its own agent. See
-  [the update command](#the-update-command).
+- **`update`** (1.1) — `id`, `issuedBy`, `expiresAt`, `app`, `version`, and either
+  `manifestUrl` and `manifestSha256` for a bundle, or from 1.6 `through: "apt"`. Tells a node to
+  install a version of its own agent. See [the update command](#the-update-command).
 - **`update/status`** (1.1) — the command's `id`, a `state` and an optional `reason`. Not retained:
   the server keeps the history, and a retained `healthy` would describe an update long gone.
 - **`config`** (1.5) — `id`, `issuedBy`, `expiresAt`, the leader's `revision`, a `sensor` and the
@@ -182,14 +184,23 @@ the code on a node that drives a burner relay, so it is a command in every sense
 server is its only legitimate publisher, it expires, and it is never retained.
 
 ```ts
-interface UpdateCommandPayload extends MqttEnvelope {
+interface UpdateCommandFields extends MqttEnvelope {
   id: string;
   issuedBy: string;
   expiresAt: string;
   app: AgentApp; // 'agent-linux' | 'agent-micropython'
-  version: string; // <contract major>.<contract minor>.<patch>
+  version: string; // <contract major>.<contract minor>.<patch>, with -dev+<commit> for a bench build
+}
+
+interface BundleUpdateCommandPayload extends UpdateCommandFields {
+  through?: 'bundle'; // absent before 1.6
   manifestUrl: string; // http(s)
   manifestSha256: string; // 64 lowercase hex digits
+}
+
+// 1.6: the version only; apt checks the mirror's signed index and each package's hash.
+interface AptUpdateCommandPayload extends UpdateCommandFields {
+  through: 'apt';
 }
 ```
 
@@ -210,6 +221,7 @@ each agent's own judge must agree with its spec.
 | `app` is not the agent this node runs          | `update/status` `failed`, with a reason |
 | `version` is for another contract major        | `update/status` `failed`, with a reason |
 | a non-http(s) `manifestUrl`, a malformed hash  | `update/status` `failed`, with a reason |
+| an unknown `through`                           | `update/status` `failed`, with a reason |
 
 These are the `gpio/set` rules with one difference: a node with no bound controller yet takes
 `gpio/set` from any issuer, but refuses every `update`. Replacing code can wait the few seconds until
@@ -222,6 +234,13 @@ the server to move first.
 Integrity rests on two hashes: `manifestSha256` arrives in a command only the server can publish,
 and the manifest it pins carries a sha256 for every file. The bundles are not signed. How the server
 builds and serves them is in [Deploys](Deploys.md#agent-release-bundles).
+
+An apt update carries no hash: the node asks its root upgrade unit for that version of
+`tempestas-agent`, and apt installs it only from an index signed by the release key, with every
+package matching its hash ([Upgrades](Upgrades.md)). Whether a node can take each kind is its own
+call once the order is judged: an agent installed from the package refuses a bundle, and one that
+was not refuses an apt update, each with `failed` and a reason. The server sends each node only the
+kind its `hello` names.
 
 Once accepted, the node reports its progress on `update/status`, keyed by the command's `id`:
 

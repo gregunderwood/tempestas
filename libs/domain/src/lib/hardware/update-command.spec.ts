@@ -205,6 +205,42 @@ describe('judgeUpdateCommand', () => {
 
     expect(verdict.isAccepted).toBe(true);
   });
+
+  it('accepts an apt update, which names only the version', () => {
+    const verdict = judgeUpdateCommand(
+      buildUpdate({
+        through: 'apt',
+        version: '1.6.3-dev+abc1234',
+        manifestUrl: undefined,
+        manifestSha256: undefined,
+      }),
+      buildContext(),
+    );
+
+    expect(verdict.isAccepted).toBe(true);
+  });
+
+  it('still checks the manifest of an update that names bundles', () => {
+    const verdict = judgeUpdateCommand(
+      buildUpdate({ through: 'bundle', manifestSha256: 'abc' }),
+      buildContext(),
+    );
+
+    expect(!verdict.isAccepted && verdict.reason).toContain('64 lowercase hex');
+  });
+
+  it('reports an unknown update path back to the server as a failed update', () => {
+    const verdict = judgeUpdateCommand(
+      buildUpdate({ through: 'snap' }),
+      buildContext(),
+    );
+
+    expect(verdict).toMatchObject({
+      isAccepted: false,
+      answer: 'failed-status',
+      reason: 'unknown update path "snap"',
+    });
+  });
 });
 
 describe('isUpdateStatusPayload', () => {

@@ -1,6 +1,7 @@
 import type { AgentApp } from '../hardware/mqtt-contract';
 
-const AGENT_VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.+-]+)?$/;
+/** A release such as `1.6.3`, or a bench build such as `1.6.3-dev+abc1234`. */
+export const AGENT_VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.+-]+)?$/;
 export const RELEASED_AGENT_VERSION = /^\d+\.\d+\.\d+$/;
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 
@@ -47,6 +48,11 @@ export function parseAgentVersion(version: string): AgentVersionNumbers | null {
     minor: Number(match[2]),
     patch: Number(match[3]),
   };
+}
+
+/** apt writes a bench build's `-dev+<commit>` as `~dev+<commit>`, so it sorts below the release it leads to. */
+export function fromDebianVersion(debianVersion: string): string {
+  return debianVersion.replace(/~/g, '-');
 }
 
 /** Only a clean origin/main build is released; a `-dev` one is never bundled. */

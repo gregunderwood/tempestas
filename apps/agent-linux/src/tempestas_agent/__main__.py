@@ -16,8 +16,14 @@ from dataclasses import dataclass, replace
 
 import paho.mqtt.client as mqtt
 
-from . import contract
+from . import contract, roll_back_update
 from .agent import Agent, build_backends
+from .apt_installer import (
+    MINIMUM_SYSTEMD_FOR_APT_UPDATES,
+    AptInstaller,
+    can_roll_back_a_version_that_cannot_start,
+)
+from .apt_release_store import AptReleaseStore
 from .config import (
     AgentConfig,
     ConfigError,
@@ -27,9 +33,10 @@ from .config import (
     refuse_real_hardware_in_a_virtual_environment,
 )
 from .environment_clock import build_wall_clock
-from .release_layout import ReleaseLayout
+from .release_layout import ReleaseLayout, ReleaseStore
 from .runtime import AlreadyRunning, SingleInstance, sd_notify
 from .sensor import NoSensors
+from .version import is_installed_from_a_package
 from .world_client import WorldUnreachable
 
 log = logging.getLogger("tempestas.agent")
@@ -52,6 +59,8 @@ MICROSECONDS_PER_SECOND = 1_000_000
 
 
 def main() -> int:
+    if sys.argv[1:] == [roll_back_update.COMMAND_NAME]:
+        return roll_back_update.main()
     arguments = parse_arguments()
     configure_logging(arguments.log_level)
     # The watchdog's SIGABRT then logs where the agent hung.
@@ -81,12 +90,14 @@ def main() -> int:
 
     started = start_backends(config, config_source, arguments.simulated)
     config, sensor, gpio = started.config, started.sensor, started.gpio
+    release_store, installer = choose_how_to_update()
     agent = Agent(
         config,
         client=None,
         sensor=sensor,
         gpio=gpio,
-        layout=ReleaseLayout.from_environment(),
+        layout=release_store,
+        installer=installer,
         saved_settings_path=config_source.saved_settings_path,
         has_started_from_saved_settings=config_source.is_from_saved_settings,
         is_simulated=arguments.simulated,
@@ -116,8 +127,26 @@ def main() -> int:
     return EXIT_RESTART_FOR_UPDATE if agent.restart_requested.is_set() else EXIT_OK
 
 
+def choose_how_to_update() -> tuple[ReleaseStore | None, AptInstaller | None]:
+    """apt for a packaged agent, bundles on a release layout, and otherwise none."""
+    if is_installed_from_a_package():
+        store = AptReleaseStore()
+        if not can_roll_back_a_version_that_cannot_start():
+            log.warning(
+                "systemd is older than %d, so this agent takes no updates through apt",
+                MINIMUM_SYSTEMD_FOR_APT_UPDATES,
+            )
+            return store, None
+        return store, AptInstaller(store)
+    return ReleaseLayout.from_environment(), None
+
+
 def parse_arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="tempestas-agent")
+    parser = argparse.ArgumentParser(
+        prog="tempestas-agent",
+        epilog=f"{roll_back_update.COMMAND_NAME}: ask the upgrade unit for the agent "
+        "a failing apt update replaced, as the packaged rollback unit does",
+    )
     config_choice = parser.add_mutually_exclusive_group()
     config_choice.add_argument("--config", help="path to agent.toml, which must exist")
     config_choice.add_argument(
