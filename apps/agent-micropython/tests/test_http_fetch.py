@@ -5,6 +5,7 @@ import pytest
 from fakes import FakeClock
 from http_fetch import (
     CHUNK_BYTES,
+    CONNECT_ATTEMPTS,
     FETCH_DEADLINE_MILLISECONDS,
     SOCKET_TIMEOUT_SECONDS,
     FetchFailed,
@@ -17,6 +18,8 @@ BODY = b'{"app": "agent-micropython"}'
 MAX_BYTES = 1024
 WATCHDOG_TIMEOUT_SECONDS = 8
 FEED = "feed"
+CONNECT_TIMED_OUT = 115
+READ_TIMED_OUT = 110
 
 
 def build_response(body, status_line=b"HTTP/1.1 200 OK", headers=None):
@@ -33,12 +36,20 @@ class FakeConnection:
         self.address = None
         self.is_closed = False
         self.events = []
+        self.connects_left_to_time_out = 0
+        self.closes = 0
+        self.read_that_fails = None
+        self.reads = 0
 
     def settimeout(self, seconds):
         self.timeout_seconds = seconds
 
     def connect(self, address):
         self.events.append("connect")
+        self.is_closed = False
+        if self.connects_left_to_time_out > 0:
+            self.connects_left_to_time_out -= 1
+            raise OSError(CONNECT_TIMED_OUT)
         self.address = address
 
     def write(self, data):
@@ -51,18 +62,23 @@ class FakeConnection:
 
     def read(self, size):
         self.events.append("read")
+        self.reads += 1
+        if self.reads == self.read_that_fails:
+            raise OSError(READ_TIMED_OUT)
         if self.clock is not None:
             self.clock.advance_seconds(self.seconds_per_read)
         return self.response.read(size)
 
     def close(self):
         self.is_closed = True
+        self.closes += 1
 
 
 class FakeSocketModule:
     def __init__(self, connection):
         self.connection = connection
         self.looked_up = []
+        self.sockets_made = 0
 
     def getaddrinfo(self, host, port):
         self.connection.events.append("getaddrinfo")
@@ -70,6 +86,7 @@ class FakeSocketModule:
         return [(2, 1, 0, "", (host, port))]
 
     def socket(self):
+        self.sockets_made += 1
         return self.connection
 
 
@@ -90,7 +107,8 @@ class Fetch:
         self.socket_module = FakeSocketModule(self.connection)
         self.tls = FakeTls()
         self.feeds = 0
-        self.fetcher = HttpFetcher(self.socket_module, self.tls, self.feed, self.clock)
+        self.logged = []
+        self.fetcher = HttpFetcher(self.socket_module, self.tls, self.feed, self.clock, self.logged.append)
         self.received = bytearray()
 
     def feed(self):
@@ -172,6 +190,47 @@ def test_names_a_socket_error_without_the_query():
     assert fetch.connection.is_closed
 
 
+def test_connects_again_on_a_new_socket_when_a_connect_times_out():
+    fetch = Fetch(build_response(BODY))
+    fetch.connection.connects_left_to_time_out = 1
+
+    assert fetch() == BODY
+    assert fetch.socket_module.sockets_made == 2
+    assert fetch.connection.closes == 2
+    assert len(fetch.logged) == 1
+    assert fetch.fetcher.retried_connects == 1
+    assert "elantris:7000" in fetch.logged[0]
+    assert str(CONNECT_TIMED_OUT) in fetch.logged[0]
+
+
+def test_gives_up_when_every_connect_attempt_times_out():
+    fetch = Fetch(build_response(BODY))
+    fetch.connection.connects_left_to_time_out = CONNECT_ATTEMPTS
+
+    with pytest.raises(FetchFailed) as failure:
+        fetch(MANIFEST_URL + "?signature=secret")
+    reason = str(failure.value)
+    assert reason.startswith("could not fetch %s: " % MANIFEST_URL)
+    assert "elantris:7000 in %d attempts" % CONNECT_ATTEMPTS in reason
+    assert str(CONNECT_TIMED_OUT) in reason
+    assert "secret" not in reason
+    assert fetch.socket_module.sockets_made == CONNECT_ATTEMPTS
+    assert fetch.connection.closes == CONNECT_ATTEMPTS
+    assert len(fetch.logged) == CONNECT_ATTEMPTS - 1
+    assert fetch.received == b""
+
+
+def test_never_fetches_again_once_the_body_has_started():
+    body = b"x" * (CHUNK_BYTES * 2)
+    fetch = Fetch(build_response(body))
+    fetch.connection.read_that_fails = 2
+
+    with pytest.raises(FetchFailed, match=str(READ_TIMED_OUT)):
+        fetch(max_bytes=len(body))
+    assert fetch.socket_module.sockets_made == 1
+    assert fetch.received == body[:CHUNK_BYTES]
+
+
 def test_wraps_https_in_tls_for_the_named_host():
     fetch = Fetch(build_response(BODY))
     fetch("https://releases.example/manifest.json")
@@ -199,6 +258,7 @@ def test_refuses_a_url_it_cannot_fetch(url):
 
 def test_feeds_the_watchdog_before_every_socket_operation_so_none_can_outlast_it():
     fetch = Fetch(build_response(BODY, headers=[b"Server: elantris", b"Content-Length: %d" % len(BODY)]))
+    fetch.connection.connects_left_to_time_out = CONNECT_ATTEMPTS - 1
 
     fetch(url="https://elantris:7000/manifest.json")
 

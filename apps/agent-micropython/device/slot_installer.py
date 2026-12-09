@@ -44,6 +44,7 @@ class SlotInstaller:
         version = command["version"]
         target_slot = self.choose_target_slot(version)
         target_directory = self.store.locate(target_slot)
+        retried_connects_before = self.fetcher.retried_connects
         try:
             report(contract.UpdateState.DOWNLOADING)
             manifest = self.fetch_verified_manifest(command)
@@ -51,7 +52,8 @@ class SlotInstaller:
             remove_tree(target_directory)
             self.require_free_flash()
             hashes_by_path = self.download_files(command["manifestUrl"], manifest["files"], target_directory)
-            report(contract.UpdateState.VERIFYING)
+            retried_connects = self.fetcher.retried_connects - retried_connects_before
+            report(contract.UpdateState.VERIFYING, describe_retried_connects(retried_connects))
             verify_files(manifest["files"], hashes_by_path)
             report(contract.UpdateState.INSTALLING)
             self.install_board_file(target_directory)
@@ -162,6 +164,13 @@ def describe_manifest_problem(manifest, version):
 def is_root_only_module(path):
     top_level_name = path.split("/")[0]
     return top_level_name.split(".")[0] in ROOT_ONLY_MODULES
+
+
+def describe_retried_connects(retried_connects):
+    # Sent with a status the server logs, as a retry otherwise shows only on the USB console.
+    if retried_connects == 0:
+        return None
+    return "downloaded after %d connect retr%s" % (retried_connects, "y" if retried_connects == 1 else "ies")
 
 
 def describe_failure(error):
