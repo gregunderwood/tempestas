@@ -5,8 +5,9 @@ description: Review a tempestas pull request in rated rounds, or answer one as i
 
 # Review a PR in rounds
 
-The review loop runs for at most three rounds. It ends when a round finds only nits, or when
-round 3's blocking and important findings are all answered fixed. There is never a round 4.
+The review loop runs for at most three rounds. It ends when a round finds nothing or only nits,
+or when round 3's blocking and important findings are all answered fixed. There is never a
+round 4.
 
 ## As the reviewer
 
@@ -15,10 +16,14 @@ The reviewer must not be the author of the change. Review against the PR's issue
 the change can energise a relay.
 
 - **Round 1 reviews the whole PR**, its evidence included.
-- **Rounds 2 and 3 review only what changed since the previous round.** Check that each blocking
-  and important finding answered `**Fixed.**` is fixed, and review the commits pushed after the
-  previous `Review round` comment, with any evidence captured again. Do not go looking through the
-  rest of the PR again. Report something blocking that you happen to see outside those commits.
+- **Rounds 2 and 3 review only what changed since the previous round.** Review the commits
+  pushed after the previous `Review round` comment, with any evidence captured again, and rule on
+  each blocking and important finding's answer:
+  - **`**Fixed.**`**: check that it is fixed. If it is not, raise it again at its rating.
+  - **`**Partly fixed.**`, `**Declined.**` or `**Left.**`**: accept the reason and drop the
+    finding, or raise it again at its rating, saying why the reason does not hold.
+- Rate new findings in rounds 2 and 3 as usual. Do not go looking through the rest of the PR
+  again, but report anything blocking or important you happen to see outside those commits.
 
 ### Check the evidence against the plan
 
@@ -113,8 +118,15 @@ Count: 1 blocking, 1 important, 1 nit.
 
 Round 3 is the last round. Fix every blocking and important finding in it, and the cheap, clearly
 right nits in the same pass, then answer it as above. Do not decline a round-3 finding into a
-round 4. If one should not be fixed, ask the user, and review stays open until they decide.
-`present` shows that review stopped at the round-3 cap.
+round 4. If one should not be fixed, ask the user, and review stays open until they decide:
+
+- **They want it fixed**: fix it and answer `**Fixed.**`.
+- **They want it left, or moved to an issue of its own**: open the issue if they want one, and
+  answer `**Declined.**`, quoting their decision and naming the issue. `present` never runs past a
+  declined finding, so this PR goes to merge without a deck.
+
+When every blocking and important finding is answered fixed, `present` shows that review stopped
+at the round-3 cap.
 
 ## Once a round finds only nits
 
