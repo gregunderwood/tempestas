@@ -11,8 +11,8 @@ import {
   scene,
   type,
   waitFor,
-} from '../support/walkthrough/script';
-import { walkthrough } from '../support/walkthrough/walkthrough';
+} from 'ptah/walkthrough';
+import { walkthrough } from '../support/walkthrough';
 
 const NEW_ZONE_NAME = 'Seed room';
 const WALKTHROUGH_RELAY_PREFIX = 'Walkthrough';
