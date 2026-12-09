@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { findDialog, findField } from '../support/dialog';
 import { SIMULATED_PI } from '../support/simulated-pi';
 import type { StackApi } from '../support/stack';
+import { removeDevicesNamedFrom } from '../stack/test-devices';
 import {
   caption,
   choose,
@@ -14,11 +15,18 @@ import {
 import { walkthrough } from '../support/walkthrough/walkthrough';
 
 const NEW_ZONE_NAME = 'Seed room';
+const WALKTHROUGH_RELAY_PREFIX = 'Walkthrough';
 
 interface NodeZone {
   id: string;
   slug: string;
   zoneId: string | null;
+  capabilities: { gpio?: { pins: number[] } };
+}
+
+interface DevicePin {
+  nodeId: string;
+  gpio: number;
 }
 
 let startingZoneId: string | null = null;
@@ -28,6 +36,38 @@ async function findSimulatedPi(stackApi: StackApi): Promise<NodeZone> {
   const simulatedPi = nodes.find((node) => node.slug === SIMULATED_PI);
   if (!simulatedPi) throw new Error(`${SIMULATED_PI} is not admitted`);
   return simulatedPi;
+}
+
+// A role with no relay under rules drives nothing, so the dialog warns only for one that has a relay.
+async function addHeaterRelayToSimulatedPi(
+  stackApi: StackApi,
+  simulatedPi: NodeZone,
+): Promise<void> {
+  await stackApi.post('/api/devices', {
+    nodeId: simulatedPi.slug,
+    zoneId: simulatedPi.zoneId,
+    name: `${WALKTHROUGH_RELAY_PREFIX} heater`,
+    gpio: await findFreePin(stackApi, simulatedPi),
+    onLevel: 1,
+    onDelayDuration: 0,
+    rulesEnabled: true,
+    role: 'heater',
+  });
+}
+
+async function findFreePin(
+  stackApi: StackApi,
+  simulatedPi: NodeZone,
+): Promise<number> {
+  const devices = await stackApi.get<DevicePin[]>('/api/devices');
+  const takenPins = devices
+    .filter((device) => device.nodeId === simulatedPi.slug)
+    .map((device) => device.gpio);
+  const freePin = (simulatedPi.capabilities.gpio?.pins ?? []).find(
+    (pin) => !takenPins.includes(pin),
+  );
+  if (freePin === undefined) throw new Error(`${SIMULATED_PI} has no free pin`);
+  return freePin;
 }
 
 // The new zone stays, since nothing deletes a zone; the stack's database is thrown away after the run.
@@ -78,6 +118,10 @@ function sensorLossAcceptance(page: Page): Locator {
   return findDialog(page).locator('mat-checkbox');
 }
 
+function relaysNote(page: Page): Locator {
+  return findDialog(page).locator('.relays-note');
+}
+
 function linkTo(path: string): (page: Page) => Locator {
   return (page) => page.locator(`a[href="${path}"]`).first();
 }
@@ -87,9 +131,14 @@ walkthrough({
   title: 'Creating a zone and putting a node in it',
   startAt: '/zones',
   prepare: async ({ stackApi }) => {
-    startingZoneId = (await findSimulatedPi(stackApi)).zoneId;
+    const simulatedPi = await findSimulatedPi(stackApi);
+    startingZoneId = simulatedPi.zoneId;
+    await addHeaterRelayToSimulatedPi(stackApi, simulatedPi);
   },
-  cleanUp: ({ stackApi }) => moveSimulatedPiBack(stackApi),
+  cleanUp: async ({ stackApi }) => {
+    await moveSimulatedPiBack(stackApi);
+    await removeDevicesNamedFrom(stackApi, WALKTHROUGH_RELAY_PREFIX);
+  },
   scenes: [
     scene(
       'Create a zone',
@@ -122,11 +171,13 @@ walkthrough({
         ),
         emphasis(moveNote),
         caption(
-          "sim-pi is Pumphouse's only probe, so its Heater and Heat tape would be left with no sensor.",
+          "sim-pi is Pumphouse's only probe, so its Heater would be left with no sensor.",
         ),
         emphasis(sensorWarning),
         caption('Save waits until a person agrees to that.'),
         click(sensorLossAcceptance),
+        caption('Its relays do not move with it.'),
+        emphasis(relaysNote),
         click(dialogButton('Save')),
         waitFor(zoneCard, `In ${NEW_ZONE_NAME}`),
         caption('sim-pi is now in Seed room.'),
