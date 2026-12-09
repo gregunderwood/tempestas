@@ -177,8 +177,7 @@ the opposite: a real box set up the way its viewer will set up theirs, and left 
 does that, against the dev box's own web app:
 
 ```bash
-DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demos \
-  tools/with-ptah.sh npx playwright test --config apps/web-e2e/playwright.demo.config.ts apps/web-e2e/src/demos/admit-the-box.demo.ts
+ptah walkthrough --local --box http://taldain:7000 admit-the-box
 ```
 
 - **The scripts are `apps/web-e2e/src/demos/*.demo.ts`**, written with the same verbs and recorded
@@ -186,17 +185,14 @@ DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demo
   what the viewer is meant to do, and they stay done. The box's name comes from its address, so a
   script never spells one out.
 - **Only a dev box.** [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts)
-  refuses any box the adapter's `demos.devBoxes` does not list before a browser opens, with ptah's
-  rule: elantris, patji and braize are production boxes, and an address by number could be any of
-  them.
-- **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 goes to
-  `dist/showcase/local/demos/<name>/`.
+  checks the box again before a browser opens, after ptah has: any box the adapter's
+  `demos.devBoxes` does not list is refused, with ptah's rule. elantris, patji and braize are
+  production boxes, and an address by number could be any of them.
+- **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 and a GIF go
+  to `dist/showcase/local/demos/<name>/`, where a demo file's clips are read from as
+  `demos/<name>`. ptah records a box only under `--local`, so a demo never reaches a PR.
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
-
-This runs Playwright directly, not `ptah walkthrough --local --box`, so it makes no GIF: the
-adapter's `demos` section names only the dev box so far, not the demos' folder or recorder
-([#369](https://github.com/gregunderwood/tempestas/issues/369)).
 
 The install chapter is a typed session on the dev box, recorded only under `--local`:
 

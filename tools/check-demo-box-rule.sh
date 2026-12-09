@@ -32,7 +32,7 @@ read_hosts() {
 }
 
 list_demos_on() {
-  DEMO_BOX_URL="http://$1:$DEMO_PORT" tools/with-ptah.sh npx playwright test -c "$DEMO_CONFIG" --list 2>&1
+  PTAH_BOX_URL="http://$1:$DEMO_PORT" tools/with-ptah.sh npx playwright test -c "$DEMO_CONFIG" --list 2>&1
 }
 
 expect_refused() {

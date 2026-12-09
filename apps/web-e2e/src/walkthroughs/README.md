@@ -55,7 +55,7 @@ the name is the walkthrough's id in the PR's evidence manifest.
 A demo is a walkthrough recorded on a real dev box instead of the stack, for the install demo.
 Demos live in [`../demos/`](../demos/) as `*.demo.ts`, use `demo()` from
 `../support/demo.ts` with the same verbs, and have no `prepare` or `cleanUp`: they set
-the box up and leave it set up. Take the box's name with `readDemoBoxName(process.env['DEMO_BOX_URL'])`
+the box up and leave it set up. Take the box's name with `readDemoBoxName(process.env['PTAH_BOX_URL'])`
 rather than writing it, since the e2e lint refuses real host names. How to record one,
 and how the box is checked, is in
 [docs/Showcase.md](../../../../docs/Showcase.md#a-demo-on-the-dev-box).

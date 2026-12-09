@@ -263,6 +263,10 @@
     "refusedHosts": ["elantris", "patji", "braize"]
   },
   "demos": {
+    "folder": "apps/web-e2e/src/demos",
+    "suffix": ".demo.ts",
+    "record": "tools/with-ptah.sh npx playwright test --config apps/web-e2e/playwright.demo.config.ts",
+    "recordingsFolder": "dist/showcase/local/demos",
     "devBoxes": ["taldain"]
   },
   "evidenceDependencies": {
