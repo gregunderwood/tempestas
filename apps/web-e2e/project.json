@@ -22,6 +22,13 @@
         },
         "cwd": "{workspaceRoot}"
       }
+    },
+    "record-hub-walkthroughs": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "playwright test --config apps/web-e2e/playwright.hub-walkthrough.config.ts",
+        "cwd": "{workspaceRoot}"
+      }
     }
   }
 }
