@@ -214,13 +214,21 @@ A `Stub:` state is shot with Playwright against the smoke test's stubbed API and
 instead, from any served web app, the base's or the branch's. The reports held in their first load
 are one such state: `holdReportRequests` in `apps/web-e2e/src/support/held-report-requests.ts`
 leaves every report request unanswered, and `playwright.screenshots.config.ts` runs
-`src/screenshots/held-report-loading.shoot.ts` to shoot each report tab at both widths:
+`src/screenshots/held-report-loading.shoot.ts` to shoot each report tab at both widths. Another,
+`dashboard-quiet-probes.shoot.ts`, shoots the dashboard with the fixture's two quiet probes on its
+status banner. Name the script to run only one:
 
 ```bash
 cd apps/web-e2e
-HELD_SCREENSHOTS_BASE_URL=http://localhost:4299 HELD_SCREENSHOTS_FOLDER=/tmp/held HELD_SCREENSHOTS_LABEL=before \
-  npx playwright test --config playwright.screenshots.config.ts
+SCREENSHOTS_BASE_URL=http://localhost:4299 SCREENSHOTS_FOLDER=/tmp/held SCREENSHOTS_LABEL=before \
+  npx playwright test --config playwright.screenshots.config.ts held-report-loading
 ```
+
+The stubs come from the checkout that runs the script, so a before shot of a fixture change runs
+from the base's checkout, with any shoot script the branch adds copied into it first.
+
+The fixture's node is `north-pi`, a made-up name from the sandbox's sample site. The e2e app's
+lint refuses a string naming a real host, so none reaches a frame.
 
 Videos of a PR and paced walkthroughs are in [Showcase.md](Showcase.md#recording-what-a-pr-does).
 
