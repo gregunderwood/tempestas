@@ -25,6 +25,11 @@ export enum ApiErrorCode {
   ConfigurationChanged = 'CONFIGURATION_CHANGED',
   /** The node cannot be sent its configuration now, for the reason given. */
   ConfigurationNotSendable = 'CONFIGURATION_NOT_SENDABLE',
+  /** The hub has no live session for this request; sign in again. */
+  NotSignedIn = 'NOT_SIGNED_IN',
+  /** Only the hub's owner may do this. */
+  OwnerOnly = 'OWNER_ONLY',
+  PersonAlreadyInvited = 'PERSON_ALREADY_INVITED',
   ValidationFailed = 'VALIDATION_FAILED',
   NotFound = 'NOT_FOUND',
 }
