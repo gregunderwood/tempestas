@@ -272,7 +272,8 @@ since the hub's answer to Caddy's ask is no.
 - **Check a site live** with the same smoke check, from this machine. `SMOKE_SITE_SLUG` adds the
   checks of that site's subdomain: a page with no session goes back to the hub, and a `POST` gets 403. `SMOKE_SITE_COOKIE`, a viewer's `__Host-hub_site=…` cookie copied from the browser after
   opening the site, adds what a viewer may do: an API read and a polling handshake pass, and the
-  `POST` still gets 403. The check never prints the cookie.
+  `POST` still gets 403, as does a `GET` with the same `POST` hidden in its chunked body. The check
+  never prints the cookie.
 
   ```bash
   read -rsp 'Site cookie: ' SMOKE_SITE_COOKIE && echo && export SMOKE_SITE_COOKIE

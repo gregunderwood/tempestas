@@ -9,6 +9,8 @@ set -euo pipefail
 # A label no site can have, since a slug never starts with a hyphen.
 readonly UNKNOWN_SITE_HOST="no-such-site-smoke-check.$SITE_DOMAIN"
 readonly CURL_FAILED_TLS_HANDSHAKE=35
+# A write hidden in the body of a look, which the leader would read as a request of its own.
+readonly SMUGGLED_WRITE=$'POST /api/devices/1/on HTTP/1.1\r\nHost: leader\r\nContent-Length: 0\r\n\r\n'
 
 # Read whole, never piped to grep -q, which fails curl's next write under pipefail.
 expect_whole_response() {
@@ -37,7 +39,8 @@ fetch_from_site() {
 # Never echoes the cookie, which is a live viewer session when run against production.
 expect_site_answer() {
   local expected_status=$1 pattern=$2 method=$3 url=$4 as=$5 response status
-  local curl_arguments=(-X "$method" -D -)
+  shift 5
+  local curl_arguments=(-X "$method" -D - "$@")
   [ "$as" = viewer ] && curl_arguments+=(-H "Cookie: $SMOKE_SITE_COOKIE")
   [ "$method" = GET ] && curl_arguments+=(-H 'Accept: text/html')
   response=$(fetch_from_site "$(host_of "$url")" "${curl_arguments[@]}" "$url")
@@ -71,6 +74,8 @@ check_site_as_viewer() {
   expect_site_answer 200 '^content-type: application/json' GET "$site_url/api/nodes" viewer
   expect_site_answer 200 '"sid"' GET "$site_url/socket.io/?EIO=4&transport=polling" viewer
   expect_site_answer 403 '"code":"VIEWER_READ_ONLY"' POST "$site_url/api/devices/1/on" viewer
+  expect_site_answer 403 '"code":"VIEWER_READ_ONLY"' GET "$site_url/api/nodes" viewer \
+    -H 'Transfer-Encoding: chunked' --data-binary "$SMUGGLED_WRITE"
 }
 
 expect_status 200 "https://$SITE_DOMAIN/"
