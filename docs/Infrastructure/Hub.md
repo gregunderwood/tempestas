@@ -184,10 +184,24 @@ and the newcomer; `--without-grants` leaves the visitor with no grant, as the gr
 expects. It only accepts the redirect addresses it was
 started with, and the hub only allows plain HTTP to an issuer on this machine.
 
-`npx nx record-hub-walkthroughs web-e2e` records the walkthroughs in
-`apps/web-e2e/src/hub-walkthroughs/` against that stack. They have their own folder because
-`ptah walkthrough` records every walkthrough in `src/walkthroughs/` on the controller's
-e2e stack, which has no hub.
+### Showing it in a PR
+
+The hub is the `hub` app in [ptah.config.json](../../ptah.config.json), so a showcase plan item
+with `"app": "hub"` is checked against hub-web's pages and the hub's API, and captured by the same
+ptah commands as the controller:
+
+```bash
+ptah screenshots <pr>                           # the plan's items, each on its own app
+ptah screenshots --app hub <pr> sign-in refused # hub pages given by hand
+ptah walkthrough --local --app hub              # every hub walkthrough, posted nowhere
+```
+
+Each starts its own throwaway stack, away from the dev stack's ports: the fake sign-in, the hub
+with made-up people, and hub-web, through `tools/hub-showcase-app.sh` for screenshots and API
+examples and `tools/hub-e2e-stack.sh` for walkthroughs. The walkthroughs live in
+`apps/web-e2e/src/hub-walkthroughs/`, apart from the controller's, since they record on that
+stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is
+in [Showcase](../Showcase.md).
 
 ### Setting up Google
 

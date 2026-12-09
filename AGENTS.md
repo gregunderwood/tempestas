@@ -86,7 +86,7 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
   [.claude/settings.json](.claude/settings.json), gives every session the rules and the four
   skills below, and its tools run as `ptah`, configured by [ptah.config.json](ptah.config.json).
   Both are pinned to the same ptah release, moved together. Install both once per machine:
-  `npm install -g github:gregunderwood/ptah#v0.2.1` and
+  `npm install -g github:gregunderwood/ptah#v0.4.0` and
   `claude plugin install ptah@ptah --scope project`. ptah is private and never runs in CI; its
   `ptah doctor` runs in the local gate.
   **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).

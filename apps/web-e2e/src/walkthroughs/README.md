@@ -1,8 +1,9 @@
 # Walkthroughs
 
 A walkthrough is a short, paced video of someone using the app, for a person rather than a test.
-Each `*.walk.ts` here is one walkthrough. `ptah walkthrough <pr>` records them on the
-e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records them locally into
+Each `*.walk.ts` here is one walkthrough. `ptah walkthrough <pr>` records the walkthrough items
+in the PR's showcase plan on the e2e stack and posts each under its item's id, or only the ones
+named after the PR number; `npx nx record-walkthroughs web-e2e` records them all locally into
 `dist/showcase/walkthroughs/`. How the recorder works is in
 the ptah showcase reference; what is tempestas's own is in
 [docs/Showcase.md](../../../../docs/Showcase.md#paced-walkthroughs).

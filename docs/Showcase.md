@@ -31,10 +31,10 @@ page parts, the demos, and the scenario comparison.
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the private
   `gregunderwood/ptah` repo, fetched with your own git credentials.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.2.1`, which puts `ptah` on your `PATH`. ptah is
+  `npm install -g github:gregunderwood/ptah#v0.4.0`, which puts `ptah` on your `PATH`. ptah is
   private and stays out of CI, so no workflow needs a token for it. Run it as `ptah`, not
   `npx ptah`: without the global install, `npx` fetches an unrelated public package of that name.
-- **Both are pinned to the same ptah release**, `v0.2.1`: the tools by the tag you install, and the
+- **Both are pinned to the same ptah release**, `v0.4.0`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
   the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
   in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
@@ -60,6 +60,10 @@ page parts, the demos, and the scenario comparison.
   [../tools/lib/fake-stack.sh](../tools/lib/fake-stack.sh)
 - [../tools/e2e-stack.sh](../tools/e2e-stack.sh) — the e2e stack `ptah walkthrough` and
   `ptah video` record on
+- [../tools/hub-showcase-app.sh](../tools/hub-showcase-app.sh) and
+  [../tools/hub-e2e-stack.sh](../tools/hub-e2e-stack.sh) — the same two for the hub app: a
+  throwaway hub with made-up people and the fake sign-in, from
+  [../tools/lib/hub-stack.sh](../tools/lib/hub-stack.sh)
 - [../tools/lib/ptah-install.sh](../tools/lib/ptah-install.sh),
   [../tools/with-ptah.sh](../tools/with-ptah.sh) and
   [../tools/typecheck-ptah-scripts.sh](../tools/typecheck-ptah-scripts.sh) — find this machine's
@@ -92,18 +96,26 @@ page parts, the demos, and the scenario comparison.
 - **What tempestas asks of two evidence kinds**: an `event-timeline` names the MQTT topics with their
   retain flag and QoS, before and after; `api-examples` cover the happy path and each
   `ApiErrorCode` the endpoint can answer.
-- **What exists**: pages read from `app.routes.ts` and the report tabs, API routes from the
-  server's controllers, scenarios from `tools/sandbox/scenarios`.
-- **How to start the app**: `tools/showcase-app.sh`, on ports 7020 and 4220 for screenshots and
-  7050 and 4250 for API examples, with curl lines shown against `localhost:7000`.
-- **How to record**: walkthroughs and video through `tools/e2e-stack.sh` on 7030 and 4230;
-  red-green specs by the Nx project holding them, found by its `project.json`.
+- **Two apps**, under `apps`: `web`, the controller's server and web app, and `hub`, the hub and
+  hub-web. `web` comes first, so it is the default: a plan item that names no `app` shows the
+  controller. A hub item says `"app": "hub"`.
+- **What exists**: for `web`, pages read from `app.routes.ts` and the report tabs and API routes
+  from the server's controllers; for `hub`, pages from hub-web's `app.routes.ts` and API routes
+  from the hub's controllers; scenarios from `tools/sandbox/scenarios`.
+- **How to start each app**: `web` through `tools/showcase-app.sh`, on ports 7020 and 4220 for
+  screenshots and 7050 and 4250 for API examples, with curl lines shown against `localhost:7000`;
+  `hub` through `tools/hub-showcase-app.sh`, on 7320 and 4320 for screenshots and 7350 and 4350 for
+  API examples, with curl lines against `localhost:7100`.
+- **How to record**: the controller's walkthroughs and video through `tools/e2e-stack.sh` on 7030
+  and 4230, the hub's walkthroughs through `tools/hub-e2e-stack.sh` on 7330 and 4330; red-green
+  specs by the Nx project holding them, found by its `project.json`.
 - **Which hosts a terminal recording may never name**: elantris, patji, braize and taldain.
 - **Where media goes**: the `tempestas-pr-media` stack in `ca-central-1`, through the `wayfinder`
   profile, under `pr/tempestas/<pr>/`. PRs captured before ptah keep their media under `pr/<pr>/`.
-- **What makes evidence stale**: for screenshots, walkthroughs and API examples, the app's sources
-  and what sets each up; for a scenario comparison, the server, `apps/sim`, both agents, the broker,
-  `libs`, the sandbox and the comparison tool; any other kind counts the whole checkout.
+- **What makes evidence stale**: for screenshots, walkthroughs and API examples, each app's own
+  sources and what sets each up, so a hub change leaves the controller's captures fresh; for a
+  scenario comparison, the server, `apps/sim`, both agents, the broker, `libs`, the sandbox and
+  the comparison tool; any other kind counts the whole checkout.
 - **Copies kept on purpose**: `tools/lib/console.sh` and `tools/lib/failure.sh`, under
   `doctor.allowedCopies`, since the deploy and release scripts source them on boxes with no
   `node_modules`.
@@ -117,13 +129,23 @@ checkout, with the head checkout's copy of the script, so a base that predates i
 It creates a database for the side, builds and migrates the server, copies zones from the dev
 database, starts the server with the fake hardware driver, admits the two simulated nodes, puts a
 device on each simulated relay pin, waits for the first readings and rules cycle, and seeds 30
-days of history when the screenshots asked for `--history`. All of that runs on a setup port, 100
-above the one ptah gave, since `ptah api-examples` sends its requests as soon as the server
-answers ([ptah#20](https://github.com/gregunderwood/ptah/issues/20)). The server is then restarted
-on ptah's port and the web app started. No relay is real: the fake driver only records what it
-is told. ptah stops it after each side, and `tools/showcase-app.sh stop` drops the database.
+days of history when the screenshots asked for `--history` or a plan item has `history`. All of
+that runs on a setup port, 100 above the one ptah gave, since `ptah api-examples` sends its
+requests as soon as the server answers
+([ptah#20](https://github.com/gregunderwood/ptah/issues/20)). The server is then restarted on
+ptah's port and the web app started. No relay is real: the fake driver only records what it is
+told. A side gets a second app when the plan has screenshots items both with and without history.
+ptah stops each app as soon as it is done with it, and `tools/showcase-app.sh stop` drops that
+app's database.
 
 It needs the dev database up, `docker compose up -d`, with at least one zone.
+
+A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It creates a hub database for
+the side, builds and migrates the hub, seeds it with the side's own `tools/seed-hub-development.sh`
+when it has one and otherwise invites the visitor, then starts the fake sign-in 50 above the hub's
+port, the hub, and hub-web. Every account is made up, from the fake issuer's list, so nothing in a
+capture names a real person or host. `tools/hub-showcase-app.sh stop` drops the database. It needs
+only the dev database container, no zone.
 
 ## Paced walkthroughs
 
@@ -135,12 +157,16 @@ tempestas's page parts: the 80-pixel header that stays over the page, and Materi
 selects and options. How to write one is in [the walkthroughs README](../apps/web-e2e/src/walkthroughs/README.md).
 
 ```bash
-ptah walkthrough <pr> [name...]            # records on the e2e stack and posts them on the PR
-ptah walkthrough --local [name...]         # records them and writes the player page, posting nothing
+ptah walkthrough <pr> [name...]                 # the plan's walkthroughs, or the named ones, posted on the PR
+ptah walkthrough --plan <file> <pr> [name...]   # the same, for a Part of #N PR
+ptah walkthrough --local [name...]              # every walkthrough, with the player page, posted nowhere
+ptah walkthrough --local --plan <file>          # the plan's walkthroughs, posted nowhere
 ```
 
-The hub's walkthroughs, in `apps/web-e2e/src/hub-walkthroughs/`, record against the hub stack
-instead, with `npx nx record-hub-walkthroughs web-e2e`: see [Hub.md](Infrastructure/Hub.md).
+The hub's walkthroughs, in `apps/web-e2e/src/hub-walkthroughs/`, belong to the `hub` app, so a
+plan item with `"app": "hub"` records on `tools/hub-e2e-stack.sh` instead of the controller's
+stack. By hand, `ptah walkthrough --local --app hub [name...]` records them with the player page,
+and `npx nx record-hub-walkthroughs web-e2e` runs them with no player.
 
 ## A demo on the dev box
 

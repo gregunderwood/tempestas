@@ -170,6 +170,8 @@ review, and the reviewer compares them:
 
 ```bash
 ptah screenshots 138                                    # every screenshots item in the plan, each in its own comment
+ptah screenshots --item dashboard-banner 138            # only this plan item, to shoot it again
+ptah screenshots --plan dist/showcase/plans/12.json 138 # a Part of #12 PR: the plan from a file
 ptah screenshots 138 dashboard nodes nodes/sim-pi       # <pr> then page paths
 ptah screenshots --after-only 138 reports/new-report    # a page that did not exist before
 ptah screenshots --history 139 reports/runtime           # with 30 days of simulated history
@@ -184,15 +186,17 @@ The tool is ptah's; what it captures and posts is in the ptah showcase reference
 tempestas's own is the app it starts on each side, `tools/showcase-app.sh` on ports 7020 and 4220
 (see [Showcase.md, The app the tools start](Showcase.md#the-app-the-tools-start)):
 
-- **a fresh database per side** in `tempestas-db`, migrated with that side's own migrations, the
-  zones copied from the dev database `tempestas`, the server with `HARDWARE_DRIVER=fake`, both
-  simulated nodes admitted and a device created on each relay pin with its zone's roles, so the
-  rules switch them and the pages show equipment, and `nx serve web` proxied to it. A pin left over
-  takes a role that no pin on the zone's own node could carry, so a zone whose node is sensor-only,
-  like the greenhouse here, still gets its CO2 generator on the other node's spare relay.
-- **30 days of history with `--history`**, using each side's own seeders (this checkout's when the
-  base has none), once the devices are created and the first real readings have arrived:
-  `tools/seed-runtime-history.mjs`, then `tools/seed-reading-history.mjs`. See below.
+- **a fresh database per side** in `tempestas-db`, and another for the plan's items with history,
+  migrated with that side's own migrations, the zones copied from the dev database `tempestas`,
+  the server with `HARDWARE_DRIVER=fake`, both simulated nodes admitted and a device created on
+  each relay pin with its zone's roles, so the rules switch them and the pages show equipment, and
+  `nx serve web` proxied to it. A pin left over takes a role that no pin on the zone's own node
+  could carry, so a zone whose node is sensor-only, like the greenhouse here, still gets its CO2
+  generator on the other node's spare relay.
+- **30 days of history with `--history`, or for a plan item with `history`**, using each side's
+  own seeders (this checkout's when the base has none), once the devices are created and the first
+  real readings have arrived: `tools/seed-runtime-history.mjs`, then
+  `tools/seed-reading-history.mjs`. See below.
 
 A `Stub:` state is shot with Playwright against the smoke test's stubbed API and fake socket
 instead, from any served web app, the base's or the branch's. The reports held in their first load
