@@ -35,6 +35,7 @@ export const TEMPESTAS_PAGE_PARTS: Partial<PageParts> = {
 // Each walkthrough is one Playwright test, so it runs on the e2e stack with the stack specs' fixtures.
 export function walkthrough(script: Walkthrough): void {
   const { prepare, cleanUp, ...story } = script;
+
   test.describe(script.title, () => {
     test.beforeAll(({ stackApi, browser }, { project }) =>
       prepare?.({ stackApi, browser, baseURL: project.use.baseURL }),

@@ -36,7 +36,9 @@ page parts, the demos, and the scenario comparison.
   `npx ptah`: without the global install, `npx` fetches an unrelated public package of that name.
 - **Both are pinned to the same ptah release**, `v0.2.0`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
-  the pin moves, move both in a PR of their own, and reinstall the tools at the new tag.
+  the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
+  in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
+  [Development setup](Getting%20Started/Development%20setup.md).
 - **tempestas's own code that uses ptah finds it through the global install.**
   [../tools/lib/ptah-install.sh](../tools/lib/ptah-install.sh) finds it for the stack tools, and
   [../tools/with-ptah.sh](../tools/with-ptah.sh) runs a walkthrough's or demo's Playwright with
@@ -64,6 +66,9 @@ page parts, the demos, and the scenario comparison.
   ptah, run Playwright against it, and typecheck the scripts that import it
 - [../tools/lib/ptah-libraries.sh](../tools/lib/ptah-libraries.sh) — lets tempestas's stack tools
   share ptah's stack locks, so a tool nested under a ptah capture runs inside its turn
+- [../tools/lib/ptah-stack-lock.sh](../tools/lib/ptah-stack-lock.sh) — the same for
+  `tools/e2e-stack.sh`, which also runs with no ptah installed, then without the locks: anyone can
+  run the stack specs
 - [../apps/web-e2e/src/support/walkthrough.ts](../apps/web-e2e/src/support/walkthrough.ts) —
   `walkthrough()` on the e2e stack's fixtures, and the Angular Material page parts the recorder
   needs
@@ -78,8 +83,7 @@ page parts, the demos, and the scenario comparison.
 [../ptah.config.json](../ptah.config.json) tells ptah:
 
 - **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck and
-  `ptah doctor`, and the `gate` check
-  `present` waits for.
+  `ptah doctor`, and the `gate` check `present` waits for.
 - **The safety doc and its triggers**: [Safety.md](Safety.md), read first by the planner and the
   reviewer, and a safety item made mandatory, when a change touches anything Safety.md governs:
   the hardware seam, devices, rules, node admission, readings, the server's `postinst`, either

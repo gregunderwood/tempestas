@@ -16,7 +16,7 @@ readonly OFFERED_AGENT_VERSIONS=(1.2.0 1.2.1)
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
-source "$REPO_ROOT/tools/lib/ptah-libraries.sh"
+source "$REPO_ROOT/tools/lib/ptah-stack-lock.sh"
 source "$REPO_ROOT/tools/lib/fake-stack.sh"
 
 readonly TOOL_NAME="e2e-stack"

@@ -1,4 +1,4 @@
-# Sourced by tools/e2e-stack.sh and tools/showcase-app.sh, with tools/lib/failure.sh and tools/lib/ptah-libraries.sh: a throwaway server, fake driver and web app.
+# Sourced by tools/e2e-stack.sh and tools/showcase-app.sh, with tools/lib/failure.sh and a stack lock (tools/lib/ptah-stack-lock.sh or tools/lib/ptah-libraries.sh): a throwaway server, fake driver and web app.
 # The caller sets TOOL_NAME, PORT_VARIABLES, SERVER_PORT, WEB_PORT, DATABASE_NAME, CHECKOUT and WORK_DIR.
 
 readonly DATABASE_CONTAINER="tempestas-db"
