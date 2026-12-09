@@ -100,7 +100,7 @@ export interface RolesLeftWithNoSensorRefusal extends RolesLeftWithNoSensor {
 /** The human-owned fields. `slug` is absent: renaming it would orphan the node's topics. */
 interface HumanOwnedNodeFields {
   zoneId?: string;
-  /** Required, matching exactly, when a zone change leaves roles with no sensor. */
+  /** Required, naming the zone left and at least its roles left, when a zone change leaves roles with no sensor. */
   acknowledgedRolesLeftWithNoSensor?: RolesLeftWithNoSensor;
   displayName?: string;
   location?: string | null;

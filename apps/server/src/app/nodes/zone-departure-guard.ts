@@ -31,7 +31,7 @@ export class ZoneDepartureGuard {
     node: NodeEntity,
     acknowledgement: RolesLeftWithNoSensor | undefined,
   ): Promise<void> {
-    const departure = await this.findRolesLeftWithNoSensor(node);
+    const departure = await this.findRefusal(node);
     if (departure === null) return;
     if (isAcknowledged(departure, acknowledgement)) return;
     throw new ConflictException({
@@ -41,7 +41,7 @@ export class ZoneDepartureGuard {
     });
   }
 
-  private async findRolesLeftWithNoSensor(
+  private async findRefusal(
     node: NodeEntity,
   ): Promise<RolesLeftWithNoSensorRefusal | null> {
     const zone = await this.findZoneItFeeds(node);
@@ -83,17 +83,13 @@ function isAcknowledged(
   acknowledgement: RolesLeftWithNoSensor | undefined,
 ): boolean {
   if (acknowledgement?.zoneId !== departure.zoneId) return false;
-  return haveSameRoles(acknowledgement.roles, departure.roles);
+  return coversEveryRole(acknowledgement.roles, departure.roles);
 }
 
-function haveSameRoles(
-  first: readonly DeviceRole[],
-  second: readonly DeviceRole[],
+// The browser's preview can name more roles than the server finds, and consent to more still covers each one left.
+function coversEveryRole(
+  acknowledgedRoles: readonly DeviceRole[],
+  rolesLeft: readonly DeviceRole[],
 ): boolean {
-  const firstSet = new Set(first);
-  const secondSet = new Set(second);
-  return (
-    firstSet.size === secondSet.size &&
-    [...firstSet].every((role) => secondSet.has(role))
-  );
+  return rolesLeft.every((role) => acknowledgedRoles.includes(role));
 }

@@ -30,6 +30,7 @@ export abstract class NodeOperatorFieldsDto {
   zoneId?: string;
 
   @IsOptional()
+  @IsObject()
   @ValidateNested()
   @Type(() => RolesLeftWithNoSensorDto)
   acknowledgedRolesLeftWithNoSensor?: RolesLeftWithNoSensorDto;

@@ -314,9 +314,9 @@ A role whose zone has **no** candidate sensor is different: the engine reads it 
 holds its last state, applies no `onStale` and raises no banner. Moving a zone's last reporting node
 out of it does exactly that, so the server refuses such a move with
 `ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, naming the zone and the roles, unless the request
-acknowledges exactly that zone and those roles (`ZoneDepartureGuard`). The check runs on the leader
-with the engine's own sample query and source selection, so a browser's stale copy can only cause a
-refusal, never a silent move.
+acknowledges that zone and every one of those roles (`ZoneDepartureGuard`). The check runs on the
+leader with the engine's own sample query and source selection, so a browser's stale copy can only
+cause a refusal, never a silent move.
 
 The mechanism is the `system:status` socket event. Its `sensorStale` flag, or any of its
 `quietSensors`, raises the banner. The last status is cached and replayed to a connecting browser so

@@ -113,7 +113,7 @@ describe('ZoneDepartureGuard', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('lets a move through when the acknowledgement names exactly the zone and roles', async () => {
+  it('lets a move through when the acknowledgement names the zone and every role left', async () => {
     await expect(
       makeGuard().assertAcknowledged(SIM_PI, {
         zoneId: PUMPHOUSE.id,
@@ -128,7 +128,7 @@ describe('ZoneDepartureGuard', () => {
     ).rejects.toMatchObject(REFUSED);
   });
 
-  it('refuses an acknowledgement that misses a role', async () => {
+  it('refuses an acknowledgement that names only some of the roles left', async () => {
     await expect(
       makeGuard().assertAcknowledged(SIM_PI, {
         zoneId: PUMPHOUSE.id,
@@ -137,7 +137,7 @@ describe('ZoneDepartureGuard', () => {
     ).rejects.toMatchObject(REFUSED);
   });
 
-  it('refuses an acknowledgement that names more roles than are left', async () => {
+  it('lets a move through when the acknowledgement names more roles than are left', async () => {
     const guard = makeGuard({
       relays: [{ role: DeviceRole.Heater, rulesEnabled: true }],
     });
@@ -147,12 +147,7 @@ describe('ZoneDepartureGuard', () => {
         zoneId: PUMPHOUSE.id,
         roles: [DeviceRole.Heater, DeviceRole.HeatTape],
       }),
-    ).rejects.toMatchObject({
-      response: {
-        code: ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor,
-        details: { roles: [DeviceRole.Heater] },
-      },
-    });
+    ).resolves.toBeUndefined();
   });
 
   it('refuses an acknowledgement given for another zone', async () => {

@@ -266,10 +266,10 @@ a node can lag its readings, so the check errs towards warning: the moving node 
 candidate once admitted, for any source that could read it, including any `sensor:` key under its
 slug, while a staying node counts only once it has reported and matches the role's source. This is a
 preview: the server makes the same check against its own readings and relays, and refuses a move
-whose acknowledgement does not name exactly the zone and roles it finds
-(`ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, 409). The dialog then shows the server's zone and roles,
-clears the tick and asks again, sending that acknowledgement. The sources count as current only
-while the socket is connected.
+whose acknowledgement does not name that zone and every role it finds
+(`ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, 409). An acknowledgement naming more roles is enough. The
+dialog then shows the server's zone and roles, clears the tick and asks again, sending that
+acknowledgement. The sources count as current only while the socket is connected.
 
 Moving a node between zones is policy, so a follower shows no Change zone, and `PUT /api/nodes/:id`
 and admit refuse a `zoneId` change on a follower with `CONTROLLER_IS_FOLLOWER`. Its other fields,
