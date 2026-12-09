@@ -1,10 +1,11 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApiErrorCode, type HubPerson } from '@tempestas/domain';
-import { Not, Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { Clock } from '../common/clock';
 import { normalizeEmail } from '../config/hub-config';
 import { toHubPerson } from './hub-person';
+import type { VerifiedIdentity } from '../identity/identity-provider';
 import { PersonEntity } from './models';
 
 @Injectable()
@@ -55,15 +56,31 @@ export class PeopleService {
     return people.map(toHubPerson);
   }
 
+  async bindSubject(person: PersonEntity, subject: string): Promise<boolean> {
+    if (person.subject !== null) {
+      return person.subject === subject;
+    }
+    const result = await this.people.update(
+      { id: person.id, subject: IsNull() },
+      { subject },
+    );
+    if (result.affected === 1) {
+      return true;
+    }
+    // Another first sign-in won the race, so the subject it stored decides.
+    const current = await this.findById(person.id);
+    return current?.subject === subject;
+  }
+
   async recordSignIn(
     person: PersonEntity,
-    displayName: string | null,
+    identity: VerifiedIdentity,
   ): Promise<void> {
     const now = this.clock.now();
     await this.people.update(
       { id: person.id },
       {
-        displayName: displayName ?? person.displayName,
+        displayName: identity.displayName ?? person.displayName,
         firstSignedInAt: person.firstSignedInAt ?? now,
         lastSignedInAt: now,
       },

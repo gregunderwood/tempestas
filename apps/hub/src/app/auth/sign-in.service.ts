@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import type { SignInRefusal } from '@tempestas/domain';
 import {
   IdentityProvider,
   UntrustedReplyError,
 } from '../identity/identity-provider';
 import { PeopleService } from '../people/people.service';
-import { decideSignIn, type SignInRefusal } from './sign-in-decision';
+import { decideSignIn } from './sign-in-decision';
 import { SignInAttemptsService } from './sign-in-attempts.service';
 import type { IssuedSession } from './session-lifetimes';
 import { SessionsService } from './sessions.service';
@@ -28,6 +29,8 @@ export interface CallbackContext {
 
 @Injectable()
 export class SignInService {
+  private readonly logger = new Logger(SignInService.name);
+
   constructor(
     private readonly attempts: SignInAttemptsService,
     private readonly identityProvider: IdentityProvider,
@@ -43,6 +46,14 @@ export class SignInService {
   }
 
   async complete(context: CallbackContext): Promise<SignInOutcome> {
+    const outcome = await this.decideOutcome(context);
+    this.logUnsuccessful(outcome);
+    return outcome;
+  }
+
+  private async decideOutcome(
+    context: CallbackContext,
+  ): Promise<SignInOutcome> {
     const stateInReply = context.callbackUrl.searchParams.get('state');
     // A reply this browser did not ask for is someone signing a victim in to their own account.
     if (!context.stateFromCookie || stateInReply !== context.stateFromCookie) {
@@ -64,7 +75,10 @@ export class SignInService {
       if (!decision.isAdmitted) {
         return { kind: 'refused', refusal: decision.refusal };
       }
-      await this.people.recordSignIn(decision.person, identity.displayName);
+      if (!(await this.people.bindSubject(decision.person, identity.subject))) {
+        return { kind: 'refused', refusal: 'account-mismatch' };
+      }
+      await this.people.recordSignIn(decision.person, identity);
       const session = await this.sessions.start(
         decision.person.id,
         context.userAgent,
@@ -75,6 +89,16 @@ export class SignInService {
         return { kind: 'failed', reason: error.message };
       }
       throw error;
+    }
+  }
+
+  // The email is left out: the refused page promises nothing about the account is kept.
+  private logUnsuccessful(outcome: SignInOutcome): void {
+    if (outcome.kind === 'failed') {
+      this.logger.warn(`Sign-in failed: ${outcome.reason}`);
+    }
+    if (outcome.kind === 'refused') {
+      this.logger.warn(`Sign-in refused: ${outcome.refusal}`);
     }
   }
 }

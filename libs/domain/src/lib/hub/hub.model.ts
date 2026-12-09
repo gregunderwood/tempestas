@@ -1,4 +1,3 @@
-/** Someone the hub owner has invited; only invited people can sign in. */
 export interface HubPerson {
   id: string;
   email: string;
@@ -35,3 +34,9 @@ export const HUB_PAGE_PATHS = {
 
 /** Added to the sign-in page's address when the identity provider's reply could not be trusted. */
 export const SIGN_IN_FAILED_QUERY = 'failed';
+
+/** Why the hub turned a verified sign-in away, carried to the refused page in its address. */
+export type SignInRefusal =
+  'email-unverified' | 'not-invited' | 'account-mismatch';
+
+export const SIGN_IN_REFUSAL_QUERY = 'reason';

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import {
   type RunningFakeIssuer,
   startFakeOidcIssuer,
@@ -118,6 +119,36 @@ describe('SignInService, end to end against the fake issuer', () => {
       refusal: 'email-unverified',
     });
     expect(tables.sessions.rows).toHaveLength(0);
+  });
+
+  it('refuses another account that now holds an invited address once the first has signed in', async () => {
+    expect((await signInAs('visitor@example.com')).kind).toBe('signed-in');
+    const person = tables.people.rows.find(
+      (row) => row.email === 'visitor@example.com',
+    );
+    expect(person?.subject).toEqual(expect.any(String));
+    if (person) {
+      person.subject = 'the-account-that-first-signed-in';
+    }
+    expect(await signInAs('visitor@example.com')).toEqual({
+      kind: 'refused',
+      refusal: 'account-mismatch',
+    });
+  });
+
+  it('logs why a sign-in failed or was refused, and never the email', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    await signInAs('stranger@example.com');
+    await signInAs('visitor@example.com', () => 'state-from-another-browser');
+    const logged = warn.mock.calls.map(([message]) => String(message));
+    expect(logged).toEqual([
+      'Sign-in refused: not-invited',
+      'Sign-in failed: state-mismatch',
+    ]);
+    expect(logged.join('\n')).not.toContain('@');
+    warn.mockRestore();
   });
 
   it('refuses a reply this browser did not ask for', async () => {

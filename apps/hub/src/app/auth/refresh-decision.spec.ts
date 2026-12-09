@@ -24,6 +24,7 @@ function buildSession(overrides: Partial<SessionEntity> = {}): SessionEntity {
     personId: 'person-1',
     startedAt: EARLIER,
     lastRefreshedAt: null,
+    expiresAt: LATER,
     endedAt: null,
     userAgent: null,
     ...overrides,

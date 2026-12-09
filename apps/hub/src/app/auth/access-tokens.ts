@@ -18,7 +18,6 @@ export function issueAccessToken(
   return `${claims}${PART_SEPARATOR}${sign(claims, signing.key)}`;
 }
 
-/** The session the token names, or null when it is forged, malformed or expired. */
 export function readSessionIdFrom(
   accessToken: string | undefined,
   signing: AccessTokenSigning,

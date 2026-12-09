@@ -13,6 +13,7 @@ import { HealthModule } from './health/health.module';
 import { IdentityModule } from './identity/identity.module';
 import { PeopleModule } from './people/people.module';
 import { TicketsModule } from './tickets/tickets.module';
+import { ENVIRONMENT_FILES } from './common/process-settings';
 
 // The hub faces the internet, so it is tighter than the LAN server's runaway-client limit.
 const REQUESTS_PER_MINUTE_LIMIT = { ttl: MILLISECONDS_PER_MINUTE, limit: 120 };
@@ -21,7 +22,7 @@ const REQUESTS_PER_MINUTE_LIMIT = { ttl: MILLISECONDS_PER_MINUTE, limit: 120 };
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['apps/hub/.env', '.env'],
+      envFilePath: ENVIRONMENT_FILES,
     }),
     CommonModule,
     HubConfigModule,

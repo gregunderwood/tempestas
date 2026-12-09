@@ -147,7 +147,7 @@ describe('the hub API, signed in through the fake issuer', () => {
   it('turns away someone who was not invited, and keeps no record of them', async () => {
     const callback = await signIn(STRANGER);
     expect(callback.headers.get('location')).toBe(
-      new URL('/refused', origin).href,
+      new URL('/refused?reason=not-invited', origin).href,
     );
     const owner: CookieJar = new Map();
     await signIn(OWNER, owner);

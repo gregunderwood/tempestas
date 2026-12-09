@@ -5,6 +5,7 @@ import type {
 } from '../app/auth/models';
 import { FixedClock } from '../app/common/clock';
 import type { HubConfig } from '../app/config/hub-config';
+import type { VerifiedIdentity } from '../app/identity/identity-provider';
 import type { PersonEntity } from '../app/people/models';
 import type { SiteTicketEntity } from '../app/tickets/models';
 import { InMemoryRepository } from './in-memory-repository';
@@ -32,12 +33,25 @@ export function buildPerson(
   return {
     id: 'person-visitor',
     email: 'visitor@example.com',
+    subject: null,
     displayName: null,
     isOwner: false,
     invitedByPersonId: null,
     invitedAt: SIGN_IN_INSTANT,
     firstSignedInAt: null,
     lastSignedInAt: null,
+    ...overrides,
+  };
+}
+
+export function buildIdentity(
+  overrides: Partial<VerifiedIdentity> = {},
+): VerifiedIdentity {
+  return {
+    subject: 'visitor-subject',
+    email: 'visitor@example.com',
+    isEmailVerified: true,
+    displayName: 'Vera Visitor',
     ...overrides,
   };
 }
@@ -56,6 +70,7 @@ export function createHubRepositories(): HubRepositories {
   const clock = new FixedClock(SIGN_IN_INSTANT);
   const people = new InMemoryRepository<PersonEntity>({
     defaults: () => ({
+      subject: null,
       displayName: null,
       isOwner: false,
       invitedByPersonId: null,

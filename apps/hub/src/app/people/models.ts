@@ -16,6 +16,10 @@ export class PersonEntity {
   @Column({ type: 'text', unique: true })
   email!: string;
 
+  /** The provider's id for the account that first signed in; a later sign-in must match it. */
+  @Column({ type: 'text', nullable: true })
+  subject!: string | null;
+
   @Column({ name: 'display_name', type: 'text', nullable: true })
   displayName!: string | null;
 

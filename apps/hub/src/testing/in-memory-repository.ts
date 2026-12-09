@@ -140,6 +140,9 @@ function isMatch(actual: unknown, expected: unknown): boolean {
   if (expected.type === 'lessThan') {
     return compare(actual, expected.value) < 0;
   }
+  if (expected.type === 'moreThan') {
+    return compare(actual, expected.value) > 0;
+  }
   if (expected.type === 'not') {
     return !isMatch(actual, expected.value);
   }

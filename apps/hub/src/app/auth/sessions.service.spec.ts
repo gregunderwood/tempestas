@@ -134,4 +134,22 @@ describe('SessionsService', () => {
       NotFoundException,
     );
   });
+
+  it('stops listing a session once it can no longer refresh, unless a refresh pushed that out', async () => {
+    const abandoned = await sessions.start('person-visitor', 'Firefox');
+    const kept = await sessions.start('person-visitor', 'Chrome');
+    tables.clock.advanceMilliseconds(REFRESH_TOKEN_LIFETIME_MS / 2);
+    await sessions.refresh(kept.refreshToken);
+    tables.clock.advanceMilliseconds(REFRESH_TOKEN_LIFETIME_MS / 2);
+    expect((await sessions.listLive()).map((session) => session.id)).toEqual([
+      kept.sessionId,
+    ]);
+    expect(await sessions.findSignedInPerson(abandoned.sessionId)).toBeNull();
+  });
+
+  it('says whether ending a session ended anything', async () => {
+    const issued = await sessions.start('person-visitor', null);
+    expect(await sessions.endSession(issued.sessionId)).toBe(true);
+    expect(await sessions.endSession(issued.sessionId)).toBe(false);
+  });
 });

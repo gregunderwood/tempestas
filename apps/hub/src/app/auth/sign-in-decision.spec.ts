@@ -1,13 +1,7 @@
-import { buildPerson } from '../../testing/hub.fixtures';
-import type { VerifiedIdentity } from '../identity/identity-provider';
+import { buildIdentity, buildPerson } from '../../testing/hub.fixtures';
 import { decideSignIn } from './sign-in-decision';
 
-const VERIFIED_VISITOR: VerifiedIdentity = {
-  subject: 'subject-1',
-  email: 'visitor@example.com',
-  isEmailVerified: true,
-  displayName: 'Vera Visitor',
-};
+const VERIFIED_VISITOR = buildIdentity();
 
 describe('decideSignIn', () => {
   it('admits an invited person with a verified email', () => {
@@ -32,5 +26,22 @@ describe('decideSignIn', () => {
         buildPerson(),
       ),
     ).toEqual({ isAdmitted: false, refusal: 'email-unverified' });
+  });
+
+  it('admits the account that first signed in', () => {
+    const person = buildPerson({ subject: VERIFIED_VISITOR.subject });
+    expect(decideSignIn(VERIFIED_VISITOR, person)).toEqual({
+      isAdmitted: true,
+      person,
+    });
+  });
+
+  it('refuses another account that now holds an invited address', () => {
+    expect(
+      decideSignIn(
+        { ...VERIFIED_VISITOR, subject: 'a-new-account' },
+        buildPerson({ subject: VERIFIED_VISITOR.subject }),
+      ),
+    ).toEqual({ isAdmitted: false, refusal: 'account-mismatch' });
   });
 });

@@ -1,7 +1,7 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApiErrorCode, type HubSessionSummary } from '@tempestas/domain';
-import { IsNull, Repository } from 'typeorm';
+import { type FindOptionsWhere, IsNull, MoreThan, Repository } from 'typeorm';
 import { Clock } from '../common/clock';
 import { generateSecretToken, hashSecretToken } from '../common/secret-tokens';
 import { HUB_CONFIG } from '../config/config.module';
@@ -34,12 +34,15 @@ export class SessionsService {
     userAgent: string | null,
   ): Promise<IssuedSession> {
     const session = await this.sessions.save(
-      this.sessions.create({ personId, userAgent }),
+      this.sessions.create({
+        personId,
+        userAgent,
+        expiresAt: this.refreshTokenExpiry(),
+      }),
     );
     return this.issueTokens(session.id);
   }
 
-  /** A new access and refresh token for a live session; a reused refresh token ends the session. */
   async refresh(presentedToken: string | undefined): Promise<IssuedSession> {
     const storedToken = await this.findRefreshToken(presentedToken);
     const session = storedToken
@@ -60,7 +63,10 @@ export class SessionsService {
     }
     await this.sessions.update(
       { id: storedToken.sessionId },
-      { lastRefreshedAt: this.clock.now() },
+      {
+        lastRefreshedAt: this.clock.now(),
+        expiresAt: this.refreshTokenExpiry(),
+      },
     );
     return this.issueTokens(storedToken.sessionId);
   }
@@ -74,13 +80,12 @@ export class SessionsService {
 
   async findSignedInPerson(sessionId: string): Promise<PersonEntity | null> {
     const session = await this.sessions.findOne({
-      where: { id: sessionId, endedAt: IsNull() },
+      where: { id: sessionId, ...this.isLive() },
       relations: { person: true },
     });
     return session?.person ?? null;
   }
 
-  /** The session a sign-out names, by its access token or, once that has expired, its refresh token. */
   async findSessionIdToEnd(
     accessToken: string | undefined,
     refreshToken: string | undefined,
@@ -93,16 +98,17 @@ export class SessionsService {
     return storedToken?.sessionId ?? null;
   }
 
-  async endSession(sessionId: string): Promise<void> {
-    await this.sessions.update(
+  async endSession(sessionId: string): Promise<boolean> {
+    const result = await this.sessions.update(
       { id: sessionId, endedAt: IsNull() },
       { endedAt: this.clock.now() },
     );
+    return result.affected === 1;
   }
 
   async listLive(): Promise<HubSessionSummary[]> {
     const sessions = await this.sessions.find({
-      where: { endedAt: IsNull() },
+      where: this.isLive(),
       relations: { person: true },
       order: { startedAt: 'DESC' },
     });
@@ -116,16 +122,23 @@ export class SessionsService {
   }
 
   async revoke(sessionId: string): Promise<void> {
-    const result = await this.sessions.update(
-      { id: sessionId, endedAt: IsNull() },
-      { endedAt: this.clock.now() },
-    );
-    if (result.affected !== 1) {
+    if (!(await this.endSession(sessionId))) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
         message: 'No live session has that id',
       });
     }
+  }
+
+  private isLive(): Pick<
+    FindOptionsWhere<SessionEntity>,
+    'endedAt' | 'expiresAt'
+  > {
+    return { endedAt: IsNull(), expiresAt: MoreThan(this.clock.now()) };
+  }
+
+  private refreshTokenExpiry(): Date {
+    return new Date(this.clock.now().getTime() + REFRESH_TOKEN_LIFETIME_MS);
   }
 
   private async issueTokens(sessionId: string): Promise<IssuedSession> {
@@ -134,7 +147,7 @@ export class SessionsService {
     await this.refreshTokens.insert({
       sessionId,
       tokenHash: hashSecretToken(refreshToken),
-      expiresAt: new Date(now + REFRESH_TOKEN_LIFETIME_MS),
+      expiresAt: this.refreshTokenExpiry(),
     });
     const accessToken = issueAccessToken(
       sessionId,

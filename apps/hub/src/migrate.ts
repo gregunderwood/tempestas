@@ -4,13 +4,13 @@ import {
   readProcessEnvironment,
   type ReadSetting,
 } from './app/common/postgres-connection';
+import {
+  EXIT_MIGRATIONS_PENDING,
+  EXIT_SUCCESS,
+  EXIT_UNKNOWN_COMMAND,
+} from './app/common/process-settings';
 import { ENTITIES } from './app/entities';
 import * as migrations from './migrations';
-
-const EXIT_SUCCESS = 0;
-const EXIT_UNKNOWN_COMMAND = 2;
-// The same status the server's `show` uses, so one deploy script reads both.
-export const EXIT_MIGRATIONS_PENDING = 3;
 
 type MigrationCommand = (source: DataSource) => Promise<number>;
 

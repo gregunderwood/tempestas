@@ -5,6 +5,11 @@ import { config as loadEnvironmentFile } from 'dotenv';
 import { AppModule } from './app/app.module';
 import { API_PREFIX } from './app/common/api-prefix';
 import { readProcessEnvironment } from './app/common/postgres-connection';
+import {
+  ENVIRONMENT_FILES,
+  EXIT_FAILURE,
+  EXIT_SUCCESS,
+} from './app/common/process-settings';
 import { HUB_CONFIG } from './app/config/config.module';
 import type { HubConfig } from './app/config/hub-config';
 import { PeopleService } from './app/people/people.service';
@@ -12,9 +17,6 @@ import { runMigrationCommand } from './migrate';
 
 const MIGRATION_COMMAND_PREFIX = 'migrate:';
 const INVITE_COMMAND = 'invite';
-const EXIT_SUCCESS = 0;
-const EXIT_FAILURE = 1;
-const ENVIRONMENT_FILES = ['apps/hub/.env', '.env'];
 
 async function serveHub(): Promise<void> {
   const app = await NestFactory.create(AppModule);

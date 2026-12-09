@@ -13,6 +13,7 @@ import {
   HUB_PAGE_PATHS,
   type HubPerson,
   SIGN_IN_FAILED_QUERY,
+  SIGN_IN_REFUSAL_QUERY,
 } from '@tempestas/domain';
 import type { Request, Response } from 'express';
 import { HUB_CONFIG } from '../config/config.module';
@@ -113,7 +114,12 @@ export class AuthController {
       return new URL(HUB_PAGE_PATHS.home, this.config.publicOrigin);
     }
     if (outcome.kind === 'refused') {
-      return new URL(HUB_PAGE_PATHS.refused, this.config.publicOrigin);
+      const refusedPage = new URL(
+        HUB_PAGE_PATHS.refused,
+        this.config.publicOrigin,
+      );
+      refusedPage.searchParams.set(SIGN_IN_REFUSAL_QUERY, outcome.refusal);
+      return refusedPage;
     }
     const signInPage = new URL(HUB_PAGE_PATHS.signIn, this.config.publicOrigin);
     signInPage.searchParams.set(SIGN_IN_FAILED_QUERY, '1');
