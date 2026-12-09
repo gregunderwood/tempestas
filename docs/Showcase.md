@@ -31,10 +31,10 @@ page parts, the demos, and the scenario comparison.
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the private
   `gregunderwood/ptah` repo, fetched with your own git credentials.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.2.0`, which puts `ptah` on your `PATH`. ptah is
+  `npm install -g github:gregunderwood/ptah#v0.2.1`, which puts `ptah` on your `PATH`. ptah is
   private and stays out of CI, so no workflow needs a token for it. Run it as `ptah`, not
   `npx ptah`: without the global install, `npx` fetches an unrelated public package of that name.
-- **Both are pinned to the same ptah release**, `v0.2.0`: the tools by the tag you install, and the
+- **Both are pinned to the same ptah release**, `v0.2.1`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
   the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
   in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
