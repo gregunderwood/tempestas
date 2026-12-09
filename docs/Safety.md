@@ -468,12 +468,12 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    topic, commands included, so it sees one published by anyone else. It is the only role that may
    publish `config`, which claims pins; see [Who may claim a pin](#who-may-claim-a-pin). Each node holds its own
    `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
-   `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A follower's server logs
-   in as `<host>-server` with the role `tempestas-follower-server`
-   ([Packages](Infrastructure/Packages.md)), which reads the whole tree and publishes **only** the
-   hello request, so promoting a follower takes a credential change as well as config. A packaged box does not
-   know its interface's name, so its listener is on every interface, with `allow_anonymous false`
-   still ahead of it.
+   `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A follower's server logs in
+   as `<host>-server` with the role `tempestas-follower-server` made by hand on the leader as
+   [Packages](Infrastructure/Packages.md) says. That role reads the whole tree and publishes
+   **only** the hello request, so promoting a follower takes a credential change as well as config.
+   A packaged box does not know its interface's name, so its listener is on every interface, with
+   `allow_anonymous false` still ahead of it.
 
    Authentication says who a client is; only the ACL says whose relays it may command. Both halves
    were verified against the live broker with QoS-1 publishes, since **a denied QoS-0 publish is
@@ -515,12 +515,12 @@ on its own:
    [../tools/sandbox/conf/virtual-environment.acl](../tools/sandbox/conf/virtual-environment.acl)
    to the production ACL, and the production ACL lets no identity write the topic, so it cannot be
    forged onto a real broker. `tempestas-observer` may read it, and on a packaged system so may
-   `tempestas-follower-server`, so on a real broker the probe
-   is refused either by its subscription or by the timeout; `production-acl.spec.ts` fails if
-   `tempestas.acl` ever grants a write that covers the marker. The probe carries no will because a
-   virtual server's will on a real broker would tell every real node the server is gone. The check
-   runs once, at startup; a reconnect goes back to the same `MQTT_URL` without repeating it. A
-   production server makes no such check, so production starts exactly as before.
+   `tempestas-follower-server`, so on a real broker the probe is refused either by its subscription
+   or by the timeout; `production-acl.spec.ts` fails if `tempestas.acl` ever grants a write that
+   covers the marker. The probe carries no will because a virtual server's will on a real broker
+   would tell every real node the server is gone. The check runs once, at startup; a reconnect goes
+   back to the same `MQTT_URL` without repeating it. A production server makes no such check, so
+   production starts exactly as before.
 3. **A server refuses a node from another environment.** Since contract 1.4 every `hello` names
    its `environment`; an absent one is `production`, as every older agent is. A server that hears
    a hello naming any environment but its own logs it at ERROR and refuses the node whole from

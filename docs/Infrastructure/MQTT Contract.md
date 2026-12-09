@@ -469,10 +469,9 @@ is written by an identity only that broker has, `tempestas-<name>-broker`, and a
 will not start on a broker whose marker does not name its own environment. No production identity
 may write that topic, so a real broker can never carry a marker. Some may read it
 (`tempestas-observer`, and on a packaged system `tempestas-follower-server`, read `tempestas/v1/#`),
-so a virtual server given their copied credentials
-subscribes on a real broker and is refused when no marker arrives. Never
-grant `write` or `readwrite` on a pattern that covers it in `tempestas.acl`; a spec fails if one
-does. The grants live in
+so a virtual server given their copied credentials subscribes on a real broker and is refused when
+no marker arrives. Never grant `write` or `readwrite` on a pattern that covers it in
+`tempestas.acl`; a spec fails if one does. The grants live in
 [../../tools/sandbox/conf/virtual-environment.acl](../../tools/sandbox/conf/virtual-environment.acl),
 which the sandbox fills in with its name and appends to the production ACL; never copy them into
 `tempestas.acl`.
