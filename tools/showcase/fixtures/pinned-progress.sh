@@ -5,6 +5,7 @@ set -euo pipefail
 
 readonly STEPS=(fetching unpacking configuring migrating starting checking)
 readonly BAR_WIDTH=40
+readonly LINES_PER_STEP=6
 readonly ESCAPE=$'\e'
 
 rows="$(stty size | cut -d' ' -f1)"
@@ -39,8 +40,8 @@ release_the_last_row() {
 
 pin_bar_below_the_log
 for index in "${!STEPS[@]}"; do
-  for line in 1 2 3 4 5 6; do
-    printf '%s, line %d of 6 ...\r\n' "${STEPS[$index]}" "$line"
+  for ((line = 1; line <= LINES_PER_STEP; line++)); do
+    printf '%s, line %d of %d ...\r\n' "${STEPS[$index]}" "$line" "$LINES_PER_STEP"
     sleep 0.05
   done
   draw_bar "$((index + 1))"

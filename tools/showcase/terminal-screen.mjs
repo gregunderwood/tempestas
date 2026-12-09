@@ -1,4 +1,4 @@
-// A small terminal screen: enough of what a pty prints (text, colours, carriage returns, cursor moves, erases and scrolling regions) to draw a recorded command's frames and its transcript.
+// A small terminal screen: enough of what a pty prints (text, colours, carriage returns, cursor moves and saves, erases, the alternate screen and scrolling regions) to draw a recorded command's frames and its transcript.
 
 const ESCAPE = '\u001b';
 const BELL = '\u0007';
@@ -219,11 +219,17 @@ export class TerminalScreen {
     };
   }
 
+  // With nothing saved, a terminal restores to the top-left in the plain style.
   restoreCursor() {
-    if (this.savedCursor === null) return;
-    this.moveCursorTo(this.savedCursor.row, this.savedCursor.column);
-    this.style = this.savedCursor.style;
-    this.isWrapPending = this.savedCursor.isWrapPending;
+    const saved = this.savedCursor ?? {
+      row: 0,
+      column: 0,
+      style: PLAIN_STYLE,
+      isWrapPending: false,
+    };
+    this.moveCursorTo(saved.row, saved.column);
+    this.style = saved.style;
+    this.isWrapPending = saved.isWrapPending;
   }
 
   // Inside a scrolling region, up and down stop at its edges; outside it, at the screen's.
@@ -294,14 +300,21 @@ export class TerminalScreen {
       .split(';')
       .map((parameter) => (parameter === '' ? null : Number(parameter)));
     const first = parameters[0] ?? DEFAULT_PARAMETER;
+    const hasNoParameters = parameterText === '';
     const controlSequences = {
       m: () => this.applyGraphicRendition(parameters),
       A: () => this.moveCursorUp(first),
       B: () => this.moveCursorDown(first),
       C: () => this.moveCursorTo(this.cursorRow, this.cursorColumn + first),
       D: () => this.moveCursorTo(this.cursorRow, this.cursorColumn - first),
-      E: () => this.moveCursorTo(this.cursorRow + first, 0),
-      F: () => this.moveCursorTo(this.cursorRow - first, 0),
+      E: () => {
+        this.moveCursorDown(first);
+        this.returnCarriage();
+      },
+      F: () => {
+        this.moveCursorUp(first);
+        this.returnCarriage();
+      },
       G: () => this.moveCursorTo(this.cursorRow, first - 1),
       d: () => this.moveCursorTo(first - 1, this.cursorColumn),
       H: () => this.moveCursorTo(first - 1, (parameters[1] ?? 1) - 1),
@@ -309,8 +322,8 @@ export class TerminalScreen {
       K: () => this.eraseInLine(parameters[0] ?? 0),
       J: () => this.eraseInDisplay(parameters[0] ?? 0),
       r: () => this.setScrollRegion(parameters),
-      s: () => parameterText === '' && this.saveCursor(),
-      u: () => parameterText === '' && this.restoreCursor(),
+      s: () => hasNoParameters && this.saveCursor(),
+      u: () => hasNoParameters && this.restoreCursor(),
     };
     controlSequences[final]?.();
   }

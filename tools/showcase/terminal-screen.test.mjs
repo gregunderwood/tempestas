@@ -189,6 +189,13 @@ describe('a scrolling region', () => {
     );
   });
 
+  it('stops the cursor at its edges on a line up or down, at the start of the line', () => {
+    const screen = createScreen(10, 5);
+    screen.write('\u001b[2;4r\u001b[3;5H\u001b[9Fup\u001b[9Edown');
+    assert.equal(readRowText(screen, 1), 'up');
+    assert.equal(readRowText(screen, 3), 'down');
+  });
+
   it('stops the cursor at its edges when moving up or down inside it', () => {
     const screen = createScreen(10, 5);
     screen.write('\u001b[2;4r\u001b[3;1H\u001b[9Aup\u001b[9Bdown');
@@ -212,6 +219,13 @@ describe('saving the cursor', () => {
       );
     });
   }
+
+  it('goes to the top-left in the plain style when nothing was saved', () => {
+    const screen = createScreen(10, 3);
+    screen.write('\u001b[3;5H\u001b[31m\u001b8x');
+    assert.equal(readRowText(screen, 0), 'x');
+    assert.equal(screen.readStyledRows()[0][0].style.foreground, null);
+  });
 
   it('keeps a full line wrapping after a restore', () => {
     const screen = createScreen(5, 3);
