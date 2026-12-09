@@ -1,0 +1,57 @@
+{
+  "name": "hub-infra",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "infra/hub/src",
+  "tags": ["type:infra", "scope:hub"],
+  "targets": {
+    "install": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund",
+        "cwd": "infra/hub"
+      }
+    },
+    "lint": {
+      "dependsOn": ["install"]
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["install"],
+      "inputs": ["default", { "externalDependencies": ["typescript"] }],
+      "options": {
+        "command": "tsc --noEmit -p tsconfig.json",
+        "cwd": "infra/hub"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["install"],
+      "inputs": ["default", "{workspaceRoot}/deploy/hub/nuwa.env"],
+      "options": { "command": "vitest run", "cwd": "infra/hub" }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["install"],
+      "inputs": ["default"],
+      "outputs": ["{projectRoot}/cdk.out"],
+      "options": {
+        "command": "npx cdk synth --strict --quiet --no-lookups",
+        "cwd": "infra/hub"
+      }
+    },
+    "synth": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["install"],
+      "options": { "command": "npx cdk synth --strict", "cwd": "infra/hub" }
+    },
+    "diff": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["install"],
+      "options": { "command": "npx cdk diff", "cwd": "infra/hub" }
+    }
+  }
+}
