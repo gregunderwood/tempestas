@@ -6,7 +6,7 @@ const REGION = 'ca-central-1';
 
 export const HUB_APP_NAME = 'tempestas-hub';
 export const SECRET_PARAMETER_PATH = `/${HUB_APP_NAME}/production`;
-export const TAILSCALE_AUTH_KEY_PARAMETER = `${SECRET_PARAMETER_PATH}/tailscale-auth-key`;
+export const TAILSCALE_OAUTH_SECRET_PARAMETER = `${SECRET_PARAMETER_PATH}/tailscale-oauth-client-secret`;
 
 // The parameters deploy/hub/nuwa.env writes into the host's .env; the spec keeps the two lists in step.
 const APP_SECRET_NAMES = [
@@ -34,7 +34,7 @@ export const HUB_CONFIG: NuwaAppConfig = {
   },
   secretParameters: [
     ...APP_SECRET_NAMES.map((name) => `${SECRET_PARAMETER_PATH}/${name}`),
-    TAILSCALE_AUTH_KEY_PARAMETER,
+    TAILSCALE_OAUTH_SECRET_PARAMETER,
   ],
   // The budget counts the whole account, so this covers wayfinder's spend as well as the hub's.
   monthlyBudgetUsd: 60,

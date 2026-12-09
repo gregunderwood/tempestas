@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   HUB_CONFIG,
   SECRET_PARAMETER_PATH,
-  TAILSCALE_AUTH_KEY_PARAMETER,
+  TAILSCALE_OAUTH_SECRET_PARAMETER,
 } from './hub-config';
 import { createHubStacks } from './hub-stacks';
 import { HUB_TAILNET_TAG } from './tailnet';
@@ -48,12 +48,35 @@ describe('the hub host', () => {
   const stacks = synthesizeHubStacks();
   const userData = readHostUserData(stacks.host);
 
-  it('joins the tailnet as tag:hub with the auth key read from SSM at boot', () => {
+  it('joins the tailnet as tag:hub with the key read from SSM at boot', () => {
     expect(userData).toContain(`--advertise-tags=${HUB_TAILNET_TAG}`);
     expect(userData).toContain(
-      `aws ssm get-parameter --region ${HUB_CONFIG.region} --name ${TAILSCALE_AUTH_KEY_PARAMETER} --with-decryption`,
+      `aws ssm get-parameter --region ${HUB_CONFIG.region} --name ${TAILSCALE_OAUTH_SECRET_PARAMETER} --with-decryption`,
     );
     expect(userData).not.toContain(TAILSCALE_AUTH_KEY_PREFIX);
+  });
+
+  it('stops the boot on an unreadable or empty key, and never puts the key on a command line', () => {
+    expect(userData).toMatch(
+      /\(umask 077 && aws ssm get-parameter [^)]*> \/run\/[\w-]+\)/,
+    );
+    expect(userData).toMatch(/\[ -s \/run\/[\w-]+ \]/);
+    expect(userData).toMatch(/tailscale up --auth-key=file:\/run\//);
+    expect(userData).not.toContain('--auth-key="$(');
+  });
+
+  it('keeps the instance role out of reach of every container', () => {
+    Template.fromStack(stacks.host).hasResourceProperties(
+      'AWS::EC2::LaunchTemplate',
+      {
+        LaunchTemplateData: {
+          MetadataOptions: {
+            HttpTokens: 'required',
+            HttpPutResponseHopLimit: 1,
+          },
+        },
+      },
+    );
   });
 
   it('joins the tailnet with tracing off, so the key stays out of the boot log', () => {
@@ -71,7 +94,7 @@ describe('the hub host', () => {
 
   it('may read the tailnet key and every secret the release writes to .env', () => {
     const readableParameters = HUB_CONFIG.secretParameters;
-    expect(readableParameters).toContain(TAILSCALE_AUTH_KEY_PARAMETER);
+    expect(readableParameters).toContain(TAILSCALE_OAUTH_SECRET_PARAMETER);
     for (const secretName of readSecretNamesFromNuwaEnv()) {
       expect(readableParameters).toContain(
         `${SECRET_PARAMETER_PATH}/${secretName}`,
