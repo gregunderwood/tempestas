@@ -1,11 +1,5 @@
-import {
-  caption,
-  click,
-  emphasis,
-  scene,
-  type Target,
-} from '../support/walkthrough/script';
-import { walkthrough } from '../support/walkthrough/walkthrough';
+import { caption, click, emphasis, scene, type Target } from 'ptah/walkthrough';
+import { walkthrough } from '../support/walkthrough';
 
 const signInButton: Target = (page) =>
   page.getByRole('button', { name: 'Sign in with Google' });

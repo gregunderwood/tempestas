@@ -3,7 +3,8 @@
   "compilerOptions": {
     "allowJs": true,
     "outDir": "../../dist/out-tsc",
-    "module": "commonjs",
+    "module": "preserve",
+    "moduleResolution": "bundler",
     "types": ["node"],
     "sourceMap": false,
     "strict": true,
@@ -12,5 +13,15 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["**/*.ts", "**/*.js", "**/*.d.ts"]
+  "include": ["**/*.ts", "**/*.js", "**/*.d.ts"],
+  "exclude": [
+    "playwright.walkthrough.config.ts",
+    "playwright.hub-walkthrough.config.ts",
+    "playwright.demo.config.ts",
+    "src/walkthroughs",
+    "src/hub-walkthroughs",
+    "src/demos",
+    "src/support/walkthrough.ts",
+    "src/support/demo.ts"
+  ]
 }

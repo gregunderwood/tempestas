@@ -17,8 +17,8 @@ import {
   scene,
   type,
   waitFor,
-} from '../support/walkthrough/script';
-import { walkthrough } from '../support/walkthrough/walkthrough';
+} from 'ptah/walkthrough';
+import { walkthrough } from '../support/walkthrough';
 
 const DEVICE_NAME_PREFIX = 'Walkthrough';
 const FAN = `${DEVICE_NAME_PREFIX} fan`;

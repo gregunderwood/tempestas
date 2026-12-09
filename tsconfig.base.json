@@ -16,7 +16,7 @@
     "baseUrl": ".",
     "paths": {
       "@tempestas/domain": ["libs/domain/src/index.ts"],
-      "@tempestas/showcase/*": ["tools/showcase/*"]
+      "@tempestas/demo-box": ["tools/demo-box/demo-box.mjs"]
     }
   },
   "exclude": ["node_modules", "tmp"]

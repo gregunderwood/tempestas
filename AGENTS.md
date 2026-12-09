@@ -48,6 +48,8 @@ npx nx run-many -t lint,typecheck,test,build,migration-round-trip    # the gate 
 npx nx test server --coverage         # also the gate: thresholds are checked ONLY here
 npx nx test hub --coverage            # and the hub's sign-in and session thresholds
                                       # GitHub Actions runs both on every PR: .github/workflows/gate.yml
+tools/typecheck-ptah-scripts.sh       # local gate only: the walkthrough and demo scripts that import ptah
+ptah doctor                           # local gate only: no local copy of a ptah skill or tool
 npx nx test server                    # one project
 npx nx e2e web-e2e                    # Playwright smoke test, stubbed API and socket; not in the gate
 tools/e2e-stack.sh                    # Playwright use cases on a real server with the fake driver; not in the gate
@@ -75,22 +77,27 @@ npx prettier --write .                # format
 
 ## Workflow: issue, branch, PR
 
-Work is tracked on GitHub (`gregunderwood/tempestas`, private) with `gh`.
+Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
 
 - **An issue first** for anything bigger than a typo: what and why, and how we will know it is
   done. A bug found mid-task becomes its own issue rather than a silent detour.
 - **A branch per issue**, off `main`: `<issue#>-<short-slug>`, e.g. `12-zones-page`.
-- **When an issue starts, plan its showcase** with the `plan-showcase` skill in
-  [.claude/skills/plan-showcase](.claude/skills/plan-showcase/SKILL.md): the evidence its PR will
-  show, posted on the issue before any code. See [docs/Showcase.md](docs/Showcase.md).
+- **The cycle comes from [ptah](https://github.com/gregunderwood/ptah)**: its plugin, declared in
+  [.claude/settings.json](.claude/settings.json), gives every session the rules and the four
+  skills below, and its tools run as `ptah`, configured by [ptah.config.json](ptah.config.json).
+  Both are pinned to the same ptah release, moved together. Install both once per machine:
+  `npm install -g github:gregunderwood/ptah#v0.2.1` and
+  `claude plugin install ptah@ptah --scope project`. ptah is private and never runs in CI; its
+  `ptah doctor` runs in the local gate.
+  **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).
+- **When an issue starts, plan its showcase** with the `ptah:plan-showcase` skill: the evidence its
+  PR will show, posted on the issue before any code.
 - **Related issues share a milestone**, and each one closes from its own PR: one PR per step.
-- **Opening a PR follows the `open-pr` skill** in [.claude/skills/open-pr](.claude/skills/open-pr/SKILL.md):
-  the gate, the PR body, and capturing the evidence the showcase plan lists.
-- **Reviewing one follows the `review-round` skill** in [.claude/skills/review-round](.claude/skills/review-round/SKILL.md):
-  rated rounds, the evidence checked against the plan, until only nits remain, then a
-  `Nits addressed` clean-up with no further review.
-- **Then the `present` skill** in [.claude/skills/present](.claude/skills/present/SKILL.md) builds
-  the PR's deck from its plan and evidence.
+- **Opening a PR follows the `ptah:open-pr` skill**: the gate, the PR body, and capturing the
+  evidence the showcase plan lists.
+- **Reviewing one follows the `ptah:review-round` skill**: rated rounds, the evidence checked
+  against the plan, until only nits remain, then a `Nits addressed` clean-up with no further review.
+- **Then the `ptah:present` skill** builds the PR's deck from its plan and evidence.
 - **Merging is the user's call.** Do not merge your own PR; do not push to `main`.
 - Deploying to elantris from a branch is fine for a bench test; say so in the PR, because the
   box is then running code `main` does not have.

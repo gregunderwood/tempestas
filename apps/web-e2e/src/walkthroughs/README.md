@@ -1,9 +1,10 @@
 # Walkthroughs
 
 A walkthrough is a short, paced video of someone using the app, for a person rather than a test.
-Each `*.walk.ts` here is one walkthrough. `tools/showcase/walkthrough.sh <pr>` records them on the
+Each `*.walk.ts` here is one walkthrough. `ptah walkthrough <pr>` records them on the
 e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records them locally into
 `dist/showcase/walkthroughs/`. How the recorder works is in
+the ptah showcase reference; what is tempestas's own is in
 [docs/Showcase.md](../../../../docs/Showcase.md#paced-walkthroughs).
 
 ## Writing one
@@ -18,7 +19,8 @@ e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records t
    Click through the story once and keep the locators it writes.
 
 2. **Turn them into scenes.** Each scene opens on a chapter card, so give it a title and a one-line
-   description. Inside it, use only these verbs, from `../support/walkthrough/script.ts`:
+   description. Inside it, use only these verbs, from `ptah/walkthrough`, and `walkthrough()` from
+   `../support/walkthrough.ts`:
 
    | Verb                                         | What it does                                                                                |
    | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -33,7 +35,7 @@ e2e stack and posts them on a PR; `npx nx record-walkthroughs web-e2e` records t
    `(page) => page.getByRole('button', { name: 'Save' })`. Reuse the helpers in `../support`,
    such as `findConfigurationCard` and `findDialog`.
 
-3. **Never write a wait.** Every pause, glide and hold comes from `tools/showcase/pacing.mjs`.
+3. **Never write a wait.** Every pause, glide and hold comes from ptah's pacing.
 
 4. **Put the stack back.** `prepare` and `cleanUp` take the stack's API, so a walkthrough sets up
    what it needs and leaves the simulated nodes as it found them, as the stack specs do.
@@ -51,8 +53,8 @@ the name is the walkthrough's id in the PR's evidence manifest.
 
 A demo is a walkthrough recorded on a real dev box instead of the stack, for the install demo.
 Demos live in [`../demos/`](../demos/) as `*.demo.ts`, use `demo()` from
-`../support/walkthrough/demo.ts` with the same verbs, and have no `prepare` or `cleanUp`: they set
+`../support/demo.ts` with the same verbs, and have no `prepare` or `cleanUp`: they set
 the box up and leave it set up. Take the box's name with `readDemoBoxName(process.env['DEMO_BOX_URL'])`
-rather than writing it, since the e2e lint refuses real host names. Record one with
-`tools/showcase/walkthrough.sh --local --box http://taldain:7000 <demo>`; how the box is checked is
-in [docs/Showcase.md](../../../../docs/Showcase.md#a-demo-on-the-dev-box).
+rather than writing it, since the e2e lint refuses real host names. How to record one,
+and how the box is checked, is in
+[docs/Showcase.md](../../../../docs/Showcase.md#a-demo-on-the-dev-box).

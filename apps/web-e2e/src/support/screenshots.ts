@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
-// The same widths and scales as tools/lib/full-page-screenshot.mjs, so these sit beside its shots.
+// The same widths and scales as ptah screenshots takes, so these sit beside its shots.
 export const FORM_FACTORS = {
   desktop: { viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 },

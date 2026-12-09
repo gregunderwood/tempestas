@@ -115,8 +115,8 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
   admitted, and `nx serve web` proxied to it. Ports 7030 and 4230, or `E2E_STACK_SERVER_PORT` and
   `E2E_STACK_WEB_PORT`. It tears everything down, even on failure.
 - **It waits its turn for the e2e stack**, which the walkthroughs and the PR video share, instead
-  of refusing while another run holds it: see [Showcase.md, Waiting for a
-  stack](Showcase.md#waiting-for-a-stack).
+  of refusing while another run holds it. It takes ptah's stack lock, so under `ptah walkthrough`
+  or `ptah video` it runs inside their turn.
 - **It offers fake `agent-linux` releases 1.2.0 and 1.2.1**, written by
   [../tools/lib/write-fake-agent-releases.mjs](../tools/lib/write-fake-agent-releases.mjs), with
   `AGENT_RELEASES_URL` set, so the simulated Pi is offered an update and then a roll back.
@@ -169,48 +169,30 @@ changes what a page shows posts before-and-after screenshots at desktop and phon
 review, and the reviewer compares them:
 
 ```bash
-tools/pr-screenshots.sh 138 dashboard nodes nodes/sim-pi       # <pr> then page paths
-tools/pr-screenshots.sh --after-only 138 reports/new-report    # a page that did not exist before
-tools/pr-screenshots.sh --history 139 reports/runtime           # with 30 days of simulated history
-tools/pr-screenshots.sh 192 reports=reports/freeze-margin       # a page that moved: <before>=<after>
+ptah screenshots 138                                    # every screenshots item in the plan, each in its own comment
+ptah screenshots 138 dashboard nodes nodes/sim-pi       # <pr> then page paths
+ptah screenshots --after-only 138 reports/new-report    # a page that did not exist before
+ptah screenshots --history 139 reports/runtime           # with 30 days of simulated history
+ptah screenshots 192 reports=reports/freeze-margin       # a page that moved: <before>=<after>
 ```
 
 A page given as `<before>=<after>` is shot at the first path on the base and the second on the PR,
 for a page whose URL the PR changes; the comment names both. Each report is its own tab, such as
 `reports/freeze-margin`, so a report is shot by its path.
 
-Run it from a checkout of the PR's branch, committed and pushed: it refuses if `HEAD` is not the
-PR's head commit or if tracked files have changes. It also refuses, before starting anything, if
-it cannot find the PR media bucket (see [Where PR media is stored](#where-pr-media-is-stored)). It
-then:
+The tool is ptah's; what it captures and posts is in the ptah showcase reference. What is
+tempestas's own is the app it starts on each side, `tools/showcase-app.sh` on ports 7020 and 4220
+(see [Showcase.md, The app the tools start](Showcase.md#the-app-the-tools-start)):
 
-- **checks out the base** for "before": the merge-base of the PR with its base branch, in a
-  temporary worktree, so before and after differ only by this PR. `--after-only` skips it.
-- **starts a stack for each side in turn**: a fresh database `tempestas_pr_<pr>_before` or
-  `_after` in `tempestas-db`, migrated with that side's own migrations, the zones copied from the
-  dev database `tempestas`, the server with `HARDWARE_DRIVER=fake`, both simulated nodes admitted
-  and a device created on each relay pin with its zone's roles, so the rules switch them and the
-  pages show equipment, and `nx serve web` proxied to it. A pin left over takes a role that no pin
-  on the zone's own node could carry, so a zone whose node is sensor-only, like the greenhouse
-  here, still gets its CO2 generator on the other node's spare relay.
-- **seeds 30 days of history with `--history`**, using each side's own seeders (this checkout's
-  when the base has none), once the devices are created and the first real readings have arrived:
+- **a fresh database per side** in `tempestas-db`, migrated with that side's own migrations, the
+  zones copied from the dev database `tempestas`, the server with `HARDWARE_DRIVER=fake`, both
+  simulated nodes admitted and a device created on each relay pin with its zone's roles, so the
+  rules switch them and the pages show equipment, and `nx serve web` proxied to it. A pin left over
+  takes a role that no pin on the zone's own node could carry, so a zone whose node is sensor-only,
+  like the greenhouse here, still gets its CO2 generator on the other node's spare relay.
+- **30 days of history with `--history`**, using each side's own seeders (this checkout's when the
+  base has none), once the devices are created and the first real readings have arrived:
   `tools/seed-runtime-history.mjs`, then `tools/seed-reading-history.mjs`. See below.
-- **uses ports 7020 and 4220**. Another run of it holding them is waited for, saying once which PR
-  and worktree hold them (see [Showcase.md, Waiting for a stack](Showcase.md#waiting-for-a-stack));
-  anything else listening on either makes it refuse. Other ports: `PR_SCREENSHOTS_SERVER_PORT` and
-  `PR_SCREENSHOTS_WEB_PORT`.
-- **takes each page at 1280 px and 390 px, the full height of the page**, with headless Chrome
-  driven over its DevTools protocol by `tools/lib/full-page-screenshot.mjs`. The phone shot is a
-  mobile viewport at twice the scale. Each waits for the page to settle first, as Chrome's
-  `--virtual-time-budget` does: its clock runs for 8 s, paused while any request is pending. A
-  long page makes a tall image; the comment shows it small and links to the full-size file. It
-  needs Node 22.4 or later, for the built-in `WebSocket`.
-- **uploads the images to the PR media bucket**, into a folder of their own for this run.
-- **posts one "Screenshots" comment**, a Before and After table per page, or updates it on a rerun
-  to point at the new run's folder.
-- **tears everything down**, even on failure: the processes stopped, both databases dropped, the
-  base's temporary worktree removed.
 
 A `Stub:` state is shot with Playwright against the smoke test's stubbed API and fake socket
 instead, from any served web app, the base's or the branch's. The reports held in their first load
@@ -232,41 +214,25 @@ from the base's checkout, with any shoot script the branch adds copied into it f
 The fixture's node is `north-pi`, a made-up name from the sandbox's sample site. The e2e app's
 lint refuses a string naming a real host, so none reaches a frame.
 
-Videos of a PR and paced walkthroughs are in [Showcase.md](Showcase.md#recording-what-a-pr-does).
+Videos of a PR and paced walkthroughs are in [Showcase.md](Showcase.md#paced-walkthroughs).
 
 ### Where PR media is stored
 
-Screenshots, GIFs, mp4s and the player go to an S3 bucket and are served from S3's own HTTPS
-address. Nothing is committed to git, so clones do not grow with every PR. The bucket is defined
-in [../tools/pr-media/stack.yml](../tools/pr-media/stack.yml):
+Screenshots, GIFs, mp4s, players and decks go to an S3 bucket and are served from S3's own HTTPS
+address, so clones do not grow with every PR. ptah's tools upload them and ptah defines the
+bucket's stack; the adapter, [../ptah.config.json](../ptah.config.json), names it: the
+`tempestas-pr-media` stack in `ca-central-1`, through the `wayfinder` profile, kept 180 days.
 
-- **Each run uploads to `pr/<pr>/<commit>-<time>/`.** No file is ever replaced, so a comment's
-  links keep showing what that run made, and browsers and GitHub's image proxy can cache every
-  file for good.
-- **A PR's deck is the one exception**: `tools/showcase/present.sh publish` puts it in
-  `pr/<pr>/deck/` with `no-cache`, so a rerun replaces it under the same URL. See
-  [Showcase.md, Presenting a PR](Showcase.md#presenting-a-pr).
-- **A lifecycle rule deletes media `MEDIA_RETENTION_DAYS` days after upload**, 180 days now, set in
-  [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh) and passed to the stack
-  by the deploy. An older PR keeps its comments, but their images and links stop working.
+- **Media goes under `pr/tempestas/<pr>/`.** The bucket can be shared, so each repo uploads under
+  its own name. PRs captured before ptah keep their media under `pr/<pr>/`, and their comments
+  still link there.
 - **The media is public by URL.** GitHub fetches comment images through its own proxy, so the
   bucket policy lets anyone read a file under `pr/` who has its link. Nothing can list the bucket.
   Every recording runs on the fake driver; keep real hosts, addresses and names out of the frames.
-- **Uploading needs AWS credentials.** Sign in with `aws login`, and set `AWS_PROFILE` if the
-  account's profile is not the default. A sign-in that has expired stops the tools before they
-  record anything. For a dedicated user or a CI role, attach the stack's `PublisherPolicyArn`
-  output: it allows only uploads under `pr/` and reading the stack's outputs.
+- **Uploading needs AWS credentials.** Sign in with `aws login --profile wayfinder`. A sign-in that
+  has expired stops the tools before they record anything.
 
-The tools find the bucket and its address from the outputs of the `tempestas-pr-media` stack in
-`ca-central-1`. To create it, or to change it after editing the template:
-
-```bash
-tools/pr-media/deploy.sh
-```
-
-CloudFront is not used: this AWS account must be verified by AWS Support before it can create a
-distribution. The tools read the media's address from the stack's `MediaDomain` output, so putting
-CloudFront in front later is a change to the template alone.
+To create the stack, or to change it after ptah changes its template, run `ptah media-deploy`.
 
 Earlier PRs stored their media on the `pr-screenshots` branch. That branch is frozen: nothing
 is added to it, and old comments still link to it. **Never delete or force-push it**, or the
@@ -497,10 +463,8 @@ And `mosquitto_pub -r` of a `gpio/set` **must** be dropped and alarmed.
 
 - A new coverage-enforced path is added
 - A new class of test appears (fault injection, contract, e2e)
-- `tools/pr-screenshots.sh` changes how it starts its stack, how it captures a page or where it
-  stores images
-- `tools/pr-media/stack.yml` or `tools/lib/pull-request-media.sh` changes where media is stored,
-  how long it is kept or what is public
+- `tools/showcase-app.sh` changes how it starts the app the screenshots are taken from
+- The adapter's `media` section changes where media is stored or how long it is kept
 - `tools/seed-runtime-history.mjs` or `tools/seed-reading-history.mjs` changes which databases it
   accepts or what history it writes
 - `tools/sandbox/up.sh --from` changes what it loads or how it builds the world and agents
