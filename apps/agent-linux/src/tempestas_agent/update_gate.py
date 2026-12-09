@@ -152,6 +152,10 @@ def settle_while_locked(layout: ReleaseStore) -> UpdateSettlement:
     if is_running_the_update:
         settlement.gate = HealthGate(pending)
         return settlement
+    if is_install_awaiting_the_unit(pending):
+        # The unit may still be installing it, so a restart never drops the record its gate needs.
+        settlement.awaited_switch = pending
+        return settlement
     settlement.outcome = record_outcome(layout, describe_finished_rollback(layout, pending))
     return settlement
 
@@ -204,19 +208,11 @@ def describe_finished_rollback(layout: ReleaseStore, pending: PendingUpdate) -> 
     recorded = layout.read_outcome()
     if recorded is not None and recorded.command_id == pending.command_id:
         return recorded
-    if is_install_that_never_landed(pending):
-        return UpdateOutcome(
-            pending.command_id,
-            contract.UpdateState.FAILED,
-            f"the upgrade unit did not install {pending.version}, "
-            f"so {pending.previous_release} runs on",
-        )
     reason = pending.rollback_reason or describe_failed_start(layout, pending)
     return UpdateOutcome(pending.command_id, contract.UpdateState.ROLLED_BACK, reason)
 
 
-def is_install_that_never_landed(pending: PendingUpdate) -> bool:
-    # Every rollback through the unit records why, so one without a reason was never installed.
+def is_install_awaiting_the_unit(pending: PendingUpdate) -> bool:
     return was_asked_of_the_upgrade_unit(pending) and not is_rolling_back(pending)
 
 

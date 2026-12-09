@@ -125,7 +125,7 @@ class ReleaseStore(ABC):
     def read_started(self) -> StartedUpdate | None:
         return read_record(self.state / STARTED_FILE, StartedUpdate)
 
-    def count_failed_run(self, command_id: str) -> int:
+    def record_failed_run(self, command_id: str) -> int:
         recorded = read_record(self.state / FAILED_RUNS_FILE, FailedRuns)
         is_same_update = recorded is not None and recorded.command_id == command_id
         failed_runs = FailedRuns(command_id, (recorded.count if is_same_update else 0) + 1)

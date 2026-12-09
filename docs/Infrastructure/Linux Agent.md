@@ -420,8 +420,10 @@ box's apt sources, normally its leader's LAN mirror:
    does nothing. This needs systemd 254 or later, as the bundle rollback does, so a packaged agent
    on an older systemd says it is updated by hand and refuses apt orders.
 
-The package's install never fails because its agent will not start: dpkg would otherwise leave it
-half-configured, and the unit refuses to work on a package that is not installed.
+The package's install never fails because its agent will not start, so dpkg configures it. A
+version apt leaves half-configured for another reason can still be rolled back: the unit counts it
+as installed. An agent restarted while the unit works on its install, by a settings change or a
+crash, waits on the unit again rather than giving the update up.
 
 ### Once per host
 

@@ -75,6 +75,10 @@ class FakeUpgradeUnit:
         previous_version = self.dpkg.installed_version
         if state == "installed" or has_unpacked:
             self.dpkg.installed_version = version
+        # run-upgrade names only a configured package as installed.
+        installed_version = (
+            self.dpkg.installed_version if state == "installed" or not has_unpacked else ""
+        )
         status = {
             "request": request_id,
             "package": package,
@@ -82,7 +86,7 @@ class FakeUpgradeUnit:
             "state": state,
             "reason": reason,
             "previousVersion": previous_version,
-            "installedVersion": self.dpkg.installed_version,
+            "installedVersion": installed_version,
             "updatedAt": "2026-12-08T12:00:00Z",
         }
         self.status_file.write_text(json.dumps(status))
@@ -583,19 +587,38 @@ def test_roll_back_update_asks_only_once(store, unit, monkeypatch):
     assert not unit.request_file.exists()
 
 
-def test_reports_failed_when_an_install_the_unit_never_made_is_found_at_start(
+def test_an_agent_restarted_while_the_unit_installs_waits_for_it_again(store, unit, monkeypatch):
+    agent, _ = start_packaged_agent(store, monkeypatch)
+    agent.on_update(build_apt_update(), is_retained=False)
+    unit.take_request()
+    unit.status_file.write_text(json.dumps({"request": "update-1", "state": "installing"}))
+
+    restarted_agent, clock = start_packaged_agent(store, monkeypatch)
+    clock.advance(UPGRADE_UNIT_ANSWER_SECONDS)
+    restarted_agent.tend_update()
+
+    assert restarted_agent.awaited_switch == store.read_pending()
+    assert update_statuses(restarted_agent) == []
+    unit.status_file.unlink()
+    unit.request_file.write_text(f"update-1 tempestas-agent {NEW_VERSION}\n")
+    unit.answer("installed")
+    agent_after_the_install, _ = start_packaged_agent(store, monkeypatch)
+    assert agent_after_the_install.update_gate.pending.version == NEW_VERSION
+
+
+def test_an_agent_restarted_before_the_unit_took_its_request_still_gives_up_on_it(
     store, unit, monkeypatch
 ):
     agent, _ = start_packaged_agent(store, monkeypatch)
     agent.on_update(build_apt_update(), is_retained=False)
-    unit.take_request()
 
-    restarted_agent, _ = start_packaged_agent(store, monkeypatch)
+    restarted_agent, clock = start_packaged_agent(store, monkeypatch)
+    clock.advance(UPGRADE_UNIT_PICKUP_SECONDS)
+    restarted_agent.tend_update()
 
-    assert update_statuses(restarted_agent)[-1] == (
-        contract.UpdateState.FAILED,
-        f"the upgrade unit did not install {NEW_VERSION}, so {RUNNING_VERSION} runs on",
-    )
+    assert update_statuses(restarted_agent)[-1][0] == contract.UpdateState.FAILED
+    assert not unit.request_file.exists()
+    assert store.read_pending() is None
 
 
 def test_ignores_a_redelivered_order_while_the_unit_works_on_it(store, unit, monkeypatch):
