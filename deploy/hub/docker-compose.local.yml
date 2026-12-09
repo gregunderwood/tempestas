@@ -1,0 +1,4 @@
+# For run-locally.sh: the smoke check reaches Caddy at its container address, so nothing is published.
+services:
+  caddy:
+    ports: !reset []

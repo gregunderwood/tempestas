@@ -1,0 +1,28 @@
+# Only the apex for now; each site's subdomain, with on-demand TLS, arrives with the proxy (#329).
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		# No `preload`: it is effectively irreversible.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy hub:7100
+	}
+
+	handle {
+		root * /srv
+		# Angular puts a content hash in every bundle's name, so only index.html must be fetched fresh.
+		@fingerprinted path_regexp -[A-Z0-9]{8}\.(js|css)$
+		@unfingerprinted not path_regexp -[A-Z0-9]{8}\.(js|css)$
+		header @fingerprinted Cache-Control "public, max-age=31536000, immutable"
+		header @unfingerprinted Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}
