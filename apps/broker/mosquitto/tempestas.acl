@@ -38,29 +38,6 @@ topic read tempestas/v1/node/elantris/control/heartbeat
 topic read tempestas/v1/node/elantris/update
 topic read tempestas/v1/server/status
 
-user greenhouse
-topic write tempestas/v1/node/greenhouse/hello
-topic write tempestas/v1/node/greenhouse/status
-topic write tempestas/v1/node/greenhouse/sensor/+/sample
-topic write tempestas/v1/node/greenhouse/gpio/result
-topic write tempestas/v1/node/greenhouse/gpio/state/+
-topic write tempestas/v1/node/greenhouse/alarm
-topic write tempestas/v1/node/greenhouse/update/status
-topic read tempestas/v1/node/greenhouse/gpio/set
-topic read tempestas/v1/node/greenhouse/gpio/sync
-topic read tempestas/v1/node/greenhouse/control/heartbeat
-topic read tempestas/v1/node/greenhouse/update
-topic read tempestas/v1/server/status
-
-# The follower's server writes only the hello request, so promoting it takes a credential change as well as config.
-user greenhouse-server
-topic read tempestas/v1/#
-topic write tempestas/v1/server/hello-request
-
-user taldain-server
-topic read tempestas/v1/#
-topic write tempestas/v1/server/hello-request
-
 # A sensor-only node copies this block and drops the four gpio lines, keeping update.
 user patji
 topic write tempestas/v1/node/patji/hello
@@ -89,23 +66,6 @@ topic read tempestas/v1/node/braize/gpio/set
 topic read tempestas/v1/node/braize/gpio/sync
 topic read tempestas/v1/node/braize/control/heartbeat
 topic read tempestas/v1/node/braize/update
-topic read tempestas/v1/server/status
-
-# The greenhouse Pi 5 under its new name, installed from the package; the leader sends its lines.
-user taldain
-topic write tempestas/v1/node/taldain/hello
-topic write tempestas/v1/node/taldain/status
-topic write tempestas/v1/node/taldain/sensor/+/sample
-topic write tempestas/v1/node/taldain/gpio/result
-topic write tempestas/v1/node/taldain/gpio/state/+
-topic write tempestas/v1/node/taldain/alarm
-topic write tempestas/v1/node/taldain/update/status
-topic write tempestas/v1/node/taldain/config/result
-topic read tempestas/v1/node/taldain/gpio/set
-topic read tempestas/v1/node/taldain/gpio/sync
-topic read tempestas/v1/node/taldain/control/heartbeat
-topic read tempestas/v1/node/taldain/update
-topic read tempestas/v1/node/taldain/config
 topic read tempestas/v1/server/status
 
 # For loggers and watchers, which cannot borrow a node credential because nodes cannot read.
