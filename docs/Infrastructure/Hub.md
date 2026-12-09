@@ -23,6 +23,12 @@ relay. Reaching a site's dashboard through the hub is a later issue, with its ow
 - [../../apps/hub/src/app/tickets/site-tickets.service.ts](../../apps/hub/src/app/tickets/site-tickets.service.ts): hand-off tickets
 - [../../apps/hub/src/testing/fake-oidc-issuer.ts](../../apps/hub/src/testing/fake-oidc-issuer.ts): the OpenID provider used in tests, walkthroughs and local development
 - [../../apps/hub/src/app/hub.api.postgres.ts](../../apps/hub/src/app/hub.api.postgres.ts): the whole sign-in over HTTP, against real Postgres
+- [../../infra/hub/src/hub-config.ts](../../infra/hub/src/hub-config.ts): the hub's AWS stacks, as one nuwa config
+- [../../infra/hub/src/tailnet.ts](../../infra/hub/src/tailnet.ts): how the host joins the tailnet at first boot
+- [../../deploy/hub/nuwa.env](../../deploy/hub/nuwa.env): what a release ships, which secrets it reads, how it migrates
+- [../../deploy/hub/docker-compose.yml](../../deploy/hub/docker-compose.yml) and [../../deploy/hub/caddy/Caddyfile](../../deploy/hub/caddy/Caddyfile): the three containers and what Caddy serves
+- [../../deploy/hub/smoke-check.sh](../../deploy/hub/smoke-check.sh): what every deploy checks from outside
+- [../../.github/workflows/hub-deploy.yml](../../.github/workflows/hub-deploy.yml): the deploy and the rollback
 
 ## How it works
 
@@ -117,6 +123,138 @@ Once per deployment, in the Google Cloud console:
    `OIDC_ISSUER_URL=https://accounts.google.com`. In production they live in SSM, never in the
    image or the repository.
 
+## Hosting
+
+The hub runs at `https://tempestas.app` on a host of its own, built from the shared blueprint in
+[gregunderwood/nuwa](https://github.com/gregunderwood/nuwa), in wayfinder's AWS account
+(742188596859, `ca-central-1`). It never shares wayfinder's host: the hub holds a tailnet path to
+a greenhouse leader, and nothing else may sit on that machine.
+
+### What runs where
+
+| Piece                    | Where                                                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| DNS, the Elastic IP, ECR | `TempestasHubFoundation`: the `tempestas.app` zone, a CAA record for Let's Encrypt only, `tempestas-hub/*` |
+| The host                 | `TempestasHubHost`: one `t4g.small`, Amazon Linux 2023, reached by SSM only, no SSH                        |
+| The data                 | A retained 10 GB volume at `/var/lib/tempestas-hub`: Postgres and Caddy's certificates                     |
+| Backups                  | Nightly and before every release, to `tempestas-hub-backups-742188596859`, kept 30 days                    |
+| The uptime check         | `TempestasHubUptime` in `us-east-1`: Route 53 fetches `/api/health` every 30 s                             |
+| Secrets                  | SSM SecureStrings under `/tempestas-hub/production/`, read into a root-only `.env` at each release         |
+
+On the host, Docker Compose runs three containers from `deploy/hub/`:
+
+- **`caddy`**: an image built from `deploy/hub/caddy.Dockerfile`, which bakes `hub-web` in as
+  static files. It serves them, sends `/api/*` to the hub, and gets the certificate from Let's
+  Encrypt on the first request. There is no server-side rendering, since nothing here is for
+  search engines.
+- **`hub`**: `apps/hub`, built from `deploy/hub/hub.Dockerfile`, with Google as its issuer.
+- **`postgres`**: Postgres 17, the hub's own database.
+
+Only the apex is served for now. Each site's subdomain, with on-demand TLS so Caddy asks the hub
+whether a site exists before requesting its certificate, comes with the proxy (#329).
+
+### Deploying and rolling back
+
+- **A merge to `main` that touches the hub deploys it.** `Deploy hub` runs the gate, then nuwa's
+  workflow builds both images for arm64, tagged with the commit SHA, releases them over SSM, and
+  runs `deploy/hub/smoke-check.sh`. A release backs the database up, migrates, waits for every
+  container to be healthy, and puts the previous images back by itself when they are not.
+- **Roll back** by running `Deploy hub` by hand with the SHA to return to:
+
+  ```bash
+  gh workflow run hub-deploy.yml -f sha=<full commit SHA>
+  ```
+
+  Its images are still in ECR, so nothing is rebuilt. The schema stays where it is, which is
+  safe as long as migrations expand before they contract.
+
+- **Before pushing a change to `deploy/hub/`**, run the release on this machine. It builds both
+  images, runs the compose file and Caddyfile with throwaway secrets, and runs the same smoke
+  check against them:
+
+  ```bash
+  npx nx install hub-infra
+  deploy/hub/run-locally.sh
+  ```
+
+- **A change to `infra/hub/`** is deployed by hand, after reading the diff:
+
+  ```bash
+  AWS_PROFILE=wayfinder npx nx diff hub-infra
+  cd infra/hub && AWS_PROFILE=wayfinder npx cdk deploy <stack>
+  ```
+
+- **A shell on the host**: `aws ssm start-session --target <InstanceId>`, where the `InstanceId`
+  is the output of `TempestasHubHost`. The release lives in `/opt/tempestas-hub`; run compose
+  from there, as `docker compose ps`.
+
+nuwa is pinned by commit in `infra/hub/package.json` and in `hub-deploy.yml`. Move both together,
+since the host scripts a deploy runs come from the package.
+
+### The tailnet
+
+At first boot the host installs Tailscale and joins the tailnet as `tag:hub`, with an auth key
+read from SSM while the boot log's tracing is off. Funnel and Tailscale SSH stay off. The hub
+does not use the tailnet yet; the proxy (#329) will. The tailnet policy keeps what it can reach
+to one port on the leader, and lets nothing reach it:
+
+```jsonc
+"tagOwners": { "tag:hub": ["autogroup:admin"] },
+"hosts": { "leader": "<taldain's tailnet IP, the leader today>" },
+"grants": [{ "src": ["tag:hub"], "dst": ["leader"], "ip": ["tcp:7000"] }],
+```
+
+This holds only if no other rule lets everything reach everything, as the default policy does.
+Replacing the host joins a new machine, so remove the old one in the admin console.
+
+### First-time setup
+
+Once, in this order. Each step names who can do it.
+
+1. **Deploy the foundation**, after reading the diff:
+   `cd infra/hub && AWS_PROFILE=wayfinder npx cdk deploy TempestasHubFoundation`.
+2. **Point `tempestas.app` at the zone**: set the `NameServers` output as the domain's custom DNS
+   at Namecheap.
+3. **Add the redirect URI** `https://tempestas.app/api/auth/callback` to the Google OAuth client,
+   as in [Setting up Google](#setting-up-google).
+4. **Put the secrets in SSM.** From a shell holding the Google client in an env file, so no value
+   is typed or printed:
+
+   ```bash
+   (
+     set -a && . ~/.config/tempestas/hub-google.env && set +a
+     put_secret() {
+       aws ssm put-parameter --profile wayfinder --region ca-central-1 --type SecureString \
+         --name "/tempestas-hub/production/$1" --value="$2" --overwrite >/dev/null
+     }
+     put_secret oidc-client-id "$OIDC_CLIENT_ID"
+     put_secret oidc-client-secret "$OIDC_CLIENT_SECRET"
+     put_secret owner-email "$HUB_OWNER_EMAIL"
+     put_secret database-password "$(openssl rand -hex 32)"
+     put_secret session-key "$(openssl rand -base64 48)"
+   )
+   ```
+
+   Never overwrite `database-password` once the database exists: Postgres keeps the first one.
+
+5. **Create a Tailscale auth key** in the admin console: reusable, pre-approved, tagged
+   `tag:hub`. Then store it without echoing it, and apply the tailnet policy above:
+
+   ```bash
+   read -rsp 'Tailscale auth key: ' tailscale_auth_key && echo
+   aws ssm put-parameter --profile wayfinder --region ca-central-1 --type SecureString \
+     --name /tempestas-hub/production/tailscale-auth-key --value="$tailscale_auth_key" --overwrite >/dev/null
+   unset tailscale_auth_key
+   ```
+
+6. **Deploy the host**: `npx cdk deploy TempestasHubHost`. It needs the Tailscale key already in SSM.
+7. **Connect GitHub**: a `hub-production` environment that accepts only `main`, with its
+   `AWS_DEPLOY_ROLE_ARN` variable set to the foundation's `DeployRoleArn` output.
+8. **Release**: merge, or run `gh workflow run hub-deploy.yml`.
+9. **Deploy the uptime check** once the site answers, so it never alarms on a site not yet built:
+   `npx cdk deploy TempestasHubUptime`. Then subscribe to both alert topics, as nuwa's README
+   shows.
+
 ## Pitfalls
 
 - **`openid-client` is an ES module only.** The hub compiles with `module: node20`, which lets the
@@ -129,3 +267,4 @@ Once per deployment, in the Google Cloud console:
 - A setting is added or changes meaning
 - Who may sign in, or what a session allows, changes
 - The hub starts to reach a site
+- Anything the host runs, how it is deployed or rolled back, or what it may reach on the tailnet
