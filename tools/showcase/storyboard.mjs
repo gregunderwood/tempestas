@@ -59,7 +59,7 @@ const BENCH_LEAD = /^(?:\*\*)?Bench run on ([A-Za-z0-9_-]+)(?::\*\*|\*\*:|:)/;
 const SCENARIO_LEAD =
   /^(?:\*\*)?Scenario run:(?:\*\*)?\s+`?([a-z0-9][a-z0-9-]*)`?/;
 const SCENARIO_COMMAND =
-  /\btools\/(?:sandbox\/scenario|showcase\/scenarios)\.sh\s+`?([a-z0-9][a-z0-9-]*)/g;
+  /\btools\/sandbox\/scenario\.sh\s+`?([a-z0-9][a-z0-9-]*)/g;
 const CAPPED_REVIEW_NOTE = 'Review stopped at the round-3 cap';
 const CONVENTIONAL_PREFIX = /^\w+(\([^)]*\))?!?:\s*/;
 const CLOSING_KEYWORD =

@@ -557,9 +557,8 @@ tools/showcase/present.sh publish <pr>            # voices, renders, uploads to 
   wins; between two stale copies the later capture wins, and the comment's copy wins a tie. A safety
   proof the plan names is shown as **planned** until the PR shows it ran: the red-green spec at
   exactly the path the proof names, green at head; for a proof that names
-  `tools/sandbox/scenario.sh <name>` (or `tools/showcase/scenarios.sh <name>`), that scenario
-  passing at head in a scenario comparison, read from the manifest or the Scenarios comment's
-  `scenarios.json`; or a "Verified locally" bullet that opens `Bench run on <host>:` for a proof
+  `tools/sandbox/scenario.sh <name>`, that scenario passing at head in a scenario comparison,
+  read from the manifest or the Scenarios comment's `scenarios.json`; or a "Verified locally" bullet that opens `Bench run on <host>:` for a proof
   that names that host, or `Scenario run: <name>` for a proof that names that scenario (either lead
   may be bold). A proof that names several scenarios, each with its own command, is shown only
   once every one has. A comparison is stale once the server, `apps/sim`, either agent,

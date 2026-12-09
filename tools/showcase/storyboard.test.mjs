@@ -797,12 +797,20 @@ describe('a scenario proof (#275)', () => {
     assert.match(safety.narration, /Proven by tools\/sandbox\/scenario.sh/);
   });
 
-  it('reads the scenario from tools/showcase/scenarios.sh too, in backticks', () => {
+  it('reads the scenario from a command in backticks', () => {
     const safety = buildSafetyScene({
-      proof: `\`tools/showcase/scenarios.sh ${SCENARIO}\``,
+      proof: `\`tools/sandbox/scenario.sh ${SCENARIO}\``,
       headResult: HEAD_RESULTS.passes,
     });
     assert.equal(safety.content.isProven, true);
+  });
+
+  it('never reads a scenario from tools/showcase/scenarios.sh, whose first argument is a PR', () => {
+    const safety = buildSafetyScene({
+      proof: `tools/showcase/scenarios.sh 315 ${SCENARIO}`,
+      headResult: HEAD_RESULTS.passes,
+    });
+    assert.equal(safety.content.isProven, false);
   });
 
   it('marks the proof failed when its scenario fails at head', () => {
