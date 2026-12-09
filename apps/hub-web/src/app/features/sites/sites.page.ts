@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  HostListener,
   inject,
   type OnInit,
   signal,
@@ -17,12 +18,7 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
 
 @Component({
   selector: 'hub-sites-page',
-  imports: [
-    MatButtonModule,
-    MatCardModule,
-    MatChipsModule,
-    RouterLink,
-  ],
+  imports: [MatButtonModule, MatCardModule, MatChipsModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (person(); as signedIn) {
@@ -118,6 +114,12 @@ export class SitesPage implements OnInit {
     } catch (error) {
       this.problem.set(describeProblem(error));
     }
+  }
+
+  // Coming back from a site can restore this page from the back-forward cache, mid-open.
+  @HostListener('window:pageshow')
+  protected allowOpeningAgain(): void {
+    this.openingSlug.set(null);
   }
 
   /** Only a viewer grant opens a site, the owner's included; the hub refuses a ticket to anyone else. */

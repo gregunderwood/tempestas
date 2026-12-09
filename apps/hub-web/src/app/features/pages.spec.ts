@@ -155,6 +155,22 @@ describe('the hub pages', () => {
     );
   });
 
+  it('sites lets Open be pressed again when the person comes back to a page restored from the back-forward cache', async () => {
+    configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    const page: HTMLElement = fixture.nativeElement;
+    buttonNamed(page, 'Open')?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(buttonNamed(page, 'Open')?.disabled).toBe(true);
+    window.dispatchEvent(
+      new PageTransitionEvent('pageshow', { persisted: true }),
+    );
+    fixture.detectChanges();
+    expect(buttonNamed(page, 'Open')?.disabled).toBe(false);
+  });
+
   it('sites offers the owner Open only where they hold a grant, and a way to give themselves one elsewhere', async () => {
     configure({ ...OWEN }, [ELANTRIS, TALDAIN]);
     const fixture = TestBed.createComponent(SitesPage);
