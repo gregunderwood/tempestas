@@ -14,7 +14,6 @@ export class HubAuthService {
 
   readonly person = this.signedInPerson.asReadonly();
 
-  /** The signed-in person, refreshing the session once if its access cookie has lapsed. */
   async loadPerson(): Promise<HubPerson | null> {
     const person =
       (await this.askWhoIsSignedIn()) ??

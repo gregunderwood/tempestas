@@ -27,10 +27,14 @@ import { HubAuthService } from '../../core/hub-auth.service';
             <mat-chip-set aria-label="Role"
               ><mat-chip>Owner</mat-chip></mat-chip-set
             >
+            <p class="detail">
+              Your sites will be listed here once you add them.
+            </p>
+          } @else {
+            <p class="detail">
+              Your sites will be listed here once the owner shares them.
+            </p>
           }
-          <p class="detail">
-            Your sites will be listed here once the owner shares them.
-          </p>
         </mat-card-content>
         <mat-card-actions>
           <button mat-stroked-button type="button" (click)="signOut()">

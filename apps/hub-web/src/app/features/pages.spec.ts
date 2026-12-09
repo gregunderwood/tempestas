@@ -60,6 +60,26 @@ describe('the hub pages', () => {
     expect(location.assign).toHaveBeenCalledWith('/api/auth/sign-in');
   });
 
+  it('refused says when the email is unverified, and words a mismatched account as not invited', () => {
+    configure();
+    const fixture = TestBed.createComponent(RefusedPage);
+    fixture.componentRef.setInput('reason', 'email-unverified');
+    fixture.detectChanges();
+    expect(textOf(fixture.nativeElement)).toContain(
+      "This account's email isn't verified",
+    );
+    fixture.componentRef.setInput('reason', 'account-mismatch');
+    fixture.detectChanges();
+    expect(textOf(fixture.nativeElement)).toContain(
+      "This account isn't invited",
+    );
+    fixture.componentRef.setInput('reason', 'toString');
+    fixture.detectChanges();
+    expect(textOf(fixture.nativeElement)).toContain(
+      "This account isn't invited",
+    );
+  });
+
   it('home names the person, marks the owner, and signs out', async () => {
     const { auth } = configure({ ...VERA, isOwner: true });
     const fixture = TestBed.createComponent(HomePage);
@@ -67,6 +87,7 @@ describe('the hub pages', () => {
     const page: HTMLElement = fixture.nativeElement;
     expect(textOf(page)).toContain('Signed in as Vera Visitor');
     expect(textOf(page)).toContain('Owner');
+    expect(textOf(page)).toContain('once you add them');
     const navigate = vi
       .spyOn(TestBed.inject(Router), 'navigateByUrl')
       .mockResolvedValue(true);
@@ -84,5 +105,8 @@ describe('the hub pages', () => {
       'Signed in as visitor@example.com',
     );
     expect(textOf(fixture.nativeElement)).not.toContain('Owner');
+    expect(textOf(fixture.nativeElement)).toContain(
+      'once the owner shares them',
+    );
   });
 });
