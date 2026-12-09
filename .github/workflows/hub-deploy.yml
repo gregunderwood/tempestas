@@ -58,7 +58,7 @@ jobs:
             echo "Give the full 40-character commit SHA, not '$ROLLBACK_SHA'."
             exit 1
           fi
-          # The first-parent line holds only the commits main itself was gated at, not a merged branch's own.
+          # Each first-parent commit is a squash or merge commit the push gate ran on; rebase merging is off, as it would add ungated ones.
           if ! git rev-list --first-parent origin/main | grep -qx "$ROLLBACK_SHA"; then
             echo "$ROLLBACK_SHA is not a commit main itself was at, so it was never gated as main; refusing to deploy it."
             exit 1

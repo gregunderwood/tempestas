@@ -165,12 +165,14 @@ whether a site exists before requesting its certificate, comes with the proxy (#
   gh workflow run hub-deploy.yml -f sha=<full commit SHA>
   ```
 
-  Only a commit on `main`'s first-parent line is accepted: a commit `main` itself was at, and so was
-  gated at. Hub PRs merge by squash, as every PR here does, so each merge adds one such commit; a
-  branch's own commits never become rollback targets. Nothing is rebuilt while that SHA's images are
-  still in ECR, which keeps the last 20 of each. An older SHA, or a `main` commit that never touched
-  the hub and so was never deployed, is built fresh from its source first. The schema stays where it
-  is, which is safe as long as migrations expand before they contract.
+  Only a commit on `main`'s first-parent line is accepted. Each one is a squash or merge commit,
+  which the gate ran on when it was pushed to `main`; a merged branch's own commits are not on that
+  line and are refused. Rebase merging is turned off in this repository for that reason: it would
+  put every commit of a branch on the line, though the gate ran only on the last. Nothing is rebuilt
+  while that SHA's images are still in ECR, which keeps the last 20 of each. An older SHA, or a
+  `main` commit that never touched the hub and so was never deployed, is built fresh from its source
+  first. The schema stays where it is, which is safe as long as migrations expand before they
+  contract.
 
 - **Before pushing a change to `deploy/hub/`**, run the release on this machine. It builds both
   images, runs the compose file and Caddyfile with throwaway secrets, and runs the same smoke
