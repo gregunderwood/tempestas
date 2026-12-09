@@ -39,6 +39,8 @@ Four pieces make a showcase, each run by a skill:
 - [../tools/showcase/scenario-comparison.mjs](../tools/showcase/scenario-comparison.mjs) — reads each side's `run.json` into runtime and time in range, judges each scenario and renders the comment
 - [../tools/showcase/terminal.sh](../tools/showcase/terminal.sh) — records one command's session for a plan's `terminal` item, and posts it with a player
 - [../tools/showcase/terminal-session.mjs](../tools/showcase/terminal-session.mjs) — turns script(1)'s logs into a masked asciicast, refuses real hosts, and renders the Terminal comment
+- [../tools/showcase/typed-session.mjs](../tools/showcase/typed-session.mjs) — plays a typed session's step script into a pty, on the dev box or locally, for `terminal.sh` to record
+- [../tools/showcase/typed-steps.mjs](../tools/showcase/typed-steps.mjs) — reads a step script; [../tools/showcase/typed-sessions/](../tools/showcase/typed-sessions/) holds the example
 - [../tools/showcase/terminal-screen.mjs](../tools/showcase/terminal-screen.mjs) — the small terminal screen that draws each frame and writes the transcript
 - [../tools/showcase/terminal-render.mjs](../tools/showcase/terminal-render.mjs) — draws the frames in Chrome and encodes them with the reel's settings
 - [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
@@ -347,7 +349,8 @@ tools/showcase/terminal.sh --local <id> -- <command>...                 # into d
   `NAME=value` words before the command set variables, so one written inside an `sh -c` script
   could not be masked: a command that sets a credential-named variable there is refused.
 - **A command that names a real host is refused**: elantris, patji, braize or taldain, in any case
-  and inside an address. Record against the local stack or a virtual environment instead.
+  and inside an address. Record against the local stack or a virtual environment instead. A typed
+  session on the dev box is the one exception, below.
 - **It takes no stack lock**, since it starts nothing that holds a port: Chrome is driven over a
   pipe. A command that is itself a capture tool takes that tool's own lock.
 - **The plan names the item.** It reads the plan of the issue the PR body closes, or `--plan`, and
@@ -360,6 +363,50 @@ tools/showcase/terminal.sh --local <id> -- <command>...                 # into d
   transcript) and the transcript's end, folded.
 - **The manifest gets one `terminal` item under the plan id**, with `command` and `files.data`,
   `cast`, `mp4`, `gif`, `poster` and `player`.
+
+### A typed session
+
+A command recorded on its own runs with stdin closed, so it cannot show someone typing, or
+answering a prompt such as the install's "Start a new system / Join". A typed session can: a plain
+step script that [`typed-session.mjs`](../tools/showcase/typed-session.mjs) plays into a pty of its
+own, which `terminal.sh` records like any other command.
+
+```text
+# A comment is a line of its own. Without host, the session is a local bash.
+host taldain
+# Later waits give up after 120 s; 30 s until a timeout is set.
+timeout 120
+wait gunderwood@taldain
+type sudo apt install ./tempestas.deb
+wait Start a new system
+# Keys: Enter, Tab, Space, Escape, Backspace, Up, Down, Left, Right, Ctrl-C, Ctrl-D.
+key Down 2
+key Enter
+type-secret DEMO_ADMIN_PASSWORD
+pause 1.5
+type exit
+```
+
+```bash
+tools/showcase/terminal.sh --local install -- node tools/showcase/typed-session.mjs install.steps
+tools/showcase/terminal.sh <pr> <id> -- node tools/showcase/typed-session.mjs tools/showcase/typed-sessions/menu-answered.steps
+```
+
+- **`type` types at the walkthroughs' pace** from `pacing.mjs`, a key at a time with a little
+  jitter, and pastes a line too long to type in under 2 s. Then it presses Enter.
+- **`wait` looks only at what was printed after the last key**, colour codes ignored, so an earlier
+  prompt never satisfies it. A wait that times out, or that the session ends before, stops the
+  session with the text it waited for and the screen's last lines, instead of typing into the wrong
+  prompt.
+- **It runs on the dev box and nowhere else real.** `host` may name only a dev box, today taldain,
+  and only under `--local`, which uploads and posts nothing. elantris, patji and braize are refused
+  everywhere, and so is a session that types another real host's name. Without `host` it runs in a
+  local bash, under any mode.
+- **Typed text is masked like printed text.** `type-secret NAME` types the value of an environment
+  variable whose name looks like a credential, so it is masked wherever it shows; a name that does
+  not look like one, or is unset, is refused. A `type` line that sets a credential-named variable
+  is refused, since its value would be recorded in clear.
+- **The recording opens on the session's own prompt**, not on the command that runs it.
 
 ## Waiting for a stack
 

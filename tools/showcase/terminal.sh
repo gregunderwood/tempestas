@@ -39,7 +39,7 @@ COMMAND_STATUS=0
 main() {
   parse_arguments "$@"
   cd "$REPO_ROOT"
-  MASKED_COMMAND_LINE="$(node "$SESSION_SCRIPT" check -- "${COMMAND_WORDS[@]}")" || exit 1
+  check_command
   if ! $IS_LOCAL; then
     require_pull_request_checked_out
     require_media_storage
@@ -81,6 +81,13 @@ parse_arguments() {
   [[ $# -ge 3 && "$1" =~ $KEBAB_CASE && "$2" == -- ]] || fail_with_usage
   ITEM_ID="$1"
   COMMAND_WORDS=("${@:3}")
+}
+
+# Under --local a typed session may open on a dev box, since nothing it records leaves this machine.
+check_command() {
+  local check_options=()
+  ! $IS_LOCAL || check_options=(--local)
+  MASKED_COMMAND_LINE="$(node "$SESSION_SCRIPT" check "${check_options[@]}" -- "${COMMAND_WORDS[@]}")" || exit 1
 }
 
 fail_with_usage() {

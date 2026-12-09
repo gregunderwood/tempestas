@@ -14,6 +14,12 @@ import {
 import { readCapturePlan, selectEvidence } from './capture-plan.mjs';
 import { capitalize } from './markdown-text.mjs';
 import { TerminalScreen } from './terminal-screen.mjs';
+import {
+  DEV_BOXES,
+  listTypedSecrets,
+  listTypedTexts,
+  parseTypedSteps,
+} from './typed-steps.mjs';
 
 export const TERMINAL_KIND = 'terminal';
 export const TERMINAL_MARKER_PREFIX = '<!-- showcase-terminal:';
@@ -54,6 +60,7 @@ const ENV_OPTIONS_TAKING_A_WORD = new Set(['-u', '--unset', '-C', '--chdir']);
 const BACKTICK_RUN = /`+/g;
 const SHORTEST_FENCE = 3;
 const STREAM_TYPES = { O: 'o', I: 'i' };
+const TYPED_SESSION_SCRIPT = /(?:^|\/)typed-session\.mjs$/;
 // Each pattern masks only its secret part, so a URL keeps its user and host as the API examples do.
 const CREDENTIAL_PATTERNS = [
   {
@@ -72,7 +79,7 @@ const CREDENTIAL_PATTERNS = [
 ];
 
 const USAGE = `Usage, from tools/showcase/terminal.sh:
-  terminal-session.mjs check -- <command>...
+  terminal-session.mjs check [--local] -- <command>...
   terminal-session.mjs plan-item (--pull-request <pr> | --plan <file>) --id <id> --out <item.json>
   terminal-session.mjs convert --timing <file> --io <file> --id <id> --out-dir <dir> -- <command>...
   terminal-session.mjs report --item <item.json> --out-dir <dir> --pull-request <pr> --commit <sha> --media-url <url>`;
@@ -164,12 +171,29 @@ export function findUnmaskableVariables(secretVariables) {
   );
 }
 
-export function describeRefusals(environment, commandWords) {
+// A typed session's steps file is read here, so the host it opens on and the text it types are held to the same rules as a command.
+export function describeRefusals(
+  environment,
+  commandWords,
+  { isLocal = false, readStepsFile = readUtf8 } = {},
+) {
   const refusals = [];
-  const hosts = findRealHostsNamed(commandWords);
+  const typedSession = findTypedSession(commandWords);
+  const hosts = findRealHostsNamed(
+    typedSession ? typedSession.wordsAroundIt : commandWords,
+  );
   if (hosts.length > 0) {
     refusals.push(
       `the command names the real host ${hosts.join(', ')}. Record against the local stack or a virtual environment instead.`,
+    );
+  }
+  if (typedSession) {
+    refusals.push(
+      ...describeTypedSessionRefusals(typedSession, {
+        isLocal,
+        environment,
+        readStepsFile,
+      }),
     );
   }
   const typedInCommand = findCredentialsTypedInCommand(commandWords);
@@ -187,6 +211,95 @@ export function describeRefusals(environment, commandWords) {
     );
   }
   return refusals;
+}
+
+export function findTypedSession(commandWords) {
+  const scriptPosition = commandWords.findIndex((word) =>
+    TYPED_SESSION_SCRIPT.test(word),
+  );
+  if (scriptPosition === -1) return null;
+  const stepsPosition = scriptPosition + 1;
+  return {
+    stepsFile: commandWords[stepsPosition],
+    wordsAroundIt: commandWords.filter(
+      (word, position) => position !== stepsPosition,
+    ),
+  };
+}
+
+function describeTypedSessionRefusals(
+  typedSession,
+  { isLocal, environment, readStepsFile },
+) {
+  if (!typedSession.stepsFile) {
+    return ['the typed session names no steps file.'];
+  }
+  const script = parseTypedSteps(readStepsFile(typedSession.stepsFile));
+  return [
+    ...describeSessionHostRefusals(script.host, isLocal),
+    ...describeTypedTextRefusals(script),
+    ...describeTypedSecretRefusals(script, environment),
+  ];
+}
+
+function describeSessionHostRefusals(host, isLocal) {
+  if (host === null) return [];
+  if (!DEV_BOXES.includes(host)) {
+    return [
+      `the typed session opens on ${host}, which is not a dev box. Only ${DEV_BOXES.join(', ')} can be recorded.`,
+    ];
+  }
+  if (!isLocal) {
+    return [
+      `the typed session opens on ${host}, a real host, so it records only under --local, which uploads and posts nothing.`,
+    ];
+  }
+  return [];
+}
+
+function describeTypedTextRefusals(script) {
+  const typedTexts = listTypedTexts(script);
+  const refusals = [];
+  const hosts = findRealHostsNamed(typedTexts).filter(
+    (host) => host !== script.host,
+  );
+  if (hosts.length > 0) {
+    refusals.push(
+      `the typed session types the real host ${hosts.join(', ')}. A session stays on its own host.`,
+    );
+  }
+  const typedCredentials = listUnique(typedTexts.flatMap(findCredentialsSetIn));
+  if (typedCredentials.length > 0) {
+    refusals.push(
+      `the typed session types a value for ${typedCredentials.join(', ')}, where it cannot be masked. Type it with type-secret from an environment variable instead.`,
+    );
+  }
+  return refusals;
+}
+
+// Only a value whose variable looks like a credential is masked, so any other name would be recorded in clear.
+function describeTypedSecretRefusals(script, environment) {
+  return listTypedSecrets(script).flatMap((variable) => {
+    if (!isSecretLookingName(variable)) {
+      return [
+        `type-secret reads ${variable}, which does not look like a credential, so its value would not be masked. Name it like one, such as ${variable}_PASSWORD.`,
+      ];
+    }
+    if (!environment[variable]) {
+      return [`type-secret reads ${variable}, which is not set.`];
+    }
+    return [];
+  });
+}
+
+function findCredentialsSetIn(text) {
+  return [...text.matchAll(ASSIGNMENT_INSIDE_WORD)]
+    .map((match) => match[1])
+    .filter(isSecretLookingName);
+}
+
+function readUtf8(file) {
+  return readFileSync(file, 'utf8');
 }
 
 // script(1)'s advanced timing log gives each chunk's delay since the one before and its length in bytes of the I/O log.
@@ -319,6 +432,7 @@ function maskSpan(wholeText, spanStart, spanEnd, ranges) {
   return masked;
 }
 
+// A typed session shows its own prompt, so the command that runs it is not shown above it.
 export function buildSession({
   id,
   commandWords,
@@ -334,11 +448,15 @@ export function buildSession({
     outputEvents.map((event) => event.text),
     secretVariables,
   );
+  const commandShown = findTypedSession(commandWords)
+    ? []
+    : [{ seconds: 0, type: 'o', text: `${PROMPT}${commandLine}${LINE_END}` }];
+  const outputStartsAt = commandShown.length > 0 ? PROMPT_SECONDS : 0;
   const events = [
-    { seconds: 0, type: 'o', text: `${PROMPT}${commandLine}${LINE_END}` },
+    ...commandShown,
     ...outputEvents.map((event, index) => ({
       ...event,
-      seconds: roundToMilliseconds(event.seconds + PROMPT_SECONDS),
+      seconds: roundToMilliseconds(event.seconds + outputStartsAt),
       text: maskedOutput.texts[index],
     })),
   ];
@@ -555,7 +673,9 @@ export function roundToMilliseconds(seconds) {
 
 // Prints the command as it will be recorded, masked, so the console never shows a credential typed on it.
 function checkCommand(options, commandWords) {
-  const refusals = describeRefusals(process.env, commandWords);
+  const refusals = describeRefusals(process.env, commandWords, {
+    isLocal: options.local,
+  });
   if (refusals.length > 0) {
     throw new Error(`refusing to record: ${refusals.join(' Also, ')}`);
   }
@@ -657,6 +777,7 @@ const OPTIONS = {
   item: { type: 'string' },
   commit: { type: 'string' },
   'media-url': { type: 'string' },
+  local: { type: 'boolean', default: false },
 };
 
 function readJson(file) {

@@ -1,0 +1,12 @@
+# A local session: a command typed at a human pace, then a menu answered by keys.
+wait $
+type uname -sm
+wait Linux
+type whiptail --title Install --menu "How should this box start?" 12 60 2 new "Start a new system" join "Join an existing one" 3>&1 1>&2 2>&3; echo
+wait How should this box start
+pause 1
+key Down
+pause 1
+key Enter
+wait join
+type exit
