@@ -487,6 +487,19 @@ describe('a fix that opens with a bare link', () => {
     );
     assert.equal(readFix('https://example.com/notes'), 'A linked page.');
   });
+
+  it('reads an autolinked <link> as words too', () => {
+    assert.equal(
+      readFix(
+        '<https://github.com/owner/repo/issues/3#issuecomment-1> says so.',
+      ),
+      'A linked comment says so.',
+    );
+    assert.equal(
+      readFix('<https://github.com/owner/repo/commit/a9855f2>'),
+      'A linked commit.',
+    );
+  });
 });
 
 describe('the findings that hardened the change', () => {
@@ -700,6 +713,35 @@ describe('the outcome of each answer the review-round skill offers', () => {
         'Fixed in e.g. the PR body. Then more.',
         'Both shapes read.',
         'The gate passes.',
+      ],
+    );
+  });
+
+  it('takes a "Fixed in <link>" lead off when more follows it', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed in https://github.com/owner/repo/commit/abc1234. Relay off.
+2. Fixed in <https://github.com/owner/repo/commit/abc1234>: relay off.`);
+    assert.deepEqual(
+      answers.map((answer) => answer.text),
+      ['Relay off.', 'relay off.'],
+    );
+  });
+
+  it('takes a lead off when a dash follows it', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed — the relay now starts off.
+2. Fixed in a9855f2 — the relay now starts off.
+3. Left - the old name says more.
+4. Left—the old name says more.`);
+    assert.deepEqual(
+      answers.map((answer) => answer.text),
+      [
+        'the relay now starts off.',
+        'the relay now starts off.',
+        'the old name says more.',
+        'Left—the old name says more.',
       ],
     );
   });

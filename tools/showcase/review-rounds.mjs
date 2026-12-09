@@ -90,19 +90,24 @@ const ANSWER_RATING = /\b(blocking|important|nits?)\b/i;
 const ANSWER_RATING_REACH = 40;
 const ANSWER_OUTCOME_LEAD =
   /^(?:\*\*)?(?:fixed|left|declined|added|done)\b(?:[^`.:]|`[^`]*`)*?[.:](?:\*\*)?(?=\s|$)\s*/i;
-const BARE_OUTCOME_LEAD =
-  /^(?:partly fixed|partially fixed|not fixed|fixed|left|declined|added|done|kept)[.:](?=\s|$)\s*/i;
+const LEAD_SEPARATOR = String.raw`(?:[.:]|\s*[—–]|\s+-)`;
+const BARE_OUTCOME_LEAD = new RegExp(
+  `^(?:partly fixed|partially fixed|not fixed|fixed|left|declined|added|done|kept)${LEAD_SEPARATOR}(?=\\s|$)\\s*`,
+  'i',
+);
 const CODE_SPAN_REFERENCE = /`[^`]*`/;
 const ISSUE_REFERENCE = /#\d+/;
 const COMMIT_REFERENCE = /(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/;
 const VERSION_REFERENCE = /v?\d+(?:\.\d+)+/;
 const FILE_REFERENCE =
   /(?:[A-Z][\w-]* ){0,3}[\w/-]+(?:\.[\w-]+)*\.[A-Za-z][\w-]+/;
+const URL_REFERENCE = /<?https?:\/\/[^\s<>]+?>?/;
 const DIR_REFERENCE = /[\w-]+(?:\/[\w.-]+)+/;
 const NAMED_THING_REFERENCE =
   /the(?: (?!(?:and|by|so|to|with|because|since|now|as)\b)[\w-]+){1,3}/;
 const REFERENCE_TERM = [
   CODE_SPAN_REFERENCE,
+  URL_REFERENCE,
   ISSUE_REFERENCE,
   COMMIT_REFERENCE,
   VERSION_REFERENCE,
@@ -114,8 +119,9 @@ const REFERENCE_TERM = [
   .join('|');
 const REFERENCES = `(?:${REFERENCE_TERM})(?:(?:,\\s*(?:and\\s+)?|\\s+and\\s+)(?:${REFERENCE_TERM}))*`;
 const FIXED_IN_LEAD = new RegExp(
-  `^(?:[Pp]artly fixed|[Pp]artially fixed|[Ff]ixed|[Aa]dded|[Dd]one) in ${REFERENCES}[.:](?=\\s+\\S)\\s*`,
+  `^(?:[Pp]artly fixed|[Pp]artially fixed|[Ff]ixed|[Aa]dded|[Dd]one) in ${REFERENCES}${LEAD_SEPARATOR}(?=\\s+\\S)\\s*`,
 );
+const AUTOLINK = /<(https?:\/\/[^\s<>]+)>/g;
 const LEADING_URL = /^(https?:\/\/\S+?)([.,:;]?)(?=\s|$)\s*/;
 const SENTENCE_GLUE = /^[:;,—-]\s*/;
 const STARTS_LOWERCASE = /^[a-z]/;
@@ -474,7 +480,9 @@ function isOnlyLocation(sentence) {
 
 // The slide and its narration both read this, so a link that opens a fix is read as words here, once.
 function describeFix(answerText) {
-  const plain = toPlainText(answerText.replace(/^\s*[-*] +/gm, ''));
+  const plain = toPlainText(
+    answerText.replace(/^\s*[-*] +/gm, '').replace(AUTOLINK, '$1'),
+  );
   const leadingUrl = LEADING_URL.exec(plain);
   if (!leadingUrl) return readFirstSentence(plain);
   const [urlWithSeparator, url, separator] = leadingUrl;
