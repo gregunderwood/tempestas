@@ -74,7 +74,7 @@ export function resolveClimate(
 }
 
 // An override without its own maxAgeMs must still go stale, or a dead sensor drives the role forever.
-function resolveSensorPolicy(
+export function resolveSensorPolicy(
   config: ZoneRulesConfig,
   role: DeviceRole,
 ): SensorPolicy {

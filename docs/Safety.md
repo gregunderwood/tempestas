@@ -310,6 +310,14 @@ Neither automatic alternative is safe: failing everything off can freeze the gre
 heat on can cook it. A human decides. **This is only sound if the alarm is actually visible** — the
 banner is a required part of the feature, not a nice-to-have.
 
+A role whose zone has **no** candidate sensor is different: the engine reads it as `no-sensor`,
+holds its last state, applies no `onStale` and raises no banner. Moving a zone's last reporting node
+out of it does exactly that, so the server refuses such a move with
+`ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, naming the zone and the roles, unless the request
+acknowledges that zone and every one of those roles (`ZoneDepartureGuard`). The check runs on the
+leader with the engine's own sample query and source selection, so a browser's stale copy can only
+cause a refusal, never a silent move.
+
 The mechanism is the `system:status` socket event. Its `sensorStale` flag, or any of its
 `quietSensors`, raises the banner. The last status is cached and replayed to a connecting browser so
 the banner never waits for the next tick. See [Realtime](Infrastructure/Realtime.md).

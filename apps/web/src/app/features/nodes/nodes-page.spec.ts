@@ -1,8 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of, type Observable } from 'rxjs';
-import { NodeStatus, type Node } from '@tempestas/domain';
+import { NEVER, isObservable, of, type Observable } from 'rxjs';
+import { MatDialog } from '@angular/material/dialog';
+import {
+  NodeStatus,
+  type Node,
+  type SystemStatus,
+  type Zone,
+} from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
@@ -11,6 +17,7 @@ import {
   type FakeRealtime,
 } from '../../testing/fake-realtime';
 import { findButton } from '../../testing/find-button';
+import type { NodeZoneDialogData } from './node-zone-dialog';
 import { NodesPage } from './nodes-page';
 
 function node(overrides: Partial<Node> = {}): Node {
@@ -34,6 +41,7 @@ interface RenderedPage {
   realtime: FakeRealtime;
   admittedNodeIds: string[];
   disabledNodeIds: string[];
+  openDialog: ReturnType<typeof vi.fn>;
   nodesRequestCount(): number;
   render(): void;
   pressAndRender(buttonText: string): void;
@@ -48,10 +56,14 @@ function recordNodeIdsInto(
   };
 }
 
-function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
+function renderNodesPage(
+  fetchedNodes: Node[] = [node()],
+  zones: Zone[] | Observable<Zone[]> = [],
+): RenderedPage {
   const realtime = createFakeRealtime();
   const admittedNodeIds: string[] = [];
   const disabledNodeIds: string[] = [];
+  const openDialog = vi.fn(() => ({ afterClosed: () => of(node()) }));
   let nodesRequests = 0;
   TestBed.configureTestingModule({
     imports: [NodesPage],
@@ -65,10 +77,13 @@ function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
             nodesRequests += 1;
             return of(fetchedNodes);
           },
+          fetchZones: () => (isObservable(zones) ? zones : of(zones)),
+          fetchDevices: () => of([]),
           admitNode: recordNodeIdsInto(admittedNodeIds),
           disableNode: recordNodeIdsInto(disabledNodeIds),
         },
       },
+      { provide: MatDialog, useValue: { open: openDialog } },
       { provide: RealtimeService, useValue: realtime },
     ],
   });
@@ -84,6 +99,7 @@ function renderNodesPage(fetchedNodes: Node[] = [node()]): RenderedPage {
     realtime,
     admittedNodeIds,
     disabledNodeIds,
+    openDialog,
     nodesRequestCount: () => nodesRequests,
     render,
     pressAndRender: (buttonText) => {
@@ -154,6 +170,49 @@ describe('NodesPage', () => {
     rendered.pressAndRender('Admit');
     expect(rendered.admittedNodeIds).toEqual(['braize-id']);
     expect(rendered.nodesRequestCount()).toBe(2);
+  });
+
+  it('asks which zone to admit a node into once a zone exists', () => {
+    const greenhouse = { id: 'z1', slug: 'greenhouse' } as Zone;
+    const rendered = renderNodesPage(
+      [node({ id: 'braize-id', status: NodeStatus.Pending })],
+      [greenhouse],
+    );
+
+    rendered.pressAndRender('Admit');
+
+    expect(rendered.admittedNodeIds).toEqual([]);
+    const [[, dialogConfig]] = rendered.openDialog.mock.calls as unknown as [
+      [unknown, { data: NodeZoneDialogData }],
+    ];
+    expect(dialogConfig.data.purpose).toBe('admit');
+    expect(dialogConfig.data.zones()).toEqual([greenhouse]);
+    expect(dialogConfig.data.node().id).toBe('braize-id');
+    expect(rendered.nodesRequestCount()).toBe(2);
+  });
+
+  it('holds Admit until the zones have loaded, so it never admits into no zone by mistake', () => {
+    const { page } = renderNodesPage(
+      [node({ id: 'braize-id', status: NodeStatus.Pending })],
+      NEVER,
+    );
+
+    expect(findButton(page, 'Admit').disabled).toBe(true);
+  });
+
+  it('admits into no zone on a follower, which may not choose one', () => {
+    const greenhouse = { id: 'z1', slug: 'greenhouse' } as Zone;
+    const rendered = renderNodesPage(
+      [node({ id: 'braize-id', status: NodeStatus.Pending })],
+      [greenhouse],
+    );
+    rendered.realtime.status.set({ isLeading: false } as SystemStatus);
+    rendered.render();
+
+    rendered.pressAndRender('Admit');
+
+    expect(rendered.openDialog).not.toHaveBeenCalled();
+    expect(rendered.admittedNodeIds).toEqual(['braize-id']);
   });
 
   it('disables an admitted node, then fetches the nodes again', () => {

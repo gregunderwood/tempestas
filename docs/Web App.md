@@ -190,6 +190,13 @@ pending, being admitted elsewhere or upgrading its agent shows without a reload.
 also refetch the list after they succeed, so the button still works with the socket down. See
 [Realtime](Infrastructure/Realtime.md).
 
+Once a zone exists, **Admit** first asks which zone the node goes in. A node already in a zone
+starts on that one, and is not offered "No zone yet", since the server cannot take a node out of a
+zone. A node in none is offered "No zone yet", and with exactly one zone it starts on that one. With
+no zones it admits straight away. Admit waits until the zones have loaded, so an empty list on the
+way in never reads as "no zone exists". A follower admits straight into no zone, since only the
+leader puts a node in a zone.
+
 ## The node screen
 
 `/nodes/:slug` is the drill-in: live gauges, then min, max and average per metric across the last
@@ -236,6 +243,37 @@ outcome and time, and a refusal's reason and each refused pin, fetched again fro
 server would refuse, the button is disabled and `cannotSendBecause` says why; on a follower the card
 is read-only. A node configured on the node itself says so instead. See
 [Nodes](Infrastructure/Nodes.md#configuring-a-node-from-the-web).
+
+**Zone** says which zone the node is in, and so whose rules its readings count for. For a pending or
+disabled node it says instead that its readings are dropped, so they count for no zone's rules.
+**Change zone** opens a dialog that saves `zoneId` with `PUT /api/nodes/:id`, and before saving says
+whose rules lose the node's readings and whose gain them, from their next run, or for a pending or
+disabled node that they count only once it is admitted. With no zones it points at the zones page
+instead, and it waits until the zones, nodes and relays are all current, saying so if any has fallen
+behind. A node cannot be taken out of every zone from here.
+
+The dialog also says what the move leaves behind (`features/nodes/zone-departure.ts`). The node's
+relays do not move with it: each keeps its own zone. When the node is the only one its zone's owned
+roles could read, and the zone has a relay with that role under rules, the dialog names those roles
+and says they will be left with no sensor, holding whatever state they are in, with their "If its
+sensors go quiet" setting not applying, since the engine reads a role with no candidate sensor as
+`no-sensor`, not stale. Save stays disabled until a person ticks that they accept it. The dialog
+reads the page's live zones, nodes and relays, so a push while it is open, such as a relay put under
+rules or this node moved elsewhere, changes the warning; a change in the zone or roles it names
+clears the tick, and if any of those sources falls behind, Save waits and the dialog says why. The
+engine reads the newest reading of each admitted node in the zone however old, and the web's copy of
+a node can lag its readings, so the check errs towards warning: the moving node counts as a
+candidate once admitted, for any source that could read it, including any `sensor:` key under its
+slug, while a staying node counts only once it has reported and matches the role's source. This is a
+preview: the server makes the same check against its own readings and relays, and refuses a move
+whose acknowledgement does not name that zone and every role it finds
+(`ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, 409). An acknowledgement naming more roles is enough. The
+dialog then shows the server's zone and roles, clears the tick and asks again, sending that
+acknowledgement. The sources count as current only while the socket is connected.
+
+Moving a node between zones is policy, so a follower shows no Change zone, and `PUT /api/nodes/:id`
+and admit refuse a `zoneId` change on a follower with `CONTROLLER_IS_FOLLOWER`. Its other fields,
+such as the name, location and sensor settings, still save there.
 
 There is no combined 24-hour row, deliberately: the burner is enrichment by day and heat by night,
 so a figure spanning both describes neither. See
@@ -509,10 +547,25 @@ message can always be missed. So the socket feed _patches_ what the API establis
 this.devices.update((all) => all.map((d) => (d.id === pushed.id ? pushed : d)));
 ```
 
-Nodes follow the same rule: `GET /api/nodes` is authoritative and `node:state` patches it.
-Device and node state are deliberately **not** cached or replayed by the server for the same
+Nodes follow the same rule: `GET /api/nodes` is authoritative and `node:state` patches it, and so do
+zones, with `GET /api/zones` and `zone:state`.
+Device, node and zone state are deliberately **not** cached or replayed by the server for the same
 reason. Readings and system status are, because for those a stale-but-present value beats an empty
 screen.
+
+## Creating a zone
+
+The zones page's **New zone** opens a dialog (`features/zones/new-zone-dialog.ts`) that saves
+through `POST /api/zones`. It asks for a name, a slug made from the name until the slug is typed
+over, and a timezone that starts as the server's own, from `GET /api/zones/defaults`. The new zone
+has every rule off: no owned role, no rule, the default sensor policy (`mean`, two minutes) and the
+chosen timezone, so it drives nothing, and its card says so. The server refuses a slug taken
+(`ZONE_SLUG_TAKEN`), a slug that is not kebab-case (`ZONE_SLUG_INVALID`) and a timezone that is not
+an IANA name (`TIMEZONE_UNKNOWN`), and a follower refuses with `CONTROLLER_IS_FOLLOWER`, so a
+follower shows no New zone. A zone's rules still change only through reviewed SQL.
+
+The created zone arrives in every open zones page over `zone:state`. See
+[Realtime](Infrastructure/Realtime.md).
 
 ## Adding and editing a device
 

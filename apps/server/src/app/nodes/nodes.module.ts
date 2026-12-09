@@ -13,6 +13,7 @@ import {
 } from './models';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { ZoneDepartureGuard } from './zone-departure-guard';
 import { DevicesModule } from '../devices/devices.module';
 
 @Module({
@@ -29,7 +30,12 @@ import { DevicesModule } from '../devices/devices.module';
     ]),
   ],
   controllers: [NodesController],
-  providers: [NodesService, NodeUpdatesService, NodeConfigurationsService],
+  providers: [
+    NodesService,
+    NodeUpdatesService,
+    NodeConfigurationsService,
+    ZoneDepartureGuard,
+  ],
   exports: [NodesService],
 })
 export class NodesModule {}

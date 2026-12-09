@@ -2,6 +2,7 @@ import type { Device, DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
 import type { Reading } from '../readings/reading.model';
+import type { Zone } from '../zones/zone.model';
 import type {
   DesiredState,
   DeviceDispatch,
@@ -14,6 +15,7 @@ export const REALTIME_EVENTS = {
   systemStatus: 'system:status',
   rulesCycle: 'rules:cycle',
   nodeState: 'node:state',
+  zoneState: 'zone:state',
   environment: 'site:environment',
 } as const;
 
@@ -97,5 +99,6 @@ export interface RealtimePayloads {
   [REALTIME_EVENTS.systemStatus]: SystemStatus;
   [REALTIME_EVENTS.rulesCycle]: RulesCycle;
   [REALTIME_EVENTS.nodeState]: Node;
+  [REALTIME_EVENTS.zoneState]: Zone;
   [REALTIME_EVENTS.environment]: EnvironmentNotice;
 }

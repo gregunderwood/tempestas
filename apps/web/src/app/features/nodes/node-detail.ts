@@ -24,6 +24,7 @@ import {
   tap,
   throttleTime,
 } from 'rxjs';
+import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
@@ -43,6 +44,12 @@ import { PageHeading } from '../../core/page-heading';
 import { RealtimeService } from '../../core/realtime.service';
 import { injectLiveDevices } from '../../core/live-devices';
 import { injectLiveNodes } from '../../core/live-nodes';
+import { injectLiveZones } from '../../core/live-zones';
+import {
+  areSourcesCurrent,
+  hasFallenBehind,
+  hasLoadedOnce,
+} from '../../core/live-source';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveReadings } from '../../core/live-readings';
 import { Gauge } from '../../shared/gauge/gauge';
@@ -54,6 +61,12 @@ import { isHeldOffByInterlock } from '../devices/device-hold';
 import { NodeConfigurationCard } from './node-configuration-card';
 import { NodeUpdateCard, type UpdateConfirmation } from './node-update-card';
 import { buildNodeSensors, countQuietSensors } from './node-sensors';
+import { describeReadingsUse, findZoneName } from './node-zone-choice';
+import {
+  NODE_ZONE_DIALOG_SIZE,
+  NodeZoneDialog,
+  type NodeZoneDialogData,
+} from './node-zone-dialog';
 import {
   SENSOR_SETTINGS_DIALOG_SIZE,
   SensorSettingsDialog,
@@ -136,6 +149,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
 @Component({
   selector: 'temp-node-detail',
   imports: [
+    MatButtonModule,
     MatCardModule,
     DatePipe,
     RouterLink,
@@ -196,6 +210,43 @@ function describeNodeHeading(slug: string, node: Node | null) {
     </mat-card>
 
     @if (node(); as shownNode) {
+      <mat-card appearance="outlined" class="zone-card">
+        <mat-card-header><mat-card-title>Zone</mat-card-title></mat-card-header>
+        <mat-card-content>
+          @if (shownNode.zoneId === null) {
+            <p>In no zone: {{ describeReadingsUse(shownNode) }}</p>
+          } @else if (zoneName(); as shownZoneName) {
+            <p>
+              In <a routerLink="/zones">{{ shownZoneName }}</a
+              >: {{ describeReadingsUse(shownNode) }}
+            </p>
+          }
+          @if (isFollower()) {
+            <p class="sub">Only the leader moves a node between zones.</p>
+          } @else if (hasNoZoneToChoose()) {
+            <p class="sub">
+              Create a zone on the <a routerLink="/zones">zones page</a> first.
+            </p>
+          } @else if (haveZoneSourcesFallenBehind()) {
+            <p class="sub">
+              The zones, nodes or relays are not up to date, so Change zone
+              waits for them.
+            </p>
+          }
+        </mat-card-content>
+        @if (!isFollower()) {
+          <mat-card-actions>
+            <button
+              mat-button
+              type="button"
+              [disabled]="!canChangeZone()"
+              (click)="changeZone(shownNode)"
+            >
+              Change zone
+            </button>
+          </mat-card-actions>
+        }
+      </mat-card>
       <temp-node-update-card
         [node]="shownNode"
         [isSending]="isSendingUpdate(shownNode)"
@@ -529,9 +580,34 @@ export class NodeDetail {
   private newestReadingInStatsMilliseconds = Number.POSITIVE_INFINITY;
 
   private readonly liveReadings = injectLiveReadings().readings;
-  private readonly allDevices = injectLiveDevices().devices;
+  private readonly liveDevices = injectLiveDevices();
+  private readonly allDevices = this.liveDevices.devices;
   private readonly liveNodes = injectLiveNodes();
   private readonly nodes = this.liveNodes.nodes;
+  private readonly liveZones = injectLiveZones();
+  protected readonly zones = this.liveZones.zones;
+  private readonly zoneSourceStates = computed(() => [
+    this.liveZones.sourceState(),
+    this.liveNodes.sourceState(),
+    this.liveDevices.sourceState(),
+  ]);
+  // The no-sensor warning reads the zones, nodes and relays, so a stale copy of any of them could hide it.
+  protected readonly areZoneSourcesCurrent = computed(() =>
+    areSourcesCurrent(this.zoneSourceStates(), this.realtime.connected()),
+  );
+  protected readonly haveZoneSourcesFallenBehind = computed(
+    () =>
+      !this.realtime.connected() ||
+      this.zoneSourceStates().some(hasFallenBehind),
+  );
+  protected readonly hasNoZoneToChoose = computed(
+    () =>
+      hasLoadedOnce(this.liveZones.sourceState()) && this.zones().length === 0,
+  );
+  protected readonly canChangeZone = computed(
+    () => this.areZoneSourcesCurrent() && this.zones().length > 0,
+  );
+
   protected readonly stats = signal<DayNightStats | null>(null);
   private readonly sentUpdate = signal<SentUpdate | null>(null);
   private readonly sentConfiguration = signal<SentConfiguration | null>(null);
@@ -545,9 +621,14 @@ export class NodeDetail {
     isFollowing(this.realtime.status()),
   );
   protected readonly isHeldOffByInterlock = isHeldOffByInterlock;
+  protected readonly describeReadingsUse = describeReadingsUse;
 
   protected readonly node = computed(
     () => this.nodes().find((node) => node.slug === this.slug()) ?? null,
+  );
+
+  protected readonly zoneName = computed(() =>
+    findZoneName(this.zones(), this.node()?.zoneId ?? null),
   );
 
   protected readonly sensors = computed(() =>
@@ -662,6 +743,25 @@ export class NodeDetail {
         SensorSettingsDialog,
         { ...SENSOR_SETTINGS_DIALOG_SIZE, data: { node } },
       )
+      .afterClosed()
+      .subscribe((saved) => {
+        if (saved) this.liveNodes.refresh();
+      });
+  }
+
+  protected changeZone(node: Node): void {
+    this.dialog
+      .open<NodeZoneDialog, NodeZoneDialogData, Node>(NodeZoneDialog, {
+        ...NODE_ZONE_DIALOG_SIZE,
+        data: {
+          node: computed(() => this.node() ?? node),
+          zones: this.zones,
+          nodes: this.nodes,
+          devices: this.allDevices,
+          areSourcesCurrent: this.areZoneSourcesCurrent,
+          purpose: 'move',
+        },
+      })
       .afterClosed()
       .subscribe((saved) => {
         if (saved) this.liveNodes.refresh();

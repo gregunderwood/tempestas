@@ -17,6 +17,7 @@ const EXPECTED_REFUSAL_CODES: ReadonlySet<ApiErrorCode> = new Set([
   ApiErrorCode.DeviceAlreadyOn,
   ApiErrorCode.DeviceAlreadyOff,
   ApiErrorCode.DeviceCooldown,
+  ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor,
 ]);
 
 export const apiErrorInterceptor: HttpInterceptorFn = (request, next) => {

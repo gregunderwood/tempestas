@@ -1,11 +1,39 @@
-import { IsObject, IsOptional, IsString, IsUUID } from 'class-validator';
-import type { NodeConfigSensor } from '@tempestas/domain';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsEnum,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  ValidateNested,
+} from 'class-validator';
+import {
+  DeviceRole,
+  type NodeConfigSensor,
+  type RolesLeftWithNoSensor,
+} from '@tempestas/domain';
+
+class RolesLeftWithNoSensorDto implements RolesLeftWithNoSensor {
+  @IsUUID()
+  zoneId!: string;
+
+  @IsArray()
+  @IsEnum(DeviceRole, { each: true })
+  roles!: DeviceRole[];
+}
 
 // No slug (the MQTT topic segment) and no status (it moves only through admit and disable).
 export abstract class NodeOperatorFieldsDto {
   @IsOptional()
   @IsUUID()
   zoneId?: string;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => RolesLeftWithNoSensorDto)
+  acknowledgedRolesLeftWithNoSensor?: RolesLeftWithNoSensorDto;
 
   @IsOptional()
   @IsString()

@@ -1,11 +1,27 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
+import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { injectLiveNodes } from '../../core/live-nodes';
+import { injectLiveDevices } from '../../core/live-devices';
+import { areSourcesCurrent, hasLoadedOnce } from '../../core/live-source';
+import { injectLiveZones } from '../../core/live-zones';
+import { RealtimeService } from '../../core/realtime.service';
+import { isFollowing } from '../../shared/leadership';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
+import {
+  NODE_ZONE_DIALOG_SIZE,
+  NodeZoneDialog,
+  type NodeZoneDialogData,
+} from './node-zone-dialog';
 import {
   describeAgent,
   NodeStatus,
@@ -68,7 +84,13 @@ const CONTRACT_STANDING_NOTES: Record<
           </mat-card-content>
           <mat-card-actions>
             @if (isPending(node)) {
-              <button mat-flat-button (click)="admit(node)">Admit</button>
+              <button
+                mat-flat-button
+                [disabled]="isAdmitWaitingForZones()"
+                (click)="admit(node)"
+              >
+                Admit
+              </button>
             } @else {
               <button mat-button (click)="disable(node)">Disable</button>
             }
@@ -103,8 +125,37 @@ const CONTRACT_STANDING_NOTES: Record<
 })
 export class NodesPage {
   private readonly api = inject(ApiService);
+  private readonly dialog = inject(MatDialog);
   private readonly liveNodes = injectLiveNodes();
+  private readonly realtime = inject(RealtimeService);
+  private readonly liveZones = injectLiveZones();
+  private readonly zones = this.liveZones.zones;
+  private readonly liveDevices = injectLiveDevices();
+  private readonly areZoneSourcesCurrent = computed(() =>
+    areSourcesCurrent(
+      [
+        this.liveZones.sourceState(),
+        this.liveNodes.sourceState(),
+        this.liveDevices.sourceState(),
+      ],
+      this.realtime.connected(),
+    ),
+  );
   protected readonly nodes = this.liveNodes.nodes;
+
+  private readonly isFollower = computed(() =>
+    isFollowing(this.realtime.status()),
+  );
+
+  // Before the zones arrive, an empty list would admit with no zone and never ask which.
+  protected readonly isAdmitWaitingForZones = computed(
+    () => !this.isFollower() && !hasLoadedOnce(this.liveZones.sourceState()),
+  );
+
+  // Only the leader puts a node in a zone, so a follower admits it into none.
+  private readonly isZoneChoiceOffered = computed(
+    () => !this.isFollower() && this.zones().length > 0,
+  );
 
   protected readonly describeAgent = describeAgent;
 
@@ -119,10 +170,35 @@ export class NodesPage {
   }
 
   protected admit(node: Node): void {
-    refreshAfterSuccess(this.api.admitNode(node.id), this.liveNodes.refresh);
+    if (!this.isZoneChoiceOffered()) {
+      refreshAfterSuccess(this.api.admitNode(node.id), this.liveNodes.refresh);
+      return;
+    }
+    this.chooseZoneAndAdmit(node);
   }
 
   protected disable(node: Node): void {
     refreshAfterSuccess(this.api.disableNode(node.id), this.liveNodes.refresh);
+  }
+
+  private chooseZoneAndAdmit(node: Node): void {
+    this.dialog
+      .open<NodeZoneDialog, NodeZoneDialogData, Node>(NodeZoneDialog, {
+        ...NODE_ZONE_DIALOG_SIZE,
+        data: {
+          node: computed(
+            () => this.nodes().find((listed) => listed.id === node.id) ?? node,
+          ),
+          zones: this.zones,
+          nodes: this.nodes,
+          devices: this.liveDevices.devices,
+          areSourcesCurrent: this.areZoneSourcesCurrent,
+          purpose: 'admit',
+        },
+      })
+      .afterClosed()
+      .subscribe((admitted) => {
+        if (admitted) this.liveNodes.refresh();
+      });
   }
 }

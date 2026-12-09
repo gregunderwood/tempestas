@@ -4,8 +4,16 @@ import {
   provideZonelessChangeDetection,
   signal,
 } from '@angular/core';
+import { MatDialog } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
-import { of, Subject, type Observable } from 'rxjs';
+import {
+  NEVER,
+  isObservable,
+  of,
+  Subject,
+  throwError,
+  type Observable,
+} from 'rxjs';
 import type {
   DayNightStats,
   Device,
@@ -17,6 +25,7 @@ import type {
   SystemStatus,
   ReadingStats,
   SegmentStats,
+  Zone,
 } from '@tempestas/domain';
 import {
   NO_CONFIGURATION_SUMMARY,
@@ -34,6 +43,7 @@ import {
   pushNode,
   type FakeRealtime,
 } from '../../testing/fake-realtime';
+import type { NodeZoneDialogData } from './node-zone-dialog';
 import { NodeDetail, STATS_REFRESH_THROTTLE_MILLISECONDS } from './node-detail';
 import {
   configurationSend,
@@ -178,12 +188,13 @@ function renderNodeDetail(
     stats?: DayNightStats;
     latest?: Reading[];
     live?: Record<string, Reading>;
-    devices?: Device[];
+    devices?: Device[] | Observable<Device[]>;
     node?: Node;
     fetchNode?: () => Node;
     slug?: string;
     updateNode?: (id: string, request: NodeUpdateRequest) => Observable<Node>;
     quietSensors?: QuietSensor[];
+    zones?: Zone[] | Observable<Zone[]>;
     sendNodeConfiguration?: (
       id: string,
       confirmed: NodeConfigurationRequest,
@@ -215,7 +226,14 @@ function renderNodeDetail(
             statsRequestCount++;
             return of(options.stats ?? dayNight());
           },
-          fetchDevices: () => of(options.devices ?? []),
+          fetchDevices: () => {
+            const devices = options.devices ?? [];
+            return isObservable(devices) ? devices : of(devices);
+          },
+          fetchZones: () => {
+            const zones = options.zones ?? [];
+            return isObservable(zones) ? zones : of(zones);
+          },
           updateNode: options.updateNode,
           sendNodeConfiguration: options.sendNodeConfiguration,
           fetchNodeConfigurations:
@@ -263,6 +281,161 @@ function clickButton(page: HTMLElement, label: string): void {
   if (!button) throw new Error(`No "${label}" button on the page`);
   button.click();
 }
+
+function zone(overrides: Partial<Zone> = {}): Zone {
+  return {
+    id: 'z1',
+    slug: 'greenhouse',
+    displayName: 'Greenhouse',
+    rulesConfig: {
+      enabledRoles: [],
+      sensorPolicy: { default: { source: 'mean' } },
+      rules: {},
+      timezone: 'America/Vancouver',
+    },
+    updatedAt: '2026-09-10T22:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function findZoneCard(page: HTMLElement): HTMLElement {
+  const card = page.querySelector<HTMLElement>('.zone-card');
+  if (!card) throw new Error('No zone card on the page');
+  return card;
+}
+
+function findChangeZoneButton(page: HTMLElement): HTMLButtonElement {
+  const button = [...findZoneCard(page).querySelectorAll('button')].find(
+    (candidate) => candidate.textContent?.includes('Change zone'),
+  );
+  if (!button) throw new Error('No Change zone button');
+  return button;
+}
+
+describe('NodeDetail zone', () => {
+  it('names the zone the node is in', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone()],
+    });
+
+    expect(findZoneCard(page).textContent).toContain('In Greenhouse');
+  });
+
+  it('says a pending node in a zone feeds none of its rules yet', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1', status: NodeStatus.Pending }),
+      zones: [zone()],
+    });
+
+    expect(findZoneCard(page).textContent).toContain(
+      'its readings are dropped until it is admitted',
+    );
+    expect(findZoneCard(page).textContent).not.toContain(
+      "count for that zone's rules",
+    );
+  });
+
+  it('says plainly when the node is in no zone', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: null }),
+      zones: [zone()],
+    });
+
+    expect(findZoneCard(page).textContent).toContain('In no zone');
+  });
+
+  it('sends a person to the zones page when no zone exists yet', () => {
+    const page = renderNodeDetail({ node: node({ zoneId: null }), zones: [] });
+
+    expect(findZoneCard(page).textContent).toContain('Create a zone');
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('waits for the zones before saying the node is in none, or that none exist', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: NEVER,
+    });
+
+    expect(findZoneCard(page).textContent).not.toContain('In no zone');
+    expect(findZoneCard(page).textContent).not.toContain('Create a zone');
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('holds Change zone until the relays load, since the no-sensor warning reads them', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone(), zone({ id: 'z2', slug: 'seed-room' })],
+      devices: NEVER,
+    });
+
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('says the relays could not load rather than moving the node without them', () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone(), zone({ id: 'z2', slug: 'seed-room' })],
+      devices: throwError(() => new Error('503')),
+    });
+
+    expect(findZoneCard(page).textContent).toContain(
+      'The zones, nodes or relays are not up to date, so Change zone waits for them.',
+    );
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+  });
+
+  it('holds Change zone while the socket is down, since pushes are being missed', async () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone(), zone({ id: 'z2', slug: 'seed-room' })],
+    });
+    expect(findChangeZoneButton(page).disabled).toBe(false);
+
+    realtime.connected.set(false);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+    expect(findZoneCard(page).textContent).toContain(
+      'The zones, nodes or relays are not up to date, so Change zone waits for them.',
+    );
+  });
+
+  it('offers no zone change on a follower, which writes no policy', async () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone()],
+    });
+
+    realtime.status.set({ isLeading: false } as SystemStatus);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(findZoneCard(page).textContent).toContain('In Greenhouse');
+    expect(findZoneCard(page).textContent).toContain(
+      'Only the leader moves a node between zones.',
+    );
+    expect(findZoneCard(page).textContent).not.toContain('Change zone');
+  });
+
+  it('opens the zone choice for this node, to move it', () => {
+    const shownNode = node({ zoneId: 'z1' });
+    const page = renderNodeDetail({
+      node: shownNode,
+      zones: [zone(), zone({ id: 'z2', slug: 'seed-room' })],
+    });
+    const open = vi
+      .spyOn(TestBed.inject(MatDialog), 'open')
+      .mockReturnValue({ afterClosed: () => of(undefined) } as never);
+
+    findChangeZoneButton(page).click();
+
+    const dialogData = open.mock.calls[0][1]?.data as NodeZoneDialogData;
+    expect(dialogData.purpose).toBe('move');
+    expect(dialogData.node().id).toBe(shownNode.id);
+    expect(dialogData.areSourcesCurrent()).toBe(true);
+  });
+});
 
 describe('NodeDetail', () => {
   it('sends a confirmed update for this node', async () => {

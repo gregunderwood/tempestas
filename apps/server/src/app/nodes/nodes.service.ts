@@ -31,6 +31,7 @@ import {
 } from '../hardware/hardware.service';
 import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
 import { Clock } from '../common/clock';
+import { assertIsLeader } from '../common/assert-is-leader';
 import { describeError } from '../common/describe-error';
 import { DeviceEntity } from '../devices/models';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -39,6 +40,7 @@ import { ZoneEntity } from '../zones/models';
 import { NodeEntity } from './models';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { ZoneDepartureGuard } from './zone-departure-guard';
 import { DevicesService } from '../devices/devices.service';
 import type { NodeOperatorFieldsDto } from './dto/node-operator-fields.dto';
 import type { AdmitNodeDto } from './dto/admit-node.dto';
@@ -135,6 +137,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly nodeUpdates: NodeUpdatesService,
     private readonly nodeConfigurations: NodeConfigurationsService,
     private readonly devicesService: DevicesService,
+    private readonly zoneDepartures: ZoneDepartureGuard,
   ) {}
 
   onModuleInit(): void {
@@ -480,8 +483,14 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     node: NodeEntity,
     fields: NodeOperatorFieldsDto,
   ): Promise<void> {
-    if (fields.zoneId !== undefined) {
-      node.zoneId = await this.findZoneId(fields.zoneId);
+    if (isZoneChange(node, fields)) {
+      assertIsLeader(this.hardware.isLeader, 'moves a node between zones');
+      const zoneId = await this.findZoneId(fields.zoneId);
+      await this.zoneDepartures.assertAcknowledged(
+        node,
+        fields.acknowledgedRolesLeftWithNoSensor,
+      );
+      node.zoneId = zoneId;
     }
     if (fields.displayName !== undefined) node.displayName = fields.displayName;
     if (fields.location !== undefined) node.location = fields.location;
@@ -621,4 +630,11 @@ function requireSettableSensor(
     code: ApiErrorCode.ValidationFailed,
     message: problem,
   });
+}
+
+function isZoneChange(
+  node: NodeEntity,
+  fields: NodeOperatorFieldsDto,
+): fields is NodeOperatorFieldsDto & { zoneId: string } {
+  return fields.zoneId !== undefined && fields.zoneId !== node.zoneId;
 }
