@@ -4,7 +4,7 @@ set -euo pipefail
 # shellcheck source=/dev/null
 . "$SMOKE_CHECK_HELPERS"
 
-# Read whole, never piped to grep -q, which fails curl's next write under pipefail (gregunderwood/nuwa#8).
+# Read whole, never piped to grep -q, which fails curl's next write under pipefail.
 expect_whole_response() {
   local url=$1 pattern=$2 response
   shift 2
