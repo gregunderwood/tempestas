@@ -1,4 +1,4 @@
-// A small terminal screen: enough of what a pty prints (text, colours, carriage returns, cursor moves and erases) to draw a recorded command's frames and its transcript.
+// A small terminal screen: enough of what a pty prints (text, colours, carriage returns, cursor moves and saves, erases, the alternate screen and scrolling regions) to draw a recorded command's frames and its transcript.
 
 const ESCAPE = '\u001b';
 const BELL = '\u0007';
@@ -13,6 +13,8 @@ const PRIVATE_MODE_PREFIX = '?';
 const ALTERNATE_SCREEN_MODES = new Set([47, 1047, 1049]);
 const SET_MODE = 'h';
 const RESET_MODE = 'l';
+// Sequences such as the kitty keyboard's CSI >1u reuse finals this screen acts on, so any other private prefix is ignored.
+const IGNORED_PRIVATE_PREFIXES = new Set(['<', '=', '>']);
 
 export const ANSI_COLOURS = [
   '#1d1f21',
@@ -102,6 +104,9 @@ export class TerminalScreen {
     this.style = PLAIN_STYLE;
     this.unfinishedSequence = '';
     this.savedMainScreen = null;
+    this.scrollTop = 0;
+    this.scrollBottom = rows - 1;
+    this.savedCursor = null;
   }
 
   write(text) {
@@ -179,15 +184,70 @@ export class TerminalScreen {
 
   feedLine() {
     this.isWrapPending = false;
-    if (this.cursorRow < this.rows - 1) {
-      this.cursorRow += 1;
+    if (this.cursorRow === this.scrollBottom) {
+      this.scrollRegionUp();
       return;
     }
-    const lineScrolledOff = this.lines.shift();
-    if (!this.isOnAlternateScreen()) {
+    if (this.cursorRow < this.rows - 1) this.cursorRow += 1;
+  }
+
+  // Only a region that starts at the top row scrolls lines off the screen; one below it, such as above a pinned progress bar, drops them.
+  scrollRegionUp() {
+    const [lineScrolledOff] = this.lines.splice(this.scrollTop, 1);
+    if (this.scrollTop === 0 && !this.isOnAlternateScreen()) {
       this.scrolledOff.push(readLineText(lineScrolledOff));
     }
-    this.lines.push(this.createBlankLine());
+    this.lines.splice(this.scrollBottom, 0, this.createBlankLine());
+  }
+
+  // A zero or missing edge means the screen's own, as terminals read it.
+  setScrollRegion(parameters) {
+    const top = (parameters[0] || 1) - 1;
+    const bottom = Math.min(parameters[1] || this.rows, this.rows) - 1;
+    if (top >= bottom) return;
+    this.scrollTop = top;
+    this.scrollBottom = bottom;
+    this.moveCursorTo(0, 0);
+  }
+
+  saveCursor() {
+    this.savedCursor = {
+      row: this.cursorRow,
+      column: this.cursorColumn,
+      style: this.style,
+      isWrapPending: this.isWrapPending,
+    };
+  }
+
+  // With nothing saved, a terminal restores to the top-left in the plain style.
+  restoreCursor() {
+    const saved = this.savedCursor ?? {
+      row: 0,
+      column: 0,
+      style: PLAIN_STYLE,
+      isWrapPending: false,
+    };
+    this.moveCursorTo(saved.row, saved.column);
+    this.style = saved.style;
+    this.isWrapPending = saved.isWrapPending;
+  }
+
+  // Inside a scrolling region, up and down stop at its edges; outside it, at the screen's.
+  moveCursorUp(count) {
+    const topmost = this.cursorRow >= this.scrollTop ? this.scrollTop : 0;
+    this.moveCursorTo(
+      Math.max(this.cursorRow - count, topmost),
+      this.cursorColumn,
+    );
+  }
+
+  moveCursorDown(count) {
+    const bottommost =
+      this.cursorRow <= this.scrollBottom ? this.scrollBottom : this.rows - 1;
+    this.moveCursorTo(
+      Math.min(this.cursorRow + count, bottommost),
+      this.cursorColumn,
+    );
   }
 
   returnCarriage() {
@@ -212,6 +272,11 @@ export class TerminalScreen {
     if (text.length < 2) return 0;
     if (text[1] === '[') return this.readControlSequence(text);
     if (text[1] === ']') return readOperatingSystemCommand(text);
+    const escapes = {
+      7: () => this.saveCursor(),
+      8: () => this.restoreCursor(),
+    };
+    escapes[text[1]]?.();
     return 2;
   }
 
@@ -230,24 +295,35 @@ export class TerminalScreen {
       this.setPrivateModes(parameterText.slice(1), final);
       return;
     }
+    if (IGNORED_PRIVATE_PREFIXES.has(parameterText[0])) return;
     const parameters = parameterText
       .split(';')
       .map((parameter) => (parameter === '' ? null : Number(parameter)));
     const first = parameters[0] ?? DEFAULT_PARAMETER;
+    const hasNoParameters = parameterText === '';
     const controlSequences = {
       m: () => this.applyGraphicRendition(parameters),
-      A: () => this.moveCursorTo(this.cursorRow - first, this.cursorColumn),
-      B: () => this.moveCursorTo(this.cursorRow + first, this.cursorColumn),
+      A: () => this.moveCursorUp(first),
+      B: () => this.moveCursorDown(first),
       C: () => this.moveCursorTo(this.cursorRow, this.cursorColumn + first),
       D: () => this.moveCursorTo(this.cursorRow, this.cursorColumn - first),
-      E: () => this.moveCursorTo(this.cursorRow + first, 0),
-      F: () => this.moveCursorTo(this.cursorRow - first, 0),
+      E: () => {
+        this.moveCursorDown(first);
+        this.returnCarriage();
+      },
+      F: () => {
+        this.moveCursorUp(first);
+        this.returnCarriage();
+      },
       G: () => this.moveCursorTo(this.cursorRow, first - 1),
       d: () => this.moveCursorTo(first - 1, this.cursorColumn),
       H: () => this.moveCursorTo(first - 1, (parameters[1] ?? 1) - 1),
       f: () => this.moveCursorTo(first - 1, (parameters[1] ?? 1) - 1),
       K: () => this.eraseInLine(parameters[0] ?? 0),
       J: () => this.eraseInDisplay(parameters[0] ?? 0),
+      r: () => this.setScrollRegion(parameters),
+      s: () => hasNoParameters && this.saveCursor(),
+      u: () => hasNoParameters && this.restoreCursor(),
     };
     controlSequences[final]?.();
   }
