@@ -19,7 +19,13 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import type { Observable } from 'rxjs';
-import type { Device, Node, Zone } from '@tempestas/domain';
+import type {
+  Device,
+  Node,
+  RolesLeftWithNoSensorRefusal,
+  UpdateNodePayload,
+  Zone,
+} from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import {
   chooseStartingZoneId,
@@ -33,6 +39,7 @@ import {
   describeRolesLeftWithNoSensor,
   findRolesLeftWithNoSensor,
   labelSensorLossAcceptance,
+  readRolesLeftWithNoSensorRefusal,
 } from './zone-departure';
 
 export const STALE_SOURCES_NOTE =
@@ -166,13 +173,34 @@ export class NodeZoneDialog {
     });
   });
 
-  private readonly rolesLeftWithNoSensorKey = computed(() =>
-    this.rolesLeftWithNoSensor().join(','),
+  // The server decides whether the move goes through, so once it has refused, its zone and roles are what is shown and acknowledged.
+  private readonly serverRefusal = signal<RolesLeftWithNoSensorRefusal | null>(
+    null,
+  );
+  private readonly refusalCount = signal(0);
+
+  private readonly rolesNamed = computed<RolesLeftWithNoSensorRefusal | null>(
+    () => {
+      if (!this.isLeavingZone()) return null;
+      const refusal = this.serverRefusal();
+      if (refusal !== null) return refusal;
+      const zoneLeft = this.zoneLeft();
+      const roles = this.rolesLeftWithNoSensor();
+      if (zoneLeft === null || roles.length === 0) return null;
+      return { zoneId: zoneLeft.id, zoneName: zoneLeft.displayName, roles };
+    },
   );
 
-  // Starts unticked again whenever the roles named change, so agreeing for one role never covers another.
+  private readonly rolesNamedKey = computed(() => {
+    const named = this.rolesNamed();
+    const zoneAndRoles =
+      named === null ? '' : `${named.zoneId}:${named.roles.join(',')}`;
+    return `${this.refusalCount()}|${zoneAndRoles}`;
+  });
+
+  // Starts unticked again whenever the zone or roles named change, or the server refuses, so agreeing for one never covers another.
   protected readonly isSensorLossAccepted = linkedSignal({
-    source: this.rolesLeftWithNoSensorKey,
+    source: this.rolesNamedKey,
     computation: () => false,
   });
 
@@ -188,14 +216,13 @@ export class NodeZoneDialog {
   );
 
   protected readonly sensorWarning = computed(() => {
-    const roles = this.rolesLeftWithNoSensor();
-    const zoneLeft = this.zoneLeft();
-    if (roles.length === 0 || zoneLeft === null) return null;
-    return describeRolesLeftWithNoSensor(zoneLeft.displayName, roles);
+    const named = this.rolesNamed();
+    if (named === null) return null;
+    return describeRolesLeftWithNoSensor(named.zoneName, named.roles);
   });
 
   protected readonly sensorLossAcceptanceLabel = computed(() =>
-    labelSensorLossAcceptance(this.rolesLeftWithNoSensor()),
+    labelSensorLossAcceptance(this.rolesNamed()?.roles ?? []),
   );
 
   protected readonly relaysNote = computed(() =>
@@ -203,8 +230,7 @@ export class NodeZoneDialog {
   );
 
   private readonly isAwaitingSensorLossAcceptance = computed(
-    () =>
-      this.rolesLeftWithNoSensor().length > 0 && !this.isSensorLossAccepted(),
+    () => this.rolesNamed() !== null && !this.isSensorLossAccepted(),
   );
 
   // Moving to the zone it is already in would save nothing.
@@ -221,12 +247,35 @@ export class NodeZoneDialog {
     this.isSaving.set(true);
     this.sendChoice(this.chosenZoneId() ?? null).subscribe({
       next: (saved) => this.dialogRef.close(saved),
-      error: () => this.isSaving.set(false),
+      error: (error: unknown) => this.recordRefusal(error),
     });
   }
 
+  private recordRefusal(error: unknown): void {
+    const refusal = readRolesLeftWithNoSensorRefusal(error);
+    if (refusal !== null) {
+      this.serverRefusal.set(refusal);
+      this.refusalCount.update((count) => count + 1);
+    }
+    this.isSaving.set(false);
+  }
+
+  private acknowledge(): Pick<
+    UpdateNodePayload,
+    'acknowledgedRolesLeftWithNoSensor'
+  > {
+    const named = this.rolesNamed();
+    if (named === null || !this.isSensorLossAccepted()) return {};
+    return {
+      acknowledgedRolesLeftWithNoSensor: {
+        zoneId: named.zoneId,
+        roles: named.roles,
+      },
+    };
+  }
+
   private sendChoice(zoneId: string | null): Observable<Node> {
-    const zoneFields = zoneId === null ? {} : { zoneId };
+    const zoneFields = zoneId === null ? {} : { zoneId, ...this.acknowledge() };
     const nodeId = this.node().id;
     return this.isAdmitting
       ? this.api.admitNode(nodeId, zoneFields)

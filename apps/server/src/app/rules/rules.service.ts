@@ -10,7 +10,6 @@ import { Repository } from 'typeorm';
 import {
   ApiErrorCode,
   DeviceRole,
-  NodeStatus,
   type DecisionOutcome,
   type DeviceDispatch,
   type RuleDecision,
@@ -32,7 +31,8 @@ import { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { DeviceEntity } from '../devices/models';
 import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
-import { resolveClimate, type NodeSample } from './climate-resolver';
+import { resolveClimate } from './climate-resolver';
+import { findLatestSamplesForZone } from './latest-zone-samples';
 import { evaluateRules } from './rules.engine';
 import { parseZoneRulesConfig } from './rules-config';
 import { localTimeLabel, minutesSinceMidnight } from './local-time';
@@ -62,14 +62,6 @@ interface ZoneClimate {
   climateByRole: ClimateByRole;
   staleRoles: readonly DeviceRole[];
   minutesSinceMidnightLocal: number;
-}
-
-interface LatestSampleRow {
-  slug: string;
-  sensorId: string;
-  temperature: number;
-  co2: number | null;
-  observedAt: Date | string;
 }
 
 @Injectable()
@@ -332,7 +324,7 @@ export class RulesService implements OnApplicationBootstrap {
     }
     const config = parsed.config;
 
-    const samples = await this.findLatestSamplesForZone(zone.id);
+    const samples = await findLatestSamplesForZone(this.readings, zone.id);
     const { climateByRole, staleRoles } = resolveClimate(samples, config, now);
     const minutesSinceMidnightLocal = minutesSinceMidnight(
       now,
@@ -481,30 +473,6 @@ export class RulesService implements OnApplicationBootstrap {
     return outcomes;
   }
 
-  // Per sensor, not per node, so a frozen pipe cannot hide behind a warm probe on the same node.
-  private async findLatestSamplesForZone(
-    zoneId: string,
-  ): Promise<NodeSample[]> {
-    const rows = await this.readings
-      .createQueryBuilder('reading')
-      .innerJoin('reading.node', 'node')
-      .select('node.slug', 'slug')
-      .addSelect('reading.sensorId', 'sensorId')
-      .addSelect('reading.temperature', 'temperature')
-      .addSelect('reading.co2', 'co2')
-      .addSelect('reading.createdAt', 'observedAt')
-      .distinctOn(['reading.nodeId', 'reading.sensorId'])
-      .where('node.zoneId = :zoneId', { zoneId })
-      // Ingest already drops pending nodes; checked again on the path that can start a burner.
-      .andWhere('node.status = :status', { status: NodeStatus.Admitted })
-      .orderBy('reading.nodeId')
-      .addOrderBy('reading.sensorId')
-      .addOrderBy('reading.createdAt', 'DESC')
-      .getRawMany<LatestSampleRow>();
-
-    return rows.map(toNodeSample);
-  }
-
   // Several devices can share a (zone, role), each with its own rulesEnabled and cooldown.
   private async dispatch(
     zone: ZoneEntity,
@@ -608,16 +576,6 @@ export class RulesService implements OnApplicationBootstrap {
       `Zone "${zone.slug}" now controls [${signature || 'nothing'}]${previousSuffix}`,
     );
   }
-}
-
-function toNodeSample(row: LatestSampleRow): NodeSample {
-  return {
-    nodeId: row.slug,
-    sensorId: row.sensorId,
-    temperatureC: Number(row.temperature),
-    co2Ppm: row.co2 === null ? null : Number(row.co2),
-    observedAt: new Date(row.observedAt),
-  };
 }
 
 function recordOutcome(

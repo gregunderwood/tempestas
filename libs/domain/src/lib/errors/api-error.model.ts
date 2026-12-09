@@ -28,6 +28,8 @@ export enum ApiErrorCode {
   ZoneSlugTaken = 'ZONE_SLUG_TAKEN',
   ZoneSlugInvalid = 'ZONE_SLUG_INVALID',
   TimezoneUnknown = 'TIMEZONE_UNKNOWN',
+  /** The move would leave roles in the zone it leaves with no sensor, and the request did not acknowledge exactly those. */
+  ZoneMoveLeavesRolesWithoutSensor = 'ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR',
   /** The hub has no live session for this request; sign in again. */
   NotSignedIn = 'NOT_SIGNED_IN',
   /** Only the hub's owner may do this. */

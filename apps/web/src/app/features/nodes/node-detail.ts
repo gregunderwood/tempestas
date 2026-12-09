@@ -46,9 +46,9 @@ import { injectLiveDevices } from '../../core/live-devices';
 import { injectLiveNodes } from '../../core/live-nodes';
 import { injectLiveZones } from '../../core/live-zones';
 import {
+  areSourcesCurrent,
   hasFallenBehind,
   hasLoadedOnce,
-  isCurrent,
 } from '../../core/live-source';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveReadings } from '../../core/live-readings';
@@ -593,10 +593,12 @@ export class NodeDetail {
   ]);
   // The no-sensor warning reads the zones, nodes and relays, so a stale copy of any of them could hide it.
   protected readonly areZoneSourcesCurrent = computed(() =>
-    this.zoneSourceStates().every(isCurrent),
+    areSourcesCurrent(this.zoneSourceStates(), this.realtime.connected()),
   );
-  protected readonly haveZoneSourcesFallenBehind = computed(() =>
-    this.zoneSourceStates().some(hasFallenBehind),
+  protected readonly haveZoneSourcesFallenBehind = computed(
+    () =>
+      !this.realtime.connected() ||
+      this.zoneSourceStates().some(hasFallenBehind),
   );
   protected readonly hasNoZoneToChoose = computed(
     () =>

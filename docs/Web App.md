@@ -259,12 +259,17 @@ and says they will be left with no sensor, holding whatever state they are in, w
 sensors go quiet" setting not applying, since the engine reads a role with no candidate sensor as
 `no-sensor`, not stale. Save stays disabled until a person ticks that they accept it. The dialog
 reads the page's live zones, nodes and relays, so a push while it is open, such as a relay put under
-rules or this node moved elsewhere, changes the warning; a change in the roles it names clears the
-tick, and if any of those sources falls behind, Save waits and the dialog says why. The engine reads
-the newest reading of each admitted node in the zone however old, and the web's copy of a node can
-lag its readings, so the check errs towards warning: the moving node counts as a candidate once
-admitted, for any source that could read it, including any `sensor:` key under its slug, while a
-staying node counts only once it has reported and matches the role's source.
+rules or this node moved elsewhere, changes the warning; a change in the zone or roles it names
+clears the tick, and if any of those sources falls behind, Save waits and the dialog says why. The
+engine reads the newest reading of each admitted node in the zone however old, and the web's copy of
+a node can lag its readings, so the check errs towards warning: the moving node counts as a
+candidate once admitted, for any source that could read it, including any `sensor:` key under its
+slug, while a staying node counts only once it has reported and matches the role's source. This is a
+preview: the server makes the same check against its own readings and relays, and refuses a move
+whose acknowledgement does not name exactly the zone and roles it finds
+(`ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, 409). The dialog then shows the server's zone and roles,
+clears the tick and asks again, sending that acknowledgement. The sources count as current only
+while the socket is connected.
 
 Moving a node between zones is policy, so a follower shows no Change zone, and `PUT /api/nodes/:id`
 and admit refuse a `zoneId` change on a follower with `CONTROLLER_IS_FOLLOWER`. Its other fields,

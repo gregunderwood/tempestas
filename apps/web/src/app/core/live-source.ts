@@ -30,6 +30,14 @@ export function isCurrent(state: SourceState): boolean {
   return state === 'loaded';
 }
 
+// Without the socket a source misses pushes, so its last answer can no longer be trusted as current.
+export function areSourcesCurrent(
+  states: readonly SourceState[],
+  isSocketConnected: boolean,
+): boolean {
+  return isSocketConnected && states.every(isCurrent);
+}
+
 export function hasFallenBehind(state: SourceState): boolean {
   return state === 'failed' || state === 'out-of-date';
 }

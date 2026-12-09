@@ -1,4 +1,6 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
+  ApiErrorCode,
   DeviceRole,
   NodeStatus,
   type Device,
@@ -12,6 +14,7 @@ import {
   describeRolesLeftWithNoSensor,
   findRolesLeftWithNoSensor,
   labelSensorLossAcceptance,
+  readRolesLeftWithNoSensorRefusal,
 } from './zone-departure';
 
 const REPORTED_AT = '2026-11-20T21:13:00.000Z';
@@ -252,5 +255,36 @@ describe('describeRelaysStaying', () => {
 
   it('says nothing for a node with no relays', () => {
     expect(describeRelaysStaying(nodeInPumphouse('sim-pi'))).toBeNull();
+  });
+});
+
+describe('readRolesLeftWithNoSensorRefusal', () => {
+  const refusal = {
+    zoneId: PUMPHOUSE.id,
+    zoneName: 'Pumphouse',
+    roles: [DeviceRole.Heater],
+  };
+
+  it("reads the zone and roles from the server's refusal", () => {
+    const error = new HttpErrorResponse({
+      status: 409,
+      error: {
+        code: ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor,
+        message: 'refused',
+        details: refusal,
+      },
+    });
+
+    expect(readRolesLeftWithNoSensorRefusal(error)).toEqual(refusal);
+  });
+
+  it('reads nothing from any other failure', () => {
+    const error = new HttpErrorResponse({
+      status: 409,
+      error: { code: ApiErrorCode.ControllerIsFollower, message: 'follower' },
+    });
+
+    expect(readRolesLeftWithNoSensorRefusal(error)).toBeNull();
+    expect(readRolesLeftWithNoSensorRefusal(new Error('boom'))).toBeNull();
   });
 });

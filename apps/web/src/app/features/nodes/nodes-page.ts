@@ -12,7 +12,7 @@ import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { injectLiveNodes } from '../../core/live-nodes';
 import { injectLiveDevices } from '../../core/live-devices';
-import { hasLoadedOnce, isCurrent } from '../../core/live-source';
+import { areSourcesCurrent, hasLoadedOnce } from '../../core/live-source';
 import { injectLiveZones } from '../../core/live-zones';
 import { RealtimeService } from '../../core/realtime.service';
 import { isFollowing } from '../../shared/leadership';
@@ -132,11 +132,14 @@ export class NodesPage {
   private readonly zones = this.liveZones.zones;
   private readonly liveDevices = injectLiveDevices();
   private readonly areZoneSourcesCurrent = computed(() =>
-    [
-      this.liveZones.sourceState(),
-      this.liveNodes.sourceState(),
-      this.liveDevices.sourceState(),
-    ].every(isCurrent),
+    areSourcesCurrent(
+      [
+        this.liveZones.sourceState(),
+        this.liveNodes.sourceState(),
+        this.liveDevices.sourceState(),
+      ],
+      this.realtime.connected(),
+    ),
   );
   protected readonly nodes = this.liveNodes.nodes;
 

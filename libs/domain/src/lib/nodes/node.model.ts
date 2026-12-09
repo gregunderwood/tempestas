@@ -1,6 +1,7 @@
 import type { NodeConfigurationSummary } from './node-configuration.model';
 import type { NodeConfigSensor } from '../hardware/mqtt-contract';
 import type { NodeUpdateSummary } from './node-update.model';
+import type { DeviceRole } from '../devices/device.model';
 
 /** The node's slug. Immutable after admission: it is the MQTT topic segment. */
 export type NodeId = string;
@@ -85,9 +86,22 @@ export interface Node {
   latestReadingAt: string | null;
 }
 
+/** Owned roles in the zone a node leaves that no other sensor would feed, bound to that zone. */
+export interface RolesLeftWithNoSensor {
+  zoneId: string;
+  roles: DeviceRole[];
+}
+
+/** The refusal's details: the zone's name too, so a client can say which zone it means. */
+export interface RolesLeftWithNoSensorRefusal extends RolesLeftWithNoSensor {
+  zoneName: string;
+}
+
 /** The human-owned fields. `slug` is absent: renaming it would orphan the node's topics. */
 interface HumanOwnedNodeFields {
   zoneId?: string;
+  /** Required, matching exactly, when a zone change leaves roles with no sensor. */
+  acknowledgedRolesLeftWithNoSensor?: RolesLeftWithNoSensor;
   displayName?: string;
   location?: string | null;
   /** What the node reads, sent with its lines when its configuration is next sent. */

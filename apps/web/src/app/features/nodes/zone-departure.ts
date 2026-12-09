@@ -1,5 +1,9 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
+  ApiErrorCode,
   buildSensorKey,
+  type ApiError,
+  type RolesLeftWithNoSensorRefusal,
   NodeStatus,
   type Device,
   type DeviceRole,
@@ -62,6 +66,17 @@ export function labelSensorLossAcceptance(
   roles: readonly DeviceRole[],
 ): string {
   return `Leave ${joinNames(roles.map(labelRole))} with no sensor`;
+}
+
+export function readRolesLeftWithNoSensorRefusal(
+  error: unknown,
+): RolesLeftWithNoSensorRefusal | null {
+  if (!(error instanceof HttpErrorResponse)) return null;
+  const body = error.error as Partial<ApiError> | null;
+  if (body?.code !== ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor) {
+    return null;
+  }
+  return (body.details as unknown as RolesLeftWithNoSensorRefusal) ?? null;
 }
 
 export function describeRelaysStaying(node: Node): string | null {

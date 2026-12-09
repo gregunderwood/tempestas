@@ -20,6 +20,7 @@ import {
   hasLoadedOnce,
   isCurrent,
   hasFallenBehind,
+  areSourcesCurrent,
   injectLiveSource,
   type LiveSource,
 } from './live-source';
@@ -92,6 +93,17 @@ describe('isCurrent and hasFallenBehind', () => {
     expect(hasFallenBehind('out-of-date')).toBe(true);
     expect(hasFallenBehind('loading')).toBe(false);
     expect(hasFallenBehind('loaded')).toBe(false);
+  });
+});
+
+describe('areSourcesCurrent', () => {
+  it('is true only when every source answered and the socket is up', () => {
+    expect(areSourcesCurrent(['loaded', 'loaded'], true)).toBe(true);
+    expect(areSourcesCurrent(['loaded', 'out-of-date'], true)).toBe(false);
+  });
+
+  it('is false while the socket is down, since pushes are being missed', () => {
+    expect(areSourcesCurrent(['loaded', 'loaded'], false)).toBe(false);
   });
 });
 

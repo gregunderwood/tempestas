@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { of } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { of, throwError, type Observable } from 'rxjs';
 import {
+  ApiErrorCode,
   DeviceRole,
   NodeStatus,
   type Device,
@@ -35,6 +37,7 @@ interface DialogSetting {
   nodeFields?: Partial<Node>;
   otherNodes?: Node[];
   devices?: Device[];
+  editNodeAnswers?: Observable<Node>[];
 }
 
 const PUMPHOUSE_RELAYS = [DeviceRole.Heater, DeviceRole.HeatTape].map(
@@ -50,6 +53,7 @@ function renderDialog(
     nodeFields = {},
     otherNodes = [],
     devices = PUMPHOUSE_RELAYS,
+    editNodeAnswers,
   }: DialogSetting = {},
 ) {
   const node = {
@@ -70,6 +74,7 @@ function renderDialog(
   const areSourcesCurrent = signal(true);
   const close = vi.fn();
   const editNode = vi.fn().mockReturnValue(of(node));
+  editNodeAnswers?.forEach((answer) => editNode.mockReturnValueOnce(answer));
   const admitNode = vi.fn().mockReturnValue(of(node));
   TestBed.configureTestingModule({
     imports: [NodeZoneDialog],
@@ -124,6 +129,10 @@ function renderDialog(
     },
     fallBehind() {
       areSourcesCurrent.set(false);
+      fixture.detectChanges();
+    },
+    pressSave() {
+      dialog.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
       fixture.detectChanges();
     },
     findSubmit: () =>
@@ -219,7 +228,13 @@ describe('NodeZoneDialog', () => {
       acceptSensorLoss();
       findSubmit()?.click();
 
-      expect(editNode).toHaveBeenCalledWith('n1', { zoneId: 'z2' });
+      expect(editNode).toHaveBeenCalledWith('n1', {
+        zoneId: 'z2',
+        acknowledgedRolesLeftWithNoSensor: {
+          zoneId: PUMPHOUSE.id,
+          roles: [DeviceRole.Heater, DeviceRole.HeatTape],
+        },
+      });
     });
 
     it('says the relays stay behind', () => {
@@ -330,6 +345,114 @@ describe('NodeZoneDialog', () => {
       fallBehind();
 
       expect(dialog.textContent).toContain(STALE_SOURCES_NOTE);
+      expect(findSubmit()?.disabled).toBe(true);
+    });
+
+    it('clears the tick when the zone left changes, even with the same roles', () => {
+      const shed = { ...PUMPHOUSE, id: 'z-shed', displayName: 'Shed' };
+      const shedRelays = PUMPHOUSE_RELAYS.map((relay) => ({
+        ...relay,
+        zoneId: shed.id,
+      }));
+      const {
+        dialog,
+        choose,
+        acceptSensorLoss,
+        isSensorLossTicked,
+        pushNode,
+        pushDevices,
+      } = renderDialog('move', [PUMPHOUSE, SEED_ROOM, shed], {
+        ...reportingInPumphouse,
+        devices: [...PUMPHOUSE_RELAYS, ...shedRelays],
+      });
+      choose('z2');
+      acceptSensorLoss();
+      pushDevices([...PUMPHOUSE_RELAYS, ...shedRelays]);
+      expect(isSensorLossTicked()).toBe(true);
+
+      pushNode({ zoneId: shed.id });
+
+      expect(dialog.textContent).toContain("Shed's Heater and Heat tape");
+      expect(isSensorLossTicked()).toBe(false);
+    });
+  });
+
+  describe('when the server refuses the move', () => {
+    const refusal = {
+      zoneId: PUMPHOUSE.id,
+      zoneName: 'Pumphouse',
+      roles: [DeviceRole.Heater],
+    };
+    const refused = throwError(
+      () =>
+        new HttpErrorResponse({
+          status: 409,
+          error: {
+            code: ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor,
+            message: 'refused',
+            details: refusal,
+          },
+        }),
+    );
+
+    it("shows the server's zone and roles, asks again, and sends that acknowledgement", () => {
+      const {
+        dialog,
+        editNode,
+        close,
+        choose,
+        acceptSensorLoss,
+        pressSave,
+        findSubmit,
+      } = renderDialog('move', [PUMPHOUSE, SEED_ROOM], {
+        zoneId: PUMPHOUSE.id,
+        nodeFields: { latestReadingAt: '2026-11-20T21:13:00.000Z' },
+        devices: [],
+        editNodeAnswers: [refused],
+      });
+      choose('z2');
+      expect(dialog.textContent).not.toContain('left with no sensor');
+
+      pressSave();
+
+      expect(dialog.textContent).toContain(
+        "Pumphouse's Heater will be left with no sensor.",
+      );
+      expect(close).not.toHaveBeenCalled();
+      expect(findSubmit()?.disabled).toBe(true);
+
+      acceptSensorLoss();
+      pressSave();
+
+      expect(editNode).toHaveBeenLastCalledWith('n1', {
+        zoneId: 'z2',
+        acknowledgedRolesLeftWithNoSensor: {
+          zoneId: PUMPHOUSE.id,
+          roles: [DeviceRole.Heater],
+        },
+      });
+      expect(close).toHaveBeenCalled();
+    });
+
+    it('clears the tick when the server refuses an acknowledgement it was sent', () => {
+      const {
+        choose,
+        acceptSensorLoss,
+        isSensorLossTicked,
+        pressSave,
+        findSubmit,
+      } = renderDialog('move', [PUMPHOUSE, SEED_ROOM], {
+        zoneId: PUMPHOUSE.id,
+        nodeFields: { latestReadingAt: '2026-11-20T21:13:00.000Z' },
+        devices: [PUMPHOUSE_RELAYS[0]],
+        editNodeAnswers: [refused],
+      });
+      choose('z2');
+      acceptSensorLoss();
+
+      pressSave();
+
+      expect(isSensorLossTicked()).toBe(false);
       expect(findSubmit()?.disabled).toBe(true);
     });
   });

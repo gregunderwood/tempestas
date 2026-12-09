@@ -386,6 +386,22 @@ describe('NodeDetail zone', () => {
     expect(findChangeZoneButton(page).disabled).toBe(true);
   });
 
+  it('holds Change zone while the socket is down, since pushes are being missed', async () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1' }),
+      zones: [zone(), zone({ id: 'z2', slug: 'seed-room' })],
+    });
+    expect(findChangeZoneButton(page).disabled).toBe(false);
+
+    realtime.connected.set(false);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(findChangeZoneButton(page).disabled).toBe(true);
+    expect(findZoneCard(page).textContent).toContain(
+      'The zones, nodes or relays are not up to date, so Change zone waits for them.',
+    );
+  });
+
   it('offers no zone change on a follower, which writes no policy', async () => {
     const page = renderNodeDetail({
       node: node({ zoneId: 'z1' }),

@@ -206,6 +206,12 @@ line is claimed without a name:
   load's choice.
 - **A device may name any header pin (BCM 2–27) on such a node**, not only the pins its hello lists,
   since a bare node lists none. The node refuses the ones it will not claim, and says why.
+- **A zone change on an admitted node is checked against what it leaves.** `PUT /api/nodes/:id`, or
+  an admit that moves an admitted node, is refused with `ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`
+  (409) when the zone it leaves has owned roles, each with a relay under rules, that only this
+  node's readings feed, unless `acknowledgedRolesLeftWithNoSensor` names exactly that zone and those
+  roles. The refusal's `details` carry `zoneId`, `zoneName` and `roles`. A follower refuses the
+  change first with `CONTROLLER_IS_FOLLOWER`.
 - **The node's `sensorSettings`** are set with `PUT /api/nodes/:id` and checked against the agent's
   own fields, types and limits there, including repeated probes. The server cannot see whether the
   agent runs `--simulated`, so a `simulated` sensor on a real node, or a real one in a virtual

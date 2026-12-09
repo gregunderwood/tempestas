@@ -40,6 +40,7 @@ import { ZoneEntity } from '../zones/models';
 import { NodeEntity } from './models';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { ZoneDepartureGuard } from './zone-departure-guard';
 import { DevicesService } from '../devices/devices.service';
 import type { NodeOperatorFieldsDto } from './dto/node-operator-fields.dto';
 import type { AdmitNodeDto } from './dto/admit-node.dto';
@@ -136,6 +137,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly nodeUpdates: NodeUpdatesService,
     private readonly nodeConfigurations: NodeConfigurationsService,
     private readonly devicesService: DevicesService,
+    private readonly zoneDepartures: ZoneDepartureGuard,
   ) {}
 
   onModuleInit(): void {
@@ -483,7 +485,12 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     if (isZoneChange(node, fields)) {
       assertIsLeader(this.hardware.isLeader, 'moves a node between zones');
-      node.zoneId = await this.findZoneId(fields.zoneId);
+      const zoneId = await this.findZoneId(fields.zoneId);
+      await this.zoneDepartures.assertAcknowledged(
+        node,
+        fields.acknowledgedRolesLeftWithNoSensor,
+      );
+      node.zoneId = zoneId;
     }
     if (fields.displayName !== undefined) node.displayName = fields.displayName;
     if (fields.location !== undefined) node.location = fields.location;
