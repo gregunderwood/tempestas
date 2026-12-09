@@ -1,0 +1,78 @@
+name: Deploy hub
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/hub/**
+      - apps/hub-web/**
+      - libs/domain/**
+      - nx.json
+      - package.json
+      - tsconfig.base.json
+      - deploy/hub/**
+      - infra/hub/package-lock.json
+      - package-lock.json
+      - .github/workflows/hub-deploy.yml
+  # Dispatch by hand with a commit SHA to roll back.
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA to deploy (defaults to the tip of main)
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-hub-production
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    # Named apart from the Gate workflow's own check, which a pull request runs and this one skips.
+    name: hub deploy gate
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/gate.yml
+
+  # The environment's main-only rule checks the ref dispatched from, not the commit it deploys.
+  rollback-target:
+    name: rollback target is on main
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Refuse a commit that never reached main
+        env:
+          ROLLBACK_SHA: ${{ inputs.sha || github.sha }}
+        run: |
+          if [[ ! $ROLLBACK_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Give the full 40-character commit SHA, not '$ROLLBACK_SHA'."
+            exit 1
+          fi
+          # Each first-parent commit is a squash or merge commit the push gate ran on; rebase merging is off, as it would add ungated ones.
+          if ! git rev-list --first-parent origin/main | grep -qx "$ROLLBACK_SHA"; then
+            echo "$ROLLBACK_SHA is not a commit main itself was at, so it was never gated as main; refusing to deploy it."
+            exit 1
+          fi
+
+  deploy:
+    needs: [gate, rollback-target]
+    # A merge deploys only after the gate passed; a rollback only a commit already on main.
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || needs.rollback-target.result == 'success') }}
+    uses: gregunderwood/nuwa/.github/workflows/deploy.yml@18c8b1f277772a6ec70224f843b42f17300f9591
+    with:
+      config-file: deploy/hub/nuwa.env
+      sha: ${{ inputs.sha || github.sha }}
+      environment: hub-production
+      environment-url: https://tempestas.app
+      smoke-check-script: deploy/hub/smoke-check.sh
+      package-dir: infra/hub

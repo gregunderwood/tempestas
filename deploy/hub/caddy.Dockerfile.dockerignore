@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!nx.json
+!tsconfig.base.json
+!libs/domain
+!apps/hub-web
+**/node_modules
+**/dist

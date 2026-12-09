@@ -1,0 +1,9 @@
+# Data lives on the retained EBS volume, so a replaced host keeps the database and certificates.
+services:
+  postgres:
+    volumes:
+      - /var/lib/tempestas-hub/postgres:/var/lib/postgresql/data
+
+  caddy:
+    volumes:
+      - /var/lib/tempestas-hub/caddy:/data

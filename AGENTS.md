@@ -30,7 +30,7 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - Thresholds, hysteresis, the control law, DST → Read [./docs/Rules and Climate.md](./docs/Rules%20and%20Climate.md)
 - Pins, polarity, relays, the SCD4x sensor, the boot window → Read [./docs/Hardware.md](./docs/Hardware.md)
 - The Angular dashboard, error handling, the banner → Read [./docs/Web App.md](./docs/Web%20App.md)
-- The hub at tempestas.app, signing in, sessions, the fake OpenID issuer → Read [./docs/Infrastructure/Hub.md](./docs/Infrastructure/Hub.md)
+- The hub at tempestas.app, signing in, sessions, the fake OpenID issuer, its host, deploys and rollbacks → Read [./docs/Infrastructure/Hub.md](./docs/Infrastructure/Hub.md)
 - Tests (`*.spec.ts`) → Read [./docs/Testing.md](./docs/Testing.md)
 - Starting an issue, or what its PR should show: screenshots, a walkthrough, API examples, a deck → Read [./docs/Showcase.md](./docs/Showcase.md)
 - Two controllers, failover, running on both greenhouse boxes → Read [./docs/Multi-Controller.md](./docs/Multi-Controller.md)
