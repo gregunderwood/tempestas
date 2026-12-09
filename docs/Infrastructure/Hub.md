@@ -35,10 +35,18 @@ relay. Reaching a site's dashboard through the hub is a later issue, with its ow
    `openid-client` exchanges the code and checks the ID token's signature, issuer, audience and
    nonce.
 3. **Only invited people get in.** The email must be verified by the provider and must belong
-   to someone the owner invited. Anyone else lands on `/refused`, and nothing about them is
-   stored.
-4. The owner is whoever `HUB_OWNER_EMAIL` names. At boot that email is made the owner, and nobody
+   to someone the owner invited. Anyone else lands on `/refused?reason=…`, and nothing about
+   them is stored.
+4. **The first account to sign in keeps the invitation.** Its OIDC `sub` is stored, and a later
+   sign-in with the same email but another `sub` is refused, because an address can change hands.
+   That refusal reads as "not invited", so it never confirms the address was invited.
+5. The owner is whoever `HUB_OWNER_EMAIL` names. At boot that email is made the owner, and nobody
    else is.
+
+A failed or refused sign-in is logged as a warning with its reason, such as
+`Sign-in refused: not-invited`, never with the email or a token. A wrong client secret or redirect
+URI shows as `Sign-in failed: server responded with an error in the response body`, so look there
+first when the Google client is new.
 
 Every sign-in happens at the hub's own address, because Google does not accept wildcard callback
 URLs. A site's subdomain will get its own cookie from a single-use ticket instead (#328, #329).
@@ -49,6 +57,8 @@ URLs. A site's subdomain will get its own cookie from a single-use ticket instea
   request also checks that the session is live, so the owner's revoke takes effect at once.
 - **A refresh cookie** (14 days) is rotated on every use, and only its hash is stored. A used
   refresh token coming back means it was copied, so the whole session ends.
+- **A session expires** when its latest refresh token does, so one abandoned without signing out
+  drops off the owner's list after 14 days.
 - **All cookies are host-only**, `Secure`, `HttpOnly`, and named `__Host-…`, so a page served from
   a site's subdomain can never set or read them.
 
@@ -58,7 +68,7 @@ URLs. A site's subdomain will get its own cookie from a single-use ticket instea
 | ------------------------------ | ------- | ----------------------------------- |
 | `GET /api/people`              | owner   | everyone invited, oldest first      |
 | `POST /api/people/invitations` | owner   | invites `{ email }`; 409 when known |
-| `GET /api/sessions`            | owner   | every live session                  |
+| `GET /api/sessions`            | owner   | every unexpired, unended session    |
 | `DELETE /api/sessions/:id`     | owner   | ends that session now               |
 | `node main.js invite <email>`  | a shell | invites before anyone can sign in   |
 
