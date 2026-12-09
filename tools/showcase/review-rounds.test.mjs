@@ -682,6 +682,28 @@ describe('the outcome of each answer the review-round skill offers', () => {
     );
   });
 
+  it('keeps a "Fixed in <file> by <how>." sentence whole, since its place is no reference', () => {
+    const answers = parseAnswers(`## Round 1 addressed
+
+1. Fixed in review-rounds.mjs by reading the lead only. Specs cover both shapes.
+2. Fixed in v1.2.3, released today. Nothing else.
+3. Fixed in the relay module by defaulting it off. The spec covers it.
+4. Fixed in e.g. the PR body. Then more.
+5. Fixed in #330 and tools/showcase/plan.mjs. Both shapes read.
+6. Fixed in the PR body. The gate passes.`);
+    assert.deepEqual(
+      answers.map((answer) => answer.text),
+      [
+        'Fixed in review-rounds.mjs by reading the lead only. Specs cover both shapes.',
+        'Fixed in v1.2.3, released today. Nothing else.',
+        'Fixed in the relay module by defaulting it off. The spec covers it.',
+        'Fixed in e.g. the PR body. Then more.',
+        'Both shapes read.',
+        'The gate passes.',
+      ],
+    );
+  });
+
   it('takes a bare partly fixed or not fixed lead off too', () => {
     const answers = parseAnswers(`## Round 1 addressed
 

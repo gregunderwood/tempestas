@@ -92,8 +92,30 @@ const ANSWER_OUTCOME_LEAD =
   /^(?:\*\*)?(?:fixed|left|declined|added|done)\b(?:[^`.:]|`[^`]*`)*?[.:](?:\*\*)?(?=\s|$)\s*/i;
 const BARE_OUTCOME_LEAD =
   /^(?:partly fixed|partially fixed|not fixed|fixed|left|declined|added|done|kept)[.:](?=\s|$)\s*/i;
-const FIXED_IN_LEAD =
-  /^(?:partly fixed|partially fixed|fixed|added|done) in (?:`[^`]*`|[.:](?!\s)|[^`.:])+?[.:](?=\s+\S)\s*/i;
+const CODE_SPAN_REFERENCE = /`[^`]*`/;
+const ISSUE_REFERENCE = /#\d+/;
+const COMMIT_REFERENCE = /(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/;
+const VERSION_REFERENCE = /v?\d+(?:\.\d+)+/;
+const FILE_REFERENCE =
+  /(?:[A-Z][\w-]* ){0,3}[\w/-]+(?:\.[\w-]+)*\.[A-Za-z][\w-]+/;
+const DIR_REFERENCE = /[\w-]+(?:\/[\w.-]+)+/;
+const NAMED_THING_REFERENCE =
+  /the(?: (?!(?:and|by|so|to|with|because|since|now|as)\b)[\w-]+){1,3}/;
+const REFERENCE_TERM = [
+  CODE_SPAN_REFERENCE,
+  ISSUE_REFERENCE,
+  COMMIT_REFERENCE,
+  VERSION_REFERENCE,
+  FILE_REFERENCE,
+  DIR_REFERENCE,
+  NAMED_THING_REFERENCE,
+]
+  .map((reference) => reference.source)
+  .join('|');
+const REFERENCES = `(?:${REFERENCE_TERM})(?:(?:,\\s*(?:and\\s+)?|\\s+and\\s+)(?:${REFERENCE_TERM}))*`;
+const FIXED_IN_LEAD = new RegExp(
+  `^(?:[Pp]artly fixed|[Pp]artially fixed|[Ff]ixed|[Aa]dded|[Dd]one) in ${REFERENCES}[.:](?=\\s+\\S)\\s*`,
+);
 const LEADING_URL = /^(https?:\/\/\S+?)([.,:;]?)(?=\s|$)\s*/;
 const SENTENCE_GLUE = /^[:;,—-]\s*/;
 const STARTS_LOWERCASE = /^[a-z]/;
@@ -233,7 +255,7 @@ function readAnswerLead(firstLine) {
   return readBoldLead(firstLine) ?? firstLine.slice(0, ANSWER_RATING_REACH);
 }
 
-// Many reasons open "Left the ..." or "Kept the ...", so with no bold lead only a bare "Left." or a "Fixed in <ref>:" with more after it counts as one.
+// Many reasons open "Left the ..." or "Fixed in the module by ...", so with no bold lead only a bare "Left." or a "Fixed in <reference>:" with more after it counts as one.
 function dropAnswerLead(text) {
   const lead = readBoldLead(text);
   if (lead) {
