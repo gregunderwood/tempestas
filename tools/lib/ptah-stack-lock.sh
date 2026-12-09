@@ -2,11 +2,10 @@
 
 source "$REPO_ROOT/tools/lib/ptah-install.sh"
 
-readonly PROCESS_GROUP_STOP_ATTEMPTS=20
-readonly PROCESS_GROUP_STOP_POLL_SECONDS=0.5
-
 # Without ptah no ptah capture can hold a stack, and the port and database checks refuse a second e2e-stack run.
 define_lockless_stack() {
+  readonly PROCESS_GROUP_STOP_ATTEMPTS=20
+  readonly PROCESS_GROUP_STOP_POLL_SECONDS=0.5
   take_stack_lock() { :; }
   forget_stack_leftovers() { :; }
   remember_stack_process_group() { :; }
