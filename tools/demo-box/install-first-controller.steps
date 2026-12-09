@@ -3,7 +3,7 @@ host taldain
 wait gunderwood@taldain:
 type ls /dev/i2c-1
 wait gunderwood@taldain:
-type version=v0.1.1
+type version=v0.2.0
 wait gunderwood@taldain:
 type base=https://github.com/gregunderwood/tempestas/releases/download/$version
 wait gunderwood@taldain:
