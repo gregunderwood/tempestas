@@ -146,10 +146,10 @@ export async function startFakeOidcIssuer(
     request: IncomingMessage,
     response: ServerResponse,
   ): Promise<void> {
-    if (!isClientAuthenticated(request, options)) {
+    const form = new URLSearchParams(await readBody(request));
+    if (!isClientAuthenticated(form, options)) {
       return respond(response, HTTP_UNAUTHORIZED, { error: 'invalid_client' });
     }
-    const form = new URLSearchParams(await readBody(request));
     const code = form.get('code') ?? '';
     const issued = issuedCodes.get(code);
     issuedCodes.delete(code);
@@ -199,7 +199,7 @@ function describeIssuer(issuerUrl: URL): Record<string, unknown> {
     subject_types_supported: ['public'],
     id_token_signing_alg_values_supported: ['RS256'],
     code_challenge_methods_supported: ['S256'],
-    token_endpoint_auth_methods_supported: ['client_secret_basic'],
+    token_endpoint_auth_methods_supported: ['client_secret_post'],
   };
 }
 
@@ -244,20 +244,14 @@ function challengeFor(codeVerifier: string): string {
   return createHash('sha256').update(codeVerifier).digest('base64url');
 }
 
-// Each half is form-encoded before joining, as RFC 6749 asks, so compare them decoded.
 function isClientAuthenticated(
-  request: IncomingMessage,
+  form: URLSearchParams,
   options: FakeIssuerOptions,
 ): boolean {
-  const [scheme, encoded] = (request.headers.authorization ?? '').split(' ');
-  if (scheme !== 'Basic' || !encoded) {
-    return false;
-  }
-  const [clientId, clientSecret] = Buffer.from(encoded, 'base64')
-    .toString('utf8')
-    .split(':')
-    .map((part) => decodeURIComponent(part.replaceAll('+', ' ')));
-  return clientId === options.clientId && clientSecret === options.clientSecret;
+  return (
+    form.get('client_id') === options.clientId &&
+    form.get('client_secret') === options.clientSecret
+  );
 }
 
 function renderAccountChooser(

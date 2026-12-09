@@ -117,6 +117,14 @@ describe('OidcIdentityProvider against the fake issuer', () => {
     ).rejects.toBeInstanceOf(UntrustedReplyError);
   });
 
+  it("names the provider's own error code when it refuses the exchange", async () => {
+    const callback = await signInAs('visitor@example.com');
+    await provider.completeSignIn(callback, REQUEST);
+    await expect(provider.completeSignIn(callback, REQUEST)).rejects.toThrow(
+      /the provider answered 400 invalid_grant/,
+    );
+  });
+
   it('refuses when the hub cannot authenticate as the client', async () => {
     const callback = await signInAs('visitor@example.com');
     await expect(

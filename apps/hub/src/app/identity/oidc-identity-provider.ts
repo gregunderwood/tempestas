@@ -3,9 +3,10 @@ import {
   authorizationCodeGrant,
   buildAuthorizationUrl,
   calculatePKCECodeChallenge,
-  ClientSecretBasic,
+  ClientSecretPost,
   type Configuration,
   discovery,
+  ResponseBodyError,
 } from 'openid-client';
 import {
   type AuthorizationRequest,
@@ -85,7 +86,8 @@ export class OidcIdentityProvider extends IdentityProvider {
       issuerUrl,
       clientId,
       undefined,
-      ClientSecretBasic(clientSecret),
+      // Google refuses the client when its ID arrives percent-encoded in a Basic header.
+      ClientSecretPost(clientSecret),
       isInsecureIssuerAllowed ? { execute: [allowInsecureRequests] } : {},
     );
   }
@@ -109,5 +111,15 @@ function readIdentity(
 }
 
 function describe(error: unknown): string {
+  if (error instanceof ResponseBodyError) {
+    return describeProviderRefusal(error);
+  }
   return error instanceof Error ? error.message : String(error);
+}
+
+function describeProviderRefusal(error: ResponseBodyError): string {
+  const explanation = error.error_description
+    ? ` (${error.error_description})`
+    : '';
+  return `the provider answered ${error.status} ${error.error}${explanation}`;
 }
