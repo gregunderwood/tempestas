@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  HostListener,
   inject,
   type OnInit,
   signal,
@@ -9,21 +10,15 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
-import { MatListModule } from '@angular/material/list';
 import { Router, RouterLink } from '@angular/router';
 import { HUB_PAGE_PATHS, type HubSite } from '@tempestas/domain';
+import { BrowserLocation } from '../../core/browser-location';
 import { HubAuthService } from '../../core/hub-auth.service';
 import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
 
 @Component({
   selector: 'hub-sites-page',
-  imports: [
-    MatButtonModule,
-    MatCardModule,
-    MatChipsModule,
-    MatListModule,
-    RouterLink,
-  ],
+  imports: [MatButtonModule, MatCardModule, MatChipsModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (person(); as signedIn) {
@@ -53,14 +48,35 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
                 }}
               </p>
             } @else {
-              <mat-list class="sites" aria-label="Sites">
+              <ul class="sites" aria-label="Sites">
                 @for (site of visibleSites; track site.slug) {
-                  <mat-list-item>
-                    <span matListItemTitle>{{ site.displayName }}</span>
-                    <span matListItemLine>{{ site.slug }}</span>
-                  </mat-list-item>
+                  <li class="site">
+                    <div class="site-text">
+                      <span class="site-name">{{ site.displayName }}</span>
+                      @if (site.hasViewerGrant) {
+                        <span class="site-detail">{{ site.slug }}</span>
+                      } @else {
+                        <span class="site-detail"
+                          >Not shared with you.
+                          <a [routerLink]="accessPath">Give yourself viewer</a>
+                          to open it.</span
+                        >
+                      }
+                    </div>
+                    @if (site.hasViewerGrant) {
+                      <button
+                        mat-flat-button
+                        type="button"
+                        [attr.aria-label]="'Open ' + site.displayName"
+                        [disabled]="openingSlug() !== null"
+                        (click)="open(site)"
+                      >
+                        Open
+                      </button>
+                    }
+                  </li>
                 }
-              </mat-list>
+              </ul>
             }
           }
         </mat-card-content>
@@ -75,17 +91,19 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
       </mat-card>
     }
   `,
-  styleUrl: '../panel.scss',
+  styleUrls: ['../panel.scss', './sites.page.scss'],
 })
 export class SitesPage implements OnInit {
   private readonly auth = inject(HubAuthService);
   private readonly sitesService = inject(HubSitesService);
   private readonly router = inject(Router);
+  private readonly location = inject(BrowserLocation);
 
   protected readonly accessPath = HUB_PAGE_PATHS.access;
   protected readonly person = this.auth.person;
   protected readonly sites = signal<HubSite[] | null>(null);
   protected readonly problem = signal<string | null>(null);
+  protected readonly openingSlug = signal<string | null>(null);
   protected readonly greetingName = computed(
     () => this.person()?.displayName ?? this.person()?.email ?? '',
   );
@@ -95,6 +113,24 @@ export class SitesPage implements OnInit {
       this.sites.set(await this.sitesService.listSites());
     } catch (error) {
       this.problem.set(describeProblem(error));
+    }
+  }
+
+  // Coming back from a site can restore this page from the back-forward cache, mid-open.
+  @HostListener('window:pageshow')
+  protected allowOpeningAgain(): void {
+    this.openingSlug.set(null);
+  }
+
+  /** Only a viewer grant opens a site, the owner's included; the hub refuses a ticket to anyone else. */
+  protected async open(site: HubSite): Promise<void> {
+    this.openingSlug.set(site.slug);
+    try {
+      const { enterUrl } = await this.sitesService.requestTicket(site.slug);
+      this.location.assign(enterUrl);
+    } catch (error) {
+      this.problem.set(describeProblem(error));
+      this.openingSlug.set(null);
     }
   }
 

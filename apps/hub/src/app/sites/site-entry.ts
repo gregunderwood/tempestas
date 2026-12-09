@@ -17,7 +17,7 @@ const MAXIMUM_HOST_NAME_LENGTH = 253;
 export function findSiteEntryProblem(
   entry: SiteEntry,
 ): SiteEntryProblem | null {
-  if (!DNS_LABEL.test(entry.slug)) {
+  if (!isDnsLabel(entry.slug)) {
     return 'slug-not-a-dns-label';
   }
   if (entry.displayName.trim() === '') {
@@ -29,6 +29,10 @@ export function findSiteEntryProblem(
   return null;
 }
 
+export function isDnsLabel(text: string): boolean {
+  return DNS_LABEL.test(text);
+}
+
 /** An IP address or a host name, such as a MagicDNS name, with no scheme or port. */
 function isHostAddress(address: string): boolean {
   if (isIP(address) !== 0) {
@@ -36,11 +40,5 @@ function isHostAddress(address: string): boolean {
   }
   const isWithinLength =
     address.length > 0 && address.length <= MAXIMUM_HOST_NAME_LENGTH;
-  return (
-    isWithinLength &&
-    address
-      .toLowerCase()
-      .split('.')
-      .every((label) => DNS_LABEL.test(label))
-  );
+  return isWithinLength && address.toLowerCase().split('.').every(isDnsLabel);
 }

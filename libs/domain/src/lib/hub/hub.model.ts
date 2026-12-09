@@ -43,6 +43,16 @@ export type SignInRefusal =
 
 export const SIGN_IN_REFUSAL_QUERY = 'reason';
 
+/** Why a site's subdomain sent the person back to the hub: a hand-off link that no longer works, or access that has ended. */
+export type SiteRefusal = 'site-link' | 'site-access';
+
+export type HubRefusal = SignInRefusal | SiteRefusal;
+
+/** On a site's subdomain, the hub's own path that exchanges a ticket for that site's cookie. */
+export const SITE_ENTRY_PATH = '/.hub/enter';
+
+export const SITE_TICKET_QUERY = 'ticket';
+
 /** The only role a grant may carry until a site's leader checks roles itself. */
 export const HUB_SITE_ROLES = ['viewer'] as const;
 
@@ -52,10 +62,12 @@ export type HubSiteRole = (typeof HUB_SITE_ROLES)[number];
 export interface HubSite {
   slug: string;
   displayName: string;
+  /** Only a viewer grant opens a site, the owner's included. */
+  hasViewerGrant: boolean;
 }
 
 /** A site as its owner manages it. */
-export interface HubManagedSite extends HubSite {
+export interface HubManagedSite extends Omit<HubSite, 'hasViewerGrant'> {
   /** The leader's address on the tailnet, which only the hub uses. */
   leaderAddress: string;
 }
@@ -97,4 +109,6 @@ export interface GrantSiteAccessPayload {
 /** A single-use ticket that carries the person to the site's own address. */
 export interface HubSiteTicket {
   ticket: string;
+  /** The site's own address that redeems the ticket, where the browser goes next. */
+  enterUrl: string;
 }

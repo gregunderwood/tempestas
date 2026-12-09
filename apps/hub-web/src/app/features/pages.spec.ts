@@ -7,7 +7,7 @@ import type { HubPerson, HubSite } from '@tempestas/domain';
 import { BrowserLocation } from '../core/browser-location';
 import { HubAuthService } from '../core/hub-auth.service';
 import { HubSitesService } from '../core/hub-sites.service';
-import { ELANTRIS, TALDAIN, VERA } from '../testing/hub-people.fixtures';
+import { ELANTRIS, OWEN, TALDAIN, VERA } from '../testing/hub-people.fixtures';
 import { SitesPage } from './sites/sites.page';
 import { RefusedPage } from './refused/refused.page';
 import { SignInPage } from './sign-in/sign-in.page';
@@ -17,7 +17,13 @@ function configure(
   visibleSites: HubSite[] = [],
 ) {
   const location = { assign: vi.fn() };
-  const sites = { listSites: vi.fn(async () => visibleSites) };
+  const sites = {
+    listSites: vi.fn(async () => visibleSites),
+    requestTicket: vi.fn(async (slug: string) => ({
+      ticket: 'ticket-1',
+      enterUrl: `https://${slug}.tempestas.app/.hub/enter?ticket=ticket-1`,
+    })),
+  };
   const auth = {
     person: signal(person).asReadonly(),
     loadPerson: vi.fn(async () => person),
@@ -39,6 +45,15 @@ async function render(fixture: ComponentFixture<unknown>): Promise<void> {
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
+}
+
+function buttonNamed(
+  element: HTMLElement,
+  name: string,
+): HTMLButtonElement | undefined {
+  return Array.from(element.querySelectorAll('button')).find(
+    (button) => textOf(button) === name,
+  );
 }
 
 function textOf(element: HTMLElement): string {
@@ -104,11 +119,13 @@ describe('the hub pages', () => {
     expect(textOf(page)).toContain('Your sites');
     expect(textOf(page)).toContain('Taldain');
     expect(textOf(page)).toContain('Elantris');
-    expect(page.querySelector('a')?.getAttribute('href')).toBe('/access');
+    expect(
+      page.querySelector('a.mat-mdc-button-base')?.getAttribute('href'),
+    ).toBe('/access');
     const navigate = vi
       .spyOn(TestBed.inject(Router), 'navigateByUrl')
       .mockResolvedValue(true);
-    page.querySelector('button')?.click();
+    buttonNamed(page, 'Sign out')?.click();
     await fixture.whenStable();
     expect(auth.signOut).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/sign-in');
@@ -125,6 +142,86 @@ describe('the hub pages', () => {
     expect(textOf(page)).not.toContain('Owner');
     expect(textOf(page)).not.toContain('Manage access');
   });
+
+  it('sites opens a granted site at its own address with a fresh ticket', async () => {
+    const { sites, location } = configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    buttonNamed(fixture.nativeElement, 'Open')?.click();
+    await fixture.whenStable();
+    expect(sites.requestTicket).toHaveBeenCalledWith('taldain');
+    expect(location.assign).toHaveBeenCalledWith(
+      'https://taldain.tempestas.app/.hub/enter?ticket=ticket-1',
+    );
+  });
+
+  it('sites lets Open be pressed again when the person comes back to a page restored from the back-forward cache', async () => {
+    configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    const page: HTMLElement = fixture.nativeElement;
+    buttonNamed(page, 'Open')?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(buttonNamed(page, 'Open')?.disabled).toBe(true);
+    window.dispatchEvent(
+      new PageTransitionEvent('pageshow', { persisted: true }),
+    );
+    fixture.detectChanges();
+    expect(buttonNamed(page, 'Open')?.disabled).toBe(false);
+  });
+
+  it('sites offers the owner Open only where they hold a grant, and a way to give themselves one elsewhere', async () => {
+    configure({ ...OWEN }, [ELANTRIS, TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    const page: HTMLElement = fixture.nativeElement;
+    const [elantris, taldain] = Array.from(
+      page.querySelectorAll<HTMLElement>('li.site'),
+    );
+    expect(buttonNamed(elantris, 'Open')).toBeUndefined();
+    expect(textOf(elantris)).toContain('Not shared with you');
+    expect(elantris.querySelector('a')?.getAttribute('href')).toBe('/access');
+    expect(buttonNamed(taldain, 'Open')).toBeDefined();
+  });
+
+  it('sites says why a site could not be opened', async () => {
+    const { sites, location } = configure(VERA, [TALDAIN]);
+    sites.requestTicket.mockRejectedValue(
+      new HttpErrorResponse({
+        status: 403,
+        error: {
+          code: 'SITE_ACCESS_DENIED',
+          message: 'You have not been given access to Taldain',
+        },
+      }),
+    );
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    buttonNamed(fixture.nativeElement, 'Open')?.click();
+    await render(fixture);
+    expect(textOf(fixture.nativeElement)).toContain(
+      'You have not been given access to Taldain',
+    );
+    expect(location.assign).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['site-link', 'This link no longer works'],
+    ['site-access', 'You can no longer view this site'],
+  ])(
+    'refused explains a %s refusal and leads back to the sites',
+    (reason, title) => {
+      const { location } = configure();
+      const fixture = TestBed.createComponent(RefusedPage);
+      fixture.componentRef.setInput('reason', reason);
+      fixture.detectChanges();
+      const page: HTMLElement = fixture.nativeElement;
+      expect(textOf(page)).toContain(title);
+      buttonNamed(page, 'Back to your sites')?.click();
+      expect(location.assign).toHaveBeenCalledWith('/sites');
+    },
+  );
 
   it('sites says so when nothing has been shared yet', async () => {
     configure(VERA, []);

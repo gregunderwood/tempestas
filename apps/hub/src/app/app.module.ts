@@ -12,6 +12,7 @@ import { ENTITIES } from './entities';
 import { HealthModule } from './health/health.module';
 import { IdentityModule } from './identity/identity.module';
 import { PeopleModule } from './people/people.module';
+import { SiteProxyModule } from './proxy/site-proxy.module';
 import { SitesModule } from './sites/sites.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { SameOriginGuard } from './auth/same-origin.guard';
@@ -42,6 +43,7 @@ const REQUESTS_PER_MINUTE_LIMIT = { ttl: MILLISECONDS_PER_MINUTE, limit: 120 };
     AuthModule,
     TicketsModule,
     SitesModule,
+    SiteProxyModule,
     HealthModule,
   ],
   providers: [

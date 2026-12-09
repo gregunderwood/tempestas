@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApiErrorCode, type HubSessionSummary } from '@tempestas/domain';
 import { type FindOptionsWhere, IsNull, MoreThan, Repository } from 'typeorm';
+import { AccessRevocations } from '../common/access-revocations';
 import { Clock } from '../common/clock';
 import { generateSecretToken, hashSecretToken } from '../common/secret-tokens';
 import { HUB_CONFIG } from '../config/config.module';
@@ -29,6 +30,7 @@ export class SessionsService {
     private readonly refreshTokens: Repository<RefreshTokenEntity>,
     @Inject(HUB_CONFIG) private readonly config: HubConfig,
     private readonly clock: Clock,
+    private readonly revocations: AccessRevocations,
   ) {}
 
   async start(
@@ -101,7 +103,7 @@ export class SessionsService {
   }
 
   endSession(sessionId: string): Promise<boolean> {
-    return this.endSessionWhere({ id: sessionId, endedAt: IsNull() });
+    return this.endSessionWhere(sessionId, { endedAt: IsNull() });
   }
 
   async listLive(): Promise<HubSessionSummary[]> {
@@ -120,7 +122,7 @@ export class SessionsService {
   }
 
   async revoke(sessionId: string): Promise<void> {
-    if (!(await this.endSessionWhere({ id: sessionId, ...this.isLive() }))) {
+    if (!(await this.endSessionWhere(sessionId, this.isLive()))) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
         message: 'No live session has that id',
@@ -134,13 +136,20 @@ export class SessionsService {
     this.logger.warn(`Refresh token reused; ended session ${sessionId}`);
   }
 
+  // A site's open sockets ride on this session, so they close with it.
   private async endSessionWhere(
+    sessionId: string,
     criteria: FindOptionsWhere<SessionEntity>,
   ): Promise<boolean> {
-    const result = await this.sessions.update(criteria, {
-      endedAt: this.clock.now(),
-    });
-    return result.affected === 1;
+    const result = await this.sessions.update(
+      { id: sessionId, ...criteria },
+      { endedAt: this.clock.now() },
+    );
+    const isEnded = result.affected === 1;
+    if (isEnded) {
+      this.revocations.announce({ kind: 'session', sessionId });
+    }
+    return isEnded;
   }
 
   private isLive(): Pick<

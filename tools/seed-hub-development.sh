@@ -24,8 +24,9 @@ fi
 
 run_hub_command invite visitor@example.com
 run_hub_command invite newcomer@example.com
-run_hub_command add-site north-greenhouse 100.64.0.10 North greenhouse
-run_hub_command add-site south-greenhouse 100.64.0.11 South greenhouse
+# Both leaders are the fake leader on this machine (npx nx fake-leader hub), which HUB_LEADER_PORT points at.
+run_hub_command add-site north-greenhouse 127.0.0.1 North greenhouse
+run_hub_command add-site south-greenhouse 127.0.0.1 South greenhouse
 if should_grant "${1:-}"; then
   run_hub_command grant-viewer north-greenhouse visitor@example.com
 fi

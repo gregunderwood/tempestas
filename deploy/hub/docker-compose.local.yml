@@ -2,3 +2,32 @@
 services:
   caddy:
     ports: !reset []
+
+  # Stands in for a site's leader on port 7000, where production reaches one over the tailnet.
+  fake-leader:
+    image: node:22.23.5-bookworm-slim
+    working_dir: /workspace
+    volumes:
+      - ../..:/workspace:ro
+    environment:
+      FAKE_LEADER_HOST: 0.0.0.0
+      FAKE_LEADER_PORT: '7000'
+      TS_NODE_TRANSPILE_ONLY: 'true'
+    command:
+      - node_modules/.bin/ts-node
+      - --project
+      - apps/hub/tsconfig.spec.json
+      - -r
+      - tsconfig-paths/register
+      - apps/hub/src/testing/run-fake-leader.ts
+    expose:
+      - '7000'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:7000/fake-leader-health').then((response) => process.exit(response.ok ? 0 : 1), () => process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 12

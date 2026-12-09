@@ -16,13 +16,14 @@ export default defineConfig({
     coverage: {
       reportsDirectory: '../../coverage/apps/hub',
       provider: 'v8',
-      // Who gets in, and for how long, is the hub's whole job.
+      // Who gets in, for how long, and what they may do at a site is the hub's whole job.
       include: [
         'src/app/auth/**',
         'src/app/people/**',
         'src/app/identity/**',
         'src/app/tickets/**',
         'src/app/sites/**',
+        'src/app/proxy/**',
       ],
       exclude: [
         '**/*.module.ts',

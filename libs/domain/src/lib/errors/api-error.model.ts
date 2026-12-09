@@ -43,6 +43,10 @@ export enum ApiErrorCode {
   SiteGrantExists = 'SITE_GRANT_EXISTS',
   /** The signed-in person holds no grant on that site. */
   SiteAccessDenied = 'SITE_ACCESS_DENIED',
+  /** The hub could not reach a site's leader over the tailnet. */
+  SiteUnreachable = 'SITE_UNREACHABLE',
+  /** A viewer asked a site for something other than a look; the hub refused it before the leader saw it. */
+  ViewerReadOnly = 'VIEWER_READ_ONLY',
   /** A change came from a page other than the hub's own, such as a site's subdomain. */
   ForeignOrigin = 'FOREIGN_ORIGIN',
   ValidationFailed = 'VALIDATION_FAILED',

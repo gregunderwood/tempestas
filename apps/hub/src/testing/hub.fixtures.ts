@@ -3,6 +3,7 @@ import type {
   SessionEntity,
   SignInAttemptEntity,
 } from '../app/auth/models';
+import { AccessRevocations } from '../app/common/access-revocations';
 import { FixedClock } from '../app/common/clock';
 import type { HubConfig } from '../app/config/hub-config';
 import type { VerifiedIdentity } from '../app/identity/identity-provider';
@@ -23,6 +24,8 @@ export function buildHubConfig(overrides: Partial<HubConfig> = {}): HubConfig {
   return {
     port: 7100,
     publicOrigin: new URL('http://localhost:4300'),
+    siteOrigin: new URL('http://localhost:7100'),
+    leaderPort: 7000,
     callbackUrl: new URL('http://localhost:4300/api/auth/callback'),
     ownerEmail: 'owner@example.com',
     sessionKey: Buffer.from('a-session-key-for-specs-that-is-long-enough'),
@@ -75,6 +78,7 @@ export interface HubRepositories {
   grantEvents: InMemoryRepository<SiteGrantEventEntity>;
   /** Runs a transaction's work against these same tables. */
   dataSource: DataSource;
+  revocations: AccessRevocations;
 }
 
 /** In-memory tables with the defaults and relations the migration gives the real ones. */
@@ -144,6 +148,7 @@ export function createHubRepositories(): HubRepositories {
         [SiteTicketEntity, tickets],
       ]),
     ),
+    revocations: new AccessRevocations(),
   };
 }
 

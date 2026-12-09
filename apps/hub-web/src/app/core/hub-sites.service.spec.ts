@@ -38,6 +38,18 @@ describe('HubSitesService', () => {
     expect(await people).toEqual([VERA]);
   });
 
+  it('asks for a ticket to open a site', async () => {
+    const asking = sites.requestTicket('taldain');
+    const ticketRequest = http.expectOne('/api/sites/taldain/ticket');
+    expect(ticketRequest.request.method).toBe('POST');
+    const ticket = {
+      ticket: 'abc',
+      enterUrl: 'https://taldain.tempestas.app/.hub/enter?ticket=abc',
+    };
+    ticketRequest.flush(ticket);
+    expect(await asking).toEqual(ticket);
+  });
+
   it('grants only the viewer role, and revokes by person', async () => {
     const granting = sites.grantViewer('taldain', VERA.email);
     const grantRequest = http.expectOne('/api/sites/taldain/grants');

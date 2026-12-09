@@ -1,13 +1,20 @@
 import type { ReadSetting } from '../common/postgres-connection';
 
 const DEFAULT_PORT = 7100;
+// The port every leader serves its dashboard and API on.
+const DEFAULT_LEADER_PORT = 7000;
 const MINIMUM_SESSION_KEY_BYTES = 32;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const CALLBACK_PATH = '/api/auth/callback';
+const MAXIMUM_PORT = 65_535;
 
 export interface HubConfig {
   port: number;
   publicOrigin: URL;
+  /** Each site is served at its slug as a subdomain of this origin's host, with its scheme and port. */
+  siteOrigin: URL;
+  /** Where the hub reaches a site's leader, at the address the owner entered. */
+  leaderPort: number;
   callbackUrl: URL;
   ownerEmail: string;
   sessionKey: Buffer;
@@ -26,6 +33,10 @@ export function readHubConfig(readSetting: ReadSetting): HubConfig {
   return {
     port: Number(readSetting('PORT') ?? DEFAULT_PORT),
     publicOrigin,
+    siteOrigin: readSetting('HUB_SITE_ORIGIN')?.trim()
+      ? readOrigin(readSetting, 'HUB_SITE_ORIGIN')
+      : publicOrigin,
+    leaderPort: readPort(readSetting, 'HUB_LEADER_PORT', DEFAULT_LEADER_PORT),
     callbackUrl: new URL(CALLBACK_PATH, publicOrigin),
     ownerEmail: normalizeEmail(readRequired(readSetting, 'HUB_OWNER_EMAIL')),
     sessionKey: readSessionKey(readSetting),
@@ -46,6 +57,22 @@ function readRequired(readSetting: ReadSetting, name: string): string {
     throw new HubConfigError(`${name} is not set`);
   }
   return value;
+}
+
+function readPort(
+  readSetting: ReadSetting,
+  name: string,
+  fallback: number,
+): number {
+  const value = readSetting(name)?.trim();
+  if (!value) {
+    return fallback;
+  }
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > MAXIMUM_PORT) {
+    throw new HubConfigError(`${name} is not a port: ${value}`);
+  }
+  return port;
 }
 
 function readUrl(readSetting: ReadSetting, name: string): URL {

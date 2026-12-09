@@ -10,12 +10,16 @@ import type {
   SiteGrantEventEntity,
 } from './models';
 
-export function toHubSite(site: SiteEntity): HubSite {
-  return { slug: site.slug, displayName: site.displayName };
+export function toHubSite(site: SiteEntity, hasViewerGrant: boolean): HubSite {
+  return { slug: site.slug, displayName: site.displayName, hasViewerGrant };
 }
 
 export function toHubManagedSite(site: SiteEntity): HubManagedSite {
-  return { ...toHubSite(site), leaderAddress: site.leaderAddress };
+  return {
+    slug: site.slug,
+    displayName: site.displayName,
+    leaderAddress: site.leaderAddress,
+  };
 }
 
 /** Expects the grant loaded with its person and granter. */

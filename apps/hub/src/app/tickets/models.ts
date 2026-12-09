@@ -5,6 +5,7 @@ import {
   ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { SessionEntity } from '../auth/models';
 import { PersonEntity } from '../people/models';
 
 @Entity({ name: 'site_tickets' })
@@ -21,6 +22,14 @@ export class SiteTicketEntity {
   @ManyToOne(() => PersonEntity, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'person_id' })
   person?: PersonEntity;
+
+  /** The hub session that asked for it; the site's cookie lasts no longer than this session. */
+  @Column({ name: 'session_id', type: 'uuid' })
+  sessionId!: string;
+
+  @ManyToOne(() => SessionEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'session_id' })
+  session?: SessionEntity;
 
   @Column({ name: 'site_slug', type: 'text' })
   siteSlug!: string;

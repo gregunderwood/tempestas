@@ -23,6 +23,6 @@ import { SitesService } from './sites.service';
   ],
   controllers: [SitesController, SiteTicketsController],
   providers: [SitesService, GrantsService, SiteHandOffService],
-  exports: [SitesService, GrantsService],
+  exports: [SitesService, GrantsService, SiteHandOffService],
 })
 export class SitesModule {}

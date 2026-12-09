@@ -36,7 +36,22 @@ describe('readHubConfig', () => {
     ).toThrow(HubConfigError);
   });
 
+  it('serves sites under the public origin and reaches leaders on port 7000 unless told otherwise', () => {
+    const config = readWith({});
+    expect(config.siteOrigin.href).toBe('https://tempestas.app/');
+    expect(config.leaderPort).toBe(7000);
+    const local = readWith({
+      HUB_SITE_ORIGIN: 'http://localhost:7100/ignored',
+      HUB_LEADER_PORT: '7300',
+    });
+    expect(local.siteOrigin.href).toBe('http://localhost:7100/');
+    expect(local.leaderPort).toBe(7300);
+  });
+
   it.each([
+    ['HUB_SITE_ORIGIN', 'http://sites.example', 'must be https'],
+    ['HUB_LEADER_PORT', '70000', 'not a port'],
+    ['HUB_LEADER_PORT', 'seven', 'not a port'],
     ['HUB_OWNER_EMAIL', undefined, 'HUB_OWNER_EMAIL is not set'],
     ['HUB_SESSION_KEY', 'too-short', 'at least 32 bytes'],
     ['OIDC_ISSUER_URL', 'not a url', 'not a URL'],

@@ -4,12 +4,18 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { configureHubApp, HUB_APP_OPTIONS } from './hub-app';
+import { SiteRequestHandler } from './proxy/site-request-handler';
 
 const ONE_REQUEST_A_MINUTE = { ttl: 60_000, limit: 1 };
 const HTTP_OK = 200;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const FIRST_VISITOR = '203.0.113.10';
 const SECOND_VISITOR = '203.0.113.20';
+const NO_SITE_HERE = {
+  handleRequest: (_request: unknown, _response: unknown, next: () => void) =>
+    next(),
+  handleUpgrade: () => undefined,
+};
 
 @Controller('probe')
 class ProbeController {
@@ -27,7 +33,10 @@ describe('the hub behind Caddy', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([ONE_REQUEST_A_MINUTE])],
       controllers: [ProbeController],
-      providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+      providers: [
+        { provide: APP_GUARD, useClass: ThrottlerGuard },
+        { provide: SiteRequestHandler, useValue: NO_SITE_HERE },
+      ],
     }).compile();
     app =
       moduleRef.createNestApplication<NestExpressApplication>(HUB_APP_OPTIONS);

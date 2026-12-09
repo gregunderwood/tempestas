@@ -60,6 +60,7 @@ describe('SignInService, end to end against the fake issuer', () => {
       tables.refreshTokens.asRepository(),
       config,
       tables.clock,
+      tables.revocations,
     );
     signIn = new SignInService(
       new SignInAttemptsService(tables.attempts.asRepository(), tables.clock),
