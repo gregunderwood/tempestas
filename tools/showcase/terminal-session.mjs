@@ -15,11 +15,15 @@ import { readCapturePlan, selectEvidence } from './capture-plan.mjs';
 import { capitalize } from './markdown-text.mjs';
 import { TerminalScreen } from './terminal-screen.mjs';
 import {
-  DEV_BOXES,
-  listTypedSecrets,
-  listTypedTexts,
-  parseTypedSteps,
-} from './typed-steps.mjs';
+  ASSIGNMENT_INSIDE_WORD,
+  RECORDING_MODE_VARIABLE,
+  REAL_HOSTS,
+  describeTypedScriptRefusals,
+  findRealHostsNamed,
+} from './real-hosts.mjs';
+import { parseTypedSteps } from './typed-steps.mjs';
+
+export { REAL_HOSTS, findRealHostsNamed };
 
 export const TERMINAL_KIND = 'terminal';
 export const TERMINAL_MARKER_PREFIX = '<!-- showcase-terminal:';
@@ -28,7 +32,6 @@ export const TERMINAL_TYPE = 'xterm-256color';
 export const PAUSE_SECONDS_AT_MOST = 2;
 export const PROMPT_SECONDS = 1;
 export const SHORTEST_MASKABLE_VALUE = 4;
-export const REAL_HOSTS = ['elantris', 'patji', 'braize', 'taldain'];
 export const SESSION_FILES = {
   cast: 'terminal.cast',
   data: 'terminal.json',
@@ -53,7 +56,6 @@ const EXIT_CODE_ENTRY = /^H \S+ EXIT_CODE (-?\d+)$/;
 const SHELL_SAFE_WORD = /^[\w@%+=:,./-]+$/;
 const SHELL_SAFE_STAND_IN = 'x';
 const ASSIGNMENT_WORD = /^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/;
-const ASSIGNMENT_INSIDE_WORD = /(?:^|[^\w-])([A-Za-z_][A-Za-z0-9_]*)=/g;
 const ENV_COMMAND = 'env';
 const ENV_OPTION = /^-/;
 const ENV_OPTIONS_TAKING_A_WORD = new Set(['-u', '--unset', '-C', '--chdir']);
@@ -114,13 +116,6 @@ export function formatMaskedCommandLine(commandWords, secretVariables) {
       maskedWords.flatMap((maskedWord) => maskedWord.maskedPatterns),
     ),
   };
-}
-
-export function findRealHostsNamed(commandWords) {
-  const commandLine = commandWords.join(' ');
-  return REAL_HOSTS.filter((host) =>
-    new RegExp(`\\b${host}\\b`, 'i').test(commandLine),
-  );
 }
 
 // The environment's secret-looking variables, plus any NAME=value the command line itself sets.
@@ -187,6 +182,11 @@ export function describeRefusals(
       `the command names the real host ${hosts.join(', ')}. Record against the local stack or a virtual environment instead.`,
     );
   }
+  if (commandWords.some((word) => word.includes(RECORDING_MODE_VARIABLE))) {
+    refusals.push(
+      `the command sets ${RECORDING_MODE_VARIABLE}, which only terminal.sh sets.`,
+    );
+  }
   if (typedSession) {
     refusals.push(
       ...describeTypedSessionRefusals(typedSession, {
@@ -234,68 +234,18 @@ function describeTypedSessionRefusals(
   if (!typedSession.stepsFile) {
     return ['the typed session names no steps file.'];
   }
-  const script = parseTypedSteps(readStepsFile(typedSession.stepsFile));
-  return [
-    ...describeSessionHostRefusals(script.host, isLocal),
-    ...describeTypedTextRefusals(script),
-    ...describeTypedSecretRefusals(script, environment),
-  ];
-}
-
-function describeSessionHostRefusals(host, isLocal) {
-  if (host === null) return [];
-  if (!DEV_BOXES.includes(host)) {
+  let stepsText;
+  try {
+    stepsText = readStepsFile(typedSession.stepsFile);
+  } catch (error) {
     return [
-      `the typed session opens on ${host}, which is not a dev box. Only ${DEV_BOXES.join(', ')} can be recorded.`,
+      `cannot read the steps file ${typedSession.stepsFile} (${error.code ?? error.message}).`,
     ];
   }
-  if (!isLocal) {
-    return [
-      `the typed session opens on ${host}, a real host, so it records only under --local, which uploads and posts nothing.`,
-    ];
-  }
-  return [];
-}
-
-function describeTypedTextRefusals(script) {
-  const typedTexts = listTypedTexts(script);
-  const refusals = [];
-  const hosts = findRealHostsNamed(typedTexts).filter(
-    (host) => host !== script.host,
-  );
-  if (hosts.length > 0) {
-    refusals.push(
-      `the typed session types the real host ${hosts.join(', ')}. A session stays on its own host.`,
-    );
-  }
-  const typedCredentials = listUnique(typedTexts.flatMap(findCredentialsSetIn));
-  if (typedCredentials.length > 0) {
-    refusals.push(
-      `the typed session types a value for ${typedCredentials.join(', ')}, where it cannot be masked. Type it with type-secret from an environment variable instead.`,
-    );
-  }
-  return refusals;
-}
-
-// Only a value whose variable looks like a credential is masked, so any other name would be recorded in clear.
-function describeTypedSecretRefusals(script, environment) {
-  return listTypedSecrets(script).flatMap((variable) => {
-    if (!isSecretLookingName(variable)) {
-      return [
-        `type-secret reads ${variable}, which does not look like a credential, so its value would not be masked. Name it like one, such as ${variable}_PASSWORD.`,
-      ];
-    }
-    if (!environment[variable]) {
-      return [`type-secret reads ${variable}, which is not set.`];
-    }
-    return [];
+  return describeTypedScriptRefusals(parseTypedSteps(stepsText), {
+    isLocal,
+    environment,
   });
-}
-
-function findCredentialsSetIn(text) {
-  return [...text.matchAll(ASSIGNMENT_INSIDE_WORD)]
-    .map((match) => match[1])
-    .filter(isSecretLookingName);
 }
 
 function readUtf8(file) {

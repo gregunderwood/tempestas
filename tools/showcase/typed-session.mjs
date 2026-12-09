@@ -9,7 +9,11 @@ import { TEMPOS, planTyping } from './pacing.mjs';
 import { TERMINAL_SIZE } from './terminal-session.mjs';
 import { TerminalScreen } from './terminal-screen.mjs';
 import {
-  DEV_BOXES,
+  PULL_REQUEST_RECORDING,
+  RECORDING_MODE_VARIABLE,
+  describeTypedScriptRefusals,
+} from './real-hosts.mjs';
+import {
   KEYS,
   WAIT_SECONDS_BY_DEFAULT,
   parseTypedSteps,
@@ -30,7 +34,7 @@ const ESCAPE_SEQUENCE = new RegExp(
     `${ESCAPE}\\[[0-?]*[ -/]*[@-~]`,
     `${ESCAPE}\\][^${BELL}${ESCAPE}]*(?:${BELL}|${ESCAPE}\\\\)`,
     `${ESCAPE}[()][0-9A-Za-z]`,
-    `${ESCAPE}[@-Z\\\\-_]`,
+    `${ESCAPE}[0-~]`,
   ].join('|'),
   'g',
 );
@@ -45,11 +49,17 @@ export function buildSessionCommand(host) {
   return `stty cols ${TERMINAL_SIZE.columns} rows ${TERMINAL_SIZE.rows}; ${shell}`;
 }
 
-export function refuseUnlessDevBox(host) {
-  if (host === null || DEV_BOXES.includes(host)) return;
-  throw new Error(
-    `refusing to open a session on ${host}: a typed session runs only on a dev box (${DEV_BOXES.join(', ')}) or locally.`,
-  );
+// Checked here as well as in terminal.sh's check, since a session wrapped in another command reaches this runner unseen.
+export function refuseUnlessAllowed(script, environment) {
+  const isLocal =
+    environment[RECORDING_MODE_VARIABLE] !== PULL_REQUEST_RECORDING;
+  const refusals = describeTypedScriptRefusals(script, {
+    isLocal,
+    environment,
+  });
+  if (refusals.length > 0) {
+    throw new Error(`refusing to run: ${refusals.join(' Also, ')}`);
+  }
 }
 
 export function stripEscapeSequences(text) {
@@ -81,6 +91,7 @@ export class TypedSession {
 
   // A wait looks only at what was printed after the last key, so an earlier prompt never satisfies it.
   send(text) {
+    if (this.hasEnded) throw new Error('the session ended before this step');
     this.printedSinceInput = '';
     this.sendInput(text);
   }
@@ -183,16 +194,23 @@ function readSecret(variable, environment) {
 
 async function runTypedSession(stepsFile) {
   const script = parseTypedSteps(readFileSync(stepsFile, 'utf8'));
-  refuseUnlessDevBox(script.host);
+  refuseUnlessAllowed(script, process.env);
   const child = spawn(
     'script',
-    ['--quiet', '--command', buildSessionCommand(script.host), '/dev/null'],
+    [
+      '--quiet',
+      '--return',
+      '--command',
+      buildSessionCommand(script.host),
+      '/dev/null',
+    ],
     { stdio: ['pipe', 'pipe', 'inherit'] },
   );
   const session = new TypedSession({
     sendInput: (text) => child.stdin.write(text),
     showOutput: (text) => process.stdout.write(text),
   });
+  child.stdin.on('error', () => session.end());
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (text) => session.receive(text));
   const exited = new Promise((resolve) =>

@@ -9,6 +9,10 @@ const EXTENDED_COLOUR = 38;
 const EXTENDED_BACKGROUND = 48;
 const PALETTE_COLOUR_MODE = 5;
 const RGB_COLOUR_MODE = 2;
+const PRIVATE_MODE_PREFIX = '?';
+const ALTERNATE_SCREEN_MODES = new Set([47, 1047, 1049]);
+const SET_MODE = 'h';
+const RESET_MODE = 'l';
 
 export const ANSI_COLOURS = [
   '#1d1f21',
@@ -97,6 +101,7 @@ export class TerminalScreen {
     this.isWrapPending = false;
     this.style = PLAIN_STYLE;
     this.unfinishedSequence = '';
+    this.savedMainScreen = null;
   }
 
   write(text) {
@@ -175,7 +180,10 @@ export class TerminalScreen {
       this.cursorRow += 1;
       return;
     }
-    this.scrolledOff.push(readLineText(this.lines.shift()));
+    const lineScrolledOff = this.lines.shift();
+    if (!this.isOnAlternateScreen()) {
+      this.scrolledOff.push(readLineText(lineScrolledOff));
+    }
     this.lines.push(this.createBlankLine());
   }
 
@@ -215,7 +223,10 @@ export class TerminalScreen {
   }
 
   runControlSequence(parameterText, final) {
-    if (parameterText.startsWith('?')) return;
+    if (parameterText.startsWith(PRIVATE_MODE_PREFIX)) {
+      this.setPrivateModes(parameterText.slice(1), final);
+      return;
+    }
     const parameters = parameterText
       .split(';')
       .map((parameter) => (parameter === '' ? null : Number(parameter)));
@@ -236,6 +247,41 @@ export class TerminalScreen {
       J: () => this.eraseInDisplay(parameters[0] ?? 0),
     };
     controlSequences[final]?.();
+  }
+
+  // A full-screen program such as a menu draws on the alternate screen, and leaving it brings back what was there before.
+  setPrivateModes(parameterText, final) {
+    const isAlternateScreen = parameterText
+      .split(';')
+      .some((parameter) => ALTERNATE_SCREEN_MODES.has(Number(parameter)));
+    if (!isAlternateScreen) return;
+    if (final === SET_MODE) this.enterAlternateScreen();
+    if (final === RESET_MODE) this.leaveAlternateScreen();
+  }
+
+  isOnAlternateScreen() {
+    return this.savedMainScreen !== null;
+  }
+
+  enterAlternateScreen() {
+    if (this.isOnAlternateScreen()) return;
+    this.savedMainScreen = {
+      lines: this.lines,
+      cursorRow: this.cursorRow,
+      cursorColumn: this.cursorColumn,
+    };
+    this.lines = [...Array(this.rows)].map(() => this.createBlankLine());
+  }
+
+  leaveAlternateScreen() {
+    if (!this.isOnAlternateScreen()) return;
+    ({
+      lines: this.lines,
+      cursorRow: this.cursorRow,
+      cursorColumn: this.cursorColumn,
+    } = this.savedMainScreen);
+    this.savedMainScreen = null;
+    this.isWrapPending = false;
   }
 
   applyGraphicRendition(parameters) {

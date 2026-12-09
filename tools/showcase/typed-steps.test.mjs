@@ -57,6 +57,16 @@ describe('refusing a step script it cannot follow', () => {
   const refusals = [
     ['an unknown step', 'press Enter', /line 1: unknown step "press"/],
     ['an unknown key', 'key Home', /line 1: key needs a key/],
+    [
+      'a key named after an object method',
+      'key toString',
+      /line 1: key needs a key/,
+    ],
+    [
+      'a step named after an object method',
+      'constructor hi',
+      /line 1: unknown step "constructor"/,
+    ],
     ['a count of none', 'key Down 0', /line 1: key needs a key/],
     ['a pause of nothing', 'pause 0', /line 1: pause needs a number/],
     ['a timeout in words', 'timeout soon', /line 1: timeout needs a number/],

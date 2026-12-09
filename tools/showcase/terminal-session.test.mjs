@@ -626,6 +626,43 @@ describe('the host rule for a typed session', () => {
     );
   });
 
+  it('refuses a steps file it cannot read, naming it', () => {
+    assert.deepEqual(
+      describeRefusals({}, TYPED_COMMAND, {
+        readStepsFile: () => {
+          throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+        },
+      }),
+      ['cannot read the steps file install.steps (ENOENT).'],
+    );
+  });
+
+  it('refuses a command that sets where the recording goes', () => {
+    assert.match(
+      describeRefusals(
+        {},
+        [
+          'env',
+          'SHOWCASE_TERMINAL_RECORDING=local',
+          'node',
+          'tools/showcase/typed-session.mjs',
+          'install.steps',
+        ],
+        { readStepsFile: () => 'host taldain\n' },
+      ).join(' '),
+      /sets SHOWCASE_TERMINAL_RECORDING, which only terminal.sh sets/,
+    );
+  });
+
+  it('refuses a typed secret whose value names a real host', () => {
+    assert.match(
+      describeTypedRefusals('type-secret DEMO_PASSWORD\n', {
+        environment: { DEMO_PASSWORD: 'ssh-to-elantris' },
+      }).join(' '),
+      /DEMO_PASSWORD, whose value names the real host elantris/,
+    );
+  });
+
   it('refuses a typed session that names no steps file', () => {
     assert.deepEqual(
       describeRefusals({}, ['node', 'tools/showcase/typed-session.mjs']),

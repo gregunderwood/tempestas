@@ -11,7 +11,7 @@ import {
   TypedSession,
   buildSessionCommand,
   performSteps,
-  refuseUnlessDevBox,
+  refuseUnlessAllowed,
   stripEscapeSequences,
 } from './typed-session.mjs';
 import { KEYS, parseTypedSteps } from './typed-steps.mjs';
@@ -111,6 +111,18 @@ describe('typing at a human pace', () => {
   });
 });
 
+describe('a session that has ended', () => {
+  it('refuses to type into it', async () => {
+    const { session } = createRecordingSession();
+    const { context } = createContext();
+    session.end();
+    await assert.rejects(
+      performSteps(parseTypedSteps('key Enter').steps, session, context),
+      /line 1, key: the session ended before this step/,
+    );
+  });
+});
+
 describe('waiting for the screen', () => {
   it('goes on once the text is printed, through colour codes', async () => {
     const { session } = createRecordingSession();
@@ -161,6 +173,13 @@ describe('waiting for the screen', () => {
     await assert.rejects(waited, /the session ended first/);
   });
 
+  it('strips cursor saves and keypad modes', () => {
+    assert.equal(
+      stripEscapeSequences('\u001b7\u001b=ready\u001b>\u001b8'),
+      'ready',
+    );
+  });
+
   it('strips colour, cursor and title sequences', () => {
     assert.equal(
       stripEscapeSequences(
@@ -183,12 +202,33 @@ describe('where a typed session opens', () => {
     assert.match(buildSessionCommand(null), /bash --noprofile --norc -i$/);
   });
 
-  it('refuses any host that is not a dev box', () => {
-    refuseUnlessDevBox('taldain');
-    refuseUnlessDevBox(null);
-    for (const host of ['elantris', 'patji', 'braize', 'example.com']) {
-      assert.throws(() => refuseUnlessDevBox(host), /not|only on a dev box/);
-    }
+  it('runs on the dev box only when the recording stays here', () => {
+    const onTaldain = parseTypedSteps('host taldain\ntype hostname');
+    refuseUnlessAllowed(onTaldain, {});
+    refuseUnlessAllowed(onTaldain, { SHOWCASE_TERMINAL_RECORDING: 'local' });
+    assert.throws(
+      () =>
+        refuseUnlessAllowed(onTaldain, {
+          SHOWCASE_TERMINAL_RECORDING: 'pull-request',
+        }),
+      /refusing to run: the typed session opens on taldain, a real host, so it records only under --local/,
+    );
+  });
+
+  for (const host of ['elantris', 'patji', 'braize']) {
+    it(`refuses ${host}, even when the recording stays here`, () => {
+      assert.throws(
+        () => refuseUnlessAllowed(parseTypedSteps(`host ${host}`), {}),
+        new RegExp(`opens on ${host}, which is not a dev box`),
+      );
+    });
+  }
+
+  it('refuses a local session that types its way to a real host', () => {
+    assert.throws(
+      () => refuseUnlessAllowed(parseTypedSteps('type ssh elantris'), {}),
+      /types the real host elantris/,
+    );
   });
 });
 
@@ -209,6 +249,21 @@ describe('a typed session in a real pty', { skip: !hasScript }, () => {
       });
       assert.match(printed, /echo typed-\$\(\(40 \+ 2\)\)/);
       assert.match(printed, /typed-42/);
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+
+  it('exits with the status the session ended with', () => {
+    const workDir = mkdtempSync(join(tmpdir(), 'typed-session-'));
+    try {
+      const stepsFile = join(workDir, 'fails.steps');
+      writeFileSync(stepsFile, 'wait $\ntype exit 3\n');
+      const run = spawnSync('node', [TYPED_SESSION_SCRIPT, stepsFile], {
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      assert.equal(run.status, 3);
     } finally {
       rmSync(workDir, { recursive: true, force: true });
     }

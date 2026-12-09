@@ -395,11 +395,15 @@ tools/showcase/terminal.sh <pr> <id> -- node tools/showcase/typed-session.mjs to
 - **`type` types at the walkthroughs' pace** from `pacing.mjs`, a key at a time with a little
   jitter, and pastes a line too long to type in under 2 s. Then it presses Enter.
 - **`wait` looks only at what was printed after the last key**, colour codes ignored, so an earlier
-  prompt never satisfies it. A wait that times out, or that the session ends before, stops the
+  prompt never satisfies it. Over ssh the echo of what was typed can arrive after Enter, so wait
+  for text the command itself does not contain. A wait that times out, or that the session ends before, stops the
   session with the text it waited for and the screen's last lines, instead of typing into the wrong
   prompt.
 - **It runs on the dev box and nowhere else real.** `host` may name only a dev box, today taldain,
-  and only under `--local`, which uploads and posts nothing. elantris, patji and braize are refused
+  and only under `--local`, which uploads and posts nothing. [`real-hosts.mjs`](../tools/showcase/real-hosts.mjs)
+  holds the rule, and both `terminal.sh`'s check and the runner apply it; `terminal.sh` tells the
+  runner where the recording goes through `SHOWCASE_TERMINAL_RECORDING`, so a session wrapped in
+  another command is still held to it. elantris, patji and braize are refused
   everywhere, and so is a session that types another real host's name. Without `host` it runs in a
   local bash, under any mode.
 - **Typed text is masked like printed text.** `type-secret NAME` types the value of an environment

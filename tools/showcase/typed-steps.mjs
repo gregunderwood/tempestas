@@ -1,6 +1,5 @@
-// Reads a typed session's step script, for tools/showcase/typed-session.mjs and the host rule in terminal-session.mjs.
+// Reads a typed session's step script, for tools/showcase/typed-session.mjs and the host rule in real-hosts.mjs.
 
-export const DEV_BOXES = ['taldain'];
 export const WAIT_SECONDS_BY_DEFAULT = 30;
 export const KEYS = {
   Enter: '\r',
@@ -41,14 +40,16 @@ export function parseTypedSteps(text) {
     if (line.trim() === '' || COMMENT.test(line)) return;
     const lineNumber = index + 1;
     const [, keyword, argument = ''] = STEP_LINE.exec(line.trimStart());
-    const readStep = STEP_READERS[keyword];
-    if (!readStep) {
+    if (!Object.hasOwn(STEP_READERS, keyword)) {
       failOnLine(
         lineNumber,
         `unknown step "${keyword}". Steps: ${Object.keys(STEP_READERS).join(', ')}`,
       );
     }
-    const step = { ...readStep(argument, lineNumber), line: lineNumber };
+    const step = {
+      ...STEP_READERS[keyword](argument, lineNumber),
+      line: lineNumber,
+    };
     if (step.kind !== 'host') {
       steps.push(step);
       return;
@@ -103,7 +104,11 @@ function readWait(argument, lineNumber) {
 
 function readKey(argument, lineNumber) {
   const [name, count = '1', ...rest] = argument.split(/\s+/);
-  if (!(name in KEYS) || rest.length > 0 || !WHOLE_NUMBER.test(count)) {
+  if (
+    !Object.hasOwn(KEYS, name) ||
+    rest.length > 0 ||
+    !WHOLE_NUMBER.test(count)
+  ) {
     failOnLine(
       lineNumber,
       `key needs a key and an optional count, such as "key Down 2". Keys: ${Object.keys(KEYS).join(', ')}`,
