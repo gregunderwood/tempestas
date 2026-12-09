@@ -21,7 +21,6 @@ const WEB_SCHEMES = ['http:', 'https:'];
 const LOCAL_DOMAIN_SUFFIX = '.local';
 const EXAMPLE_BOX_ADDRESS = 'http://taldain:7000';
 
-// A box is named exactly, never given by number or under another domain, so an address cannot quietly point at a production box.
 export function readBoxName(address) {
   const hostname = new URL(address).hostname.toLowerCase();
   return hostname.endsWith(LOCAL_DOMAIN_SUFFIX)
@@ -29,6 +28,7 @@ export function readBoxName(address) {
     : hostname;
 }
 
+// A box is named exactly, never given by number or under another domain, so an address cannot quietly point at a production box.
 export function describeBoxAddressRefusals(address) {
   let url;
   try {
