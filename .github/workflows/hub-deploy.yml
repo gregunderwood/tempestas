@@ -1,0 +1,47 @@
+name: Deploy hub
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/hub/**
+      - apps/hub-web/**
+      - libs/domain/**
+      - deploy/hub/**
+      - infra/hub/package-lock.json
+      - package-lock.json
+      - .github/workflows/hub-deploy.yml
+  # Dispatch by hand with a commit SHA to roll back.
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA to deploy (defaults to the tip of main)
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-hub-production
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    # Named apart from the Gate workflow's own check, which a pull request runs and this one skips.
+    name: hub deploy gate
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/gate.yml
+
+  deploy:
+    needs: gate
+    # A merge waits for the gate; a rollback deploys a commit that already passed it.
+    if: ${{ !failure() && !cancelled() }}
+    uses: gregunderwood/nuwa/.github/workflows/deploy.yml@18c8b1f277772a6ec70224f843b42f17300f9591
+    with:
+      config-file: deploy/hub/nuwa.env
+      sha: ${{ inputs.sha || github.sha }}
+      environment: hub-production
+      environment-url: https://tempestas.app
+      smoke-check-script: deploy/hub/smoke-check.sh
+      package-dir: infra/hub
