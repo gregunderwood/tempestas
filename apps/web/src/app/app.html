@@ -5,7 +5,7 @@
     [class.temp-rail-open]="menuOpen()"
     aria-label="Main"
   >
-    <span class="temp-brand">tempestas</span>
+    <span class="temp-brand">{{ siteName() }}</span>
 
     <ul class="temp-rail-links">
       @for (link of navLinks; track link.path) {
@@ -16,19 +16,40 @@
           routerLinkActive="temp-rail-link-active"
           ariaCurrentWhenActive="page"
         >
-          <svg
-            class="temp-glyph"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path [attr.d]="link.glyph" />
-          </svg>
+          <ng-container
+            *ngTemplateOutlet="glyph; context: { $implicit: link.glyph }"
+          />
           <span>{{ link.label }}</span>
         </a>
       </li>
       }
     </ul>
+
+    @if (hubContext(); as hub) {
+    <div class="temp-hub" role="group" aria-label="Through the hub">
+      @if (hub.otherSites.length > 0) {
+      <span class="temp-hub-heading" id="temp-hub-other-sites">Your other sites</span>
+      <ul class="temp-rail-links" aria-labelledby="temp-hub-other-sites">
+        @for (otherSite of hub.otherSites; track otherSite.slug) {
+        <li>
+          <a class="temp-rail-link" [href]="otherSite.openAddress">
+            <ng-container
+              *ngTemplateOutlet="glyph; context: { $implicit: siteGlyph }"
+            />
+            <span>{{ otherSite.displayName }}</span>
+          </a>
+        </li>
+        }
+      </ul>
+      }
+      <a class="temp-rail-link" [href]="hub.allSitesAddress">
+        <ng-container
+          *ngTemplateOutlet="glyph; context: { $implicit: allSitesGlyph }"
+        />
+        <span>All sites</span>
+      </a>
+    </div>
+    }
 
     <span class="temp-rail-foot">
       <ng-container *ngTemplateOutlet="liveIndicator" />
@@ -119,4 +140,10 @@
     <span class="temp-link-dot" aria-hidden="true"></span>
     <span class="temp-link-label">{{ connected() ? 'live' : 'offline' }}</span>
   </span>
+</ng-template>
+
+<ng-template #glyph let-path>
+  <svg class="temp-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path [attr.d]="path" />
+  </svg>
 </ng-template>

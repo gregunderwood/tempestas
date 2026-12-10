@@ -4,6 +4,7 @@ import type { Duplex } from 'node:stream';
 import {
   HUB_PAGE_PATHS,
   SIGN_IN_REFUSAL_QUERY,
+  SITE_CONTEXT_PATH,
   SITE_ENTRY_PATH,
   SITE_TICKET_QUERY,
   type SiteRefusal,
@@ -14,7 +15,7 @@ import type { HubConfig } from '../config/hub-config';
 import type { SiteEntity } from '../sites/models';
 import { isUnderSiteOrigin, readSiteSlug } from '../sites/site-address';
 import { LeaderForwarder } from './leader-forwarder';
-import { SiteAccessService } from './site-access.service';
+import { SiteAccessService, type SiteViewer } from './site-access.service';
 import { SiteConnectionsService } from './site-connections.service';
 import {
   readCookieFromHeader,
@@ -42,12 +43,12 @@ import {
 
 // The hub's own paths on a site's subdomain; the dashboard has nothing under them.
 const HUB_PATH_PREFIX = '/.hub/';
-const ENTRY_METHOD = 'GET';
+const HUB_PATH_METHOD = 'GET';
 const ADDRESS_BASE = 'http://site.invalid';
 
 /**
  * Everything on a site's subdomain, in this order: the viewer rule, the site, the hub's own entry
- * path, a live grant, and only then the leader.
+ * path, a live grant, the hub's own context path, and only then the leader.
  */
 @Injectable()
 export class SiteRequestHandler {
@@ -129,6 +130,10 @@ export class SiteRequestHandler {
       this.refuseAccess(request, response);
       return;
     }
+    if (isContextRequest(request)) {
+      await this.answerContext(viewer, response);
+      return;
+    }
     this.forwarder.forwardRequest(viewer, request, response, checkedAt);
   }
 
@@ -185,6 +190,16 @@ export class SiteRequestHandler {
     response.redirect('/');
   }
 
+  private async answerContext(
+    viewer: SiteViewer,
+    response: Response,
+  ): Promise<void> {
+    const context = await this.access.describeContext(viewer);
+    // It names the person's other sites, so no cache may keep it past a revoke.
+    response.set('cache-control', 'no-store');
+    response.json(context);
+  }
+
   private refuseAccess(request: Request, response: Response): void {
     if (!isPageNavigation(request)) {
       answerWithError(response, HTTP_FORBIDDEN, SITE_ACCESS_DENIED);
@@ -214,13 +229,23 @@ function pathOf(request: IncomingMessage): string {
   return new URL(request.url ?? '/', ADDRESS_BASE).pathname;
 }
 
+function isHubPathRequest(request: IncomingMessage, path: string): boolean {
+  return request.method === HUB_PATH_METHOD && pathOf(request) === path;
+}
+
 function isEntryRequest(request: IncomingMessage): boolean {
-  return request.method === ENTRY_METHOD && pathOf(request) === SITE_ENTRY_PATH;
+  return isHubPathRequest(request, SITE_ENTRY_PATH);
+}
+
+function isContextRequest(request: IncomingMessage): boolean {
+  return isHubPathRequest(request, SITE_CONTEXT_PATH);
 }
 
 function isOtherHubPath(request: IncomingMessage): boolean {
   return (
-    pathOf(request).startsWith(HUB_PATH_PREFIX) && !isEntryRequest(request)
+    pathOf(request).startsWith(HUB_PATH_PREFIX) &&
+    !isEntryRequest(request) &&
+    !isContextRequest(request)
   );
 }
 

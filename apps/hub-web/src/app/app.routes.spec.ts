@@ -62,6 +62,12 @@ describe('the hub routes', () => {
     expect(signedOut.url).toBe('/sign-in');
   });
 
+  it('open a site by name only for someone signed in', async () => {
+    const signedOut = routerSignedInAs(null);
+    await signedOut.navigateByUrl('/sites/taldain/open');
+    expect(signedOut.url).toBe('/sign-in');
+  });
+
   it('show the refusal page to anyone, and send unknown paths home', async () => {
     const router = routerSignedInAs(null);
     await router.navigateByUrl('/refused');
