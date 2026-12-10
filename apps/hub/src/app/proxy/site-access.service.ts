@@ -98,7 +98,7 @@ export class SiteAccessService {
 
   /** Names only the sites the viewer holds a live grant on, read afresh like every other check here. */
   async describeContext(viewer: SiteViewer): Promise<HubSiteContext> {
-    const grantedSites = await this.grants.listGrantedSites(viewer.personId);
+    const grantedSites = await this.sites.listGrantedSites(viewer.personId);
     return buildSiteContext(
       viewer.site,
       grantedSites,

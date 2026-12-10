@@ -140,12 +140,13 @@ Through the hub, a site's dashboard names its site in the side menu, links **All
 `https://tempestas.app/sites`, and lists the person's other sites when there is more than one. It
 finds out by asking `GET /.hub/context` once at startup:
 
-| Answered by  | When                                           | Body                                                                                                 |
-| ------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| the hub, 200 | a live viewer, after the same check as above   | `{ site: { slug, displayName }, allSitesAddress, otherSites: [{ slug, displayName, openAddress }] }` |
-| the hub, 403 | signed out, revoked, or another site's cookie  | `SITE_ACCESS_DENIED`                                                                                 |
-| the hub, 404 | any other `/.hub/` path, or a method but `GET` | `NOT_FOUND`                                                                                          |
-| the leader   | on the LAN or over Tailscale, with no hub      | its own page, or a 404                                                                               |
+| Answered by  | When                                          | Body                                                                                                 |
+| ------------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| the hub, 200 | a live viewer, after the same check as above  | `{ site: { slug, displayName }, allSitesAddress, otherSites: [{ slug, displayName, openAddress }] }` |
+| the hub, 403 | signed out, revoked, or another site's cookie | `SITE_ACCESS_DENIED`                                                                                 |
+| the hub, 404 | any other `/.hub/` path, or `HEAD`            | `NOT_FOUND`                                                                                          |
+| the hub, 403 | `POST` or any other change                    | `VIEWER_READ_ONLY`, from the viewer rule before anything else                                        |
+| the leader   | on the LAN or over Tailscale, with no hub     | its own page, or a 404                                                                               |
 
 `otherSites` holds only the sites the person holds a live grant on, this one left out, read afresh
 on each request and sent `no-store`. The dashboard takes anything but that JSON as no hub and shows

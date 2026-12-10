@@ -18,6 +18,7 @@ require_hub_ports_free() {
   require_free_port "$SERVER_PORT"
   require_free_port "$WEB_PORT"
   require_free_port "$ISSUER_PORT"
+  require_free_port "$LEADER_PORT"
 }
 
 require_hub_database_absent() {
@@ -74,7 +75,6 @@ start_fake_issuer() {
 start_fake_leader() {
   local label=$1
   say "Building the dashboard and starting the fake leader on port $LEADER_PORT"
-  require_free_port "$LEADER_PORT"
   run_nx build web >"$WORK_DIR/$label-web-build.log" 2>&1 || fail_with_log "the dashboard build failed" "$label-web-build.log"
   setsid env NX_WORKSPACE_ROOT_PATH="$CHECKOUT" NX_DAEMON=false \
     FAKE_LEADER_PORT="$LEADER_PORT" FAKE_LEADER_DASHBOARD="$CHECKOUT/dist/apps/web/browser" \

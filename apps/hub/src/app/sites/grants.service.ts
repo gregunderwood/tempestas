@@ -89,14 +89,6 @@ export class GrantsService {
     return this.grants.findOneBy({ siteId, personId });
   }
 
-  async listGrantedSites(personId: string): Promise<SiteEntity[]> {
-    const grants = await this.grants.find({
-      where: { personId },
-      relations: { site: true },
-    });
-    return grants.flatMap((grant) => (grant.site ? [grant.site] : []));
-  }
-
   async listAccess(): Promise<HubSiteAccess[]> {
     const [sites, grants, events] = await Promise.all([
       this.sites.listAll(),

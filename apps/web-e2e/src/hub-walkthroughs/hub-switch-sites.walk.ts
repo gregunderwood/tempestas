@@ -7,7 +7,7 @@ import {
   type Target,
   waitFor,
 } from 'ptah/walkthrough';
-import { actAsOwner, grantVisitor } from '../support/hub-owner';
+import { actAsOwner, grantVisitor, revokeVisitor } from '../support/hub-owner';
 import { walkthrough } from '../support/walkthrough';
 
 const HUB_ADDRESS =
@@ -51,6 +51,14 @@ walkthrough({
     await actAsOwner(browser, HUB_ADDRESS, async (owner) => {
       for (const slug of GRANTED_SITES) {
         await grantVisitor(owner, HUB_ADDRESS, slug);
+      }
+    });
+  },
+  // The hub walkthroughs share one stack, and the next one expects Vera to hold no grant.
+  cleanUp: async ({ browser }) => {
+    await actAsOwner(browser, HUB_ADDRESS, async (owner) => {
+      for (const slug of GRANTED_SITES) {
+        await revokeVisitor(owner, HUB_ADDRESS, slug);
       }
     });
   },
