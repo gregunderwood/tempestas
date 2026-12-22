@@ -27,6 +27,8 @@ UPGRADE_WAIT_SECONDS=180
 STAND_IN_PACKAGES=(tempestas-agent tempestas-server tempestas-mirror tempestas-hub)
 REUSED_STAND_IN_PACKAGE=tempestas-network-watchdog
 FAILING_RELEASE_PACKAGE=tempestas-hub
+DEPENDING_RELEASE_PACKAGE=tempestas-hub
+NEW_DEPENDENCY_PACKAGE=tempestas-mirror
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/release-files.sh"
@@ -49,7 +51,7 @@ remove_check_containers() {
 }
 
 build_stand_in_package() {
-  local output_folder="$1" package="$2" version="$3" package_root
+  local output_folder="$1" package="$2" version="$3" depends="${4:-}" package_root
   package_root="$(mktemp -d)"
   mkdir -p "$package_root/DEBIAN" "$package_root/usr/share/$package" "$package_root/etc"
   echo "$version" >"$package_root/usr/share/$package/version"
@@ -60,7 +62,8 @@ Package: $package
 Version: $version
 Architecture: all
 Maintainer: tempestas <packages@tempestas.invalid>
-Description: a stand-in for the upgrade check
+${depends:+Depends: $depends
+}Description: a stand-in for the upgrade check
  It holds only its own version.
 CONTROL
   dpkg-deb --root-owner-group --build "$package_root" "$output_folder/${package}_${version}_all.deb" >/dev/null
@@ -102,15 +105,17 @@ make_signing_key() {
   GNUPGHOME="$gnupg_home" gpg --batch --quiet --passphrase '' --quick-generate-key "$user_id" ed25519 sign never
 }
 
-# As releases carry them: every package each time, with one left unchanged from the release before; the newest
-# release's hub fails its install.
+# As releases carry them: every package each time, with one left unchanged from the release before; the second
+# release's hub needs the mirror, of which the newest release has a later version; the newest release's hub fails its
+# install.
 build_release_folders() {
   local first="$1" second="$2" third="$3" package
   mkdir -p "$first" "$second" "$third"
   for package in "${STAND_IN_PACKAGES[@]}"; do
     build_stand_in_package "$first" "$package" 9.0.0
-    build_stand_in_package "$second" "$package" 9.0.1
+    [ "$package" = "$DEPENDING_RELEASE_PACKAGE" ] || build_stand_in_package "$second" "$package" 9.0.1
   done
+  build_stand_in_package "$second" "$DEPENDING_RELEASE_PACKAGE" 9.0.1 "$NEW_DEPENDENCY_PACKAGE"
   build_stand_in_package "$first" "$REUSED_STAND_IN_PACKAGE" 9.0.0
   cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$first/"
   cp "$first/${REUSED_STAND_IN_PACKAGE}_9.0.0_all.deb" "$KEYRING_PACKAGE_FILE" "$second/"
@@ -118,6 +123,8 @@ build_release_folders() {
   cp "$second"/*.deb "$third/"
   rm "$third/${FAILING_RELEASE_PACKAGE}_9.0.1_all.deb"
   build_failing_stand_in_package "$third" "$FAILING_RELEASE_PACKAGE" 9.0.2
+  rm "$third/${NEW_DEPENDENCY_PACKAGE}_9.0.1_all.deb"
+  build_stand_in_package "$third" "$NEW_DEPENDENCY_PACKAGE" 9.0.2
 }
 
 # As a mirror serves a release: the newest index, signed, over its own packages and the earlier releases'.
@@ -384,6 +391,17 @@ put_box_on_release() {
   on_box "apt-get install -y -qq --allow-downgrades $package_versions >/dev/null"
 }
 
+# Prints "<previousVersion> <version>" of one package in a release status.
+read_release_status_entry() {
+  docker exec "$BOX" python3 -c '
+import json, sys
+status_file, wanted_package = sys.argv[1:]
+for entry in json.load(open(status_file))["packages"]:
+    if entry["package"] == wanted_package:
+        print(entry["previousVersion"], entry["version"])
+' "$STATUS_FILE" "$1"
+}
+
 show_status() {
   on_box "sed 's/^/      /' $STATUS_FILE"
 }
@@ -421,9 +439,10 @@ check_release_requests() {
   expect_installed "$REUSED_STAND_IN_PACKAGE" 9.0.0
   expect_installed "$UPGRADE_PACKAGE_NAME" "$NEXT_UPGRADE_VERSION"
   expect_installed "$KEYRING_PACKAGE_NAME" "$KEYRING_VERSION"
-  [ "$(on_box "dpkg-query -W -f '\${db:Status-Abbrev}' tempestas-mirror")" = "rc " ] ||
-    fail "the release request installed the mirror, which the box did not have"
-  echo "    tempestas-mirror, which the box did not have, is still not installed"
+  expect_installed "$NEW_DEPENDENCY_PACKAGE" 9.0.1
+  [ "$(read_release_status_entry "$NEW_DEPENDENCY_PACKAGE")" = " 9.0.1" ] ||
+    fail "status.json does not list the mirror the release's hub needed, with no version before"
+  echo "    $NEW_DEPENDENCY_PACKAGE, which the box did not have but the release's hub needs, came at the release's 9.0.1, not 9.0.2"
 
   expect_release_refused_unchanged "check-release-older release 9.0.0" "an older release, which would take the server back"
   put_box_on_release "tempestas-server=9.0.0"

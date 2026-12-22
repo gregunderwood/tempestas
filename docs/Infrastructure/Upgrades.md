@@ -3,10 +3,11 @@
 ## What it is
 
 An **upgrade** is the app asking a box to install one version of a tempestas package, or to move
-every tempestas package it has to one release. The server restarts partway through its own upgrade, and installing a package runs as root, so neither the
-server nor the agent installs anything itself. They leave a request, and a root unit from the
-**`tempestas-upgrade`** package installs exactly that version, or that release's versions, from the box's apt sources, which on
-the LAN is the [Apt Mirror](Apt%20Mirror.md), and writes how it went.
+every tempestas package it has to one release. The server restarts partway through its own
+upgrade, and installing a package runs as root, so neither the server nor the agent installs
+anything itself. They leave a request, and a root unit from the **`tempestas-upgrade`** package
+installs exactly that version, or that release's versions, from the box's apt sources, which on the
+LAN is the [Apt Mirror](Apt%20Mirror.md), and writes how it went.
 
 The `tempestas` user, which the server and the agent run as, can leave a request and read the
 outcome. It cannot start, stop or restart any unit, and it cannot write anything root reads except
@@ -57,10 +58,9 @@ The unit refuses, before apt runs:
 - a request id other than letters, digits and dashes;
 - a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`, `tempestas-hub`,
   `tempestas-network-watchdog`, `tempestas-upgrade` and `tempestas-archive-keyring`, or one not
-  installed on the box: an upgrade
-  installs nothing new, and a package removed but not purged counts as not installed. One apt left
-  part-way, half-configured or unpacked, still counts as installed, so a failed install can be
-  replaced or gone back from;
+  installed on the box: an upgrade installs nothing new, and a package removed but not purged
+  counts as not installed. One apt left part-way, half-configured or unpacked, still counts as
+  installed, so a failed install can be replaced or gone back from;
 - a version that is not a tempestas version, which `dpkg --validate-version` must also accept: no
   epoch, no revision, no spaces, no path, and no trailing `+` or `-`, which apt would read as
   "install" or "remove" and then install another version than the one checked;
@@ -71,9 +71,9 @@ The unit refuses, before apt runs:
 
 A release request is refused, too, for:
 
-- a release that is not a release version, such as `0.4.0` or `0.4.0-rc.1`;
+- a release that is not a release version (one looks like `0.4.0` or `0.4.0-rc.1`);
 - a release the box's tempestas source does not list;
-- a release with no version of a package the box has;
+- a release with no version of a package the box has, or of a tempestas package its versions need;
 - a release that would take any package but `tempestas-agent` back to an older version. An older
   release is refused this way, by the first package it would take back, the server first.
 
@@ -86,18 +86,20 @@ release that leaves a package unchanged lists the earlier release's file, as v0.
 newest version under that release's folder or an earlier one's, where a final release counts only
 final ones, as the mirror keeps them. The unit reads these from the tempestas source's `Packages`
 only after `apt-get update` has checked it against `InRelease`. A package installed on the box but
-not in the tempestas packages above is left alone, and a tempestas package not on the box is not
-added.
+not in the tempestas packages above is left alone. A tempestas package not on the box is added
+only when one of the release's versions depends on it, and then at the release's version, not the
+source's newest: the unit asks apt with `--simulate` what it would install, pins each such package
+to the release, and lists it in `status.json` with an empty `previousVersion`.
 
 ### What it runs
 
 It refreshes only `/etc/apt/sources.list.d/tempestas.sources`, so a box whose only way out is the
 mirror does not fail on Debian's sources, and stops on any error there. Another apt, such as
-`apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes in all for
-them. Then it runs
-`apt-get install --no-remove --allow-downgrades <package>=<version>`, with every package of a release
-in one run, keeping existing settings files. A changed `Packages`, an `InRelease` not signed by the release key, or a package whose hash
-does not match stops apt, and the installed version stays.
+`apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes in all
+for them. Then it runs `apt-get install --no-remove --allow-downgrades <package>=<version>`, with
+every package of a release in one run, keeping existing settings files. A changed `Packages`, an
+`InRelease` not signed by the release key, or a package whose hash does not match stops apt, and
+the installed version stays.
 
 ### Reading the outcome
 
@@ -182,5 +184,5 @@ with no route out but a repository on the box signed by a throwaway key.
 
 ## When to update this file
 
-When the request's format, the packages it may name, how a release's versions are read, the state folder, `status.json`, or what the
-unit runs change.
+When the request's format, the packages it may name, how a release's versions are read, the state
+folder, `status.json`, or what the unit runs change.

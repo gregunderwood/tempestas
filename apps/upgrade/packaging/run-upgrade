@@ -31,6 +31,7 @@ REASON_CHARACTER_LIMIT=300
 # apt-daily and unattended-upgrades hold apt's locks for minutes at a time.
 APT_LOCK_WAIT_SECONDS=600
 APT_LOCK_RETRY_SECONDS=5
+EMPTY_VERSION_PLACEHOLDER=-
 
 request_id=""
 request_kind=""
@@ -41,6 +42,7 @@ release=""
 release_packages=()
 declare -A previous_versions=() release_versions=()
 lock_wait_deadline=0
+simulation_log=""
 
 # Cut before escaping, so the cut never splits an escape.
 encode_json_string() {
@@ -135,7 +137,8 @@ write_status() {
   echo "$state: ${reason:-$(describe_request)}"
 }
 
-# Kept while apt runs, so a run that is killed can still say so; a release run lists each package below its first line.
+# Kept while apt runs, so a run that is killed can still say so; a release run lists each package below its first line,
+# with an empty version written as the placeholder, which no version can be.
 remember_current_run() {
   local release_package
   if [ "$request_kind" != "$RELEASE_WORD" ]; then
@@ -145,7 +148,8 @@ remember_current_run() {
   {
     printf '%s %s %s\n' "$request_id" "$RELEASE_WORD" "$release"
     for release_package in "${release_packages[@]}"; do
-      printf '%s %s %s\n' "$release_package" "${previous_versions[$release_package]}" "${release_versions[$release_package]:-}"
+      printf '%s %s %s\n' "$release_package" "${previous_versions[$release_package]:-$EMPTY_VERSION_PLACEHOLDER}" \
+        "${release_versions[$release_package]:-$EMPTY_VERSION_PLACEHOLDER}"
     done
   } >"$CURRENT_RUN_FILE"
 }
@@ -263,7 +267,7 @@ check_request_against_box() {
   refuse "$(describe_going_back_refusal "$package")"
 }
 
-# A release moves only what the box already has: it installs nothing new.
+# A release moves what the box already has, and adds only what those versions need.
 find_present_tempestas_packages() {
   local tempestas_package present_version
   for tempestas_package in "${TEMPESTAS_PACKAGES[@]}"; do
@@ -332,7 +336,6 @@ choose_release_versions() {
   awk -v release="$release" '$3 == release { found = 1 } END { exit !found }' <<<"$release_entries" ||
     refuse "Release $release is not in this box's tempestas source."
   while read -r entry_package entry_version entry_release; do
-    [ -n "${previous_versions[$entry_package]:-}" ] || continue
     is_part_of_release "$entry_release" || continue
     is_newer_than_chosen "$entry_package" "$entry_version" || continue
     release_versions[$entry_package]="$entry_version"
@@ -395,13 +398,62 @@ install_requested_version() {
   install_packages_at "$package=$version"
 }
 
+list_release_package_versions() {
+  local release_package
+  for release_package in "${release_packages[@]}"; do
+    echo "$release_package=${release_versions[$release_package]}"
+  done
+}
+
 # One apt run, so the server never restarts between packages of one release.
 install_release_versions() {
-  local release_package package_versions=()
-  for release_package in "${release_packages[@]}"; do
-    package_versions+=("$release_package=${release_versions[$release_package]}")
-  done
+  local package_versions
+  mapfile -t package_versions < <(list_release_package_versions)
   install_packages_at "${package_versions[@]}"
+}
+
+is_in_release_run() {
+  local release_package
+  for release_package in "${release_packages[@]}"; do
+    [ "$1" = "$release_package" ] && return 0
+  done
+  return 1
+}
+
+# Without a lock or a change, apt says which packages it would install to meet the chosen versions' dependencies.
+simulate_release_install() {
+  local package_versions
+  mapfile -t package_versions < <(list_release_package_versions)
+  simulation_log="$(mktemp)"
+  if ! apt-get install --simulate --no-remove --allow-downgrades "${package_versions[@]}" >"$simulation_log" 2>&1; then
+    cat "$simulation_log"
+    finish failed "$(find_apt_error "$simulation_log")"
+  fi
+}
+
+list_new_tempestas_dependencies() {
+  local installed_package
+  while read -r installed_package; do
+    is_tempestas_package "$installed_package" && ! is_in_release_run "$installed_package" && echo "$installed_package"
+  done < <(awk '$1 == "Inst" { print $2 }' "$simulation_log")
+}
+
+# Left to apt, a new dependency would come at the source's newest version, not the release's.
+add_release_dependencies() {
+  local new_dependencies dependency
+  while true; do
+    simulate_release_install
+    mapfile -t new_dependencies < <(list_new_tempestas_dependencies)
+    [ "${#new_dependencies[@]}" -gt 0 ] || return 0
+    for dependency in "${new_dependencies[@]}"; do
+      [ -n "${release_versions[$dependency]:-}" ] ||
+        refuse "Release $release needs $dependency, which is not installed here, but has no version of it."
+      is_plain_version "${release_versions[$dependency]}" ||
+        refuse "Release $release lists a $dependency version that is not a plain Debian version."
+      release_packages+=("$dependency")
+      previous_versions[$dependency]=""
+    done
+  done
 }
 
 start_lock_wait_clock() {
@@ -437,8 +489,8 @@ read_stopped_release_run() {
   while read -r stopped_package stopped_previous_version stopped_release_version; do
     is_tempestas_package "$stopped_package" || continue
     release_packages+=("$stopped_package")
-    previous_versions[$stopped_package]="$stopped_previous_version"
-    release_versions[$stopped_package]="${stopped_release_version:-}"
+    previous_versions[$stopped_package]="${stopped_previous_version#"$EMPTY_VERSION_PLACEHOLDER"}"
+    release_versions[$stopped_package]="${stopped_release_version#"$EMPTY_VERSION_PLACEHOLDER"}"
   done
 }
 
@@ -481,6 +533,7 @@ run_release_request() {
   run_apt_step refresh_tempestas_source_once
   choose_release_versions
   check_release_against_box
+  add_release_dependencies
   remember_current_run
   write_status installing ""
   run_apt_step install_release_versions
