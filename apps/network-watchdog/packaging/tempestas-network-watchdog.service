@@ -1,0 +1,13 @@
+[Unit]
+Description=Bring the network back when the gateway stops answering
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Network%%20Watchdog.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tempestas/network-watchdog/heal-network
+# Kept between runs, so each run knows how many checks have failed; a reboot starts the count over.
+RuntimeDirectory=tempestas-network-watchdog
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=3min
+StandardOutput=journal
+StandardError=journal

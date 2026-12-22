@@ -7,6 +7,7 @@ UNSIGNED_RELEASE_FILE=Release
 SIGNED_RELEASE_FILE=InRelease
 KEYRING_PACKAGE_NAME=tempestas-archive-keyring
 UPGRADE_PACKAGE_NAME=tempestas-upgrade
+NETWORK_WATCHDOG_PACKAGE_NAME=tempestas-network-watchdog
 RELEASE_PUBLIC_KEY_PATH=packaging/keyring/tempestas-release-key.asc
 GITHUB_REPOSITORY_NAME=gregunderwood/tempestas
 
