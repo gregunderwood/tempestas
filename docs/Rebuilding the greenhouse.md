@@ -106,6 +106,12 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
   `purge-box.sh --yes taldain` purged 15 packages and their data, users and groups, and found the
   box blank; a second run found nothing to do. WiFi, Tailscale, SSH and I²C came through. taldain
   runs no tempestas until the install demo's recording reinstalls it from v0.3.0.
+- **2026-12-21: installed from v0.3.0 and recorded.** The install demo's typed session installed
+  v0.3.0 on the blank box as a new system: all five services active, every package from the
+  release, the network watchdog's timer running. Then `admit-the-box` admitted its agent and sent
+  revision 1 with the SCD4x; readings started. The two chapters are joined into a 2:20 narrated
+  video, kept local until the relays and zones chapters exist
+  ([#334](https://github.com/gregunderwood/tempestas/issues/334)).
 
 ### Next, in this order
 
