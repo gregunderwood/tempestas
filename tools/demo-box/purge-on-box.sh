@@ -73,6 +73,7 @@ show_plan() {
   show_list "Units to stop" list_running_units
   show_list "Folders and files to delete" list_present_paths
   show_list "Users to delete" list_present_users
+  show_list "Groups to delete" list_present_groups
   show_list "Download folders to delete" list_download_folders
   show_list "Ports listening now" list_listening_ports
   echo "Stopping the agent lets go of its GPIO lines, so an active-low relay switches on: disconnect every load first."
@@ -187,7 +188,11 @@ list_running_units() {
 }
 
 list_unit_files() {
-  systemctl list-unit-files --no-legend "$UNIT_PATTERN" | awk '{ print $1 }'
+  local unit_files unit_file
+  unit_files="$(systemctl list-unit-files --no-legend | awk '{ print $1 }')"
+  while read -r unit_file; do
+    if [[ $unit_file == $UNIT_PATTERN ]]; then echo "$unit_file"; fi
+  done <<<"$unit_files"
 }
 
 list_present_paths() {
