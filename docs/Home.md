@@ -25,6 +25,7 @@ the greenhouse for eight years.
 - [[Rules and Climate]] — the control law, thresholds, DST
 - [[Hardware]] — pins, polarity, relays, the SCD4x
 - [[Crawlspace]] — braize, the Pico W keeping the pipes under the house from freezing
+- [[Rebuilding the greenhouse]] — moving every box from elantris's old system to the new install, stage by stage
 - [[Roadmap]] — phases, what is done, open questions
 - [[Web App]] — the dashboard, error handling, the stale-sensor banner
 
