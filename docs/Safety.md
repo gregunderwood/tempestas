@@ -168,6 +168,11 @@ replaced, and the page says what the change does before each write. Under-correc
 safer error, as for the chip's own offset: a sensor reading cold makes the heater run more. See
 [Readings](Infrastructure/Readings.md#raw-and-calibrated).
 
+**Calibrations are not copied to a follower.** After a promotion the new leader's rules act on
+uncalibrated readings until each offset is set again there, and nothing on any page says so yet. A
+probe whose offset was negative then reads warm, which runs the heater less. Setting them again is
+the first step after a promotion; see [Multi-Controller](Multi-Controller.md#policy-transfers-for-free-reachability-does-not).
+
 ## The admission gate
 
 An unknown node that publishes `hello` becomes a **`pending`** row. While pending the server sends

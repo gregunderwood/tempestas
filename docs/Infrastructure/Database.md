@@ -165,7 +165,8 @@ offset deletes its row, so no row means no offset. The column says `additive_off
 
 ### `sensor_calibration_changes`
 
-An append-only log of every set and clear: `node_id`, `sensor_id`, `metric`, `old_offset` and
+An append-only log of every set and clear that moved an offset (saving the stored offset again
+writes nothing): `node_id`, `sensor_id`, `metric`, `old_offset` and
 `new_offset` (null for none), `method` and `changed_at`, with `INDEX (changed_at)`. It is written
 in the same transaction as the row it describes, which is locked `FOR UPDATE` first so two writes
 to one sensor cannot both read the same old offset. `ON DELETE CASCADE` from `nodes`. Like `pin_transitions`, not covered by the

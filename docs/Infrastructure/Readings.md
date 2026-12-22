@@ -86,7 +86,9 @@ in `raw_temperature`, `raw_humidity` and `raw_co2`, so an offset can be checked 
 - **Cached.** Ingest reads offsets from memory, loaded from `sensor_calibrations` on first use and
   forgotten on every change, so a sample costs no query.
 - **On the leader.** Offsets are written on the leader only (`409 CONTROLLER_IS_FOLLOWER`
-  elsewhere). A follower's table is not kept in step with the leader's yet.
+  elsewhere). They are not copied to a follower, so a promoted follower's rules act on uncalibrated
+  readings until the offsets are set again there; see
+  [Multi-Controller](../Multi-Controller.md#policy-transfers-for-free-reachability-does-not).
 
 The replay in `apps/sim` feeds `raw_*` back where it has them, so a replayed reading is not
 calibrated twice.

@@ -80,7 +80,8 @@ The timing is the interesting part, and it is the same discipline as everywhere 
 - **`calibration:changed` carries every current calibration**, plus the changes that caused it,
   each with its old and new offset. It is sent after the transaction commits and after ingest's
   cached offsets are forgotten, so a browser that sees it knows the next reading carries the new
-  offset. A clear with nothing set writes and publishes nothing. Because the payload is the whole
+  offset. A write that leaves every offset as it was, such as a clear with nothing set or the same
+  offset again, writes and publishes nothing. Because the payload is the whole
   set, the client takes the newer of it and its last `GET /api/calibrations` as the truth, as
   `chooseNewerCalibrations` does.
 
