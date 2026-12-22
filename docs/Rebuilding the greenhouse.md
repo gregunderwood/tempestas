@@ -85,7 +85,7 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
   admitted from the Nodes page, and the SCD4x sent from its node page as revision 1, accepted.
   apt was pointed at taldain's own mirror by hand. Since
   [#355](https://github.com/gregunderwood/tempestas/issues/355) the install does it, and an
-  update writes it on a leader that never had one, so no box is pointed by hand.
+  update writes it on a leader that never had one.
 - **2026-12-21: checked.** All four services active, readings current, health `degraded` only
   because no zone exists, so the rules have never evaluated. It rebooted that day and came back
   on its own.
