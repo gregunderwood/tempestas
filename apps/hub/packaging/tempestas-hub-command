@@ -1,0 +1,23 @@
+#!/bin/sh
+# sudo tempestas-hub invite <email> | add-site <slug> <leader address> <display name> | grant-viewer <slug> <email>
+set -e
+
+SETTINGS_FILE=/etc/tempestas/hub.env
+SERVICE_USER=tempestas-hub
+STATE_DIRECTORY=/var/lib/tempestas-hub
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run it with sudo: the hub's settings in $SETTINGS_FILE are root's alone." >&2
+  exit 1
+fi
+if [ ! -f "$SETTINGS_FILE" ]; then
+  echo "$SETTINGS_FILE is missing; reinstall the package: sudo apt install --reinstall tempestas-hub" >&2
+  exit 1
+fi
+set -a
+# Root's own file, read by root, so sourcing it runs nothing root could not already.
+. "$SETTINGS_FILE"
+set +a
+cd "$STATE_DIRECTORY"
+exec runuser -u "$SERVICE_USER" -- env NODE_ENV=production \
+  /usr/lib/tempestas-hub/node/bin/node /usr/lib/tempestas-hub/hub/main.js "$@"

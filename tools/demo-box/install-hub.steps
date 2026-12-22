@@ -1,0 +1,49 @@
+# A hub on the first controller's own box: install the package beside the running server, give it its settings, enter the box as a site.
+host taldain
+wait gunderwood@taldain:
+say The controller is running. Note when its server started.
+type systemctl show --property=ActiveEnterTimestamp tempestas-server
+wait gunderwood@taldain:
+say The release's index says which hub-site contract this hub speaks, before anything is installed.
+type dpkg-deb --field tempestas-hub_*_arm64.deb Package Version X-Tempestas-Hub-Contract
+wait gunderwood@taldain:
+say Install it.
+timeout 600
+type sudo apt-get install -y ./tempestas-hub_*_arm64.deb
+timelapse gunderwood@taldain:
+pause 2
+timeout 60
+say It made its own database and settings, and waits for the owner's.
+type sudo grep -E '^(PORT|HUB_PUBLIC_ORIGIN|HUB_OWNER_EMAIL|OIDC_ISSUER_URL|OIDC_CLIENT_ID|DATABASE_NAME|DATABASE_USER)=' /etc/tempestas/hub.env
+wait gunderwood@taldain:
+say Give it the owner and the sign-in client. The secret is typed without echo.
+type sudo sed -i -e 's/^HUB_OWNER_EMAIL=.*/HUB_OWNER_EMAIL=owner@example.com/' -e 's/^OIDC_CLIENT_ID=.*/OIDC_CLIENT_ID=taldain-hub/' /etc/tempestas/hub.env
+wait gunderwood@taldain:
+type read -rs client_secret
+type-secret HUB_DEMO_CLIENT_SECRET
+type printf '%s\n' "$client_secret" | sudo sh -c 'read -r value && sed -i "s|^OIDC_CLIENT_SECRET=.*|OIDC_CLIENT_SECRET=$value|" /etc/tempestas/hub.env'
+wait gunderwood@taldain:
+say Start it.
+type sudo systemctl enable --now tempestas-hub && sleep 5 && systemctl is-active tempestas-hub
+wait gunderwood@taldain:
+say It answers health, with its database.
+type curl -s localhost:7100/api/health; echo
+wait gunderwood@taldain:
+say And it serves its own sign-in page over the LAN, with no web server in front of it.
+type curl -s "http://$(hostname -I | cut -d' ' -f1):7100/" | grep -o '<title>[^<]*</title>'
+wait gunderwood@taldain:
+say Invite the owner, enter this box as a site, and grant the owner a view of it.
+type sudo tempestas-hub invite owner@example.com
+wait gunderwood@taldain:
+type sudo tempestas-hub add-site taldain 127.0.0.1 Taldain
+wait gunderwood@taldain:
+type sudo tempestas-hub grant-viewer taldain owner@example.com
+wait gunderwood@taldain:
+say apt knows the contract range of what it installed.
+type apt-cache show tempestas-hub | grep -E '^(Package|Version|X-Tempestas-Hub-Contract):'
+wait gunderwood@taldain:
+say The controller's server never restarted: it started at the same moment as before.
+type systemctl show --property=ActiveEnterTimestamp tempestas-server && systemctl is-active tempestas-server
+wait gunderwood@taldain:
+pause 3
+type exit

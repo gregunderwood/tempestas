@@ -1,0 +1,29 @@
+# A unit, so the database password comes from hub.env and never from a command line; show exits 3 when pending.
+
+[Unit]
+Description=tempestas hub migrations (%i)
+After=postgresql.service
+Requires=postgresql.service
+ConditionPathExists=/etc/tempestas/hub.env
+
+[Service]
+Type=oneshot
+User=tempestas-hub
+Group=tempestas-hub
+StateDirectory=tempestas-hub
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/tempestas-hub
+ExecStart=/usr/lib/tempestas-hub/node/bin/node /usr/lib/tempestas-hub/hub/main.js migrate:%i
+EnvironmentFile=/etc/tempestas/hub.env
+Environment=NODE_ENV=production
+Environment=APPLIED_MIGRATIONS_FILE=/var/lib/tempestas-hub/applied-migrations.json
+StandardOutput=journal
+StandardError=journal
+
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes

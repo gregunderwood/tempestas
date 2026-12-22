@@ -7,7 +7,7 @@ shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUTPUT_FOLDER="${1:?Usage: tools/build-release.sh <output folder>}"
-SERVER_ARCHITECTURES=(arm64 amd64)
+ARCHITECTURES_WITH_NODE=(arm64 amd64)
 KEPT_ASSET_NAME_PATTERN='^[A-Za-z0-9._+-]+$'
 
 source "$HERE/tools/lib/release-files.sh"
@@ -27,8 +27,9 @@ build_packages() {
   "$HERE/tools/build-mirror-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   "$HERE/tools/build-upgrade-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   "$HERE/tools/build-network-watchdog-deb.sh" "$OUTPUT_FOLDER" >/dev/null
-  for architecture in "${SERVER_ARCHITECTURES[@]}"; do
+  for architecture in "${ARCHITECTURES_WITH_NODE[@]}"; do
     "$HERE/tools/build-server-deb.sh" "$architecture" "$OUTPUT_FOLDER" >/dev/null
+    "$HERE/tools/build-hub-deb.sh" "$architecture" "$OUTPUT_FOLDER" >/dev/null
   done
 }
 

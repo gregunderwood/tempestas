@@ -3,7 +3,9 @@
 ## What it is
 
 The hub is the app at `tempestas.app`: the one place to sign in and open the sites you have been
-given, read-only. It is two apps in this monorepo:
+given, read-only. Every release also carries it as the `tempestas-hub` package, which any box
+installs from its apt source ([On a box of your own](#on-a-box-of-your-own)). It is two apps in
+this monorepo:
 
 - **`apps/hub`**, NestJS with its own PostgreSQL database. It signs people in, keeps their
   sessions, issues the single-use tickets that carry a person to a site's subdomain, and proxies
@@ -43,6 +45,7 @@ allows and refuses.
 - [../../deploy/hub/docker-compose.yml](../../deploy/hub/docker-compose.yml) and [../../deploy/hub/caddy/Caddyfile](../../deploy/hub/caddy/Caddyfile): the three containers and what Caddy serves
 - [../../deploy/hub/smoke-check.sh](../../deploy/hub/smoke-check.sh): what every deploy checks from outside
 - [../../.github/workflows/hub-deploy.yml](../../.github/workflows/hub-deploy.yml): the deploy and the rollback
+- [../../apps/hub/packaging/](../../apps/hub/packaging/): the `tempestas-hub` package's units, install scripts and container entrypoint; [Packages](Packages.md#the-hub) covers it
 
 ## How it works
 
@@ -274,6 +277,29 @@ stranger nobody invited, and an account whose email is not verified. The seed in
 and the newcomer; `--without-grants` leaves the visitor with no grant, as the grants walkthrough
 expects. It only accepts the redirect addresses it was
 started with, and the hub only allows plain HTTP to an issuer on this machine.
+
+### On a box of your own
+
+`sudo apt install tempestas-hub` puts a hub on any box, beside a controller or on its own, as
+[Packages](Packages.md#the-hub) describes. It serves the LAN and the tailnet on port 7100 and
+serves hub-web's pages itself, so it needs nothing from AWS and no web server in front of it.
+
+Every rule above still holds there, and they decide where sign-in works:
+
+- **`HUB_PUBLIC_ORIGIN` must be https anywhere but `localhost`**, and every cookie is `__Host-…`
+  and `Secure`, which a browser keeps over plain http only on `localhost`. Google, too, accepts a
+  plain-http callback on `localhost` alone.
+- So the package sets `HUB_PUBLIC_ORIGIN=http://localhost:7100`, and **people sign in at
+  `http://localhost:7100`**: on the box itself, or from another machine through
+  `ssh -L 7100:127.0.0.1:7100 <box>`. Add `http://localhost:7100/api/auth/callback` to the Google
+  client's redirect URIs ([Setting up Google](#setting-up-google)).
+- **Each site opens at `http://<slug>.localhost:7100`**, which browsers send to the same tunnel. A
+  site on the box's own controller is entered at `127.0.0.1`.
+- From any other LAN or tailnet address the pages load, but signing in is refused.
+
+Signing in at the box's own address is not built: it needs https on the tailnet, where Tailscale
+gives no certificate for a site's subdomain, or cookie rules relaxed for the LAN. Public access
+stays with tempestas.app.
 
 ### Showing it in a PR
 
