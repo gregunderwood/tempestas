@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # tools/check-upgrade-deb.sh <tempestas-upgrade .deb> <tempestas-archive-keyring .deb>
 # On bookworm and trixie under systemd, with no route out but a signed apt repository on the box itself, proves that a
-# request the tempestas user writes upgrades, goes back and upgrades the unit itself; that a malformed request, a server
-# going back and a tampered repository install nothing; that the tempestas user can do nothing else as root; and that
-# the package can be removed and purged. The repository is signed with a throwaway key.
+# request the tempestas user writes upgrades, goes back and upgrades the unit itself; that a release request moves every
+# installed package to one release in one run; that a malformed request, a server going back, an older or unknown
+# release and a tampered repository install nothing; that the tempestas user can do nothing else as root; and that the
+# package can be removed and purged. The repository is signed with a throwaway key.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -23,11 +24,15 @@ STATUS_FILE="$STATE_FOLDER/status.json"
 PATH_UNIT=tempestas-upgrade.path
 SERVICE_UNIT=tempestas-upgrade.service
 UPGRADE_WAIT_SECONDS=180
-STAND_IN_PACKAGES=(tempestas-agent tempestas-server tempestas-mirror)
+STAND_IN_PACKAGES=(tempestas-agent tempestas-server tempestas-mirror tempestas-hub)
+REUSED_STAND_IN_PACKAGE=tempestas-network-watchdog
+FAILING_RELEASE_PACKAGE=tempestas-hub
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/release-files.sh"
 source "$HERE/tools/lib/systemd-container.sh"
+RELEASE_PACKAGES=(tempestas-server "$KEYRING_PACKAGE_NAME" "$UPGRADE_PACKAGE_NAME" "$REUSED_STAND_IN_PACKAGE" tempestas-mirror
+  tempestas-hub tempestas-agent)
 
 fail() {
   echo "FAILED: $1" >&2
@@ -62,14 +67,13 @@ CONTROL
   rm -rf "${package_root:?}"
 }
 
-# Kept off the mirror and installed by hand, so dpkg leaves it half-configured as a failed start does.
 build_failing_stand_in_package() {
-  local output_folder="$1" package_root
+  local output_folder="$1" package="$2" version="$3" package_root
   package_root="$(mktemp -d)"
   mkdir -p "$package_root/DEBIAN"
   cat >"$package_root/DEBIAN/control" <<CONTROL
-Package: tempestas-agent
-Version: $HALF_CONFIGURED_VERSION
+Package: $package
+Version: $version
 Architecture: all
 Maintainer: tempestas <packages@tempestas.invalid>
 Description: a stand-in whose install fails
@@ -77,7 +81,7 @@ Description: a stand-in whose install fails
 CONTROL
   printf '#!/bin/sh\nexit 1\n' >"$package_root/DEBIAN/postinst"
   chmod 0755 "$package_root/DEBIAN/postinst"
-  dpkg-deb --root-owner-group --build "$package_root" "$output_folder/tempestas-agent_${HALF_CONFIGURED_VERSION}_all.deb" >/dev/null
+  dpkg-deb --root-owner-group --build "$package_root" "$output_folder/${package}_${version}_all.deb" >/dev/null
   rm -rf "${package_root:?}"
 }
 
@@ -98,24 +102,37 @@ make_signing_key() {
   GNUPGHOME="$gnupg_home" gpg --batch --quiet --passphrase '' --quick-generate-key "$user_id" ed25519 sign never
 }
 
-# As a mirror serves a release: the newest index, signed, over its own packages and an earlier release's.
-make_repository() {
-  local first="$WORK/releases/v9.0.0" second="$WORK/releases/v9.0.1" package
-  mkdir -p "$first" "$second"
+# As releases carry them: every package each time, with one left unchanged from the release before; the newest
+# release's hub fails its install.
+build_release_folders() {
+  local first="$1" second="$2" third="$3" package
+  mkdir -p "$first" "$second" "$third"
   for package in "${STAND_IN_PACKAGES[@]}"; do
     build_stand_in_package "$first" "$package" 9.0.0
     build_stand_in_package "$second" "$package" 9.0.1
   done
+  build_stand_in_package "$first" "$REUSED_STAND_IN_PACKAGE" 9.0.0
+  cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$first/"
+  cp "$first/${REUSED_STAND_IN_PACKAGE}_9.0.0_all.deb" "$KEYRING_PACKAGE_FILE" "$second/"
   build_next_upgrade_package "$second"
-  "$HERE/tools/mirror-tool.sh" write-index "$second" v9.0.1 "$first" >/dev/null
+  cp "$second"/*.deb "$third/"
+  rm "$third/${FAILING_RELEASE_PACKAGE}_9.0.1_all.deb"
+  build_failing_stand_in_package "$third" "$FAILING_RELEASE_PACKAGE" 9.0.2
+}
+
+# As a mirror serves a release: the newest index, signed, over its own packages and the earlier releases'.
+make_repository() {
+  local first="$WORK/releases/v9.0.0" second="$WORK/releases/v9.0.1" third="$WORK/releases/v9.0.2"
+  build_release_folders "$first" "$second" "$third"
+  "$HERE/tools/mirror-tool.sh" write-index "$third" v9.0.2 "$first" "$second" >/dev/null
   mkdir -p "$WORK/served/pool"
-  cp -r "$first" "$second" "$WORK/served/pool/"
-  rm "$WORK/served/pool/v9.0.1/$PACKAGES_INDEX_FILE" "$WORK/served/pool/v9.0.1/$UNSIGNED_RELEASE_FILE"
-  cp "$second/$PACKAGES_INDEX_FILE" "$WORK/served/"
+  cp -r "$first" "$second" "$third" "$WORK/served/pool/"
+  rm "$WORK/served/pool/v9.0.2/$PACKAGES_INDEX_FILE" "$WORK/served/pool/v9.0.2/$UNSIGNED_RELEASE_FILE"
+  cp "$third/$PACKAGES_INDEX_FILE" "$WORK/served/"
   GNUPGHOME="$KEYS/release" gpg --batch --yes --clearsign \
-    --output "$WORK/served/$SIGNED_RELEASE_FILE" "$second/$UNSIGNED_RELEASE_FILE"
+    --output "$WORK/served/$SIGNED_RELEASE_FILE" "$third/$UNSIGNED_RELEASE_FILE"
   GNUPGHOME="$KEYS/other" gpg --batch --yes --clearsign \
-    --output "$WORK/InRelease-other-key" "$second/$UNSIGNED_RELEASE_FILE"
+    --output "$WORK/InRelease-other-key" "$third/$UNSIGNED_RELEASE_FILE"
   GNUPGHOME="$KEYS/release" gpg --batch --yes --output "$WORK/keyring.gpg" --export
   cat >"$WORK/tempestas.sources" <<SOURCE
 Types: deb
@@ -357,6 +374,70 @@ check_waiting_and_stopping() {
   expect_status installed "the next request after a stopped run"
 }
 
+read_box_versions() {
+  on_box "dpkg-query -W -f '\${Package} \${db:Status-Abbrev} \${Version}\n' ${RELEASE_PACKAGES[*]} 2>/dev/null || true"
+}
+
+# Set by root, as a box that has been on one release since it was installed.
+put_box_on_release() {
+  local package_versions="$1"
+  on_box "apt-get install -y -qq --allow-downgrades $package_versions >/dev/null"
+}
+
+show_status() {
+  on_box "sed 's/^/      /' $STATUS_FILE"
+}
+
+expect_release_refused_unchanged() {
+  local request_text="$1" what="$2" versions_before
+  versions_before="$(read_box_versions)"
+  ask_for "$request_text"
+  expect_status refused "$what"
+  show_status
+  [ "$(read_box_versions)" = "$versions_before" ] || fail "$what changed what is installed"
+}
+
+check_release_requests() {
+  local release_one_versions
+  say "Moving every installed package to one release with one request, and refusing an older or unknown one"
+  release_one_versions="tempestas-server=9.0.0 tempestas-agent=9.0.0 tempestas-hub=9.0.0 $REUSED_STAND_IN_PACKAGE=9.0.0"
+  release_one_versions+=" $UPGRADE_PACKAGE_NAME=$UPGRADE_VERSION $KEYRING_PACKAGE_NAME=$KEYRING_VERSION"
+  put_box_on_release "$release_one_versions"
+  expect_release_refused_unchanged "check-release-unknown release 9.0.9" "a release the source does not list"
+  swap_served_file "sed -i '0,/^Version: 9.0.1/s//Version: 9.0.3/' $SERVED_FOLDER/Packages"
+  ask_for "check-release-tampered release 9.0.1"
+  expect_status failed "a release request against a changed Packages"
+  show_status
+  expect_installed tempestas-server 9.0.0
+  expect_installed "$UPGRADE_PACKAGE_NAME" "$UPGRADE_VERSION"
+  restore_served_files
+
+  ask_for "check-release release 9.0.1"
+  expect_status installed "release 9.0.1, from a box on 9.0.0"
+  show_status
+  expect_installed tempestas-server 9.0.1
+  expect_installed tempestas-agent 9.0.1
+  expect_installed tempestas-hub 9.0.1
+  expect_installed "$REUSED_STAND_IN_PACKAGE" 9.0.0
+  expect_installed "$UPGRADE_PACKAGE_NAME" "$NEXT_UPGRADE_VERSION"
+  expect_installed "$KEYRING_PACKAGE_NAME" "$KEYRING_VERSION"
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Abbrev}' tempestas-mirror")" = "rc " ] ||
+    fail "the release request installed the mirror, which the box did not have"
+  echo "    tempestas-mirror, which the box did not have, is still not installed"
+
+  expect_release_refused_unchanged "check-release-older release 9.0.0" "an older release, which would take the server back"
+  put_box_on_release "tempestas-server=9.0.0"
+  expect_release_refused_unchanged "check-release-unit-back release 9.0.0" "an older release, which would take the unit back"
+  put_box_on_release "tempestas-server=9.0.1"
+
+  ask_for "check-release-failing release 9.0.2"
+  expect_status failed "release 9.0.2, whose hub fails its install"
+  show_status
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Status}' $FAILING_RELEASE_PACKAGE")" = half-configured ] ||
+    fail "the failing hub was not left as apt left it"
+  [[ "$(read_status_field reason)" == E:* ]] || fail "a failed release does not name apt's first error"
+}
+
 expect_app_user_refused() {
   local command="$1" what="$2" refusal
   if refusal="$(as_app_user "$command" 2>&1)"; then
@@ -394,13 +475,16 @@ check_removing_and_purging() {
 WORK="$(mktemp -d)"
 KEYS="$(mktemp -d)"
 trap 'remove_check_containers; rm -rf "${WORK:?}" "${KEYS:?}"' EXIT
-NEXT_UPGRADE_VERSION="$(dpkg-deb --field "$UPGRADE_PACKAGE_FILE" Version)+next"
+UPGRADE_VERSION="$(dpkg-deb --field "$UPGRADE_PACKAGE_FILE" Version)"
+KEYRING_VERSION="$(dpkg-deb --field "$KEYRING_PACKAGE_FILE" Version)"
+NEXT_UPGRADE_VERSION="$UPGRADE_VERSION+next"
 HALF_CONFIGURED_VERSION=9.0.2
 cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$WORK/"
 make_signing_key "$KEYS/release" "check release <release@tempestas.invalid>"
 make_signing_key "$KEYS/other" "someone else <other@tempestas.invalid>"
 make_repository
-build_failing_stand_in_package "$WORK"
+# Kept off the mirror and installed by hand, so dpkg leaves it half-configured as a failed start does.
+build_failing_stand_in_package "$WORK" tempestas-agent "$HALF_CONFIGURED_VERSION"
 chmod -R a+rX "$WORK"
 
 for BOX_RELEASE in "${BOX_RELEASES[@]}"; do
@@ -411,6 +495,7 @@ for BOX_RELEASE in "${BOX_RELEASES[@]}"; do
   check_tampering_is_refused
   check_waiting_and_stopping
   check_app_user_can_do_nothing_else
+  check_release_requests
   check_removing_and_purging
 done
 echo "$(basename "$UPGRADE_PACKAGE_FILE") installs only what the tempestas user may ask for, only when apt can verify it"
