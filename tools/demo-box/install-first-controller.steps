@@ -21,7 +21,7 @@ say Check every file against the checksums.
 type sha256sum -c --ignore-missing SHA256SUMS
 wait gunderwood@taldain:
 pause 2
-say Install the packages.
+say Install the packages. Each one unpacks and sets itself up, which takes a little while on a Pi.
 type sudo apt install ./tempestas-*.deb
 wait [Y/n]
 pause 1
