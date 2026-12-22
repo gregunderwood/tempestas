@@ -541,6 +541,13 @@ leader answers can set a cookie on the site.
 - **Ending access closes what is open.** A revoke, the owner ending a session, or signing out
   closes that person's WebSockets and in-flight polls on that site at once. A sweep every 30
   seconds closes anything whose access has lapsed by other means, such as the cookie's expiry.
+- **The hub's context path never reaches the leader, and names only what the person may see.**
+  `GET /.hub/context` on a site's subdomain is answered by the hub itself, after the same live
+  viewer check as every other request there, so signed out, revoked or with another site's cookie
+  it gets 403 `SITE_ACCESS_DENIED`. Its answer names the site, the hub's sites page, and only the
+  other sites the person holds a live grant on, read afresh, and is sent `no-store`. Every other
+  `/.hub/` path gets 404. The hub only looks at the leader's pages and never rewrites them: the
+  dashboard asks for the context itself, and takes any answer but the hub's JSON as no hub.
 - **No code path grants or proxies `operator`.** `HUB_SITE_ROLES` is `['viewer']`, and the
   database, the API and the grants service each refuse any other role.
 
@@ -558,7 +565,8 @@ Proven by [viewer-rule.spec.ts](../apps/hub/src/app/proxy/viewer-rule.spec.ts),
 [site-proxy.spec.ts](../apps/hub/src/app/proxy/site-proxy.spec.ts), with a fake leader that
 logs every request it receives,
 [hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), which runs the whole path against
-real Postgres, the [hand-off](../apps/hub/src/app/sites/site-hand-off.service.spec.ts) and
+real Postgres, [site-access.service.spec.ts](../apps/hub/src/app/proxy/site-access.service.spec.ts)
+for the context's sites, the [hand-off](../apps/hub/src/app/sites/site-hand-off.service.spec.ts) and
 [grants](../apps/hub/src/app/sites/grants.service.spec.ts) specs, and
 [run-locally.sh](../deploy/hub/run-locally.sh), which runs the release's own images and
 Caddyfile and checks the leader's log for the refused change.
