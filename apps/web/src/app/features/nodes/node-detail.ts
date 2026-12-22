@@ -217,8 +217,8 @@ function describeNodeHeading(slug: string, node: Node | null) {
                   >{{ labelMetric(calibration.metric) }} offset
                   <strong>{{
                     formatOffset(calibration.metric, calibration.offset)
-                  }}</strong>
-                  <span class="calibration__set"
+                  }}</strong
+                  >&ngsp;<span class="calibration__set"
                     >({{ describeMethod(calibration.method) }},
                     {{ calibration.setAt | date: 'MMM d, HH:mm' }})</span
                   ></span

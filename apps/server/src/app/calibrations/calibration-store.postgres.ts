@@ -109,6 +109,21 @@ describe('CalibrationStore on Postgres', () => {
     expect(await store.listChanges(10)).toEqual([]);
   });
 
+  it('writes nothing for an offset that is already stored, keeping its method and time', async () => {
+    await setOffset('air-1', 0.33, SET_AT, CalibrationMethod.ByHand);
+
+    await expect(setOffset('air-1', 0.33, CLEARED_AT)).resolves.toEqual([]);
+
+    expect(await store.listChanges(10)).toHaveLength(1);
+    expect(await store.listCalibrations()).toEqual([
+      expect.objectContaining({
+        offset: 0.33,
+        method: CalibrationMethod.ByHand,
+        setAt: SET_AT.toISOString(),
+      }),
+    ]);
+  });
+
   it('saves a batch whole or not at all', async () => {
     const ghost: KnownNode = {
       ...PATJI,

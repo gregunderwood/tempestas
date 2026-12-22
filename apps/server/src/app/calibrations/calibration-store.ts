@@ -159,14 +159,14 @@ export class CalibrationStore {
   }
 }
 
-// Null when a clear finds nothing to clear, which writes nothing.
+// Null when the offset is already what the write asks for, including a clear of nothing, which writes nothing.
 async function saveChange(
   manager: EntityManager,
   write: CalibrationWrite,
   at: Date,
 ): Promise<CalibrationChange | null> {
   const oldOffset = await lockCurrentOffset(manager, write);
-  if (write.newOffset === null && oldOffset === null) return null;
+  if (write.newOffset === oldOffset) return null;
 
   if (write.newOffset === null) {
     await manager.query(

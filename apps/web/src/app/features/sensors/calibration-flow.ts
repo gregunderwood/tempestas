@@ -16,6 +16,7 @@ import { MatSelectModule } from '@angular/material/select';
 import {
   CALIBRATED_METRICS,
   CalibrationWarningKind,
+  FEWEST_SENSORS_IN_A_MEDIUM,
   buildSensorKey,
   type CalibrationProposal,
   type CalibrationReference,
@@ -44,7 +45,6 @@ export type CalibrationStep =
 export const WINDOW_MINUTE_CHOICES: readonly number[] = [1, 2, 5, 10];
 export const DEFAULT_WINDOW_MINUTES = 5;
 const MEAN_REFERENCE = 'mean';
-const FEWEST_SENSORS_IN_A_MEDIUM = 2;
 const PROGRESS_TICK_MILLISECONDS = MILLISECONDS_PER_SECOND;
 const PERCENT = 100;
 

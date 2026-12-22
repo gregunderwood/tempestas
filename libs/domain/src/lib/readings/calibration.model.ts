@@ -31,6 +31,9 @@ export const CALIBRATION_OFFSET_DECIMALS: Readonly<Record<MetricKey, number>> =
     co2: 0,
   };
 
+/** One sensor alone has nothing to be compared with. */
+export const FEWEST_SENSORS_IN_A_MEDIUM = 2;
+
 /** Long enough to average out a sensor's noise; short enough that the medium barely moves. */
 export const CALIBRATION_WINDOW_MINUTES = {
   shortest: 1,

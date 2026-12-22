@@ -1016,7 +1016,7 @@ describe('NodeDetail calibration', () => {
     await TestBed.inject(ApplicationRef).whenStable();
 
     const shown = page.querySelector('.calibration')?.textContent ?? '';
-    expect(shown).toMatch(/Temperature offset\s+−0.30 °C/);
+    expect(shown).toMatch(/Temperature offset\s+−0.30 °C \(same medium/);
     expect(shown).toMatch(/CO2 offset\s+\+40 PPM/);
     expect(shown).not.toContain('+1.00');
     expect(shown.indexOf('Temperature')).toBeLessThan(shown.indexOf('CO2'));

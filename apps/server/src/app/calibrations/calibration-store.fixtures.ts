@@ -98,7 +98,7 @@ export class InMemoryCalibrationStore implements Pick<
     for (const write of writes) {
       const key = `${write.node.slug}/${write.sensorId}/${write.metric}`;
       const oldOffset = this.calibrations.get(key)?.offset ?? null;
-      if (write.newOffset === null && oldOffset === null) continue;
+      if (write.newOffset === oldOffset) continue;
       if (write.newOffset === null) this.calibrations.delete(key);
       else
         this.calibrations.set(key, {

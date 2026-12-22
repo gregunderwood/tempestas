@@ -9,6 +9,7 @@ import {
   CALIBRATION_OFFSET_DECIMALS,
   CALIBRATION_OFFSET_LIMITS,
   CalibrationMethod,
+  FEWEST_SENSORS_IN_A_MEDIUM,
   GAUGE_METRICS,
   buildSensorKey,
   isCalibratedMetric,
@@ -42,9 +43,6 @@ import {
 
 /** The newest changes a page is sent; the log itself is never pruned. */
 export const RECENT_CHANGES_LIMIT = 100;
-
-/** One sensor alone has nothing to be compared with. */
-export const FEWEST_SENSORS_IN_A_MEDIUM = 2;
 
 const LEADER_ONLY_ACTION = 'calibrates sensors';
 

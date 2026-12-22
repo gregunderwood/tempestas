@@ -238,6 +238,28 @@ describe('CalibrationsService', () => {
       );
     });
 
+    it("leaves a trusted reference's unchanged offset as it was set, by hand and when", async () => {
+      const { service, store, publishCalibrationsChanged } = makeService();
+      await service.setByHand(SIM_PI.id, 'scd4x-0', 'temperature', -0.3);
+      const setByHandAt = store.calibrations.get('sim-pi/scd4x-0/temperature');
+      publishCalibrationsChanged.mockClear();
+
+      await service.confirm(CONFIRMED);
+
+      expect(store.calibrations.get('sim-pi/scd4x-0/temperature')).toEqual(
+        setByHandAt,
+      );
+      expect(store.changes.map((change) => change.sensorId)).toEqual([
+        'scd4x-0',
+        'pipes',
+      ]);
+      expect(publishCalibrationsChanged).toHaveBeenCalledWith(
+        expect.objectContaining({
+          changes: [expect.objectContaining({ sensorId: 'pipes' })],
+        }),
+      );
+    });
+
     it('rounds an offset to its metric precision', async () => {
       const { service } = makeService();
       const [calibration] = await service.confirm({
@@ -346,6 +368,28 @@ describe('CalibrationsService', () => {
   });
 
   describe('setting an offset by hand', () => {
+    it('writes, stamps and announces nothing when the offset is already stored', async () => {
+      const { service, store, forget, publishCalibrationsChanged } =
+        makeService();
+      await service.setByHand(SIM_PI.id, 'scd4x-0', 'temperature', -0.25);
+      forget.mockClear();
+      publishCalibrationsChanged.mockClear();
+
+      const calibration = await service.setByHand(
+        SIM_PI.id,
+        'scd4x-0',
+        'temperature',
+        -0.25,
+      );
+
+      expect(calibration).toEqual(
+        expect.objectContaining({ offset: -0.25, setAt: NOW.toISOString() }),
+      );
+      expect(store.changes).toHaveLength(1);
+      expect(forget).not.toHaveBeenCalled();
+      expect(publishCalibrationsChanged).not.toHaveBeenCalled();
+    });
+
     it('stores it as by-hand and announces it', async () => {
       const { service, publishCalibrationsChanged } = makeService();
 
