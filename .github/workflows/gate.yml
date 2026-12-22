@@ -53,7 +53,7 @@ jobs:
   # Sites upgrade when their owners choose, so the hub must keep serving the dashboard of the last release.
   hub-with-released-dashboard:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -73,6 +73,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/hub-site-check.sh
+
+      - name: Open a site through this hub with this checkout's dashboard behind it
+        run: tools/hub-site-check.sh --against checkout
 
   linux-agent-on-trixie:
     runs-on: ubuntu-24.04

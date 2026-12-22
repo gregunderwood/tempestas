@@ -31,7 +31,7 @@ main() {
   require_hub_database_absent
 
   WORK_DIR="$(mktemp -d -t hub-e2e-stack.XXXXXX)"
-  trap tear_down EXIT
+  trap tear_down_hub_stack EXIT
 
   start_hub_stack stack
   local dashboard_dir
@@ -42,23 +42,7 @@ main() {
 
 run_walkthroughs() {
   say "Running the hub walkthroughs"
-  HUB_WALKTHROUGH_BASE_URL="$(hub_public_origin)" npx playwright test \
-    --config "$PLAYWRIGHT_CONFIG" \
-    "$@"
-}
-
-tear_down() {
-  local exit_status=$?
-  say "Tearing down"
-  stop_process_group "$WEB_PROCESS"
-  stop_process_group "$SERVER_PROCESS"
-  stop_process_group "$ISSUER_PROCESS"
-  stop_process_group "$LEADER_PROCESS"
-  drop_hub_database || true
-  rm -rf "$WORK_DIR"
-  warn_if_hub_still_listening
-  forget_stack_leftovers
-  exit "$exit_status"
+  run_playwright_against_hub HUB_WALKTHROUGH_BASE_URL "$@"
 }
 
 main "$@"

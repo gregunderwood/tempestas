@@ -17,10 +17,8 @@ describe('the hub–site contract', () => {
 
   // Sites on a release from before the contract was numbered still have to open through the hub.
   it('serves a site that reports no contract', () => {
-    const unnumbered = parseHubContract(UNNUMBERED_HUB_CONTRACT);
     expect(
-      unnumbered !== null &&
-        isHubContractServed(unnumbered, HUB_SERVED_CONTRACT_RANGE),
+      isHubContractServed(UNNUMBERED_HUB_CONTRACT, HUB_SERVED_CONTRACT_RANGE),
     ).toBe(true);
   });
 
@@ -41,17 +39,21 @@ describe('the hub–site contract', () => {
   });
 
   it.each([
-    [{ major: 1, minor: 0 }, true],
-    [{ major: 1, minor: 2 }, false],
+    [{ major: 1, minor: 0 }, false],
+    [{ major: 1, minor: 1 }, true],
+    [{ major: 1, minor: 2 }, true],
     [{ major: 2, minor: 0 }, false],
     [{ major: 0, minor: 9 }, false],
-  ])('decides whether %j falls in 1.0 to 1.1', (version, isServed) => {
-    expect(
-      isHubContractServed(version, {
-        major: 1,
-        oldestMinor: 0,
-        newestMinor: 1,
-      }),
-    ).toBe(isServed);
-  });
+  ])(
+    'decides whether a hub serving 1.1 to 1.2 serves %j',
+    (version, isServed) => {
+      expect(
+        isHubContractServed(version, {
+          major: 1,
+          oldestMinor: 1,
+          newestMinor: 2,
+        }),
+      ).toBe(isServed);
+    },
+  );
 });
