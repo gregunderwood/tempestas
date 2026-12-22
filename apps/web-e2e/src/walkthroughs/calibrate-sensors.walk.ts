@@ -131,7 +131,7 @@ walkthrough({
       'Each simulated sensor reads the same air a little off.',
       [
         caption(
-          'sim-pi and sim-esp32 sit in the same air, yet their temperatures differ.',
+          'These two sensors sit in the same air, yet they disagree about its temperature.',
         ),
         emphasis(sensorsCard),
       ],
@@ -140,10 +140,12 @@ walkthrough({
       'Average them together',
       'The server averages what each sensor said over the window.',
       [
-        caption('Choose both sensors, as if they were in one glass of water.'),
+        caption(
+          'Choose both, just as you would with probes in one glass of water.',
+        ),
         click(sensorCheckbox(SIMULATED_PI_SENSOR)),
         click(sensorCheckbox('scd4x-1')),
-        caption('A one-minute window is enough for a demo.'),
+        caption('Average them for a minute. On real probes, give it five.'),
         click(flowSelect('Average over')),
         click(option('1 minute')),
         click(flowButton('Start averaging')),
@@ -157,9 +159,13 @@ walkthrough({
       'Review the proposed offsets',
       'Each offset brings its sensor to the mean of them all.',
       [
-        caption('Each sensor gets the offset that brings it to the mean.'),
+        caption(
+          'Each sensor gets the offset that brings it to the mean of the two.',
+        ),
         emphasis(proposalTable),
-        caption('The page says plainly that the rules act on these readings.'),
+        caption(
+          'Confirming changes the readings the heater and CO2 rules act on, and the page says so.',
+        ),
         emphasis(safetyNote),
         click(flowButton('Confirm offsets')),
         waitFor(flowCard, 'Offsets confirmed'),
@@ -170,9 +176,11 @@ walkthrough({
       'Every reading from now on is stored raw and corrected.',
       [
         waitFor(temperatureLine(SIMULATED_PI_SENSOR), 'Offset '),
-        caption('Both sensors now carry an offset, and read alike.'),
+        caption(
+          'Both sensors now carry an offset, and from the next reading on they agree.',
+        ),
         emphasis(sensorsCard),
-        caption('Each change is kept, with what it replaced.'),
+        caption('Every change is kept, with the offset it replaced.'),
         emphasis(changesCard),
       ],
     ),
@@ -181,7 +189,7 @@ walkthrough({
       "A node's page says what offset each of its sensors carries.",
       [
         click(nodeLink(SIMULATED_PI_SENSOR), { navigates: true }),
-        caption(`sim-pi's sensor carries its offset here too.`),
+        caption('The node’s own page shows the offset too.'),
         emphasis(nodeCalibrationLine),
         click(
           (page) =>
@@ -197,10 +205,12 @@ walkthrough({
       'A clear asks first, since the rules act on the readings.',
       [
         click(clearButton(SIMULATED_PI_SENSOR)),
-        caption('The page asks before it changes what the rules see.'),
+        caption(
+          'Clearing one asks first, because it changes what the rules see.',
+        ),
         click(sensorsPageButton('Clear offset')),
         waitFor(temperatureLine(SIMULATED_PI_SENSOR), 'No offset'),
-        caption("sim-pi's temperature is back to what its sensor says."),
+        caption('That sensor is back to reading exactly what it measures.'),
         emphasis(temperatureLine(SIMULATED_PI_SENSOR)),
       ],
     ),
