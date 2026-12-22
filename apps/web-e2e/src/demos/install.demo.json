@@ -3,7 +3,7 @@
   "chapters": [
     {
       "card": "Install the first controller",
-      "narration": "Start with a Raspberry Pi running Raspberry Pi OS, with its sensor on the I2C bus. Download the release, check every file against the release's checksums, and install the packages. The install asks one question: start a new system, or join one. This is the first box, so it starts a new system, with its own database, broker and web app. When it finishes, every service is running and the health check answers. One node is waiting: the box's own agent, which the web app admits next.",
+      "narration": "Start with a Raspberry Pi running Raspberry Pi OS. One install turns it into the first controller, with its own database, broker and web app.",
       "clips": ["terminal/install-first-controller"]
     },
     {
