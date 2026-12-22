@@ -52,6 +52,12 @@ import {
 } from '../../core/live-source';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveReadings } from '../../core/live-readings';
+import { injectLiveCalibrations } from '../../core/live-calibrations';
+import {
+  describeMethod,
+  formatOffset,
+  labelMetric,
+} from '../sensors/calibration-words';
 import { Gauge } from '../../shared/gauge/gauge';
 import { listNodeMetrics } from '../../shared/metrics';
 import { RelayStatePipe } from '../../shared/relay-state';
@@ -202,6 +208,26 @@ function describeNodeHeading(slug: string, node: Node | null) {
                 </p>
               }
             }
+            <p class="calibration">
+              @for (
+                calibration of sensor.calibrations;
+                track calibration.metric
+              ) {
+                <span class="calibration__offset"
+                  >{{ labelMetric(calibration.metric) }} offset
+                  <strong>{{
+                    formatOffset(calibration.metric, calibration.offset)
+                  }}</strong>
+                  <span class="calibration__set"
+                    >({{ describeMethod(calibration.method) }},
+                    {{ calibration.setAt | date: 'MMM d, HH:mm' }})</span
+                  ></span
+                >
+              } @empty {
+                <span class="calibration__offset">No calibration offset.</span>
+              }
+              <a routerLink="/sensors">Calibrate on the Sensors page</a>
+            </p>
           </section>
         } @empty {
           <p>No readings from this node.</p>
@@ -411,6 +437,20 @@ function describeNodeHeading(slug: string, node: Node | null) {
       margin-top: 1rem;
       margin-bottom: 0;
     }
+    .calibration {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1rem;
+      margin: 0.5rem 0 0;
+      font-size: 0.9rem;
+    }
+    .calibration__set {
+      opacity: 0.7;
+      font-size: 0.85em;
+    }
+    .calibration a {
+      color: var(--mat-sys-primary);
+    }
     .sensor + .sensor {
       margin-top: 1.25rem;
     }
@@ -580,6 +620,7 @@ export class NodeDetail {
   private newestReadingInStatsMilliseconds = Number.POSITIVE_INFINITY;
 
   private readonly liveReadings = injectLiveReadings().readings;
+  private readonly calibrations = injectLiveCalibrations().calibrations;
   private readonly liveDevices = injectLiveDevices();
   private readonly allDevices = this.liveDevices.devices;
   private readonly liveNodes = injectLiveNodes();
@@ -622,6 +663,9 @@ export class NodeDetail {
   );
   protected readonly isHeldOffByInterlock = isHeldOffByInterlock;
   protected readonly describeReadingsUse = describeReadingsUse;
+  protected readonly labelMetric = labelMetric;
+  protected readonly formatOffset = formatOffset;
+  protected readonly describeMethod = describeMethod;
 
   protected readonly node = computed(
     () => this.nodes().find((node) => node.slug === this.slug()) ?? null,
@@ -637,6 +681,7 @@ export class NodeDetail {
       this.node(),
       this.liveReadings(),
       this.realtime.status()?.quietSensors ?? [],
+      this.calibrations(),
     ),
   );
 
