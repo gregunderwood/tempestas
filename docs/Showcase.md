@@ -185,12 +185,16 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
   what the viewer is meant to do, and they stay done. The box's name comes from its address, so a
   script never spells one out.
 - **Only a dev box.** [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts)
-  checks the box again before a browser opens, after ptah has: any box the adapter's
-  `demos.devBoxes` does not list is refused, with ptah's rule. elantris, patji and braize are
-  production boxes, and an address by number could be any of them.
+  checks the box before a browser opens, however the demo is started; `ptah walkthrough --box`
+  has checked it once already. Any box the adapter's `demos.devBoxes` does not list is refused,
+  with ptah's rule. elantris, patji and braize are production boxes, and an address by number
+  could be any of them.
 - **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 and a GIF go
-  to `dist/showcase/local/demos/<name>/`, where a demo file's clips are read from as
-  `demos/<name>`. ptah records a box only under `--local`, so a demo never reaches a PR.
+  to `dist/showcase/local/demos/<name>/`, which is where a demo file reads its clips from. ptah
+  records a box only under `--local`, so a demo never reaches a PR.
+- **A demo file names a timelapsed demo's mp4 itself**, as `demos/<name>/<name>.mp4`. A demo
+  that waits with `timelapse: true`, as admit-the-box does, also leaves `<name>.realtime.mp4`
+  beside it, and `ptah demo` refuses a bare `demos/<name>` folder that holds two videos.
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
 
