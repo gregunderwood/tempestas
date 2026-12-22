@@ -102,6 +102,10 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
 - **2026-12-21: one command purges a dev box.** `tools/demo-box/purge-box.sh taldain` lists what
   it would take away and changes nothing; with `--yes` it purges and then checks the box is blank
   ([#384](https://github.com/gregunderwood/tempestas/issues/384)). See [[Showcase#A demo on the dev box]].
+- **2026-12-21: taldain purged to a blank Pi.** With every load disconnected from its relays,
+  `purge-box.sh --yes taldain` purged 15 packages and their data, users and groups, and found the
+  box blank; a second run found nothing to do. WiFi, Tailscale, SSH and I²C came through. taldain
+  runs no tempestas until the install demo's recording reinstalls it from v0.3.0.
 
 ### Next, in this order
 
