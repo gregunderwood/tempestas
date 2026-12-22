@@ -75,6 +75,7 @@ jobs:
         run: tools/hub-site-check.sh
 
       - name: Open a site through this hub with this checkout's dashboard behind it
+        if: ${{ !cancelled() }}
         run: tools/hub-site-check.sh --against checkout
 
   linux-agent-on-trixie:
