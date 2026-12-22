@@ -29,6 +29,10 @@ readonly DATABASE_NAME="tempestas_hub_site_check"
 WORK_DIR=""
 DASHBOARD_SOURCE="$NEWEST_RELEASE"
 
+# Only gh needs the token, so the builds, the hub and the browser never see it.
+readonly RELEASE_TOKEN="${GH_TOKEN:-}"
+unset GH_TOKEN
+
 source "$REPO_ROOT/tools/lib/hub-stack.sh"
 
 main() {
@@ -42,7 +46,7 @@ main() {
   require_hub_database_absent
 
   WORK_DIR="$(mktemp -d -t hub-site-check.XXXXXX)"
-  trap tear_down EXIT
+  trap tear_down_hub_stack EXIT
 
   local dashboard_dir
   dashboard_dir="$(find_dashboard)"
@@ -66,14 +70,14 @@ resolve_release_tag() {
     echo "$DASHBOARD_SOURCE"
     return
   fi
-  gh release view --repo "$GITHUB_REPOSITORY_NAME" --json tagName --jq .tagName
+  run_gh release view --repo "$GITHUB_REPOSITORY_NAME" --json tagName --jq .tagName
 }
 
 # The dashboard a site on that release serves, taken from its server package.
 fetch_released_dashboard() {
   local release_tag=$1
   say "Checking against the dashboard released in $release_tag" >&2
-  gh release download "$release_tag" --repo "$GITHUB_REPOSITORY_NAME" \
+  run_gh release download "$release_tag" --repo "$GITHUB_REPOSITORY_NAME" \
     --pattern "$SERVER_PACKAGE_PATTERN" --dir "$WORK_DIR/release" >&2
   local server_package
   server_package="$(find_downloaded_server_package)"
@@ -87,25 +91,17 @@ find_downloaded_server_package() {
   echo "${packages[0]}"
 }
 
-run_site_specs() {
-  say "Opening a site through the hub"
-  HUB_SITE_CHECK_BASE_URL="$(hub_public_origin)" npx playwright test \
-    --config "$PLAYWRIGHT_CONFIG" \
-    "$@"
+run_gh() {
+  if [[ -n "$RELEASE_TOKEN" ]]; then
+    GH_TOKEN="$RELEASE_TOKEN" gh "$@"
+  else
+    gh "$@"
+  fi
 }
 
-tear_down() {
-  local exit_status=$?
-  say "Tearing down"
-  stop_process_group "$WEB_PROCESS"
-  stop_process_group "$SERVER_PROCESS"
-  stop_process_group "$ISSUER_PROCESS"
-  stop_process_group "$LEADER_PROCESS"
-  drop_hub_database || true
-  rm -rf "$WORK_DIR"
-  warn_if_hub_still_listening
-  forget_stack_leftovers
-  exit "$exit_status"
+run_site_specs() {
+  say "Opening a site through the hub"
+  run_playwright_against_hub HUB_SITE_CHECK_BASE_URL "$@"
 }
 
 main "$@"

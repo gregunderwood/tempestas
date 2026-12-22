@@ -205,14 +205,17 @@ they change with the leader and its dashboard together.
 node dist/apps/hub/main.js contract-range   # {"major":1,"oldestMinor":0,"newestMinor":1}
 ```
 
-A hub checks that range before it upgrades, so it never moves past a site behind it.
+A site on a minor newer than the hub's is still served: its dashboard does without what the hub
+lacks. Nothing reads the range yet. The plan is for the sites list to show each site's
+`hubContract`, and for a hub upgrade to be refused when it would drop a minor that a site still reports.
 
 The rules:
 
 - **A change adds before it removes.** The hub keeps answering every minor a site still reports.
   The dashboard checks that a hub feature is there before using it, as it does with
   `/.hub/context`, and takes any other answer as no hub.
-- **The hub drops an older minor only once no site reports it**, which its own site table shows.
+- **The hub drops an older minor only once no site reports it.** Until the sites list shows each
+  site's `hubContract`, check each site's `GET /api/health`.
   Raising `HUB_OLDEST_SERVED_MINOR` is that drop.
 - **A PR that touches both sides says when each part reaches people** under `## After merge`: the
   hub's part once its owner upgrades it to the release, a site's once it runs that release.
@@ -222,7 +225,9 @@ The rules:
 newest release's `tempestas-server` package, serves it from the fake leader, and runs the specs in
 `apps/web-e2e/src/hub-sites/` against this checkout's hub. Those specs open a site, wait for
 readings over its socket, check the site context when the dashboard asks for it, and lose the site
-on revoke. A hub change that removes something that dashboard uses fails before merge.
+on revoke. A hub change that removes something that dashboard uses fails before merge. The job
+runs them against this checkout's dashboard too, so a dashboard change the specs rely on fails
+there, not later on every PR once it is released.
 
 ```bash
 tools/hub-site-check.sh                       # the newest release's dashboard

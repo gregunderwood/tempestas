@@ -1,4 +1,4 @@
-# Sourced by tools/hub-showcase-app.sh and tools/hub-e2e-stack.sh, after tools/lib/fake-stack.sh: a throwaway hub with the fake sign-in.
+# Sourced by tools/hub-showcase-app.sh, tools/hub-e2e-stack.sh and tools/hub-site-check.sh, after tools/lib/fake-stack.sh: a throwaway hub with the fake sign-in.
 # The caller sets SERVER_PORT, the hub's, and WEB_PORT, hub-web's, with the rest fake-stack.sh asks for.
 
 readonly ISSUER_PORT_OFFSET=50
@@ -183,4 +183,25 @@ hub_site_origin() {
 
 issuer_url() {
   echo "http://127.0.0.1:$ISSUER_PORT"
+}
+
+tear_down_hub_stack() {
+  local exit_status=$?
+  say "Tearing down"
+  stop_process_group "$WEB_PROCESS"
+  stop_process_group "$SERVER_PROCESS"
+  stop_process_group "$ISSUER_PROCESS"
+  stop_process_group "$LEADER_PROCESS"
+  drop_hub_database || true
+  rm -rf "$WORK_DIR"
+  warn_if_hub_still_listening
+  forget_stack_leftovers
+  exit "$exit_status"
+}
+
+# Playwright against the running hub, its public origin in the variable the config reads.
+run_playwright_against_hub() {
+  local base_url_variable=$1
+  shift
+  env "$base_url_variable=$(hub_public_origin)" npx playwright test --config "$PLAYWRIGHT_CONFIG" "$@"
 }
