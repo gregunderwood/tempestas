@@ -85,8 +85,8 @@ purge() {
   stop_units
   purge_packages
   run_for_each list_present_paths rm -rf --
-  run_for_each list_present_users userdel
-  run_for_each list_present_groups groupdel
+  run_for_each_one_at_a_time list_present_users userdel
+  run_for_each_one_at_a_time list_present_groups groupdel
   run_for_each list_download_folders rm -rf --
   systemctl daemon-reload
   systemctl reset-failed
@@ -145,6 +145,12 @@ run_for_each() {
   shift
   items="$("$lister")"
   [[ -z $items ]] || xargs --delimiter '\n' "$@" <<<"$items"
+}
+
+run_for_each_one_at_a_time() {
+  local lister="$1"
+  shift
+  run_for_each "$lister" --max-args 1 "$@"
 }
 
 list_installed_packages() {
