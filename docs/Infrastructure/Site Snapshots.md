@@ -3,8 +3,9 @@
 ## What it is
 
 One file that holds what a real site runs: its zones with their `rules_config`, its nodes with
-their capabilities and admission state, its devices with pins, roles and polarity, and the last 14
-days of sensor readings and pin transitions. A virtual environment starts from one, so it is built from the site
+their capabilities and admission state, its devices with pins, roles and polarity, each sensor's
+calibration offsets with every change to them, and the last 14 days of sensor readings and pin
+transitions. A virtual environment starts from one, so it is built from the site
 rather than from hand-kept SQL and wiring files that drift.
 
 A snapshot holds real site data. It is written to `snapshots/` at the repo root, which is
@@ -72,6 +73,10 @@ Gzipped JSON Lines. The first line is a header, then one line per row, then an e
 - **The end line** is written last, so a file without one was cut short. The script also writes
   to a `.partial` file and renames it only when the export finishes.
 - **Timestamps keep their microseconds**, as Postgres renders them, in UTC.
+- **Calibrations go whole.** `sensor_calibrations` and `sensor_calibration_changes` are small and
+  carry no history window, so every row is exported. Each reading carries its `raw_*` columns
+  beside the calibrated values, so a virtual environment can tell what the sensor said from what
+  the rules saw.
 
 Measured on a seeded database of 3 nodes and 4 probes, one sample per probe every 10 s for 20 days,
 and a relay change every 5 minutes on three lines: the 14-day window is 483,844 readings and 12,096
@@ -145,9 +150,15 @@ snapshot came from: a snapshot carries no environment, and the loader refuses `p
   light is modelled as HPS, since a snapshot does not say which lamp a relay drives.
 - **The world starts from the last real reading** of each zone, with the model's site offsets taken
   back out, so its first minute reads like the site's last.
+- **Calibrations come along** and ingest applies them, as on the site. The simulated agents
+  report the world's air with no sensor error, so a calibrated sensor in a virtual environment
+  reads its offset away from the others. Taking the offsets back out of the simulated readings is
+  not done yet.
 - **`--replay` plays the recorded readings back** instead of simulating the air, from the
   snapshot's coldest night or the night holding `START`, with gaps kept as gaps; see
-  [the sandbox](../../tools/sandbox/README.md#replaying-a-snapshots-recorded-readings).
+  [the sandbox](../../tools/sandbox/README.md#replaying-a-snapshots-recorded-readings). Each is
+  played as its sensor said it, from `raw_*` where the row has one, so ingest does not apply its
+  offset twice.
 
 ## When to update this file
 

@@ -158,6 +158,16 @@ on a low reading would otherwise run the burner indefinitely on a phantom "CO2 i
 
 The night heating branch never reads CO2 at all, so a dead CO2 sensor must not affect it.
 
+### 4b. A calibration moves what the rules see, so it is bounded and said out loud
+
+A sensor's calibration offset is added at ingest, so the heater and CO2 rules act on the corrected
+reading from the next sample on. A wrong offset is a wrong thermostat. So an offset is bounded
+(±5 °C, ±15 % RH, ±200 ppm; a bigger one is a fault, not a calibration), a null stays null and is
+never offset into a value, every write is made on the leader only and logged with what it
+replaced, and the page says what the change does before each write. Under-correcting stays the
+safer error, as for the chip's own offset: a sensor reading cold makes the heater run more. See
+[Readings](Infrastructure/Readings.md#raw-and-calibrated).
+
 ## The admission gate
 
 An unknown node that publishes `hello` becomes a **`pending`** row. While pending the server sends

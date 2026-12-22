@@ -21,8 +21,10 @@ Local development runs Postgres in Docker on port **5433**. Production on the Pi
 ## The schema
 
 ```
-zones ──┬── nodes ──┬── devices          UNIQUE (node_id, gpio)
-        │           └── sensor_readings  UNIQUE (node_id, sensor_id, boot_id, node_seq)
+zones ──┬── nodes ──┬── devices                     UNIQUE (node_id, gpio)
+        │           ├── sensor_readings             UNIQUE (node_id, sensor_id, boot_id, node_seq)
+        │           ├── sensor_calibrations         UNIQUE (node_id, sensor_id, metric)
+        │           └── sensor_calibration_changes
         └── devices (zone_id)
 ```
 
@@ -146,6 +148,28 @@ for writing it are in [Reports](Reports.md#recording-stale-sensor-periods).
 - `created_at` is **server-stamped on receipt** and is the authoritative time axis. `node_ts` is the
   node's own clock, diagnostic only — an ESP32 has no RTC.
 - `co2` is nullable, and null means **unknown, never zero**.
+- `temperature`, `humidity` and `co2` are the **calibrated** values, the ones the rules and every
+  screen read. `raw_temperature`, `raw_humidity` and `raw_co2` keep what the sensor said, before
+  its offset. Every new row fills them; null means the row was stored before raw values were kept,
+  so a reader that wants the sensor's own value takes `COALESCE(raw_x, x)`. See
+  [Readings](Readings.md#raw-and-calibrated).
+
+### `sensor_calibrations`
+
+One row per sensor and metric that carries an offset: `node_id`, `sensor_id`, `metric`
+(`temperature`, `humidity` or `co2`), `additive_offset`, `method` (`same-medium` or `by-hand`) and
+`set_at`. `UNIQUE (node_id, sensor_id, metric)`; `ON DELETE CASCADE` from `nodes`. Clearing an
+offset deletes its row, so no row means no offset. The column says `additive_offset` because a
+`gain` column may join it one day. Bounds are checked by the service, not the table:
+`CALIBRATION_OFFSET_LIMITS` in `@tempestas/domain`.
+
+### `sensor_calibration_changes`
+
+An append-only log of every set and clear: `node_id`, `sensor_id`, `metric`, `old_offset` and
+`new_offset` (null for none), `method` and `changed_at`, with `INDEX (changed_at)`. It is written
+in the same transaction as the row it describes, which is locked `FOR UPDATE` first so two writes
+to one sensor cannot both read the same old offset. `ON DELETE CASCADE` from `nodes`. Like `pin_transitions`, not covered by the
+readings retention job: a change happened once.
 
 ## Patterns to follow
 
