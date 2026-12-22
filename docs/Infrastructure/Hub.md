@@ -280,24 +280,28 @@ since the hub's answer to Caddy's ask is no.
 
 ### Deploying and rolling back
 
-- **A merge to `main` that touches the hub deploys it.** `Deploy hub` runs the gate, then nuwa's
-  workflow builds both images for arm64, tagged with the commit SHA, releases them over SSM, and
-  runs `deploy/hub/smoke-check.sh`. A release backs the database up, migrates, waits for every
-  container to be healthy, and puts the previous images back by itself when they are not.
-- **Roll back** by running `Deploy hub` by hand with the SHA to return to:
+- **A merge to `main` deploys nothing.** The hub goes live only when someone runs `Deploy hub` by
+  hand, so it never moves ahead of the sites behind it by accident. Deploy `main`'s tip, or name a
+  commit to go to, forward or back:
 
   ```bash
-  gh workflow run hub-deploy.yml -f sha=<full commit SHA>
+  gh workflow run hub-deploy.yml                          # main's tip
+  gh workflow run hub-deploy.yml -f sha=<full commit SHA> # a commit on main, to roll back
   ```
 
-  Only a commit on `main`'s first-parent line is accepted. Each one is a squash or merge commit,
-  which the gate ran on when it was pushed to `main`; a merged branch's own commits are not on that
-  line and are refused. Rebase merging is turned off in this repository for that reason: it would
-  put every commit of a branch on the line, though the gate ran only on the last. Nothing is rebuilt
-  while that SHA's images are still in ECR, which keeps the last 20 of each. An older SHA, or a
-  `main` commit that never touched the hub and so was never deployed, is built fresh from its source
-  first. The schema stays where it is, which is safe as long as migrations expand before they
-  contract.
+  nuwa's workflow builds both images for arm64, tagged with the commit SHA, releases them over SSM,
+  and runs `deploy/hub/smoke-check.sh`. A release backs the database up, migrates, waits for every
+  container to be healthy, and puts the previous images back by itself when they are not.
+
+- **Only a commit `main` was at, whose Gate passed there, is deployed.** A commit on `main`'s
+  first-parent line is a squash or merge commit, and the Gate workflow runs on each one when it is
+  pushed to `main`; a merged branch's own commits are not on that line and are refused. Rebase
+  merging is turned off in this repository for that reason: it would put every commit of a branch
+  on the line, though the gate ran only on the last. A commit whose Gate run on `main` failed, was
+  cancelled or is still running is refused too.
+- **Nothing is rebuilt** while that SHA's images are still in ECR, which keeps the last 20 of each.
+  An older SHA, or one never deployed, is built fresh from its source first. The schema stays where
+  it is, which is safe as long as migrations expand before they contract.
 
 - **Before pushing a change to `deploy/hub/`**, run the release on this machine. It builds both
   images, runs the compose file and Caddyfile with throwaway secrets and a fake leader, enters a
@@ -438,7 +442,7 @@ Once, in this order. Each step names who can do it.
 6. **Deploy the host**: `npx cdk deploy TempestasHubHost`. It needs the Tailscale secret already in SSM.
 7. **Connect GitHub**: a `hub-production` environment that accepts only `main`, with its
    `AWS_DEPLOY_ROLE_ARN` variable set to the foundation's `DeployRoleArn` output.
-8. **Release**: merge, or run `gh workflow run hub-deploy.yml`.
+8. **Release**: run `gh workflow run hub-deploy.yml`.
 9. **Deploy the uptime check** once the site answers, so it never alarms on a site not yet built:
    `npx cdk deploy TempestasHubUptime`. Then subscribe to both alert topics, as nuwa's README
    shows.
