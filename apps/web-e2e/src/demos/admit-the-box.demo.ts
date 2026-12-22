@@ -10,7 +10,7 @@ import {
   waitFor,
 } from 'ptah/walkthrough';
 
-const BOX_NAME = readDemoBoxName(process.env['DEMO_BOX_URL']);
+const BOX_NAME = readDemoBoxName(process.env['PTAH_BOX_URL']);
 const SENSOR = 'SCD4x (CO₂, temperature, humidity)';
 const SEND_ANSWERED_WITHIN_MILLISECONDS = 60_000;
 
