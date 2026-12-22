@@ -4,9 +4,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-STATE_FOLDER="${STATE_DIRECTORY:-/run/tempestas-network-watchdog}"
+RUNTIME_FOLDER="${RUNTIME_DIRECTORY:-/run/tempestas-network-watchdog}"
+STATE_FOLDER="${STATE_DIRECTORY:-/var/lib/tempestas-network-watchdog}"
 SYSFS_ROOT="${SYSFS_ROOT:-/sys}"
-FAILED_CHECKS_FILE="$STATE_FOLDER/failed-checks"
+FAILED_CHECKS_FILE="$RUNTIME_FOLDER/failed-checks"
 WIFI_MODULES_FILE="$STATE_FOLDER/wifi-modules"
 USES_WIFI_FILE="$STATE_FOLDER/uses-wifi"
 WIFI_PROFILE_SET_TO_AUTOCONNECT="802-11-wireless:yes"
@@ -18,7 +19,7 @@ RECOVERY_STEPS=(wait_for_the_next_check reconnect_wifi restart_network_manager r
 FIRST_REPEATED_STEP=1
 
 main() {
-  mkdir -p "$STATE_FOLDER"
+  mkdir -p "$RUNTIME_FOLDER" "$STATE_FOLDER"
   remember_wifi_modules
   remember_whether_box_uses_wifi
   if ! does_box_use_wifi || ! has_wifi_to_heal; then
@@ -59,7 +60,7 @@ remember_wifi_modules() {
   } >"$WIFI_MODULES_FILE"
 }
 
-# Saved while NetworkManager answers, so a wedged NetworkManager, which the restart step is for, still gets healed.
+# Saved across boots while NetworkManager answers, so a NetworkManager wedged from boot onwards still gets restarted.
 remember_whether_box_uses_wifi() {
   local profiles
   profiles="$(nmcli -t -f TYPE,AUTOCONNECT connection show 2>/dev/null)" || return 0

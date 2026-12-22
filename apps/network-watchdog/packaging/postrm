@@ -3,6 +3,7 @@ set -e
 
 if [ "$1" = purge ]; then
   rm -f /etc/systemd/system/timers.target.wants/tempestas-network-watchdog.timer
+  rm -rf /var/lib/tempestas-network-watchdog
 fi
 
 if [ -d /run/systemd/system ]; then

@@ -66,9 +66,9 @@ STAND_IN
 
 start_box() {
   local sysfs="$WORK/sys"
-  rm -rf "$WORK/sys" "$WORK/state" "$CALLS_FILE" "$ROUTES_FOLDER" "$PING_ANSWERS_FOLDER" "$NEIGHBOURS_FOLDER" \
+  rm -rf "$WORK/sys" "$WORK/runtime" "$WORK/state" "$CALLS_FILE" "$ROUTES_FOLDER" "$PING_ANSWERS_FOLDER" "$NEIGHBOURS_FOLDER" \
     "$NETWORK_MANAGER_WEDGED_FILE"
-  mkdir -p "$sysfs/module/brcmfmac/holders/brcmfmac_cyw" "$sysfs/bus/sdio/drivers/brcmfmac" "$WORK/state" \
+  mkdir -p "$sysfs/module/brcmfmac/holders/brcmfmac_cyw" "$sysfs/bus/sdio/drivers/brcmfmac" "$WORK/runtime" "$WORK/state" \
     "$ROUTES_FOLDER" "$PING_ANSWERS_FOLDER" "$NEIGHBOURS_FOLDER"
   ln -s ../../../../module/brcmfmac "$sysfs/bus/sdio/drivers/brcmfmac/module"
   plug_in_wifi
@@ -89,6 +89,11 @@ remove_wifi_profiles() {
 
 wedge_network_manager() {
   touch "$NETWORK_MANAGER_WEDGED_FILE"
+}
+
+reboot_box() {
+  rm -rf "${WORK:?}/runtime"
+  mkdir -p "$WORK/runtime"
 }
 
 connect_gateway() {
@@ -140,7 +145,7 @@ lose_default_route() {
 
 run_check() {
   : >"$CALLS_FILE"
-  PATH="$STAND_INS:$PATH" STATE_DIRECTORY="$WORK/state" SYSFS_ROOT="$WORK/sys" "$HEAL_NETWORK" >"$WORK/output"
+  PATH="$STAND_INS:$PATH" RUNTIME_DIRECTORY="$WORK/runtime" STATE_DIRECTORY="$WORK/state" SYSFS_ROOT="$WORK/sys" "$HEAL_NETWORK" >"$WORK/output"
 }
 
 run_checks() {
@@ -193,6 +198,18 @@ modprobe brcmfmac
 modprobe brcmfmac_cyw" "reload the WiFi driver"
       ;;
   esac
+}
+
+expect_no_step_in_checks() {
+  local check_count="$1" description="$2"
+  : >"$WORK/all-calls"
+  run_checks "$check_count"
+  if [ -s "$WORK/all-calls" ]; then fail "$description: $(tr '\n' ';' <"$WORK/all-calls")"; fi
+}
+
+expect_gateway_answering() {
+  local description="$1"
+  if [ -e "$WORK/runtime/failed-checks" ]; then fail "$description counted as a failed check"; fi
 }
 
 test_does_nothing_while_the_gateway_answers() {
@@ -254,18 +271,6 @@ test_leaves_working_wifi_alone_when_the_ethernet_gateway_is_dead() {
   expect_no_step_in_checks 4 "a dead ethernet gateway"
 }
 
-expect_no_step_in_checks() {
-  local check_count="$1" description="$2"
-  : >"$WORK/all-calls"
-  run_checks "$check_count"
-  if [ -s "$WORK/all-calls" ]; then fail "$description: $(tr '\n' ';' <"$WORK/all-calls")"; fi
-}
-
-expect_gateway_answering() {
-  local description="$1"
-  if [ -e "$WORK/state/failed-checks" ]; then fail "$description counted as a failed check"; fi
-}
-
 test_counts_a_gateway_that_resolves_after_probing_as_answering() {
   start_box
   ignore_ping
@@ -316,6 +321,25 @@ test_heals_wifi_while_network_manager_does_not_answer() {
   lose_gateway
   run_checks 3
   expect_step restart
+}
+
+test_heals_wifi_when_network_manager_does_not_answer_from_boot() {
+  start_box
+  run_check
+  reboot_box
+  wedge_network_manager
+  lose_gateway
+  run_checks 3
+  expect_step restart
+}
+
+test_starts_over_from_waiting_after_a_reboot() {
+  start_box
+  lose_gateway
+  run_checks 3
+  reboot_box
+  run_check
+  expect_step wait
 }
 
 test_reloads_a_driver_that_is_already_gone() {

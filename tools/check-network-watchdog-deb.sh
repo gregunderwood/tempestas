@@ -16,6 +16,7 @@ TIMER_UNIT=tempestas-network-watchdog.timer
 SERVICE_UNIT=tempestas-network-watchdog.service
 NETWORK_MANAGER_SETTINGS=/usr/lib/NetworkManager/conf.d/50-tempestas-network-watchdog.conf
 TIMER_LINK=/etc/systemd/system/timers.target.wants/$TIMER_UNIT
+STATE_FOLDER=/var/lib/tempestas-network-watchdog
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/release-files.sh"
@@ -58,6 +59,7 @@ expect_network_manager_settings() {
 expect_a_clean_check_without_wifi() {
   on_box "systemctl start $SERVICE_UNIT" || fail "a check failed"
   [ "$(on_box "systemctl show --property=Result --value $SERVICE_UNIT")" = success ] || fail "a check did not succeed"
+  on_box "test -d $STATE_FOLDER" || fail "a check left no state folder that outlives a reboot"
 }
 
 expect_removed_then_purged() {
@@ -66,6 +68,7 @@ expect_removed_then_purged() {
   if on_box "test -e $NETWORK_MANAGER_SETTINGS"; then fail "the NetworkManager settings outlive remove"; fi
   on_box "dpkg -P $NETWORK_WATCHDOG_PACKAGE_NAME >/dev/null"
   if on_box "test -e $TIMER_LINK"; then fail "the timer is still enabled after purge"; fi
+  if on_box "test -e $STATE_FOLDER"; then fail "the state folder outlives purge"; fi
 }
 
 check_on() {

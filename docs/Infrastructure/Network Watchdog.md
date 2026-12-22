@@ -62,9 +62,11 @@ waits for a person.
 
 A box that does not use WiFi is left alone, whatever its gateway does: one with no WiFi profile set
 to autoconnect in NetworkManager, such as a Pi on ethernet with an idle `wlan0`, or one with no WiFi
-chip. Whether it uses WiFi is remembered each time NetworkManager answers, so a wedged
-NetworkManager still gets restarted. The driver's name is remembered while it is loaded, so a
-driver that has gone away can still be loaded again.
+chip. Whether it uses WiFi is saved in `/var/lib/tempestas-network-watchdog/` each time
+NetworkManager answers, so a NetworkManager wedged from boot onwards still gets restarted. The
+driver's name is saved there too while it is loaded, so a driver that has gone away can still be
+loaded again. The failed-check count is kept in `/run/tempestas-network-watchdog/`, so a reboot
+starts it over. Purging the package removes the saved folder.
 
 ## Installing it
 

@@ -5,9 +5,10 @@ Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastr
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/tempestas/network-watchdog/heal-network
-# Kept between runs, so each run knows how many checks have failed; a reboot starts the count over.
+# The failed-check count lives in the runtime folder, so a reboot starts it over.
 RuntimeDirectory=tempestas-network-watchdog
 RuntimeDirectoryPreserve=yes
+StateDirectory=tempestas-network-watchdog
 TimeoutStartSec=3min
 StandardOutput=journal
 StandardError=journal
