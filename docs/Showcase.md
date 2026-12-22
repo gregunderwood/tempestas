@@ -197,6 +197,23 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
   beside it, and `ptah demo` refuses a bare `demos/<name>` folder that holds two videos.
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
+- **Purge the box with one command.**
+  [../tools/demo-box/purge-box.sh](../tools/demo-box/purge-box.sh) takes a bare box name, such as
+  `taldain`, and refuses any box ptah's dev-box rule refuses before it connects; on the box it
+  refuses again unless the box's own hostname is that name. Without `--yes` it lists what it would
+  take away and changes nothing; with `--yes` it stops the tempestas units, purges the tempestas
+  packages, Mosquitto and PostgreSQL with their data, deletes what `apt purge` keeps (the database,
+  `/var/lib/tempestas`, the service users and groups), the apt source and the install's download
+  folders, then checks that none of it is left. It refuses to purge when apt would take a package
+  its lists do not name. The OS, the network, SSH and sudo stay, and so does any other package. It
+  is safe to run again on a blank or half-purged box. What it clears is listed at the top of
+  [../tools/demo-box/purge-on-box.sh](../tools/demo-box/purge-on-box.sh). Stopping the agent lets
+  go of its GPIO lines, so disconnect every load first.
+
+```bash
+tools/demo-box/purge-box.sh taldain         # what it would take away
+tools/demo-box/purge-box.sh --yes taldain   # purge, then check it is blank
+```
 
 The install chapter is a typed session on the dev box, recorded only under `--local`:
 
