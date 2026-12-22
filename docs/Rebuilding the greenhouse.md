@@ -94,12 +94,20 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
   ([#223](https://github.com/gregunderwood/tempestas/issues/223)). Until then neither system enriches CO₂ or heats the greenhouse at night, since
   the burner is also its night heater ([[Safety]]): the old system has the burner's rules off, and
   taldain has neither a heater nor the burner.
+- **2026-12-21: v0.3.0 released, with the network watchdog.** taldain had run the watchdog from
+  its branch build; v0.3.0 is the first release to carry `tempestas-network-watchdog`, and its
+  agent recommends it. The install demo records v0.3.0 instead of v0.2.0, so what it installed
+  is all released. The browser demos now record with `ptah walkthrough --local --box`
+  ([#369](https://github.com/gregunderwood/tempestas/issues/369)).
+- **2026-12-21: one command purges a dev box.** `tools/demo-box/purge-box.sh taldain` lists what
+  it would take away and changes nothing; with `--yes` it purges and then checks the box is blank
+  ([#384](https://github.com/gregunderwood/tempestas/issues/384)). See [[Showcase#A demo on the dev box]].
 
 ### Next, in this order
 
-1. **Record the install demo first.** Land
-   [#369](https://github.com/gregunderwood/tempestas/issues/369), purge taldain in place again,
-   and record [#334](https://github.com/gregunderwood/tempestas/issues/334)'s install from v0.2.0.
+1. **Record the install demo first.** Purge taldain with
+   `tools/demo-box/purge-box.sh --yes taldain`, then record
+   [#334](https://github.com/gregunderwood/tempestas/issues/334)'s install from v0.3.0 and its sensors demo.
    Decided 2026-12-21: the demo and stage 1 then start from the same fresh install, and the
    purge throws no stage 1 setup away.
 2. **Create its zone** from the web app, which v0.2.0 can do
