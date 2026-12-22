@@ -177,8 +177,7 @@ the opposite: a real box set up the way its viewer will set up theirs, and left 
 does that, against the dev box's own web app:
 
 ```bash
-DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demos \
-  tools/with-ptah.sh npx playwright test --config apps/web-e2e/playwright.demo.config.ts apps/web-e2e/src/demos/admit-the-box.demo.ts
+ptah walkthrough --local --box http://taldain:7000 admit-the-box
 ```
 
 - **The scripts are `apps/web-e2e/src/demos/*.demo.ts`**, written with the same verbs and recorded
@@ -186,17 +185,35 @@ DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demo
   what the viewer is meant to do, and they stay done. The box's name comes from its address, so a
   script never spells one out.
 - **Only a dev box.** [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts)
-  refuses any box the adapter's `demos.devBoxes` does not list before a browser opens, with ptah's
-  rule: elantris, patji and braize are production boxes, and an address by number could be any of
-  them.
-- **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 goes to
-  `dist/showcase/local/demos/<name>/`.
+  checks the box before a browser opens, however the demo is started; `ptah walkthrough --box`
+  has checked it once already. Any box the adapter's `demos.devBoxes` does not list is refused,
+  with ptah's rule. elantris, patji and braize are production boxes, and an address by number
+  could be any of them.
+- **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 and a GIF go
+  to `dist/showcase/local/demos/<name>/`, which is where a demo file reads its clips from. ptah
+  records a box only under `--local`, so a demo never reaches a PR.
+- **A demo file names a timelapsed demo's mp4 itself**, as `demos/<name>/<name>.mp4`. A demo
+  that waits with `timelapse: true`, as admit-the-box does, also leaves `<name>.realtime.mp4`
+  beside it, and `ptah demo` refuses a bare `demos/<name>` folder that holds two videos.
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
+- **Purge the box with one command.**
+  [../tools/demo-box/purge-box.sh](../tools/demo-box/purge-box.sh) takes a bare box name, such as
+  `taldain`, and refuses any box ptah's dev-box rule refuses before it connects; on the box it
+  refuses again unless the box's own hostname is that name. Without `--yes` it lists what it would
+  take away and changes nothing; with `--yes` it stops the tempestas units, purges the tempestas
+  packages, Mosquitto and PostgreSQL with their data, deletes what `apt purge` keeps (the database,
+  `/var/lib/tempestas`, the service users and groups), the apt source and the install's download
+  folders, then checks that none of it is left. It refuses to purge when apt would take a package
+  its lists do not name. The OS, the network, SSH and sudo stay, and so does any other package. It
+  is safe to run again on a blank or half-purged box. What it clears is listed at the top of
+  [../tools/demo-box/purge-on-box.sh](../tools/demo-box/purge-on-box.sh). Stopping the agent lets
+  go of its GPIO lines, so disconnect every load first.
 
-This runs Playwright directly, not `ptah walkthrough --local --box`, so it makes no GIF: the
-adapter's `demos` section names only the dev box so far, not the demos' folder or recorder
-([#369](https://github.com/gregunderwood/tempestas/issues/369)).
+```bash
+tools/demo-box/purge-box.sh taldain         # what it would take away
+tools/demo-box/purge-box.sh --yes taldain   # purge, then check it is blank
+```
 
 The install chapter is a typed session on the dev box, recorded only under `--local`:
 

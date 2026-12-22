@@ -64,7 +64,7 @@ Architecture: all
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
 Depends: python3 (>= $OLDEST_SUPPORTED_PYTHON), passwd, tempestas-archive-keyring, tempestas-upgrade
-Recommends: python3-lgpio
+Recommends: python3-lgpio, tempestas-network-watchdog
 Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas

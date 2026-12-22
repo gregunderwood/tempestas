@@ -29,7 +29,7 @@ function requireDevBox(address: string): string {
   return address;
 }
 
-const boxAddress = requireDevBox(process.env['DEMO_BOX_URL'] ?? '');
+const boxAddress = requireDevBox(process.env['PTAH_BOX_URL'] ?? '');
 
 export default defineConfig({
   ...walkthroughConfig,

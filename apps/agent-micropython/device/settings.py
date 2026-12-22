@@ -7,7 +7,7 @@ ENVIRONMENT = "production"
 # Which file in boards/ the deploy installs as board.py.
 BOARD = "pico_w"
 
-BROKER_HOST = "192.168.2.70"
+BROKER_HOST = "192.168.10.70"
 BROKER_PORT = 1883
 KEEPALIVE_SECONDS = 60
 

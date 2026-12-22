@@ -1,0 +1,20 @@
+{
+  "name": "network-watchdog",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "tags": ["type:app", "scope:ops"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "apps/network-watchdog/tests/heal-network.test.sh"
+      }
+    },
+    "package": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tools/check-network-watchdog-deb.sh \"$(tools/build-network-watchdog-deb.sh)\""
+      }
+    }
+  }
+}
