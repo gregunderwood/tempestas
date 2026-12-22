@@ -34,7 +34,9 @@ main() {
   trap tear_down EXIT
 
   start_hub_stack stack
-  start_fake_leader stack
+  local dashboard_dir
+  dashboard_dir="$(build_checkout_dashboard stack)"
+  start_fake_leader stack "$dashboard_dir"
   run_walkthroughs "$@"
 }
 

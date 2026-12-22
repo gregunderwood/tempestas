@@ -11,6 +11,8 @@ export interface HealthReport {
   releaseId: string | null;
   /** From tools/describe-product-version.sh at deploy; null when run from a checkout. */
   productVersion: string | null;
+  /** The hub–site contract this leader and its dashboard speak, as major.minor. */
+  hubContract: string;
   uptimeSeconds: number;
   nodes: { total: number; online: number; pending: number };
   readings: { latestAt: string | null; ageSeconds: number | null };

@@ -4,6 +4,8 @@ import type { DataSource, Repository } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
 import {
   DeviceRole,
+  formatHubContract,
+  HUB_CONTRACT,
   type RulesEvaluation,
   type StuckOnControl,
 } from '@tempestas/domain';
@@ -290,6 +292,16 @@ describe('HealthService', () => {
   it('reports no release or product version when run from a checkout', async () => {
     const report = await makeService().check();
     expect(report).toMatchObject({ releaseId: null, productVersion: null });
+  });
+
+  it('reports the hub contract it speaks, so a hub can tell what it may use', async () => {
+    const report = await makeService().check();
+    expect(report.hubContract).toBe(formatHubContract(HUB_CONTRACT));
+  });
+
+  it('reports the hub contract even when the database is unreachable', async () => {
+    const report = await makeService({ isDatabaseUp: false }).check();
+    expect(report.hubContract).toBe(formatHubContract(HUB_CONTRACT));
   });
 
   // The caller is trying to find out what broke; a 500 tells them nothing.

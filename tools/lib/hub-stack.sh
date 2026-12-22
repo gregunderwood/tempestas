@@ -71,13 +71,19 @@ start_fake_issuer() {
   wait_until_answering "$(issuer_url)/.well-known/openid-configuration" "$ISSUER_PROCESS" "$label-issuer.log"
 }
 
-# Both seeded sites lead to this one fake leader, which serves the checkout's built dashboard.
-start_fake_leader() {
+build_checkout_dashboard() {
   local label=$1
-  say "Building the dashboard and starting the fake leader on port $LEADER_PORT"
+  say "Building the dashboard" >&2
   run_nx build web >"$WORK_DIR/$label-web-build.log" 2>&1 || fail_with_log "the dashboard build failed" "$label-web-build.log"
+  echo "$CHECKOUT/dist/apps/web/browser"
+}
+
+# Both seeded sites lead to this one fake leader, which serves the dashboard it is given.
+start_fake_leader() {
+  local label=$1 dashboard_dir=$2
+  say "Starting the fake leader on port $LEADER_PORT"
   setsid env NX_WORKSPACE_ROOT_PATH="$CHECKOUT" NX_DAEMON=false \
-    FAKE_LEADER_PORT="$LEADER_PORT" FAKE_LEADER_DASHBOARD="$CHECKOUT/dist/apps/web/browser" \
+    FAKE_LEADER_PORT="$LEADER_PORT" FAKE_LEADER_DASHBOARD="$dashboard_dir" \
     bash -c 'cd "$1" && exec npx nx fake-leader hub' _ "$CHECKOUT" \
     >"$WORK_DIR/$label-leader.log" 2>&1 &
   LEADER_PROCESS=$!

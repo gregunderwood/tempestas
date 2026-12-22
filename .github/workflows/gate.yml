@@ -50,6 +50,30 @@ jobs:
       - name: Hub coverage
         run: npx nx test hub --coverage
 
+  # Sites upgrade when their owners choose, so the hub must keep serving the dashboard of the last release.
+  hub-with-released-dashboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Start the database
+        run: docker compose up --detach --wait db
+
+      - name: Open a site through this hub with the newest release's dashboard behind it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/hub-site-check.sh
+
   linux-agent-on-trixie:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -31,6 +31,8 @@ allows and refuses.
 - [../../apps/hub/src/app/proxy/site-access.service.ts](../../apps/hub/src/app/proxy/site-access.service.ts): who may look at a site, checked on every request
 - [../../apps/hub/src/app/proxy/site-context.ts](../../apps/hub/src/app/proxy/site-context.ts): what a site's dashboard learns at `/.hub/context`
 - [../../apps/web/src/app/core/hub-context.service.ts](../../apps/web/src/app/core/hub-context.service.ts): the dashboard's one question to the hub, and every answer it takes as no hub
+- [../../libs/domain/src/lib/hub/hub-contract.ts](../../libs/domain/src/lib/hub/hub-contract.ts): the hub–site contract version and the range the hub serves
+- [../../tools/hub-site-check.sh](../../tools/hub-site-check.sh): the hub against the last released dashboard, as the gate runs it
 - [../../apps/hub/src/app/proxy/site-connections.service.ts](../../apps/hub/src/app/proxy/site-connections.service.ts): what a revoke closes
 - [../../apps/hub/src/testing/fake-leader.ts](../../apps/hub/src/testing/fake-leader.ts): the leader used in specs, local runs and captures, which logs every request
 - [../../apps/hub/src/testing/fake-oidc-issuer.ts](../../apps/hub/src/testing/fake-oidc-issuer.ts): the OpenID provider used in tests, walkthroughs and local development
@@ -170,6 +172,65 @@ not, is answered by the site handler, never by the hub's own routes.
 | ----------------- | ------------------- | --------------------------------------------------------------- |
 | `HUB_SITE_ORIGIN` | `HUB_PUBLIC_ORIGIN` | sites are `<slug>.<its host>`, with its scheme and port         |
 | `HUB_LEADER_PORT` | `7000`              | the port the hub reaches each leader on, at its entered address |
+
+### The hub–site contract
+
+The hub and each site are upgraded separately, each when its owner chooses, so for days or weeks a
+hub and a site can run different releases, in either order. What the two sides share is a
+contract, versioned `major.minor` like the [MQTT contract](MQTT%20Contract.md#versions), and
+declared once in
+[../../libs/domain/src/lib/hub/hub-contract.ts](../../libs/domain/src/lib/hub/hub-contract.ts).
+
+It covers three things:
+
+- **The leader's socket at `/socket.io/`**, which the hub passes on.
+- **The `/.hub/*` paths the dashboard asks for**, which the hub answers itself.
+- **The fields of the leader's `/api/health` that the hub reads.**
+
+The leader's other paths stay outside it. The proxy passes them on without knowing them, so
+they change with the leader and its dashboard together.
+
+| Minor | Added                                                                 |
+| ----- | --------------------------------------------------------------------- |
+| 1.0   | The socket, passed on. Every release before the contract was numbered |
+| 1.1   | `/.hub/context`, and `hubContract` in the leader's health report      |
+
+**The leader reports the contract it speaks** as `hubContract` in `GET /api/health`, beside
+`productVersion`. A leader that reports none is on 1.0.
+
+**The hub declares the range it serves**, from `HUB_OLDEST_SERVED_MINOR` to
+`HUB_CONTRACT_MINOR`, and prints it from its build with no database or settings:
+
+```bash
+node dist/apps/hub/main.js contract-range   # {"major":1,"oldestMinor":0,"newestMinor":1}
+```
+
+A hub checks that range before it upgrades, so it never moves past a site behind it.
+
+The rules:
+
+- **A change adds before it removes.** The hub keeps answering every minor a site still reports.
+  The dashboard checks that a hub feature is there before using it, as it does with
+  `/.hub/context`, and takes any other answer as no hub.
+- **The hub drops an older minor only once no site reports it**, which its own site table shows.
+  Raising `HUB_OLDEST_SERVED_MINOR` is that drop.
+- **A PR that touches both sides says when each part reaches people** under `## After merge`: the
+  hub's part once its owner upgrades it to the release, a site's once it runs that release.
+
+**The gate checks the hub against the last released dashboard.** The Gate workflow's
+`hub-with-released-dashboard` job runs `tools/hub-site-check.sh`. It takes the dashboard out of the
+newest release's `tempestas-server` package, serves it from the fake leader, and runs the specs in
+`apps/web-e2e/src/hub-sites/` against this checkout's hub. Those specs open a site, wait for
+readings over its socket, check the site context when the dashboard asks for it, and lose the site
+on revoke. A hub change that removes something that dashboard uses fails before merge.
+
+```bash
+tools/hub-site-check.sh                       # the newest release's dashboard
+tools/hub-site-check.sh --against v0.3.0      # a given release's
+tools/hub-site-check.sh --against checkout    # this checkout's, built here
+```
+
+It needs the dev database container and `gh` signed in, or `GH_TOKEN` set.
 
 ### Owner commands
 

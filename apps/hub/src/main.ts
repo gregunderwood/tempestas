@@ -1,6 +1,7 @@
 import { type INestApplicationContext, Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { HUB_SERVED_CONTRACT_RANGE } from '@tempestas/domain';
 import { config as loadEnvironmentFile } from 'dotenv';
 import { AppModule } from './app/app.module';
 import { configureHubApp, HUB_APP_OPTIONS } from './app/hub-app';
@@ -19,6 +20,8 @@ import { SitesService } from './app/sites/sites.service';
 import { runMigrationCommand } from './migrate';
 
 const MIGRATION_COMMAND_PREFIX = 'migrate:';
+// Needs no database or settings, so a package build can stamp the range from the built hub alone.
+const CONTRACT_RANGE_COMMAND = 'contract-range';
 
 type ShellCommand = (
   application: INestApplicationContext,
@@ -130,9 +133,15 @@ function runCommandAndExit(command: Promise<number>): void {
     });
 }
 
+function printServedContractRange(): void {
+  process.stdout.write(`${JSON.stringify(HUB_SERVED_CONTRACT_RANGE)}\n`);
+}
+
 const [, , command, ...commandArguments] = process.argv;
 const shellCommand = SHELL_COMMANDS.get(command ?? '');
-if (command?.startsWith(MIGRATION_COMMAND_PREFIX)) {
+if (command === CONTRACT_RANGE_COMMAND) {
+  printServedContractRange();
+} else if (command?.startsWith(MIGRATION_COMMAND_PREFIX)) {
   loadEnvironmentFile({ path: ENVIRONMENT_FILES, quiet: true });
   runCommandAndExit(
     runMigrationCommand(

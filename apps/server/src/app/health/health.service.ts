@@ -3,6 +3,8 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import {
   buildSensorKey,
+  formatHubContract,
+  HUB_CONTRACT,
   type HealthReport,
   type QuietSensor,
   type RisingMetric,
@@ -42,6 +44,7 @@ export const EVALUATION_STALE_AFTER_SECONDS = 60;
 // Read once: a release's code never changes under a running server.
 const RELEASE_ID = readReleaseFile(RELEASE_ID_FILE);
 const PRODUCT_VERSION = readReleaseFile(PRODUCT_VERSION_FILE);
+const HUB_CONTRACT_VERSION = formatHubContract(HUB_CONTRACT);
 
 // A day, so an overnight failsafe is still reported in the morning and then clears on its own.
 const DIVERGENCE_WINDOW_SECONDS = SECONDS_PER_DAY;
@@ -119,6 +122,7 @@ export class HealthService {
       environment: this.environment.name,
       releaseId: RELEASE_ID,
       productVersion: PRODUCT_VERSION,
+      hubContract: HUB_CONTRACT_VERSION,
       uptimeSeconds: Math.round(process.uptime()),
       nodes: counts,
       readings: {
@@ -175,6 +179,7 @@ function unreachableDatabaseReport(environment: EnvironmentName): HealthReport {
     environment,
     releaseId: RELEASE_ID,
     productVersion: PRODUCT_VERSION,
+    hubContract: HUB_CONTRACT_VERSION,
     uptimeSeconds: Math.round(process.uptime()),
     nodes: { total: 0, online: 0, pending: 0 },
     readings: { latestAt: null, ageSeconds: null },
