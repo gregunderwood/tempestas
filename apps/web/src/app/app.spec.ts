@@ -21,6 +21,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],
+    noProgressControls: [],
     nodesOnline: 2,
     nodesTotal: 2,
     nodesPending: 0,
@@ -536,6 +537,57 @@ describe('App shell stuck-on banner', () => {
   it('sits above the page beside the quiet-sensor banner', () => {
     const { element } = renderShell(burnerStuckOn);
     const host = stuckOnBanner(element)?.closest('temp-stuck-on-banner');
+    expect(host?.parentElement).toBe(element.querySelector('.temp-content'));
+  });
+});
+
+// A burner whose flame is out looks, to the relay, exactly like one that is heating.
+describe('App shell no-progress banner', () => {
+  const burnerNotHeating = statusOf({
+    noProgressControls: [
+      {
+        zoneSlug: 'greenhouse',
+        zoneName: 'Greenhouse',
+        role: 'co2_generator' as never,
+        turnedOnAt: '2026-01-10T10:00:00.000Z',
+        metric: 'temperature',
+        risenBy: -0.34,
+      },
+    ],
+  });
+
+  function noProgressBanner(element: HTMLElement): HTMLElement | null {
+    return element.querySelector<HTMLElement>(
+      'temp-no-progress-banner .banner',
+    );
+  }
+
+  beforeEach(() => localStorage.clear());
+
+  it('names the zone and the burner running without warming it', () => {
+    const { element } = renderShell(burnerNotHeating);
+    const banner = noProgressBanner(element);
+    expect(banner?.querySelector('[role="alert"]')?.textContent).toBe(
+      'Greenhouse: CO₂ generator running without warming the zone',
+    );
+    expect(banner?.textContent).toContain('temperature has fallen 0.3 °C');
+  });
+
+  it('offers no way to hide it', () => {
+    const { element } = renderShell(burnerNotHeating);
+    expect(noProgressBanner(element)?.querySelector('button')).toBeNull();
+  });
+
+  it('goes as soon as a status no longer lists the burner', () => {
+    const { fixture, element, statusSignal } = renderShell(burnerNotHeating);
+    statusSignal.set(statusOf());
+    fixture.detectChanges();
+    expect(noProgressBanner(element)).toBeNull();
+  });
+
+  it('sits above the page beside the other alarm banners', () => {
+    const { element } = renderShell(burnerNotHeating);
+    const host = noProgressBanner(element)?.closest('temp-no-progress-banner');
     expect(host?.parentElement).toBe(element.querySelector('.temp-content'));
   });
 });

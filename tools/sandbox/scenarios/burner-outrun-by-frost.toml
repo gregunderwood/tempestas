@@ -1,0 +1,30 @@
+description = "A lit burner on a hard frost: it heats, but the greenhouse still loses ground toward freezing, so the leader says the burner is not warming it."
+start = "2026-11-24T02:00"
+duration_minutes = 25
+
+# By the model's provisional coupling a lit burner holds the greenhouse only about 3.4 C above outdoors.
+[conditions]
+co2_ppm = 900
+temp_c = 2.5
+
+[[weather]]
+at_minutes = 0
+outdoor_c = -5
+
+[[expectations]]
+kind = "running-within"
+description = "the burner runs below 3 C at night"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 2
+
+# The no-progress check in docs/Safety.md layer 3 judges the zone, not the flame.
+[[expectations]]
+kind = "problem-reported-within"
+description = "the leader reports the burner running without warming the greenhouse"
+mentions = "co2_generator"
+within_minutes = 18
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"

@@ -1,4 +1,4 @@
-"""What a scenario does to the world: weather, a starting scene, broken sensors and stuck relays."""
+"""What a scenario does to the world: weather, a starting scene, broken sensors and relays."""
 
 from __future__ import annotations
 
@@ -97,6 +97,59 @@ def test_a_stuck_relay_keeps_running_whatever_its_line_is_driven_to(world: World
 def test_sticking_a_role_nobody_wired_is_refused(world: World) -> None:
     with pytest.raises(ValueError, match="no exhaust_fan line"):
         world.stick_lines("greenhouse", "exhaust_fan")
+
+
+THIRTY_MINUTES = 30.0
+NIGHT_MINUTE = 2 * 60
+
+
+def run_burner_for_thirty_minutes(world: World) -> None:
+    world.set_conditions(co2_ppm=900.0, temp_c=2.5)
+    world.set_outdoor_temp(0.0)
+    world.set_level(*BURNER, BURNER_ON_LEVEL)
+    world.step(THIRTY_MINUTES, NIGHT_MINUTE)
+
+
+def test_a_failed_burner_runs_its_relay_but_adds_no_heat_or_co2(world: World) -> None:
+    lit_world = World(
+        world.model,
+        FIXTURES,
+        air=Air(co2_ppm=800.0, temp_c=20.0, vapour_hpa=12.0),
+        heated_zones=world.heated_zones,
+    )
+    run_burner_for_thirty_minutes(lit_world)
+    world.fail_loads("greenhouse", ROLE_CO2)
+    run_burner_for_thirty_minutes(world)
+
+    assert world.is_role_running(ROLE_CO2) is True, "the relay still closes"
+    assert world.is_role_working(ROLE_CO2) is False
+    assert world.air.temp_c < 2.5, "the greenhouse cools as if nothing ran"
+    assert world.air.co2_ppm < 900.0
+    assert lit_world.air.temp_c > world.air.temp_c + 1.0
+    assert lit_world.air.co2_ppm > world.air.co2_ppm + 1000.0
+
+
+def test_a_restored_burner_heats_again(world: World) -> None:
+    world.fail_loads("greenhouse", ROLE_CO2)
+    world.restore_loads("greenhouse", ROLE_CO2)
+    run_burner_for_thirty_minutes(world)
+
+    assert world.air.temp_c > 2.5
+
+
+def test_a_failed_heater_leaves_its_zone_to_cool(world: World) -> None:
+    world.set_conditions(heated_zone_temps_c={"pumphouse": 3.0})
+    world.set_outdoor_temp(-10.0)
+    world.fail_loads("pumphouse", ROLE_HEATER)
+    world.step(THIRTY_MINUTES, NIGHT_MINUTE)
+
+    assert world.is_role_running(ROLE_HEATER, zone="pumphouse") is True
+    assert world.heated_zone_temps_c["pumphouse"] < 3.0
+
+
+def test_failing_a_load_nobody_wired_is_refused(world: World) -> None:
+    with pytest.raises(ValueError, match="no exhaust_fan line"):
+        world.fail_loads("greenhouse", "exhaust_fan")
 
 
 PLACEMENTS = {
@@ -201,6 +254,19 @@ def test_weather_conditions_and_a_stuck_relay_show_on_the_world(world_url: str) 
     assert snapshot["heated_zones"]["pumphouse"] == pytest.approx(2.2, abs=0.05)
     heater = next(line for line in snapshot["lines"] if line["role"] == ROLE_HEATER)
     assert heater["is_stuck"] is True
+
+
+def test_a_failed_load_over_http_shows_on_the_world(world_url: str) -> None:
+    status, answer = request_json(
+        "POST",
+        f"{world_url}/faults/load",
+        {"zone": "greenhouse", "role": ROLE_CO2, "is_failed": True},
+    )
+    assert (status, answer) == (200, {"lines": [f"{BURNER[0]}:{BURNER[1]}"], "is_failed": True})
+
+    _status, snapshot = request_json("GET", f"{world_url}/world")
+    burner = next(line for line in snapshot["lines"] if line["role"] == ROLE_CO2)
+    assert burner["is_load_failed"] is True
 
 
 def test_clearing_the_weather_with_null_goes_back_to_the_daily_curve(world_url: str) -> None:

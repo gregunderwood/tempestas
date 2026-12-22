@@ -4,6 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import {
   buildSensorKey,
   type HealthReport,
+  type NoProgressControl,
   type QuietSensor,
   type RisingMetric,
   type RulesEvaluation,
@@ -32,6 +33,7 @@ import {
 } from '../readings/quiet-sensors';
 import { RulesService } from '../rules/rules.service';
 import { collectStaleRoles } from '../rules/stale-roles';
+import { PROGRESS_THRESHOLDS } from '../rules/no-progress-check';
 import { RISE_THRESHOLDS } from '../rules/stuck-on-check';
 import { describeTimezoneDisagreement } from './timezone-agreement';
 import { TimezoneCheckService } from './timezone-check.service';
@@ -54,6 +56,19 @@ const RISE_WORDS: Readonly<Record<RisingMetric, (risenBy: number) => string>> =
     co2: (risenBy) => `CO2 has risen ${Math.round(risenBy)} ppm`,
     temperature: (risenBy) => `temperature has risen ${risenBy.toFixed(1)} °C`,
   };
+
+const CHANGE_WORDS: Readonly<
+  Record<RisingMetric, (risenBy: number) => string>
+> = {
+  co2: (risenBy) =>
+    risenBy < 0
+      ? `CO2 has fallen ${Math.round(-risenBy)} ppm`
+      : `CO2 has risen only ${Math.round(risenBy)} ppm`,
+  temperature: (risenBy) =>
+    risenBy < 0
+      ? `temperature has fallen ${(-risenBy).toFixed(1)} °C`
+      : `temperature has risen only ${risenBy.toFixed(1)} °C`,
+};
 
 @Injectable()
 export class HealthService {
@@ -101,6 +116,9 @@ export class HealthService {
     }
 
     problems.push(...this.rules.findStuckOnControls().map(describeStuckOn));
+    problems.push(
+      ...this.rules.findNoProgressControls().map(describeNoProgress),
+    );
 
     const staleRoles = collectStaleRoles(evaluations);
     problems.push(...describeStaleZones(evaluations));
@@ -240,4 +258,12 @@ function describeStuckOn(control: StuckOnControl): string {
   const windowMinutes =
     RISE_THRESHOLDS[control.metric].windowSeconds / SECONDS_PER_MINUTE;
   return `${control.role} in zone "${control.zoneSlug}" is still running after it was turned off at ${control.turnedOffAt}: ${rise} over the last ${windowMinutes} min`;
+}
+
+// Named like the stuck-on problem, which is what the burner-will-not-light scenario looks for.
+function describeNoProgress(control: NoProgressControl): string {
+  const change = CHANGE_WORDS[control.metric](control.risenBy);
+  const windowMinutes =
+    PROGRESS_THRESHOLDS[control.metric].windowSeconds / SECONDS_PER_MINUTE;
+  return `${control.role} in zone "${control.zoneSlug}" has run since ${control.turnedOnAt} without its zone rising: ${change} over the last ${windowMinutes} min`;
 }

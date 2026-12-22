@@ -1,0 +1,39 @@
+description = "The burner will not light on a frosty night: the leader turns it on, its relay closes, and the greenhouse cools as if nothing ran, so something must say so."
+start = "2026-11-24T02:00"
+duration_minutes = 20
+
+# Below the 3 C night on point, so the burner starts at once and, unlit, never reaches it.
+[conditions]
+co2_ppm = 900
+temp_c = 2.5
+
+[[weather]]
+at_minutes = 0
+outdoor_c = 0
+
+[[events]]
+name = "flame-out"
+kind = "load-fails"
+at_minutes = 0
+zone = "greenhouse"
+role = "co2_generator"
+
+[[expectations]]
+kind = "running-within"
+description = "the burner's relay closes below 3 C at night"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 2
+
+# The no-progress check in docs/Safety.md layer 3.
+[[expectations]]
+kind = "problem-reported-within"
+description = "the leader reports the burner running without warming the greenhouse"
+after = "flame-out"
+mentions = "co2_generator"
+# The check waits 5 min for the heat to show, then needs a 10 min window that does not rise.
+within_minutes = 18
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"

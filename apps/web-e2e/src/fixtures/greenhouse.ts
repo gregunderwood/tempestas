@@ -4,6 +4,7 @@ import {
   NodeStatus,
   type DayNightStats,
   type Node,
+  type NoProgressControl,
   type Reading,
   type StuckOnControl,
   type SystemStatus,
@@ -123,6 +124,7 @@ export function buildSystemStatus(now: Date): SystemStatus {
     ],
     staleControls: [],
     stuckOnControls: [],
+    noProgressControls: [],
     nodesOnline: 1,
     nodesTotal: 1,
     nodesPending: 0,
@@ -137,6 +139,32 @@ export function buildSystemStatusWithBurnerStuckOn(now: Date): SystemStatus {
   return {
     ...buildSystemStatus(now),
     stuckOnControls: [buildStuckOnBurner(now)],
+  };
+}
+
+// The fake driver's burner always heats, so one that runs without warming the zone is only reached here.
+export function buildSystemStatusWithBurnerNotHeating(now: Date): SystemStatus {
+  return {
+    ...buildSystemStatus(now),
+    noProgressControls: [buildBurnerNotHeating(now)],
+  };
+}
+
+export const NO_PROGRESS_HEADLINE =
+  'Greenhouse: CO₂ generator running without warming the zone';
+const BURNER_TURNED_ON_MILLISECONDS_AGO = 18 * 60_000;
+const BURNER_TEMPERATURE_FALL_C = -0.3;
+
+function buildBurnerNotHeating(now: Date): NoProgressControl {
+  return {
+    zoneSlug: 'greenhouse',
+    zoneName: ZONE_DISPLAY_NAME,
+    role: DeviceRole.Co2Generator,
+    turnedOnAt: new Date(
+      now.getTime() - BURNER_TURNED_ON_MILLISECONDS_AGO,
+    ).toISOString(),
+    metric: 'temperature',
+    risenBy: BURNER_TEMPERATURE_FALL_C,
   };
 }
 

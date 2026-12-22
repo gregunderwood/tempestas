@@ -20,6 +20,7 @@ import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { ZoneEntity } from '../zones/models';
 import { RulesService } from './rules.service';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
+import { NoProgressCheck } from './no-progress-check';
 import { StuckOnCheck } from './stuck-on-check';
 import {
   fakeStaleSensorPeriodTable,
@@ -116,6 +117,7 @@ interface Setup {
   }[];
   latestReadingsBySensor?: { slug: string; sensorId: string; latest: Date }[];
   quietSensors?: QuietSensors;
+  stuckOnCheck?: StuckOnCheck;
   devicesByRole?: Partial<Record<DeviceRole, DeviceEntity[]>>;
   turnOn?: ReturnType<typeof vi.fn>;
   turnOff?: ReturnType<typeof vi.fn>;
@@ -216,7 +218,8 @@ function makeService(setup: Setup = {}) {
             slug: row.slug,
           })),
       } as unknown as Repository<NodeEntity>),
-    new StuckOnCheck(),
+    setup.stuckOnCheck ?? new StuckOnCheck(),
+    new NoProgressCheck(),
   );
   return {
     service,
@@ -712,6 +715,109 @@ describe('a burner stuck on after its off command', () => {
   });
 });
 
+// docs/Safety.md layer 3: a burner that runs without heating is alarmed, never cut or switched.
+describe('a burner that runs without its zone rising', () => {
+  const TICK_SECONDS = 10;
+  // The 5 min CO2 window after the 10 min settle, plus its baseline.
+  const TICKS_ACROSS_WINDOW = 31;
+  const SETTLED_RUN_MILLISECONDS = 600_000;
+  const FALLING_CO2_STEP_PPM = 1;
+
+  async function runUnlitBurner(
+    options: { stuckOnCheck?: StuckOnCheck; exhaustFans?: DeviceEntity[] } = {},
+  ): Promise<ReturnType<typeof makeService>> {
+    const clock = new FixedClock(NOW);
+    const samples = [
+      { slug: 'elantris', temperature: 20, co2: 1300, observedAt: NOW },
+    ];
+    const harness = makeService({
+      clock,
+      samples,
+      stuckOnCheck: options.stuckOnCheck,
+      devicesByRole: {
+        [DeviceRole.Co2Generator]: [
+          device({ onAt: new Date(NOW.getTime() - SETTLED_RUN_MILLISECONDS) }),
+        ],
+        [DeviceRole.ExhaustFan]: options.exhaustFans ?? [],
+      },
+      turnOn: vi
+        .fn()
+        .mockRejectedValue(
+          new ConflictException({ code: ApiErrorCode.DeviceAlreadyOn }),
+        ),
+    });
+    for (let tick = 0; tick < TICKS_ACROSS_WINDOW; tick += 1) {
+      samples[0] = {
+        ...samples[0],
+        co2: 1300 - tick * FALLING_CO2_STEP_PPM,
+        observedAt: clock.now(),
+      };
+      await harness.service.evaluateAll();
+      clock.advanceSeconds(TICK_SECONDS);
+    }
+    return harness;
+  }
+
+  it('names the co2_generator in the system status', async () => {
+    const { publishSystemStatus } = await runUnlitBurner();
+
+    expect(publishSystemStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        noProgressControls: [
+          expect.objectContaining({
+            zoneSlug: 'greenhouse',
+            role: DeviceRole.Co2Generator,
+            metric: 'co2',
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('stops reporting it once the server is no longer the leader', async () => {
+    const { service, hardware, publishSystemStatus } = await runUnlitBurner();
+    expect(service.findNoProgressControls()).toHaveLength(1);
+
+    hardware.isLeader = false;
+    await service.tick();
+
+    expect(service.findNoProgressControls()).toEqual([]);
+    expect(publishSystemStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({ noProgressControls: [] }),
+    );
+  });
+
+  it('is still reported when the stuck-on check fails', async () => {
+    const failingStuckOnCheck = new StuckOnCheck();
+    vi.spyOn(failingStuckOnCheck, 'observe').mockImplementation(() => {
+      throw new Error('stuck-on check broke');
+    });
+    const { service } = await runUnlitBurner({
+      stuckOnCheck: failingStuckOnCheck,
+    });
+
+    expect(service.findNoProgressControls()).toHaveLength(1);
+  });
+
+  it('is not reported by day while the zone exhaust fan runs', async () => {
+    const runningFan = device({
+      role: DeviceRole.ExhaustFan,
+      onAt: new Date(NOW.getTime() - SETTLED_RUN_MILLISECONDS),
+    });
+    const { service } = await runUnlitBurner({ exhaustFans: [runningFan] });
+
+    expect(service.findNoProgressControls()).toEqual([]);
+  });
+
+  it('commands nothing beyond what the rules decided', async () => {
+    const { service, turnOn, turnOff } = await runUnlitBurner();
+
+    expect(turnOff).not.toHaveBeenCalled();
+    expect(turnOn).toHaveBeenCalledTimes(TICKS_ACROSS_WINDOW);
+    expect(service.findNoProgressControls()).toHaveLength(1);
+  });
+});
+
 // Holding last state is only sound if the alarm is visible, and this event drives the banner.
 describe('system status fan-out', () => {
   it('publishes a healthy status once per cycle, not once per zone', async () => {
@@ -729,6 +835,7 @@ describe('system status fan-out', () => {
       quietSensors: [],
       staleControls: [],
       stuckOnControls: [],
+      noProgressControls: [],
       nodesOnline: 2,
       nodesTotal: 2,
       nodesPending: 0,
