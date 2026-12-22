@@ -13,7 +13,7 @@ Description: Start a new system, or join an existing one?
 Template: tempestas-server/broker-url
 Type: string
 Description: The system's broker URL:
- The broker the leader runs, such as mqtt://192.168.2.70:1883.
+ The broker the leader runs, such as mqtt://192.168.10.70:1883.
 
 Template: tempestas-server/broker-username
 Type: string

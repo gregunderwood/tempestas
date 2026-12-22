@@ -277,7 +277,7 @@ or, to join:
 ```bash
 sudo debconf-set-selections <<'ANSWERS'
 tempestas-server tempestas-server/system select join
-tempestas-server tempestas-server/broker-url string mqtt://192.168.2.50:1883
+tempestas-server tempestas-server/broker-url string mqtt://192.168.10.50:1883
 tempestas-server tempestas-server/broker-username string <host>-server
 tempestas-server tempestas-server/broker-password password <password>
 ANSWERS
