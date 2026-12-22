@@ -26,6 +26,7 @@ build_packages() {
   "$HERE/tools/build-agent-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   "$HERE/tools/build-mirror-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   "$HERE/tools/build-upgrade-deb.sh" "$OUTPUT_FOLDER" >/dev/null
+  "$HERE/tools/build-network-watchdog-deb.sh" "$OUTPUT_FOLDER" >/dev/null
   for architecture in "${SERVER_ARCHITECTURES[@]}"; do
     "$HERE/tools/build-server-deb.sh" "$architecture" "$OUTPUT_FOLDER" >/dev/null
   done

@@ -2,19 +2,23 @@
 # The caller sets SERVER_PORT, the hub's, and WEB_PORT, hub-web's, with the rest fake-stack.sh asks for.
 
 readonly ISSUER_PORT_OFFSET=50
+readonly LEADER_PORT_OFFSET=65
 readonly HUB_OWNER_EMAIL="owner@example.com"
 readonly HUB_INVITED_EMAIL="visitor@example.com"
 readonly HUB_CLIENT_ID="hub-showcase"
 readonly HUB_CLIENT_SECRET="hub-showcase-secret"
 readonly HUB_SESSION_KEY="showcase-only-session-key-never-used-for-real-0123456789"
 readonly ISSUER_PORT=$((SERVER_PORT + ISSUER_PORT_OFFSET))
+readonly LEADER_PORT=$((SERVER_PORT + LEADER_PORT_OFFSET))
 
 ISSUER_PROCESS=""
+LEADER_PROCESS=""
 
 require_hub_ports_free() {
   require_free_port "$SERVER_PORT"
   require_free_port "$WEB_PORT"
   require_free_port "$ISSUER_PORT"
+  require_free_port "$LEADER_PORT"
 }
 
 require_hub_database_absent() {
@@ -67,6 +71,26 @@ start_fake_issuer() {
   wait_until_answering "$(issuer_url)/.well-known/openid-configuration" "$ISSUER_PROCESS" "$label-issuer.log"
 }
 
+build_checkout_dashboard() {
+  local label=$1
+  say "Building the dashboard" >&2
+  run_nx build web >"$WORK_DIR/$label-web-build.log" 2>&1 || fail_with_log "the dashboard build failed" "$label-web-build.log"
+  echo "$CHECKOUT/dist/apps/web/browser"
+}
+
+# Both seeded sites lead to this one fake leader, which serves the dashboard it is given.
+start_fake_leader() {
+  local label=$1 dashboard_dir=$2
+  say "Starting the fake leader on port $LEADER_PORT"
+  setsid env NX_WORKSPACE_ROOT_PATH="$CHECKOUT" NX_DAEMON=false \
+    FAKE_LEADER_PORT="$LEADER_PORT" FAKE_LEADER_DASHBOARD="$dashboard_dir" \
+    bash -c 'cd "$1" && exec npx nx fake-leader hub' _ "$CHECKOUT" \
+    >"$WORK_DIR/$label-leader.log" 2>&1 &
+  LEADER_PROCESS=$!
+  remember_stack_process_group "$LEADER_PROCESS"
+  wait_until_answering "http://127.0.0.1:$LEADER_PORT/" "$LEADER_PROCESS" "$label-leader.log"
+}
+
 start_hub() {
   local label=$1
   say "Starting the hub on port $SERVER_PORT"
@@ -103,6 +127,8 @@ JSON
 stop_hub_stack() {
   stop_process_group "$ISSUER_PROCESS"
   ISSUER_PROCESS=""
+  stop_process_group "$LEADER_PROCESS"
+  LEADER_PROCESS=""
   stop_stack
 }
 
@@ -114,6 +140,7 @@ warn_if_hub_still_listening() {
   warn_if_still_listening "$SERVER_PORT"
   warn_if_still_listening "$WEB_PORT"
   warn_if_still_listening "$ISSUER_PORT"
+  warn_if_still_listening "$LEADER_PORT"
 }
 
 # Run from the work folder, so the checkout's own apps/hub/.env is never read.
@@ -136,6 +163,8 @@ hub_environment() {
   echo DATABASE_PASSWORD=tempestas
   echo DATABASE_NAME="$DATABASE_NAME"
   echo HUB_PUBLIC_ORIGIN="$(hub_public_origin)"
+  echo HUB_SITE_ORIGIN="$(hub_site_origin)"
+  echo HUB_LEADER_PORT="$LEADER_PORT"
   echo HUB_OWNER_EMAIL="$HUB_OWNER_EMAIL"
   echo HUB_SESSION_KEY="$HUB_SESSION_KEY"
   echo OIDC_ISSUER_URL="$(issuer_url)"
@@ -145,6 +174,11 @@ hub_environment() {
 
 hub_public_origin() {
   echo "http://localhost:$WEB_PORT"
+}
+
+# Sites answer on the hub's own port, since hub-web's dev server passes on only /api.
+hub_site_origin() {
+  echo "http://localhost:$SERVER_PORT"
 }
 
 issuer_url() {

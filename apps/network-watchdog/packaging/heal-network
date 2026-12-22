@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# It never reboots: a long router outage must not become a reboot loop on a box that runs failsafes.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+RUNTIME_FOLDER="${RUNTIME_DIRECTORY:-/run/tempestas-network-watchdog}"
+STATE_FOLDER="${STATE_DIRECTORY:-/var/lib/tempestas-network-watchdog}"
+SYSFS_ROOT="${SYSFS_ROOT:-/sys}"
+FAILED_CHECKS_FILE="$RUNTIME_FOLDER/failed-checks"
+WIFI_MODULES_FILE="$STATE_FOLDER/wifi-modules"
+USES_WIFI_FILE="$STATE_FOLDER/uses-wifi"
+WIFI_PROFILE_SET_TO_AUTOCONNECT="802-11-wireless:yes"
+PING_COUNT=3
+PING_WAIT_SECONDS=2
+NEIGHBOUR_SETTLE_SECONDS=10
+CONNECT_WAIT_SECONDS=45
+RECOVERY_STEPS=(wait_for_the_next_check reconnect_wifi restart_network_manager reload_wifi_driver)
+FIRST_REPEATED_STEP=1
+
+main() {
+  mkdir -p "$RUNTIME_FOLDER" "$STATE_FOLDER"
+  remember_wifi_modules
+  remember_whether_box_uses_wifi
+  if ! does_box_use_wifi || ! has_wifi_to_heal; then
+    clear_failed_checks
+    return
+  fi
+  if is_gateway_reachable; then
+    report_recovery
+    clear_failed_checks
+    return
+  fi
+  run_recovery_step "$(record_failed_check)"
+}
+
+find_wifi_interface() {
+  local interface_path
+  for interface_path in "$SYSFS_ROOT"/class/net/*; do
+    if [ -d "$interface_path/wireless" ]; then
+      basename "$interface_path"
+      return
+    fi
+  done
+  return 1
+}
+
+# Saved while the driver is loaded, so it can be loaded again after it is gone: the driver first, then its holders.
+remember_wifi_modules() {
+  local interface module_link driver
+  interface="$(find_wifi_interface)" || return 0
+  module_link="$SYSFS_ROOT/class/net/$interface/device/driver/module"
+  if [ ! -e "$module_link" ]; then
+    return 0
+  fi
+  driver="$(basename "$(readlink -f "$module_link")")"
+  {
+    echo "$driver"
+    ls "$SYSFS_ROOT/module/$driver/holders" 2>/dev/null || true
+  } >"$WIFI_MODULES_FILE"
+}
+
+# Saved across boots while NetworkManager answers, so a NetworkManager wedged from boot onwards still gets restarted.
+remember_whether_box_uses_wifi() {
+  local profiles
+  profiles="$(nmcli -t -f TYPE,AUTOCONNECT connection show 2>/dev/null)" || return 0
+  if grep -qxF "$WIFI_PROFILE_SET_TO_AUTOCONNECT" <<<"$profiles"; then
+    echo yes >"$USES_WIFI_FILE"
+  else
+    echo no >"$USES_WIFI_FILE"
+  fi
+}
+
+does_box_use_wifi() {
+  [ "$(cat "$USES_WIFI_FILE" 2>/dev/null)" = yes ]
+}
+
+has_wifi_to_heal() {
+  find_wifi_interface >/dev/null || [ -s "$WIFI_MODULES_FILE" ]
+}
+
+# A router that ignores ping still answers ARP, so a working link is never torn down; a dead link answers neither.
+is_gateway_reachable() {
+  local interface gateway
+  interface="$(find_wifi_interface)" || return 1
+  gateway="$(ip -4 route show default dev "$interface" | awk '{ print $3; exit }')"
+  if [ -z "$gateway" ]; then
+    return 1
+  fi
+  ping -q -c "$PING_COUNT" -W "$PING_WAIT_SECONDS" "$gateway" >/dev/null 2>&1 || is_gateway_resolved "$gateway" "$interface"
+}
+
+# Right after the ping, a dead gateway's entry is still being probed, so wait for it to settle as REACHABLE or not.
+is_gateway_resolved() {
+  local gateway="$1" interface="$2" waited_seconds=0
+  while [ "$waited_seconds" -lt "$NEIGHBOUR_SETTLE_SECONDS" ]; do
+    case "$(read_neighbour_state "$gateway" "$interface")" in
+      REACHABLE) return 0 ;;
+      DELAY | PROBE | INCOMPLETE) sleep 1 ;;
+      *) return 1 ;;
+    esac
+    waited_seconds=$((waited_seconds + 1))
+  done
+  return 1
+}
+
+read_neighbour_state() {
+  ip neigh show "$1" dev "$2" | awk '{ print $NF; exit }'
+}
+
+read_failed_checks() {
+  cat "$FAILED_CHECKS_FILE" 2>/dev/null || echo 0
+}
+
+record_failed_check() {
+  local failed_checks
+  failed_checks=$(($(read_failed_checks) + 1))
+  echo "$failed_checks" >"$FAILED_CHECKS_FILE"
+  echo "$failed_checks"
+}
+
+clear_failed_checks() {
+  rm -f "$FAILED_CHECKS_FILE"
+}
+
+report_recovery() {
+  local failed_checks
+  failed_checks="$(read_failed_checks)"
+  if [ "$failed_checks" -gt 0 ]; then
+    echo "The gateway answers again, after $failed_checks failed checks."
+  fi
+}
+
+run_recovery_step() {
+  local failed_checks="$1" step_index repeated_step_count
+  repeated_step_count=$((${#RECOVERY_STEPS[@]} - FIRST_REPEATED_STEP))
+  if [ "$failed_checks" -le "$FIRST_REPEATED_STEP" ]; then
+    step_index=$((failed_checks - 1))
+  else
+    step_index=$((FIRST_REPEATED_STEP + (failed_checks - FIRST_REPEATED_STEP - 1) % repeated_step_count))
+  fi
+  echo "The gateway has not answered for $failed_checks checks: ${RECOVERY_STEPS[$step_index]//_/ }."
+  "${RECOVERY_STEPS[$step_index]}"
+}
+
+wait_for_the_next_check() {
+  :
+}
+
+# Connecting the device also clears a block NetworkManager leaves after a failed handshake or a manual disconnect.
+reconnect_wifi() {
+  local interface
+  if ! interface="$(find_wifi_interface)"; then
+    echo "No WiFi interface to reconnect."
+    return
+  fi
+  nmcli device set "$interface" autoconnect yes || true
+  nmcli device wifi rescan ifname "$interface" || true
+  nmcli --wait "$CONNECT_WAIT_SECONDS" device connect "$interface" || echo "The WiFi did not connect yet."
+}
+
+restart_network_manager() {
+  systemctl restart NetworkManager.service || echo "NetworkManager did not restart."
+}
+
+reload_wifi_driver() {
+  local modules module
+  if [ ! -s "$WIFI_MODULES_FILE" ]; then
+    echo "No WiFi driver module to reload."
+    return
+  fi
+  mapfile -t modules <"$WIFI_MODULES_FILE"
+  modprobe -r "${modules[@]:1}" "${modules[0]}" || echo "The WiFi driver did not unload."
+  for module in "${modules[@]}"; do
+    modprobe "$module" || echo "$module did not load."
+  done
+}
+
+main "$@"

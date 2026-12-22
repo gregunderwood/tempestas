@@ -1,6 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { ApiErrorCode, REALTIME_EVENTS } from '@tempestas/domain';
+import {
+  ApiErrorCode,
+  type HubSiteContext,
+  REALTIME_EVENTS,
+} from '@tempestas/domain';
 import type { Socket } from 'socket.io-client';
 import {
   type RunningFakeLeader,
@@ -74,8 +78,17 @@ class GrantedViewers {
       },
       isStillLive: async (viewer) =>
         [...this.byCookieValue.values()].includes(viewer),
+      describeContext: async (viewer) => describeContextFor(viewer.site),
     };
   }
+}
+
+function describeContextFor(site: SiteEntity): HubSiteContext {
+  return {
+    site: { slug: site.slug, displayName: site.displayName },
+    allSitesAddress: 'http://localhost:4300/sites',
+    otherSites: [],
+  };
 }
 
 describe('the site proxy, between a viewer and a fake leader', () => {
@@ -198,6 +211,7 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       ['POST', '/api/socket.io/'],
       ['POST', '/socket.io/../api/devices/1/on'],
       ['POST', '/.hub/enter'],
+      ['POST', '/.hub/context'],
     ])(
       'answers %s %s with 403, with or without a viewer session, and the leader hears nothing',
       async (method, path) => {
@@ -393,6 +407,33 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       expect(leader.requests).toEqual([]);
     });
 
+    it("answers the hub's context to a live viewer from the hub itself, never cached and never from the leader", async () => {
+      const context = await askNorth('GET', '/.hub/context');
+      expect(context.status).toBe(HTTP_OK);
+      expect(context.headers['content-type']).toMatch(/^application\/json/);
+      expect(context.headers['cache-control']).toBe('no-store');
+      expect(JSON.parse(context.body)).toEqual(describeContextFor(north));
+      expect(leader.requests).toEqual([]);
+    });
+
+    it('refuses the context with no session, with a revoked grant, and with another site\'s session, as it refuses the dashboard', async () => {
+      viewers.grant('vera-on-south', south);
+      const signedOut = await askNorth('GET', '/.hub/context', {});
+      const crossed = await requestSite(hubPort, SOUTH_HOST, {
+        path: '/.hub/context',
+        headers: { cookie: VIEWER_COOKIE },
+      });
+      revokeVeraOnNorth();
+      const revoked = await askNorth('GET', '/.hub/context');
+      for (const refused of [signedOut, crossed, revoked]) {
+        expect(refused.status).toBe(HTTP_FORBIDDEN);
+        expect(JSON.parse(refused.body)).toMatchObject({
+          code: ApiErrorCode.SiteAccessDenied,
+        });
+      }
+      expect(leader.requests).toEqual([]);
+    });
+
     it('answers 404 for a subdomain that is no site, and for any other hub path on a site', async () => {
       const nowhere = await requestSite(hubPort, NOWHERE_HOST, {
         path: '/',
@@ -400,6 +441,12 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       });
       expect(nowhere.status).toBe(HTTP_NOT_FOUND);
       expect((await askNorth('GET', '/.hub/anything')).status).toBe(
+        HTTP_NOT_FOUND,
+      );
+      expect((await askNorth('HEAD', '/.hub/context')).status).toBe(
+        HTTP_NOT_FOUND,
+      );
+      expect((await askNorth('GET', '/.hub/context/more')).status).toBe(
         HTTP_NOT_FOUND,
       );
       expect(leader.requests).toEqual([]);

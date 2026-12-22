@@ -53,6 +53,14 @@ export const SITE_ENTRY_PATH = '/.hub/enter';
 
 export const SITE_TICKET_QUERY = 'ticket';
 
+/** On a site's subdomain, the hub's own path that tells the dashboard it is being viewed through the hub. */
+export const SITE_CONTEXT_PATH = '/.hub/context';
+
+/** The hub page that opens a site by name, so a site's dashboard can link to another site without crossing origins. */
+export function buildSiteOpenPath(slug: string): string {
+  return `${HUB_PAGE_PATHS.sites}/${encodeURIComponent(slug)}/open`;
+}
+
 /** The only role a grant may carry until a site's leader checks roles itself. */
 export const HUB_SITE_ROLES = ['viewer'] as const;
 
@@ -111,4 +119,19 @@ export interface HubSiteTicket {
   ticket: string;
   /** The site's own address that redeems the ticket, where the browser goes next. */
   enterUrl: string;
+}
+
+/** Another site the person may open, and the hub's address that opens it. */
+export interface HubSiteLink {
+  slug: string;
+  displayName: string;
+  openAddress: string;
+}
+
+/** What a site's dashboard learns from the hub in front of it: which site this is, and the way back and across. */
+export interface HubSiteContext {
+  site: Pick<HubSite, 'slug' | 'displayName'>;
+  allSitesAddress: string;
+  /** Only the sites the person holds a live grant on, this one left out. */
+  otherSites: HubSiteLink[];
 }

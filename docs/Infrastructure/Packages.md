@@ -3,10 +3,12 @@
 ## What it is
 
 tempestas is installed with apt. Every box installs the same `.deb`s and gets new versions the same
-way. There are five packages: **`tempestas-agent`**, the Linux node agent, **`tempestas-server`**,
+way. There are six packages: **`tempestas-agent`**, the Linux node agent, **`tempestas-server`**,
 the server and the web app with the Node runtime they need, **`tempestas-mirror`**, the LAN apt
 mirror, **`tempestas-upgrade`**, the root unit that installs the version the app asks for, which
-the agent and the server depend on ([Upgrades](Upgrades.md)), and **`tempestas-archive-keyring`**,
+the agent and the server depend on ([Upgrades](Upgrades.md)), **`tempestas-network-watchdog`**,
+which brings a box's WiFi back after an outage and which the agent and the server recommend
+([Network Watchdog](Network%20Watchdog.md)), and **`tempestas-archive-keyring`**,
 the release key's public half, which the others depend on; [Releases](Releases.md) builds and signs them. A box installs them from a release's files, or
 with plain apt from the [Apt Mirror](Apt%20Mirror.md). Still to come: Linux nodes updating through
 apt from the Nodes page.
@@ -25,6 +27,7 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`, which every check installs first
 - [../../tools/build-mirror-deb.sh](../../tools/build-mirror-deb.sh) — builds `tempestas-mirror_<version>_all.deb`; [Apt Mirror](Apt%20Mirror.md) covers it
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`, which the agent and server checks install beside them; [Upgrades](Upgrades.md) covers it
+- [../../tools/build-network-watchdog-deb.sh](../../tools/build-network-watchdog-deb.sh) — builds `tempestas-network-watchdog_<version>_all.deb`; [Network Watchdog](Network%20Watchdog.md) covers it
 - [../../tools/lib/debian-version.sh](../../tools/lib/debian-version.sh) — an agent or product version as a Debian version
 - [../../apps/agent-linux/packaging/](../../apps/agent-linux/packaging/) — the agent's packaged unit and install scripts
 - [../../apps/server/packaging/](../../apps/server/packaging/) — the server's units, install scripts and debconf questions

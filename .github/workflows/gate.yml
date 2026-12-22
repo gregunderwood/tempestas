@@ -50,6 +50,30 @@ jobs:
       - name: Hub coverage
         run: npx nx test hub --coverage
 
+  # Sites upgrade when their owners choose, so the hub must keep serving the dashboard of the last release.
+  hub-with-released-dashboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Start the database
+        run: docker compose up --detach --wait db
+
+      - name: Open a site through this hub with the newest release's dashboard behind it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/hub-site-check.sh
+
   linux-agent-on-trixie:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -110,6 +134,19 @@ jobs:
 
       - name: Build the upgrade .deb, then upgrade, refuse and remove it on bookworm and trixie
         run: tools/check-upgrade-deb.sh "$(tools/build-upgrade-deb.sh)" "$(tools/build-keyring-deb.sh)"
+
+  network-watchdog-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Full history: the package carries the product version, which reads tags.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build the network watchdog .deb, then install, run, remove and purge it on bookworm and trixie
+        run: tools/check-network-watchdog-deb.sh "$(tools/build-network-watchdog-deb.sh)"
 
   server-package:
     runs-on: ubuntu-24.04

@@ -31,10 +31,10 @@ page parts, the demos, and the scenario comparison.
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the private
   `gregunderwood/ptah` repo, fetched with your own git credentials.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.5.0`, which puts `ptah` on your `PATH`. ptah is
+  `npm install -g github:gregunderwood/ptah#v0.7.1`, which puts `ptah` on your `PATH`. ptah is
   private and stays out of CI, so no workflow needs a token for it. Run it as `ptah`, not
   `npx ptah`: without the global install, `npx` fetches an unrelated public package of that name.
-- **Both are pinned to the same ptah release**, `v0.5.0`: the tools by the tag you install, and the
+- **Both are pinned to the same ptah release**, `v0.7.1`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
   the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
   in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
@@ -177,8 +177,7 @@ the opposite: a real box set up the way its viewer will set up theirs, and left 
 does that, against the dev box's own web app:
 
 ```bash
-DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demos \
-  tools/with-ptah.sh npx playwright test --config apps/web-e2e/playwright.demo.config.ts apps/web-e2e/src/demos/admit-the-box.demo.ts
+ptah walkthrough --local --box http://taldain:7000 admit-the-box
 ```
 
 - **The scripts are `apps/web-e2e/src/demos/*.demo.ts`**, written with the same verbs and recorded
@@ -186,17 +185,35 @@ DEMO_BOX_URL=http://taldain:7000 PTAH_RECORDINGS_FOLDER=dist/showcase/local/demo
   what the viewer is meant to do, and they stay done. The box's name comes from its address, so a
   script never spells one out.
 - **Only a dev box.** [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts)
-  refuses any box the adapter's `demos.devBoxes` does not list before a browser opens, with ptah's
-  rule: elantris, patji and braize are production boxes, and an address by number could be any of
-  them.
-- **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 goes to
-  `dist/showcase/local/demos/<name>/`.
+  checks the box before a browser opens, however the demo is started; `ptah walkthrough --box`
+  has checked it once already. Any box the adapter's `demos.devBoxes` does not list is refused,
+  with ptah's rule. elantris, patji and braize are production boxes, and an address by number
+  could be any of them.
+- **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 and a GIF go
+  to `dist/showcase/local/demos/<name>/`, which is where a demo file reads its clips from. ptah
+  records a box only under `--local`, so a demo never reaches a PR.
+- **A demo file names a timelapsed demo's mp4 itself**, as `demos/<name>/<name>.mp4`. A demo
+  that waits with `timelapse: true`, as admit-the-box does, also leaves `<name>.realtime.mp4`
+  beside it, and `ptah demo` refuses a bare `demos/<name>` folder that holds two videos.
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
+- **Purge the box with one command.**
+  [../tools/demo-box/purge-box.sh](../tools/demo-box/purge-box.sh) takes a bare box name, such as
+  `taldain`, and refuses any box ptah's dev-box rule refuses before it connects; on the box it
+  refuses again unless the box's own hostname is that name. Without `--yes` it lists what it would
+  take away and changes nothing; with `--yes` it stops the tempestas units, purges the tempestas
+  packages, Mosquitto and PostgreSQL with their data, deletes what `apt purge` keeps (the database,
+  `/var/lib/tempestas`, the service users and groups), the apt source and the install's download
+  folders, then checks that none of it is left. It refuses to purge when apt would take a package
+  its lists do not name. The OS, the network, SSH and sudo stay, and so does any other package. It
+  is safe to run again on a blank or half-purged box. What it clears is listed at the top of
+  [../tools/demo-box/purge-on-box.sh](../tools/demo-box/purge-on-box.sh). Stopping the agent lets
+  go of its GPIO lines, so disconnect every load first.
 
-This runs Playwright directly, not `ptah walkthrough --local --box`, so it makes no GIF: the
-adapter's `demos` section names only the dev box so far, not the demos' folder or recorder
-([#369](https://github.com/gregunderwood/tempestas/issues/369)).
+```bash
+tools/demo-box/purge-box.sh taldain         # what it would take away
+tools/demo-box/purge-box.sh --yes taldain   # purge, then check it is blank
+```
 
 The install chapter is a typed session on the dev box, recorded only under `--local`:
 
@@ -208,6 +225,17 @@ ptah terminal --local install-first-controller -- \
 Its step script,
 [../tools/demo-box/install-first-controller.steps](../tools/demo-box/install-first-controller.steps),
 installs for real, so run it on a box purged for the purpose.
+
+The chapters are joined into one narrated video by the demo file
+[../apps/web-e2e/src/demos/install.demo.json](../apps/web-e2e/src/demos/install.demo.json), which
+names each chapter's card, narration and clips:
+
+```bash
+ptah demo --local install   # join it into dist/showcase/demos/install/ and upload nothing
+ptah demo install           # join it and publish its player under the PR media root
+```
+
+The published copy expires with the PR media, after 180 days; publishing it again renews it.
 
 ## Comparing scenarios
 

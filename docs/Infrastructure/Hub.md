@@ -29,6 +29,10 @@ allows and refuses.
 - [../../apps/hub/src/app/proxy/viewer-rule.ts](../../apps/hub/src/app/proxy/viewer-rule.ts): the only requests a viewer may send a leader
 - [../../apps/hub/src/app/proxy/site-request-handler.ts](../../apps/hub/src/app/proxy/site-request-handler.ts): everything on a site's subdomain, in order
 - [../../apps/hub/src/app/proxy/site-access.service.ts](../../apps/hub/src/app/proxy/site-access.service.ts): who may look at a site, checked on every request
+- [../../apps/hub/src/app/proxy/site-context.ts](../../apps/hub/src/app/proxy/site-context.ts): what a site's dashboard learns at `/.hub/context`
+- [../../apps/web/src/app/core/hub-context.service.ts](../../apps/web/src/app/core/hub-context.service.ts): the dashboard's one question to the hub, and every answer it takes as no hub
+- [../../libs/domain/src/lib/hub/hub-contract.ts](../../libs/domain/src/lib/hub/hub-contract.ts): the hub–site contract version and the range the hub serves
+- [../../tools/hub-site-check.sh](../../tools/hub-site-check.sh): the hub against the last released dashboard, as the gate runs it
 - [../../apps/hub/src/app/proxy/site-connections.service.ts](../../apps/hub/src/app/proxy/site-connections.service.ts): what a revoke closes
 - [../../apps/hub/src/testing/fake-leader.ts](../../apps/hub/src/testing/fake-leader.ts): the leader used in specs, local runs and captures, which logs every request
 - [../../apps/hub/src/testing/fake-oidc-issuer.ts](../../apps/hub/src/testing/fake-oidc-issuer.ts): the OpenID provider used in tests, walkthroughs and local development
@@ -132,6 +136,29 @@ is at the root (`<base href="/">`, `/api`, `/socket.io`). The hub decides the si
    `/refused?reason=site-access`; the dashboard's own requests get 403 `SITE_ACCESS_DENIED`. Only
    then does the hub open a connection to the leader, at the site's address on port 7000.
 
+### Back to the hub, and across to another site
+
+Through the hub, a site's dashboard names its site in the side menu, links **All sites** back to
+`https://tempestas.app/sites`, and lists the person's other sites when there is more than one. It
+finds out by asking `GET /.hub/context` once at startup:
+
+| Answered by  | When                                          | Body                                                                                                 |
+| ------------ | --------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| the hub, 200 | a live viewer, after the same check as above  | `{ site: { slug, displayName }, allSitesAddress, otherSites: [{ slug, displayName, openAddress }] }` |
+| the hub, 403 | signed out, revoked, or another site's cookie | `SITE_ACCESS_DENIED`                                                                                 |
+| the hub, 404 | any other `/.hub/` path, or `HEAD`            | `NOT_FOUND`                                                                                          |
+| the hub, 403 | `POST` or any other change                    | `VIEWER_READ_ONLY`, from the viewer rule before anything else                                        |
+| the leader   | on the LAN or over Tailscale, with no hub     | its own page, or a 404                                                                               |
+
+`otherSites` holds only the sites the person holds a live grant on, this one left out, read afresh
+on each request and sent `no-store`. The dashboard takes anything but that JSON as no hub and shows
+nothing new, so the leader never learns the hub exists and the hub never rewrites its pages.
+
+Each other site links to `https://tempestas.app/sites/<slug>/open`, a hub-web page that asks for a
+ticket as **Open** does and replaces itself with the site's `enterUrl`, so Back returns to the
+dashboard the person came from. A refused ticket lands on `/refused?reason=site-link`. No request
+crosses origins, and no cookie rule is relaxed.
+
 A revoke, the owner ending a session, or a sign-out closes that person's open sockets and
 in-flight polls on the site at once. The cookie lasts 12 hours, after which the person opens the
 site from the hub again.
@@ -145,6 +172,65 @@ not, is answered by the site handler, never by the hub's own routes.
 | ----------------- | ------------------- | --------------------------------------------------------------- |
 | `HUB_SITE_ORIGIN` | `HUB_PUBLIC_ORIGIN` | sites are `<slug>.<its host>`, with its scheme and port         |
 | `HUB_LEADER_PORT` | `7000`              | the port the hub reaches each leader on, at its entered address |
+
+### The hub–site contract
+
+The hub and each site are upgraded separately, each when its owner chooses, so for days or weeks a
+hub and a site can run different releases, in either order. What the two sides share is a
+contract, versioned `major.minor` like the [MQTT contract](MQTT%20Contract.md#versions), and
+declared once in
+[../../libs/domain/src/lib/hub/hub-contract.ts](../../libs/domain/src/lib/hub/hub-contract.ts).
+
+It covers three things:
+
+- **The leader's socket at `/socket.io/`**, which the hub passes on.
+- **The `/.hub/*` paths the dashboard asks for**, which the hub answers itself.
+- **The fields of the leader's `/api/health` that the hub reads.**
+
+The leader's other paths stay outside it. The proxy passes them on without knowing them, so
+they change with the leader and its dashboard together.
+
+| Minor | Added                                                                 |
+| ----- | --------------------------------------------------------------------- |
+| 1.0   | The socket, passed on. Every release before the contract was numbered |
+| 1.1   | `/.hub/context`, and `hubContract` in the leader's health report      |
+
+**The leader reports the contract it speaks** as `hubContract` in `GET /api/health`, beside
+`productVersion`. A leader that reports none is on 1.0.
+
+**The hub declares the range it serves**, from `HUB_OLDEST_SERVED_MINOR` to
+`HUB_CONTRACT_MINOR`, and prints it from its build with no database or settings:
+
+```bash
+node dist/apps/hub/main.js contract-range   # {"major":1,"oldestMinor":0,"newestMinor":1}
+```
+
+A hub checks that range before it upgrades, so it never moves past a site behind it.
+
+The rules:
+
+- **A change adds before it removes.** The hub keeps answering every minor a site still reports.
+  The dashboard checks that a hub feature is there before using it, as it does with
+  `/.hub/context`, and takes any other answer as no hub.
+- **The hub drops an older minor only once no site reports it**, which its own site table shows.
+  Raising `HUB_OLDEST_SERVED_MINOR` is that drop.
+- **A PR that touches both sides says when each part reaches people** under `## After merge`: the
+  hub's part once its owner upgrades it to the release, a site's once it runs that release.
+
+**The gate checks the hub against the last released dashboard.** The Gate workflow's
+`hub-with-released-dashboard` job runs `tools/hub-site-check.sh`. It takes the dashboard out of the
+newest release's `tempestas-server` package, serves it from the fake leader, and runs the specs in
+`apps/web-e2e/src/hub-sites/` against this checkout's hub. Those specs open a site, wait for
+readings over its socket, check the site context when the dashboard asks for it, and lose the site
+on revoke. A hub change that removes something that dashboard uses fails before merge.
+
+```bash
+tools/hub-site-check.sh                       # the newest release's dashboard
+tools/hub-site-check.sh --against v0.3.0      # a given release's
+tools/hub-site-check.sh --against checkout    # this checkout's, built here
+```
+
+It needs the dev database container and `gh` signed in, or `GH_TOKEN` set.
 
 ### Owner commands
 
@@ -198,7 +284,9 @@ ptah walkthrough --local --app hub              # every hub walkthrough, posted 
 
 Each starts its own throwaway stack, away from the dev stack's ports: the fake sign-in, the hub
 with made-up people, and hub-web, through `tools/hub-showcase-app.sh` for screenshots and API
-examples and `tools/hub-e2e-stack.sh` for walkthroughs. The walkthroughs live in
+examples and `tools/hub-e2e-stack.sh` for walkthroughs. The walkthrough stack also builds the
+dashboard and starts the fake leader, and serves each site at `http://<slug>.localhost:<hub port>`,
+so a walkthrough can open a site through the hub. The walkthroughs live in
 `apps/web-e2e/src/hub-walkthroughs/`, apart from the controller's, since they record on that
 stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is
 in [Showcase](../Showcase.md).
@@ -253,24 +341,30 @@ since the hub's answer to Caddy's ask is no.
 
 ### Deploying and rolling back
 
-- **A merge to `main` that touches the hub deploys it.** `Deploy hub` runs the gate, then nuwa's
-  workflow builds both images for arm64, tagged with the commit SHA, releases them over SSM, and
-  runs `deploy/hub/smoke-check.sh`. A release backs the database up, migrates, waits for every
-  container to be healthy, and puts the previous images back by itself when they are not.
-- **Roll back** by running `Deploy hub` by hand with the SHA to return to:
+- **A merge to `main` deploys nothing.** The hub goes live only when someone runs `Deploy hub` by
+  hand, so it never moves ahead of the sites behind it by accident. Deploy `main`'s tip, or name a
+  commit to go to, forward or back:
 
   ```bash
-  gh workflow run hub-deploy.yml -f sha=<full commit SHA>
+  gh workflow run hub-deploy.yml                          # main's tip
+  gh workflow run hub-deploy.yml -f sha=<full commit SHA> # a commit on main, to roll back
   ```
 
-  Only a commit on `main`'s first-parent line is accepted. Each one is a squash or merge commit,
-  which the gate ran on when it was pushed to `main`; a merged branch's own commits are not on that
-  line and are refused. Rebase merging is turned off in this repository for that reason: it would
-  put every commit of a branch on the line, though the gate ran only on the last. Nothing is rebuilt
-  while that SHA's images are still in ECR, which keeps the last 20 of each. An older SHA, or a
-  `main` commit that never touched the hub and so was never deployed, is built fresh from its source
-  first. The schema stays where it is, which is safe as long as migrations expand before they
-  contract.
+  nuwa's workflow builds both images for arm64, tagged with the commit SHA, releases them over SSM,
+  and runs `deploy/hub/smoke-check.sh`. A release backs the database up, migrates, waits for every
+  container to be healthy, and puts the previous images back by itself when they are not.
+
+- **Only a commit `main` was at, whose Gate passed there, is deployed.** A commit on `main`'s
+  first-parent line is a squash or merge commit, and the Gate workflow runs on each one when it is
+  pushed to `main`; a merged branch's own commits are not on that line and are refused. Rebase
+  merging is turned off in this repository for that reason: it would put every commit of a branch
+  on the line, though the gate ran only on the last. A commit whose Gate run on `main` failed, was
+  cancelled or is still running is refused too. Merges close together can cancel one: GitHub keeps
+  only the newest Gate run waiting behind a running one. Re-run a cancelled one with
+  `gh run rerun <run id>`, then deploy again once it passes.
+- **Nothing is rebuilt** while that SHA's images are still in ECR, which keeps the last 20 of each.
+  An older SHA, or one never deployed, is built fresh from its source first. The schema stays where
+  it is, which is safe as long as migrations expand before they contract.
 
 - **Before pushing a change to `deploy/hub/`**, run the release on this machine. It builds both
   images, runs the compose file and Caddyfile with throwaway secrets and a fake leader, enters a
@@ -411,7 +505,7 @@ Once, in this order. Each step names who can do it.
 6. **Deploy the host**: `npx cdk deploy TempestasHubHost`. It needs the Tailscale secret already in SSM.
 7. **Connect GitHub**: a `hub-production` environment that accepts only `main`, with its
    `AWS_DEPLOY_ROLE_ARN` variable set to the foundation's `DeployRoleArn` output.
-8. **Release**: merge, or run `gh workflow run hub-deploy.yml`.
+8. **Release**: run `gh workflow run hub-deploy.yml`.
 9. **Deploy the uptime check** once the site answers, so it never alarms on a site not yet built:
    `npx cdk deploy TempestasHubUptime`. Then subscribe to both alert topics, as nuwa's README
    shows.
