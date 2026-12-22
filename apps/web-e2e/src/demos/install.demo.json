@@ -1,0 +1,23 @@
+{
+  "title": "Installing tempestas on a Raspberry Pi",
+  "chapters": [
+    {
+      "card": "Install the first controller",
+      "narration": "Start with a Raspberry Pi running Raspberry Pi OS, with its sensor on the I2C bus. Download the release, check every file against the release's checksums, and install the packages. The install asks one question: start a new system, or join one. This is the first box, so it starts a new system, with its own database, broker and web app. When it finishes, every service is running and the health check answers. One node is waiting: the box's own agent, which the web app admits next.",
+      "clips": ["terminal/install-first-controller"]
+    },
+    {
+      "card": "Admit the box and its sensor",
+      "narration": "Open the web app on the box. Admit its agent, choose the sensor it reads, and send the configuration. The box accepts it, and readings start.",
+      "clips": ["demos/admit-the-box/admit-the-box.mp4"]
+    },
+    {
+      "card": "Create the greenhouse zone",
+      "narration": "A zone is the space the rules look after. Create the greenhouse, then put the box in it, so its readings count for the greenhouse's rules.",
+      "clips": [
+        "demos/create-the-greenhouse-zone/create-the-greenhouse-zone.mp4",
+        "demos/put-the-box-in-the-greenhouse/put-the-box-in-the-greenhouse.mp4"
+      ]
+    }
+  ]
+}

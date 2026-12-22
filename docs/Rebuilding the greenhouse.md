@@ -12,12 +12,12 @@ being written as a guide in [#312](https://github.com/gregunderwood/tempestas/is
 
 As of 2026-12-21:
 
-| Box      | Runs                                                                           | System                   | State                                                                                            |
-| -------- | ------------------------------------------------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------ |
-| elantris | server `0.1.1+9.gcc640fa` (a `tools/deploy.sh` release), broker, its own agent | **old**, the live leader | Leads the pumphouse and crawlspace zones, and reads the greenhouse's SCD4x. Health `ok`.         |
-| taldain  | v0.2.0 packages: server, broker, mirror, agent 1.6.0                           | **new**, its own leader  | Stage 1 in progress: admitted, SCD4x sent from the web app, no zone, devices or relay lines yet. |
-| patji    | agent 1.5.9                                                                    | old, led by elantris     | **On the test bench**, not installed in the pumphouse. Its readings are bench readings.          |
-| braize   | agent-micropython 1.4.3                                                        | old, led by elantris     | **On the test bench**, not installed in the crawlspace. Its readings are bench readings.         |
+| Box      | Runs                                                                           | System                   | State                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| elantris | server `0.1.1+9.gcc640fa` (a `tools/deploy.sh` release), broker, its own agent | **old**, the live leader | Leads the pumphouse and crawlspace zones, and reads the greenhouse's SCD4x. Health `ok`.                                               |
+| taldain  | v0.3.0 packages: server, broker, mirror, network watchdog, agent 1.6.1         | **new**, its own leader  | Stage 1 in progress: reinstalled 2026-12-21, admitted, SCD4x sent, in the Greenhouse zone, health `ok`. No devices or relay lines yet. |
+| patji    | agent 1.5.9                                                                    | old, led by elantris     | **On the test bench**, not installed in the pumphouse. Its readings are bench readings.                                                |
+| braize   | agent-micropython 1.4.3                                                        | old, led by elantris     | **On the test bench**, not installed in the crawlspace. Its readings are bench readings.                                               |
 
 > [!warning] Nothing protects the pipes yet
 > patji and braize run their zones under elantris's rules with their relays failing on, but both
@@ -37,13 +37,13 @@ Both boxes can be looked at, read-only, through the hub at `taldain.tempestas.ap
 
 ## The stages
 
-| Stage                            | State           | Needs before it can finish                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. taldain, the first box        | **in progress** | Its zone, which v0.2.0 can already make; its relay lines from the web app ([#225](https://github.com/gregunderwood/tempestas/issues/225), whose last open piece is [#245](https://github.com/gregunderwood/tempestas/issues/245)) and each failsafe tested ([#253](https://github.com/gregunderwood/tempestas/issues/253)); boot-window levels ([#234](https://github.com/gregunderwood/tempestas/issues/234)) |
-| 2. elantris joins and starts CO₂ | not started     | Join with a code ([#219](https://github.com/gregunderwood/tempestas/issues/219), [#187](https://github.com/gregunderwood/tempestas/issues/187)); elantris's history backed up first                                                                                                                                                                                                                            |
-| 3. patji joins: the pumphouse    | not started     | The agent-only join ([#219](https://github.com/gregunderwood/tempestas/issues/219)); patji installed in the pumphouse                                                                                                                                                                                                                                                                                          |
-| 4. braize joins: the crawlspace  | not started     | The Pico's credential from "Add box" ([#224](https://github.com/gregunderwood/tempestas/issues/224)); braize installed in the crawlspace                                                                                                                                                                                                                                                                       |
-| 5. Swap the leader, and back     | not started     | Epoch fencing first ([#222](https://github.com/gregunderwood/tempestas/issues/222)); the broker follows the leader ([#220](https://github.com/gregunderwood/tempestas/issues/220)); the sanity check ([#217](https://github.com/gregunderwood/tempestas/issues/217))                                                                                                                                           |
+| Stage                            | State           | Needs before it can finish                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. taldain, the first box        | **in progress** | Its zone (done 2026-12-21); its relay lines from the web app ([#225](https://github.com/gregunderwood/tempestas/issues/225), whose last open piece is [#245](https://github.com/gregunderwood/tempestas/issues/245)) and each failsafe tested ([#253](https://github.com/gregunderwood/tempestas/issues/253)); boot-window levels ([#234](https://github.com/gregunderwood/tempestas/issues/234)) |
+| 2. elantris joins and starts CO₂ | not started     | Join with a code ([#219](https://github.com/gregunderwood/tempestas/issues/219), [#187](https://github.com/gregunderwood/tempestas/issues/187)); elantris's history backed up first                                                                                                                                                                                                               |
+| 3. patji joins: the pumphouse    | not started     | The agent-only join ([#219](https://github.com/gregunderwood/tempestas/issues/219)); patji installed in the pumphouse                                                                                                                                                                                                                                                                             |
+| 4. braize joins: the crawlspace  | not started     | The Pico's credential from "Add box" ([#224](https://github.com/gregunderwood/tempestas/issues/224)); braize installed in the crawlspace                                                                                                                                                                                                                                                          |
+| 5. Swap the leader, and back     | not started     | Epoch fencing first ([#222](https://github.com/gregunderwood/tempestas/issues/222)); the broker follows the leader ([#220](https://github.com/gregunderwood/tempestas/issues/220)); the sanity check ([#217](https://github.com/gregunderwood/tempestas/issues/217))                                                                                                                              |
 
 Each stage is done only when it works through the new install paths, with no hand-run `sudo` or
 `ssh` beyond the first `apt install` on each box. Its "done when" is on
@@ -106,26 +106,35 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
   `purge-box.sh --yes taldain` purged 15 packages and their data, users and groups, and found the
   box blank; a second run found nothing to do. WiFi, Tailscale, SSH and I²C came through. taldain
   runs no tempestas until the install demo's recording reinstalls it from v0.3.0.
+- **2026-12-21: installed from v0.3.0 and recorded.** The install demo's typed session installed
+  v0.3.0 on the blank box as a new system: all five services active, every package from the
+  release, the network watchdog's timer running. Then `admit-the-box` admitted its agent and sent
+  revision 1 with the SCD4x; readings started. The two chapters are joined into a 2:20 narrated
+  video, kept local until the relays and zones chapters exist
+  ([#334](https://github.com/gregunderwood/tempestas/issues/334)).
+- **2026-12-21: the Greenhouse zone.** Two recorded demos created the zone, `greenhouse` like
+  elantris's, with every rule off, and put taldain in it. Health turned `ok`. The demos' captions
+  are written to be spoken; voicing them at their cues is
+  [ptah#46](https://github.com/gregunderwood/ptah/issues/46).
+- **2026-12-22: the install demo published.** The install, admit-the-box and the two zone demos
+  are joined into one 3:37 narrated video in three chapters, every caption spoken, and published
+  with `ptah demo install` ([#334](https://github.com/gregunderwood/tempestas/issues/334)). It
+  sits under the PR media root, which deletes it on 2027-06-20, until demos get a root that does
+  not expire ([ptah#33](https://github.com/gregunderwood/ptah/issues/33)).
 
 ### Next, in this order
 
-1. **Record the install demo first.** Purge taldain with
-   `tools/demo-box/purge-box.sh --yes taldain`, then record
-   [#334](https://github.com/gregunderwood/tempestas/issues/334)'s install from v0.3.0 and its sensors demo.
-   Decided 2026-12-21: the demo and stage 1 then start from the same fresh install, and the
-   purge throws no stage 1 setup away.
-2. **Create its zone** from the web app, which v0.2.0 can do
-   ([#347](https://github.com/gregunderwood/tempestas/pull/347)). The rules then evaluate, and
-   health turns `ok`.
-3. **Claim its relay lines and test each failsafe**
+1. **Claim its relay lines and test each failsafe**
    ([#253](https://github.com/gregunderwood/tempestas/issues/253)): a device per load, each with
    its failsafe level, sent from the node page, then each level checked by stopping the agent.
    Stopping the agent needs `sudo` and someone at the box. The CO₂ channel, BCM 16, is claimed
    too: a device whose cut-off level is off (the relay de-energised, its active-low pin high) with
    its rules turned off, so no zone CO₂ rule can drive it. It gets the same stop-the-agent test as
    the other lines, and its boot-window level is set with theirs
-   ([#234](https://github.com/gregunderwood/tempestas/issues/234)).
-4. **Finish the guide.** The first-controller guide
+   ([#234](https://github.com/gregunderwood/tempestas/issues/234)). Do it through demo scripts
+   recorded on taldain, like the zone, so it joins the install demo without another purge. Until
+   then, every load stays disconnected.
+2. **Finish the guide.** The first-controller guide
    ([#312](https://github.com/gregunderwood/tempestas/issues/312)), written during the
    2026-12-08 install on the branch `312-first-controller-guide` with no PR yet, gains the zone and relay steps as they are done here.
 

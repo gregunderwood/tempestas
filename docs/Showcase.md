@@ -226,6 +226,17 @@ Its step script,
 [../tools/demo-box/install-first-controller.steps](../tools/demo-box/install-first-controller.steps),
 installs for real, so run it on a box purged for the purpose.
 
+The chapters are joined into one narrated video by the demo file
+[../apps/web-e2e/src/demos/install.demo.json](../apps/web-e2e/src/demos/install.demo.json), which
+names each chapter's card, narration and clips:
+
+```bash
+ptah demo --local install   # join it into dist/showcase/demos/install/ and upload nothing
+ptah demo install           # join it and publish its player under the PR media root
+```
+
+The published copy expires with the PR media, after 180 days; publishing it again renews it.
+
 ## Comparing scenarios
 
 A rule or control change is shown by what it does to the equipment: the same
