@@ -332,8 +332,9 @@ date. patji ran Bookworm 12.14 before this reflash, so it is proven on the board
 
 **1. Before flashing: the address.** patji keeps a fixed address through a **DHCP reservation
 on the router** (192.168.10.1, the shadesmar network), the same as the other hosts. That means no
-static config on the Pi, nothing to forget on a reflash, and one place that lists every host.
-Every host kept its last octet when the hosts moved from the old asgard network (192.168.2.x).
+static config on the Pi, nothing to forget on a reflash, and one place that holds every
+reservation. The tempestas hosts, which kept their last octet when every host moved from the old
+asgard network (192.168.2.x):
 
 | Host      | Address           |
 | --------- | ----------------- |
