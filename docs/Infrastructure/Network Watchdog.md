@@ -30,8 +30,11 @@ leaves them at their default:
 - `wifi.powersave=2`: power-save is off, so the radio does not doze and drop the first packet of a
   connection. The install turns it off at once with `iw`, without waiting for a reconnect.
 
-**A timer runs a check every 2 minutes.** The check pings the default gateway. While the gateway
-does not answer, each check takes the next step:
+**A timer runs a check every 2 minutes.** The check looks at the WiFi interface's own default
+gateway, so an ethernet link beside it changes nothing. The gateway answers when it replies to ping,
+or when it resolves over ARP after the ping, so a router that ignores ping never sets the steps off
+while the WiFi works. No WiFi interface, or no default route on it, counts as not answering. While
+the gateway does not answer, each check takes the next step:
 
 | Failed checks | Step                                                                                             |
 | ------------- | ------------------------------------------------------------------------------------------------ |
@@ -40,6 +43,10 @@ does not answer, each check takes the next step:
 | 3             | Restart NetworkManager.                                                                          |
 | 4             | Reload the WiFi driver and the modules that hold it, such as `brcmfmac_cyw` on a Pi.             |
 | 5, 6, 7, …    | Start over from reconnecting.                                                                    |
+
+Reconnecting turns the device's autoconnect back on, so a WiFi taken down on purpose with
+`nmcli device disconnect` comes back within minutes. To keep it down, stop the timer first:
+`sudo systemctl stop tempestas-network-watchdog.timer`.
 
 The count starts over when the gateway answers, and at boot. A box gets back on within a few minutes
 of its network returning, whatever broke. Each step is logged:

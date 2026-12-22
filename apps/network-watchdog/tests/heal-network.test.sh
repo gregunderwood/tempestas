@@ -10,8 +10,11 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT
 STAND_INS="$WORK/stand-ins"
 CALLS_FILE="$WORK/calls"
-GATEWAY_FILE="$WORK/gateway-answers"
-ROUTE_FILE="$WORK/has-default-route"
+ROUTES_FOLDER="$WORK/routes"
+PING_ANSWERS_FOLDER="$WORK/ping-answers"
+NEIGHBOURS_FOLDER="$WORK/neighbours"
+WIFI_GATEWAY=192.168.10.1
+ETHERNET_GATEWAY=192.168.20.1
 RECORDED_COMMANDS=(nmcli systemctl modprobe reboot poweroff shutdown halt)
 failure_count=0
 
@@ -23,28 +26,54 @@ write_stand_ins() {
   done
   cat >"$STAND_INS/ip" <<STAND_IN
 #!/usr/bin/env bash
-if [ -e "$ROUTE_FILE" ]; then echo "default via 192.168.10.1 dev wlan0 proto dhcp"; fi
+case "\$*" in
+  "-4 route show default dev "*)
+    interface="\${*: -1}"
+    if [ -e "$ROUTES_FOLDER/\$interface" ]; then echo "default via \$(cat "$ROUTES_FOLDER/\$interface") proto dhcp"; fi
+    ;;
+  "-4 route show default")
+    for interface in eth0 wlan0; do
+      if [ -e "$ROUTES_FOLDER/\$interface" ]; then echo "default via \$(cat "$ROUTES_FOLDER/\$interface") dev \$interface proto dhcp"; fi
+    done
+    ;;
+  "neigh show "*)
+    if [ -e "$NEIGHBOURS_FOLDER/\$3" ]; then echo "\$3 lladdr 02:00:00:00:00:01 \$(cat "$NEIGHBOURS_FOLDER/\$3")"; fi
+    ;;
+esac
 STAND_IN
   cat >"$STAND_INS/ping" <<STAND_IN
 #!/usr/bin/env bash
-[ -e "$GATEWAY_FILE" ]
+[ -e "$PING_ANSWERS_FOLDER/\${*: -1}" ]
 STAND_IN
   chmod 0755 "$STAND_INS"/*
 }
 
 start_box() {
   local sysfs="$WORK/sys"
-  rm -rf "$WORK/sys" "$WORK/state" "$CALLS_FILE"
-  mkdir -p "$sysfs/module/brcmfmac/holders/brcmfmac_cyw" "$sysfs/bus/sdio/drivers/brcmfmac" "$WORK/state"
+  rm -rf "$WORK/sys" "$WORK/state" "$CALLS_FILE" "$ROUTES_FOLDER" "$PING_ANSWERS_FOLDER" "$NEIGHBOURS_FOLDER"
+  mkdir -p "$sysfs/module/brcmfmac/holders/brcmfmac_cyw" "$sysfs/bus/sdio/drivers/brcmfmac" "$WORK/state" \
+    "$ROUTES_FOLDER" "$PING_ANSWERS_FOLDER" "$NEIGHBOURS_FOLDER"
   ln -s ../../../../module/brcmfmac "$sysfs/bus/sdio/drivers/brcmfmac/module"
   plug_in_wifi
-  touch "$ROUTE_FILE" "$GATEWAY_FILE" "$CALLS_FILE"
+  connect_gateway wlan0 "$WIFI_GATEWAY"
+  touch "$CALLS_FILE"
+}
+
+connect_gateway() {
+  local interface="$1" gateway="$2"
+  echo "$gateway" >"$ROUTES_FOLDER/$interface"
+  touch "$PING_ANSWERS_FOLDER/$gateway"
+  echo REACHABLE >"$NEIGHBOURS_FOLDER/$gateway"
+}
+
+plug_in_ethernet() {
+  mkdir -p "$WORK/sys/class/net/eth0"
+  connect_gateway eth0 "$ETHERNET_GATEWAY"
 }
 
 plug_in_wifi() {
   local device="$WORK/sys/devices/mmc1/wlan0"
-  mkdir -p "$device/wireless" "$WORK/sys/class/net"
-  mkdir -p "$device/device"
+  mkdir -p "$device/wireless" "$device/device" "$WORK/sys/class/net"
   ln -sfn ../../../../bus/sdio/drivers/brcmfmac "$device/device/driver"
   ln -sfn "$device" "$WORK/sys/class/net/wlan0"
 }
@@ -56,19 +85,25 @@ unload_wifi() {
 start_box_without_wifi() {
   start_box
   unload_wifi
-  mkdir -p "$WORK/sys/class/net/eth0"
+  plug_in_ethernet
 }
 
 lose_gateway() {
-  rm -f "$GATEWAY_FILE"
+  local gateway="${1:-$WIFI_GATEWAY}"
+  rm -f "$PING_ANSWERS_FOLDER/$gateway"
+  echo FAILED >"$NEIGHBOURS_FOLDER/$gateway"
 }
 
 restore_gateway() {
-  touch "$GATEWAY_FILE"
+  connect_gateway wlan0 "$WIFI_GATEWAY"
+}
+
+ignore_ping() {
+  rm -f "$PING_ANSWERS_FOLDER/$WIFI_GATEWAY"
 }
 
 lose_default_route() {
-  rm -f "$ROUTE_FILE"
+  rm -f "$ROUTES_FOLDER/wlan0"
 }
 
 run_check() {
@@ -77,10 +112,11 @@ run_check() {
 }
 
 run_checks() {
-  local count="$1" index
-  for index in $(seq "$count"); do
+  local remaining_checks="$1"
+  while [ "$remaining_checks" -gt 0 ]; do
     run_check
     cat "$CALLS_FILE" >>"$WORK/all-calls"
+    remaining_checks=$((remaining_checks - 1))
   done
 }
 
@@ -163,6 +199,31 @@ test_a_missing_default_route_counts_as_a_failed_check() {
   lose_default_route
   run_checks 2
   expect_step reconnect
+}
+
+test_leaves_wifi_alone_while_the_gateway_ignores_ping_but_answers_arp() {
+  start_box
+  ignore_ping
+  : >"$WORK/all-calls"
+  run_checks 6
+  if [ -s "$WORK/all-calls" ]; then fail "a gateway that ignores ping: $(tr '\n' ';' <"$WORK/all-calls")"; fi
+}
+
+test_heals_wifi_behind_a_working_ethernet() {
+  start_box
+  plug_in_ethernet
+  lose_gateway "$WIFI_GATEWAY"
+  run_checks 2
+  expect_step reconnect
+}
+
+test_leaves_working_wifi_alone_when_the_ethernet_gateway_is_dead() {
+  start_box
+  plug_in_ethernet
+  lose_gateway "$ETHERNET_GATEWAY"
+  : >"$WORK/all-calls"
+  run_checks 4
+  if [ -s "$WORK/all-calls" ]; then fail "a dead ethernet gateway: $(tr '\n' ';' <"$WORK/all-calls")"; fi
 }
 
 test_reloads_a_driver_that_is_already_gone() {

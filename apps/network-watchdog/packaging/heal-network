@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Run by tempestas-network-watchdog.timer; see docs/Infrastructure/Network Watchdog.md.
-# While the default gateway does not answer, each run takes the next recovery step, and starts the steps over after
-# the last one. It never reboots: a long router outage must not become a reboot loop on a box that runs failsafes.
+# It never reboots: a long router outage must not become a reboot loop on a box that runs failsafes.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -12,6 +10,7 @@ FAILED_CHECKS_FILE="$STATE_FOLDER/failed-checks"
 WIFI_MODULES_FILE="$STATE_FOLDER/wifi-modules"
 PING_COUNT=3
 PING_WAIT_SECONDS=2
+NEIGHBOUR_SETTLE_SECONDS=10
 CONNECT_WAIT_SECONDS=45
 RECOVERY_STEPS=(wait_for_the_next_check reconnect_wifi restart_network_manager reload_wifi_driver)
 FIRST_REPEATED_STEP=1
@@ -19,7 +18,7 @@ FIRST_REPEATED_STEP=1
 main() {
   mkdir -p "$STATE_FOLDER"
   remember_wifi_modules
-  if is_gateway_answering; then
+  if is_gateway_reachable; then
     report_recovery
     clear_failed_checks
     return
@@ -60,10 +59,33 @@ has_wifi_to_heal() {
   find_wifi_interface >/dev/null || [ -s "$WIFI_MODULES_FILE" ]
 }
 
-is_gateway_answering() {
-  local gateway
-  gateway="$(ip -4 route show default | awk '{ print $3; exit }')"
-  [ -n "$gateway" ] && ping -q -c "$PING_COUNT" -W "$PING_WAIT_SECONDS" "$gateway" >/dev/null 2>&1
+# A router that ignores ping still answers ARP, so a working link is never torn down; a dead link answers neither.
+is_gateway_reachable() {
+  local interface gateway
+  interface="$(find_wifi_interface)" || return 1
+  gateway="$(ip -4 route show default dev "$interface" | awk '{ print $3; exit }')"
+  if [ -z "$gateway" ]; then
+    return 1
+  fi
+  ping -q -c "$PING_COUNT" -W "$PING_WAIT_SECONDS" "$gateway" >/dev/null 2>&1 || is_gateway_resolved "$gateway" "$interface"
+}
+
+# Right after the ping, a dead gateway's entry is still being probed, so wait for it to settle as REACHABLE or not.
+is_gateway_resolved() {
+  local gateway="$1" interface="$2" waited_seconds=0
+  while [ "$waited_seconds" -lt "$NEIGHBOUR_SETTLE_SECONDS" ]; do
+    case "$(read_neighbour_state "$gateway" "$interface")" in
+      REACHABLE) return 0 ;;
+      DELAY | PROBE) sleep 1 ;;
+      *) return 1 ;;
+    esac
+    waited_seconds=$((waited_seconds + 1))
+  done
+  return 1
+}
+
+read_neighbour_state() {
+  ip neigh show "$1" dev "$2" | awk '{ print $NF; exit }'
 }
 
 read_failed_checks() {
