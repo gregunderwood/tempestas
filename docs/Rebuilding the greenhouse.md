@@ -88,6 +88,10 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
 - **2026-12-21: checked.** All four services active, readings current, health `degraded` only
   because no zone exists, so the rules have never evaluated. It rebooted that day and came back
   on its own.
+- **2026-12-21: CO₂ waits for elantris.** taldain runs no CO₂ in stage 1. The burner is wired to
+  elantris's relay, not taldain's, and moving a device between nodes
+  ([#223](https://github.com/gregunderwood/tempestas/issues/223)) is not built, so CO₂ starts at
+  stage 2 on elantris as planned. Nothing is lost meanwhile: the old system has its CO₂ rules off.
 
 ### Next, in this order
 
@@ -102,7 +106,8 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
 3. **Claim its relay lines and test each failsafe**
    ([#253](https://github.com/gregunderwood/tempestas/issues/253)): a device per load, each with
    its failsafe level, sent from the node page, then each level checked by stopping the agent.
-   Stopping the agent needs `sudo` and someone at the box.
+   Stopping the agent needs `sudo` and someone at the box. The CO₂ channel, BCM 16, is claimed
+   too, as a dark channel that rests off with no rules, so it does not sit energised.
 4. **Finish the guide.** The first-controller guide
    ([#312](https://github.com/gregunderwood/tempestas/issues/312)), written during the
    2026-12-08 install on the branch `312-first-controller-guide` with no PR yet, gains the zone and relay steps as they are done here.
