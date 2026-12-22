@@ -28,6 +28,7 @@ MIRROR_UNITS=(tempestas-mirror-sync.timer tempestas-mirror-http.service)
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/systemd-container.sh"
+source "$HERE/tools/lib/fake-releases.sh"
 
 fail() {
   echo "FAILED: $1" >&2
@@ -56,37 +57,18 @@ CONTROL
   rm -rf "${package_root:?}"
 }
 
-make_signing_key() {
-  local gnupg_home="$1" user_id="$2"
-  mkdir -m 0700 -p "$gnupg_home"
-  GNUPGHOME="$gnupg_home" gpg --batch --quiet --passphrase '' --quick-generate-key "$user_id" ed25519 sign never
-}
-
-# As the release workflow does: the index, then InRelease signed in place of Release.
 make_release() {
   local tag="$1" version="$2" gnupg_home="$3"
   shift 3
   local release_folder="$WORK/github/$tag"
   mkdir -p "$release_folder"
   build_probe_package "$release_folder" "$version"
-  "$HERE/tools/mirror-tool.sh" write-index "$release_folder" "$tag" "$@" >/dev/null
-  GNUPGHOME="$gnupg_home" gpg --batch --yes --clearsign \
-    --output "$release_folder/InRelease" "$release_folder/Release"
-  rm "$release_folder/Release"
+  write_signed_index "$release_folder" "$tag" "$gnupg_home" "$@"
   echo "$release_folder"
 }
 
-list_releases_like_github() {
-  python3 - "$WORK/github" "$FAKE_GITHUB_URL" "$@" >"$WORK/github/releases.json" <<'PYTHON'
-import json, pathlib, sys
-root, base_url, tags = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
-print(json.dumps([
-    {"tag_name": tag, "draft": False, "prerelease": False,
-     "assets": [{"name": path.name, "browser_download_url": f"{base_url}/{tag}/{path.name}"}
-                for path in sorted((root / tag).iterdir())]}
-    for tag in tags
-]))
-PYTHON
+list_releases() {
+  list_releases_like_github "$WORK/github" "$FAKE_GITHUB_URL" "$@"
 }
 
 in_mirror() {
@@ -213,7 +195,7 @@ check_install_upgrade_and_going_back() {
   done
   echo "  Both boxes install 9.0.0 from the mirror and cannot reach GitHub"
 
-  list_releases_like_github v9.0.1 v9.0.0
+  list_releases v9.0.1 v9.0.0
   sync_mirror
   for debian_release in "${BOX_RELEASES[@]}"; do
     on_box "$debian_release" "apt-get update -qq && apt-get upgrade -y -qq >/dev/null"
@@ -272,7 +254,7 @@ check_mirror_refuses_unsigned_release() {
   local refusal
   say "Refusing a release the key did not sign, and serving the last good one"
   make_release v9.0.2 9.0.2 "$KEYS/other" >/dev/null
-  list_releases_like_github v9.0.2 v9.0.1 v9.0.0
+  list_releases v9.0.2 v9.0.1 v9.0.0
   start_fake_github
   if sync_mirror 2>/dev/null; then
     fail "the mirror served a release signed by another key"
@@ -341,7 +323,7 @@ FIRST_RELEASE="$(make_release v9.0.0 9.0.0 "$KEYS/release")"
 SECOND_RELEASE="$(make_release v9.0.1 9.0.1 "$KEYS/release" "$FIRST_RELEASE")"
 gpgv --keyring "$WORK/keyring.gpg" --output "$KEYS/release-text" "$SECOND_RELEASE/InRelease" 2>/dev/null
 GNUPGHOME="$KEYS/other" gpg --batch --yes --clearsign --output "$WORK/InRelease-other-key" "$KEYS/release-text"
-list_releases_like_github v9.0.0
+list_releases v9.0.0
 mkdir -p "$WORK/bench"
 build_probe_package "$WORK/bench" 9.0.2~dev
 chmod -R a+rX "$WORK"

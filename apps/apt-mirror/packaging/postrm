@@ -3,6 +3,18 @@ set -e
 
 ENABLED_UNIT_LINKS="/etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer
 /etc/systemd/system/multi-user.target.wants/tempestas-mirror-http.service"
+TEMPESTAS_SOURCE_FILE=/etc/apt/sources.list.d/tempestas.sources
+TEMPESTAS_SOURCE_HEADER="# Written by the tempestas install, which never rewrites it. See docs/Infrastructure/Apt Mirror.md."
+
+is_source_for_this_boxs_mirror() {
+  [ "$(head -n 1 "$TEMPESTAS_SOURCE_FILE" 2>/dev/null)" = "$TEMPESTAS_SOURCE_HEADER" ] &&
+    grep -q '^URIs: http://127\.0\.0\.1:' "$TEMPESTAS_SOURCE_FILE"
+}
+
+# Left behind, the source the install wrote for this mirror would fail every apt update; one written by hand stays.
+if [ "$1" = remove ] && is_source_for_this_boxs_mirror; then
+  rm -f "$TEMPESTAS_SOURCE_FILE"
+fi
 
 if [ "$1" = purge ]; then
   rm -f $ENABLED_UNIT_LINKS

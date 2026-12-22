@@ -21,7 +21,7 @@
     "package": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "tools/check-server-deb.sh \"$(tools/build-server-deb.sh amd64)\" \"$(tools/build-keyring-deb.sh)\" \"$(tools/build-upgrade-deb.sh)\" && tools/build-server-deb.sh arm64"
+        "command": "server=\"$(tools/build-server-deb.sh amd64)\" && keyring=\"$(tools/build-keyring-deb.sh)\" && upgrade=\"$(tools/build-upgrade-deb.sh)\" && tools/check-server-deb.sh \"$server\" \"$keyring\" \"$upgrade\" && tools/check-apt-source.sh \"$server\" \"$(tools/build-mirror-deb.sh)\" \"$keyring\" \"$upgrade\" && tools/build-server-deb.sh arm64"
       }
     },
     "prune-lockfile": {

@@ -26,6 +26,7 @@ copy_mirror_code() {
   cp -r "$MIRROR_DIRECTORY/src/tempestas_mirror" "$package_root/$INSTALL_DIRECTORY/"
   find "$package_root/$INSTALL_DIRECTORY" -name __pycache__ -prune -exec rm -r {} +
   cp "$PACKAGING_DIRECTORY/tempestas-mirror" "$package_root/usr/bin/"
+  cp "$HERE/packaging/apt-source/apt-source.sh" "$package_root/$INSTALL_DIRECTORY/"
 }
 
 copy_units_and_settings() {
