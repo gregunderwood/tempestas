@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { CalibrationsModule } from '../calibrations/calibrations.module';
 import { NodesModule } from '../nodes/nodes.module';
 import { ReadingsController } from './readings.controller';
 import { ReadingsIngestService } from './readings-ingest.service';
@@ -14,6 +15,7 @@ import { QuietSensorsModule } from './quiet-sensors.module';
     TypeOrmModule.forFeature([SensorReadingEntity, NodeEntity]),
     NodesModule,
     QuietSensorsModule,
+    CalibrationsModule,
   ],
   controllers: [ReadingsController],
   providers: [ReadingsIngestService, ReadingsService, RetentionService],

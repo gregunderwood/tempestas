@@ -49,6 +49,8 @@ export enum ApiErrorCode {
   ViewerReadOnly = 'VIEWER_READ_ONLY',
   /** A change came from a page other than the hub's own, such as a site's subdomain. */
   ForeignOrigin = 'FOREIGN_ORIGIN',
+  /** An offset that large points to a faulty sensor, not one out of calibration. */
+  CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',
   NotFound = 'NOT_FOUND',
 }

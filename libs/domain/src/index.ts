@@ -6,6 +6,7 @@ export * from './lib/zones/zone.model';
 export * from './lib/zones/zone-history.model';
 export * from './lib/devices/device.model';
 export * from './lib/readings/reading.model';
+export * from './lib/readings/calibration.model';
 export * from './lib/rules/rules.model';
 export * from './lib/errors/api-error.model';
 export * from './lib/hardware/mqtt-contract';

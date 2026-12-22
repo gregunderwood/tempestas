@@ -9,6 +9,7 @@ import type { Server, Socket } from 'socket.io';
 import {
   REALTIME_EVENTS,
   buildSensorKey,
+  type CalibrationsChanged,
   type Device,
   type Node,
   type Reading,
@@ -73,6 +74,11 @@ export class RealtimeGateway
   // Not cached either: GET /api/zones is authoritative.
   publishZoneState(zone: Zone): void {
     this.emit(REALTIME_EVENTS.zoneState, zone);
+  }
+
+  // Not cached either: GET /api/calibrations is authoritative.
+  publishCalibrationsChanged(changed: CalibrationsChanged): void {
+    this.emit(REALTIME_EVENTS.calibrationChanged, changed);
   }
 
   publishSystemStatus(status: UnsentSystemStatus): void {
