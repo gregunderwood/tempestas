@@ -111,6 +111,19 @@ jobs:
       - name: Build the upgrade .deb, then upgrade, refuse and remove it on bookworm and trixie
         run: tools/check-upgrade-deb.sh "$(tools/build-upgrade-deb.sh)" "$(tools/build-keyring-deb.sh)"
 
+  network-watchdog-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Full history: the package carries the product version, which reads tags.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build the network watchdog .deb, then install, run, remove and purge it on bookworm and trixie
+        run: tools/check-network-watchdog-deb.sh "$(tools/build-network-watchdog-deb.sh)"
+
   server-package:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

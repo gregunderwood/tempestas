@@ -1,0 +1,10 @@
+[Unit]
+Description=Check every two minutes that this box's gateway answers
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

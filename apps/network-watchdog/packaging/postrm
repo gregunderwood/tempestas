@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = purge ]; then
+  rm -f /etc/systemd/system/timers.target.wants/tempestas-network-watchdog.timer
+  rm -rf /var/lib/tempestas-network-watchdog
+fi
+
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+  if [ "$1" = remove ] && systemctl is-active --quiet NetworkManager.service; then
+    nmcli general reload conf || true
+  fi
+fi
