@@ -10,6 +10,14 @@
       "card": "Admit the box and its sensor",
       "narration": "Open the web app on the box. Admit its agent, choose the sensor it reads, and send the configuration. The box accepts it, and readings start.",
       "clips": ["demos/admit-the-box/admit-the-box.mp4"]
+    },
+    {
+      "card": "Create the greenhouse zone",
+      "narration": "A zone is the space the rules look after. Create the greenhouse, then put the box in it, so its readings count for the greenhouse's rules.",
+      "clips": [
+        "demos/create-the-greenhouse-zone/create-the-greenhouse-zone.mp4",
+        "demos/put-the-box-in-the-greenhouse/put-the-box-in-the-greenhouse.mp4"
+      ]
     }
   ]
 }
