@@ -24,6 +24,7 @@ from tempestas_sim.replay import (
     find_coldest_night,
     find_night_end,
     find_night_holding,
+    read_recorded_reading,
     read_recordings,
 )
 from tempestas_sim.sample_site import SAMPLE_PATH
@@ -343,3 +344,19 @@ def test_virtual_transitions_are_read_from_the_api_and_listed_beside_the_recorde
     assert len(lines) == 1 + len(recorded_transitions) + len(virtual)
     assert virtual_line.split()[2:] == recorded_line.split()[2:] == ["shed-pi:6", "heat_tape", "on"]
     assert virtual_line.index(" on") > recorded_line.index(" on"), "virtual has its own column"
+
+
+def test_a_replay_sends_what_the_sensor_said_so_its_calibration_is_not_added_twice() -> None:
+    reading = read_recorded_reading(
+        {
+            "created_at": "2026-12-21T03:00:00+00:00",
+            "temperature": 13.08,
+            "raw_temperature": 12.75,
+            "humidity": None,
+            "raw_humidity": None,
+            "co2": 812,
+            "raw_co2": None,
+        }
+    )
+
+    assert (reading.temperature_c, reading.humidity_pct, reading.co2_ppm) == (12.75, None, 812)
