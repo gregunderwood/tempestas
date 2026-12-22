@@ -116,6 +116,11 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
   elantris's, with every rule off, and put taldain in it. Health turned `ok`. The demos' captions
   are written to be spoken; voicing them at their cues is
   [ptah#46](https://github.com/gregunderwood/ptah/issues/46).
+- **2026-12-22: the install demo published.** The install, admit-the-box and the two zone demos
+  are joined into one 3:37 narrated video in three chapters, every caption spoken, and published
+  with `ptah demo install` ([#334](https://github.com/gregunderwood/tempestas/issues/334)). It
+  sits under the PR media root, which deletes it on 2027-06-20, until demos get a root that does
+  not expire ([ptah#33](https://github.com/gregunderwood/ptah/issues/33)).
 
 ### Next, in this order
 
