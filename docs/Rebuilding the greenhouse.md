@@ -54,8 +54,9 @@ Each stage is done only when it works through the new install paths, with no han
 taldain is the old greenhouse Pi 5 at 192.168.2.50. It becomes "start a new system": broker,
 leader server and agent on one Pi. [[Hardware]] lists its loads: the two HPS lights through a
 contactor (BCM 21), the MH light on its own relay (BCM 26), the exhaust fans (BCM 20), and CO₂
-(BCM 16, going dark at stage 2). [#221](https://github.com/gregunderwood/tempestas/issues/221) and [#253](https://github.com/gregunderwood/tempestas/issues/253) also name a heater, which no channel there drives;
-where it is wired is still to settle.
+(BCM 16, going dark at stage 2). It has no heater: [#221](https://github.com/gregunderwood/tempestas/issues/221) and
+[#253](https://github.com/gregunderwood/tempestas/issues/253) named one, and the owner confirmed
+on 2026-12-21 that taldain drives only fans and lights, plus the CO₂ channel.
 
 > [!warning] Unclaimed lines sit energised
 > taldain's agent claims no line yet, and an unclaimed line on its active-low four-channel board
