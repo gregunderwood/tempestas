@@ -158,6 +158,44 @@ describe('SiteAccessService', () => {
     expect(viewer && (await access.isStillLive(viewer))).toBe(false);
   });
 
+  async function findNorthViewer() {
+    const viewer = await access.findLiveViewer(await enterNorth(), NORTH);
+    if (!viewer) {
+      throw new Error('Expected a viewer');
+    }
+    return viewer;
+  }
+
+  it('describes the site and the way back to the hub, with no other sites while only one is granted', async () => {
+    expect(await access.describeContext(await findNorthViewer())).toEqual({
+      site: { slug: 'north-greenhouse', displayName: 'North greenhouse' },
+      allSitesAddress: 'http://localhost:4300/sites',
+      otherSites: [],
+    });
+  });
+
+  it('names another site only while the viewer holds a live grant on it', async () => {
+    const viewer = await findNorthViewer();
+    await grants.grant('south-greenhouse', VISITOR.email, 'viewer', OWNER);
+    expect((await access.describeContext(viewer)).otherSites).toEqual([
+      {
+        slug: 'south-greenhouse',
+        displayName: 'South greenhouse',
+        openAddress: 'http://localhost:4300/sites/south-greenhouse/open',
+      },
+    ]);
+
+    await grants.revoke('south-greenhouse', VISITOR.id, OWNER);
+    expect((await access.describeContext(viewer)).otherSites).toEqual([]);
+  });
+
+  it("never names a site from someone else's grants", async () => {
+    await grants.grant('south-greenhouse', OWNER.email, 'viewer', OWNER);
+    expect(
+      (await access.describeContext(await findNorthViewer())).otherSites,
+    ).toEqual([]);
+  });
+
   it('gives the owner no way in without a grant of their own', async () => {
     const ownerSession = (await sessions.start(OWNER.id, null)).sessionId;
     await expect(

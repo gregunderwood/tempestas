@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/hub-e2e-stack.sh [playwright test options...]
-# Records the hub's walkthroughs in apps/web-e2e/src/hub-walkthroughs against a throwaway hub with made-up people and the fake sign-in.
+# Records the hub's walkthroughs in apps/web-e2e/src/hub-walkthroughs against a throwaway hub with made-up people, the fake sign-in and the fake leader.
 # ptah walkthrough runs it as the hub app's record command; npx nx record-hub-walkthroughs web-e2e runs it by hand.
 
 set -euo pipefail
@@ -34,6 +34,7 @@ main() {
   trap tear_down EXIT
 
   start_hub_stack stack
+  start_fake_leader stack
   run_walkthroughs "$@"
 }
 
@@ -50,6 +51,7 @@ tear_down() {
   stop_process_group "$WEB_PROCESS"
   stop_process_group "$SERVER_PROCESS"
   stop_process_group "$ISSUER_PROCESS"
+  stop_process_group "$LEADER_PROCESS"
   drop_hub_database || true
   rm -rf "$WORK_DIR"
   warn_if_hub_still_listening

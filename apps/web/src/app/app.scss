@@ -70,6 +70,23 @@ $tap-target: 3rem;
   stroke-linejoin: round;
 }
 
+.temp-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.temp-hub-heading {
+  padding: 0 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
 .temp-rail-foot {
   margin-top: auto;
   padding: 0 0.75rem;

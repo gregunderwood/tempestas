@@ -6,4 +6,8 @@ export class BrowserLocation {
   assign(address: string): void {
     window.location.assign(address);
   }
+
+  replace(address: string): void {
+    window.location.replace(address);
+  }
 }

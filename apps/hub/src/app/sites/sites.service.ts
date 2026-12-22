@@ -70,16 +70,19 @@ export class SitesService {
     return this.sites.find({ order: { slug: 'ASC' } });
   }
 
-  /** The owner sees every site, to manage it; anyone else sees only the sites they hold a grant on. Either opens only those. */
-  async listVisibleTo(person: PersonEntity): Promise<HubSite[]> {
+  async listGrantedSites(personId: string): Promise<SiteEntity[]> {
     const grants = await this.grants.find({
-      where: { personId: person.id },
+      where: { personId },
       relations: { site: true },
     });
-    const grantedSiteIds = new Set(grants.map((grant) => grant.siteId));
-    const visibleSites = person.isOwner
-      ? await this.listAll()
-      : grants.flatMap((grant) => (grant.site ? [grant.site] : []));
+    return grants.flatMap((grant) => (grant.site ? [grant.site] : []));
+  }
+
+  /** The owner sees every site, to manage it; anyone else sees only the sites they hold a grant on. Either opens only those. */
+  async listVisibleTo(person: PersonEntity): Promise<HubSite[]> {
+    const grantedSites = await this.listGrantedSites(person.id);
+    const grantedSiteIds = new Set(grantedSites.map((site) => site.id));
+    const visibleSites = person.isOwner ? await this.listAll() : grantedSites;
     return visibleSites
       .map((site) => toHubSite(site, grantedSiteIds.has(site.id)))
       .sort((left, right) => left.slug.localeCompare(right.slug));

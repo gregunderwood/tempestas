@@ -644,6 +644,37 @@ describe('the hub API, signed in through the fake issuer', () => {
       expect(leader.requests.map(({ path }) => path)).toEqual(['/api/nodes']);
     });
 
+    it("tells the site's dashboard where it is, naming only the person's other live grants, and the leader hears nothing", async () => {
+      const cookie = await enterNorth();
+      const askContext = () =>
+        requestSite(port, NORTH_HOST, {
+          path: '/.hub/context',
+          headers: { cookie },
+        });
+      const alone = await askContext();
+      expect(alone.status).toBe(200);
+      expect(JSON.parse(alone.body)).toEqual({
+        site: { slug: 'north-greenhouse', displayName: 'North greenhouse' },
+        allSitesAddress: new URL('/sites', origin).href,
+        otherSites: [],
+      });
+
+      await grantWatcher('south-greenhouse');
+      expect(JSON.parse((await askContext()).body).otherSites).toEqual([
+        {
+          slug: 'south-greenhouse',
+          displayName: 'South greenhouse',
+          openAddress: new URL('/sites/south-greenhouse/open', origin).href,
+        },
+      ]);
+
+      await revokeWatcher('north-greenhouse');
+      const revoked = await askContext();
+      expect(revoked.status).toBe(403);
+      expect(revoked.body).not.toContain('south-greenhouse');
+      expect(leader.requests).toEqual([]);
+    });
+
     it('answers a change with 403 from the hub, and the leader hears nothing', async () => {
       const cookie = await enterNorth();
       const change = await requestSite(port, NORTH_HOST, {
