@@ -298,7 +298,9 @@ since the hub's answer to Caddy's ask is no.
   pushed to `main`; a merged branch's own commits are not on that line and are refused. Rebase
   merging is turned off in this repository for that reason: it would put every commit of a branch
   on the line, though the gate ran only on the last. A commit whose Gate run on `main` failed, was
-  cancelled or is still running is refused too.
+  cancelled or is still running is refused too. Merges close together can cancel one: GitHub keeps
+  only the newest Gate run waiting behind a running one. Re-run a cancelled one with
+  `gh run rerun <run id>`, then deploy again once it passes.
 - **Nothing is rebuilt** while that SHA's images are still in ECR, which keeps the last 20 of each.
   An older SHA, or one never deployed, is built fresh from its source first. The schema stays where
   it is, which is safe as long as migrations expand before they contract.

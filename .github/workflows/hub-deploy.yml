@@ -25,6 +25,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    env:
+      DEPLOY_SHA: ${{ inputs.sha || github.sha }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -32,8 +34,6 @@ jobs:
           persist-credentials: false
 
       - name: Refuse a commit that never reached main
-        env:
-          DEPLOY_SHA: ${{ inputs.sha || github.sha }}
         run: |
           if [[ ! $DEPLOY_SHA =~ ^[0-9a-f]{40}$ ]]; then
             echo "Give the full 40-character commit SHA, not '$DEPLOY_SHA'."
@@ -47,13 +47,12 @@ jobs:
 
       - name: Refuse a commit whose Gate did not pass on main
         env:
-          DEPLOY_SHA: ${{ inputs.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           gate_conclusions=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow gate.yml --branch main --event push \
             --commit "$DEPLOY_SHA" --json conclusion --jq '.[].conclusion')
           if ! grep -qx success <<<"$gate_conclusions"; then
-            echo "The Gate workflow has not passed on $DEPLOY_SHA as main; refusing to deploy it."
+            echo "The Gate workflow has not passed on $DEPLOY_SHA as main; refusing to deploy it. If its run was cancelled, re-run it and deploy again once it passes."
             exit 1
           fi
 
