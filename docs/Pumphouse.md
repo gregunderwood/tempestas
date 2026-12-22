@@ -331,16 +331,16 @@ megabyte of the 512 matters. Fallback: **Raspberry Pi OS (Legacy, 32-bit) Lite**
 date. patji ran Bookworm 12.14 before this reflash, so it is proven on the board.
 
 **1. Before flashing: the address.** patji keeps a fixed address through a **DHCP reservation
-on the router** (192.168.2.1), the same as the other hosts. That means no static config on the
-Pi, nothing to forget on a reflash, and one place that lists every host.
+on the router** (192.168.10.1, the shadesmar network), the same as the other hosts. That means no
+static config on the Pi, nothing to forget on a reflash, and one place that lists every host.
+Every host kept its last octet when the hosts moved from the old asgard network (192.168.2.x).
 
-| Host        | Address          |
-| ----------- | ---------------- |
-| celestine   | 192.168.2.20     |
-| **patji**   | **192.168.2.40** |
-| greenhouse  | 192.168.2.50     |
-| elantris    | 192.168.2.70     |
-| silverlight | 192.168.2.200    |
+| Host      | Address           |
+| --------- | ----------------- |
+| **patji** | **192.168.10.40** |
+| taldain   | 192.168.10.50     |
+| braize    | 192.168.10.60     |
+| elantris  | 192.168.10.70     |
 
 The router already held a reservation for patji at `.40` from its sensor-node days, kept on
 2026-11-18. The Zero W's WiFi MAC (`b8:27:eb:…`) is fixed per board, so the reservation
@@ -373,7 +373,7 @@ be powered with the relays attached and the loads stay on through every boot.
 filesystem and reboots once.
 
 ```
-ssh patji                                  # 192.168.2.40, via the laptop's ~/.ssh/config
+ssh patji                                  # 192.168.10.40, via the laptop's ~/.ssh/config
 ```
 
 If it is not at `.40`, `ssh patji.local` (mDNS) and compare `cat /sys/class/net/wlan0/address`
