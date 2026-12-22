@@ -14,15 +14,18 @@ As of 2026-12-21:
 
 | Box      | Runs                                                                           | System                   | State                                                                                            |
 | -------- | ------------------------------------------------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------ |
-| elantris | server `0.1.1+9.gcc640fa` (a `tools/deploy.sh` release), broker, its own agent | **old**, the live leader | Leads the greenhouse CO₂ on its own relay and the pumphouse and crawlspace zones. Health `ok`.   |
+| elantris | server `0.1.1+9.gcc640fa` (a `tools/deploy.sh` release), broker, its own agent | **old**, the live leader | Leads the pumphouse and crawlspace zones, and reads the greenhouse's SCD4x. Health `ok`.         |
 | taldain  | v0.2.0 packages: server, broker, mirror, agent 1.6.0                           | **new**, its own leader  | Stage 1 in progress: admitted, SCD4x sent from the web app, no zone, devices or relay lines yet. |
-| patji    | agent 1.5.9                                                                    | old, led by elantris     | **On the test bench**, not installed in the pumphouse. Its readings are room temperature.        |
-| braize   | agent-micropython 1.4.3                                                        | old, led by elantris     | **On the test bench**, not installed in the crawlspace. Its readings are room temperature.       |
+| patji    | agent 1.5.9                                                                    | old, led by elantris     | **On the test bench**, not installed in the pumphouse. Its readings are bench readings.          |
+| braize   | agent-micropython 1.4.3                                                        | old, led by elantris     | **On the test bench**, not installed in the crawlspace. Its readings are bench readings.         |
 
 > [!warning] Nothing protects the pipes yet
 > patji and braize run their zones under elantris's rules with their relays failing on, but both
 > are still on the bench. Until each is installed on site, the pumphouse and the crawlspace have
 > no freeze protection from tempestas.
+
+**Nothing drives the greenhouse CO₂ either.** elantris's CO2 Generator device has its rules
+turned off and was last switched on 2026-10-10, so neither system runs CO₂ enrichment today.
 
 **Two systems, two buses, never one node on both.** elantris's old system keeps running on its
 own broker while the new one grows on taldain's. A node moves to the new system only at its own
@@ -34,13 +37,13 @@ Both boxes can be looked at, read-only, through the hub at `taldain.tempestas.ap
 
 ## The stages
 
-| Stage                                | State           | Needs before it can finish                                                                                                                                                                                                                                                                                                        |
-| ------------------------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. taldain, the first box            | **in progress** | Its zone ([#347](https://github.com/gregunderwood/tempestas/pull/347), in v0.2.0); its relay lines claimed and each failsafe tested ([#253](https://github.com/gregunderwood/tempestas/issues/253)); [#245](https://github.com/gregunderwood/tempestas/issues/245); [#234](https://github.com/gregunderwood/tempestas/issues/234) |
-| 2. elantris joins and takes over CO₂ | not started     | Join with a code ([#219](https://github.com/gregunderwood/tempestas/issues/219), [#187](https://github.com/gregunderwood/tempestas/issues/187)); moving a device between nodes ([#223](https://github.com/gregunderwood/tempestas/issues/223)); elantris's history backed up first                                                |
-| 3. patji joins: the pumphouse        | not started     | The agent-only join ([#219](https://github.com/gregunderwood/tempestas/issues/219)); patji installed in the pumphouse                                                                                                                                                                                                             |
-| 4. braize joins: the crawlspace      | not started     | The Pico's credential from "Add box" ([#224](https://github.com/gregunderwood/tempestas/issues/224)); braize installed in the crawlspace                                                                                                                                                                                          |
-| 5. Swap the leader, and back         | not started     | Epoch fencing first ([#222](https://github.com/gregunderwood/tempestas/issues/222)); the broker follows the leader ([#220](https://github.com/gregunderwood/tempestas/issues/220)); the sanity check ([#217](https://github.com/gregunderwood/tempestas/issues/217))                                                              |
+| Stage                                | State           | Needs before it can finish                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. taldain, the first box            | **in progress** | Its zone, which v0.2.0 can already make; its relay lines from the web app ([#225](https://github.com/gregunderwood/tempestas/issues/225), with [#245](https://github.com/gregunderwood/tempestas/issues/245) left of it) and each failsafe tested ([#253](https://github.com/gregunderwood/tempestas/issues/253)); boot-window levels ([#234](https://github.com/gregunderwood/tempestas/issues/234)) |
+| 2. elantris joins and takes over CO₂ | not started     | Join with a code ([#219](https://github.com/gregunderwood/tempestas/issues/219), [#187](https://github.com/gregunderwood/tempestas/issues/187)); moving a device between nodes ([#223](https://github.com/gregunderwood/tempestas/issues/223)); elantris's history backed up first                                                                                                                    |
+| 3. patji joins: the pumphouse        | not started     | The agent-only join ([#219](https://github.com/gregunderwood/tempestas/issues/219)); patji installed in the pumphouse                                                                                                                                                                                                                                                                                 |
+| 4. braize joins: the crawlspace      | not started     | The Pico's credential from "Add box" ([#224](https://github.com/gregunderwood/tempestas/issues/224)); braize installed in the crawlspace                                                                                                                                                                                                                                                              |
+| 5. Swap the leader, and back         | not started     | Epoch fencing first ([#222](https://github.com/gregunderwood/tempestas/issues/222)); the broker follows the leader ([#220](https://github.com/gregunderwood/tempestas/issues/220)); the sanity check ([#217](https://github.com/gregunderwood/tempestas/issues/217))                                                                                                                                  |
 
 Each stage is done only when it works through the new install paths, with no hand-run `sudo` or
 `ssh` beyond the first `apt install` on each box. Its "done when" is on
@@ -49,17 +52,25 @@ Each stage is done only when it works through the new install paths, with no han
 ## Stage 1: taldain, the first box
 
 taldain is the old greenhouse Pi 5 at 192.168.2.50. It becomes "start a new system": broker,
-leader server and agent on one Pi, controlling the light banks, the exhaust fans, CO₂ and heat.
-Its relay board is in [[Hardware]]. **Its loads are not connected**, so it is a test bed that may
-be purged and reinstalled, and every line rests off until its failsafe level is chosen for a long
-winter outage.
+leader server and agent on one Pi. [[Hardware]] lists its loads: the two HPS lights through a
+contactor (BCM 21), the MH light on its own relay (BCM 26), the exhaust fans (BCM 20), and CO₂
+(BCM 16, going dark at stage 2). [#221](https://github.com/gregunderwood/tempestas/issues/221) and [#253](https://github.com/gregunderwood/tempestas/issues/253) also name a heater, which no channel there drives;
+where it is wired is still to settle.
+
+> [!warning] Unclaimed lines sit energised
+> taldain's agent claims no line yet, and on its active-low board an unclaimed line commands its
+> relay **on** (the boot-window hazard in [[Safety]]). Its loads are not connected, so nothing is
+> driven today. **No load is reconnected until its line is claimed with a chosen failsafe level and
+> the boot-window levels from [#234](https://github.com/gregunderwood/tempestas/issues/234) are applied.**
+
+With its loads disconnected, taldain is a test bed that may be purged and reinstalled.
 
 ### Done so far
 
 - **2026-11-22: reimaged.** The legacy Flask app's Pi was flashed with Raspberry Pi OS 64-bit
   trixie and renamed taldain. The legacy readings were not exported and are gone.
 - **2026-11-30: the plan changed.** Instead of installing taldain as a follower of elantris
-  ([#111](https://github.com/gregunderwood/tempestas/issues/111)), every install either starts a
+  ([#111](https://github.com/gregunderwood/tempestas/issues/111), superseded but still open), every install either starts a
   new system or joins one ([#219](https://github.com/gregunderwood/tempestas/issues/219)), and
   the greenhouse is rebuilt from scratch as the test
   ([#221](https://github.com/gregunderwood/tempestas/issues/221)).
@@ -83,20 +94,22 @@ winter outage.
    and record [#334](https://github.com/gregunderwood/tempestas/issues/334)'s install from v0.2.0.
    Decided 2026-12-21: the demo and stage 1 then start from the same fresh install, and the
    purge throws no stage 1 setup away.
-2. **Create its zone** from the web app, which v0.2.0 can do. The rules then evaluate, and health
-   turns `ok`.
+2. **Create its zone** from the web app, which v0.2.0 can do
+   ([#347](https://github.com/gregunderwood/tempestas/pull/347)). The rules then evaluate, and
+   health turns `ok`.
 3. **Claim its relay lines and test each failsafe**
    ([#253](https://github.com/gregunderwood/tempestas/issues/253)): a device per load, each with
    its failsafe level, sent from the node page, then each level checked by stopping the agent.
    Stopping the agent needs `sudo` and someone at the box.
 4. **Finish the guide.** The first-controller guide
    ([#312](https://github.com/gregunderwood/tempestas/issues/312)), written during the
-   2026-12-08 install and not merged yet, gains the zone and relay steps as they are done here.
+   2026-12-08 install on the branch `312-first-controller-guide` with no PR yet, gains the zone and relay steps as they are done here.
 
 ## Stage 2: elantris joins, and takes over CO₂
 
 elantris joins taldain's system with one install and a code from "Add box". Its sensor joins the
-zone, and CO₂ control moves to elantris's relay, BCM 5. taldain's CO₂ channel, BCM 16, goes dark
+zone, and CO₂ control moves to elantris's relay, BCM 5, under taldain's rules: the first time
+the rebuilt system runs CO₂ enrichment. taldain's CO₂ channel, BCM 16, goes dark
 but stays wired, as [[Multi-Controller]] plans.
 
 **Before it starts:** elantris's database holds readings since September 2025. Back it up, and
