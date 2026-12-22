@@ -8,6 +8,8 @@ STATE_FOLDER="${STATE_DIRECTORY:-/run/tempestas-network-watchdog}"
 SYSFS_ROOT="${SYSFS_ROOT:-/sys}"
 FAILED_CHECKS_FILE="$STATE_FOLDER/failed-checks"
 WIFI_MODULES_FILE="$STATE_FOLDER/wifi-modules"
+USES_WIFI_FILE="$STATE_FOLDER/uses-wifi"
+WIFI_PROFILE_SET_TO_AUTOCONNECT="802-11-wireless:yes"
 PING_COUNT=3
 PING_WAIT_SECONDS=2
 NEIGHBOUR_SETTLE_SECONDS=10
@@ -18,12 +20,14 @@ FIRST_REPEATED_STEP=1
 main() {
   mkdir -p "$STATE_FOLDER"
   remember_wifi_modules
-  if is_gateway_reachable; then
-    report_recovery
+  remember_whether_box_uses_wifi
+  if ! does_box_use_wifi || ! has_wifi_to_heal; then
     clear_failed_checks
     return
   fi
-  if ! has_wifi_to_heal; then
+  if is_gateway_reachable; then
+    report_recovery
+    clear_failed_checks
     return
   fi
   run_recovery_step "$(record_failed_check)"
@@ -55,6 +59,21 @@ remember_wifi_modules() {
   } >"$WIFI_MODULES_FILE"
 }
 
+# Saved while NetworkManager answers, so a wedged NetworkManager, which the restart step is for, still gets healed.
+remember_whether_box_uses_wifi() {
+  local profiles
+  profiles="$(nmcli -t -f TYPE,AUTOCONNECT connection show 2>/dev/null)" || return 0
+  if grep -qxF "$WIFI_PROFILE_SET_TO_AUTOCONNECT" <<<"$profiles"; then
+    echo yes >"$USES_WIFI_FILE"
+  else
+    echo no >"$USES_WIFI_FILE"
+  fi
+}
+
+does_box_use_wifi() {
+  [ "$(cat "$USES_WIFI_FILE" 2>/dev/null)" = yes ]
+}
+
 has_wifi_to_heal() {
   find_wifi_interface >/dev/null || [ -s "$WIFI_MODULES_FILE" ]
 }
@@ -76,7 +95,7 @@ is_gateway_resolved() {
   while [ "$waited_seconds" -lt "$NEIGHBOUR_SETTLE_SECONDS" ]; do
     case "$(read_neighbour_state "$gateway" "$interface")" in
       REACHABLE) return 0 ;;
-      DELAY | PROBE) sleep 1 ;;
+      DELAY | PROBE | INCOMPLETE) sleep 1 ;;
       *) return 1 ;;
     esac
     waited_seconds=$((waited_seconds + 1))

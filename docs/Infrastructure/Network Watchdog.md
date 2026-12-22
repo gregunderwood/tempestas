@@ -33,8 +33,8 @@ leaves them at their default:
 **A timer runs a check every 2 minutes.** The check looks at the WiFi interface's own default
 gateway, so an ethernet link beside it changes nothing. The gateway answers when it replies to ping,
 or when it resolves over ARP after the ping, so a router that ignores ping never sets the steps off
-while the WiFi works. No WiFi interface, or no default route on it, counts as not answering. While
-the gateway does not answer, each check takes the next step:
+while the WiFi works. On a box that uses WiFi, no WiFi interface, or no default route on it, counts
+as not answering. While the gateway does not answer, each check takes the next step:
 
 | Failed checks | Step                                                                                             |
 | ------------- | ------------------------------------------------------------------------------------------------ |
@@ -60,8 +60,11 @@ failsafes, and the agent keeps running them through an outage. A router that is 
 must not turn into a reboot loop. A box whose WiFi chip will not come back with a driver reload
 waits for a person.
 
-A box without WiFi is left alone. The driver's name is remembered while it is loaded, so a driver
-that has gone away can still be loaded again.
+A box that does not use WiFi is left alone, whatever its gateway does: one with no WiFi profile set
+to autoconnect in NetworkManager, such as a Pi on ethernet with an idle `wlan0`, or one with no WiFi
+chip. Whether it uses WiFi is remembered each time NetworkManager answers, so a wedged
+NetworkManager still gets restarted. The driver's name is remembered while it is loaded, so a
+driver that has gone away can still be loaded again.
 
 ## Installing it
 
