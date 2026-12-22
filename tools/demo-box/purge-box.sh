@@ -9,6 +9,8 @@ readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly USAGE="Usage: tools/demo-box/purge-box.sh [--yes] <dev box>"
 readonly ON_BOX_SCRIPT="$REPO_ROOT/tools/demo-box/purge-on-box.sh"
 readonly DEV_BOX_CHECK="$REPO_ROOT/tools/demo-box/require-dev-box.mjs"
+readonly BARE_BOX_NAME='^[a-z0-9][a-z0-9-]*(\.local)?$'
+readonly LOCAL_DOMAIN_SUFFIX=.local
 
 source "$REPO_ROOT/tools/lib/console.sh"
 
@@ -17,6 +19,7 @@ IS_CONFIRMED=false
 
 main() {
   read_arguments "$@"
+  require_bare_box_name
   "$REPO_ROOT/tools/with-ptah.sh" node "$DEV_BOX_CHECK" "$BOX"
   say "What purging $BOX takes away"
   run_on_box plan
@@ -43,13 +46,20 @@ read_arguments() {
   [[ -n $BOX ]] || usage_error
 }
 
+require_bare_box_name() {
+  [[ $BOX =~ $BARE_BOX_NAME ]] || {
+    echo "refusing to purge: $BOX is not a bare box name, such as taldain or taldain.local." >&2
+    exit 1
+  }
+}
+
 usage_error() {
   echo "$USAGE" >&2
   exit 2
 }
 
 run_on_box() {
-  ssh -o BatchMode=yes "$BOX" sudo -n bash -s -- "$1" <"$ON_BOX_SCRIPT"
+  ssh -o BatchMode=yes "$BOX" sudo -n bash -s -- "$1" "${BOX%"$LOCAL_DOMAIN_SUFFIX"}" <"$ON_BOX_SCRIPT"
 }
 
 main "$@"

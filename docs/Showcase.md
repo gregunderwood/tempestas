@@ -198,13 +198,15 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
 - **Purge the box with one command.**
-  [../tools/demo-box/purge-box.sh](../tools/demo-box/purge-box.sh) refuses any box ptah's dev-box
-  rule refuses, before it connects. Without `--yes` it lists what it would take away and changes
-  nothing; with `--yes` it stops the tempestas units, purges the tempestas packages, Mosquitto and
-  PostgreSQL with their data, deletes what `apt purge` keeps (the database, `/var/lib/tempestas`,
-  the `tempestas` user), the apt source and the install's download folders, then checks that
-  nothing is left. The OS, the network, SSH and sudo stay. It is safe to run again on a blank
-  box. What it clears is listed at the top of
+  [../tools/demo-box/purge-box.sh](../tools/demo-box/purge-box.sh) takes a bare box name, such as
+  `taldain`, and refuses any box ptah's dev-box rule refuses before it connects; on the box it
+  refuses again unless the box's own hostname is that name. Without `--yes` it lists what it would
+  take away and changes nothing; with `--yes` it stops the tempestas units, purges the tempestas
+  packages, Mosquitto and PostgreSQL with their data, deletes what `apt purge` keeps (the database,
+  `/var/lib/tempestas`, the service users and groups), the apt source and the install's download
+  folders, then checks that none of it is left. It refuses to purge when apt would take a package
+  its lists do not name. The OS, the network, SSH and sudo stay, and so does any other package. It
+  is safe to run again on a blank or half-purged box. What it clears is listed at the top of
   [../tools/demo-box/purge-on-box.sh](../tools/demo-box/purge-on-box.sh). Stopping the agent lets
   go of its GPIO lines, so disconnect every load first.
 
