@@ -112,7 +112,7 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
    too: a device whose cut-off level is off (the relay de-energised, its active-low pin high) with
    its rules turned off, so no zone CO₂ rule can drive it. It gets the same stop-the-agent test as
    the other lines, and its boot-window level is set with theirs
-   ([#234]({I}234)).
+   ([#234](https://github.com/gregunderwood/tempestas/issues/234)).
 4. **Finish the guide.** The first-controller guide
    ([#312](https://github.com/gregunderwood/tempestas/issues/312)), written during the
    2026-12-08 install on the branch `312-first-controller-guide` with no PR yet, gains the zone and relay steps as they are done here.
@@ -122,7 +122,8 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
 elantris joins taldain's system with one install and a code from "Add box". Its sensor joins the
 zone, and the CO₂ generator is created on elantris's relay, BCM 5, under taldain's rules: the
 first time the rebuilt system runs CO₂ enrichment, and the greenhouse's night heat. taldain's CO₂
-channel, BCM 16, dark since stage 1, stays wired, as [[Multi-Controller]] plans.
+channel, BCM 16, dark since stage 1, stays wired: [[Multi-Controller]] keeps it dark but wired,
+though there it goes dark only at this stage.
 
 **Before it starts:** elantris's database holds readings since September 2025. Back it up, and
 decide whether the new system imports it or keeps it as an archive.
