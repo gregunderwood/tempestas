@@ -97,13 +97,31 @@ describe('FakeHardwareService', () => {
     expect(after.temperature).toBeGreaterThan(before.temperature);
   });
 
-  it('gives the second node a different reading, as a sensor at the far end would', async () => {
+  it('reads one climate through each sensor with its own fixed bias, for a calibration to correct', async () => {
     const collected = firstValueFrom(
       hardware.samples$.pipe(take(2), toArray()),
     );
     hardware.tick();
-    const [nearSample, farSample] = await collected;
-    expect(nearSample.temperature).not.toEqual(farSample.temperature);
+    const [piSample, esp32Sample] = await collected;
+    expect(piSample.temperature - esp32Sample.temperature).toBeCloseTo(0.6, 5);
+    expect(piSample.co2).toBe(esp32Sample.co2);
+    expect(piSample.humidity).toBe(esp32Sample.humidity);
+  });
+
+  it('reads the climate unbiased for a sensor given no bias', async () => {
+    const unbiased = new FakeHardwareService(
+      [
+        { nodeId: 'plain-a', pins: [], sensorId: 'probe-a' },
+        { nodeId: 'plain-b', pins: [], sensorId: 'probe-b' },
+      ],
+      60_000,
+    );
+    const collected = firstValueFrom(
+      unbiased.samples$.pipe(take(2), toArray()),
+    );
+    unbiased.tick();
+    const [first, second] = await collected;
+    expect(first.temperature).toBe(second.temperature);
   });
 
   it('increments nodeSeq per node so QoS-1 duplicates can be detected', async () => {
