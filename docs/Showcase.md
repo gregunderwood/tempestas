@@ -235,10 +235,14 @@ When other sessions share the box, run it under the lock they take for that box:
   the `tempestas-hub` unit's own process, and the hub answers healthy. It refuses, too, when
   something on this machine already listens on 7100. Then it opens the tunnel, records with
   `ptah walkthrough --local --box http://localhost:7100`, and closes the tunnel.
-- **The sign-in is the owner's own.** `hub-on-taldain` opens a browser window the owner can see,
-  clicks Sign in with Google, and waits up to five minutes on the hub's sites page while the owner
-  types his own password and second step at Google. Nothing stands in for Google, and no cookie is
-  kept: each recording starts signed out.
+- **The sign-in is the owner's own.** Google refuses a browser under automation, so once the
+  tunnel is up the script opens a plain Chrome window with a fresh profile at the hub's sign-in
+  page. The owner signs in with Google there himself, then closes the window. The script keeps
+  only the hub's own `localhost` session cookies, in a mode-600 file in a private temporary
+  folder, deletes the profile with Google's cookies in it, and records with that session. The
+  demo starts on the signed-in sites page and its caption says the owner signed in just before.
+  The folder is deleted when the script exits, so each recording needs a fresh sign-in. Nothing
+  stands in for Google, and the cookies are never printed.
 - The owner sees and opens a site only with a viewer grant of his own:
   `sudo tempestas-hub grant-viewer <slug> <the owner's email>` on the box, once.
 

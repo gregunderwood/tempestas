@@ -25,6 +25,11 @@ export function readTunnelledBoxName(): string {
   return process.env['TEMPESTAS_DEMO_TUNNEL_BOX'] ?? '';
 }
 
+// The same script keeps only the hub's own session from the owner's real Google sign-in, in a private file it deletes afterwards.
+export function readOwnerHubSessionFile(): string | undefined {
+  return process.env['TEMPESTAS_DEMO_HUB_SESSION'] || undefined;
+}
+
 // Listing every demo loads this file too, so it skips rather than throws without a tunnel.
 export function skipUnlessTunnelled(boxName: string): void {
   test.skip(

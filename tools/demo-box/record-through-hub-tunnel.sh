@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/demo-box/record-through-hub-tunnel.sh <dev box> <demo>...
 # Records hub demos at http://localhost:7100 through an SSH tunnel to a dev box's own hub, once the far end is checked to be that box's tempestas-hub.
+# Google refuses a browser under automation, so the owner first signs in in a plain Chrome window, and only the hub's own session is kept for the recording.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -15,21 +16,27 @@ readonly HUB_UNIT=tempestas-hub
 readonly TUNNEL_ADDRESS="http://localhost:$HUB_PORT"
 readonly HEALTHY_ANSWER='"status":"ok"'
 readonly TUNNEL_READY_ATTEMPTS=15
+readonly SESSION_KEEPER="$REPO_ROOT/tools/demo-box/keep-hub-session.mjs"
+readonly OWNER_BROWSER=google-chrome
 
 source "$REPO_ROOT/tools/lib/console.sh"
 
 BOX=""
 DEMOS=()
 TUNNEL_PID=""
+SESSION_FOLDER=""
 
 main() {
   read_arguments "$@"
   require_dev_box
   require_free_local_port
   require_box_hub_on_port
-  trap close_tunnel EXIT
+  trap close_tunnel_and_forget_session EXIT
   open_tunnel
   wait_for_hub_through_tunnel
+  make_private_session_folder
+  wait_for_owner_sign_in
+  keep_only_hub_session
   record_demos
 }
 
@@ -76,9 +83,10 @@ open_tunnel() {
   TUNNEL_PID=$!
 }
 
-close_tunnel() {
+close_tunnel_and_forget_session() {
   local exit_status=$?
   [[ -z "$TUNNEL_PID" ]] || kill "$TUNNEL_PID" 2>/dev/null || true
+  [[ -z "$SESSION_FOLDER" ]] || rm -rf "$SESSION_FOLDER"
   exit "$exit_status"
 }
 
@@ -92,9 +100,34 @@ wait_for_hub_through_tunnel() {
   refuse "$BOX's hub did not answer through the tunnel."
 }
 
+make_private_session_folder() {
+  SESSION_FOLDER="$(mktemp -d)"
+  chmod 700 "$SESSION_FOLDER"
+}
+
+# A plain window with a fresh profile and no automation, so Google treats it as any browser.
+wait_for_owner_sign_in() {
+  say "Sign in with Google in the Chrome window that opens at $TUNNEL_ADDRESS, then close that window"
+  "$OWNER_BROWSER" \
+    --user-data-dir="$SESSION_FOLDER/profile" \
+    --password-store=basic \
+    --no-first-run \
+    --no-default-browser-check \
+    --new-window "$TUNNEL_ADDRESS/sign-in" >/dev/null 2>&1
+}
+
+# The profile holds Google's own cookies too, so it goes as soon as the hub's session is out of it.
+keep_only_hub_session() {
+  "$REPO_ROOT/tools/with-ptah.sh" node "$SESSION_KEEPER" "$SESSION_FOLDER/profile" "$SESSION_FOLDER/hub-session.json" ||
+    refuse "there is no hub session to record with."
+  rm -rf "$SESSION_FOLDER/profile"
+}
+
 record_demos() {
   say "Recording ${DEMOS[*]} through the tunnel to $BOX"
-  TEMPESTAS_DEMO_TUNNEL_BOX="$BOX" ptah walkthrough --local --box "$TUNNEL_ADDRESS" "${DEMOS[@]}"
+  TEMPESTAS_DEMO_TUNNEL_BOX="$BOX" \
+    TEMPESTAS_DEMO_HUB_SESSION="$SESSION_FOLDER/hub-session.json" \
+    ptah walkthrough --local --box "$TUNNEL_ADDRESS" "${DEMOS[@]}"
 }
 
 refuse() {
