@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
@@ -17,6 +17,7 @@ describe('SystemController', () => {
   let app: INestApplication;
   let syncNowUrl: string;
   let mirrorFolder: string;
+  let sourceFolder: string;
 
   async function startWith(requestFolder: string): Promise<void> {
     const testingModule = await Test.createTestingModule({
@@ -28,6 +29,10 @@ describe('SystemController', () => {
             new SystemSettings(
               new ConfigService({
                 TEMPESTAS_MIRROR_SYNC_REQUESTS: requestFolder,
+                TEMPESTAS_APT_SOURCE_FILE: join(
+                  sourceFolder,
+                  'tempestas.sources',
+                ),
               }),
             ),
             {
@@ -47,11 +52,17 @@ describe('SystemController', () => {
 
   beforeEach(() => {
     mirrorFolder = mkdtempSync(join(tmpdir(), 'sync-now-http-'));
+    sourceFolder = mkdtempSync(join(tmpdir(), 'sync-now-http-source-'));
+    writeFileSync(
+      join(sourceFolder, 'tempestas.sources'),
+      'Types: deb\nURIs: http://127.0.0.1:8642/release/\nSuites: ./\n',
+    );
   });
 
   afterEach(async () => {
     await app.close();
     rmSync(mirrorFolder, { recursive: true, force: true });
+    rmSync(sourceFolder, { recursive: true, force: true });
   });
 
   it('accepts Sync now with 202, then answers 409 while it waits', async () => {

@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
@@ -20,22 +20,43 @@ import type { SystemStatusService } from './system-status.service';
 const NOW = new Date('2026-12-22T16:00:00.000Z');
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
+const OWN_MIRROR_URI = 'http://127.0.0.1:8642/release/';
+const LEADERS_MIRROR_URI = 'http://leader:8642/release/';
+
 let mirrorFolder: string;
+let sourceFolder: string;
 
 beforeEach(() => {
   mirrorFolder = mkdtempSync(join(tmpdir(), 'sync-now-'));
+  sourceFolder = mkdtempSync(join(tmpdir(), 'sync-now-source-'));
+  writeSource(OWN_MIRROR_URI);
 });
 
 afterEach(() => {
   chmodSync(mirrorFolder, 0o700);
   rmSync(mirrorFolder, { recursive: true, force: true });
+  rmSync(sourceFolder, { recursive: true, force: true });
 });
+
+function sourceFile(): string {
+  return join(sourceFolder, 'tempestas.sources');
+}
+
+function writeSource(uri: string): void {
+  writeFileSync(
+    sourceFile(),
+    `Types: deb\nURIs: ${uri}\nSuites: ./\nSigned-By: /usr/share/keyrings/tempestas-archive-keyring.gpg\n`,
+  );
+}
 
 function makeService(requestFolder = mirrorFolder) {
   const noteSyncRequested = vi.fn();
   const service = new SyncNowService(
     new SystemSettings(
-      new ConfigService({ TEMPESTAS_MIRROR_SYNC_REQUESTS: requestFolder }),
+      new ConfigService({
+        TEMPESTAS_MIRROR_SYNC_REQUESTS: requestFolder,
+        TEMPESTAS_APT_SOURCE_FILE: sourceFile(),
+      }),
     ),
     { noteSyncRequested } as unknown as SystemStatusService,
     new FixedClock(NOW),
@@ -102,6 +123,47 @@ describe('SyncNowService', () => {
     });
     expect(existsSync(missingFolder)).toBe(false);
     expect(noteSyncRequested).not.toHaveBeenCalled();
+  });
+
+  // A joining box installs a mirror of its own, but its apt reads the leader's, which that mirror never syncs.
+  it('refuses on a box whose apt reads another box’s mirror, though it runs one too, and leaves nothing', () => {
+    writeSource(LEADERS_MIRROR_URI);
+    const { service, noteSyncRequested } = makeService();
+
+    const refusal = catchRefusal(() => service.requestSync());
+
+    expect(refusal.getStatus()).toBe(503);
+    expect(refusal.getResponse()).toMatchObject({
+      code: ApiErrorCode.SyncNowUnavailable,
+      message:
+        'apt on this box reads releases from the mirror on leader, not its own: ask for Sync now on that box.',
+    });
+    expect(readdirSync(mirrorFolder)).toEqual([]);
+    expect(noteSyncRequested).not.toHaveBeenCalled();
+  });
+
+  it('refuses on a box with no tempestas apt source, and leaves nothing', () => {
+    rmSync(sourceFile());
+    const { service } = makeService();
+
+    const refusal = catchRefusal(() => service.requestSync());
+
+    expect(refusal.getStatus()).toBe(503);
+    expect(refusal.getResponse()).toMatchObject({
+      code: ApiErrorCode.SyncNowUnavailable,
+    });
+    expect(readdirSync(mirrorFolder)).toEqual([]);
+  });
+
+  it.each([
+    ['loopback by name', 'http://localhost:8642/release/'],
+    ['loopback over IPv6', 'http://[::1]:8642/release/'],
+    ['the box’s own name', `http://${hostname()}:8642/release/`],
+  ])('accepts a source on this box’s mirror by %s', (_description, uri) => {
+    writeSource(uri);
+    const { service } = makeService();
+
+    expect(() => service.requestSync()).not.toThrow();
   });
 
   it('refuses when it cannot write the request, and leaves no part of one', () => {

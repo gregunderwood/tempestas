@@ -179,6 +179,9 @@ ANSWERS
     answer="$(post_sync_now)"
     [ "$answer" = "$1" ] || fail "Sync now answered $answer, not $1, $2"
   }
+  write_release_source_for() {
+    printf "Types: deb\nURIs: %s/release/\nSuites: ./\nSigned-By: /usr/share/keyrings/tempestas-archive-keyring.gpg\n" "$1" >"$TEMPESTAS_SOURCE_FILE"
+  }
   delete_node_login() {
     mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient "$(read_agent_setting MQTT_USERNAME)" >/dev/null 2>&1
   }
@@ -261,13 +264,18 @@ ANSWERS
   require_sync_now_answer 503 "on a box with no mirror"
   install -d -m 0755 -o root -g root "${SYNC_REQUEST_FOLDER%/requests}"
   install -d -m 0700 -o tempestas -g tempestas "$SYNC_REQUEST_FOLDER"
+  write_release_source_for http://127.0.0.1:8642
   require_sync_now_answer 503 "before the server restarts to see the folder"
   systemctl restart tempestas-server
   require_healthy
-  require_sync_now_answer 202 "once the mirror'"'"'s folder is there"
+  write_release_source_for http://leader:8642
+  require_sync_now_answer 503 "with its own mirror, while apt reads the leader'"'"'s"
+  test ! -e "$SYNC_REQUEST_FOLDER/request" || fail "Sync now left a request for a mirror apt does not read"
+  write_release_source_for http://127.0.0.1:8642
+  require_sync_now_answer 202 "once the mirror'"'"'s folder is there and apt reads it"
   test -f "$SYNC_REQUEST_FOLDER/request" || fail "Sync now left no request"
   require_sync_now_answer 409 "while a request waits"
-  rm -rf "${SYNC_REQUEST_FOLDER%/requests}"
+  rm -rf "${SYNC_REQUEST_FOLDER%/requests}" "$TEMPESTAS_SOURCE_FILE"
   systemctl restart tempestas-server
   require_healthy
 

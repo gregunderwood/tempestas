@@ -376,12 +376,25 @@ check_turning_off_removing_and_purging() {
   expect_mirror_units disabled "after reinstalling over a mirror turned off by hand"
   expect_mirror_units inactive "after reinstalling over a mirror turned off by hand"
   echo "  Reinstalled over a mirror turned off by hand, it stays off"
+  in_mirror "! test -e $SYNC_REQUEST_FOLDER" ||
+    fail "a mirror turned off by hand kept a folder for Sync now requests nothing takes"
+  echo "  It keeps no folder for Sync now requests, so the server refuses Sync now rather than leave one nothing takes"
+
+  in_mirror "systemctl disable --now tempestas-mirror-sync-request.path 2>/dev/null"
+  reinstall_mirror
+  [ "$(read_unit_state enabled tempestas-mirror-sync-request.path)" = disabled ] ||
+    fail "the Sync now watcher was turned on over a mirror turned off by hand"
+  in_mirror "! test -e $SYNC_REQUEST_FOLDER" ||
+    fail "a mirror turned off before the watcher came got a folder for Sync now requests"
+  echo "  Turned off before the watcher came, it gets neither the watcher nor the folder"
 
   in_mirror "systemctl enable --now ${MIRROR_UNITS[*]} 2>/dev/null && dpkg -r tempestas-mirror >/dev/null"
   expect_mirror_units inactive "after removing it"
   in_mirror "test -L $MIRROR_STATE/www/release" || fail "removing it deleted what it served"
   reinstall_mirror
   expect_mirror_units active "after installing it again"
+  [ "$(read_unit_state enabled tempestas-mirror-sync-request.path)" = enabled ] && in_mirror "test -d $SYNC_REQUEST_FOLDER" ||
+    fail "a mirror turned back on did not get the Sync now watcher and its folder back"
   echo "  Removed, it stops and keeps what it served; installed again, it serves again"
 
   in_mirror "dpkg -P tempestas-mirror >/dev/null"

@@ -133,7 +133,18 @@ Each refusal is a line starting `REFUSED:` in `journalctl -u tempestas-mirror-sy
 starts nothing. The `tempestas` user still cannot start, stop or restart any unit itself. The sync
 it starts is the same one the timer starts, so what it serves is checked just the same, and it
 installs nothing on any box. The package makes the `tempestas` user if the box has none, turns
-the watcher on with the mirror, and leaves it off on a mirror turned off by hand.
+the watcher on with the mirror, and leaves it off on a mirror turned off by hand. It makes
+`requests/` only with the watcher, and takes it away when it is configured over a mirror turned
+off by hand, so the server answers 503 rather than leave a request nothing takes.
+
+The server leaves a request only when its apt source reads this box's own mirror. A joining box
+may run a mirror too, but apt there reads the leader's, which only the leader's Sync now syncs, so
+the joining box's server answers 503.
+
+A Sync now made while a sync is already running, such as one the timer started, joins that run
+rather than starting another after it. The server waits its three minutes for a sync that started
+after the request and then goes back to its five-minute reads, so a release tagged in the middle
+of that run arrives with the next sync, or a Sync now pressed again once it ends.
 
 ### Setting it up
 

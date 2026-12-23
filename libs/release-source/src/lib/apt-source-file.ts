@@ -20,3 +20,13 @@ export function findMirrorRoot(sourceUri: string): string | null {
     ? sourceUri.slice(0, -RELEASE_FOLDER.length)
     : null;
 }
+
+/** The host of the tempestas mirror a .sources file reads releases from; null when it names none. */
+export function readMirrorHost(sourceText: string): string | null {
+  const sourceUri = readSourceUri(sourceText);
+  const mirrorRoot = sourceUri ? findMirrorRoot(sourceUri) : null;
+  if (!mirrorRoot || !URL.canParse(mirrorRoot)) {
+    return null;
+  }
+  return new URL(mirrorRoot).hostname.replace(/^\[(.*)\]$/, '$1');
+}

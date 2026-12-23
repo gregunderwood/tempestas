@@ -189,8 +189,9 @@ takes it, as described in [Apt Mirror](Apt%20Mirror.md#sync-now). It answers:
 - **202** with `requestedAt` once the request is left. The server then reads its source every five
   seconds until the mirror records a sync that started after it, for up to three minutes.
 - **409** `SYNC_ALREADY_REQUESTED` while an earlier request still waits to be taken.
-- **503** `SYNC_NOW_UNAVAILABLE` on a box with no mirror, such as a follower, rather than leaving a
-  request nothing will read; and when the server cannot write the folder. The server's unit may
+- **503** `SYNC_NOW_UNAVAILABLE` on a box with no mirror or one turned off by hand, or whose apt
+  source reads another box's mirror, such as a follower, rather than leaving a request nothing
+  will read; and when the server cannot write the folder. The server's unit may
   write there and nowhere else outside its state, with `ReadWritePaths=-`, so a mirror installed
   after the server started needs `systemctl restart tempestas-server` once before Sync now works,
   as the mirror's install says.
