@@ -17,7 +17,11 @@ const READING_ARRIVES_WITHIN_MILLISECONDS = 30_000;
 const JUST_READ = 'Read 0 s ago';
 
 // The owner types his own password and second step at Google, so he needs a window he can see.
-test.use({ headless: false });
+// The walkthrough finds a wait's target within the action timeout, before the wait's own timeout starts.
+test.use({
+  headless: false,
+  actionTimeout: OWNER_SIGNS_IN_WITHIN_MILLISECONDS,
+});
 skipUnlessTunnelled(SITE_SLUG);
 
 function signInCard(page: Page): Locator {
