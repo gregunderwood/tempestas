@@ -1,12 +1,12 @@
-name: Deploy hub
+name: Release hub
 
 on:
-  # Only by hand: the hub goes live when someone chooses to, never on a merge.
+  # Only by hand: a release tag builds and stages the hub, and it goes live when someone asks for a version.
   workflow_dispatch:
     inputs:
-      sha:
-        description: Full commit SHA to deploy (defaults to the tip of main)
-        required: false
+      version:
+        description: The release to put live on tempestas.app, forward or back, such as v0.5.0
+        required: true
 
 permissions:
   contents: read
@@ -17,52 +17,78 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The environment's main-only rule checks the ref dispatched from, not the commit it deploys.
-  deploy-target:
-    name: deploy target is on main
+  # The environment's rules check the ref dispatched from, not the version it releases.
+  published-release:
+    name: version is a published release
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
     env:
-      DEPLOY_SHA: ${{ inputs.sha || github.sha }}
+      VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Refuse a commit that never reached main
-        run: |
-          if [[ ! $DEPLOY_SHA =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Give the full 40-character commit SHA, not '$DEPLOY_SHA'."
-            exit 1
-          fi
-          # Each first-parent commit is a squash or merge commit the push gate ran on; rebase merging is off, as it would add ungated ones.
-          if ! git rev-list --first-parent origin/main | grep -qx "$DEPLOY_SHA"; then
-            echo "$DEPLOY_SHA is not a commit main itself was at, so it was never gated as main; refusing to deploy it."
-            exit 1
-          fi
-
-      - name: Refuse a commit whose Gate did not pass on main
+      - name: Refuse a version that is not a published release carrying the hub
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gate_conclusions=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow gate.yml --branch main --event push \
-            --commit "$DEPLOY_SHA" --json conclusion --jq '.[].conclusion')
-          if ! grep -qx success <<<"$gate_conclusions"; then
-            echo "The Gate workflow has not passed on $DEPLOY_SHA as main; refusing to deploy it. If its run was cancelled, re-run it and deploy again once it passes."
+          if [[ ! $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "Give a release tag such as v0.5.0, not '$VERSION'."
             exit 1
           fi
+          is_draft=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) ||
+            { echo "$VERSION has no GitHub Release; tag it and let the Release workflow publish it first."; exit 1; }
+          [ "$is_draft" = false ] || { echo "$VERSION is still a draft; refusing to release it."; exit 1; }
+          gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            grep -q '^tempestas-hub_.*_arm64\.deb$' ||
+            { echo "$VERSION carries no tempestas-hub package, so it has no hub images to release."; exit 1; }
+          # Staging an older tag runs its own nuwa.env, and one that releases on push would go live from source.
+          gh api "repos/$GITHUB_REPOSITORY/contents/deploy/hub/nuwa.env?ref=$VERSION" --jq .content | base64 -d |
+            grep -qx 'RELEASE_ON=request' ||
+            { echo "$VERSION's deploy/hub/nuwa.env does not release on request; refusing to stage it."; exit 1; }
 
-  deploy:
-    needs: deploy-target
-    uses: gregunderwood/nuwa/.github/workflows/deploy.yml@18c8b1f277772a6ec70224f843b42f17300f9591
+  # Again, so a replaced host has the version too; its images are already in ECR, so nothing is rebuilt.
+  stage:
+    needs: published-release
+    uses: gregunderwood/nuwa/.github/workflows/deploy.yml@v0.2.0
     with:
       config-file: deploy/hub/nuwa.env
-      sha: ${{ inputs.sha || github.sha }}
+      sha: ${{ inputs.version }}
+      version: ${{ inputs.version }}
       environment: hub-production
       environment-url: https://tempestas.app
-      smoke-check-script: deploy/hub/smoke-check.sh
       package-dir: infra/hub
+
+  release:
+    name: release on request
+    needs: stage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: hub-production
+      url: https://tempestas.app
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      # main, dispatched from: the request script and the smoke check are the newest, and any version may be asked for.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install the pinned nuwa
+        working-directory: infra/hub
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+
+      - name: Ask the host to release the version, and wait for nuwa's answer
+        run: deploy/hub/request-release.sh "$VERSION"
+
+      - name: Smoke check
+        env:
+          SITE_DOMAIN: tempestas.app
+        run: SMOKE_CHECK_HELPERS=infra/hub/node_modules/nuwa/host/smoke-check-helpers.sh deploy/hub/smoke-check.sh

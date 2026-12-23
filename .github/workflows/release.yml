@@ -155,3 +155,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-release.sh "$GITHUB_REF_NAME" "$RELEASE_FOLDER" "$PUBLIC_KEY_FILE"
+
+  # From the package just published, so tempestas.app runs byte for byte what a box installs; nothing goes live here.
+  hub-images:
+    name: hub images from the release
+    needs: publish
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' }}
+    # The hub's host is Graviton (arm64).
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    # The deploy role trusts this environment alone, which accepts main and v* tags.
+    environment: hub-production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+
+      - name: Build the hub and Caddy images from the release's tempestas-hub package and push them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: tools/build-hub-images.sh "$GITHUB_REF_NAME" "$REGISTRY/tempestas-hub"
+
+  # Sends the release files to tempestas.app as releases/<tag>; the hub's owner releases it when they choose.
+  hub-stage:
+    name: stage the hub release
+    needs: hub-images
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: gregunderwood/nuwa/.github/workflows/deploy.yml@v0.2.0
+    with:
+      config-file: deploy/hub/nuwa.env
+      sha: ${{ github.sha }}
+      version: ${{ github.ref_name }}
+      environment: hub-production
+      environment-url: https://tempestas.app
+      package-dir: infra/hub

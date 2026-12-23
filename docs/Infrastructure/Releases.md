@@ -56,12 +56,14 @@ last final release, so `v0.2.0`'s notes include what its release candidates had.
 
 ### The jobs
 
-| Job       | Runs on               | Holds                                                                |
-| --------- | --------------------- | -------------------------------------------------------------------- |
-| `gate`    | a tag                 | the gate, as on every pull request                                   |
-| `build`   | a tag, a branch, a PR | `npm ci`, every build and the apt index; a read-only token, no write |
-| `dry-run` | a pull request        | a throwaway key                                                      |
-| `publish` | a tag, after `build`  | the release key and write access                                     |
+| Job          | Runs on                   | Holds                                                                                       |
+| ------------ | ------------------------- | ------------------------------------------------------------------------------------------- |
+| `gate`       | a tag                     | the gate, as on every pull request                                                          |
+| `build`      | a tag, a branch, a PR     | `npm ci`, every build and the apt index; a read-only token, no write                        |
+| `dry-run`    | a pull request            | a throwaway key                                                                             |
+| `publish`    | a tag, after `build`      | the release key and write access                                                            |
+| `hub-images` | a tag, after `publish`    | ECR push through `hub-production`; builds tempestas.app's images from the published package |
+| `hub-stage`  | a tag, after `hub-images` | nuwa's workflow, which stages the version on tempestas.app without releasing it             |
 
 The key is only in `publish`, which runs no npm and uses actions pinned to a commit, so nothing a
 dependency's install script does can reach it. `build` hands the packages over as a workflow
