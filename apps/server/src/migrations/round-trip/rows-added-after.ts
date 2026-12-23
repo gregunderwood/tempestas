@@ -3,6 +3,7 @@ import {
   AddNodeConfigurations1796083200000,
   AddNodeUpdates1795546658688,
   AddPinTransitions1789170000000,
+  AddSensorCalibrations1797909521564,
   AddStaleSensorPeriods1795905221325,
   InitialSchema1788917132521,
 } from '..';
@@ -15,6 +16,8 @@ const PIN_TRANSITION_ID = '00000000-0000-4000-8000-000000000005';
 const NODE_UPDATE_ID = '00000000-0000-4000-8000-000000000006';
 const STALE_SENSOR_PERIOD_ID = '00000000-0000-4000-8000-000000000007';
 export const NODE_CONFIGURATION_ID = '00000000-0000-4000-8000-000000000008';
+const SENSOR_CALIBRATION_ID = '00000000-0000-4000-8000-000000000009';
+const SENSOR_CALIBRATION_CHANGE_ID = '00000000-0000-4000-8000-00000000000a';
 
 // The greenhouse as it was before the CO2 dead band, so every later down can still express it.
 const GREENHOUSE_RULES_BEFORE_DEAD_BAND = {
@@ -171,6 +174,38 @@ export const ROWS_ADDED_AFTER = new Map<string, Statement[]>([
           JSON.stringify([{ pin: 3, reason: 'BCM 3: it carries the I2C bus' }]),
           '2026-12-01T12:00:00Z',
           '2026-12-01T12:00:01Z',
+        ],
+      },
+    ],
+  ],
+  [
+    AddSensorCalibrations1797909521564.name,
+    [
+      {
+        sql: `INSERT INTO sensor_calibrations (id, node_id, sensor_id, metric, additive_offset, method, set_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        parameters: [
+          SENSOR_CALIBRATION_ID,
+          NODE_ID,
+          'scd4x-0',
+          'temperature',
+          -0.33,
+          'same-medium',
+          '2026-12-21T12:00:00Z',
+        ],
+      },
+      {
+        sql: `INSERT INTO sensor_calibration_changes (id, node_id, sensor_id, metric, old_offset, new_offset, method, changed_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        parameters: [
+          SENSOR_CALIBRATION_CHANGE_ID,
+          NODE_ID,
+          'scd4x-0',
+          'temperature',
+          null,
+          -0.33,
+          'same-medium',
+          '2026-12-21T12:00:00Z',
         ],
       },
     ],

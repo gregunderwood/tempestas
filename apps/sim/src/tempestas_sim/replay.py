@@ -89,10 +89,16 @@ def read_recordings(
 def read_recorded_reading(row: dict) -> RecordedReading:
     return RecordedReading(
         recorded_at=datetime.fromisoformat(row["created_at"]),
-        temperature_c=row.get("temperature"),
-        humidity_pct=row.get("humidity"),
-        co2_ppm=row.get("co2"),
+        temperature_c=read_what_the_sensor_said(row, "temperature"),
+        humidity_pct=read_what_the_sensor_said(row, "humidity"),
+        co2_ppm=read_what_the_sensor_said(row, "co2"),
     )
+
+
+def read_what_the_sensor_said(row: dict, metric: str) -> float | None:
+    """The raw value where the row kept one: ingest adds the site's calibration to the replay."""
+    raw = row.get(f"raw_{metric}")
+    return raw if raw is not None else row.get(metric)
 
 
 def find_coldest_night(

@@ -1,4 +1,6 @@
 import type { QuietSensors } from './quiet-sensors';
+import type { MetricOffsets } from '../calibrations/apply-calibration';
+import type { CalibrationOffsets } from '../calibrations/calibration-offsets';
 import { NEVER } from 'rxjs';
 import type { Repository } from 'typeorm';
 import { FixedClock } from '../common/clock';
@@ -35,6 +37,7 @@ const PERSISTED_ROW = {
 function makeService(
   resolution: SampleResolution,
   insertedRows: unknown[] = [PERSISTED_ROW],
+  offsetsBySensor: Record<string, MetricOffsets> = {},
 ) {
   const execute = vi.fn().mockResolvedValue({ raw: insertedRows });
   const returning = vi.fn(() => ({ execute }));
@@ -62,6 +65,13 @@ function makeService(
     noteRefusal: noteSensorRefusal,
   } as unknown as QuietSensors;
   const realtime = { publishReading } as unknown as RealtimeGateway;
+  const findOffsets = vi.fn(
+    async (sensor: { nodeId: string; sensorId: string }) =>
+      offsetsBySensor[`${sensor.nodeId}/${sensor.sensorId}`] ?? {},
+  );
+  const calibrationOffsets = {
+    findOffsets,
+  } as unknown as CalibrationOffsets;
 
   const service = new ReadingsIngestService(
     readings,
@@ -70,6 +80,7 @@ function makeService(
     new FixedClock(NOW),
     realtime,
     quietSensors,
+    calibrationOffsets,
   );
   return {
     service,
@@ -80,6 +91,7 @@ function makeService(
     nodes,
     noteSensorReading,
     noteSensorRefusal,
+    findOffsets,
   };
 }
 
@@ -100,6 +112,9 @@ describe('ReadingsIngestService', () => {
       temperature: 21.5,
       humidity: 55.2,
       co2: 812,
+      rawTemperature: 21.5,
+      rawHumidity: 55.2,
+      rawCo2: 812,
       // bigint column: a string, or Postgres gets a float for a large seq.
       nodeSeq: '7',
       createdAt: NOW,
@@ -300,5 +315,95 @@ describe('realtime fan-out', () => {
     });
     await service.ingest(sample());
     expect(publishReading).not.toHaveBeenCalled();
+  });
+});
+
+// The rules read the stored row, so what is stored is what the heater acts on.
+describe('calibration at ingest', () => {
+  const CALIBRATED = {
+    'elantris/scd4x-0': { temperature: -0.3, humidity: 2, co2: -40 },
+  };
+
+  it('stores and publishes raw plus the confirmed offset, keeping the raw values on the row', async () => {
+    const { service, values, publishReading } = makeService(
+      ADMITTED,
+      [PERSISTED_ROW],
+      CALIBRATED,
+    );
+    await service.ingest(sample());
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        temperature: 21.2,
+        humidity: 57.2,
+        co2: 772,
+        rawTemperature: 21.5,
+        rawHumidity: 55.2,
+        rawCo2: 812,
+      }),
+    );
+    expect(publishReading).toHaveBeenCalledWith(
+      expect.objectContaining({ temperature: 21.2, humidity: 57.2, co2: 772 }),
+    );
+  });
+
+  it('passes a sensor with no calibration through unchanged', async () => {
+    const { service, values, publishReading } = makeService(
+      ADMITTED,
+      [PERSISTED_ROW],
+      CALIBRATED,
+    );
+    await service.ingest(sample({ sensorId: 'pipes' }));
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        temperature: 21.5,
+        humidity: 55.2,
+        co2: 812,
+        rawTemperature: 21.5,
+      }),
+    );
+    expect(publishReading).toHaveBeenCalledWith(
+      expect.objectContaining({ temperature: 21.5, humidity: 55.2, co2: 812 }),
+    );
+  });
+
+  // A null is unknown; an offset that turned it into a number would make a dead CO2 sensor look alive.
+  it('keeps a null CO2 and humidity null under an offset', async () => {
+    const { service, values, publishReading } = makeService(
+      ADMITTED,
+      [PERSISTED_ROW],
+      CALIBRATED,
+    );
+    await service.ingest(sample({ co2: null, humidity: null }));
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        humidity: null,
+        co2: null,
+        rawHumidity: null,
+        rawCo2: null,
+      }),
+    );
+    expect(publishReading).toHaveBeenCalledWith(
+      expect.objectContaining({ humidity: null, co2: null }),
+    );
+  });
+
+  it('applies the offset of the node that sent it, not of another node with the same sensor id', async () => {
+    const { service, values } = makeService(ADMITTED, [PERSISTED_ROW], {
+      'patji/scd4x-0': { temperature: 1 },
+    });
+    await service.ingest(sample());
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ temperature: 21.5 }),
+    );
+  });
+
+  it('looks up no offsets for a sample it discards', async () => {
+    const discarded = makeService({ accepted: false, reason: 'pending' });
+    await discarded.service.ingest(sample());
+    expect(discarded.findOffsets).not.toHaveBeenCalled();
   });
 });

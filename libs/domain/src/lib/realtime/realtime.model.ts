@@ -2,6 +2,7 @@ import type { Device, DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
 import type { Reading } from '../readings/reading.model';
+import type { CalibrationsChanged } from '../readings/calibration.model';
 import type { Zone } from '../zones/zone.model';
 import type {
   DesiredState,
@@ -17,6 +18,7 @@ export const REALTIME_EVENTS = {
   nodeState: 'node:state',
   zoneState: 'zone:state',
   environment: 'site:environment',
+  calibrationChanged: 'calibration:changed',
 } as const;
 
 export type RealtimeEvent =
@@ -101,4 +103,5 @@ export interface RealtimePayloads {
   [REALTIME_EVENTS.nodeState]: Node;
   [REALTIME_EVENTS.zoneState]: Zone;
   [REALTIME_EVENTS.environment]: EnvironmentNotice;
+  [REALTIME_EVENTS.calibrationChanged]: CalibrationsChanged;
 }

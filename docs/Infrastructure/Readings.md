@@ -16,6 +16,9 @@ same SD card the burner controller writes to.
 - [../../apps/server/src/app/readings/readings.service.ts](../../apps/server/src/app/readings/readings.service.ts) — list, latest, stats
 - [../../apps/server/src/app/readings/retention.service.ts](../../apps/server/src/app/readings/retention.service.ts) — the batched nightly prune
 - [../../apps/server/src/app/readings/dto/readings-query.dto.ts](../../apps/server/src/app/readings/dto/readings-query.dto.ts) — where `days=7` becomes a number
+- [../../apps/server/src/app/calibrations/apply-calibration.ts](../../apps/server/src/app/calibrations/apply-calibration.ts) — raw plus offset, pure
+- [../../apps/server/src/app/calibrations/calibration-proposal.ts](../../apps/server/src/app/calibrations/calibration-proposal.ts) — proposed offsets and their warnings, pure
+- [../../apps/server/src/app/calibrations/calibrations.service.ts](../../apps/server/src/app/calibrations/calibrations.service.ts) — propose, confirm, set by hand, clear
 
 ## The API
 
@@ -64,6 +67,69 @@ Two of those exist to fix specific old behaviour:
 `days=n` uses **calendar** arithmetic through Luxon, not `n × 86400s`, so a DST day is 23 or 25
 hours long and the window still lands on local midnight. The timezone comes from `TEMPESTAS_TZ` —
 this is a display concern, unlike rule evaluation, which resolves the zone row's own timezone.
+
+## Raw and calibrated
+
+A sensor can carry an **additive offset** per metric, set on the [Sensors page](../Web%20App.md#the-sensors-screen)
+or through the API below. `ReadingsIngestService` adds it to each sample **at ingest**, after the
+admission gate and before the row is written, so every reader sees the corrected value: the rules,
+`reading:latest`, every screen, reports and Home Assistant. The row also keeps what the sensor said
+in `raw_temperature`, `raw_humidity` and `raw_co2`, so an offset can be checked or redone later.
+
+- **From the next reading on.** A new offset never rewrites stored rows. History before it keeps the
+  value it was stored with, and a chart across the change shows the step.
+- **A null stays null.** An unknown CO2 gets no offset and stays unknown. Humidity is held to
+  0–100 % and CO2 to zero or more, rounded to a whole ppm.
+- **Bounded**, by `CALIBRATION_OFFSET_LIMITS`: ±5 °C, ±15 % RH, ±200 ppm. Anything bigger is a
+  sensor to replace or a probe in the wrong place, not an offset. Precision is 0.01 °C, 0.1 % and
+  1 ppm.
+- **Cached.** Ingest reads offsets from memory, loaded from `sensor_calibrations` on first use and
+  forgotten on every change, so a sample costs no query.
+- **On the leader.** Offsets are written on the leader only (`409 CONTROLLER_IS_FOLLOWER`
+  elsewhere). They are not copied to a follower, so a promoted follower's rules act on uncalibrated
+  readings until the offsets are set again there; see
+  [Multi-Controller](../Multi-Controller.md#policy-transfers-for-free-reachability-does-not).
+
+The replay in `apps/sim` feeds `raw_*` back where it has them, so a replayed reading is not
+calibrated twice.
+
+### The calibration API
+
+`nodeId` in a body is the node's slug; `:id` in a path is its uuid.
+
+```
+GET    /api/calibrations                                  every current offset
+GET    /api/calibrations/changes                          the newest 100 sets and clears
+POST   /api/calibrations/proposals                        propose offsets from a same-medium window
+PUT    /api/calibrations                                  confirm offsets for one metric
+PUT    /api/nodes/:id/calibrations/:sensorId/:metric      set one offset by hand  { offset }
+DELETE /api/nodes/:id/calibrations/:sensorId/:metric      clear it
+```
+
+| Answer                         | When                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `200`                          | a list, a proposal, a confirm or a set                                                     |
+| `204`                          | a clear                                                                                    |
+| `400 VALIDATION_FAILED`        | fewer than two sensors in a proposal, a window outside 1–30 minutes, a repeated sensor     |
+| `400 CALIBRATION_BEYOND_LIMIT` | an offset past its bound                                                                   |
+| `404 NOT_FOUND`                | an unknown node or sensor, a sensor with no readings in the window, a clear with no offset |
+| `409 CONTROLLER_IS_FOLLOWER`   | any write on a follower                                                                    |
+
+A **proposal** takes a metric, a window of 1 to 30 minutes, the sensors in the medium and a
+reference: `mean` (the mean of their raw means) or one trusted sensor (its raw mean plus its own
+current offset). Each sensor's proposed offset is the reference less its raw mean. Proposing writes
+nothing; confirming writes the offsets the person saw, in one transaction. Each sensor can carry
+warnings, which a person reads before confirming:
+
+| Warning        | Raised when                                                                               |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `noisy`        | its reading-to-reading scatter is over 0.2 °C, 2 % or 20 ppm                              |
+| `settling`     | its gap to the reference moved over 0.1 °C, 1 % or 15 ppm between the window's two halves |
+| `few-samples`  | it has fewer than three readings in the window                                            |
+| `beyond-limit` | its proposed offset is past the bound, and it cannot be confirmed                         |
+
+Settling compares each sensor's **gap** to the reference, not its value, so a glass of water
+warming as a whole warns no one.
 
 ## Nulls
 

@@ -26,6 +26,9 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
 - [../apps/web/src/app/features/nodes/node-configuration-card.ts](../apps/web/src/app/features/nodes/node-configuration-card.ts) / [node-configuration-view.ts](../apps/web/src/app/features/nodes/node-configuration-view.ts) — a node's sensor and relay lines, the confirmed send, and its words, pure
 - [../apps/web/src/app/features/nodes/sensor-settings-dialog.ts](../apps/web/src/app/features/nodes/sensor-settings-dialog.ts) / [sensor-settings-form.ts](../apps/web/src/app/features/nodes/sensor-settings-form.ts) — a node's sensor settings, showing only what the chosen sensor reads
+- [../apps/web/src/app/features/sensors/sensors-page.ts](../apps/web/src/app/features/sensors/sensors-page.ts) — every sensor's offsets, set by hand, cleared, and the recent changes
+- [../apps/web/src/app/features/sensors/calibration-flow.ts](../apps/web/src/app/features/sensors/calibration-flow.ts) — calibrating in one medium: choose, average, review, confirm
+- [../apps/web/src/app/core/live-calibrations.ts](../apps/web/src/app/core/live-calibrations.ts) — the calibrations, fetched and replaced by `calibration:changed`
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
 - [../apps/web/src/app/features/reports/reports.routes.ts](../apps/web/src/app/features/reports/reports.routes.ts) / [report-tabs.ts](../apps/web/src/app/features/reports/report-tabs.ts) — a lazily loaded route per report, and the redirect from `/reports`
@@ -196,6 +199,32 @@ zone. A node in none is offered "No zone yet", and with exactly one zone it star
 no zones it admits straight away. Admit waits until the zones have loaded, so an empty list on the
 way in never reads as "no zone exists". A follower admits straight into no zone, since only the
 leader puts a node in a zone.
+
+## The sensors screen
+
+`/sensors` lists every sensor that has reported or that a node declares, each metric with its
+latest value and its calibration offset, how it was set and when. It stays live over
+`calibration:changed`, so an offset set in another browser shows without a reload, and so does the
+**Recent changes** card, which fetches the log again on each push. The steps for a person are in
+[Calibrating sensors](Calibrating%20sensors.md); what an offset does is in
+[Readings](Infrastructure/Readings.md#raw-and-calibrated).
+
+**Calibrate in one medium** walks four steps. **Choosing**: a metric, a window of 1, 2, 5 or 10
+minutes, at least two sensors and a reference, the mean or one trusted sensor. **Averaging**: a
+countdown and a progress bar while the window fills, because the server averages the readings
+_already stored_ over the window, so the page waits for the window to pass before it asks.
+**Reviewing**: each sensor's average, current offset and proposed offset, with any warning under
+its row. **Confirmed**: the offsets are saved, from the next reading on.
+
+Every step that writes says the same thing first: _This changes the readings the heater and CO₂
+rules act on, from the next reading on._ The proposal's **Confirm offsets** sends exactly the
+offsets shown, and stays off while any is beyond its limit, so the server's
+`400 CALIBRATION_BEYOND_LIMIT` is a backstop. **Set by hand** checks the typed offset against the
+same bound before it can be saved, and **Clear** asks before it sends. A follower offers none of
+these, since only the leader writes calibrations.
+
+The [node screen](#the-node-screen) shows each sensor's offsets too, under its sensor, with a link
+here.
 
 ## The node screen
 

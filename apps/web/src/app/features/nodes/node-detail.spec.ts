@@ -25,9 +25,11 @@ import type {
   SystemStatus,
   ReadingStats,
   SegmentStats,
+  SensorCalibration,
   Zone,
 } from '@tempestas/domain';
 import {
+  CalibrationMethod,
   NO_CONFIGURATION_SUMMARY,
   NodeConfigurationOutcome,
   NO_UPDATE_SUMMARY,
@@ -40,6 +42,7 @@ import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
   createFakeRealtime,
+  pushCalibrations,
   pushNode,
   type FakeRealtime,
 } from '../../testing/fake-realtime';
@@ -202,6 +205,7 @@ function renderNodeDetail(
     fetchNodeConfigurations?: (
       id: string,
     ) => Observable<NodeConfigurationSend[]>;
+    calibrations?: SensorCalibration[];
   } = {},
 ): HTMLElement {
   statsRequestCount = 0;
@@ -238,6 +242,7 @@ function renderNodeDetail(
           sendNodeConfiguration: options.sendNodeConfiguration,
           fetchNodeConfigurations:
             options.fetchNodeConfigurations ?? (() => of([])),
+          fetchCalibrations: () => of(options.calibrations ?? []),
         },
       },
       {
@@ -982,5 +987,65 @@ describe('NodeDetail relays', () => {
 
   it('shows no relay card at all when the node has none', () => {
     expect(renderNodeDetail().querySelector('.relays')).toBeNull();
+  });
+});
+
+describe('NodeDetail calibration', () => {
+  function calibration(
+    overrides: Partial<SensorCalibration> = {},
+  ): SensorCalibration {
+    return {
+      nodeId: 'elantris',
+      sensorId: 'scd4x-0',
+      metric: 'temperature',
+      offset: -0.3,
+      method: CalibrationMethod.SameMedium,
+      setAt: '2026-12-21T12:00:00.000Z',
+      ...overrides,
+    };
+  }
+
+  it("shows each of the sensor's offsets beside its reading, and links to calibrate it", async () => {
+    const page = renderNodeDetail({
+      calibrations: [
+        calibration({ metric: 'co2', offset: 40 }),
+        calibration(),
+        calibration({ sensorId: 'other-probe', offset: 1 }),
+      ],
+    });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    const shown = page.querySelector('.calibration')?.textContent ?? '';
+    expect(shown).toMatch(/Temperature offset\s+−0.30 °C \(same medium/);
+    expect(shown).toMatch(/CO2 offset\s+\+40 PPM/);
+    expect(shown).not.toContain('+1.00');
+    expect(shown.indexOf('Temperature')).toBeLessThan(shown.indexOf('CO2'));
+    expect(page.querySelector('.calibration a')?.getAttribute('href')).toBe(
+      '/sensors',
+    );
+  });
+
+  it('says a sensor has no offset', async () => {
+    const page = renderNodeDetail();
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.querySelector('.calibration')?.textContent).toContain(
+      'No calibration offset.',
+    );
+  });
+
+  it('shows an offset confirmed elsewhere as soon as the socket says so', async () => {
+    const page = renderNodeDetail();
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    pushCalibrations(realtime, {
+      calibrations: [calibration({ offset: 0.25 })],
+      changes: [],
+    });
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.querySelector('.calibration')?.textContent).toContain(
+      '+0.25 °C',
+    );
   });
 });

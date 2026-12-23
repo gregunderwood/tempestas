@@ -174,6 +174,12 @@ Promoting the far end hands over every rule and threshold intact. It does **not*
   [Safety](Safety.md) rule 4 turns the missing reading into `+Infinity`, so the burner stays off —
   it fails safe, but it fails _silently useless_. Make that degrade loudly.
 - **Radio-bound devices.** Paired to one box's dongle, gone with it.
+- **Sensor calibrations.** Offsets are written on the leader only and are not copied to a follower,
+  so after a promotion the rules act on **uncalibrated** readings until each offset is set again on
+  the new leader. A probe calibrated down by 0.3 °C then reads 0.3 °C warm, the direction that runs
+  the heater less. Set the offsets again from the old leader's Sensors page or its
+  `GET /api/calibrations`, as the first step after promoting. See
+  [Safety](Safety.md#4b-a-calibration-moves-what-the-rules-see-so-it-is-bounded-and-said-out-loud).
 
 Which is why the device row should record its **reachability class**, because it decides what
 failover can even mean:

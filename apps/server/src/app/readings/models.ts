@@ -44,6 +44,16 @@ export class SensorReadingEntity {
   @Column({ type: 'integer', nullable: true })
   co2!: number | null;
 
+  // What the sensor said, before its calibration; null on a row stored before raw values were kept.
+  @Column({ type: 'double precision', name: 'raw_temperature', nullable: true })
+  rawTemperature!: number | null;
+
+  @Column({ type: 'double precision', name: 'raw_humidity', nullable: true })
+  rawHumidity!: number | null;
+
+  @Column({ type: 'integer', name: 'raw_co2', nullable: true })
+  rawCo2!: number | null;
+
   @Column({ type: 'bigint', name: 'node_seq', nullable: true })
   nodeSeq!: string | null;
 
