@@ -78,6 +78,7 @@ describe('a packaged hub with nothing in front of it', () => {
     const app =
       moduleRef.createNestApplication<NestExpressApplication>(HUB_APP_OPTIONS);
     configureHubApp(app, trustedProxies);
+    // A test cannot connect from a LAN address, so it asks the peer check Express runs on each request.
     const isTrustedPeer = app
       .getHttpAdapter()
       .getInstance()
