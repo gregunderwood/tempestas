@@ -25,6 +25,7 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-agent-deb.sh](../../tools/check-agent-deb.sh) — installs it in clean bookworm and trixie containers, then removes it
 - [../../tools/build-server-deb.sh](../../tools/build-server-deb.sh) — builds `tempestas-server_<version>_<arm64|amd64>.deb`
 - [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — boots trixie with systemd in Docker and takes the amd64 build through install, reconfigure, update, refusals and removal
+- [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — installs a new system with its mirror, and a box that joins it, and checks where apt reads releases from
 - [../../tools/build-hub-deb.sh](../../tools/build-hub-deb.sh) — builds `tempestas-hub_<version>_<arm64|amd64>.deb`, stamped with the hub–site contract range it serves
 - [../../tools/check-hub-deb.sh](../../tools/check-hub-deb.sh) — boots bookworm and trixie with systemd and takes the amd64 build through install, start, update across a migration, revert, removal and purge, beside a running server on trixie
 - [../../tools/check-hub-container.sh](../../tools/check-hub-container.sh) — builds the hub's image from the package, with no systemd or database, and runs it against a PostgreSQL container
@@ -205,7 +206,11 @@ one?** The default is to join, so an install with nobody to answer never makes a
    `tempestas-server` or `tempestas-admin`, or the install stops and says so,
 4. writes `server.env` as the leader on `mqtt://127.0.0.1:1883`, and `/etc/tempestas/agent.env`
    with the agent's node name and login, both `0600 root`, and restarts the agent if it is
-   installed and its login changed.
+   installed and its login changed,
+5. points apt at this box's own mirror in `/etc/apt/sources.list.d/tempestas.sources`, when the
+   box has no tempestas source yet and runs `tempestas-mirror`, as
+   [Apt Mirror](Apt%20Mirror.md#pointing-a-box-at-it) describes. An update does the same on a
+   leader that never had one.
 
 Every configure of a leader checks the broker's settings, roles and logins again, before it
 restarts the server, so a retry or an update finishes what an earlier run left undone. It restarts
@@ -235,7 +240,9 @@ it is.
 **Join an existing system** on every later box. It is always a follower, and asks for the
 system's broker URL and this server's broker username and password. It stops and disables this
 box's broker once the server follows. A join to this box's own broker, `mqtt://127.0.0.1:1883`,
-changes nothing and asks for the URL again, since that broker runs only while the box leads. Until "Add box" makes join codes (#219), make the follower's login on the leader.
+changes nothing and asks for the URL again, since that broker runs only while the box leads.
+It points apt at the leader's mirror, on the broker URL's host, when the box has no tempestas
+source yet and that mirror answers; otherwise it prints the source to write. Until "Add box" makes join codes (#219), make the follower's login on the leader.
 The role is made once per system, so for a later follower skip the `createRole` and `addRoleACL`
 lines:
 

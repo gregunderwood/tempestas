@@ -38,6 +38,7 @@ copy_scripts_and_units() {
   local package_root="$1" unit drop_in_directory
   mkdir -p "$package_root/$UNIT_DIRECTORY"
   cp "$HERE/tools/host/backup-database.sh" "$package_root/$INSTALL_DIRECTORY/backup-database.sh"
+  cp "$HERE/packaging/apt-source/apt-source.sh" "$package_root/$INSTALL_DIRECTORY/apt-source.sh"
   for unit in tempestas-server.service tempestas-migrate@.service tempestas-backup.service; do
     cp "$PACKAGING_DIRECTORY/$unit" "$package_root/$UNIT_DIRECTORY/"
   done

@@ -83,8 +83,9 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
   being a follower of elantris.
 - **2026-12-09: v0.2.0.** Reinstalled from v0.1.1, then upgraded by apt to v0.2.0. The agent was
   admitted from the Nodes page, and the SCD4x sent from its node page as revision 1, accepted.
-  apt was pointed at taldain's own mirror by hand; the install doing that itself is
-  [#355](https://github.com/gregunderwood/tempestas/issues/355).
+  apt was pointed at taldain's own mirror by hand. Since
+  [#355](https://github.com/gregunderwood/tempestas/issues/355) the install does it, and an
+  update writes it on a leader that never had one.
 - **2026-12-21: checked.** All four services active, readings current, health `degraded` only
   because no zone exists, so the rules have never evaluated. It rebooted that day and came back
   on its own.

@@ -21,6 +21,8 @@ package. The leader is where it will run by default; until then it runs on talda
 - [../../tools/build-mirror-deb.sh](../../tools/build-mirror-deb.sh) — builds `tempestas-mirror_<version>_all.deb`
 - [../../tools/check-mirror-deb.sh](../../tools/check-mirror-deb.sh) — proves it in Docker: boxes with no route out install, upgrade and go back, and every tampering is refused
 - [../../tools/check-lan-mirror.sh](../../tools/check-lan-mirror.sh) — proves a real mirror: boxes whose only way out is its port install, upgrade and go back
+- [../../packaging/apt-source/apt-source.sh](../../packaging/apt-source/apt-source.sh) — the apt source a box points at a mirror with, which the server's and the mirror's installs write
+- [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — proves in Docker that a new system's install points apt at its own mirror, and a box that joins at the leader's
 - [../../tools/write-mirror-source.sh](../../tools/write-mirror-source.sh) — prints the apt source that points a box at the mirror
 - [../../tools/build-apt-index.sh](../../tools/build-apt-index.sh) — the release workflow's step that writes a release's `Packages` and `Release`
 - [../../tools/fetch-earlier-releases.sh](../../tools/fetch-earlier-releases.sh) — downloads and checks the earlier releases a new index keeps listing
@@ -101,9 +103,38 @@ through upgrades.
 
 ### Pointing a box at it
 
-A box needs the keyring package first, from a release's files, since apt checks the mirror with
-it. Then, from this repository, copy the source over and install it in a terminal so sudo can ask
-for the password:
+The install writes the source, `/etc/apt/sources.list.d/tempestas.sources`, once, when the box
+has no tempestas source yet:
+
+- **A box that starts a new system** points apt at its own mirror,
+  `http://127.0.0.1:<port>/release/`, with the port from `/etc/default/tempestas-mirror`.
+  Whichever of the server and the mirror is configured last writes it, so it does not matter
+  which apt sets up first, and an update writes it on a leader that never had one, as taldain
+  installed from v0.3.0. A mirror turned off by hand gets no source, and a leader without the
+  mirror package is told to install it.
+- **A box that joins** points apt at the leader's mirror, at the host of the broker URL it was
+  given and the default port, 8642, never at its own. The install first asks the leader's mirror
+  for its `InRelease`; when it does not answer within five seconds, the install writes nothing
+  and prints the source to write by hand once it does.
+
+The source names the installed keyring, `Signed-By:
+/usr/share/keyrings/tempestas-archive-keyring.gpg`, so apt takes nothing the release key did not
+sign. Writing it installs and upgrades nothing: apt only sees the mirror's releases, and a person
+or the [upgrade unit](Upgrades.md) still picks what to install. It changes nothing in
+`server.env`, `agent.env` or the broker's logins.
+
+A source already there is never rewritten or doubled: the install's own, one written by hand, or
+any file in `/etc/apt/sources.list.d` that names the release keyring under another name. A
+reinstall, an update or a `dpkg-reconfigure` leaves it as it is, so a box moved to another mirror
+by hand stays there. So does a leader moved to following with `dpkg-reconfigure`, which keeps
+reading its own mirror rather than the leader's: remove `/etc/apt/sources.list.d/tempestas.sources`
+and run `sudo dpkg-reconfigure tempestas-server` again to point it at the leader's. Removing the
+mirror takes away the source the install wrote for this box's own mirror, which would otherwise
+fail every `apt update`, and leaves one written by hand.
+
+To point a box at a mirror by hand, such as a box with no server, from this repository, in a
+terminal so sudo can ask for the password. It needs the keyring package first, from a release's
+files, since apt checks the mirror with it:
 
 ```bash
 tools/write-mirror-source.sh http://taldain:8642 | ssh <host> 'cat > /tmp/tempestas.sources'
@@ -111,13 +142,10 @@ ssh -t <host> 'sudo install -m 0644 /tmp/tempestas.sources /etc/apt/sources.list
 ```
 
 From then on `apt install`, `apt upgrade` and `apt install tempestas-agent=<version>` work from the
-mirror. The source names the installed keyring, so apt takes nothing the release key did not sign.
+mirror.
 
 Upgrade with `apt upgrade`, not `apt-get upgrade`. A release can give a package a new dependency, and
 `apt-get upgrade` keeps such a package back rather than install the new one.
-
-A person writes the source for now. The packages' install scripts do not, as they cannot know the
-mirror's address; the install modes in #219 will, when a box joins a system and learns its leader.
 
 ### Bench builds
 
@@ -141,6 +169,7 @@ relays for real.
 ```bash
 npx nx run apt-mirror:test        # the sync, the index and the release order
 npx nx run apt-mirror:package     # build it, then the Docker check
+npx nx run server:package         # the server's checks, the apt source's among them
 ```
 
 The Docker check installs the mirror on bookworm under systemd beside a stand-in for GitHub, set
@@ -150,6 +179,15 @@ refuse it when it serves a changed `Packages`, an `InRelease` signed by another 
 package. The mirror refuses a release signed by another key and keeps serving the last good one.
 Last, a mirror turned off by hand stays off through a reinstall, a removed one stops and keeps what
 it served, and a purged one leaves nothing behind. The gate runs it on every pull request.
+
+`tools/check-apt-source.sh` installs the server and the mirror on trixie under systemd, on a LAN
+with no route out, as a new system whose mirror syncs a next release from a stand-in for GitHub.
+`apt-cache policy` there offers that release from `http://127.0.0.1:8642/release/`, and apt
+upgrades the server to it. An update writes the source on a leader with none, and a reinstall, a
+reconfigure and the upgrade keep the one source there is, a hand-written one included, and leave
+`server.env`, `agent.env` and the broker's logins as they were. A second box joins, with its own
+mirror installed too, and is pointed at the leader's; joining while the leader's mirror is
+stopped writes nothing and prints the source. The gate runs it beside the server check.
 
 ## Pitfalls
 

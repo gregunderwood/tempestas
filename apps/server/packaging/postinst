@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 . /usr/share/debconf/confmodule
+. /usr/lib/tempestas/apt-source.sh
 
 ACTION="$1"
 PREVIOUS_VERSION="${2:-}"
@@ -45,6 +46,7 @@ AGENT_UNIT=tempestas-agent.service
 AGENT_CONFIG_FILE=$CONFIG_DIRECTORY/agent.toml
 NODE_ID_PATTERN='^[a-z0-9][a-z0-9-]*$'
 BROKER_SETTINGS_HEADER="# Written by tempestas-server's install, which rewrites it. Why each line: docs/Safety.md."
+MIRROR_WAIT_SECONDS=5
 
 say() {
   echo "$*" >&2
@@ -112,12 +114,6 @@ is_plain_setting() {
 
 are_answers_plain() {
   is_plain_setting "$MQTT_URL" && is_plain_setting "$MQTT_USERNAME" && is_plain_setting "$MQTT_PASSWORD"
-}
-
-# As systemd reads it: spaces around the name and the = allowed, trailing ones and enclosing quotes dropped, the last one winning.
-read_setting_from() {
-  sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null |
-    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" | tail -n 1
 }
 
 read_existing_setting() {
@@ -829,6 +825,82 @@ say_how_to_start_left_off_server() {
   fi
 }
 
+# The broker's host, from a URL such as mqtt://user@192.168.10.50:1883.
+read_leader_host() {
+  read_existing_setting MQTT_URL | sed -e 's#^[A-Za-z][A-Za-z0-9+.-]*://##' -e 's#[/?].*$##' -e 's#^.*@##' -e 's#:[0-9]*$##'
+}
+
+# Only an answer counts: a source pointed at a mirror that is not there fails every apt update.
+does_mirror_answer() {
+  INDEX_URL="$1/release/InRelease" WAIT_SECONDS="$MIRROR_WAIT_SECONDS" "$NODE" -e '
+    fetch(process.env.INDEX_URL, { signal: AbortSignal.timeout(Number(process.env.WAIT_SECONDS) * 1000) })
+      .then((response) => process.exit(response.ok ? 0 : 1), () => process.exit(1));
+  '
+}
+
+say_how_to_point_apt_at() {
+  say "Once it answers, point apt at it with:"
+  say "  sudo tee $TEMPESTAS_SOURCE_FILE >/dev/null <<'SOURCE'"
+  print_release_source "$1" >&2
+  say "SOURCE"
+  say "  sudo apt update"
+}
+
+is_this_boxs_address() {
+  case "$1" in
+    localhost | 127.* | ::1 | "[::1]") return 0 ;;
+  esac
+  for own_address in $(hostname) $(hostname -f 2>/dev/null) $(hostname -I 2>/dev/null); do
+    if [ "$1" = "$own_address" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# A broker on this box is no leader's, so its mirror is never one a follower reads releases from.
+point_a_follower_at_its_leaders_mirror() {
+  leader_host="$(read_leader_host)"
+  if is_this_boxs_address "$leader_host"; then
+    return
+  fi
+  leader_mirror="http://$leader_host:$DEFAULT_MIRROR_PORT"
+  if does_mirror_answer "$leader_mirror"; then
+    write_release_source "$leader_mirror"
+    say "apt now reads tempestas releases from the leader's mirror, $leader_mirror, through $TEMPESTAS_SOURCE_FILE."
+    return
+  fi
+  say "The leader's mirror, $leader_mirror, did not answer, so apt was not pointed at it."
+  say_how_to_point_apt_at "$leader_mirror"
+}
+
+is_mirror_package_present() {
+  case "$(dpkg-query --show --showformat='${db:Status-Status}' tempestas-mirror 2>/dev/null)" in
+    "" | not-installed | config-files) return 1 ;;
+  esac
+}
+
+# A mirror unpacked but not yet configured points apt at itself when it is; one turned off by hand is left off.
+point_a_leader_at_its_own_mirror_or_say_how() {
+  if does_this_box_serve_a_mirror; then
+    point_apt_at_this_boxs_mirror
+  elif ! is_mirror_package_present; then
+    say "This box runs no apt mirror, so apt was not pointed at one. Installing tempestas-mirror from the release's files points apt at it."
+  fi
+}
+
+# Written once: a source already there, the install's own or one written by hand, is left as it is.
+point_apt_at_a_mirror() {
+  if ! is_configured || has_tempestas_source; then
+    return
+  fi
+  if does_this_box_lead; then
+    point_a_leader_at_its_own_mirror_or_say_how
+  else
+    point_a_follower_at_its_leaders_mirror
+  fi
+}
+
 configure_server() {
   create_service_user
   create_directories
@@ -885,5 +957,8 @@ trap put_back_previous_settings_on_failure EXIT
 # dash runs the EXIT trap only on an exit, so an interrupted run is turned into one.
 trap 'exit 1' INT TERM HUP
 case "$ACTION" in
-  configure | reconfigure) configure_server ;;
+  configure | reconfigure)
+    configure_server
+    point_apt_at_a_mirror
+    ;;
 esac
