@@ -1,4 +1,5 @@
 import { test, type Locator, type Page } from '@playwright/test';
+import { basename } from 'node:path';
 import { caption, click, emphasis, scene, waitFor } from 'ptah/walkthrough';
 import {
   demo,
@@ -7,6 +8,8 @@ import {
 } from '../support/demo';
 
 const SITE_SLUG = readTunnelledBoxName();
+// Named by its file, since a demo never spells out a host name.
+const DEMO_NAME = basename(__filename, '.demo.ts');
 const HUB_PORT = 7100;
 const OWNER_SIGNS_IN_WITHIN_MILLISECONDS = 5 * 60_000;
 const READING_ARRIVES_WITHIN_MILLISECONDS = 30_000;
@@ -42,7 +45,7 @@ function dashboard(page: Page): Locator {
 }
 
 demo({
-  name: 'hub-on-taldain',
+  name: DEMO_NAME,
   title: 'Signing in to the box’s own hub and opening its dashboard',
   startAt: '/sign-in',
   scenes: [
