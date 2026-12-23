@@ -142,10 +142,10 @@ app's database.
 
 It needs the dev database up, `docker compose up -d`, with at least one zone.
 
-A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It creates a hub database for
-the side, builds and migrates the hub, seeds it with the side's own `tools/seed-hub-development.sh`
-when it has one and otherwise invites the visitor, then starts the fake sign-in 50 above the hub's
-port, the hub, and hub-web. Every account is made up, from the fake issuer's list, so nothing in a
+A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It starts the side's fake
+leaders 65 above the hub's port, creates a hub database for the side, builds and migrates the hub,
+seeds it with the side's own `tools/seed-hub-development.sh` when it has one and otherwise invites
+the visitor, then starts the fake sign-in 50 above the hub's port, the hub, and hub-web. Every account is made up, from the fake issuer's list, so nothing in a
 capture names a real person or host. `tools/hub-showcase-app.sh stop` drops the database. It needs
 only the dev database container, no zone.
 
