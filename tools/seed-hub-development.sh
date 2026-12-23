@@ -10,7 +10,6 @@ readonly USAGE="Usage: tools/seed-hub-development.sh [--without-grants], after n
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly HUB_MAIN="$REPO_ROOT/dist/apps/hub/main.js"
 readonly DATABASE_CONTAINER="tempestas-db"
-# far-field's leader stopped answering a while ago, so the hub has only what it said last.
 readonly UNREACHABLE_SITE="far-field"
 readonly UNREACHABLE_LAST_SEEN="3 hours"
 

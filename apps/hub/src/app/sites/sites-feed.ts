@@ -65,7 +65,12 @@ export class SitesFeed implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.sockets.bind(this.engine);
-    this.sockets.on('connection', (socket) => void this.watch(socket));
+    this.sockets.on('connection', (socket) => {
+      this.watch(socket).catch((error: unknown) => {
+        this.logger.warn(`Opening the sites feed failed: ${String(error)}`);
+        socket.disconnect(true);
+      });
+    });
     this.unsubscribes.push(
       this.health.onChange(() => void this.pushToEveryone()),
       this.revocations.subscribe((revocation) =>
@@ -114,7 +119,7 @@ export class SitesFeed implements OnModuleInit, OnModuleDestroy {
     const person = sessionId
       ? await this.sessions.findSignedInPerson(sessionId)
       : null;
-    if (!sessionId || !person) {
+    if (!sessionId || !person || !socket.connected) {
       socket.disconnect(true);
       return;
     }
