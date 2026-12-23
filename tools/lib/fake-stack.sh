@@ -101,7 +101,7 @@ start_stand_in_release_source() {
   shift
   require_free_port "$port"
   say "Serving a stand-in apt source on port $port, with releases $*"
-  RELEASE_SOURCE_FOLDER="$WORK_DIR/release-source"
+  RELEASE_SOURCE_FOLDER="$(mktemp -d "$WORK_DIR/release-source.XXXXXX")"
   setsid node "$REPO_ROOT/tools/lib/stand-in-release-source.mjs" "$RELEASE_SOURCE_FOLDER" "$port" "$@" \
     >"$WORK_DIR/release-source.log" 2>&1 &
   RELEASE_SOURCE_PROCESS=$!
