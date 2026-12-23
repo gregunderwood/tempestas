@@ -87,10 +87,13 @@ build_checkout_dashboard() {
 # A fake leader for each seeded site, on its own loopback address, each serving the dashboard it is given.
 start_fake_leader() {
   local label=$1 dashboard_dir=${2:-}
+  # A base checkout's fake leader reads an empty dashboard setting as its own folder, so none is passed.
+  local dashboard_setting=()
+  [[ -z "$dashboard_dir" ]] || dashboard_setting=(FAKE_LEADER_DASHBOARD="$dashboard_dir")
   say "Starting the fake leaders on port $LEADER_PORT"
   setsid env NX_WORKSPACE_ROOT_PATH="$CHECKOUT" NX_DAEMON=false \
     FAKE_LEADER_SITES=seeded FAKE_LEADER_CONTROL_PORT="$LEADER_CONTROL_PORT" \
-    FAKE_LEADER_PORT="$LEADER_PORT" FAKE_LEADER_DASHBOARD="$dashboard_dir" \
+    FAKE_LEADER_PORT="$LEADER_PORT" "${dashboard_setting[@]}" \
     bash -c 'cd "$1" && exec npx nx fake-leader hub' _ "$CHECKOUT" \
     >"$WORK_DIR/$label-leader.log" 2>&1 &
   LEADER_PROCESS=$!
