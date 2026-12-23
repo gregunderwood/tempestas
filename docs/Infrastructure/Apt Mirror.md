@@ -252,7 +252,8 @@ the mirror's units.
 Last, a mirror turned off by hand stays off through a reinstall, keeping the watcher and
 `requests/`, and takes Sync now again once turned back on with `systemctl` alone, as does one
 turned off before the watcher came. A watcher turned off by hand stays off through a reinstall. A
-removed mirror stops and keeps what it served, and a purged one leaves nothing behind. The gate runs it on every pull request.
+removed mirror stops and keeps what it served, and a purged one leaves nothing behind. The gate
+runs it on every pull request.
 
 `tools/check-apt-source.sh` installs the server and the mirror on trixie under systemd, on a LAN
 with no route out, as a new system whose mirror syncs a next release from a stand-in for GitHub.

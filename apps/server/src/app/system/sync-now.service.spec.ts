@@ -15,7 +15,11 @@ import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
-import { SyncNowService } from './sync-now.service';
+import {
+  MIRROR_SYNC_TIMER_LINK,
+  MIRROR_SYNC_WATCHER_LINK,
+  SyncNowService,
+} from './sync-now.service';
 import { SystemSettings } from './system-settings';
 import type { SystemStatusService } from './system-status.service';
 
@@ -24,8 +28,6 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
 const OWN_MIRROR_URI = 'http://127.0.0.1:8642/release/';
 const LEADERS_MIRROR_URI = 'http://leader:8642/release/';
-const TIMER_LINK = 'timers.target.wants/tempestas-mirror-sync.timer';
-const WATCHER_LINK = 'paths.target.wants/tempestas-mirror-sync-request.path';
 
 let mirrorFolder: string;
 let sourceFolder: string;
@@ -36,8 +38,8 @@ beforeEach(() => {
   sourceFolder = mkdtempSync(join(tmpdir(), 'sync-now-source-'));
   unitLinksFolder = mkdtempSync(join(tmpdir(), 'sync-now-units-'));
   writeSource(OWN_MIRROR_URI);
-  enableUnit(TIMER_LINK);
-  enableUnit(WATCHER_LINK);
+  enableUnit(MIRROR_SYNC_TIMER_LINK);
+  enableUnit(MIRROR_SYNC_WATCHER_LINK);
 });
 
 afterEach(() => {
@@ -160,10 +162,14 @@ describe('SyncNowService', () => {
 
   // Turned off by hand, then on again with systemctl, the mirror takes Sync now at once: nothing else needs remaking.
   it.each([
-    ['the mirror', TIMER_LINK, 'The mirror on this box is turned off'],
+    [
+      'the mirror',
+      MIRROR_SYNC_TIMER_LINK,
+      'The mirror on this box is turned off',
+    ],
     [
       'its Sync now watcher',
-      WATCHER_LINK,
+      MIRROR_SYNC_WATCHER_LINK,
       'The mirror’s Sync now watcher is turned off',
     ],
   ])(

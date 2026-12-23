@@ -175,7 +175,8 @@ its syncs fail shows its last good sync time beside `failed`, never as up to dat
 
 The server reads these from its settings, which a stand-in can move: `TEMPESTAS_APT_SOURCE_FILE`,
 `TEMPESTAS_ARCHIVE_KEYRING`, `TEMPESTAS_UPGRADE_STATUS_FILE`, `TEMPESTAS_MIRROR_SYNC_REQUESTS`,
-`TEMPESTAS_SYSTEMD_UNIT_LINKS` and `TEMPESTAS_PACKAGE_ARCHITECTURE`. The showcase app and `tools/e2e-stack.sh` point them at
+`TEMPESTAS_SYSTEMD_UNIT_LINKS` and `TEMPESTAS_PACKAGE_ARCHITECTURE`. The showcase app and
+`tools/e2e-stack.sh` point them at
 [../../tools/lib/stand-in-release-source.mjs](../../tools/lib/stand-in-release-source.mjs), which
 signs an index with a throwaway key and moves to its next release on `POST /stand-in/next-release`.
 

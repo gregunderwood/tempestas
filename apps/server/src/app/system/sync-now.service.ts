@@ -29,15 +29,20 @@ const READ_ONLY_FILE_SYSTEM = 'EROFS';
 const LOOPBACK_NAMES = new Set(['localhost', '::1']);
 const LOOPBACK_IPV4_PREFIX = '127.';
 
+export const MIRROR_SYNC_TIMER_LINK =
+  'timers.target.wants/tempestas-mirror-sync.timer';
+export const MIRROR_SYNC_WATCHER_LINK =
+  'paths.target.wants/tempestas-mirror-sync-request.path';
+
 // What `systemctl enable` leaves; turning the mirror off by hand takes them away.
 const MIRROR_UNIT_LINKS = [
   {
-    link: 'timers.target.wants/tempestas-mirror-sync.timer',
+    link: MIRROR_SYNC_TIMER_LINK,
     whenMissing:
       'The mirror on this box is turned off, so Sync now starts nothing. Turn it back on with systemctl enable --now tempestas-mirror-sync.timer tempestas-mirror-http.service.',
   },
   {
-    link: 'paths.target.wants/tempestas-mirror-sync-request.path',
+    link: MIRROR_SYNC_WATCHER_LINK,
     whenMissing:
       'The mirror’s Sync now watcher is turned off on this box, so nothing would take the request. Turn it back on with systemctl enable --now tempestas-mirror-sync-request.path.',
   },

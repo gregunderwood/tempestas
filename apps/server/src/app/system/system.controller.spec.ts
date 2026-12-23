@@ -7,7 +7,11 @@ import { dirname, join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import { API_PREFIX } from '../common/api-prefix';
 import { SystemClock } from '../common/clock';
-import { SyncNowService } from './sync-now.service';
+import {
+  MIRROR_SYNC_TIMER_LINK,
+  MIRROR_SYNC_WATCHER_LINK,
+  SyncNowService,
+} from './sync-now.service';
 import { SystemController } from './system.controller';
 import { SystemSettings } from './system-settings';
 import { SYSTEM_CLOCK, SystemStatusService } from './system-status.service';
@@ -60,10 +64,7 @@ describe('SystemController', () => {
       'Types: deb\nURIs: http://127.0.0.1:8642/release/\nSuites: ./\n',
     );
     unitLinksFolder = mkdtempSync(join(tmpdir(), 'sync-now-http-units-'));
-    for (const link of [
-      'timers.target.wants/tempestas-mirror-sync.timer',
-      'paths.target.wants/tempestas-mirror-sync-request.path',
-    ]) {
+    for (const link of [MIRROR_SYNC_TIMER_LINK, MIRROR_SYNC_WATCHER_LINK]) {
       mkdirSync(dirname(join(unitLinksFolder, link)), { recursive: true });
       writeFileSync(join(unitLinksFolder, link), '');
     }
