@@ -394,13 +394,12 @@ ssh <host> sudo apt install ./tempestas-hub_*_arm64.deb
 
 It asks nothing. The install creates the user, the database and its role with a generated
 password, and writes `/etc/tempestas/hub.env` as `0600 root`, with a generated `HUB_SESSION_KEY`,
-`PORT=7100`, `HUB_PUBLIC_ORIGIN=http://localhost:7100`, Google as the issuer and empty owner
-settings. It backs up and migrates the database. The hub refuses to boot without its owner and
+`PORT=7100`, `HUB_PUBLIC_ORIGIN=http://localhost:7100` and Google as the issuer. It backs up and migrates the database. The hub refuses to boot without its owner and
 sign-in client, so until those are set it is installed but not started, and the install says
 which are missing:
 
 ```bash
-sudoedit /etc/tempestas/hub.env          # HUB_OWNER_EMAIL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET
+sudoedit /etc/tempestas/hub.env          # add HUB_OWNER_EMAIL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET
 sudo systemctl enable --now tempestas-hub
 sudo tempestas-hub invite <email>
 sudo tempestas-hub add-site <slug> <leader address> <display name>

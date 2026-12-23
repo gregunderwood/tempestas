@@ -158,9 +158,7 @@ check_install_waits_for_its_owner() {
 }
 
 give_owner_settings() {
-  on_box "sed -i -e 's/^HUB_OWNER_EMAIL=.*/HUB_OWNER_EMAIL=owner@example.com/' \
-    -e 's/^OIDC_CLIENT_ID=.*/OIDC_CLIENT_ID=check-client/' \
-    -e 's/^OIDC_CLIENT_SECRET=.*/OIDC_CLIENT_SECRET=check-secret/' $HUB_ENVIRONMENT_FILE"
+  on_box "printf '%s\\n' HUB_OWNER_EMAIL=owner@example.com OIDC_CLIENT_ID=check-client OIDC_CLIENT_SECRET=check-secret >>$HUB_ENVIRONMENT_FILE"
 }
 
 check_owner_starts_the_hub() {

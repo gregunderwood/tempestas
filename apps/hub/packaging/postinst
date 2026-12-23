@@ -124,9 +124,6 @@ write_missing_defaults() {
   has_setting_line HUB_PUBLIC_ORIGIN || echo "HUB_PUBLIC_ORIGIN=$DEFAULT_PUBLIC_ORIGIN"
   has_setting_line HUB_SESSION_KEY || echo "HUB_SESSION_KEY=$(generate_secret 64)"
   has_setting_line OIDC_ISSUER_URL || echo "OIDC_ISSUER_URL=$DEFAULT_ISSUER_URL"
-  for name in $SETTINGS_THE_OWNER_GIVES; do
-    has_setting_line "$name" || echo "$name="
-  done
 }
 
 keep_unmanaged_settings() {
@@ -243,7 +240,7 @@ list_missing_owner_settings() {
 }
 
 say_how_to_start() {
-  say "The hub is installed but not started: set $(list_missing_owner_settings)in $HUB_ENVIRONMENT_FILE, then run:"
+  say "The hub is installed but not started: add $(list_missing_owner_settings)to $HUB_ENVIRONMENT_FILE, then run:"
   say "  sudo systemctl enable --now $HUB_UNIT"
 }
 
