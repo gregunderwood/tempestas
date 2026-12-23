@@ -91,7 +91,7 @@ export class SiteRequestHandler {
     socket.on('error', () => socket.destroy());
     const slug = readSiteSlug(request.headers.host, this.config.siteOrigin);
     if (!slug) {
-      // The hub itself serves no WebSocket.
+      // Not a site, and not the hub's own sites feed, which is told apart before this.
       socket.destroy();
       return;
     }

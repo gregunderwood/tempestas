@@ -8,6 +8,7 @@ import {
   SiteEntity,
   SiteGrantEntity,
   SiteGrantEventEntity,
+  SiteHealthEntity,
 } from './sites/models';
 import { SiteTicketEntity } from './tickets/models';
 
@@ -20,4 +21,5 @@ export const ENTITIES = [
   SiteEntity,
   SiteGrantEntity,
   SiteGrantEventEntity,
+  SiteHealthEntity,
 ];

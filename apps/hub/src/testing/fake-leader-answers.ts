@@ -1,5 +1,8 @@
 import {
   type DayNightStats,
+  formatHubContract,
+  HUB_CONTRACT,
+  type HealthReport,
   NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
   type Node,
@@ -21,6 +24,27 @@ const BASE_CO2 = 812;
 const TEMPERATURE_STEP = 0.1;
 const CO2_STEP = 3;
 const STEPS_BEFORE_REPEATING = 10;
+const RELEASE_SIGNED_AT = '2026-12-20T18:00:00.000Z';
+
+export const LEADER_HEALTH_PATH = '/api/health';
+
+/** What the fake leader says about itself in its health report, changeable while it runs. */
+export interface FakeLeaderHealth {
+  /** Null as for a leader run from a checkout. */
+  productVersion: string | null;
+  /** The newer release its apt source offers; null when it offers nothing newer. */
+  availableRelease: string | null;
+  /** False for a release from before the hub contract was numbered, whose report has neither hubContract nor release. */
+  reportsHubContract: boolean;
+}
+
+export const DEFAULT_FAKE_LEADER_HEALTH: FakeLeaderHealth = {
+  productVersion: '0.4.0',
+  availableRelease: null,
+  reportsHubContract: true,
+};
+
+type OlderHealthReport = Omit<HealthReport, 'hubContract' | 'release'>;
 
 function buildNode(): Node {
   return {
@@ -91,8 +115,62 @@ function buildZoneHistory(): ZoneHistoryReport {
   };
 }
 
+/** A healthy leader's report, shaped as the release it pretends to run would shape it. */
+export function buildFakeHealthReport(
+  health: FakeLeaderHealth,
+  now: Date,
+): HealthReport | OlderHealthReport {
+  const olderReport: OlderHealthReport = {
+    status: 'ok',
+    db: true,
+    environment: 'production',
+    releaseId: health.productVersion,
+    productVersion: health.productVersion,
+    uptimeSeconds: 3_600,
+    nodes: { total: 1, online: 1, pending: 0 },
+    readings: { latestAt: now.toISOString(), ageSeconds: 3 },
+    rules: {
+      lastEvaluationAt: now.toISOString(),
+      ageSeconds: 5,
+      staleRoles: [],
+    },
+    problems: [],
+  };
+  if (!health.reportsHubContract) {
+    return olderReport;
+  }
+  return {
+    ...olderReport,
+    hubContract: formatHubContract(HUB_CONTRACT),
+    release: buildReleaseStatus(health, now),
+  };
+}
+
+function buildReleaseStatus(
+  health: FakeLeaderHealth,
+  now: Date,
+): HealthReport['release'] {
+  const offeredVersion = health.availableRelease ?? health.productVersion;
+  return {
+    runningVersion: health.productVersion,
+    available: offeredVersion
+      ? {
+          version: offeredVersion,
+          signedAt: RELEASE_SIGNED_AT,
+          notes: null,
+          packages: [],
+        }
+      : null,
+    isNewerAvailable: health.availableRelease !== null,
+    sourceProblem: null,
+    readAt: now.toISOString(),
+    mirrorSync: null,
+    lastUpgrade: null,
+  };
+}
+
 /** What the dashboard asks for as it loads, answered as an empty but well-formed greenhouse. */
-export function buildFakeLeaderAnswers(): ReadonlyMap<string, unknown> {
+export function buildFakeLeaderAnswers(): Map<string, unknown> {
   return new Map<string, unknown>([
     ['/api/nodes', [buildNode()]],
     ['/api/devices', []],

@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import {
   ApiErrorCode,
+  HUB_LIVE_SOCKET_PATH,
   type HubSiteContext,
   REALTIME_EVENTS,
 } from '@tempestas/domain';
@@ -22,6 +23,7 @@ import { AccessRevocations } from '../common/access-revocations';
 import type { HubConfig } from '../config/hub-config';
 import { configureHubApp, HUB_APP_OPTIONS } from '../hub-app';
 import type { SiteEntity } from '../sites/models';
+import { isSitesFeedUpgrade, SitesFeed } from '../sites/sites-feed';
 import { LeaderForwarder } from './leader-forwarder';
 import { SiteAccessService, type SiteViewer } from './site-access.service';
 import { SiteConnectionsService } from './site-connections.service';
@@ -112,6 +114,14 @@ describe('the site proxy, between a viewer and a fake leader', () => {
   let connections: SiteConnectionsService;
   let config: HubConfig;
   const openSockets: Socket[] = [];
+  const feedUpgrades: string[] = [];
+  const feed: Pick<SitesFeed, 'isFeedUpgrade' | 'handleUpgrade'> = {
+    isFeedUpgrade: (request) => isSitesFeedUpgrade(request, config.siteOrigin),
+    handleUpgrade: (request, socket) => {
+      feedUpgrades.push(`${request.headers.host}${request.url}`);
+      socket.destroy();
+    },
+  };
 
   beforeAll(async () => {
     leader = await startFakeLeader({ readingIntervalMs: READING_INTERVAL_MS });
@@ -132,7 +142,10 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       new LeaderForwarder(config, connections),
     );
     const testingModule = await Test.createTestingModule({
-      providers: [{ provide: SiteRequestHandler, useValue: handler }],
+      providers: [
+        { provide: SiteRequestHandler, useValue: handler },
+        { provide: SitesFeed, useValue: feed },
+      ],
     }).compile();
     app =
       testingModule.createNestApplication<NestExpressApplication>(
@@ -169,8 +182,12 @@ describe('the site proxy, between a viewer and a fake leader', () => {
     return requestSite(hubPort, NORTH_HOST, { method, path, headers });
   }
 
-  function connectWebSocket(host: string, cookie: string): Socket {
-    const socket = connectSiteWebSocket(hubPort, host, cookie);
+  function connectWebSocket(
+    host: string,
+    cookie: string,
+    socketPath?: string,
+  ): Socket {
+    const socket = connectSiteWebSocket(hubPort, host, cookie, socketPath);
     openSockets.push(socket);
     return socket;
   }
@@ -329,6 +346,24 @@ describe('the site proxy, between a viewer and a fake leader', () => {
           method: 'POST',
           headers: expect.objectContaining({ 'transfer-encoding': 'chunked' }),
         }),
+      ]);
+    });
+
+    it("leaves the sites feed's path on a site's subdomain to the viewer rule, so the hub's feed never answers there", async () => {
+      const onSite = connectWebSocket(
+        NORTH_HOST,
+        VIEWER_COOKIE,
+        HUB_LIVE_SOCKET_PATH,
+      );
+      await expect(
+        waitForEvent(onSite, 'connect_error'),
+      ).resolves.toBeDefined();
+      expect(feedUpgrades).toEqual([]);
+      expect(leader.requests).toEqual([]);
+      const onHub = connectWebSocket('localhost', '', HUB_LIVE_SOCKET_PATH);
+      await expect(waitForEvent(onHub, 'connect_error')).resolves.toBeDefined();
+      expect(feedUpgrades).toEqual([
+        expect.stringMatching(/^localhost:\d+\/api\/live\//),
       ]);
     });
 

@@ -27,3 +27,17 @@
   font: var(--mat-sys-body-medium);
   color: var(--mat-sys-on-surface-variant);
 }
+
+.site-status {
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.tone-behind {
+  color: var(--mat-sys-primary);
+  font-weight: 500;
+}
+
+.tone-quiet {
+  color: var(--mat-sys-error);
+}

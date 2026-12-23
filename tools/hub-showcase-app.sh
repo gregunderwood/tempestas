@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/hub-showcase-app.sh start|stop
-# The hub app ptah screenshots and ptah api-examples capture: a throwaway hub with made-up people, the fake sign-in and hub-web.
+# The hub app ptah screenshots and ptah api-examples capture: a throwaway hub with made-up people and sites, the fake sign-in, fake leaders and hub-web.
 # ptah runs it in each side's checkout, as the hub app in ptah.config.json says, and sets the PTAH_ variables it reads.
 
 set -euo pipefail
@@ -40,7 +40,10 @@ main() {
 start_app() {
   require_hub_database_absent
   require_free_port "$ISSUER_PORT"
+  require_free_port "$LEADER_PORT"
+  require_free_port "$LEADER_CONTROL_PORT"
   trap stop_hub_stack EXIT
+  start_fake_leader "$SIDE"
   start_hub_stack "$SIDE"
   wait
 }

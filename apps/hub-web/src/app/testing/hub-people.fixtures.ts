@@ -1,4 +1,9 @@
-import type { HubPerson, HubSite, HubSiteAccess } from '@tempestas/domain';
+import type {
+  HubPerson,
+  HubSite,
+  HubSiteAccess,
+  HubSiteStatus,
+} from '@tempestas/domain';
 
 export const VERA: HubPerson = {
   id: 'person-visitor',
@@ -27,15 +32,27 @@ export const NIA: HubPerson = {
   firstSignedInAt: null,
 };
 
+export const BEHIND_A_RELEASE: HubSiteStatus = {
+  reach: 'reachable',
+  productVersion: '0.3.0',
+  hubContract: '1.1',
+  availableRelease: '0.4.0',
+  reportsRelease: true,
+  lastSeenAt: '2026-12-23T12:00:00.000Z',
+  checkedAt: '2026-12-23T12:00:00.000Z',
+};
+
 export const TALDAIN: HubSite = {
   slug: 'taldain',
   displayName: 'Taldain',
   hasViewerGrant: true,
+  status: BEHIND_A_RELEASE,
 };
 export const ELANTRIS: HubSite = {
   slug: 'elantris',
   displayName: 'Elantris',
   hasViewerGrant: false,
+  status: { ...BEHIND_A_RELEASE, availableRelease: null },
 };
 
 /** Taldain viewed by Vera, with its history; Elantris shared with nobody. */

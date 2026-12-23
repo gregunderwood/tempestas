@@ -12,6 +12,7 @@ import {
   SiteEntity,
   SiteGrantEntity,
   SiteGrantEventEntity,
+  SiteHealthEntity,
 } from '../app/sites/models';
 import { SiteTicketEntity } from '../app/tickets/models';
 import { InMemoryRepository } from './in-memory-repository';
@@ -26,6 +27,8 @@ export function buildHubConfig(overrides: Partial<HubConfig> = {}): HubConfig {
     publicOrigin: new URL('http://localhost:4300'),
     siteOrigin: new URL('http://localhost:7100'),
     leaderPort: 7000,
+    siteHealthIntervalMs: 180_000,
+    siteHealthTimeoutMs: 5_000,
     callbackUrl: new URL('http://localhost:4300/api/auth/callback'),
     ownerEmail: 'owner@example.com',
     sessionKey: Buffer.from('a-session-key-for-specs-that-is-long-enough'),
@@ -77,6 +80,7 @@ export interface HubRepositories {
   sites: InMemoryRepository<SiteEntity>;
   grants: InMemoryRepository<SiteGrantEntity>;
   grantEvents: InMemoryRepository<SiteGrantEventEntity>;
+  siteHealth: InMemoryRepository<SiteHealthEntity>;
   /** Runs a transaction's work against these same tables. */
   dataSource: DataSource;
   revocations: AccessRevocations;
@@ -141,6 +145,9 @@ export function createHubRepositories(): HubRepositories {
     sites,
     grants,
     grantEvents,
+    siteHealth: new InMemoryRepository<SiteHealthEntity>({
+      defaults: () => ({ reportsRelease: false }),
+    }),
     dataSource: createInMemoryDataSource(
       new Map<unknown, InMemoryRepository<object>>([
         [SiteEntity, sites],

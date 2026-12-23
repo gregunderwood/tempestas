@@ -1,4 +1,5 @@
 import type { ReadSetting } from '../common/postgres-connection';
+import { MILLISECONDS_PER_SECOND } from '../common/time-units';
 
 const DEFAULT_PORT = 7100;
 // The port every leader serves its dashboard and API on.
@@ -7,6 +8,8 @@ const MINIMUM_SESSION_KEY_BYTES = 32;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const CALLBACK_PATH = '/api/auth/callback';
 const MAXIMUM_PORT = 65_535;
+const DEFAULT_SITE_HEALTH_INTERVAL_SECONDS = 180;
+const DEFAULT_SITE_HEALTH_TIMEOUT_SECONDS = 5;
 // A packaged hub has nothing in front of it, so only a proxy on this machine may name the visitor.
 const DEFAULT_TRUSTED_PROXIES = 'loopback';
 
@@ -17,6 +20,10 @@ export interface HubConfig {
   siteOrigin: URL;
   /** Where the hub reaches a site's leader, at the address the owner entered. */
   leaderPort: number;
+  /** How often the hub reads every site's health; the e2e stack shortens it to see a change within seconds. */
+  siteHealthIntervalMs: number;
+  /** How long one health read may take before the site counts as unreachable. */
+  siteHealthTimeoutMs: number;
   callbackUrl: URL;
   ownerEmail: string;
   sessionKey: Buffer;
@@ -41,6 +48,18 @@ export function readHubConfig(readSetting: ReadSetting): HubConfig {
       ? readOrigin(readSetting, 'HUB_SITE_ORIGIN')
       : publicOrigin,
     leaderPort: readPort(readSetting, 'HUB_LEADER_PORT', DEFAULT_LEADER_PORT),
+    siteHealthIntervalMs:
+      readPositiveSeconds(
+        readSetting,
+        'HUB_SITE_HEALTH_INTERVAL_SECONDS',
+        DEFAULT_SITE_HEALTH_INTERVAL_SECONDS,
+      ) * MILLISECONDS_PER_SECOND,
+    siteHealthTimeoutMs:
+      readPositiveSeconds(
+        readSetting,
+        'HUB_SITE_HEALTH_TIMEOUT_SECONDS',
+        DEFAULT_SITE_HEALTH_TIMEOUT_SECONDS,
+      ) * MILLISECONDS_PER_SECOND,
     callbackUrl: new URL(CALLBACK_PATH, publicOrigin),
     ownerEmail: normalizeEmail(readRequired(readSetting, 'HUB_OWNER_EMAIL')),
     sessionKey: readSessionKey(readSetting),
@@ -79,6 +98,24 @@ function readPort(
     throw new HubConfigError(`${name} is not a port: ${value}`);
   }
   return port;
+}
+
+function readPositiveSeconds(
+  readSetting: ReadSetting,
+  name: string,
+  fallback: number,
+): number {
+  const value = readSetting(name)?.trim();
+  if (!value) {
+    return fallback;
+  }
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw new HubConfigError(
+      `${name} is not a positive number of seconds: ${value}`,
+    );
+  }
+  return seconds;
 }
 
 function readUrl(readSetting: ReadSetting, name: string): URL {

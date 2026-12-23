@@ -48,6 +48,18 @@ describe('readHubConfig', () => {
     expect(local.leaderPort).toBe(7300);
   });
 
+  it("reads every site's health every three minutes, giving each read five seconds, unless told otherwise", () => {
+    const config = readWith({});
+    expect(config.siteHealthIntervalMs).toBe(180_000);
+    expect(config.siteHealthTimeoutMs).toBe(5_000);
+    const shortened = readWith({
+      HUB_SITE_HEALTH_INTERVAL_SECONDS: '2',
+      HUB_SITE_HEALTH_TIMEOUT_SECONDS: '0.5',
+    });
+    expect(shortened.siteHealthIntervalMs).toBe(2_000);
+    expect(shortened.siteHealthTimeoutMs).toBe(500);
+  });
+
   it('trusts only a proxy on this machine to name the visitor unless told otherwise', () => {
     expect(readWith({}).trustedProxies).toBe('loopback');
     expect(
@@ -60,6 +72,8 @@ describe('readHubConfig', () => {
     ['HUB_SITE_ORIGIN', 'http://sites.example', 'must be https'],
     ['HUB_LEADER_PORT', '70000', 'not a port'],
     ['HUB_LEADER_PORT', 'seven', 'not a port'],
+    ['HUB_SITE_HEALTH_INTERVAL_SECONDS', '0', 'not a positive number'],
+    ['HUB_SITE_HEALTH_TIMEOUT_SECONDS', 'soon', 'not a positive number'],
     ['HUB_OWNER_EMAIL', undefined, 'HUB_OWNER_EMAIL is not set'],
     ['HUB_SESSION_KEY', 'too-short', 'at least 32 bytes'],
     ['OIDC_ISSUER_URL', 'not a url', 'not a URL'],

@@ -2,11 +2,13 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   HostListener,
   inject,
   type OnInit,
   signal,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
@@ -15,6 +17,7 @@ import { HUB_PAGE_PATHS, type HubSite } from '@tempestas/domain';
 import { BrowserLocation } from '../../core/browser-location';
 import { HubAuthService } from '../../core/hub-auth.service';
 import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
+import { describeSiteStatus } from './site-status';
 
 @Component({
   selector: 'hub-sites-page',
@@ -53,6 +56,10 @@ import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
                   <li class="site">
                     <div class="site-text">
                       <span class="site-name">{{ site.displayName }}</span>
+                      @let statusLine = describeSiteStatus(site.status);
+                      <span [class]="'site-status tone-' + statusLine.tone">{{
+                        statusLine.text
+                      }}</span>
                       @if (site.hasViewerGrant) {
                         <span class="site-detail">{{ site.slug }}</span>
                       } @else {
@@ -98,6 +105,7 @@ export class SitesPage implements OnInit {
   private readonly sitesService = inject(HubSitesService);
   private readonly router = inject(Router);
   private readonly location = inject(BrowserLocation);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly accessPath = HUB_PAGE_PATHS.access;
   protected readonly person = this.auth.person;
@@ -108,12 +116,23 @@ export class SitesPage implements OnInit {
     () => this.person()?.displayName ?? this.person()?.email ?? '',
   );
 
+  protected readonly describeSiteStatus = describeSiteStatus;
+
   async ngOnInit(): Promise<void> {
     try {
       this.sites.set(await this.sitesService.listSites());
     } catch (error) {
       this.problem.set(describeProblem(error));
+      return;
     }
+    this.followPushedSites();
+  }
+
+  private followPushedSites(): void {
+    this.sitesService
+      .watchSites()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((sites) => this.sites.set(sites));
   }
 
   // Coming back from a site can restore this page from the back-forward cache, mid-open.

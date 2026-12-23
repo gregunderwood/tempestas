@@ -66,16 +66,46 @@ export const HUB_SITE_ROLES = ['viewer'] as const;
 
 export type HubSiteRole = (typeof HUB_SITE_ROLES)[number];
 
+/** Whether the hub's last read of a site's health answered: `unchecked` until it has tried once. */
+export type HubSiteReach = 'reachable' | 'unreachable' | 'unchecked';
+
+/** What a site's leader said in its health report when the hub last reached it. */
+export interface HubSiteStatus {
+  reach: HubSiteReach;
+  /** As last seen, so stale while the site is unreachable; null when the leader runs from a checkout or was never reached. */
+  productVersion: string | null;
+  /** The hub–site contract as major.minor; a leader too old to say is read as 1.0. */
+  hubContract: string | null;
+  /** The newer release the site's apt source offers; null when it offers nothing newer or has not said. */
+  availableRelease: string | null;
+  /** False when the leader did not say what its apt source offers, because its release predates that or has not read it yet. */
+  reportsRelease: boolean;
+  lastSeenAt: string | null;
+  checkedAt: string | null;
+}
+
 /** A site as anyone allowed to see it sees it. */
 export interface HubSite {
   slug: string;
   displayName: string;
   /** Only a viewer grant opens a site, the owner's included. */
   hasViewerGrant: boolean;
+  status: HubSiteStatus;
 }
 
+/** Where hub-web listens for the sites list as the hub's health reads change it. */
+export const HUB_LIVE_SOCKET_PATH = '/api/live/';
+
+export const HUB_LIVE_EVENTS = {
+  /** The whole list the signed-in person may see, sent on connect and after every change. */
+  sites: 'hub:sites',
+} as const;
+
 /** A site as its owner manages it. */
-export interface HubManagedSite extends Omit<HubSite, 'hasViewerGrant'> {
+export interface HubManagedSite extends Omit<
+  HubSite,
+  'hasViewerGrant' | 'status'
+> {
   /** The leader's address on the tailnet, which only the hub uses. */
   leaderAddress: string;
 }

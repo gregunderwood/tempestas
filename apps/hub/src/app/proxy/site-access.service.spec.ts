@@ -47,6 +47,7 @@ describe('SiteAccessService', () => {
     const sites = new SitesService(
       tables.sites.asRepository(),
       tables.grants.asRepository(),
+      tables.siteHealth.asRepository(),
     );
     sessions = new SessionsService(
       tables.sessions.asRepository(),

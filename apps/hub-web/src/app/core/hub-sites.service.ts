@@ -1,18 +1,22 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import type {
-  ApiError,
-  GrantSiteAccessPayload,
-  HubPerson,
-  HubSite,
-  HubSiteAccess,
-  HubSiteGrant,
-  HubSiteTicket,
+import {
+  type ApiError,
+  type GrantSiteAccessPayload,
+  HUB_LIVE_EVENTS,
+  HUB_LIVE_SOCKET_PATH,
+  type HubPerson,
+  type HubSite,
+  type HubSiteAccess,
+  type HubSiteGrant,
+  type HubSiteTicket,
 } from '@tempestas/domain';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Observable } from 'rxjs';
+import { io } from 'socket.io-client';
 
 const FALLBACK_PROBLEM =
   'The hub could not do that just now. Please try again.';
+const LIVE_TRANSPORTS = ['websocket'];
 
 /** The sites a person may see, and, for the owner, who may view each one. */
 @Injectable({ providedIn: 'root' })
@@ -21,6 +25,20 @@ export class HubSitesService {
 
   listSites(): Promise<HubSite[]> {
     return firstValueFrom(this.http.get<HubSite[]>('/api/sites'));
+  }
+
+  /** The whole list again each time the hub's health reads change it, while subscribed; the hub sends it on connect too. */
+  watchSites(): Observable<HubSite[]> {
+    return new Observable<HubSite[]>((subscriber) => {
+      const socket = io({
+        path: HUB_LIVE_SOCKET_PATH,
+        transports: LIVE_TRANSPORTS,
+      });
+      socket.on(HUB_LIVE_EVENTS.sites, (sites: HubSite[]) =>
+        subscriber.next(sites),
+      );
+      return () => socket.close();
+    });
   }
 
   /** A single-use ticket and the site's own address that takes it. */

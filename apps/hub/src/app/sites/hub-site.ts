@@ -3,15 +3,48 @@ import type {
   HubSite,
   HubSiteGrant,
   HubSiteGrantEvent,
+  HubSiteStatus,
 } from '@tempestas/domain';
 import type {
   SiteEntity,
   SiteGrantEntity,
   SiteGrantEventEntity,
+  SiteHealthEntity,
 } from './models';
 
-export function toHubSite(site: SiteEntity, hasViewerGrant: boolean): HubSite {
-  return { slug: site.slug, displayName: site.displayName, hasViewerGrant };
+const UNCHECKED_STATUS: HubSiteStatus = {
+  reach: 'unchecked',
+  productVersion: null,
+  hubContract: null,
+  availableRelease: null,
+  reportsRelease: false,
+  lastSeenAt: null,
+  checkedAt: null,
+};
+
+export function toHubSite(
+  site: SiteEntity,
+  hasViewerGrant: boolean,
+  health: SiteHealthEntity | undefined,
+): HubSite {
+  return {
+    slug: site.slug,
+    displayName: site.displayName,
+    hasViewerGrant,
+    status: health ? toHubSiteStatus(health) : UNCHECKED_STATUS,
+  };
+}
+
+export function toHubSiteStatus(health: SiteHealthEntity): HubSiteStatus {
+  return {
+    reach: health.isReachable ? 'reachable' : 'unreachable',
+    productVersion: health.productVersion,
+    hubContract: health.hubContract,
+    availableRelease: health.availableRelease,
+    reportsRelease: health.reportsRelease,
+    lastSeenAt: health.lastSeenAt?.toISOString() ?? null,
+    checkedAt: health.checkedAt.toISOString(),
+  };
 }
 
 export function toHubManagedSite(site: SiteEntity): HubManagedSite {

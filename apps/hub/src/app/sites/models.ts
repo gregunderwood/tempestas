@@ -5,6 +5,8 @@ import {
   Entity,
   JoinColumn,
   ManyToOne,
+  OneToOne,
+  PrimaryColumn,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { PersonEntity } from '../people/models';
@@ -94,4 +96,36 @@ export class SiteGrantEventEntity {
 
   @CreateDateColumn({ name: 'acted_at', type: 'timestamptz' })
   actedAt!: Date;
+}
+
+/** The hub's last read of a site's /api/health; what it last saw stays when a read fails, beside when it was seen. */
+@Entity({ name: 'site_health' })
+export class SiteHealthEntity {
+  @PrimaryColumn({ name: 'site_id', type: 'uuid' })
+  siteId!: string;
+
+  @OneToOne(() => SiteEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'site_id' })
+  site?: SiteEntity;
+
+  @Column({ name: 'is_reachable', type: 'boolean' })
+  isReachable!: boolean;
+
+  @Column({ name: 'checked_at', type: 'timestamptz' })
+  checkedAt!: Date;
+
+  @Column({ name: 'last_seen_at', type: 'timestamptz', nullable: true })
+  lastSeenAt!: Date | null;
+
+  @Column({ name: 'product_version', type: 'text', nullable: true })
+  productVersion!: string | null;
+
+  @Column({ name: 'hub_contract', type: 'text', nullable: true })
+  hubContract!: string | null;
+
+  @Column({ name: 'available_release', type: 'text', nullable: true })
+  availableRelease!: string | null;
+
+  @Column({ name: 'reports_release', type: 'boolean', default: false })
+  reportsRelease!: boolean;
 }
