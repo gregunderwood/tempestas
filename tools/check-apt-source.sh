@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
+# tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb> [sync-now]
 # Installs a new system with its mirror on trixie under systemd, on a LAN with no route out, and proves the install
 # points apt at that mirror, which then offers the next release, and one turned off by hand at nothing; that a reinstall, a reconfigure and an upgrade keep
 # the one source there is, and leave one written by hand as it is; and that a box joining the system is pointed at the
 # leader's mirror, or told how when it does not answer. Then a release tagged on the stand-in for GitHub reaches the
 # server's status through Sync now, and a mirror that cannot reach GitHub, or refuses a release, shows as such.
-# Releases are signed with a throwaway key.
+# Releases are signed with a throwaway key. sync-now runs only the new system and the Sync now parts.
 
 set -euo pipefail
 shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-USAGE="Usage: tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>"
+USAGE="Usage: tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb> [sync-now]"
 SERVER_PACKAGE_FILE="$(realpath "${1:?$USAGE}")"
 MIRROR_PACKAGE_FILE="$(realpath "${2:?$USAGE}")"
 KEYRING_PACKAGE_FILE="$(realpath "${3:?$USAGE}")"
 UPGRADE_PACKAGE_FILE="$(realpath "${4:?$USAGE}")"
+CHECK_PART="${5:-all}"
 CHECK_NAME="tempestas-apt-source-check-$$"
 NETWORK="$CHECK_NAME-lan"
 LEADER="$CHECK_NAME-leader"
@@ -269,8 +270,10 @@ stop_fake_github() {
   on_box "$LEADER" "pkill -f 'http.server --bind 127.0.0.1 --directory $CHECK_FOLDER/github'"
 }
 
+# null while the server is restarting, as before it has read its source.
 read_release_status() {
-  on_box "$LEADER" "python3 -c \"import json, urllib.request; print(json.dumps(json.load(urllib.request.urlopen('$HEALTH_URL'))['release']))\""
+  on_box "$LEADER" "python3 -c \"import json, urllib.request; print(json.dumps(json.load(urllib.request.urlopen('$HEALTH_URL'))['release']))\"" 2>/dev/null ||
+    echo null
 }
 
 # A dotted path into the release status, such as mirrorSync.outcome; None when any step is missing.
@@ -322,6 +325,8 @@ publish_release() {
 check_tagged_release_reaches_status_through_sync_now() {
   local versions_before release_status synced_before
   say "Tagging a next release on the stand-in for GitHub, then pressing Sync now"
+  # A server started before the mirror made its request folder cannot write there until it restarts, as the install says.
+  on_box "$LEADER" "systemctl restart tempestas-server.service"
   release_status="$(wait_for_status_field available.version "${NEXT_RELEASE_TAG#v}")"
   synced_before="$(read_status_field "$release_status" mirrorSync.lastSyncedAt)"
   versions_before="$(list_installed_versions)"
@@ -401,11 +406,13 @@ check_mirror_removal_knows_the_install_header
 build_systemd_image "$DEBIAN_RELEASE"
 docker network create --internal "$NETWORK" >/dev/null
 check_new_system_points_at_its_own_mirror
-check_a_box_with_no_source_gets_one
-check_a_mirror_turned_off_gets_no_source
-check_one_source_is_kept
-check_hand_written_source_is_kept
-check_joining_box_points_at_leaders_mirror
+if [ "$CHECK_PART" != sync-now ]; then
+  check_a_box_with_no_source_gets_one
+  check_a_mirror_turned_off_gets_no_source
+  check_one_source_is_kept
+  check_hand_written_source_is_kept
+  check_joining_box_points_at_leaders_mirror
+fi
 check_tagged_release_reaches_status_through_sync_now
 check_mirror_failures_are_reported
 echo "A new system points apt at its own signed mirror, a box that joins at the leader's, and each keeps the one source it has;"

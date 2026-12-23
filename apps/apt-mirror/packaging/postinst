@@ -18,8 +18,18 @@ create_system_user() {
 
 # Root's folder, so the tempestas user cannot swap what root reads through; only requests/ is its own.
 create_sync_request_directory() {
+  if [ ! -d "$SYNC_REQUEST_DIRECTORY/requests" ]; then
+    tell_a_running_server_to_restart
+  fi
   install -d -m 0755 -o root -g root "$SYNC_REQUEST_DIRECTORY"
   install -d -m 0700 -o "$APP_USER" -g "$APP_USER" "$SYNC_REQUEST_DIRECTORY/requests"
+}
+
+# Its sandbox sees a folder made after it started as read-only; restarting it is left to a person, as it moves relays.
+tell_a_running_server_to_restart() {
+  if systemctl is-active --quiet tempestas-server.service 2>/dev/null; then
+    echo "Restart tempestas-server once, with systemctl restart tempestas-server, so Sync now can reach this mirror." >&2
+  fi
 }
 
 # The HTTP server needs its folder before the first sync has filled it.

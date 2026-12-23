@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import type { Page, WebSocket } from '@playwright/test';
 import { REALTIME_EVENTS, type SystemStatus } from '@tempestas/domain';
 import { expect, test } from '../support/stack';
@@ -8,6 +9,7 @@ const NEXT_RELEASE = '0.5.0';
 const RELEASE_SOURCE_URL = process.env['E2E_STACK_RELEASE_SOURCE_URL'];
 const NEXT_RELEASE_PATH = '/stand-in/next-release';
 const SOCKET_IO_EVENT_PREFIX = '42';
+const TIMELINE_FILE = 'system-status-timeline.json';
 // The server reads every 5 s while a Sync now waits; a few reads' margin.
 const RELEASE_ARRIVES_WITHIN_MILLISECONDS = 30_000;
 
@@ -78,8 +80,10 @@ test('a release the source starts serving reaches the open dashboard over the so
     .toBe(NEXT_RELEASE);
   expect(pageLoads).toBe(1);
 
-  await testInfo.attach('system-status-timeline.json', {
-    body: JSON.stringify(timeline, null, 2),
+  const timelineFile = testInfo.outputPath(TIMELINE_FILE);
+  writeFileSync(timelineFile, JSON.stringify(timeline, null, 2));
+  await testInfo.attach(TIMELINE_FILE, {
+    path: timelineFile,
     contentType: 'application/json',
   });
 });

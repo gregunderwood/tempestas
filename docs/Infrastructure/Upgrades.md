@@ -192,7 +192,8 @@ takes it, as described in [Apt Mirror](Apt%20Mirror.md#sync-now). It answers:
 - **503** `SYNC_NOW_UNAVAILABLE` on a box with no mirror, such as a follower, rather than leaving a
   request nothing will read; and when the server cannot write the folder. The server's unit may
   write there and nowhere else outside its state, with `ReadWritePaths=-`, so a mirror installed
-  after the server started needs `systemctl restart tempestas-server` once before Sync now works.
+  after the server started needs `systemctl restart tempestas-server` once before Sync now works,
+  as the mirror's install says.
 
 ### Installing it
 
