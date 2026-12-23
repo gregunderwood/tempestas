@@ -2,11 +2,12 @@
 
 ## What it is
 
-An **upgrade** is the app asking a box to install one version of a tempestas package. The server
-restarts partway through its own upgrade, and installing a package runs as root, so neither the
-server nor the agent installs anything itself. They leave a request, and a root unit from the
-**`tempestas-upgrade`** package installs exactly that version from the box's apt sources, which on
-the LAN is the [Apt Mirror](Apt%20Mirror.md), and writes how it went.
+An **upgrade** is the app asking a box to install one version of a tempestas package, or to move
+every tempestas package it has to one release. The server restarts partway through its own
+upgrade, and installing a package runs as root, so neither the server nor the agent installs
+anything itself. They leave a request, and a root unit from the **`tempestas-upgrade`** package
+installs exactly that version, or that release's versions, from the box's apt sources, which on the
+LAN is the [Apt Mirror](Apt%20Mirror.md), and writes how it went.
 
 The `tempestas` user, which the server and the agent run as, can leave a request and read the
 outcome. It cannot start, stop or restart any unit, and it cannot write anything root reads except
@@ -14,22 +15,30 @@ its own request. apt checks every package against the release key, as for any `a
 unit installs nothing the release key did not sign.
 
 `tempestas-agent` and `tempestas-server` depend on the package, so every tempestas box has it. The
-Nodes-page button (#185) and the server's own upgrade are built on it.
+Nodes-page button is built on the one-package request; the System pages on a leader and on the hub
+move a whole box with a release request.
 
 ## Key files
 
 - [../../apps/upgrade/packaging/run-upgrade](../../apps/upgrade/packaging/run-upgrade) — what the unit runs: takes the request, checks it, runs apt, writes `status.json`
 - [../../apps/upgrade/packaging/](../../apps/upgrade/packaging/) — the unit, the path unit that starts it, and the install scripts
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
-- [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, refusals, tampering, what the `tempestas` user cannot do, removal and purge
+- [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, release requests, refusals, tampering, what the `tempestas` user cannot do, removal and purge
 
 ## How it works
 
 ### Asking for an upgrade
 
-The request is one line, `<request id> <package> <version>`, written as the `tempestas` user to
-`/var/lib/tempestas-upgrade/requests/request`. Write it beside that name and rename it into place,
-so the unit never reads half a request:
+The request is one line, written as the `tempestas` user to
+`/var/lib/tempestas-upgrade/requests/request`:
+
+- **`<request id> <package> <version>`** installs one version of one package, as the Nodes page
+  asks for an agent;
+- **`<request id> release <release>`** moves every tempestas package already on the box to the
+  versions that release lists, such as `system-7 release 0.4.0`, in one apt run, so the server
+  never restarts between two packages of one release.
+
+Write it beside that name and rename it into place, so the unit never reads half a request:
 
 ```bash
 printf 'nodes-page-42 tempestas-agent 1.6.0\n' >/var/lib/tempestas-upgrade/requests/request.partial
@@ -47,11 +56,11 @@ The unit refuses, before apt runs:
 - anything but one line of printable text, at most 256 bytes, in a plain file: not a link, a
   folder or a second name for another file;
 - a request id other than letters, digits and dashes;
-- a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`,
-  `tempestas-upgrade` and `tempestas-archive-keyring`, or one not installed on the box: an upgrade
-  installs nothing new, and a package removed but not purged counts as not installed. One apt left
-  part-way, half-configured or unpacked, still counts as installed, so a failed install can be
-  replaced or gone back from;
+- a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`, `tempestas-hub`,
+  `tempestas-network-watchdog`, `tempestas-upgrade` and `tempestas-archive-keyring`, or one not
+  installed on the box: an upgrade installs nothing new, and a package removed but not purged
+  counts as not installed. One apt left part-way, half-configured or unpacked, still counts as
+  installed, so a failed install can be replaced or gone back from;
 - a version that is not a tempestas version, which `dpkg --validate-version` must also accept: no
   epoch, no revision, no spaces, no path, and no trailing `+` or `-`, which apt would read as
   "install" or "remove" and then install another version than the one checked;
@@ -60,15 +69,37 @@ The unit refuses, before apt runs:
   ([Packages](Packages.md#updating-it) says how), and the unit and the keyring must not return to
   a version with a fault or a key since fixed.
 
+A release request is refused, too, for:
+
+- a release that is not a release version (one looks like `0.4.0` or `0.4.0-rc.1`);
+- a release the box's tempestas source does not list;
+- a release with no version of a package the box has, or of a tempestas package its versions need;
+- a release that would take any package but `tempestas-agent` back to an older version. An older
+  release is refused this way, by the first package it would take back, the server first.
+
+### Which versions a release means
+
+The mirror serves only the newest release's index, which also lists the releases kept before it.
+Each package's file sits under `pool/v<release>/` of the release that first carried that version: a
+release that leaves a package unchanged lists the earlier release's file, as v0.4.0 lists
+`tempestas-agent` 1.6.1 only under `pool/v0.3.0/`. So a release's version of a package is its
+newest version under that release's folder or an earlier one's, where a final release counts only
+final ones, as the mirror keeps them. The unit reads these from the tempestas source's `Packages`
+only after `apt-get update` has checked it against `InRelease`. A package installed on the box but
+not in the tempestas packages above is left alone. A tempestas package not on the box is added
+only when one of the release's versions depends on it, and then at the release's version, not the
+source's newest: the unit asks apt with `--simulate` what it would install, pins each such package
+to the release, and lists it in `status.json` with an empty `previousVersion`.
+
 ### What it runs
 
 It refreshes only `/etc/apt/sources.list.d/tempestas.sources`, so a box whose only way out is the
 mirror does not fail on Debian's sources, and stops on any error there. Another apt, such as
-`apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes in all for
-them. Then it runs
-`apt-get install --no-remove --allow-downgrades <package>=<version>`, keeping existing settings
-files. A changed `Packages`, an `InRelease` not signed by the release key, or a package whose hash
-does not match stops apt, and the installed version stays.
+`apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes in all
+for them. Then it runs `apt-get install --no-remove --allow-downgrades <package>=<version>`, with
+every package of a release in one run, keeping existing settings files. A changed `Packages`, an
+`InRelease` not signed by the release key, or a package whose hash does not match stops apt, and
+the installed version stays.
 
 ### Reading the outcome
 
@@ -86,6 +117,26 @@ does not match stops apt, and the installed version stays.
   "updatedAt": "2026-12-07T06:45:26Z"
 }
 ```
+
+A release request's status names the release and, per package, the version it had, the release's
+version and the one installed now:
+
+```json
+{
+  "request": "system-7",
+  "release": "0.4.0",
+  "state": "installed",
+  "reason": "",
+  "packages": [
+    { "package": "tempestas-server", "previousVersion": "0.3.0", "version": "0.4.0", "installedVersion": "0.4.0" },
+    { "package": "tempestas-agent", "previousVersion": "1.6.1", "version": "1.6.1", "installedVersion": "1.6.1" }
+  ],
+  "updatedAt": "2026-12-22T06:45:26Z"
+}
+```
+
+A package's `version` is empty until the release's versions are read, and its `installedVersion`
+is empty while apt has it only part-way.
 
 `state` is `installing` while apt runs, then `installed`, `failed` (apt stopped; `reason` is its
 first error, or the run was stopped, timed out after 30 minutes or was killed) or `refused`
@@ -121,10 +172,17 @@ with no route out but a repository on the box signed by a throwaway key.
 - **A box with the bench source can be upgraded to a bench build.** The unit installs from every
   source the box has, and the [bench source](Apt%20Mirror.md#bench-builds) is unsigned. Only bench
   boxes have it.
-- **It upgrades itself.** A request for `tempestas-upgrade` runs from the old copy to the end; the
-  new copy answers the next request.
+- **It upgrades itself.** A request for `tempestas-upgrade`, or a release that moves it, runs from
+  the old copy to the end; the new copy answers the next request.
+- **A release that fails partway leaves apt's usual state.** apt unpacks every package before it
+  configures them, so a failed release can leave some packages on the new release and one
+  half-configured; `status.json` shows each. Asking for the release again finishes it once the
+  fault is fixed.
+- **A refused release request still refreshes the index.** The unit can only read the release's
+  versions from an index apt has checked, so it runs `apt-get update` on the tempestas source first;
+  no package changes.
 
 ## When to update this file
 
-When the request's format, the packages it may name, the state folder, `status.json`, or what the
-unit runs change.
+When the request's format, the packages it may name, how a release's versions are read, the state
+folder, `status.json`, or what the unit runs change.
