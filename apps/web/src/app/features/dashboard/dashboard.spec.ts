@@ -113,6 +113,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: NOW.toISOString(),
+    release: null,
     sentAt: NOW.toISOString(),
     ...overrides,
   };

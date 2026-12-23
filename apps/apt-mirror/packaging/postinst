@@ -3,14 +3,23 @@ set -e
 . /usr/lib/tempestas/mirror/apt-source.sh
 
 SERVICE_USER=tempestas-mirror
+APP_USER=tempestas
 STATE_DIRECTORY=/var/lib/tempestas-mirror
+SYNC_REQUEST_DIRECTORY=/var/lib/tempestas-mirror-sync
 UNITS="tempestas-mirror-sync.timer tempestas-mirror-http.service"
+SYNC_REQUEST_UNIT=tempestas-mirror-sync-request.path
 PREVIOUS_VERSION="${2:-}"
 
-create_service_user() {
-  if ! getent passwd "$SERVICE_USER" >/dev/null; then
-    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$SERVICE_USER"
+create_system_user() {
+  if ! getent passwd "$1" >/dev/null; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$1"
   fi
+}
+
+# Root's folder, so the tempestas user cannot swap what root reads through; only requests/ is its own.
+create_sync_request_directory() {
+  install -d -m 0755 -o root -g root "$SYNC_REQUEST_DIRECTORY"
+  install -d -m 0700 -o "$APP_USER" -g "$APP_USER" "$SYNC_REQUEST_DIRECTORY/requests"
 }
 
 # The HTTP server needs its folder before the first sync has filled it.
@@ -21,6 +30,14 @@ create_state_directory() {
 enable_on_first_install() {
   if [ -z "$PREVIOUS_VERSION" ]; then
     systemctl enable $UNITS >/dev/null
+  fi
+}
+
+# Sync now follows the mirror: on with it, and left as it was on a mirror turned off by hand.
+enable_sync_requests_with_the_mirror() {
+  if systemctl is-enabled --quiet tempestas-mirror-sync.timer; then
+    systemctl enable "$SYNC_REQUEST_UNIT" >/dev/null
+    systemctl restart "$SYNC_REQUEST_UNIT"
   fi
 }
 
@@ -37,12 +54,15 @@ restart_enabled_units() {
 }
 
 if [ "$1" = configure ]; then
-  create_service_user
+  create_system_user "$SERVICE_USER"
+  create_system_user "$APP_USER"
   create_state_directory
+  create_sync_request_directory
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     enable_on_first_install
     restart_enabled_units
+    enable_sync_requests_with_the_mirror
   fi
   point_a_leader_at_its_own_mirror
 fi

@@ -40,6 +40,7 @@ function statusSentAt(sentAt: string): SystemStatus {
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: '2026-11-20T21:13:55.000Z',
+    release: null,
     sentAt,
   };
 }

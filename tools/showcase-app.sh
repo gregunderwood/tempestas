@@ -18,6 +18,9 @@ readonly PORT_VARIABLES="app.ports in ptah.config.json"
 readonly SERVING_PORT="${PTAH_SERVER_PORT:?$USAGE}"
 # ptah sends API requests as soon as the server answers, so the app is set up on another port first.
 readonly SETUP_PORT_OFFSET=100
+readonly RELEASE_SOURCE_PORT_OFFSET=400
+# The running release is unknown from a checkout, so the source serves the one after the release it is cut from.
+readonly STAND_IN_RELEASES=(0.5.0 0.6.0)
 SERVER_PORT=$((SERVING_PORT + SETUP_PORT_OFFSET))
 readonly WEB_PORT="${PTAH_WEB_PORT:?$USAGE}"
 readonly CHECKOUT="${PTAH_CHECKOUT:?$USAGE}"
@@ -49,12 +52,14 @@ main() {
 start_app() {
   require_database_absent
   require_free_port "$SERVER_PORT"
-  trap stop_stack EXIT
+  trap stop_app EXIT
   set_up_app
   serve_app
 }
 
 set_up_app() {
+  start_stand_in_release_source "$((SERVING_PORT + RELEASE_SOURCE_PORT_OFFSET))" "${STAND_IN_RELEASES[@]}"
+  without_mirror_when_asked
   create_database
   build_and_migrate_server "$SIDE"
   copy_zones_from_dev_database
@@ -75,6 +80,18 @@ serve_app() {
   wait_for_readings_and_rules_cycle
   start_web "$SIDE"
   wait
+}
+
+stop_app() {
+  stop_stack
+  stop_process_group "$RELEASE_SOURCE_PROCESS"
+}
+
+# SHOWCASE_WITHOUT_MIRROR=1 is a box with no mirror, such as a follower: Sync now has no folder to leave a request in.
+without_mirror_when_asked() {
+  if [[ "${SHOWCASE_WITHOUT_MIRROR:-0}" == 1 ]]; then
+    EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_MIRROR_SYNC_REQUESTS=$WORK_DIR/no-mirror-on-this-box")
+  fi
 }
 
 require_database_absent() {

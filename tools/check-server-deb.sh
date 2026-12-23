@@ -49,6 +49,7 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   RECORD="$STATE_DIRECTORY/applied-migrations.json"
   STEP_LOG=/var/log/tempestas-check.log
   BOOT_WAIT_SECONDS=90
+  SYNC_REQUEST_FOLDER=/var/lib/tempestas-mirror-sync/requests
 
   announce() { echo "  $*"; }
   fail() { echo "FAILED: $*" >&2; tail -n 30 "$STEP_LOG" >&2; exit 1; }
@@ -170,6 +171,14 @@ ANSWERS
       grep -qx "$topic bench" "$heard" || fail "the node login did not receive $topic from the server login"
     done
   }
+  post_sync_now() {
+    "$NODE" -e "fetch(\"http://127.0.0.1:7000/api/system/sync-now\", { method: \"POST\" }).then((response) => console.log(response.status))"
+  }
+  require_sync_now_answer() {
+    local answer
+    answer="$(post_sync_now)"
+    [ "$answer" = "$1" ] || fail "Sync now answered $answer, not $1, $2"
+  }
   delete_node_login() {
     mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient "$(read_agent_setting MQTT_USERNAME)" >/dev/null 2>&1
   }
@@ -244,6 +253,23 @@ ANSWERS
   require_server_subscribed
   require_node_kept_to_its_own_topics
   require_node_receives_its_commands
+
+  announce "Sandboxing the server, which may write outside its state only to the mirror'"'"'s Sync now requests"
+  test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "-$SYNC_REQUEST_FOLDER" ||
+    fail "the server unit may write somewhere other than its state and $SYNC_REQUEST_FOLDER"
+  test "$(systemctl show --property=ProtectSystem --value tempestas-server)" = strict || fail "the server unit no longer protects the system"
+  require_sync_now_answer 503 "on a box with no mirror"
+  install -d -m 0755 -o root -g root "${SYNC_REQUEST_FOLDER%/requests}"
+  install -d -m 0700 -o tempestas -g tempestas "$SYNC_REQUEST_FOLDER"
+  require_sync_now_answer 503 "before the server restarts to see the folder"
+  systemctl restart tempestas-server
+  require_healthy
+  require_sync_now_answer 202 "once the mirror'"'"'s folder is there"
+  test -f "$SYNC_REQUEST_FOLDER/request" || fail "Sync now left no request"
+  require_sync_now_answer 409 "while a request waits"
+  rm -rf "${SYNC_REQUEST_FOLDER%/requests}"
+  systemctl restart tempestas-server
+  require_healthy
 
   announce "Reconfiguring the new system, which keeps its logins"
   leader_password="$(read_setting MQTT_PASSWORD)"

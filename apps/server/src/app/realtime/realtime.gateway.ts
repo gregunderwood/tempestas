@@ -12,6 +12,7 @@ import {
   type Device,
   type Node,
   type Reading,
+  type ReleaseStatus,
   type RulesCycle,
   type SystemStatus,
   type UnsentSystemStatus,
@@ -34,6 +35,7 @@ export class RealtimeGateway
   // Per sensor: replayed per node, a new dashboard would show one probe per node until the others spoke.
   private lastReadingBySensor = new Map<string, Reading>();
   private lastStatus: UnsentSystemStatus | null = null;
+  private releaseStatus: ReleaseStatus | null = null;
   private latestRulesCycle: RulesCycle | null = null;
   private connectedClientCount = 0;
 
@@ -80,6 +82,17 @@ export class RealtimeGateway
     this.emit(REALTIME_EVENTS.systemStatus, this.stampSentAt(status));
   }
 
+  // Pushed at once, not at the next rules cycle, so Sync now's outcome reaches the page as soon as it is read.
+  publishReleaseStatus(release: ReleaseStatus): void {
+    this.releaseStatus = release;
+    if (this.lastStatus) {
+      this.emit(
+        REALTIME_EVENTS.systemStatus,
+        this.stampSentAt(this.lastStatus),
+      );
+    }
+  }
+
   publishRulesCycle(cycle: RulesCycle): void {
     this.latestRulesCycle = cycle;
     this.emit(REALTIME_EVENTS.rulesCycle, cycle);
@@ -113,7 +126,11 @@ export class RealtimeGateway
   }
 
   private stampSentAt(status: UnsentSystemStatus): SystemStatus {
-    return { ...status, sentAt: this.clock.now().toISOString() };
+    return {
+      ...status,
+      release: this.releaseStatus,
+      sentAt: this.clock.now().toISOString(),
+    };
   }
 
   // Never throws: every caller is mid-way through an ingest, a relay write or an evaluation.

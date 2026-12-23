@@ -1,0 +1,12 @@
+# The tempestas user can ask the mirror to sync only by writing this file; it cannot start any unit itself.
+
+[Unit]
+Description=Watch for a Sync now the app asks the tempestas mirror for
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%%20Mirror.md
+
+[Path]
+PathExists=/var/lib/tempestas-mirror-sync/requests/request
+Unit=tempestas-mirror-sync-request.service
+
+[Install]
+WantedBy=paths.target

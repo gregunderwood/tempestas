@@ -5,6 +5,7 @@ import {
   type DayNightStats,
   type Node,
   type Reading,
+  type ReleaseStatus,
   type StuckOnControl,
   type SystemStatus,
   type Zone,
@@ -128,7 +129,34 @@ export function buildSystemStatus(now: Date): SystemStatus {
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: null,
+    release: buildReleaseStatus(now),
     sentAt: now.toISOString(),
+  };
+}
+
+export function buildReleaseStatus(now: Date): ReleaseStatus {
+  return {
+    runningVersion: '0.4.0',
+    available: {
+      version: '0.5.0',
+      signedAt: now.toISOString(),
+      notes: 'Heaters now say why they are on.',
+      packages: [
+        { name: 'tempestas-agent', version: '1.6.1' },
+        { name: 'tempestas-server', version: '0.5.0' },
+      ],
+    },
+    isNewerAvailable: true,
+    sourceProblem: null,
+    readAt: now.toISOString(),
+    mirrorSync: {
+      outcome: 'synced',
+      message:
+        'Serving v0.5.0: 2 packages, each checked against its signed index.',
+      attemptedAt: now.toISOString(),
+      lastSyncedAt: now.toISOString(),
+    },
+    lastUpgrade: null,
   };
 }
 

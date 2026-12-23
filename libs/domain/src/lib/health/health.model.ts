@@ -1,5 +1,6 @@
 import type { DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
+import type { ReleaseStatus } from '../system/release-status.model';
 
 /** A server that is up but has stopped evaluating rules reports `degraded`. */
 export interface HealthReport {
@@ -13,6 +14,8 @@ export interface HealthReport {
   productVersion: string | null;
   /** The hub–site contract this leader and its dashboard speak, as major.minor. */
   hubContract: string;
+  /** Never part of the verdict: a mirror that cannot sync is not a greenhouse in trouble. Null until first read. */
+  release: ReleaseStatus | null;
   uptimeSeconds: number;
   nodes: { total: number; online: number; pending: number };
   readings: { latestAt: string | null; ageSeconds: number | null };

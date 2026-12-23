@@ -1,0 +1,86 @@
+#!/bin/bash
+# Run as root by tempestas-mirror-sync-request.service when the tempestas user asks for Sync now; see
+# docs/Infrastructure/Apt Mirror.md. It starts tempestas-mirror-sync and nothing else.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+STATE_FOLDER=/var/lib/tempestas-mirror-sync
+REQUEST_FILE="$STATE_FOLDER/requests/request"
+TAKEN_REQUEST_FILE="$STATE_FOLDER/taken-request"
+REQUEST_COPY_FILE="$STATE_FOLDER/request-copy"
+REQUEST_BYTE_LIMIT=256
+REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
+SYNC_SERVICE=tempestas-mirror-sync.service
+SYNC_TIMER=tempestas-mirror-sync.timer
+
+request_id=""
+
+# A refused request is an answer, not a failure of the unit, so the path unit keeps watching.
+refuse() {
+  rm -f "$REQUEST_COPY_FILE"
+  echo "REFUSED: $1"
+  exit 0
+}
+
+# Moved out of the folder the tempestas user owns before anything reads it, so it cannot be swapped underneath.
+take_request() {
+  rm -rf "${TAKEN_REQUEST_FILE:?}"
+  mv -f -T "$REQUEST_FILE" "$TAKEN_REQUEST_FILE"
+}
+
+is_plain_file() {
+  [ ! -L "$TAKEN_REQUEST_FILE" ] && [ -f "$TAKEN_REQUEST_FILE" ] && [ "$(stat -c %h "$TAKEN_REQUEST_FILE")" = 1 ]
+}
+
+# The moved file is still the tempestas user's, who may hold it open, so it is read once into root's own copy.
+copy_request() {
+  rm -f "$REQUEST_COPY_FILE"
+  (umask 077 && head -c "$((REQUEST_BYTE_LIMIT + 1))" -- "$TAKEN_REQUEST_FILE" >"$REQUEST_COPY_FILE")
+  rm -f "$TAKEN_REQUEST_FILE"
+}
+
+is_small() {
+  [ "$(stat -c %s "$REQUEST_COPY_FILE")" -le "$REQUEST_BYTE_LIMIT" ]
+}
+
+has_only_printable_text() {
+  [ "$(LC_ALL=C tr -d '\n -~' <"$REQUEST_COPY_FILE" | wc -c)" = 0 ]
+}
+
+has_one_line() {
+  [ "$(wc -l <"$REQUEST_COPY_FILE")" -le 1 ] && [ "$(grep -c '' "$REQUEST_COPY_FILE")" = 1 ]
+}
+
+read_request() {
+  local line
+  if ! is_plain_file; then
+    rm -rf "${TAKEN_REQUEST_FILE:?}"
+    refuse "The request is not a plain file."
+  fi
+  copy_request
+  is_small || refuse "The request is longer than $REQUEST_BYTE_LIMIT bytes."
+  has_only_printable_text || refuse "The request holds characters other than printable text."
+  has_one_line || refuse "The request is not one line."
+  IFS= read -r line <"$REQUEST_COPY_FILE" || true
+  [[ "$line" =~ $REQUEST_ID_PATTERN ]] || refuse "The request is not one request id of letters, digits and dashes."
+  request_id="$line"
+  rm -f "$REQUEST_COPY_FILE"
+}
+
+# A mirror turned off by hand stays off: Sync now never turns it back on.
+require_mirror_on() {
+  systemctl is-enabled --quiet "$SYNC_TIMER" ||
+    refuse "The mirror is turned off on this box, so Sync now starts nothing."
+}
+
+start_sync() {
+  systemctl start --no-block "$SYNC_SERVICE"
+  echo "Sync now $request_id: started $SYNC_SERVICE."
+}
+
+[ -e "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ] || exit 0
+take_request
+read_request
+require_mirror_on
+start_sync

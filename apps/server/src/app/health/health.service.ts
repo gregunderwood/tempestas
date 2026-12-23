@@ -7,6 +7,7 @@ import {
   HUB_CONTRACT,
   type HealthReport,
   type QuietSensor,
+  type ReleaseStatus,
   type RisingMetric,
   type RulesEvaluation,
   type StuckOnControl,
@@ -33,6 +34,7 @@ import {
   secondsSince,
 } from '../readings/quiet-sensors';
 import { RulesService } from '../rules/rules.service';
+import { SystemStatusService } from '../system/system-status.service';
 import { collectStaleRoles } from '../rules/stale-roles';
 import { RISE_THRESHOLDS } from '../rules/stuck-on-check';
 import { describeTimezoneDisagreement } from './timezone-agreement';
@@ -71,6 +73,7 @@ export class HealthService {
     private readonly timezones: TimezoneCheckService,
     private readonly environment: EnvironmentSetting,
     private readonly quietSensors: QuietSensors,
+    private readonly systemStatus: SystemStatusService,
   ) {}
 
   async check(): Promise<HealthReport> {
@@ -78,7 +81,10 @@ export class HealthService {
 
     // Without the database, report what is knowable rather than a 500.
     if (!(await this.isDatabaseReachable())) {
-      return unreachableDatabaseReport(this.environment.name);
+      return unreachableDatabaseReport(
+        this.environment.name,
+        this.systemStatus.findReleaseStatus(),
+      );
     }
 
     const problems: string[] = [];
@@ -123,6 +129,7 @@ export class HealthService {
       releaseId: RELEASE_ID,
       productVersion: PRODUCT_VERSION,
       hubContract: HUB_CONTRACT_VERSION,
+      release: this.systemStatus.findReleaseStatus(),
       uptimeSeconds: Math.round(process.uptime()),
       nodes: counts,
       readings: {
@@ -172,7 +179,10 @@ export class HealthService {
   }
 }
 
-function unreachableDatabaseReport(environment: EnvironmentName): HealthReport {
+function unreachableDatabaseReport(
+  environment: EnvironmentName,
+  release: ReleaseStatus | null,
+): HealthReport {
   return {
     status: 'degraded',
     db: false,
@@ -180,6 +190,7 @@ function unreachableDatabaseReport(environment: EnvironmentName): HealthReport {
     releaseId: RELEASE_ID,
     productVersion: PRODUCT_VERSION,
     hubContract: HUB_CONTRACT_VERSION,
+    release,
     uptimeSeconds: Math.round(process.uptime()),
     nodes: { total: 0, online: 0, pending: 0 },
     readings: { latestAt: null, ageSeconds: null },

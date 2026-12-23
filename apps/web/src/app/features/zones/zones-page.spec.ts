@@ -147,6 +147,7 @@ function statusWhile(isLeading: boolean): SystemStatus {
     nodesPending: 0,
     isLeading,
     lastEvaluationAt: null,
+    release: null,
     sentAt: NOW.toISOString(),
   };
 }

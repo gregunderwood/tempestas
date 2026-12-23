@@ -21,6 +21,7 @@ import { RulesModule } from './rules/rules.module';
 import { ZonesModule } from './zones/zones.module';
 import { ZoneHistoryModule } from './zone-history/zone-history.module';
 import { HealthModule } from './health/health.module';
+import { SystemModule } from './system/system.module';
 
 const WEB_BUNDLE_DIRECTORY = join(__dirname, '..', 'web');
 
@@ -55,6 +56,7 @@ const RUNAWAY_CLIENT_LIMIT = { ttl: 60_000, limit: 300 };
     ZonesModule,
     ZoneHistoryModule,
     HealthModule,
+    SystemModule,
     AgentReleasesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

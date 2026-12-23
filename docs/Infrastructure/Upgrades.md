@@ -24,6 +24,8 @@ move a whole box with a release request.
 - [../../apps/upgrade/packaging/](../../apps/upgrade/packaging/) — the unit, the path unit that starts it, and the install scripts
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
 - [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, release requests, refusals, tampering, what the `tempestas` user cannot do, removal and purge
+- [../../libs/release-source/](../../libs/release-source/) — reads which release a box's apt source offers, from its signed index; shared by the server and the hub
+- [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, and Sync now
 
 ## How it works
 
@@ -144,6 +146,54 @@ first error, or the run was stopped, timed out after 30 minutes or was killed) o
 the file never repeats what was refused. `journalctl -u tempestas-upgrade` shows apt's full
 output. Only a power cut mid-run leaves `installing` behind, until the next request.
 
+### What a box can upgrade to
+
+A release on GitHub that the box's mirror has not synced yet cannot be installed, so the server
+learns what is available from the source apt installs from, never from GitHub. Every five minutes
+it reads its tempestas apt source, `/etc/apt/sources.list.d/tempestas.sources`:
+
+1. `InRelease` from the source's URI, checked with `gpgv` against
+   `/usr/share/keyrings/tempestas-archive-keyring.gpg`, as apt checks it;
+2. `Packages`, checked against the hash the signed `InRelease` gives;
+3. the newest release tag under `pool/`, and for each package the highest version for this box's
+   architecture, which is what apt would install;
+4. beside a mirror's `release/`, its `release-notes.json` and `sync-status.json`, described in
+   [Apt Mirror](Apt%20Mirror.md#what-a-box-reads-beside-the-release).
+
+With the version it runs and the last outcome in `status.json`, that is the box's **release
+status**, in `GET /api/health` as `release` and pushed over the socket in `system:status` (see
+[Realtime](Realtime.md)). `isNewerAvailable` is true only when both versions are known and the
+source's is newer by semantic version order; a build from a checkout, such as `0.4.0+3.gec887cd`,
+counts as `0.4.0`.
+
+Reading installs and upgrades nothing. A source that cannot be read, a signature that does not
+check out or a mirror whose sync failed is reported, with the reason in `sourceProblem` or
+`mirrorSync`, and logged once until it clears. It never holds up the server's start or the rules
+loop, which do not wait on it, and never makes the health verdict `degraded`: a mirror that cannot
+reach GitHub is not a greenhouse in trouble. A mirror that keeps serving an older release because
+its syncs fail shows its last good sync time beside `failed`, never as up to date.
+
+The server reads these from its settings, which a stand-in can move: `TEMPESTAS_APT_SOURCE_FILE`,
+`TEMPESTAS_ARCHIVE_KEYRING`, `TEMPESTAS_UPGRADE_STATUS_FILE`, `TEMPESTAS_MIRROR_SYNC_REQUESTS` and
+`TEMPESTAS_PACKAGE_ARCHITECTURE`. The showcase app and `tools/e2e-stack.sh` point them at
+[../../tools/lib/stand-in-release-source.mjs](../../tools/lib/stand-in-release-source.mjs), which
+signs an index with a throwaway key and moves to its next release on `POST /stand-in/next-release`.
+
+### Sync now
+
+`POST /api/system/sync-now` asks this box's mirror to sync at once rather than at its next timer,
+so a release tagged a minute ago can be offered now. Like an upgrade, the server only leaves a
+request, `/var/lib/tempestas-mirror-sync/requests/request`, and a root unit from the mirror package
+takes it, as described in [Apt Mirror](Apt%20Mirror.md#sync-now). It answers:
+
+- **202** with `requestedAt` once the request is left. The server then reads its source every five
+  seconds until the mirror records a sync that started after it, for up to three minutes.
+- **409** `SYNC_ALREADY_REQUESTED` while an earlier request still waits to be taken.
+- **503** `SYNC_NOW_UNAVAILABLE` on a box with no mirror, such as a follower, rather than leaving a
+  request nothing will read; and when the server cannot write the folder. The server's unit may
+  write there and nowhere else outside its state, with `ReadWritePaths=-`, so a mirror installed
+  after the server started needs `systemctl restart tempestas-server` once before Sync now works.
+
 ### Installing it
 
 The agent and server packages depend on it, so it comes with them, from the mirror or beside them
@@ -185,4 +235,5 @@ with no route out but a repository on the box signed by a throwaway key.
 ## When to update this file
 
 When the request's format, the packages it may name, how a release's versions are read, the state
-folder, `status.json`, or what the unit runs change.
+folder, `status.json`, or what the unit runs change; and when how the server reads what its source
+offers, its release status or Sync now change.
