@@ -224,9 +224,10 @@ ANSWERS
 
   announce "Starting a new system at the prompts, which sets up the broker, its logins and the agent login on this box"
   echo "TEMPESTAS_HAND_ADDED=kept" >>"$ENVIRONMENT_FILE"
+  lines_logged_before_leading="$(wc -l <"$STEP_LOG")"
   reconfigure_at_prompts 2 || fail "starting a new system failed"
   test ! -e "$TEMPESTAS_SOURCE_FILE" || fail "a leader without the mirror package was pointed at a mirror"
-  grep -qF "This box runs no apt mirror" "$STEP_LOG" || fail "a leader without the mirror package was not told to install it"
+  grep -qF "This box runs no apt mirror" < <(tail -n "+$((lines_logged_before_leading + 1))" "$STEP_LOG") || fail "a leader without the mirror package was not told to install it"
   test "$(read_setting CONTROLLER_ROLE)" = leader || fail "a new system does not lead"
   test "$(read_setting MQTT_URL)" = "$LOCAL_BROKER_URL" || fail "a new system does not use its own broker"
   test "$(read_setting TEMPESTAS_HAND_ADDED)" = kept || fail "reconfiguring dropped a hand-added setting"
