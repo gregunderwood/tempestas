@@ -215,6 +215,43 @@ tools/demo-box/purge-box.sh taldain         # what it would take away
 tools/demo-box/purge-box.sh --yes taldain   # purge, then check it is blank
 ```
 
+### A hub demo through a tunnel
+
+A box's own hub signs people in only at `http://localhost:7100`
+([Hub](Infrastructure/Hub.md#on-a-box-of-your-own)), so its demos record through an SSH tunnel:
+
+```bash
+tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain
+```
+
+When other sessions share the box, run it under the lock they take for that box:
+`flock <the box's lock file> tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain`.
+
+- **localhost is a dev box only at the near end of a checked tunnel.** It is in `demos.devBoxes`,
+  but a tunnel could lead to any box, so the demo config refuses `localhost` unless
+  `TEMPESTAS_DEMO_TUNNEL_BOX` names a dev box, and the purge refuses this machine outright.
+- **The script checks the far end before it opens the tunnel.** It refuses any box the purge
+  would, and refuses unless the box answers by that hostname, port 7100 on its loopback is held by
+  the `tempestas-hub` unit's own process, and the hub answers healthy. It refuses, too, when
+  something on this machine already listens on 7100. Then it opens the tunnel, records with
+  `ptah walkthrough --local --box http://localhost:7100`, and closes the tunnel.
+- **The sign-in is the owner's own.** Google refuses a browser under automation, so once the
+  tunnel is up the script opens a plain Chrome window with a fresh profile at the hub's sign-in
+  page. The owner signs in with Google there himself, then closes the window, or presses Enter if
+  Chrome stays open after its window closes; after ten minutes the script gives up. It keeps
+  only the hub's own `localhost` session cookies, in a mode-600 file in a private temporary
+  folder, deletes the profile with Google's cookies in it, and records with that session. The
+  demo starts on the signed-in sites page and its caption says the owner signed in just before.
+  The folder is deleted when the script exits, so each recording needs a fresh sign-in. Nothing
+  stands in for Google, and the cookies are never printed.
+- **No hub session outlives the recording.** Deleting a file does not wipe it, so on every exit,
+  failed or interrupted ones too, the script first signs the kept session out on the hub
+  (`POST /api/auth/sign-out`) while the tunnel still reaches it, then closes the tunnel. Sign-out
+  finds the session even from a refresh token the walkthrough has since rotated away. If the hub
+  does not sign it out, the script says so, and the owner ends it with `DELETE /api/sessions/<id>`.
+- The owner sees and opens a site only with a viewer grant of his own:
+  `sudo tempestas-hub grant-viewer <slug> <the owner's email>` on the box, once.
+
 The install chapter is a typed session on the dev box, recorded only under `--local`:
 
 ```bash

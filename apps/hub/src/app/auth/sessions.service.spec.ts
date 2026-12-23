@@ -134,6 +134,19 @@ describe('SessionsService', () => {
     expect(await sessions.findSessionIdToEnd(undefined, undefined)).toBeNull();
   });
 
+  it('finds the session to end by a refresh token that has since been rotated away', async () => {
+    const first = await sessions.start('person-visitor', null);
+    await sessions.refresh(first.refreshToken);
+    tables.clock.advanceMilliseconds(ACCESS_TOKEN_LIFETIME_MS);
+    const sessionId = await sessions.findSessionIdToEnd(
+      first.accessToken,
+      first.refreshToken,
+    );
+    expect(sessionId).toBe(first.sessionId);
+    await sessions.endSession(first.sessionId);
+    expect(await sessions.findSignedInPerson(first.sessionId)).toBeNull();
+  });
+
   it('lists live sessions for the owner and revokes one at once', async () => {
     const issued = await sessions.start('person-visitor', 'Firefox');
     const ended = await sessions.start('person-visitor', null);

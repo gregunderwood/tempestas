@@ -267,7 +267,7 @@
     "suffix": ".demo.ts",
     "record": "tools/with-ptah.sh npx playwright test --config apps/web-e2e/playwright.demo.config.ts",
     "recordingsFolder": "dist/showcase/local/demos",
-    "devBoxes": ["taldain"]
+    "devBoxes": ["taldain", "localhost"]
   },
   "evidenceDependencies": {
     "scenario-comparison": [

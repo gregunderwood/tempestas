@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-demo-box-rule.sh
-# Lists the browser demos against every host the adapter names: each refused host, and each dev box given only in the old DEMO_BOX_URL, must be refused before a browser opens, and each dev box must list the demos. The dev-box purge must refuse each refused host before it reaches ssh.
+# Lists the browser demos against every host the adapter names: each refused host, and each dev box given only in the old DEMO_BOX_URL, must be refused before a browser opens, and each dev box must list the demos, localhost only as the near end of a checked tunnel. The dev-box purge and the hub tunnel must refuse each refused host, and this machine, before they reach ssh.
 
 set -euo pipefail
 
@@ -11,6 +11,9 @@ readonly DEMO_PORT=7000
 readonly REFUSAL_MARK="refusing to record:"
 readonly PURGE_SCRIPT="tools/demo-box/purge-box.sh"
 readonly PURGE_REFUSAL_MARK="refusing to purge:"
+readonly TUNNEL_SCRIPT="tools/demo-box/record-through-hub-tunnel.sh"
+readonly TUNNELLED_BOX_VARIABLE="TEMPESTAS_DEMO_TUNNEL_BOX"
+readonly ASK_PTAH_IF_LOOPBACK="import(require('node:url').pathToFileURL(require.resolve('ptah/config')).href).then((config) => process.exit(config.isLoopbackName(process.argv[1]) ? 0 : 1))"
 readonly FAKE_SSH_MARK="the purge reached ssh"
 FAKE_SSH_FOLDER=""
 
@@ -22,18 +25,56 @@ main() {
   local host
   for host in $(read_hosts '.terminal.refusedHosts'); do
     expect_refused "$host" PTAH_BOX_URL="$(box_address "$host")" || failures=$((failures + 1))
-    expect_purge_refused "$host" || failures=$((failures + 1))
+    expect_refused_before_ssh "$PURGE_SCRIPT" "$PURGE_REFUSAL_MARK" "$host" || failures=$((failures + 1))
+    expect_refused_before_ssh "$TUNNEL_SCRIPT" "$REFUSAL_MARK" "$host" demo || failures=$((failures + 1))
   done
   for host in $(read_hosts '.demos.devBoxes'); do
-    expect_listed "$host" || failures=$((failures + 1))
+    if is_loopback "$host"; then
+      check_loopback_dev_box "$host" || failures=$((failures + 1))
+    else
+      expect_listed "$host" PTAH_BOX_URL="$(box_address "$host")" || failures=$((failures + 1))
+    fi
     expect_refused "$host given only as DEMO_BOX_URL" DEMO_BOX_URL="$(box_address "$host")" ||
       failures=$((failures + 1))
   done
   ((failures == 0)) || {
-    echo "check-demo-box-rule: $failures host(s) checked wrongly by $DEMO_CONFIG" >&2
+    echo "check-demo-box-rule: $failures check(s) failed against $DEMO_CONFIG, $PURGE_SCRIPT and $TUNNEL_SCRIPT" >&2
     exit 1
   }
-  echo "check-demo-box-rule: the demo config refuses every refused host and the old DEMO_BOX_URL, and lists the demos on every dev box; the purge refuses every refused host before it reaches ssh."
+  echo "check-demo-box-rule: the demo config refuses every refused host and the old DEMO_BOX_URL, lists the demos on every dev box, and on localhost only through a tunnel to a dev box; the purge and the hub tunnel refuse every refused host and this machine before they reach ssh."
+}
+
+is_loopback() {
+  tools/with-ptah.sh node -e "$ASK_PTAH_IF_LOOPBACK" "$1"
+}
+
+first_remote_dev_box() {
+  local host
+  for host in $(read_hosts '.demos.devBoxes'); do
+    is_loopback "$host" || {
+      echo "$host"
+      return
+    }
+  done
+}
+
+# localhost could be a tunnel to any box, so the demos list there only when the tunnel names a dev box at its far end.
+check_loopback_dev_box() {
+  local host="$1"
+  local address remote_box production_box failures=0
+  address="$(box_address "$host")"
+  remote_box="$(first_remote_dev_box)"
+  production_box="$(read_hosts '.terminal.refusedHosts' | head -n 1)"
+  expect_refused "$host with no tunnel named" PTAH_BOX_URL="$address" || failures=$((failures + 1))
+  expect_refused "$host tunnelled to itself" PTAH_BOX_URL="$address" "$TUNNELLED_BOX_VARIABLE=$host" ||
+    failures=$((failures + 1))
+  expect_refused "$host tunnelled to $production_box" PTAH_BOX_URL="$address" \
+    "$TUNNELLED_BOX_VARIABLE=$production_box" || failures=$((failures + 1))
+  expect_listed "$host tunnelled to $remote_box" PTAH_BOX_URL="$address" \
+    "$TUNNELLED_BOX_VARIABLE=$remote_box" || failures=$((failures + 1))
+  expect_refused_before_ssh "$PURGE_SCRIPT" "$PURGE_REFUSAL_MARK" "$host" || failures=$((failures + 1))
+  expect_refused_before_ssh "$TUNNEL_SCRIPT" "$REFUSAL_MARK" "$host" demo || failures=$((failures + 1))
+  ((failures == 0))
 }
 
 read_hosts() {
@@ -45,7 +86,7 @@ box_address() {
 }
 
 list_demos_with() {
-  env -u PTAH_BOX_URL -u DEMO_BOX_URL "$@" \
+  env -u PTAH_BOX_URL -u DEMO_BOX_URL -u "$TUNNELLED_BOX_VARIABLE" "$@" \
     tools/with-ptah.sh npx playwright test -c "$DEMO_CONFIG" --list 2>&1
 }
 
@@ -70,23 +111,27 @@ make_fake_ssh() {
   chmod +x "$FAKE_SSH_FOLDER/ssh"
 }
 
-expect_purge_refused() {
+expect_refused_before_ssh() {
+  local script="$1" refusal_mark="$2" host="$3"
+  shift 3
   local output
-  if output="$(PATH="$FAKE_SSH_FOLDER:$PATH" "$PURGE_SCRIPT" "$1" 2>&1)"; then
-    echo "check-demo-box-rule: $1 is a refused host, but the purge went ahead" >&2
+  if output="$(PATH="$FAKE_SSH_FOLDER:$PATH" "$script" "$host" "$@" 2>&1)"; then
+    echo "check-demo-box-rule: $script should refuse $host, but went ahead" >&2
     return 1
   fi
-  if grep -q "$FAKE_SSH_MARK" <<<"$output" || ! grep -q "$PURGE_REFUSAL_MARK" <<<"$output"; then
-    echo "check-demo-box-rule: the purge of $1 was not refused before ssh:" >&2
+  if grep -q "$FAKE_SSH_MARK" <<<"$output" || ! grep -q "$refusal_mark" <<<"$output"; then
+    echo "check-demo-box-rule: $script did not refuse $host before ssh:" >&2
     echo "$output" >&2
     return 1
   fi
 }
 
 expect_listed() {
+  local description="$1"
+  shift
   local output
-  output="$(list_demos_with PTAH_BOX_URL="$(box_address "$1")")" || {
-    echo "check-demo-box-rule: $1 is a dev box, but the demo config refused it:" >&2
+  output="$(list_demos_with "$@")" || {
+    echo "check-demo-box-rule: $description is a dev box, but the demo config refused it:" >&2
     echo "$output" >&2
     return 1
   }
