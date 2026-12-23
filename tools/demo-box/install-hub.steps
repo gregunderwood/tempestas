@@ -32,9 +32,7 @@ wait gunderwood@taldain:
 say And it serves its own sign-in page over the LAN, with no web server in front of it.
 type curl -s "http://$(hostname -I | cut -d' ' -f1):7100/" | grep -o '<title>[^<]*</title>'
 wait gunderwood@taldain:
-say Invite the owner, enter this box as a site, and grant the owner a view of it.
-type sudo tempestas-hub invite owner@example.com
-wait gunderwood@taldain:
+say The hub made the owner when it started. Enter this box as a site, and grant the owner a view of it.
 type sudo tempestas-hub add-site taldain 127.0.0.1 Taldain
 wait gunderwood@taldain:
 type sudo tempestas-hub grant-viewer taldain owner@example.com

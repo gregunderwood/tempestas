@@ -132,8 +132,18 @@ keep_unmanaged_settings() {
   fi
 }
 
-# Root-only, swapped in whole so no reader sees half a file, and left untouched when nothing in it changed.
+has_current_settings() {
+  [ -f "$HUB_ENVIRONMENT_FILE" ] && [ -z "$(write_missing_defaults)" ] &&
+    write_managed_settings | while IFS= read -r managed_line; do
+      grep -qxF "$managed_line" "$HUB_ENVIRONMENT_FILE" || exit 1
+    done
+}
+
+# Root-only, swapped in whole so no reader sees half a file, and left as it is, order and all, when nothing is missing.
 write_hub_environment() {
+  if has_current_settings; then
+    return
+  fi
   partial_file="$HUB_ENVIRONMENT_FILE.partial"
   (
     umask 077
@@ -144,10 +154,6 @@ write_hub_environment() {
     } >"$partial_file"
   )
   chown root:root "$partial_file"
-  if cmp -s "$partial_file" "$HUB_ENVIRONMENT_FILE"; then
-    rm "$partial_file"
-    return
-  fi
   mv "$partial_file" "$HUB_ENVIRONMENT_FILE"
 }
 
