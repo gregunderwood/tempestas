@@ -146,6 +146,7 @@ const SOURCE_THAT_CANNOT_BE_READ: ReleaseStatus = {
     lastSyncedAt: null,
   },
   lastUpgrade: null,
+  pendingUpgrade: null,
 };
 
 describe('HealthService', () => {

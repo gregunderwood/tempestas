@@ -1,0 +1,142 @@
+import { writeFileSync } from 'node:fs';
+import type { Page, WebSocket } from '@playwright/test';
+import { REALTIME_EVENTS, type SystemStatus } from '@tempestas/domain';
+import { expect, test } from '../support/stack';
+import { offerNextRelease } from '../support/stand-in-release';
+
+// Runs against tools/e2e-stack.sh: the server runs 0.4.0 under the stand-in upgrade unit, which restarts it onto 0.5.0.
+const NEXT_RELEASE = '0.5.0';
+const UPGRADE = `Upgrade to ${NEXT_RELEASE}`;
+const INSTALLED = `Installed ${NEXT_RELEASE}, was 0.4.0`;
+const SOCKET_IO_EVENT_PREFIX = '42';
+const SOCKET_PATH = '/socket.io/';
+const API_PATH = '/api/';
+const UPGRADE_REQUEST = 'POST /api/system/upgrade';
+const STATUS_PATHS = ['/api/health', '/api/system'];
+const TIMELINE_FILE = 'system-upgrade-timeline.json';
+// Installing, a restart and the first status after it; the stand-in takes about ten seconds in all.
+const OUTCOME_WITHIN_MILLISECONDS = 90_000;
+// The source is read every five minutes unless a Sync now waits, as it does not when an earlier spec left one.
+const OFFER_WITHIN_MILLISECONDS = 6 * 60_000;
+
+interface TimelineEntry {
+  secondsSincePressed: number;
+  event: string;
+  detail: string;
+}
+
+function readSocketEvent(payload: string | Buffer): [string, unknown] | null {
+  const text = payload.toString();
+  if (!text.startsWith(SOCKET_IO_EVENT_PREFIX)) {
+    return null;
+  }
+  const [event, body] = JSON.parse(text.slice(SOCKET_IO_EVENT_PREFIX.length));
+  return [event, body];
+}
+
+function describeRelease(status: SystemStatus): string {
+  const release = status.release;
+  if (!release) return 'no release status yet';
+  const lastUpgrade = release.lastUpgrade;
+  const pending = release.pendingUpgrade
+    ? `, request ${release.pendingUpgrade.request} waits`
+    : '';
+  const outcome = lastUpgrade
+    ? `, last upgrade ${lastUpgrade.request} ${lastUpgrade.state}`
+    : '';
+  return `runs ${release.runningVersion}${pending}${outcome}`;
+}
+
+/** Every socket open and close, every system status, and every API request, from the press on. */
+function recordTimeline(page: Page): {
+  timeline: TimelineEntry[];
+  markPressed(): void;
+} {
+  const timeline: TimelineEntry[] = [];
+  let pressedAt: number | null = null;
+  const record = (event: string, detail: string): void => {
+    if (pressedAt === null) return;
+    timeline.push({
+      secondsSincePressed: (Date.now() - pressedAt) / 1000,
+      event,
+      detail,
+    });
+  };
+  page.on('websocket', (socket: WebSocket) => {
+    if (!socket.url().includes(SOCKET_PATH)) return;
+    record('socket open', socket.url());
+    socket.on('close', () => record('socket closed', socket.url()));
+    socket.on('framereceived', ({ payload }) => {
+      const socketEvent = readSocketEvent(payload);
+      if (socketEvent?.[0] !== REALTIME_EVENTS.systemStatus) return;
+      record(
+        REALTIME_EVENTS.systemStatus,
+        describeRelease(socketEvent[1] as SystemStatus),
+      );
+    });
+  });
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith(API_PATH)) return;
+    record('api request', `${request.method()} ${url.pathname}`);
+  });
+  return { timeline, markPressed: () => (pressedAt = Date.now()) };
+}
+
+// A refetch of devices on reconnecting is not polling; asking the server how the upgrade goes would be.
+function isStatusRequest(entry: TimelineEntry): boolean {
+  return (
+    entry.event === 'api request' &&
+    entry.detail !== UPGRADE_REQUEST &&
+    STATUS_PATHS.some((path) => entry.detail.includes(path))
+  );
+}
+
+function upgradeButton(page: Page, label = UPGRADE) {
+  return page
+    .locator('.release-card button')
+    .filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) });
+}
+
+test('the System page follows an upgrade through the server restart to its outcome', async ({
+  page,
+  stackApi,
+}, testInfo) => {
+  test.setTimeout(OFFER_WITHIN_MILLISECONDS + 2 * OUTCOME_WITHIN_MILLISECONDS);
+  await offerNextRelease(stackApi);
+  const { timeline, markPressed } = recordTimeline(page);
+  let pageLoads = 0;
+  page.on('load', () => (pageLoads += 1));
+
+  await page.goto('/system');
+  await expect(upgradeButton(page)).toBeVisible({
+    timeout: OFFER_WITHIN_MILLISECONDS,
+  });
+  await upgradeButton(page).click();
+  await expect(page.getByRole('note').first()).toContainText('fail-safe');
+  markPressed();
+  await upgradeButton(page).click();
+
+  await expect(page.getByRole('status')).toContainText(INSTALLED, {
+    timeout: OUTCOME_WITHIN_MILLISECONDS,
+  });
+  expect(pageLoads).toBe(1);
+  expect(timeline.map((entry) => entry.event)).toEqual(
+    expect.arrayContaining(['socket closed', 'socket open']),
+  );
+  expect(
+    timeline.filter((entry) => isStatusRequest(entry)),
+    'the page reads the upgrade from the socket alone after the press',
+  ).toEqual([]);
+  const health = await stackApi.get<{ release: { runningVersion: string } }>(
+    '/api/health',
+  );
+  expect(health.release.runningVersion).toBe(NEXT_RELEASE);
+
+  const timelineFile = testInfo.outputPath(TIMELINE_FILE);
+  writeFileSync(timelineFile, JSON.stringify(timeline, null, 2));
+  await testInfo.attach(TIMELINE_FILE, {
+    path: timelineFile,
+    contentType: 'application/json',
+  });
+});

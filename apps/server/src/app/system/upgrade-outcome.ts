@@ -1,4 +1,8 @@
-import type { UpgradeOutcome, UpgradeState } from '@tempestas/domain';
+import type {
+  UpgradedPackage,
+  UpgradeOutcome,
+  UpgradeState,
+} from '@tempestas/domain';
 import { parseObject } from '@tempestas/release-source';
 
 const UPGRADE_STATES: readonly UpgradeState[] = [
@@ -26,8 +30,33 @@ export function parseUpgradeOutcome(text: string): UpgradeOutcome | null {
     version: readText(status['version']),
     state: status['state'],
     reason: readText(status['reason']) ?? '',
+    packages: readPackages(status['packages']),
     updatedAt: status['updatedAt'],
   };
+}
+
+function readPackages(value: unknown): UpgradedPackage[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((upgraded: unknown) => {
+    const name = isRecord(upgraded) ? readText(upgraded['package']) : null;
+    if (!isRecord(upgraded) || !name) {
+      return [];
+    }
+    return [
+      {
+        package: name,
+        previousVersion: readText(upgraded['previousVersion']),
+        version: readText(upgraded['version']),
+        installedVersion: readText(upgraded['installedVersion']),
+      },
+    ];
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isUpgradeState(value: unknown): value is UpgradeState {

@@ -1,6 +1,10 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import type { ReleaseStatus, UpgradeOutcome } from '@tempestas/domain';
+import type {
+  PendingUpgrade,
+  ReleaseStatus,
+  UpgradeOutcome,
+} from '@tempestas/domain';
 import {
   compareReleaseVersions,
   type ReleaseSourceReading,
@@ -13,10 +17,13 @@ import { SystemSettings } from './system-settings';
 export const SYSTEM_CLOCK = Symbol('SYSTEM_CLOCK');
 export const RELEASE_SOURCE_READER = Symbol('RELEASE_SOURCE_READER');
 export const UPGRADE_OUTCOME_READER = Symbol('UPGRADE_OUTCOME_READER');
+export const PENDING_UPGRADE_READER = Symbol('PENDING_UPGRADE_READER');
 
 export type ReleaseSourceReader = () => Promise<ReleaseSourceReading>;
 export type UpgradeOutcomeReader = () => Promise<UpgradeOutcome | null>;
+export type PendingUpgradeReader = () => Promise<PendingUpgrade | null>;
 
+// Also how soon an upgrade's installing and outcome in status.json reach the page.
 export const TICK_MILLISECONDS = 5_000;
 export const READ_INTERVAL_MILLISECONDS = 5 * 60_000;
 // Long enough for a sync that downloads a whole release over a slow line to finish and be read.
@@ -29,6 +36,7 @@ export class SystemStatusService implements OnModuleInit {
   private reading: ReleaseSourceReading | null = null;
   private readAt: Date | null = null;
   private lastUpgrade: UpgradeOutcome | null = null;
+  private pendingUpgrade: PendingUpgrade | null = null;
   private syncRequestedAt: Date | null = null;
   private isReading = false;
   private publishedStatus: string | null = null;
@@ -42,6 +50,8 @@ export class SystemStatusService implements OnModuleInit {
     private readonly readReleaseSource: ReleaseSourceReader,
     @Inject(UPGRADE_OUTCOME_READER)
     private readonly readUpgradeOutcome: UpgradeOutcomeReader,
+    @Inject(PENDING_UPGRADE_READER)
+    private readonly readPendingUpgrade: PendingUpgradeReader,
   ) {}
 
   // Not awaited, so a missing or slow source never holds up the server's start.
@@ -57,6 +67,7 @@ export class SystemStatusService implements OnModuleInit {
     this.isReading = true;
     try {
       this.lastUpgrade = await this.readUpgradeOutcome().catch(() => null);
+      this.pendingUpgrade = await this.readPendingUpgrade().catch(() => null);
       if (this.isSourceReadDue(this.clock.now())) {
         await this.readSource();
       }
@@ -92,6 +103,7 @@ export class SystemStatusService implements OnModuleInit {
       readAt: this.readAt?.toISOString() ?? null,
       mirrorSync: this.reading.mirrorSync,
       lastUpgrade: this.lastUpgrade,
+      pendingUpgrade: this.pendingUpgrade,
     };
   }
 

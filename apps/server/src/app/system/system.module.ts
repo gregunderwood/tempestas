@@ -1,27 +1,38 @@
 import { Module } from '@nestjs/common';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { readReleaseSource, verifyWithGpgv } from '@tempestas/release-source';
+import { readReleaseRequestLine } from '@tempestas/system-upgrade';
 import { SystemClock } from '../common/clock';
+import { DevicesModule } from '../devices/devices.module';
 import { SyncNowService } from './sync-now.service';
 import { SystemController } from './system.controller';
 import { SystemSettings } from './system-settings';
 import {
+  PENDING_UPGRADE_READER,
   SYSTEM_CLOCK,
   RELEASE_SOURCE_READER,
   SystemStatusService,
   UPGRADE_OUTCOME_READER,
+  type PendingUpgradeReader,
   type ReleaseSourceReader,
   type UpgradeOutcomeReader,
 } from './system-status.service';
 import { parseUpgradeOutcome } from './upgrade-outcome';
+import {
+  UPGRADE_REQUEST_FILE,
+  UpgradeRequestService,
+} from './upgrade-request.service';
 
 // The mirror and the upgrade unit keep real time, whatever clock a virtual environment's rules run on.
 @Module({
+  imports: [DevicesModule],
   controllers: [SystemController],
   providers: [
     SystemSettings,
     SystemStatusService,
     SyncNowService,
+    UpgradeRequestService,
     { provide: SYSTEM_CLOCK, useClass: SystemClock },
     {
       provide: RELEASE_SOURCE_READER,
@@ -43,6 +54,19 @@ import { parseUpgradeOutcome } from './upgrade-outcome';
         async () =>
           parseUpgradeOutcome(
             await readFile(settings.upgradeStatusFile, 'utf8'),
+          ),
+    },
+    {
+      provide: PENDING_UPGRADE_READER,
+      inject: [SystemSettings],
+      useFactory:
+        (settings: SystemSettings): PendingUpgradeReader =>
+        async () =>
+          readReleaseRequestLine(
+            await readFile(
+              join(settings.upgradeRequestFolder, UPGRADE_REQUEST_FILE),
+              'utf8',
+            ),
           ),
     },
   ],

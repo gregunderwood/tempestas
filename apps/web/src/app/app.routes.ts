@@ -75,5 +75,17 @@ export const appRoutes: Route[] = [
     loadComponent: () =>
       import('./features/nodes/nodes-page').then((module) => module.NodesPage),
   },
+  {
+    path: 'system',
+    title: 'System - tempestas',
+    data: {
+      heading: 'System',
+      subtitle: 'What this box runs, and upgrading it to a release',
+    },
+    loadComponent: () =>
+      import('./features/system/system-page').then(
+        (module) => module.SystemPage,
+      ),
+  },
   { path: '**', redirectTo: 'dashboard' },
 ];

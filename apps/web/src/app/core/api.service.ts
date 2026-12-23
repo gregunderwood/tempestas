@@ -33,10 +33,13 @@ import type {
   RulesCycle,
   SensorCalibration,
   SetCalibrationRequest,
+  SyncNowAccepted,
   TimeInRangeQuery,
   TimeInRangeReport,
   UpdateDevicePayload,
   UpdateNodePayload,
+  UpgradeAccepted,
+  UpgradeRequest,
   Zone,
   ZoneHistoryReport,
 } from '@tempestas/domain';
@@ -288,6 +291,14 @@ export class ApiService {
 
   fetchLastEvaluation(): Observable<RulesEvaluation[]> {
     return this.getFromApi<RulesEvaluation[]>('/rules/last-evaluation');
+  }
+
+  requestUpgrade(request: UpgradeRequest): Observable<UpgradeAccepted> {
+    return this.postToApi<UpgradeAccepted>('/system/upgrade', request);
+  }
+
+  requestSyncNow(): Observable<SyncNowAccepted> {
+    return this.postToApi<SyncNowAccepted>('/system/sync-now');
   }
 
   private getFromApi<Payload>(

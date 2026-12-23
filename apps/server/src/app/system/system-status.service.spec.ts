@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import type {
   AvailableRelease,
   MirrorSync,
+  PendingUpgrade,
   ReleaseStatus,
   UpgradeOutcome,
 } from '@tempestas/domain';
@@ -49,6 +50,7 @@ const INSTALLED: UpgradeOutcome = {
   version: null,
   state: 'installed',
   reason: '',
+  packages: [],
   updatedAt: '2026-12-22T09:00:00Z',
 };
 
@@ -69,6 +71,7 @@ interface Setup {
   runningVersion?: string | null;
   readings?: (ReleaseSourceReading | Error)[];
   upgrade?: UpgradeOutcome | null;
+  pendingUpgrade?: PendingUpgrade | null;
 }
 
 function makeService(setup: Setup = {}) {
@@ -92,6 +95,7 @@ function makeService(setup: Setup = {}) {
     clock,
     readReleaseSource,
     async () => setup.upgrade ?? null,
+    async () => setup.pendingUpgrade ?? null,
   );
   return { service, clock, readReleaseSource, publishReleaseStatus };
 }
@@ -117,6 +121,7 @@ describe('SystemStatusService', () => {
       readAt: NOW.toISOString(),
       mirrorSync: SYNCED,
       lastUpgrade: null,
+      pendingUpgrade: null,
     });
   });
 
@@ -182,6 +187,17 @@ describe('SystemStatusService', () => {
     await service.refresh();
 
     expect(service.findReleaseStatus()?.lastUpgrade).toEqual(INSTALLED);
+  });
+
+  it('carries a release request that waits for the upgrade unit, and pushes it', async () => {
+    const pendingUpgrade = { request: 'system-1', release: '0.5.0' };
+    const { service, publishReleaseStatus } = makeService({ pendingUpgrade });
+    await service.refresh();
+
+    expect(service.findReleaseStatus()?.pendingUpgrade).toEqual(pendingUpgrade);
+    expect(publishReleaseStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pendingUpgrade }),
+    );
   });
 
   // Every caller is a timer or the server's start; a reader that throws must not reach either.

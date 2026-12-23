@@ -7,11 +7,14 @@ import {
   NODE_SLUG,
   PROBE_OUT_REASON_WORDS,
   PROBE_SENSOR_ID,
+  FAILED_UPGRADE_REASON,
+  HUB_SITE_CONTEXT,
   STUCK_ON_HEADLINE,
   ZONE_DISPLAY_NAME,
   buildProbeReading,
   buildReading,
   buildSystemStatus,
+  buildSystemStatusAfterFailedUpgrade,
   buildSystemStatusWithBurnerStuckOn,
 } from '../fixtures/greenhouse';
 import {
@@ -22,6 +25,7 @@ import {
 } from '../support/app.po';
 import { installFakeRealtimeServer } from '../support/fake-realtime-server';
 import { holdReportRequests } from '../support/held-report-requests';
+import { answerAsTheHub } from '../support/hub-site-context';
 import {
   REPORT_TAB_PAGES,
   findLoadingAnnouncement,
@@ -210,4 +214,52 @@ test.describe('smoke', () => {
       });
     });
   }
+
+  test.describe('the System page', () => {
+    test.use({ viewport: DESKTOP_VIEWPORT });
+
+    async function openSystemPage(page: Page): Promise<Locator> {
+      await page.goto('/system');
+      await shouldShowPage(page, 'System');
+      return page.locator('temp-system-page');
+    }
+
+    test('offers the newer release with a fail-safe warning before it asks', async ({
+      page,
+    }) => {
+      await openAppWithLiveFeed(page);
+      const systemPage = await openSystemPage(page);
+      await expect(systemPage).toContainText('0.5.0 is available.');
+      await systemPage
+        .getByRole('button', { name: 'Upgrade to 0.5.0' })
+        .click();
+      await expect(systemPage.getByRole('note')).toContainText('fail-safe');
+    });
+
+    test('through the hub shows the release read-only, with no Upgrade or Sync now', async ({
+      page,
+    }) => {
+      await answerAsTheHub(page, HUB_SITE_CONTEXT);
+      await openAppWithLiveFeed(page);
+      const systemPage = await openSystemPage(page);
+      await expect(systemPage).toContainText('0.5.0 is available.');
+      await expect(systemPage).toContainText('read-only');
+      await expect(systemPage.getByRole('button')).toHaveCount(0);
+    });
+
+    test('after a failed upgrade shows apt’s reason and what the box still runs', async ({
+      page,
+    }) => {
+      await openAppWithLiveFeed(page, buildSystemStatusAfterFailedUpgrade);
+      const systemPage = await openSystemPage(page);
+      await expect(systemPage).toContainText(FAILED_UPGRADE_REASON);
+      await expect(systemPage).toContainText('This box still runs 0.4.0.');
+      await expect(
+        systemPage.getByRole('link', { name: 'the steps in Packages' }),
+      ).toBeVisible();
+      await expect(
+        systemPage.getByRole('button', { name: /roll/i }),
+      ).toHaveCount(0);
+    });
+  });
 });

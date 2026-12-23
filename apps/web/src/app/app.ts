@@ -66,6 +66,11 @@ const NAV_LINKS: readonly NavLink[] = [
     glyph:
       'M7 7h10v10H7z M10 3v4 M14 3v4 M10 17v4 M14 17v4 M3 10h4 M3 14h4 M17 10h4 M17 14h4',
   },
+  {
+    path: '/system',
+    label: 'System',
+    glyph: 'M12 3v12 M7 10l5 5 5-5 M4 19h16',
+  },
 ];
 
 const SITE_GLYPH = 'M3 11l9-7 9 7 M5 10v10h14V10';

@@ -29,6 +29,9 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/sensors/sensors-page.ts](../apps/web/src/app/features/sensors/sensors-page.ts) — every sensor's offsets, set by hand, cleared, and the recent changes
 - [../apps/web/src/app/features/sensors/calibration-flow.ts](../apps/web/src/app/features/sensors/calibration-flow.ts) — calibrating in one medium: choose, average, review, confirm
 - [../apps/web/src/app/core/live-calibrations.ts](../apps/web/src/app/core/live-calibrations.ts) — the calibrations, fetched and replaced by `calibration:changed`
+- [../apps/web/src/app/features/system/system-page.ts](../apps/web/src/app/features/system/system-page.ts) / [system-words.ts](../apps/web/src/app/features/system/system-words.ts) — what the box runs, the release its mirror offers, Upgrade and Sync now
+- [../apps/web/src/app/features/system/upgrade-tracker.ts](../apps/web/src/app/features/system/upgrade-tracker.ts) — one upgrade followed from the socket, through the server's restart
+- [../libs/system-upgrade/](../libs/system-upgrade/) — the release request, the lights guard and the upgrade's progress, shared with the server and the hub
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
 - [../apps/web/src/app/features/reports/reports.routes.ts](../apps/web/src/app/features/reports/reports.routes.ts) / [report-tabs.ts](../apps/web/src/app/features/reports/report-tabs.ts) — a lazily loaded route per report, and the redirect from `/reports`
@@ -225,6 +228,42 @@ these, since only the leader writes calibrations.
 
 The [node screen](#the-node-screen) shows each sensor's offsets too, under its sensor, with a link
 here.
+
+## The system screen
+
+`/system` says what the box runs and what its own apt source offers, from the `release` in
+`system:status`, so it is live with no polling: a newer release's version, when its index was
+signed and its notes, or that the box is up to date. Below it, the mirror's last sync and outcome
+with **Sync now**. How the server reads these is in
+[Upgrades](Infrastructure/Upgrades.md#what-a-box-can-upgrade-to).
+
+When the source offers a newer release, **Upgrade to X** asks once more, then sends
+`POST /api/system/upgrade` and follows that one request with the shared progress from
+`@tempestas/system-upgrade`:
+
+1. **requested** until the upgrade unit takes it, which `release.pendingUpgrade` shows;
+2. **installing** once the unit's `status.json` names the request;
+3. **restarting** when the socket drops, as apt restarts the server;
+4. **reconnecting** when the socket is back, until the first status after it;
+5. **installed**, "Installed 0.5.0, was 0.4.0", or **refused** or **failed** with the unit's or
+   apt's reason and the version the box still runs. A request no `status.json` names within two
+   minutes fails as never taken.
+
+A page opened part-way picks up a request that waits or a release the unit is installing from the
+same status. While an upgrade runs, the button is gone, so the progress is never under a button
+that would start another.
+
+- **Lights.** While any `lights` device is on, the button is off and the page names each light
+  and why: an HPS lamp that drops out during the restart needs about 15 minutes to restrike. The
+  server refuses the request too, so a page that missed a push cannot drop a lamp.
+- **The leader's warning.** On the leader the page says, before anything is asked, that its rules
+  stop while the server restarts, that a node's relays go to their fail-safe levels if the restart
+  outlasts its dead-man, and that this box's own agent's relays do while it restarts.
+- **Through the hub** the page shows the version and the release read-only, with no Upgrade and no
+  Sync now, since the hub's proxy refuses every write.
+- **No rollback button.** A failed apt run leaves what was installed. Taking the server back is
+  by hand, because its migrations must be reverted first, so the page links the steps in
+  [Packages](Infrastructure/Packages.md#updating-it), and the Nodes page for each node's agent.
 
 ## The node screen
 

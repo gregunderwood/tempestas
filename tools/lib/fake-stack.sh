@@ -13,6 +13,7 @@ SERVER_PROCESS=""
 WEB_PROCESS=""
 SERVER_DIRECTORY=""
 EXTRA_SERVER_ENVIRONMENT=()
+SERVER_SUPERVISOR=()
 RELEASE_SOURCE_PROCESS=""
 RELEASE_SOURCE_FOLDER=""
 
@@ -71,7 +72,7 @@ start_server() {
   local environment
   mapfile -t environment < <(server_environment)
   # Run where the server finds its agent-releases folder, when the caller gives one.
-  (cd "${SERVER_DIRECTORY:-$PWD}" && exec setsid env "${environment[@]}" node "$CHECKOUT/dist/apps/server/main.js") \
+  (cd "${SERVER_DIRECTORY:-$PWD}" && exec setsid env "${environment[@]}" "${SERVER_SUPERVISOR[@]}" node "$CHECKOUT/dist/apps/server/main.js") \
     >"$WORK_DIR/$label-server.log" 2>&1 &
   SERVER_PROCESS=$!
   remember_stack_process_group "$SERVER_PROCESS"
@@ -108,6 +109,14 @@ start_stand_in_release_source() {
   remember_stack_process_group "$RELEASE_SOURCE_PROCESS"
   wait_until_answering "http://127.0.0.1:$port/release/InRelease" "$RELEASE_SOURCE_PROCESS" release-source.log
   mapfile -t -O "${#EXTRA_SERVER_ENVIRONMENT[@]}" EXTRA_SERVER_ENVIRONMENT <"$RELEASE_SOURCE_FOLDER/server-settings.env"
+}
+
+# The server then runs as the stand-in upgrade unit's child, which restarts it onto a release it is asked for.
+run_server_under_stand_in_upgrade_unit() {
+  local release_source_address=$1 running_release=$2
+  say "Running the server under a stand-in upgrade unit, as release $running_release"
+  EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_STAND_IN_RUNNING_RELEASE=$running_release")
+  SERVER_SUPERVISOR=(node "$REPO_ROOT/tools/lib/stand-in-upgrade-unit.mjs" "$release_source_address" --)
 }
 
 fetch_api() {

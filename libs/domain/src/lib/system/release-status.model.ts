@@ -29,6 +29,17 @@ export interface MirrorSync {
 
 export type UpgradeState = 'installing' | 'installed' | 'refused' | 'failed';
 
+/** One package of a release request, as the upgrade unit's status.json lists it. */
+export interface UpgradedPackage {
+  package: string;
+  /** Null for a package the release added. */
+  previousVersion: string | null;
+  /** The release's version; null until the unit has read the release's versions. */
+  version: string | null;
+  /** Null while apt has it only part-way. */
+  installedVersion: string | null;
+}
+
 /** The last upgrade the root upgrade unit ran, from its status.json. */
 export interface UpgradeOutcome {
   request: string;
@@ -41,7 +52,15 @@ export interface UpgradeOutcome {
   state: UpgradeState;
   /** Empty when nothing went wrong. */
   reason: string;
+  /** A release request's packages; empty for a single package's. */
+  packages: UpgradedPackage[];
   updatedAt: string;
+}
+
+/** A release request the server left that the upgrade unit has not taken yet. */
+export interface PendingUpgrade {
+  request: string;
+  release: string;
 }
 
 /** What this box runs, what its apt source offers, and how its mirror and last upgrade went. */
@@ -58,8 +77,21 @@ export interface ReleaseStatus {
   /** Null when the source's mirror has recorded no sync, or the record could not be read. */
   mirrorSync: MirrorSync | null;
   lastUpgrade: UpgradeOutcome | null;
+  /** Null when no release request waits for the upgrade unit. */
+  pendingUpgrade: PendingUpgrade | null;
 }
 
 export interface SyncNowAccepted {
+  requestedAt: string;
+}
+
+/** POST /api/system/upgrade: move every tempestas package on the box to one release. */
+export interface UpgradeRequest {
+  /** A release version without its v, such as `0.5.0` or `0.5.0-rc.1`. */
+  release: string;
+}
+
+/** Accepted, not done: the root upgrade unit takes the request and reports in status.json. */
+export interface UpgradeAccepted extends PendingUpgrade {
   requestedAt: string;
 }

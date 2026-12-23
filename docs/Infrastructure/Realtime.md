@@ -76,11 +76,18 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   newest release its tempestas apt source offers with that release's notes and package versions,
   whether it is newer, why the source could not be read, the last sync of the mirror the source
   points at (`synced`, `failed` or `refused`, with when it last worked), and the last upgrade's
-  outcome from the upgrade unit's `status.json`. The server reads them in the background, every
-  five minutes and every five seconds for up to three minutes after a Sync now, and the gateway
+  outcome from the upgrade unit's `status.json`, with each package's versions for a release
+  request, and `pendingUpgrade`, a release request the server left that the unit has not taken.
+  The server reads `status.json` and the request every five seconds, so an upgrade's installing and
+  outcome reach the page within seconds; the source every five minutes, and every five seconds for
+  up to three minutes after a Sync now. The gateway
   sends `system:status` again as soon as anything in them changes, without waiting for the next
   cycle. `release` is null until the source has first been read. How the source is read is in
   [Upgrades](Upgrades.md#what-a-box-can-upgrade-to).
+- **An upgrade is followed from the socket alone.** The System page reads its progress from
+  `system:status` and from the socket itself: it drops while apt restarts the server, and the
+  first status after it reconnects carries the outcome the restarted server read from
+  `status.json`. Nothing polls. See [Web App](../Web%20App.md#the-system-screen).
 - **`rules:cycle` is the whole cycle in one message**: every zone's evaluation (inputs,
   decisions, what each device did) plus `failingZones`, the zones the engine refused and why. One
   message so a screen never shows two zones from different ticks, and so a zone that is not being
