@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+HUB_UNIT=tempestas-hub.service
+
+# Disabled even offline, so installing again leaves the hub off until its owner starts it.
+if [ "$1" = remove ]; then
+  if [ -d /run/systemd/system ]; then
+    systemctl stop "$HUB_UNIT" || true
+  fi
+  systemctl disable --quiet "$HUB_UNIT" 2>/dev/null || true
+fi

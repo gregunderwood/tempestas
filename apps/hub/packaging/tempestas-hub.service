@@ -1,0 +1,41 @@
+[Unit]
+Description=tempestas hub (sign-in, and read-only access to sites)
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+ConditionPathExists=/etc/tempestas/hub.env
+# In [Unit]: under [Service] systemd logs `Unknown key` and falls back to the 10s default.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=tempestas-hub
+Group=tempestas-hub
+StateDirectory=tempestas-hub
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/tempestas-hub
+ExecStart=/usr/lib/tempestas-hub/node/bin/node /usr/lib/tempestas-hub/hub/main.js
+EnvironmentFile=/etc/tempestas/hub.env
+Environment=NODE_ENV=production
+
+Restart=on-failure
+RestartSec=5
+
+# It only shows, so on a box beside the controller the OOM killer takes it before anything that switches a relay.
+OOMScoreAdjust=200
+
+StandardOutput=journal
+StandardError=journal
+
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Run as postgres by tempestas-backup.service.
+# Run as postgres by tempestas-backup.service, and by tempestas-hub-backup.service with the hub's database and folder.
+# backup-database.sh [database] [backup folder]
 
 set -euo pipefail
 
-BACKUP_DIR=/var/backups/tempestas
-DATABASE=tempestas
+DATABASE="${1:-tempestas}"
+BACKUP_DIR="${2:-/var/backups/tempestas}"
 BACKUPS_KEPT=10
 
 umask 077

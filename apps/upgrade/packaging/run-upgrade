@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run as root by tempestas-upgrade.service when the tempestas user leaves a request; see docs/Infrastructure/Upgrades.md.
-# Installs exactly one version of one installed tempestas package from the configured sources, and writes status.json.
+# Installs exactly one version of one installed tempestas package, or moves every installed tempestas package to one
+# release, from the configured sources, and writes status.json.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -14,7 +15,12 @@ CURRENT_RUN_FILE="$STATE_FOLDER/current-run"
 MIRROR_SOURCE=/etc/apt/sources.list.d/tempestas.sources
 REQUEST_BYTE_LIMIT=256
 REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
-UPGRADABLE_PACKAGE_PATTERN='^(tempestas-agent|tempestas-server|tempestas-mirror|tempestas-upgrade|tempestas-archive-keyring)$'
+# The server first, so a release that would take it back says so before naming any other package.
+TEMPESTAS_PACKAGES=(tempestas-server tempestas-archive-keyring tempestas-upgrade tempestas-network-watchdog tempestas-mirror
+  tempestas-hub tempestas-agent)
+RELEASE_WORD=release
+# A release tag without its v, as tools/describe-product-version.sh reads one: 0.4.0 or 0.4.0-rc.1.
+RELEASE_PATTERN='^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9A-Za-z]{1,20}(\.[0-9A-Za-z]{1,20}){0,4})?$'
 # A tempestas version as tools/lib/debian-version.sh makes it: no epoch, no revision, and no trailing + or -,
 # which apt would read as install or remove and then install another version than the one checked.
 VERSION_PATTERN='^[0-9]([A-Za-z0-9.+~]{0,98}[A-Za-z0-9.~])?$'
@@ -25,12 +31,18 @@ REASON_CHARACTER_LIMIT=300
 # apt-daily and unattended-upgrades hold apt's locks for minutes at a time.
 APT_LOCK_WAIT_SECONDS=600
 APT_LOCK_RETRY_SECONDS=5
+EMPTY_VERSION_PLACEHOLDER=-
 
 request_id=""
+request_kind=""
 package=""
 version=""
 previous_version=""
+release=""
+release_packages=()
+declare -A previous_versions=() release_versions=()
 lock_wait_deadline=0
+simulation_log=""
 
 # Cut before escaping, so the cut never splits an escape.
 encode_json_string() {
@@ -59,12 +71,12 @@ read_present_version() {
   esac
 }
 
-write_status() {
+write_package_status() {
   local state="$1" reason="$2" installed_version=""
   if [ -n "$package" ]; then
     installed_version="$(read_installed_version "$package")"
   fi
-  cat >"$STATUS_FILE.new" <<STATUS
+  cat <<STATUS
 {
   "request": $(encode_json_string "$request_id"),
   "package": $(encode_json_string "$package"),
@@ -76,14 +88,70 @@ write_status() {
   "updatedAt": $(encode_json_string "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
 }
 STATUS
-  chmod 0644 "$STATUS_FILE.new"
-  mv -f "$STATUS_FILE.new" "$STATUS_FILE"
-  echo "$state: ${reason:-$package $version}"
 }
 
-# Kept while apt runs, so a run that is killed can still say so.
+write_release_package_list() {
+  local release_package separator=""
+  for release_package in "${release_packages[@]}"; do
+    printf '%s\n    { "package": %s, "previousVersion": %s, "version": %s, "installedVersion": %s }' "$separator" \
+      "$(encode_json_string "$release_package")" \
+      "$(encode_json_string "${previous_versions[$release_package]:-}")" \
+      "$(encode_json_string "${release_versions[$release_package]:-}")" \
+      "$(encode_json_string "$(read_installed_version "$release_package")")"
+    separator=","
+  done
+}
+
+write_release_status() {
+  local state="$1" reason="$2"
+  cat <<STATUS
+{
+  "request": $(encode_json_string "$request_id"),
+  "release": $(encode_json_string "$release"),
+  "state": $(encode_json_string "$state"),
+  "reason": $(encode_json_string "$reason"),
+  "packages": [$(write_release_package_list)
+  ],
+  "updatedAt": $(encode_json_string "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+}
+STATUS
+}
+
+describe_request() {
+  if [ "$request_kind" = "$RELEASE_WORD" ]; then
+    echo "$RELEASE_WORD $release"
+  else
+    echo "$package $version"
+  fi
+}
+
+write_status() {
+  local state="$1" reason="$2"
+  if [ "$request_kind" = "$RELEASE_WORD" ]; then
+    write_release_status "$state" "$reason" >"$STATUS_FILE.new"
+  else
+    write_package_status "$state" "$reason" >"$STATUS_FILE.new"
+  fi
+  chmod 0644 "$STATUS_FILE.new"
+  mv -f "$STATUS_FILE.new" "$STATUS_FILE"
+  echo "$state: ${reason:-$(describe_request)}"
+}
+
+# Kept while apt runs, so a run that is killed can still say so; a release run lists each package below its first line,
+# with an empty version written as the placeholder, which no version can be.
 remember_current_run() {
-  printf '%s %s %s %s\n' "$request_id" "$package" "$version" "$previous_version" >"$CURRENT_RUN_FILE"
+  local release_package
+  if [ "$request_kind" != "$RELEASE_WORD" ]; then
+    printf '%s %s %s %s\n' "$request_id" "$package" "$version" "$previous_version" >"$CURRENT_RUN_FILE"
+    return
+  fi
+  {
+    printf '%s %s %s\n' "$request_id" "$RELEASE_WORD" "$release"
+    for release_package in "${release_packages[@]}"; do
+      printf '%s %s %s\n' "$release_package" "${previous_versions[$release_package]:-$EMPTY_VERSION_PLACEHOLDER}" \
+        "${release_versions[$release_package]:-$EMPTY_VERSION_PLACEHOLDER}"
+    done
+  } >"$CURRENT_RUN_FILE"
 }
 
 forget_current_run() {
@@ -135,6 +203,18 @@ is_plain_version() {
   [[ "$1" =~ $VERSION_PATTERN ]] && dpkg --validate-version "$1" 2>/dev/null
 }
 
+is_tempestas_package() {
+  local tempestas_package
+  for tempestas_package in "${TEMPESTAS_PACKAGES[@]}"; do
+    [ "$1" = "$tempestas_package" ] && return 0
+  done
+  return 1
+}
+
+is_release_request() {
+  [ "$1" = "$RELEASE_WORD" ]
+}
+
 # Each value is checked before it is kept, so status.json never echoes what was refused.
 read_request() {
   local line requested_id requested_package requested_version extra
@@ -149,29 +229,130 @@ read_request() {
   IFS= read -r line <"$REQUEST_COPY_FILE" || true
   read -r requested_id requested_package requested_version extra <<<"$line"
   [ -z "${extra:-}" ] && [ "$line" = "$requested_id $requested_package $requested_version" ] ||
-    refuse "The request is not '<request id> <package> <version>'."
+    refuse "The request is not '<request id> <package> <version>' or '<request id> $RELEASE_WORD <version>'."
   [[ "$requested_id" =~ $REQUEST_ID_PATTERN ]] || refuse "The request id is not letters, digits and dashes."
   request_id="$requested_id"
-  [[ "$requested_package" =~ $UPGRADABLE_PACKAGE_PATTERN ]] || refuse "Only a tempestas package can be upgraded."
+  if is_release_request "$requested_package"; then
+    request_kind="$RELEASE_WORD"
+    [[ "$requested_version" =~ $RELEASE_PATTERN ]] || refuse "The release is not a release version, such as 0.4.0."
+    release="$requested_version"
+    return
+  fi
+  is_tempestas_package "$requested_package" || refuse "Only a tempestas package can be upgraded."
   package="$requested_package"
   is_plain_version "$requested_version" || refuse "The version is not a plain Debian version."
   version="$requested_version"
 }
 
 is_going_back() {
-  [ -n "$previous_version" ] && dpkg --compare-versions "$version" lt "$previous_version"
+  local from_version="$1" to_version="$2"
+  [ -n "$from_version" ] && dpkg --compare-versions "$to_version" lt "$from_version"
+}
+
+describe_going_back_refusal() {
+  local going_back_package="$1"
+  if [ "$going_back_package" = "$SERVER_PACKAGE" ]; then
+    echo "Going back a server version needs its migrations reverted first; see docs/Infrastructure/Packages.md."
+  else
+    echo "Only $GOES_BACK_PACKAGE can go back to an older version."
+  fi
 }
 
 check_request_against_box() {
   previous_version="$(read_present_version "$package")"
   [ -n "$previous_version" ] || refuse "$package is not installed here, and an upgrade installs nothing new."
-  if [ "$package" = "$GOES_BACK_PACKAGE" ] || ! is_going_back; then
+  if [ "$package" = "$GOES_BACK_PACKAGE" ] || ! is_going_back "$previous_version" "$version"; then
     return
   fi
-  if [ "$package" = "$SERVER_PACKAGE" ]; then
-    refuse "Going back a server version needs its migrations reverted first; see docs/Infrastructure/Packages.md."
-  fi
-  refuse "Only $GOES_BACK_PACKAGE can go back to an older version."
+  refuse "$(describe_going_back_refusal "$package")"
+}
+
+# A release moves what the box already has, and adds only what those versions need.
+find_present_tempestas_packages() {
+  local tempestas_package present_version
+  for tempestas_package in "${TEMPESTAS_PACKAGES[@]}"; do
+    present_version="$(read_present_version "$tempestas_package")"
+    [ -n "$present_version" ] || continue
+    release_packages+=("$tempestas_package")
+    previous_versions[$tempestas_package]="$present_version"
+  done
+}
+
+# Only the tempestas source's index, which apt-get update has just checked against InRelease.
+list_tempestas_index_files() {
+  apt-get indextargets -o Dir::Etc::sourcelist="$MIRROR_SOURCE" -o Dir::Etc::sourceparts=- \
+    --format '$(FILENAME)' 'Identifier: Packages'
+}
+
+# Prints "<package> <version> <release>" for each entry of this box's architecture under pool/v<release>/.
+read_release_entries() {
+  local index_file box_architecture
+  box_architecture="$(dpkg --print-architecture)"
+  while IFS= read -r index_file; do
+    [ -f "$index_file" ] || continue
+    /usr/lib/apt/apt-helper cat-file "$index_file" | awk -v box_architecture="$box_architecture" '
+      BEGIN { RS = ""; FS = "\n" }
+      {
+        delete field
+        for (line = 1; line <= NF; line++) {
+          split_at = index($line, ": ")
+          if (split_at > 0) field[substr($line, 1, split_at - 1)] = substr($line, split_at + 2)
+        }
+        if (field["Package"] == "" || field["Version"] == "") next
+        if (field["Architecture"] != "all" && field["Architecture"] != box_architecture) next
+        if (field["Filename"] !~ /^pool\/v[^\/]+\//) next
+        pool_path = substr(field["Filename"], length("pool/v") + 1)
+        print field["Package"], field["Version"], substr(pool_path, 1, index(pool_path, "/") - 1)
+      }'
+  done < <(list_tempestas_index_files)
+}
+
+# dpkg sorts ~ below everything, so 0.4.0-rc.1 becomes 0.4.0~rc.1 to sort below 0.4.0 as semantic versions do.
+to_sortable_release() {
+  echo "${1/-/\~}"
+}
+
+is_final_release() {
+  [[ "$1" != *-* ]]
+}
+
+# As the mirror keeps earlier releases: a final release builds only on final ones.
+is_part_of_release() {
+  local pool_release="$1"
+  [[ "$pool_release" =~ $RELEASE_PATTERN ]] &&
+    dpkg --compare-versions "$(to_sortable_release "$pool_release")" le "$(to_sortable_release "$release")" &&
+    { is_final_release "$pool_release" || ! is_final_release "$release"; }
+}
+
+is_newer_than_chosen() {
+  local release_package="$1" candidate_version="$2" chosen_version="${release_versions[$1]:-}"
+  [ -z "$chosen_version" ] || dpkg --compare-versions "$candidate_version" gt "$chosen_version"
+}
+
+# A release reuses an unchanged package from an earlier release's folder, so each package's newest version up to it is its own.
+choose_release_versions() {
+  local release_entries entry_package entry_version entry_release
+  release_entries="$(read_release_entries)"
+  awk -v release="$release" '$3 == release { found = 1 } END { exit !found }' <<<"$release_entries" ||
+    refuse "Release $release is not in this box's tempestas source."
+  while read -r entry_package entry_version entry_release; do
+    is_part_of_release "$entry_release" || continue
+    is_newer_than_chosen "$entry_package" "$entry_version" || continue
+    release_versions[$entry_package]="$entry_version"
+  done <<<"$release_entries"
+}
+
+check_release_against_box() {
+  local release_package from_version to_version
+  for release_package in "${release_packages[@]}"; do
+    from_version="${previous_versions[$release_package]}"
+    to_version="${release_versions[$release_package]:-}"
+    [ -n "$to_version" ] || refuse "$release_package is installed here, but release $release has no version of it."
+    is_plain_version "$to_version" || refuse "Release $release lists a $release_package version that is not a plain Debian version."
+    if [ "$release_package" != "$GOES_BACK_PACKAGE" ] && is_going_back "$from_version" "$to_version"; then
+      refuse "Release $release would take $release_package back from $from_version to $to_version. $(describe_going_back_refusal "$release_package")"
+    fi
+  done
 }
 
 find_apt_error() {
@@ -208,45 +389,167 @@ count_lock_wait_seconds_left() {
   echo $((seconds_left > 0 ? seconds_left : 0))
 }
 
-install_requested_version() {
+install_packages_at() {
   apt-get install --yes --no-remove --allow-downgrades -o DPkg::Lock::Timeout="$(count_lock_wait_seconds_left)" \
-    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$package=$version"
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
 }
 
-run_apt() {
-  local apt_log
-  apt_log="$(mktemp)"
+install_requested_version() {
+  install_packages_at "$package=$version"
+}
+
+list_release_package_versions() {
+  local release_package
+  for release_package in "${release_packages[@]}"; do
+    echo "$release_package=${release_versions[$release_package]}"
+  done
+}
+
+# One apt run, so the server never restarts between packages of one release.
+install_release_versions() {
+  local package_versions
+  mapfile -t package_versions < <(list_release_package_versions)
+  install_packages_at "${package_versions[@]}"
+}
+
+is_in_release_run() {
+  local release_package
+  for release_package in "${release_packages[@]}"; do
+    [ "$1" = "$release_package" ] && return 0
+  done
+  return 1
+}
+
+# Without a lock or a change, apt says which packages it would install to meet the chosen versions' dependencies.
+simulate_release_install() {
+  local package_versions
+  mapfile -t package_versions < <(list_release_package_versions)
+  simulation_log="$(mktemp)"
+  if ! apt-get install --simulate --no-remove --allow-downgrades "${package_versions[@]}" >"$simulation_log" 2>&1; then
+    cat "$simulation_log"
+    finish failed "$(find_apt_error "$simulation_log")"
+  fi
+}
+
+list_new_tempestas_dependencies() {
+  local installed_package
+  while read -r installed_package; do
+    is_tempestas_package "$installed_package" && ! is_in_release_run "$installed_package" && echo "$installed_package"
+  done < <(awk '$1 == "Inst" { print $2 }' "$simulation_log")
+}
+
+# Left to apt, a new dependency would come at the source's newest version, not the release's.
+add_release_dependencies() {
+  local new_dependencies dependency
+  while true; do
+    simulate_release_install
+    mapfile -t new_dependencies < <(list_new_tempestas_dependencies)
+    [ "${#new_dependencies[@]}" -gt 0 ] || return 0
+    for dependency in "${new_dependencies[@]}"; do
+      [ -n "${release_versions[$dependency]:-}" ] ||
+        refuse "Release $release needs $dependency, which is not installed here, but has no version of it."
+      is_plain_version "${release_versions[$dependency]}" ||
+        refuse "Release $release lists a $dependency version that is not a plain Debian version."
+      release_packages+=("$dependency")
+      previous_versions[$dependency]=""
+    done
+  done
+}
+
+start_lock_wait_clock() {
   lock_wait_deadline=$((SECONDS + APT_LOCK_WAIT_SECONDS))
-  if ! { run_waiting_for_locks refresh_tempestas_source_once && run_waiting_for_locks install_requested_version; } >"$apt_log" 2>&1; then
+}
+
+run_apt_step() {
+  local step="$1" apt_log
+  apt_log="$(mktemp)"
+  if ! run_waiting_for_locks "$step" >"$apt_log" 2>&1; then
     cat "$apt_log"
     finish failed "$(find_apt_error "$apt_log")"
   fi
   cat "$apt_log"
 }
 
-require_requested_version_installed() {
-  if [ "$(read_installed_version "$package")" != "$version" ]; then
-    finish failed "apt-get finished, but $package $version is not what is installed."
+require_installed() {
+  local installed_package="$1" expected_version="$2"
+  if [ "$(read_installed_version "$installed_package")" != "$expected_version" ]; then
+    finish failed "apt-get finished, but $installed_package $expected_version is not what is installed."
   fi
+}
+
+require_release_versions_installed() {
+  local release_package
+  for release_package in "${release_packages[@]}"; do
+    require_installed "$release_package" "${release_versions[$release_package]}"
+  done
+}
+
+read_stopped_release_run() {
+  local stopped_package stopped_previous_version stopped_release_version
+  while read -r stopped_package stopped_previous_version stopped_release_version; do
+    is_tempestas_package "$stopped_package" || continue
+    release_packages+=("$stopped_package")
+    previous_versions[$stopped_package]="${stopped_previous_version#"$EMPTY_VERSION_PLACEHOLDER"}"
+    release_versions[$stopped_package]="${stopped_release_version#"$EMPTY_VERSION_PLACEHOLDER"}"
+  done
 }
 
 # Run by ExecStopPost=: a run systemd stopped, timed out or killed never wrote its own outcome.
 record_stopped_run() {
+  local first_word second_word third_word
   [ "${SERVICE_RESULT:-success}" != success ] && [ -f "$CURRENT_RUN_FILE" ] || exit 0
-  read -r request_id package version previous_version <"$CURRENT_RUN_FILE" || true
+  {
+    read -r request_id first_word second_word third_word || true
+    if is_release_request "$first_word"; then
+      request_kind="$RELEASE_WORD"
+      release="$second_word"
+      read_stopped_release_run
+    else
+      package="$first_word"
+      version="$second_word"
+      previous_version="$third_word"
+    fi
+  } <"$CURRENT_RUN_FILE"
   finish failed "The run stopped before it finished: $SERVICE_RESULT."
+}
+
+run_package_request() {
+  check_request_against_box
+  remember_current_run
+  write_status installing ""
+  start_lock_wait_clock
+  run_apt_step refresh_tempestas_source_once
+  run_apt_step install_requested_version
+  require_installed "$package" "$version"
+  finish installed ""
+}
+
+# The release's versions are read only after the refresh, from the index apt has just verified.
+run_release_request() {
+  find_present_tempestas_packages
+  remember_current_run
+  write_status installing ""
+  start_lock_wait_clock
+  run_apt_step refresh_tempestas_source_once
+  choose_release_versions
+  check_release_against_box
+  add_release_dependencies
+  remember_current_run
+  write_status installing ""
+  run_apt_step install_release_versions
+  require_release_versions_installed
+  finish installed ""
 }
 
 run_request() {
   [ -e "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ] || exit 0
   take_request
   read_request
-  check_request_against_box
-  remember_current_run
-  write_status installing ""
-  run_apt
-  require_requested_version_installed
-  finish installed ""
+  if [ "$request_kind" = "$RELEASE_WORD" ]; then
+    run_release_request
+  else
+    run_package_request
+  fi
 }
 
 case "${1:-}" in

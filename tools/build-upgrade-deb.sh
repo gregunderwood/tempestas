@@ -50,9 +50,10 @@ Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas
 Description: tempestas upgrades asked for by the app
- A root unit that installs one version of an installed tempestas package from
- the box's apt sources when the tempestas user asks for it, and refuses any
- other request. apt checks every package against the release key.
+ A root unit that installs one version of an installed tempestas package, or
+ moves every installed tempestas package to one release, from the box's apt
+ sources when the tempestas user asks for it, and refuses any other request.
+ apt checks every package against the release key.
 CONTROL
   for script in "${MAINTAINER_SCRIPTS[@]}"; do
     install -m 0755 "$PACKAGING_DIRECTORY/$script" "$package_root/DEBIAN/$script"
