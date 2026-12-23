@@ -32,6 +32,8 @@ import { followAuthorization } from '../testing/follow-authorization';
 import { createMigrationDataSource } from '../migrate';
 import { createHubDatabase } from '../migrations/round-trip/hub-databases';
 import { AppModule } from './app.module';
+import { HUB_CONFIG } from './config/config.module';
+import type { HubConfig } from './config/hub-config';
 import { configureHubApp, HUB_APP_OPTIONS } from './hub-app';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './auth/session-cookies';
 import { PeopleService } from './people/people.service';
@@ -98,7 +100,7 @@ describe('the hub API, signed in through the fake issuer', () => {
       testingModule.createNestApplication<NestExpressApplication>(
         HUB_APP_OPTIONS,
       );
-    configureHubApp(app);
+    configureHubApp(app, app.get<HubConfig>(HUB_CONFIG).trustedProxies);
     await app.listen(port, '127.0.0.1');
   });
 

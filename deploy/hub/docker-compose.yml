@@ -32,6 +32,8 @@ services:
       DATABASE_NAME: hub
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
       HUB_PUBLIC_ORIGIN: https://${SITE_DOMAIN:?set SITE_DOMAIN}
+      # Caddy reaches the hub from the compose network and replaces any X-Forwarded-For a visitor sends.
+      HUB_TRUSTED_PROXIES: loopback, uniquelocal
       HUB_OWNER_EMAIL: ${HUB_OWNER_EMAIL:?set HUB_OWNER_EMAIL}
       HUB_SESSION_KEY: ${HUB_SESSION_KEY:?set HUB_SESSION_KEY}
       OIDC_ISSUER_URL: https://accounts.google.com

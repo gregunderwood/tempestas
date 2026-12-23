@@ -63,9 +63,9 @@ async function serveHub(): Promise<void> {
     AppModule,
     HUB_APP_OPTIONS,
   );
-  configureHubApp(app);
+  const { port, trustedProxies } = app.get<HubConfig>(HUB_CONFIG);
+  configureHubApp(app, trustedProxies);
   app.enableShutdownHooks();
-  const { port } = app.get<HubConfig>(HUB_CONFIG);
   await app.listen(port);
   Logger.log(
     `tempestas hub listening on http://localhost:${port}/${API_PREFIX}`,

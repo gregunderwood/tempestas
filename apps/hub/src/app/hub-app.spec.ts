@@ -11,6 +11,11 @@ const HTTP_OK = 200;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const FIRST_VISITOR = '203.0.113.10';
 const SECOND_VISITOR = '203.0.113.20';
+const CADDY_ON_THE_COMPOSE_NETWORK = 'loopback, uniquelocal';
+const PACKAGED_HUB_DEFAULT = 'loopback';
+const LAN_CLIENT = '192.168.10.77';
+const FIRST_HOP = 0;
+const THIS_MACHINE = '127.0.0.1';
 const NO_SITE_HERE = {
   handleRequest: (_request: unknown, _response: unknown, next: () => void) =>
     next(),
@@ -40,7 +45,7 @@ describe('the hub behind Caddy', () => {
     }).compile();
     app =
       moduleRef.createNestApplication<NestExpressApplication>(HUB_APP_OPTIONS);
-    configureHubApp(app);
+    configureHubApp(app, CADDY_ON_THE_COMPOSE_NETWORK);
     await app.listen(0, '127.0.0.1');
     probeUrl = `${await app.getUrl()}/api/probe`;
   });
@@ -59,5 +64,37 @@ describe('the hub behind Caddy', () => {
     expect(await requestAs(FIRST_VISITOR)).toBe(HTTP_OK);
     expect(await requestAs(FIRST_VISITOR)).toBe(HTTP_TOO_MANY_REQUESTS);
     expect(await requestAs(SECOND_VISITOR)).toBe(HTTP_OK);
+  });
+});
+
+describe('a packaged hub with nothing in front of it', () => {
+  async function trustsForwardingFrom(
+    trustedProxies: string,
+    peerAddress: string,
+  ): Promise<boolean> {
+    const moduleRef = await Test.createTestingModule({
+      providers: [{ provide: SiteRequestHandler, useValue: NO_SITE_HERE }],
+    }).compile();
+    const app =
+      moduleRef.createNestApplication<NestExpressApplication>(HUB_APP_OPTIONS);
+    configureHubApp(app, trustedProxies);
+    const isTrustedPeer = app
+      .getHttpAdapter()
+      .getInstance()
+      .get('trust proxy fn') as (address: string, hop: number) => boolean;
+    await app.close();
+    return isTrustedPeer(peerAddress, FIRST_HOP);
+  }
+
+  it('ignores the X-Forwarded-For a LAN client sends, so it cannot pick its own throttle bucket', async () => {
+    expect(await trustsForwardingFrom(PACKAGED_HUB_DEFAULT, LAN_CLIENT)).toBe(
+      false,
+    );
+    expect(await trustsForwardingFrom(PACKAGED_HUB_DEFAULT, THIS_MACHINE)).toBe(
+      true,
+    );
+    expect(
+      await trustsForwardingFrom(CADDY_ON_THE_COMPOSE_NETWORK, LAN_CLIENT),
+    ).toBe(true);
   });
 });

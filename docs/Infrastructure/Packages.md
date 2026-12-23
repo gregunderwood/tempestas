@@ -414,7 +414,10 @@ the file as it is when nothing changed.
 It serves the LAN and the tailnet on port 7100, with no web server in front of it: `/api` is the
 hub's, and every other path is hub-web's. **Signing in works only at `http://localhost:7100`**,
 on the box or through `ssh -L 7100:127.0.0.1:7100 <host>`, as [Hub](Hub.md#on-a-box-of-your-own)
-explains. Public access stays with tempestas.app.
+explains. Public access stays with tempestas.app. With nothing in front, the hub trusts an
+`X-Forwarded-For` only from this machine, so no LAN client can pick its own throttle bucket. A
+proxy elsewhere goes in `HUB_TRUSTED_PROXIES`, in Express's `trust proxy` form, as the compose
+file's `loopback, uniquelocal` for Caddy.
 
 **Without systemd or without PostgreSQL**, as in a container image's build, the install creates the
 user and its folder and stops there: nothing is migrated, enabled or started, and no `hub.env` is

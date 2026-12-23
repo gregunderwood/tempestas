@@ -15,8 +15,8 @@ export const TLS_ALLOWED_PATH = 'internal/tls-allowed';
 
 /**
  * Caddy's on-demand TLS asks here before getting a certificate, so only an entered site's subdomain
- * ever gets one. Nothing from outside reaches it: Caddy sends only /api/* on the hub's own address, and
- * the site handler answers every name under the sites itself.
+ * ever gets one. A packaged hub has no Caddy in front, so the LAN can ask too, and learns only
+ * whether a slug is an entered site.
  */
 @Controller()
 @SkipThrottle()

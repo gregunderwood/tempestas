@@ -86,10 +86,11 @@ count_hub_backups() {
   on_box "ls $HUB_BACKUP_FOLDER | grep -c '^tempestas_hub-.*\.dump$' || true"
 }
 
-# What a hub step must never change: the server's process, its settings, its schema and its record of migrations.
+# What a hub step must never change: the server's process, its settings, the agent's, its schema and its record of migrations.
 fingerprint_server() {
   on_box "systemctl show --property=MainPID --value tempestas-server
     sha256sum /etc/tempestas/server.env /var/lib/tempestas/applied-migrations.json
+    if [ -f /etc/tempestas/agent.env ]; then sha256sum /etc/tempestas/agent.env; fi
     runuser -u postgres -- psql --no-psqlrc -At -d tempestas -c 'SELECT name FROM migrations ORDER BY id' | sha256sum"
 }
 

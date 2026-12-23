@@ -138,7 +138,7 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       testingModule.createNestApplication<NestExpressApplication>(
         HUB_APP_OPTIONS,
       );
-    configureHubApp(app);
+    configureHubApp(app, config.trustedProxies);
     await app.listen(0, '127.0.0.1');
     hubPort = Number(new URL(await app.getUrl()).port);
   });
@@ -416,7 +416,7 @@ describe('the site proxy, between a viewer and a fake leader', () => {
       expect(leader.requests).toEqual([]);
     });
 
-    it('refuses the context with no session, with a revoked grant, and with another site\'s session, as it refuses the dashboard', async () => {
+    it("refuses the context with no session, with a revoked grant, and with another site's session, as it refuses the dashboard", async () => {
       viewers.grant('vera-on-south', south);
       const signedOut = await askNorth('GET', '/.hub/context', {});
       const crossed = await requestSite(hubPort, SOUTH_HOST, {

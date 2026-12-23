@@ -1,11 +1,15 @@
 #!/bin/sh
-# sudo tempestas-hub invite <email> | add-site <slug> <leader address> <display name> | grant-viewer <slug> <email>
 set -e
 
+USAGE="Usage: sudo tempestas-hub invite <email> | add-site <slug> <leader address> <display name> | grant-viewer <slug> <email>"
 SETTINGS_FILE=/etc/tempestas/hub.env
 SERVICE_USER=tempestas-hub
 STATE_DIRECTORY=/var/lib/tempestas-hub
 
+if [ "$#" -eq 0 ]; then
+  echo "$USAGE" >&2
+  exit 2
+fi
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run it with sudo: the hub's settings in $SETTINGS_FILE are root's alone." >&2
   exit 1
@@ -14,10 +18,14 @@ if [ ! -f "$SETTINGS_FILE" ]; then
   echo "$SETTINGS_FILE is missing; reinstall the package: sudo apt install --reinstall tempestas-hub" >&2
   exit 1
 fi
-set -a
-# Root's own file, read by root, so sourcing it runs nothing root could not already.
-. "$SETTINGS_FILE"
-set +a
-cd "$STATE_DIRECTORY"
-exec runuser -u "$SERVICE_USER" -- env NODE_ENV=production \
+if [ ! -d /run/systemd/system ]; then
+  echo "This command needs systemd; in a container, run the image's node with the hub's settings in its environment." >&2
+  exit 1
+fi
+# systemd reads the settings exactly as the hub's unit does, so nothing in them is ever run as shell.
+exec systemd-run --quiet --pipe --wait --collect \
+  --uid="$SERVICE_USER" --gid="$SERVICE_USER" \
+  --working-directory="$STATE_DIRECTORY" \
+  --property=EnvironmentFile="$SETTINGS_FILE" \
+  --setenv=NODE_ENV=production \
   /usr/lib/tempestas-hub/node/bin/node /usr/lib/tempestas-hub/hub/main.js "$@"

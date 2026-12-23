@@ -48,6 +48,14 @@ describe('readHubConfig', () => {
     expect(local.leaderPort).toBe(7300);
   });
 
+  it('trusts only a proxy on this machine to name the visitor unless told otherwise', () => {
+    expect(readWith({}).trustedProxies).toBe('loopback');
+    expect(
+      readWith({ HUB_TRUSTED_PROXIES: ' loopback, uniquelocal ' })
+        .trustedProxies,
+    ).toBe('loopback, uniquelocal');
+  });
+
   it.each([
     ['HUB_SITE_ORIGIN', 'http://sites.example', 'must be https'],
     ['HUB_LEADER_PORT', '70000', 'not a port'],
