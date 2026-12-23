@@ -3,6 +3,7 @@ set -e
 
 ENABLED_UNIT_LINKS="/etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer
 /etc/systemd/system/multi-user.target.wants/tempestas-mirror-http.service"
+# Copied from apt-source.sh, which is already gone on remove; tools/check-apt-source.sh checks they agree.
 TEMPESTAS_SOURCE_FILE=/etc/apt/sources.list.d/tempestas.sources
 TEMPESTAS_SOURCE_HEADER="# Written by the tempestas install, which never rewrites it. See docs/Infrastructure/Apt Mirror.md."
 

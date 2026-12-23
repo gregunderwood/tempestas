@@ -126,8 +126,11 @@ or the [upgrade unit](Upgrades.md) still picks what to install. It changes nothi
 A source already there is never rewritten or doubled: the install's own, one written by hand, or
 any file in `/etc/apt/sources.list.d` that names the release keyring under another name. A
 reinstall, an update or a `dpkg-reconfigure` leaves it as it is, so a box moved to another mirror
-by hand stays there. Removing the mirror takes away the source the install wrote for this box's
-own mirror, which would otherwise fail every `apt update`, and leaves one written by hand.
+by hand stays there. So does a leader moved to following with `dpkg-reconfigure`, which keeps
+reading its own mirror rather than the leader's: remove `/etc/apt/sources.list.d/tempestas.sources`
+and run `sudo dpkg-reconfigure tempestas-server` again to point it at the leader's. Removing the
+mirror takes away the source the install wrote for this box's own mirror, which would otherwise
+fail every `apt update`, and leaves one written by hand.
 
 To point a box at a mirror by hand, such as a box with no server, from this repository, in a
 terminal so sudo can ask for the password. It needs the keyring package first, from a release's

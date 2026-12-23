@@ -43,6 +43,7 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   ENVIRONMENT_FILE=/etc/tempestas/server.env
   AGENT_ENVIRONMENT_FILE=/etc/tempestas/agent.env
   BROKER_LOGINS_FILE=/var/lib/mosquitto/dynamic-security.json
+  TEMPESTAS_SOURCE_FILE=/etc/apt/sources.list.d/tempestas.sources
   LOCAL_BROKER_URL=mqtt://127.0.0.1:1883
   STATE_DIRECTORY=/var/lib/tempestas
   RECORD="$STATE_DIRECTORY/applied-migrations.json"
@@ -208,7 +209,9 @@ ANSWERS
 
   announce "Joining unattended, which migrates after a backup, starts the server and keeps the broker off"
   answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
-  dpkg-reconfigure tempestas-server >>"$STEP_LOG" 2>&1 || fail "joining failed"
+  dpkg-reconfigure tempestas-server 2>&1 | tee /tmp/joining.log >>"$STEP_LOG" || fail "joining failed"
+  test ! -e "$TEMPESTAS_SOURCE_FILE" || fail "a box that joined a broker on itself was pointed at its own mirror"
+  ! grep -qF "did not answer" /tmp/joining.log || fail "a box that joined a broker on itself was told about its own mirror"
   test "$(stat -c "%a %U" "$ENVIRONMENT_FILE")" = "600 root" || fail "server.env is not 0600 root"
   test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a box that joined is not a follower"
   test "$(read_setting MQTT_PASSWORD)" = bench-password || fail "the broker password did not reach server.env"
@@ -222,6 +225,8 @@ ANSWERS
   announce "Starting a new system at the prompts, which sets up the broker, its logins and the agent login on this box"
   echo "TEMPESTAS_HAND_ADDED=kept" >>"$ENVIRONMENT_FILE"
   reconfigure_at_prompts 2 || fail "starting a new system failed"
+  test ! -e "$TEMPESTAS_SOURCE_FILE" || fail "a leader without the mirror package was pointed at a mirror"
+  grep -qF "This box runs no apt mirror" "$STEP_LOG" || fail "a leader without the mirror package was not told to install it"
   test "$(read_setting CONTROLLER_ROLE)" = leader || fail "a new system does not lead"
   test "$(read_setting MQTT_URL)" = "$LOCAL_BROKER_URL" || fail "a new system does not use its own broker"
   test "$(read_setting TEMPESTAS_HAND_ADDED)" = kept || fail "reconfiguring dropped a hand-added setting"

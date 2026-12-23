@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
 # Installs a new system with its mirror on trixie under systemd, on a LAN with no route out, and proves the install
-# points apt at that mirror, which then offers the next release; that a reinstall, a reconfigure and an upgrade keep
+# points apt at that mirror, which then offers the next release, and one turned off by hand at nothing; that a reinstall, a reconfigure and an upgrade keep
 # the one source there is, and leave one written by hand as it is; and that a box joining the system is pointed at the
 # leader's mirror, or told how when it does not answer. Releases are signed with a throwaway key.
 
@@ -27,6 +27,7 @@ CHECK_FOLDER=/srv/check
 SOURCE_FILE=/etc/apt/sources.list.d/tempestas.sources
 INSTALLED_KEYRING=/usr/share/keyrings/tempestas-archive-keyring.gpg
 OWN_MIRROR_URI=http://127.0.0.1:8642/release/
+MIRROR_HTTP_UNIT=tempestas-mirror-http.service
 LEADER_MIRROR_URI=http://leader:8642/release/
 SETTINGS_FILES="/etc/tempestas/server.env /etc/tempestas/agent.env /var/lib/mosquitto/dynamic-security.json"
 KEEP_SETTINGS_FILES="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
@@ -168,6 +169,20 @@ check_a_box_with_no_source_gets_one() {
   echo "  So does the mirror's, for a leader whose mirror is configured after its server"
 }
 
+check_a_mirror_turned_off_gets_no_source() {
+  local install_output
+  say "Updating a leader whose mirror was turned off by hand"
+  on_box "$LEADER" "rm $SOURCE_FILE && systemctl disable --quiet $MIRROR_HTTP_UNIT"
+  install_output="$(reinstall_server "$LEADER")"
+  [ -z "$(list_tempestas_sources "$LEADER")" ] || fail "the install pointed apt at a mirror turned off by hand"
+  ! grep -qF "runs no apt mirror" <<<"$install_output" || fail "the install told a leader whose mirror is turned off to install one"
+  echo "  It gets no source, which would fail every apt update, and is not told to install a mirror it has"
+  on_box "$LEADER" "systemctl enable --quiet $MIRROR_HTTP_UNIT"
+  reinstall_server "$LEADER" >/dev/null
+  expect_one_source_for "$LEADER" "$OWN_MIRROR_URI" "after turning the mirror on again"
+  echo "  Turned on again, the next update writes it"
+}
+
 check_one_source_is_kept() {
   local checksums
   say "Reinstalling, reconfiguring and upgrading, which keep the one source there is"
@@ -239,6 +254,14 @@ ANSWERS"
   grep -qF "URIs: $LEADER_MIRROR_URI" <<<"$install_output" || fail "the install did not give the source to write"
 }
 
+# The mirror's removal finds the source by this header after the shared script is gone, so the two copies must agree.
+check_mirror_removal_knows_the_install_header() {
+  local header_line='^TEMPESTAS_SOURCE_HEADER=' written_header removal_header
+  written_header="$(dpkg-deb --fsys-tarfile "$MIRROR_PACKAGE_FILE" | tar -xO ./usr/lib/tempestas/mirror/apt-source.sh | grep "$header_line")"
+  removal_header="$(dpkg-deb --info "$MIRROR_PACKAGE_FILE" postrm | grep "$header_line")"
+  [ "$written_header" = "$removal_header" ] || fail "the mirror's removal looks for another header than the install writes"
+}
+
 # Keys apart from the shared folder, which the containers read and gpg would call unsafe.
 WORK="$(mktemp -d)"
 KEYS="$(mktemp -d)"
@@ -258,10 +281,12 @@ write_signed_index "$WORK/github/$NEXT_RELEASE_TAG" "$NEXT_RELEASE_TAG" "$KEYS/r
 list_releases_like_github "$WORK/github" "$FAKE_GITHUB_URL" "$NEXT_RELEASE_TAG"
 chmod -R a+rX "$WORK"
 
+check_mirror_removal_knows_the_install_header
 build_systemd_image "$DEBIAN_RELEASE"
 docker network create --internal "$NETWORK" >/dev/null
 check_new_system_points_at_its_own_mirror
 check_a_box_with_no_source_gets_one
+check_a_mirror_turned_off_gets_no_source
 check_one_source_is_kept
 check_hand_written_source_is_kept
 check_joining_box_points_at_leaders_mirror
