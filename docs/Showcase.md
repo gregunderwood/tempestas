@@ -215,6 +215,30 @@ tools/demo-box/purge-box.sh taldain         # what it would take away
 tools/demo-box/purge-box.sh --yes taldain   # purge, then check it is blank
 ```
 
+### A hub demo through a tunnel
+
+A box's own hub signs people in only at `http://localhost:7100`
+([Hub](Infrastructure/Hub.md#on-a-box-of-your-own)), so its demos record through an SSH tunnel:
+
+```bash
+tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain
+```
+
+- **localhost is a dev box only at the near end of a checked tunnel.** It is in `demos.devBoxes`,
+  but a tunnel could lead to any box, so the demo config refuses `localhost` unless
+  `TEMPESTAS_DEMO_TUNNEL_BOX` names a dev box, and the purge refuses this machine outright.
+- **The script checks the far end before it opens the tunnel.** It refuses any box the purge
+  would, and refuses unless the box answers by that hostname, port 7100 on its loopback is held by
+  the `tempestas-hub` unit's own process, and the hub answers healthy. It refuses, too, when
+  something on this machine already listens on 7100. Then it opens the tunnel, records with
+  `ptah walkthrough --local --box http://localhost:7100`, and closes the tunnel.
+- **The sign-in is the owner's own.** `hub-on-taldain` opens a browser window the owner can see,
+  clicks Sign in with Google, and waits up to five minutes on the hub's sites page while the owner
+  types his own password and second step at Google. Nothing stands in for Google, and no cookie is
+  kept: each recording starts signed out.
+- The owner sees and opens a site only with a viewer grant of his own:
+  `sudo tempestas-hub grant-viewer <slug> <the owner's email>` on the box, once.
+
 The install chapter is a typed session on the dev box, recorded only under `--local`:
 
 ```bash

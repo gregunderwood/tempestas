@@ -32,7 +32,8 @@ write_tsconfig() {
         paths: ($basePaths + {
           "ptah/walkthrough": [$ptahRoot + "/tools/walkthrough/walkthrough.d.mts"],
           "ptah/walkthrough/settings": [$ptahRoot + "/tools/walkthrough/recording-settings.d.mts"],
-          "ptah/showcase/*": [$ptahRoot + "/tools/showcase/*"]
+          "ptah/showcase/*": [$ptahRoot + "/tools/showcase/*"],
+          "ptah/config": [$ptahRoot + "/tools/config/project-config.mjs"]
         })
       },
       include: [$webE2eFolder + "/**/*.ts"],

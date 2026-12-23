@@ -19,3 +19,16 @@ export function readDemoBoxName(address: string | undefined): string {
   if (!address) throw new Error('a demo needs the box address as its baseURL');
   return readBoxName(address);
 }
+
+// tools/demo-box/record-through-hub-tunnel.sh names the box at the tunnel's far end once it has checked it.
+export function readTunnelledBoxName(): string {
+  return process.env['TEMPESTAS_DEMO_TUNNEL_BOX'] ?? '';
+}
+
+// Listing every demo loads this file too, so it skips rather than throws without a tunnel.
+export function skipUnlessTunnelled(boxName: string): void {
+  test.skip(
+    boxName === '',
+    'a hub demo records only through tools/demo-box/record-through-hub-tunnel.sh',
+  );
+}
