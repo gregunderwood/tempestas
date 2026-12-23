@@ -4,7 +4,7 @@
   "projectType": "application",
   "prefix": "hub",
   "sourceRoot": "apps/hub-web/src",
-  "tags": ["type:app", "scope:hub"],
+  "tags": ["type:app", "scope:hub", "platform:browser"],
   "targets": {
     "build": {
       "executor": "@angular/build:application",

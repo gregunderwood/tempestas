@@ -49,6 +49,10 @@ export enum ApiErrorCode {
   ViewerReadOnly = 'VIEWER_READ_ONLY',
   /** A change came from a page other than the hub's own, such as a site's subdomain. */
   ForeignOrigin = 'FOREIGN_ORIGIN',
+  /** A Sync now already waits for the mirror to take it. */
+  SyncAlreadyRequested = 'SYNC_ALREADY_REQUESTED',
+  /** This box has no mirror that takes a Sync now, or its server cannot reach the mirror's request folder; the message says which. */
+  SyncNowUnavailable = 'SYNC_NOW_UNAVAILABLE',
   /** An offset that large points to a faulty sensor, not one out of calibration. */
   CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',

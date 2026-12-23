@@ -4,6 +4,7 @@ import {
   type Device,
   type Node,
   type Reading,
+  type ReleaseStatus,
   type RulesCycle,
   type UnsentSystemStatus,
   type Zone,
@@ -42,6 +43,21 @@ const STATUS: UnsentSystemStatus = {
   nodesPending: 0,
   isLeading: true,
   lastEvaluationAt: '2026-01-10T12:00:00.000Z',
+};
+
+const RELEASE: ReleaseStatus = {
+  runningVersion: '0.4.0',
+  available: {
+    version: '0.5.0',
+    signedAt: '2026-01-10T11:00:00.000Z',
+    notes: 'Heaters now say why they are on.',
+    packages: [{ name: 'tempestas-server', version: '0.5.0' }],
+  },
+  isNewerAvailable: true,
+  sourceProblem: null,
+  readAt: '2026-01-10T12:00:00.000Z',
+  mirrorSync: null,
+  lastUpgrade: null,
 };
 
 function createGateway(
@@ -182,8 +198,43 @@ describe('RealtimeGateway', () => {
 
     expect(emit).toHaveBeenCalledWith(REALTIME_EVENTS.systemStatus, {
       ...STATUS,
+      release: null,
       sentAt: PUBLISHED_AT.toISOString(),
     });
+  });
+
+  it('pushes a new release status at once, with the last status from the rules', () => {
+    const gateway = createGateway();
+    const emit = attach(gateway);
+    gateway.publishSystemStatus(STATUS);
+
+    gateway.publishReleaseStatus(RELEASE);
+
+    expect(emit).toHaveBeenLastCalledWith(REALTIME_EVENTS.systemStatus, {
+      ...STATUS,
+      release: RELEASE,
+      sentAt: PUBLISHED_AT.toISOString(),
+    });
+  });
+
+  it('keeps the release status for the next status and for a new client', () => {
+    const gateway = createGateway();
+    const emit = attach(gateway);
+    gateway.publishReleaseStatus(RELEASE);
+    expect(emit).not.toHaveBeenCalled();
+
+    gateway.publishSystemStatus(STATUS);
+    const client = fakeClient();
+    gateway.handleConnection(client);
+
+    expect(emit).toHaveBeenCalledWith(
+      REALTIME_EVENTS.systemStatus,
+      expect.objectContaining({ release: RELEASE }),
+    );
+    expect(client.emit).toHaveBeenCalledWith(
+      REALTIME_EVENTS.systemStatus,
+      expect.objectContaining({ release: RELEASE }),
+    );
   });
 
   // A replay stamped with its publish time would make a stalled server look like a browser clock running ahead.
@@ -199,6 +250,7 @@ describe('RealtimeGateway', () => {
 
     expect(client.emit).toHaveBeenCalledWith(REALTIME_EVENTS.systemStatus, {
       ...STATUS,
+      release: null,
       sentAt: '2026-01-10T12:05:01.000Z',
     });
   });

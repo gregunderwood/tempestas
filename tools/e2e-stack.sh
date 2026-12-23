@@ -13,6 +13,9 @@ readonly PLAYWRIGHT_CONFIG="${E2E_STACK_PLAYWRIGHT_CONFIG:-apps/web-e2e/playwrig
 readonly OFFERED_AGENT_APP="agent-linux"
 # The simulated Pi runs the first, so the page offers the second, then a roll back to the first.
 readonly OFFERED_AGENT_VERSIONS=(1.2.0 1.2.1)
+# The source serves the first; a spec moves it to the second while a page stays open.
+readonly STAND_IN_RELEASES=(0.4.0 0.5.0)
+readonly RELEASE_SOURCE_PORT="${E2E_STACK_RELEASE_SOURCE_PORT:-$((SERVER_PORT + 400))}"
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
@@ -37,6 +40,7 @@ main() {
   trap tear_down EXIT
 
   offer_agent_releases
+  start_stand_in_release_source "$RELEASE_SOURCE_PORT" "${STAND_IN_RELEASES[@]}"
   create_database
   build_and_migrate_server stack
   copy_zones_from_dev_database
@@ -62,7 +66,7 @@ offer_agent_releases() {
 
 run_stack_specs() {
   say "Running the stack specs"
-  E2E_STACK_BASE_URL="http://localhost:$WEB_PORT" npx playwright test \
+  E2E_STACK_BASE_URL="http://localhost:$WEB_PORT" E2E_STACK_RELEASE_SOURCE_URL="http://127.0.0.1:$RELEASE_SOURCE_PORT" npx playwright test \
     --config "$PLAYWRIGHT_CONFIG" \
     "$@"
 }
@@ -72,6 +76,7 @@ tear_down() {
   say "Tearing down"
   stop_process_group "$WEB_PROCESS"
   stop_process_group "$SERVER_PROCESS"
+  stop_process_group "$RELEASE_SOURCE_PROCESS"
   docker exec "$DATABASE_CONTAINER" dropdb -U "$DATABASE_USER" --if-exists --force "$DATABASE_NAME" || true
   rm -rf "$WORK_DIR"
   warn_if_still_listening "$SERVER_PORT"

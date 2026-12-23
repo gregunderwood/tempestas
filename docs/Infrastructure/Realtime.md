@@ -21,7 +21,7 @@ needs both, which is the whole reason for socket.io here.
 | `device:state`        | `Device`              | a relay write succeeded, or a device was added or edited                                                              |
 | `node:state`          | `Node`                | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
 | `zone:state`          | `Zone`                | a zone is created                                                                                                     |
-| `system:status`       | `SystemStatus`        | once per rules evaluation cycle, and at a follower's boot                                                             |
+| `system:status`       | `SystemStatus`        | once per rules evaluation cycle, at a follower's boot, and when the box's release status changes                      |
 | `rules:cycle`         | `RulesCycle`          | once per rules evaluation cycle, on the leader only                                                                   |
 | `site:environment`    | `EnvironmentNotice`   | to each browser as it connects                                                                                        |
 | `calibration:changed` | `CalibrationsChanged` | a sensor's calibration offset is set or cleared, on the leader                                                        |
@@ -72,6 +72,15 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   it still ran, from the [stuck-on check](../Safety.md#layer-3--bounded-run-time-on-the-burner). A
   follower sends `quietSensors` but no `staleControls` or `stuckOnControls`, since it evaluates
   nothing.
+- **`system:status` carries `release`, the box's release status**: the version it runs, the
+  newest release its tempestas apt source offers with that release's notes and package versions,
+  whether it is newer, why the source could not be read, the last sync of the mirror the source
+  points at (`synced`, `failed` or `refused`, with when it last worked), and the last upgrade's
+  outcome from the upgrade unit's `status.json`. The server reads them in the background, every
+  five minutes and every five seconds for up to three minutes after a Sync now, and the gateway
+  sends `system:status` again as soon as anything in them changes, without waiting for the next
+  cycle. `release` is null until the source has first been read. How the source is read is in
+  [Upgrades](Upgrades.md#what-a-box-can-upgrade-to).
 - **`rules:cycle` is the whole cycle in one message**: every zone's evaluation (inputs,
   decisions, what each device did) plus `failingZones`, the zones the engine refused and why. One
   message so a screen never shows two zones from different ticks, and so a zone that is not being

@@ -13,6 +13,8 @@ SERVER_PROCESS=""
 WEB_PROCESS=""
 SERVER_DIRECTORY=""
 EXTRA_SERVER_ENVIRONMENT=()
+RELEASE_SOURCE_PROCESS=""
+RELEASE_SOURCE_FOLDER=""
 
 require_free_port() {
   local port=$1
@@ -91,6 +93,21 @@ server_environment() {
   for setting in "${EXTRA_SERVER_ENVIRONMENT[@]}"; do
     echo "$setting"
   done
+}
+
+# A signed apt source and mirror records on their own port, so the server's release status has something real to read.
+start_stand_in_release_source() {
+  local port=$1
+  shift
+  require_free_port "$port"
+  say "Serving a stand-in apt source on port $port, with releases $*"
+  RELEASE_SOURCE_FOLDER="$(mktemp -d "$WORK_DIR/release-source.XXXXXX")"
+  setsid node "$REPO_ROOT/tools/lib/stand-in-release-source.mjs" "$RELEASE_SOURCE_FOLDER" "$port" "$@" \
+    >"$WORK_DIR/release-source.log" 2>&1 &
+  RELEASE_SOURCE_PROCESS=$!
+  remember_stack_process_group "$RELEASE_SOURCE_PROCESS"
+  wait_until_answering "http://127.0.0.1:$port/release/InRelease" "$RELEASE_SOURCE_PROCESS" release-source.log
+  mapfile -t -O "${#EXTRA_SERVER_ENVIRONMENT[@]}" EXTRA_SERVER_ENVIRONMENT <"$RELEASE_SOURCE_FOLDER/server-settings.env"
 }
 
 fetch_api() {

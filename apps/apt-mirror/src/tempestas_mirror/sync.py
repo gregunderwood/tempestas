@@ -2,6 +2,7 @@
 
 import hashlib
 import http.client
+import json
 import os
 import shutil
 import subprocess
@@ -42,6 +43,8 @@ RELEASE_LINK = "release"
 STORE_FOLDER = "store"
 GENERATIONS_FOLDER = "generations"
 INCOMING_FOLDER = "incoming"
+RELEASE_NOTES_FILE = "release-notes.json"
+RELEASE_NOTES_CHARACTER_LIMIT = 64 * 1024
 USER_AGENT = "tempestas-mirror"
 DOWNLOAD_TIMEOUT_SECONDS = 120
 DOWNLOAD_CHUNK_BYTES = 1024 * 1024
@@ -213,6 +216,26 @@ def serve_generation(settings: MirrorSettings, generation: Path) -> None:
     os.replace(next_link, served_folder / RELEASE_LINK)
 
 
+# Renamed into place, so a reader never sees half a file.
+def write_served_file(settings: MirrorSettings, file_name: str, content: str) -> None:
+    served_folder = settings.state_folder / SERVED_FOLDER
+    served_folder.mkdir(parents=True, exist_ok=True)
+    partial_file = served_folder / f".{file_name}.next"
+    partial_file.write_text(content)
+    partial_file.chmod(SERVED_FILE_MODE)
+    os.replace(partial_file, served_folder / file_name)
+
+
+# Unsigned, as GitHub gave them: the box shows them as text and installs nothing on their word.
+def write_release_notes(settings: MirrorSettings, release: PublishedRelease) -> None:
+    release_notes = {
+        "tag": release.tag,
+        "notes": release.notes[:RELEASE_NOTES_CHARACTER_LIMIT],
+        "publishedAt": release.published_at,
+    }
+    write_served_file(settings, RELEASE_NOTES_FILE, json.dumps(release_notes, indent=2) + "\n")
+
+
 def find_served_generation(settings: MirrorSettings) -> Path | None:
     link = settings.state_folder / SERVED_FOLDER / RELEASE_LINK
     return link.resolve() if link.is_symlink() else None
@@ -318,6 +341,7 @@ def sync_mirror(settings: MirrorSettings, download: Download = download_over_htt
         find_served_generation(settings)
         == (settings.state_folder / GENERATIONS_FOLDER / generation_id).resolve()
     ):
+        write_release_notes(settings, release)
         return f"Already serving {release.tag}."
 
     verified_release, packages = check_index(incoming, settings.keyring)
@@ -330,6 +354,7 @@ def sync_mirror(settings: MirrorSettings, download: Download = download_over_htt
     }
     generation = build_generation(settings, generation_id, incoming, stored_packages)
     serve_generation(settings, generation)
+    write_release_notes(settings, release)
     remove_unserved_files(settings, stored_packages)
     shutil.rmtree(incoming)
     return (

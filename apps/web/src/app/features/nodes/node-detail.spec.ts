@@ -270,6 +270,7 @@ function statusWith(quietSensors: QuietSensor[]): SystemStatus {
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: '2026-09-10T22:40:00.000Z',
+    release: null,
     sentAt: '2026-09-10T22:40:00.000Z',
   };
 }

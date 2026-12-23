@@ -3,6 +3,7 @@ import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
 import type { Reading } from '../readings/reading.model';
 import type { CalibrationsChanged } from '../readings/calibration.model';
+import type { ReleaseStatus } from '../system/release-status.model';
 import type { Zone } from '../zones/zone.model';
 import type {
   DesiredState,
@@ -82,6 +83,8 @@ export interface SystemStatus {
   /** False on a follower, which runs no rules and switches nothing. */
   isLeading: boolean;
   lastEvaluationAt: string | null;
+  /** Null until the server has first read its apt source. */
+  release: ReleaseStatus | null;
   /** Server clock as this copy left, replay included, so a browser can measure its own skew. */
   sentAt: string;
 }
@@ -93,7 +96,8 @@ export interface EnvironmentNotice {
   isReplay: boolean;
 }
 
-export type UnsentSystemStatus = Omit<SystemStatus, 'sentAt'>;
+/** What the rules cycle publishes; the gateway adds the release status and the time it left. */
+export type UnsentSystemStatus = Omit<SystemStatus, 'sentAt' | 'release'>;
 
 export interface RealtimePayloads {
   [REALTIME_EVENTS.readingLatest]: Reading;

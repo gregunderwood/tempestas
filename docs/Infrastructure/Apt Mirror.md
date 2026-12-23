@@ -27,6 +27,7 @@ package. The leader is where it will run by default; until then it runs on talda
 - [../../tools/build-apt-index.sh](../../tools/build-apt-index.sh) — the release workflow's step that writes a release's `Packages` and `Release`
 - [../../tools/fetch-earlier-releases.sh](../../tools/fetch-earlier-releases.sh) — downloads and checks the earlier releases a new index keeps listing
 - [../../tools/mirror-tool.sh](../../tools/mirror-tool.sh) — runs the mirror's command line from the checkout
+- [../../apps/apt-mirror/packaging/take-sync-request](../../apps/apt-mirror/packaging/take-sync-request) — what root runs for Sync now: takes the request, checks it, starts the sync
 
 ## How it works
 
@@ -72,16 +73,82 @@ Anything that does not check out stops the sync with `REFUSED:` and a non-zero e
 keeps serving what it had. A sync that cannot reach GitHub stops with `FAILED:` and the URL, and
 tries again on the next timer. `journalctl -u tempestas-mirror-sync` shows each run.
 
+Each run records how it went in `sync-status.json`, and a run that serves a release, or finds it
+already served, writes that release's notes from GitHub as `release-notes.json`; see below.
+
 `tempestas-mirror-http.service` serves `/var/lib/tempestas-mirror/www` on port 8642, with
 Python's own HTTP server: the files are public and every box checks them, so it needs no more. It
 can read the mirror's folder but not write to it.
 
 ```
-/var/lib/tempestas-mirror/www/release/          the release apt reads: InRelease, Packages, pool/<tag>/*.deb
-/var/lib/tempestas-mirror/www/bench/            branch builds added by hand, unsigned
-/var/lib/tempestas-mirror/store/                every package the served index lists, checked
-/var/lib/tempestas-mirror/generations/          the folder the release link points at
+/var/lib/tempestas-mirror/www/release/              the release apt reads: InRelease, Packages, pool/<tag>/*.deb
+/var/lib/tempestas-mirror/www/sync-status.json      how the last sync went
+/var/lib/tempestas-mirror/www/release-notes.json    the served release's notes, unsigned
+/var/lib/tempestas-mirror/www/bench/                branch builds added by hand, unsigned
+/var/lib/tempestas-mirror/store/                    every package the served index lists, checked
+/var/lib/tempestas-mirror/generations/              the folder the release link points at
+/var/lib/tempestas-mirror-sync/requests/            where the tempestas user leaves a Sync now
 ```
+
+### What a box reads beside the release
+
+A box's server reads which release its source offers from the signed index, as
+[Upgrades](Upgrades.md#what-a-box-can-upgrade-to) describes, and two records the mirror serves
+beside `release/`:
+
+```json
+{
+  "outcome": "failed",
+  "message": "Could not download https://api.github.com/repos/gregunderwood/tempestas/releases?per_page=100: <urlopen error [Errno -3] Temporary failure in name resolution>",
+  "attemptedAt": "2026-12-22T20:00:00Z",
+  "lastSyncedAt": "2026-12-22T16:00:00Z"
+}
+```
+
+`sync-status.json` is written by every run: `outcome` is `synced`, `failed` (GitHub could not be
+reached, or the run stopped for another reason) or `refused` (a release that did not check out),
+with the run's own words in `message`. `lastSyncedAt` is the last run that worked, kept through
+failures, and null until one has, so a mirror stuck on an old release never looks up to date.
+
+`release-notes.json` holds the served release's `tag`, its `notes` as GitHub gives them, cut at
+64 KiB, and `publishedAt`. They are not signed: a box shows them as text, only when their tag is the
+release its signed index offers, and installs nothing on their word.
+
+### Sync now
+
+The app can ask the mirror to sync at once, with **Sync now**, the way it asks for an upgrade. The
+`tempestas` user, which the server runs as, writes one line, a request id of letters, digits and
+dashes, to `/var/lib/tempestas-mirror-sync/requests/request`. That folder is the `tempestas`
+user's alone, inside root's `/var/lib/tempestas-mirror-sync`. `tempestas-mirror-sync-request.path`
+starts `tempestas-mirror-sync-request.service`, which runs `take-sync-request` as root:
+
+1. it moves the request out of the `tempestas` user's folder before reading it, so it cannot be
+   swapped underneath, and refuses anything but a plain file with one name;
+2. it copies at most 256 bytes once into root's own copy, and refuses one longer, not one line of
+   printable text, or not one request id;
+3. it refuses when the mirror is turned off by hand, since Sync now never turns it back on;
+4. it starts `tempestas-mirror-sync.service`, and nothing else.
+
+Each refusal is a line starting `REFUSED:` in `journalctl -u tempestas-mirror-sync-request`, and
+starts nothing. The `tempestas` user still cannot start, stop or restart any unit itself. The sync
+it starts is the same one the timer starts, so what it serves is checked just the same, and it
+installs nothing on any box. The package makes the `tempestas` user if the box has none, and
+makes `requests/` and turns the watcher on the first time it is configured, even over a mirror
+turned off by hand. After that it leaves the watcher as a person left it, and keeps `requests/`.
+
+The server leaves no request on a mirror that would not take it: it answers 503 while the mirror's
+timer or the watcher is turned off, which it reads from the links `systemctl enable` leaves in
+`/etc/systemd/system`. Turning the mirror back on with `systemctl enable --now` is all Sync now
+needs; nothing has to be reconfigured or restarted.
+
+The server leaves a request only when its apt source reads this box's own mirror. A joining box
+may run a mirror too, but apt there reads the leader's, which only the leader's Sync now syncs, so
+the joining box's server answers 503.
+
+A Sync now made while a sync is already running, such as one the timer started, joins that run
+rather than starting another after it. The server waits its three minutes for a sync that started
+after the request and then goes back to its five-minute reads, so a release tagged in the middle
+of that run arrives with the next sync, or a Sync now pressed again once it ends.
 
 ### Setting it up
 
@@ -99,7 +166,7 @@ running the leader should not. Restart `tempestas-mirror-http` after changing th
 
 The package turns the mirror on when it is first installed. A mirror turned off by hand, with
 `systemctl disable --now tempestas-mirror-sync.timer tempestas-mirror-http.service`, stays off
-through upgrades.
+through upgrades, and refuses Sync now.
 
 ### Pointing a box at it
 
@@ -176,9 +243,17 @@ The Docker check installs the mirror on bookworm under systemd beside a stand-in
 in `/etc/default/tempestas-mirror` with a port other than the default, then puts a bookworm and a
 trixie box on a network with no route out. They install, upgrade and go back from the mirror, and
 refuse it when it serves a changed `Packages`, an `InRelease` signed by another key, or a changed
-package. The mirror refuses a release signed by another key and keeps serving the last good one.
-Last, a mirror turned off by hand stays off through a reinstall, a removed one stops and keeps what
-it served, and a purged one leaves nothing behind. The gate runs it on every pull request.
+package. The mirror refuses a release signed by another key and keeps serving the last good one,
+and its `sync-status.json` says `refused` and keeps when it last synced. Sync now starts the sync
+from a request the `tempestas` user leaves, and root refuses, starting nothing, a request that is a
+link, a second name of a file, a folder, too long, more than one line, not printable or not an id,
+and any request on a mirror turned off; the `tempestas` user cannot start, stop or restart any of
+the mirror's units.
+Last, a mirror turned off by hand stays off through a reinstall, keeping the watcher and
+`requests/`, and takes Sync now again once turned back on with `systemctl` alone, as does one
+turned off before the watcher came. A watcher turned off by hand stays off through a reinstall. A
+removed mirror stops and keeps what it served, and a purged one leaves nothing behind. The gate
+runs it on every pull request.
 
 `tools/check-apt-source.sh` installs the server and the mirror on trixie under systemd, on a LAN
 with no route out, as a new system whose mirror syncs a next release from a stand-in for GitHub.
@@ -187,7 +262,11 @@ upgrades the server to it. An update writes the source on a leader with none, an
 reconfigure and the upgrade keep the one source there is, a hand-written one included, and leave
 `server.env`, `agent.env` and the broker's logins as they were. A second box joins, with its own
 mirror installed too, and is pointed at the leader's; joining while the leader's mirror is
-stopped writes nothing and prints the source. The gate runs it beside the server check.
+stopped writes nothing and prints the source. Last, a release tagged on the stand-in for GitHub
+reaches the server's `GET /api/health` within one read after Sync now, with the mirror's sync time
+moved forward; with GitHub unreachable, and then serving a release signed by another key, the
+server reports the sync `failed`, then `refused`, with when it last synced, still offers the
+release before, and no installed package changes. The gate runs it beside the server check.
 
 ## Pitfalls
 
@@ -209,5 +288,5 @@ stopped writes nothing and prints the source. The gate runs it beside the server
 
 ## When to update this file
 
-When a release's apt files change, when the mirror's sync, folders, settings or port change, or
-when how a box points at it changes.
+When a release's apt files change, when the mirror's sync, folders, settings or port change, when
+what it serves beside the release or Sync now change, or when how a box points at it changes.

@@ -22,8 +22,17 @@ export default [
           allow: ['^.*/eslint(\\.base)?\\.config\\.[cm]?[jt]s$'],
           depConstraints: [
             {
-              sourceTag: 'type:app',
+              // A browser bundle takes only the shared contract, never a Node library.
+              sourceTag: 'platform:browser',
               onlyDependOnLibsWithTags: ['type:domain'],
+            },
+            {
+              sourceTag: 'type:app',
+              onlyDependOnLibsWithTags: ['type:domain', 'type:node-library'],
+            },
+            {
+              sourceTag: 'type:node-library',
+              onlyDependOnLibsWithTags: ['type:domain', 'type:node-library'],
             },
             {
               sourceTag: 'type:e2e',

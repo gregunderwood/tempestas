@@ -69,7 +69,7 @@ Version: $debian_version
 Architecture: $ARCHITECTURE
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
-Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), mosquitto, passwd, tempestas-archive-keyring, tempestas-upgrade, debconf (>= 0.5) | debconf-2.0
+Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), mosquitto, passwd, gpgv, tempestas-archive-keyring, tempestas-upgrade, debconf (>= 0.5) | debconf-2.0
 Recommends: tempestas-network-watchdog
 Section: misc
 Priority: optional

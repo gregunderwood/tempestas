@@ -3,7 +3,8 @@
 # Installs the mirror on bookworm under systemd beside a stand-in for GitHub, then proves bookworm and trixie boxes with
 # no route out install, upgrade and go back with apt from it, refuse a mirror serving a tampered file, and that the
 # mirror refuses a release the key did not sign; then serves a bench build, and takes the package through being turned
-# off, removed and purged. Releases are signed with a throwaway key.
+# off, removed and purged, and proves Sync now starts only the sync, from a request root checks. Releases are signed
+# with a throwaway key.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -25,6 +26,10 @@ CHECK_FOLDER=/srv/check
 MIRROR_STATE=/var/lib/tempestas-mirror
 PROBE_PACKAGE=tempestas-agent
 MIRROR_UNITS=(tempestas-mirror-sync.timer tempestas-mirror-http.service)
+SYNC_REQUEST_STATE=/var/lib/tempestas-mirror-sync
+SYNC_REQUEST_FOLDER="$SYNC_REQUEST_STATE/requests"
+SYNC_REQUEST_UNIT=tempestas-mirror-sync-request.service
+REQUEST_WAIT_SECONDS=20
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/systemd-container.sh"
@@ -120,6 +125,34 @@ read_last_refusal() {
   in_mirror "journalctl -u tempestas-mirror-sync --no-pager -o cat | grep REFUSED | tail -n 1"
 }
 
+# Over HTTP, as a box reads it beside the release.
+read_served_record() {
+  local file_name="$1" field="$2"
+  in_mirror "python3 -c \"import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:$MIRROR_PORT/$file_name'))['$field'])\""
+}
+
+as_app_user() {
+  in_mirror "runuser -u tempestas -- bash -c \"cd $SYNC_REQUEST_FOLDER && $1\""
+}
+
+wait_for_request_taken() {
+  in_mirror "for attempt in \$(seq $((REQUEST_WAIT_SECONDS * 10))); do [ ! -e $SYNC_REQUEST_FOLDER/request ] && [ ! -L $SYNC_REQUEST_FOLDER/request ] && exit 0; sleep 0.1; done; exit 1" ||
+    fail "the mirror's root unit did not take the Sync now request"
+}
+
+wait_for_sync_after() {
+  local attempted_before="$1" attempt
+  for attempt in $(seq "$REQUEST_WAIT_SECONDS"); do
+    [ "$(read_served_record sync-status.json attemptedAt)" != "$attempted_before" ] && return 0
+    sleep 1
+  done
+  fail "Sync now did not start a sync"
+}
+
+read_last_sync_request_line() {
+  in_mirror "sleep 1; journalctl -u $SYNC_REQUEST_UNIT --no-pager -o cat | grep -E '^(REFUSED|Sync now)' | tail -n 1"
+}
+
 # Online only long enough to install what it needs, then on the LAN alone, as a box with no route to GitHub.
 start_on_lan_only() {
   local container="$1" debian_release="$2" setup="$3"
@@ -202,6 +235,10 @@ check_install_upgrade_and_going_back() {
     expect_installed "$debian_release" 9.0.1
   done
   echo "  Both upgrade to 9.0.1 with apt-get upgrade"
+  [ "$(read_served_record sync-status.json outcome)" = synced ] || fail "the sync record does not say the mirror synced"
+  [ "$(read_served_record release-notes.json tag)" = v9.0.1 ] || fail "the mirror does not serve v9.0.1's release notes"
+  LAST_GOOD_SYNC="$(read_served_record sync-status.json lastSyncedAt)"
+  echo "  It serves sync-status.json, synced at $LAST_GOOD_SYNC, and v9.0.1's release-notes.json beside the release"
 
   in_mirror "pkill -f 'http.server --bind 127.0.0.1'"
   for debian_release in "${BOX_RELEASES[@]}"; do
@@ -263,6 +300,61 @@ check_mirror_refuses_unsigned_release() {
   [[ "$refusal" == "REFUSED: InRelease is not signed by the release key"* ]] || fail "the mirror refused it for another reason: $refusal"
   in_mirror "grep -q 'Version: 9.0.1' $(find_served_release)/Packages && ! grep -q 'Version: 9.0.2' $(find_served_release)/Packages"
   echo "  REFUSED: InRelease is not signed by the release key; it still serves v9.0.1"
+  [ "$(read_served_record sync-status.json outcome)" = refused ] || fail "the sync record does not say the release was refused"
+  [ "$(read_served_record sync-status.json lastSyncedAt)" = "$LAST_GOOD_SYNC" ] ||
+    fail "the sync record lost when the mirror last synced"
+  [ "$(read_served_record release-notes.json tag)" = v9.0.1 ] || fail "the release notes are no longer those of v9.0.1"
+  echo "  Its sync-status.json says refused and keeps when it last synced, $LAST_GOOD_SYNC; release-notes.json is still v9.0.1's"
+}
+
+leave_and_expect_refusal() {
+  local description="$1" leave_command="$2" expected_refusal="$3" attempted_before refusal_line
+  attempted_before="$(read_served_record sync-status.json attemptedAt)"
+  as_app_user "$leave_command"
+  wait_for_request_taken
+  refusal_line="$(read_last_sync_request_line)"
+  [[ "$refusal_line" == "REFUSED: $expected_refusal"* ]] || fail "$description was not refused as expected: $refusal_line"
+  sleep 1
+  [ "$(read_served_record sync-status.json attemptedAt)" = "$attempted_before" ] || fail "$description started a sync"
+  echo "    $description: $refusal_line"
+}
+
+check_sync_now() {
+  local attempted_before
+  say "Sync now: a request the tempestas user leaves, which root takes and which starts only the sync"
+  [ "$(in_mirror "stat -c '%a %U' $SYNC_REQUEST_STATE")" = "755 root" ] || fail "$SYNC_REQUEST_STATE is not root's"
+  [ "$(in_mirror "stat -c '%a %U' $SYNC_REQUEST_FOLDER")" = "700 tempestas" ] || fail "$SYNC_REQUEST_FOLDER is not the tempestas user's alone"
+  [ "$(read_unit_state enabled tempestas-mirror-sync-request.path)" = enabled ] || fail "the Sync now watcher is not on with the mirror"
+  local action
+  for action in "start tempestas-mirror-sync.service" "stop tempestas-mirror-http.service" "restart tempestas-mirror-http.service" "start tempestas-mirror-sync-request.service"; do
+    ! in_mirror "runuser -u tempestas -- systemctl $action >/dev/null 2>&1" || fail "the tempestas user could $action"
+  done
+  echo "  The tempestas user cannot start, stop or restart any of the mirror's units itself"
+
+  attempted_before="$(read_served_record sync-status.json attemptedAt)"
+  sleep 1
+  as_app_user "printf 'sync-now-1\\n' >.request-partial && mv .request-partial request"
+  wait_for_request_taken
+  wait_for_sync_after "$attempted_before"
+  [[ "$(read_last_sync_request_line)" == "Sync now sync-now-1: started tempestas-mirror-sync.service." ]] ||
+    fail "root did not say it started the sync"
+  echo "  A request of one id starts tempestas-mirror-sync at once: $(read_served_record sync-status.json message | head -n 1)"
+
+  echo "  Root refuses, starting nothing, a request that is:"
+  in_mirror "echo kept >/tmp/link-target && chmod 0644 /tmp/link-target"
+  leave_and_expect_refusal "a link to another file" "ln -s /tmp/link-target request" "The request is not a plain file."
+  [ "$(in_mirror "cat /tmp/link-target")" = kept ] || fail "root wrote through a linked request"
+  leave_and_expect_refusal "a second name of the tempestas user's file" "echo sync-now-2 >held && ln held request" "The request is not a plain file."
+  leave_and_expect_refusal "a folder" "mkdir request" "The request is not a plain file."
+  leave_and_expect_refusal "too long" "head -c 300 /dev/zero | tr '\\\\0' a >request" "The request is longer than"
+  leave_and_expect_refusal "two lines" "printf 'sync-now-3\\nsync-now-4\\n' >request" "The request is not one line."
+  leave_and_expect_refusal "not printable" "printf 'sync\\001now\\n' >request" "The request holds characters other than printable text."
+  leave_and_expect_refusal "not an id" "printf '../etc\\n' >request" "The request is not one request id"
+  as_app_user "rm -f held"
+
+  in_mirror "systemctl disable --now tempestas-mirror-sync.timer 2>/dev/null"
+  leave_and_expect_refusal "left on a mirror turned off by hand" "echo sync-now-5 >request" "The mirror is turned off"
+  in_mirror "systemctl enable --now tempestas-mirror-sync.timer 2>/dev/null"
 }
 
 check_bench_builds() {
@@ -277,6 +369,25 @@ check_bench_builds() {
   echo "  Refused as root; as the mirror's user, a bench box with the bench source installs 9.0.2~dev"
 }
 
+require_sync_now_watcher() {
+  local when="$1"
+  [ "$(read_unit_state enabled tempestas-mirror-sync-request.path)" = enabled ] && in_mirror "test -d $SYNC_REQUEST_FOLDER" ||
+    fail "the mirror has no Sync now watcher and folder $when"
+}
+
+expect_sync_now_after_turning_back_on() {
+  local request_id="$1" attempted_before
+  in_mirror "systemctl enable --now ${MIRROR_UNITS[*]} 2>/dev/null"
+  wait_for_port "$MIRROR_PORT"
+  attempted_before="$(read_served_record sync-status.json attemptedAt)"
+  sleep 1
+  as_app_user "echo $request_id >request"
+  wait_for_request_taken
+  wait_for_sync_after "$attempted_before"
+  [[ "$(read_last_sync_request_line)" == "Sync now $request_id: started tempestas-mirror-sync.service." ]] ||
+    fail "a mirror turned back on did not take Sync now"
+}
+
 check_turning_off_removing_and_purging() {
   say "Turning the mirror off, removing it and purging it"
   in_mirror "systemctl disable --now ${MIRROR_UNITS[*]} 2>/dev/null"
@@ -284,18 +395,42 @@ check_turning_off_removing_and_purging() {
   expect_mirror_units disabled "after reinstalling over a mirror turned off by hand"
   expect_mirror_units inactive "after reinstalling over a mirror turned off by hand"
   echo "  Reinstalled over a mirror turned off by hand, it stays off"
+  require_sync_now_watcher "after reinstalling over a mirror turned off by hand"
+  as_app_user "echo sync-now-6 >request"
+  wait_for_request_taken
+  [[ "$(read_last_sync_request_line)" == "REFUSED: The mirror is turned off"* ]] ||
+    fail "a mirror turned off by hand and reinstalled took a Sync now"
+  echo "  It keeps the Sync now watcher and its folder, and root refuses a request, which the server refuses before it is left"
+  expect_sync_now_after_turning_back_on sync-now-7
+  echo "  Turned back on with systemctl alone, it takes Sync now at once, with no reinstall"
+
+  in_mirror "systemctl disable --now tempestas-mirror-sync-request.path 2>/dev/null"
+  reinstall_mirror
+  [ "$(read_unit_state enabled tempestas-mirror-sync-request.path)" = disabled ] ||
+    fail "a reinstall turned on a Sync now watcher turned off by hand"
+  in_mirror "systemctl enable --now tempestas-mirror-sync-request.path 2>/dev/null"
+  echo "  A Sync now watcher turned off by hand stays off through a reinstall"
+
+  in_mirror "systemctl disable --now ${MIRROR_UNITS[*]} tempestas-mirror-sync-request.path 2>/dev/null && rm -r $SYNC_REQUEST_FOLDER"
+  reinstall_mirror
+  expect_mirror_units disabled "after reinstalling over a mirror turned off before the watcher came"
+  require_sync_now_watcher "after reinstalling over a mirror turned off before the watcher came"
+  expect_sync_now_after_turning_back_on sync-now-8
+  echo "  Turned off before the watcher came, it gets the watcher and its folder and stays off; turned back on, it takes Sync now"
 
   in_mirror "systemctl enable --now ${MIRROR_UNITS[*]} 2>/dev/null && dpkg -r tempestas-mirror >/dev/null"
   expect_mirror_units inactive "after removing it"
   in_mirror "test -L $MIRROR_STATE/www/release" || fail "removing it deleted what it served"
   reinstall_mirror
   expect_mirror_units active "after installing it again"
+  require_sync_now_watcher "after installing it again"
   echo "  Removed, it stops and keeps what it served; installed again, it serves again"
 
   in_mirror "dpkg -P tempestas-mirror >/dev/null"
   in_mirror "! test -e $MIRROR_STATE && ! test -e /etc/default/tempestas-mirror &&
     ! test -e /etc/systemd/system/multi-user.target.wants/tempestas-mirror-http.service &&
-    ! test -e /etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer" ||
+    ! test -e /etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer &&
+    ! test -e $SYNC_REQUEST_STATE && ! test -e /etc/systemd/system/paths.target.wants/tempestas-mirror-sync-request.path" ||
     fail "purging it left its state, settings or units behind"
   in_mirror "dpkg -i $CHECK_FOLDER/$(basename "$MIRROR_PACKAGE_FILE") >/dev/null"
   expect_mirror_units enabled "after installing it again over a purge"
@@ -333,6 +468,7 @@ start_mirror
 check_install_upgrade_and_going_back
 check_tampered_mirror_is_refused
 check_mirror_refuses_unsigned_release
+check_sync_now
 check_bench_builds
 check_turning_off_removing_and_purging
 echo "$(basename "$MIRROR_PACKAGE_FILE") mirrors signed releases to boxes with no route to GitHub, and every tampering is refused"

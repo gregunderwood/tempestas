@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
+# tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb> [sync-now]
 # Installs a new system with its mirror on trixie under systemd, on a LAN with no route out, and proves the install
 # points apt at that mirror, which then offers the next release, and one turned off by hand at nothing; that a reinstall, a reconfigure and an upgrade keep
 # the one source there is, and leave one written by hand as it is; and that a box joining the system is pointed at the
-# leader's mirror, or told how when it does not answer. Releases are signed with a throwaway key.
+# leader's mirror, or told how when it does not answer. Then a release tagged on the stand-in for GitHub reaches the
+# server's status through Sync now, and a mirror that cannot reach GitHub, or refuses a release, shows as such.
+# Releases are signed with a throwaway key. sync-now runs only the new system and the Sync now parts.
 
 set -euo pipefail
 shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-USAGE="Usage: tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>"
+USAGE="Usage: tools/check-apt-source.sh <tempestas-server amd64 .deb> <tempestas-mirror .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb> [sync-now]"
 SERVER_PACKAGE_FILE="$(realpath "${1:?$USAGE}")"
 MIRROR_PACKAGE_FILE="$(realpath "${2:?$USAGE}")"
 KEYRING_PACKAGE_FILE="$(realpath "${3:?$USAGE}")"
 UPGRADE_PACKAGE_FILE="$(realpath "${4:?$USAGE}")"
+CHECK_PART="${5:-all}"
 CHECK_NAME="tempestas-apt-source-check-$$"
 NETWORK="$CHECK_NAME-lan"
 LEADER="$CHECK_NAME-leader"
@@ -23,6 +26,11 @@ DEBIAN_DEPENDENCIES="postgresql mosquitto python3 gpgv"
 FAKE_GITHUB_PORT=8700
 FAKE_GITHUB_URL="http://127.0.0.1:$FAKE_GITHUB_PORT"
 NEXT_RELEASE_TAG=v99.0.0
+TAGGED_RELEASE_TAG=v99.1.0
+REFUSED_RELEASE_TAG=v99.2.0
+HEALTH_URL=http://127.0.0.1:7000/api/health
+SYNC_NOW_URL=http://127.0.0.1:7000/api/system/sync-now
+STATUS_WAIT_SECONDS=90
 CHECK_FOLDER=/srv/check
 SOURCE_FILE=/etc/apt/sources.list.d/tempestas.sources
 INSTALLED_KEYRING=/usr/share/keyrings/tempestas-archive-keyring.gpg
@@ -56,13 +64,13 @@ indent() {
 
 # The next release is this build under a higher version, so apt has something newer to offer.
 build_next_server_package() {
-  local unpacked="$KEYS/next-server" version
-  version="$(dpkg-deb --field "$SERVER_PACKAGE_FILE" Version)+next"
+  local tag="${1:-$NEXT_RELEASE_TAG}" suffix="${2:-next}" unpacked="$KEYS/next-server" version
+  version="$(dpkg-deb --field "$SERVER_PACKAGE_FILE" Version)+$suffix"
   dpkg-deb --raw-extract "$SERVER_PACKAGE_FILE" "$unpacked"
   sed -i "s/^Version: .*/Version: $version/" "$unpacked/DEBIAN/control"
-  mkdir -p "$WORK/github/$NEXT_RELEASE_TAG"
+  mkdir -p "$WORK/github/$tag"
   dpkg-deb --root-owner-group -Zgzip --build "$unpacked" \
-    "$WORK/github/$NEXT_RELEASE_TAG/tempestas-server_${version}_amd64.deb" >/dev/null
+    "$WORK/github/$tag/tempestas-server_${version}_amd64.deb" >/dev/null
   rm -rf "${unpacked:?}"
   echo "$version"
 }
@@ -135,9 +143,8 @@ expect_candidate_from() {
 }
 
 wait_for_mirror_sync() {
-  docker exec -d "$LEADER" python3 -m http.server --bind 127.0.0.1 --directory "$CHECK_FOLDER/github" "$FAKE_GITHUB_PORT"
-  on_box "$LEADER" "for attempt in \$(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$FAKE_GITHUB_PORT) 2>/dev/null && break; sleep 0.1; done
-    systemctl start tempestas-mirror-sync.service"
+  start_fake_github
+  on_box "$LEADER" "systemctl start tempestas-mirror-sync.service"
 }
 
 check_new_system_points_at_its_own_mirror() {
@@ -254,6 +261,120 @@ ANSWERS"
   grep -qF "URIs: $LEADER_MIRROR_URI" <<<"$install_output" || fail "the install did not give the source to write"
 }
 
+start_fake_github() {
+  docker exec -d "$LEADER" python3 -m http.server --bind 127.0.0.1 --directory "$CHECK_FOLDER/github" "$FAKE_GITHUB_PORT"
+  on_box "$LEADER" "for attempt in \$(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$FAKE_GITHUB_PORT) 2>/dev/null && break; sleep 0.1; done"
+}
+
+stop_fake_github() {
+  on_box "$LEADER" "pkill -f 'http.server --bind 127.0.0.1 --directory $CHECK_FOLDER/github'"
+}
+
+# null while the server is restarting, as before it has read its source.
+read_release_status() {
+  on_box "$LEADER" "python3 -c \"import json, urllib.request; print(json.dumps(json.load(urllib.request.urlopen('$HEALTH_URL'))['release']))\"" 2>/dev/null ||
+    echo null
+}
+
+# A dotted path into the release status, such as mirrorSync.outcome; None when any step is missing.
+read_status_field() {
+  python3 -c 'import json, sys
+value = json.loads(sys.argv[1])
+for key in sys.argv[2].split("."):
+    value = value.get(key) if isinstance(value, dict) else None
+print(value)' "$1" "$2"
+}
+
+press_sync_now() {
+  on_box "$LEADER" "python3 -c \"import urllib.request; print(urllib.request.urlopen(urllib.request.Request('$SYNC_NOW_URL', method='POST')).status)\""
+}
+
+wait_for_status_field() {
+  local field="$1" expected="$2" attempt release_status
+  for attempt in $(seq "$STATUS_WAIT_SECONDS"); do
+    release_status="$(read_release_status)"
+    if [ "$(read_status_field "$release_status" "$field")" = "$expected" ]; then
+      echo "$release_status"
+      return 0
+    fi
+    sleep 1
+  done
+  fail "the server's release status never had $field = $expected; it is: $release_status"
+}
+
+list_installed_versions() {
+  on_box "$LEADER" "dpkg-query -W 'tempestas-*'"
+}
+
+describe_release_status() {
+  local release_status="$1"
+  echo "    available $(read_status_field "$release_status" available.version), newer than running: $(read_status_field "$release_status" isNewerAvailable)"
+  echo "    mirror sync $(read_status_field "$release_status" mirrorSync.outcome) at $(read_status_field "$release_status" mirrorSync.attemptedAt), last synced $(read_status_field "$release_status" mirrorSync.lastSyncedAt)"
+  echo "    $(read_status_field "$release_status" mirrorSync.message | cut -c 1-140)"
+}
+
+publish_release() {
+  local tag="$1" suffix="$2" signing_key="$3"
+  shift 3
+  build_next_server_package "$tag" "$suffix" >/dev/null
+  write_signed_index "$WORK/github/$tag" "$tag" "$signing_key" "$@"
+  list_releases_like_github "$WORK/github" "$FAKE_GITHUB_URL" "$tag" "$NEXT_RELEASE_TAG"
+  chmod -R a+rX "$WORK"
+}
+
+check_tagged_release_reaches_status_through_sync_now() {
+  local versions_before release_status synced_before
+  say "Tagging a next release on the stand-in for GitHub, then pressing Sync now"
+  # A server started before the mirror made its request folder cannot write there until it restarts, as the install says.
+  on_box "$LEADER" "systemctl restart tempestas-server.service"
+  release_status="$(wait_for_status_field available.version "${NEXT_RELEASE_TAG#v}")"
+  synced_before="$(read_status_field "$release_status" mirrorSync.lastSyncedAt)"
+  versions_before="$(list_installed_versions)"
+  publish_release "$TAGGED_RELEASE_TAG" tagged "$KEYS/release" "$WORK/github/$NEXT_RELEASE_TAG"
+  echo "  Before, the server reports:"
+  describe_release_status "$release_status"
+  sleep 1
+  [ "$(press_sync_now)" = 202 ] || fail "Sync now was not accepted"
+  release_status="$(wait_for_status_field available.version "${TAGGED_RELEASE_TAG#v}")"
+  echo "  Sync now answered 202, and within one read the server reports:"
+  describe_release_status "$release_status"
+  [ "$(read_status_field "$release_status" mirrorSync.outcome)" = synced ] || fail "the mirror's sync is not reported as synced"
+  [[ "$(read_status_field "$release_status" mirrorSync.lastSyncedAt)" > "$synced_before" ]] || fail "the mirror's sync time did not move forward"
+  [ "$(list_installed_versions)" = "$versions_before" ] || fail "Sync now changed an installed package"
+  echo "  The sync time moved forward from $synced_before, and no installed package changed"
+  LAST_GOOD_SYNC="$(read_status_field "$release_status" mirrorSync.lastSyncedAt)"
+}
+
+check_mirror_failures_are_reported() {
+  local versions_before release_status
+  versions_before="$(list_installed_versions)"
+  say "Pressing Sync now while the mirror cannot reach GitHub"
+  stop_fake_github
+  sleep 1
+  [ "$(press_sync_now)" = 202 ] || fail "Sync now was not accepted"
+  release_status="$(wait_for_status_field mirrorSync.outcome failed)"
+  describe_release_status "$release_status"
+  [ "$(read_status_field "$release_status" mirrorSync.lastSyncedAt)" = "$LAST_GOOD_SYNC" ] || fail "a failed sync lost when the mirror last synced"
+  [ "$(read_status_field "$release_status" available.version)" = "${TAGGED_RELEASE_TAG#v}" ] || fail "a failed sync changed what is available"
+  echo "  It shows as failed, never as up to date, and the mirror keeps serving ${TAGGED_RELEASE_TAG#v}"
+
+  say "Pressing Sync now while GitHub serves a release the mirror refuses"
+  make_signing_key "$KEYS/other" "someone else <other@tempestas.invalid>"
+  publish_release "$REFUSED_RELEASE_TAG" refused "$KEYS/other" "$WORK/github/$NEXT_RELEASE_TAG" "$WORK/github/$TAGGED_RELEASE_TAG"
+  list_releases_like_github "$WORK/github" "$FAKE_GITHUB_URL" "$REFUSED_RELEASE_TAG" "$TAGGED_RELEASE_TAG" "$NEXT_RELEASE_TAG"
+  start_fake_github
+  sleep 1
+  [ "$(press_sync_now)" = 202 ] || fail "Sync now was not accepted"
+  release_status="$(wait_for_status_field mirrorSync.outcome refused)"
+  describe_release_status "$release_status"
+  [[ "$(read_status_field "$release_status" mirrorSync.message)" == "InRelease is not signed by the release key"* ]] ||
+    fail "the refusal does not say why"
+  [ "$(read_status_field "$release_status" mirrorSync.lastSyncedAt)" = "$LAST_GOOD_SYNC" ] || fail "a refused sync lost when the mirror last synced"
+  [ "$(read_status_field "$release_status" available.version)" = "${TAGGED_RELEASE_TAG#v}" ] || fail "a refused release became available"
+  [ "$(list_installed_versions)" = "$versions_before" ] || fail "Sync now changed an installed package"
+  echo "  It shows as refused with the reason, still offers ${TAGGED_RELEASE_TAG#v}, and no installed package changed"
+}
+
 # The mirror's removal finds the source by this header after the shared script is gone, so the two copies must agree.
 check_mirror_removal_knows_the_install_header() {
   local header_line='^TEMPESTAS_SOURCE_HEADER=' written_header removal_header
@@ -285,9 +406,14 @@ check_mirror_removal_knows_the_install_header
 build_systemd_image "$DEBIAN_RELEASE"
 docker network create --internal "$NETWORK" >/dev/null
 check_new_system_points_at_its_own_mirror
-check_a_box_with_no_source_gets_one
-check_a_mirror_turned_off_gets_no_source
-check_one_source_is_kept
-check_hand_written_source_is_kept
-check_joining_box_points_at_leaders_mirror
-echo "A new system points apt at its own signed mirror, a box that joins at the leader's, and each keeps the one source it has"
+if [ "$CHECK_PART" != sync-now ]; then
+  check_a_box_with_no_source_gets_one
+  check_a_mirror_turned_off_gets_no_source
+  check_one_source_is_kept
+  check_hand_written_source_is_kept
+  check_joining_box_points_at_leaders_mirror
+fi
+check_tagged_release_reaches_status_through_sync_now
+check_mirror_failures_are_reported
+echo "A new system points apt at its own signed mirror, a box that joins at the leader's, and each keeps the one source it has;"
+echo "a release tagged on GitHub reaches the server's status through Sync now, and a mirror that fails or refuses shows as such"

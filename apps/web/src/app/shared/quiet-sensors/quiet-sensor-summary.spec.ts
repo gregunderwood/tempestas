@@ -14,6 +14,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: '2026-12-01T19:50:00.000Z',
+    release: null,
     sentAt: '2026-12-01T19:50:00.000Z',
     ...overrides,
   };

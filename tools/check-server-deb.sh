@@ -49,6 +49,9 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   RECORD="$STATE_DIRECTORY/applied-migrations.json"
   STEP_LOG=/var/log/tempestas-check.log
   BOOT_WAIT_SECONDS=90
+  SYNC_REQUEST_FOLDER=/var/lib/tempestas-mirror-sync/requests
+  MIRROR_TIMER_LINK=/etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer
+  MIRROR_WATCHER_LINK=/etc/systemd/system/paths.target.wants/tempestas-mirror-sync-request.path
 
   announce() { echo "  $*"; }
   fail() { echo "FAILED: $*" >&2; tail -n 30 "$STEP_LOG" >&2; exit 1; }
@@ -170,6 +173,23 @@ ANSWERS
       grep -qx "$topic bench" "$heard" || fail "the node login did not receive $topic from the server login"
     done
   }
+  post_sync_now() {
+    "$NODE" -e "fetch(\"http://127.0.0.1:7000/api/system/sync-now\", { method: \"POST\" }).then(async (response) => console.log(response.status, (await response.json()).message ?? \"\"))"
+  }
+  # The status, then for a refusal the start of its message, so each 503 is shown to come from the case it names.
+  require_sync_now_answer() {
+    local expected_status="$1" when="$2" expected_message="${3:-}" answer
+    answer="$(post_sync_now)"
+    [ "${answer%% *}" = "$expected_status" ] || fail "Sync now answered $answer, not $expected_status, $when"
+    [[ "${answer#* }" == "$expected_message"* ]] || fail "Sync now answered $answer, not $expected_message, $when"
+  }
+  enable_mirror_unit_link() {
+    mkdir -p "$(dirname "$1")"
+    ln -sf "/lib/systemd/system/$(basename "$1")" "$1"
+  }
+  write_release_source_for() {
+    printf "Types: deb\nURIs: %s/release/\nSuites: ./\nSigned-By: /usr/share/keyrings/tempestas-archive-keyring.gpg\n" "$1" >"$TEMPESTAS_SOURCE_FILE"
+  }
   delete_node_login() {
     mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient "$(read_agent_setting MQTT_USERNAME)" >/dev/null 2>&1
   }
@@ -244,6 +264,34 @@ ANSWERS
   require_server_subscribed
   require_node_kept_to_its_own_topics
   require_node_receives_its_commands
+
+  announce "Sandboxing the server, which may write outside its state only to the mirror'"'"'s Sync now requests"
+  test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "-$SYNC_REQUEST_FOLDER" ||
+    fail "the server unit may write somewhere other than its state and $SYNC_REQUEST_FOLDER"
+  test "$(systemctl show --property=ProtectSystem --value tempestas-server)" = strict || fail "the server unit no longer protects the system"
+  write_release_source_for http://127.0.0.1:8642
+  require_sync_now_answer 503 "on a box with no mirror, though apt reads one on this box" "This box runs no apt mirror"
+  install -d -m 0755 -o root -g root "${SYNC_REQUEST_FOLDER%/requests}"
+  install -d -m 0700 -o tempestas -g tempestas "$SYNC_REQUEST_FOLDER"
+  enable_mirror_unit_link "$MIRROR_TIMER_LINK"
+  enable_mirror_unit_link "$MIRROR_WATCHER_LINK"
+  require_sync_now_answer 503 "before the server restarts to see the folder" "The server cannot write"
+  systemctl restart tempestas-server
+  require_healthy
+  write_release_source_for http://leader:8642
+  require_sync_now_answer 503 "with its own mirror, while apt reads the leader'"'"'s" "apt on this box reads releases from the mirror on leader"
+  test ! -e "$SYNC_REQUEST_FOLDER/request" || fail "Sync now left a request for a mirror apt does not read"
+  write_release_source_for http://127.0.0.1:8642
+  rm "$MIRROR_TIMER_LINK"
+  require_sync_now_answer 503 "with its mirror turned off by hand" "The mirror on this box is turned off"
+  test ! -e "$SYNC_REQUEST_FOLDER/request" || fail "Sync now left a request for a mirror that would not take it"
+  enable_mirror_unit_link "$MIRROR_TIMER_LINK"
+  require_sync_now_answer 202 "once the mirror is turned back on, with no restart"
+  test -f "$SYNC_REQUEST_FOLDER/request" || fail "Sync now left no request"
+  require_sync_now_answer 409 "while a request waits"
+  rm -rf "${SYNC_REQUEST_FOLDER%/requests}" "$TEMPESTAS_SOURCE_FILE" "$MIRROR_TIMER_LINK" "$MIRROR_WATCHER_LINK"
+  systemctl restart tempestas-server
+  require_healthy
 
   announce "Reconfiguring the new system, which keeps its logins"
   leader_password="$(read_setting MQTT_PASSWORD)"
