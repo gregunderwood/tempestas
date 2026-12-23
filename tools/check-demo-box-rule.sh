@@ -13,7 +13,7 @@ readonly PURGE_SCRIPT="tools/demo-box/purge-box.sh"
 readonly PURGE_REFUSAL_MARK="refusing to purge:"
 readonly TUNNEL_SCRIPT="tools/demo-box/record-through-hub-tunnel.sh"
 readonly TUNNELLED_BOX_VARIABLE="TEMPESTAS_DEMO_TUNNEL_BOX"
-readonly LOOPBACK_NAME='^(localhost|localhost\.localdomain|ip6-localhost|ip6-loopback)$'
+readonly ASK_PTAH_IF_LOOPBACK="import(require('node:url').pathToFileURL(require.resolve('ptah/config')).href).then((config) => process.exit(config.isLoopbackName(process.argv[1]) ? 0 : 1))"
 readonly FAKE_SSH_MARK="the purge reached ssh"
 FAKE_SSH_FOLDER=""
 
@@ -45,7 +45,7 @@ main() {
 }
 
 is_loopback() {
-  [[ $1 =~ $LOOPBACK_NAME ]]
+  tools/with-ptah.sh node -e "$ASK_PTAH_IF_LOOPBACK" "$1"
 }
 
 first_remote_dev_box() {

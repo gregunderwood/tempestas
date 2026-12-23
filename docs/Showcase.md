@@ -224,6 +224,9 @@ A box's own hub signs people in only at `http://localhost:7100`
 tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain
 ```
 
+When other sessions share the box, run it under the lock they take for that box:
+`flock <the box's lock file> tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain`.
+
 - **localhost is a dev box only at the near end of a checked tunnel.** It is in `demos.devBoxes`,
   but a tunnel could lead to any box, so the demo config refuses `localhost` unless
   `TEMPESTAS_DEMO_TUNNEL_BOX` names a dev box, and the purge refuses this machine outright.
