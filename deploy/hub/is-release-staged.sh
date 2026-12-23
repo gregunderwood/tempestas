@@ -15,11 +15,17 @@ load_nuwa_config
 HOST_COMMAND_COMMENT="is $VERSION staged"
 
 main() {
-  local instance=''
+  local instance='' is_staged
   is_release_version "$VERSION" || { echo "$VERSION is not a version such as v1.2.3." >&2; exit 1; }
   read -r instance _ < <(find_running_host) || true
   [ -n "$instance" ] || { echo "No running host tagged $HOST_TAG_KEY=$HOST_TAG_VALUE." >&2; exit 1; }
-  echo "is-staged=$(run_on_host "$instance" "$(staged_check_script)")"
+  is_staged="$(run_on_host "$instance" "$(staged_check_script)")"
+  is_true_or_false "$is_staged" || { echo "The host answered '$is_staged', not true or false." >&2; exit 1; }
+  echo "is-staged=$is_staged"
+}
+
+is_true_or_false() {
+  [ "$1" = true ] || [ "$1" = false ]
 }
 
 # The version has no quote, as checked above.

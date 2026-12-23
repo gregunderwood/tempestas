@@ -82,7 +82,7 @@ jobs:
   # Only for a replaced host; the images are already in ECR, so nothing is rebuilt.
   stage:
     needs: staged-on-host
-    if: needs.staged-on-host.outputs.is-staged != 'true'
+    if: needs.staged-on-host.outputs.is-staged == 'false'
     uses: gregunderwood/nuwa/.github/workflows/deploy.yml@v0.2.0
     with:
       config-file: deploy/hub/nuwa.env
