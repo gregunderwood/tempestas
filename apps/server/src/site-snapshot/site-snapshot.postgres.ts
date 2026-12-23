@@ -89,6 +89,21 @@ async function seedSite(): Promise<void> {
     TWENTY_DAYS_BEFORE_NEWEST,
     '2026-11-21T00:00:00Z',
   ]);
+  await insertCalibration();
+}
+
+// Older than the history window, since a calibration still applies however long ago it was set.
+async function insertCalibration(): Promise<void> {
+  await source.query(
+    `INSERT INTO sensor_calibrations (node_id, sensor_id, metric, additive_offset, method, set_at)
+     VALUES ($1, 'entrance', 'temperature', -0.33, 'same-medium', $2)`,
+    [NODE_ID, TWENTY_DAYS_BEFORE_NEWEST],
+  );
+  await source.query(
+    `INSERT INTO sensor_calibration_changes (node_id, sensor_id, metric, old_offset, new_offset, method, changed_at)
+     VALUES ($1, 'entrance', 'temperature', NULL, -0.33, 'same-medium', $2)`,
+    [NODE_ID, TWENTY_DAYS_BEFORE_NEWEST],
+  );
 }
 
 async function insertReadingsAt(createdAts: string[]): Promise<void> {
@@ -205,6 +220,18 @@ describe('exportSiteSnapshot on Postgres', () => {
     ).toEqual(['2026-11-21T00:00:00+00:00']);
   });
 
+  it("carries the site's calibrations and their log, however old", async () => {
+    const lines = await takeSnapshot();
+
+    expect(
+      rowsOf(lines, 'sensor_calibrations').map((calibration) => [
+        calibration.row['sensor_id'],
+        calibration.row['additive_offset'],
+      ]),
+    ).toEqual([['entrance', -0.33]]);
+    expect(rowsOf(lines, 'sensor_calibration_changes')).toHaveLength(1);
+  });
+
   it('reads one row a page as completely as many', async () => {
     const oneRowAPage = await takeSnapshot(1);
 
@@ -221,6 +248,8 @@ describe('exportSiteSnapshot on Postgres', () => {
         nodes: 1,
         devices: 1,
         sensor_readings: READINGS_IN_WINDOW,
+        sensor_calibrations: 1,
+        sensor_calibration_changes: 1,
         pin_transitions: 1,
       },
       durationMs: 0,

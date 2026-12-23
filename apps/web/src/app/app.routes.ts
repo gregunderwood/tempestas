@@ -45,6 +45,18 @@ export const appRoutes: Route[] = [
       ),
   },
   {
+    path: 'sensors',
+    title: 'Sensors - tempestas',
+    data: {
+      heading: 'Sensors',
+      subtitle: 'Every sensor, its calibration, and calibrating in one medium',
+    },
+    loadComponent: () =>
+      import('./features/sensors/sensors-page').then(
+        (module) => module.SensorsPage,
+      ),
+  },
+  {
     path: 'nodes/:slug',
     title: 'Node - tempestas',
     data: {

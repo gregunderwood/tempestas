@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client';
 import {
   REALTIME_EVENTS,
   buildSensorKey,
+  type CalibrationsChanged,
   type Device,
   type Node,
   type Reading,
@@ -21,6 +22,11 @@ import { recordEntityPush, type PushedEntities } from './entity-pushes';
 import { isFollowing } from '../shared/leadership';
 
 const SOCKET_TRANSPORTS = ['websocket', 'polling'];
+
+/** Every calibration as one push left them, with when it arrived. */
+export interface PushedCalibrations extends CalibrationsChanged {
+  receivedAt: number;
+}
 
 // Network delay makes this read slightly low, which ages a timestamp by milliseconds too few.
 export function measureServerClockOffset(
@@ -45,6 +51,7 @@ export class RealtimeService implements OnDestroy {
   readonly nodePushes = signal<PushedEntities<Node>>(new Map());
   readonly zonePushes = signal<PushedEntities<Zone>>(new Map());
   readonly latestRulesCycle = signal<RulesCycle | null>(null);
+  readonly calibrationsPush = signal<PushedCalibrations | null>(null);
   readonly serverClockOffsetMilliseconds = signal(0);
   // Kept across a disconnect: a virtual environment does not stop being one while its socket is down.
   readonly environmentName = signal<EnvironmentName | null>(null);
@@ -84,6 +91,11 @@ export class RealtimeService implements OnDestroy {
     );
     socket.on(REALTIME_EVENTS.environment, (notice: EnvironmentNotice) =>
       this.recordEnvironment(notice),
+    );
+    socket.on(
+      REALTIME_EVENTS.calibrationChanged,
+      (changed: CalibrationsChanged) =>
+        this.calibrationsPush.set({ ...changed, receivedAt: Date.now() }),
     );
   }
 

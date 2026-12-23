@@ -11,6 +11,7 @@ import {
   MQTT_CONTRACT_MINOR,
   NodeKind,
   UpdateState,
+  type MetricKey,
   type NodeCapabilities,
   type NodeId,
   type UpdatesThrough,
@@ -80,8 +81,9 @@ const DIURNAL_AMPLITUDE_DEG_C = 7;
 /** The coldest point of the day, 05:00. */
 const DIURNAL_COLDEST_MINUTE = 300;
 const TEMPERATURE_RELAXATION_PER_MINUTE = 0.05;
-/** The second node sits at the other end of the greenhouse. */
-const FAR_END_TEMPERATURE_OFFSET_DEG_C = -1.5;
+/** Two sensors in one climate a few tenths apart, as patji's probes were in one glass of water. */
+const SIM_PI_TEMPERATURE_BIAS_DEG_C = 0.35;
+const SIM_ESP32_TEMPERATURE_BIAS_DEG_C = -0.25;
 
 const START_TEMPERATURE_DEG_C = 18;
 const START_CO2_PPM = 600;
@@ -105,6 +107,8 @@ export interface FakeNodeSpec {
   /** The lines it claims until the leader sends it others. */
   pins: number[];
   sensorId: string | null;
+  /** A fixed error per metric, added to the true climate, for a calibration to correct. */
+  sensorBias?: Partial<Record<MetricKey, number>>;
   /** Takes its settings from the leader, as a Linux agent with no agent.toml does. */
   takesConfig?: boolean;
   /** How it installs an update; absent says nothing, as an agent older than contract 1.6. */
@@ -127,10 +131,16 @@ export const DEFAULT_FAKE_NODES: FakeNodeSpec[] = [
     nodeId: SIM_PI_NODE_ID,
     pins: [BURNER_PIN, FAN_PIN, SPARE_RELAY_PIN],
     sensorId: 'scd4x-0',
+    sensorBias: { temperature: SIM_PI_TEMPERATURE_BIAS_DEG_C },
     takesConfig: true,
   },
   // Sensor-only, no GPIO: proves the multi-node path and the capability model.
-  { nodeId: SIM_ESP32_NODE_ID, pins: [], sensorId: 'scd4x-1' },
+  {
+    nodeId: SIM_ESP32_NODE_ID,
+    pins: [],
+    sensorId: 'scd4x-1',
+    sensorBias: { temperature: SIM_ESP32_TEMPERATURE_BIAS_DEG_C },
+  },
 ];
 
 // A closed loop, not a random number generator: see docs/Architecture.md.
@@ -463,12 +473,12 @@ export class FakeHardwareService
         nodeId: node.nodeId,
         sensorId: node.sensorId,
         receivedAt: this.clock.now(),
-        temperature:
-          node.nodeId === SIM_ESP32_NODE_ID
-            ? this.temperature + FAR_END_TEMPERATURE_OFFSET_DEG_C
-            : this.temperature,
-        humidity: Math.round(this.humidity * 10) / 10,
-        co2: this.co2,
+        temperature: addBias(this.temperature, node.sensorBias?.temperature),
+        humidity: addBias(
+          Math.round(this.humidity * 10) / 10,
+          node.sensorBias?.humidity,
+        ),
+        co2: addBias(this.co2, node.sensorBias?.co2),
         nodeSeq,
       });
     }
@@ -484,6 +494,11 @@ function saturationPressure(temperatureDegC: number): number {
         (MAGNUS_OFFSET_DEG_C + temperatureDegC),
     )
   );
+}
+
+function addBias(trueValue: number, bias: number | undefined): number {
+  if (bias === undefined) return trueValue;
+  return Math.round((trueValue + bias) * 100) / 100;
 }
 
 /** Small measurement noise, so a gauge moves the way a real one does. */

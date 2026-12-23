@@ -56,6 +56,11 @@ const NAV_LINKS: readonly NavLink[] = [
     glyph: 'M12 3v8 M7.05 6.05a7 7 0 1 0 9.9 0',
   },
   {
+    path: '/sensors',
+    label: 'Sensors',
+    glyph: 'M10 4h4v10.5a3.5 3.5 0 1 1-4 0z M14 7h3 M14 10h3',
+  },
+  {
     path: '/nodes',
     label: 'Nodes',
     glyph:

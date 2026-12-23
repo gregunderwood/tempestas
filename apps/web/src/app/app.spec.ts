@@ -113,6 +113,7 @@ describe('App shell', () => {
       'Reports',
       'Zones',
       'Devices',
+      'Sensors',
       'Nodes',
     ]);
   });

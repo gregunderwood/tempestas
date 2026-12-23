@@ -7,6 +7,11 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Subscription } from 'rxjs';
+import {
+  applyOffsets,
+  type MeasuredValues,
+} from '../calibrations/apply-calibration';
+import { CalibrationOffsets } from '../calibrations/calibration-offsets';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import {
@@ -31,6 +36,11 @@ interface DiscardTally {
   lastLoggedAtMs: number;
 }
 
+interface CalibratedValues {
+  raw: MeasuredValues;
+  calibrated: MeasuredValues;
+}
+
 interface PersistedRow {
   id: string;
   created_at: string | Date;
@@ -51,6 +61,7 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
     private readonly clock: Clock,
     private readonly realtime: RealtimeGateway,
     private readonly quietSensors: QuietSensors,
+    private readonly calibrationOffsets: CalibrationOffsets,
   ) {}
 
   onModuleInit(): void {
@@ -80,9 +91,15 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
       return 'discarded';
     }
 
+    const raw = readMeasuredValues(sample);
+    const calibrated = applyOffsets(
+      raw,
+      await this.calibrationOffsets.findOffsets(sample),
+    );
     const persistedRow = await this.insertUnlessDuplicate(
       sample,
       resolution.node,
+      { raw, calibrated },
     );
     if (!persistedRow) {
       this.logger.debug(
@@ -91,7 +108,7 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
       return 'duplicate';
     }
 
-    this.publishPersisted(sample, persistedRow);
+    this.publishPersisted(sample, calibrated, persistedRow);
     this.quietSensors.noteReading(
       sample.nodeId,
       sample.sensorId,
@@ -137,6 +154,7 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
   private async insertUnlessDuplicate(
     sample: SensorSample,
     node: NodeEntity,
+    { raw, calibrated }: CalibratedValues,
   ): Promise<PersistedRow | undefined> {
     const result = await this.readings
       .createQueryBuilder()
@@ -145,9 +163,12 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
         nodeId: node.id,
         bootId: node.bootId,
         sensorId: sample.sensorId,
-        temperature: sample.temperature,
-        humidity: sample.humidity,
-        co2: roundCo2(sample.co2),
+        temperature: calibrated.temperature,
+        humidity: calibrated.humidity,
+        co2: calibrated.co2,
+        rawTemperature: raw.temperature,
+        rawHumidity: raw.humidity,
+        rawCo2: raw.co2,
         nodeSeq: sample.nodeSeq === null ? null : String(sample.nodeSeq),
         // Not Postgres's now(): a virtual environment's readings carry its clock, not the host's.
         createdAt: this.clock.now(),
@@ -162,15 +183,14 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
 
   private publishPersisted(
     sample: SensorSample,
+    calibrated: MeasuredValues,
     persistedRow: PersistedRow,
   ): void {
     this.realtime.publishReading({
       id: persistedRow.id,
       nodeId: sample.nodeId,
       sensorId: sample.sensorId,
-      temperature: sample.temperature,
-      humidity: sample.humidity,
-      co2: roundCo2(sample.co2),
+      ...calibrated,
       createdAt: new Date(persistedRow.created_at).toISOString(),
     });
   }
@@ -195,6 +215,14 @@ export class ReadingsIngestService implements OnModuleInit, OnModuleDestroy {
     tally.count = 0;
     tally.lastLoggedAtMs = nowMs;
   }
+}
+
+function readMeasuredValues(sample: SensorSample): MeasuredValues {
+  return {
+    temperature: sample.temperature,
+    humidity: sample.humidity,
+    co2: roundCo2(sample.co2),
+  };
 }
 
 function roundCo2(co2: number | null): number | null {

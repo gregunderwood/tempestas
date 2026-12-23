@@ -2,7 +2,7 @@
 
 ## What it is
 
-The socket.io contract to the browser: seven named events on one connection, and nothing else. No
+The socket.io contract to the browser: eight named events on one connection, and nothing else. No
 request/response, no rooms, no per-client subscriptions.
 
 The old feed was a bare `rxjs/webSocket` with no event envelope and no reconnect. A Pi on home WiFi
@@ -15,15 +15,16 @@ needs both, which is the whole reason for socket.io here.
 
 ## The events
 
-| Event              | Payload             | Emitted when                                                                                                          |
-| ------------------ | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `reading:latest`   | `Reading`           | a sample is **persisted** — roughly every 10 s per node                                                               |
-| `device:state`     | `Device`            | a relay write succeeded, or a device was added or edited                                                              |
-| `node:state`       | `Node`              | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
-| `zone:state`       | `Zone`              | a zone is created                                                                                                     |
-| `system:status`    | `SystemStatus`      | once per rules evaluation cycle, at a follower's boot, and when the box's release status changes                      |
-| `rules:cycle`      | `RulesCycle`        | once per rules evaluation cycle, on the leader only                                                                   |
-| `site:environment` | `EnvironmentNotice` | to each browser as it connects                                                                                        |
+| Event                 | Payload               | Emitted when                                                                                                          |
+| --------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `reading:latest`      | `Reading`             | a sample is **persisted** — roughly every 10 s per node                                                               |
+| `device:state`        | `Device`              | a relay write succeeded, or a device was added or edited                                                              |
+| `node:state`          | `Node`                | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
+| `zone:state`          | `Zone`                | a zone is created                                                                                                     |
+| `system:status`       | `SystemStatus`        | once per rules evaluation cycle, at a follower's boot, and when the box's release status changes                      |
+| `rules:cycle`         | `RulesCycle`          | once per rules evaluation cycle, on the leader only                                                                   |
+| `site:environment`    | `EnvironmentNotice`   | to each browser as it connects                                                                                        |
+| `calibration:changed` | `CalibrationsChanged` | a sensor's calibration offset is set or cleared, on the leader                                                        |
 
 `REALTIME_EVENTS` and `RealtimePayloads` in `@tempestas/domain` are the contract; a client that
 imports them cannot mis-type a handler.
@@ -85,6 +86,13 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   message so a screen never shows two zones from different ticks, and so a zone that is not being
   evaluated - a heater nobody is controlling - is said in the same breath. Failures for zones that
   no longer exist are dropped. `GET /api/rules/latest-cycle` returns the same message for first paint.
+- **`calibration:changed` carries every current calibration**, plus the changes that caused it,
+  each with its old and new offset. It is sent after the transaction commits and after ingest's
+  cached offsets are forgotten, so a browser that sees it knows the next reading carries the new
+  offset. A write that leaves every offset as it was, such as a clear with nothing set or the same
+  offset again, writes and publishes nothing. Because the payload is the whole
+  set, the client takes the newer of it and its last `GET /api/calibrations` as the truth, as
+  `chooseNewerCalibrations` does.
 
 ## Replay on connect
 
@@ -105,8 +113,9 @@ until then a reconnecting browser would keep the old leader's status. A leader d
 only its first evaluation can say whether a sensor is stale. On a follower the zones page says the
 rules run on the leader instead of flagging an old evaluation.
 
-`device:state`, `node:state` and `zone:state` are deliberately **not** replayed. Device, node and
-zone state are authoritative from `GET /api/devices`, `GET /api/nodes` and `GET /api/zones`, and a
+`device:state`, `node:state`, `zone:state` and `calibration:changed` are deliberately **not**
+replayed. Device, node and zone state are authoritative from `GET /api/devices`, `GET /api/nodes`
+and `GET /api/zones`, and calibrations from `GET /api/calibrations`, and a
 cached copy replayed on connect could contradict them. A client renders them from the API and
 patches them from the socket.
 
@@ -121,6 +130,8 @@ A response to an older request never overwrites a newer one, and a request still
 page closes is cancelled. Each source is `loading`, `loaded`, `out-of-date` (the last refresh
 failed; the previous response is kept) or `failed`. A rules cycle pushed over the socket counts as
 loaded, because each one is complete; pushed readings do not, because each covers one sensor.
+Calibrations come through `injectLiveCalibrations`, and a pushed set counts as loaded for the same
+reason as a rules cycle.
 
 The client keeps the newest push **per device**, with when it arrived (`RealtimeService.devicePushes`).
 `injectLiveDevices` applies every push received after its request was sent, so two devices switched

@@ -274,6 +274,23 @@ describe('the hub API, signed in through the fake issuer', () => {
     expect((await request('/api/auth/me', stale)).status).toBe(401);
   });
 
+  it('signs out with cookies copied before a refresh, which ends the session they were copied from', async () => {
+    const jar: CookieJar = new Map();
+    await signIn(OWNER, jar);
+    const copiedBeforeRefresh: CookieJar = new Map(jar);
+    expect(
+      (await request('/api/auth/refresh', jar, { method: 'POST' })).status,
+    ).toBe(HTTP_NO_CONTENT);
+    expect(
+      (
+        await request('/api/auth/sign-out', copiedBeforeRefresh, {
+          method: 'POST',
+        })
+      ).status,
+    ).toBe(HTTP_NO_CONTENT);
+    expect((await request('/api/auth/me', jar)).status).toBe(401);
+  });
+
   it("refuses a change from any page but the hub's own, and a form-encoded body", async () => {
     const owner: CookieJar = new Map();
     await signIn(OWNER, owner);

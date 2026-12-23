@@ -27,6 +27,9 @@ readonly CHECKOUT="${PTAH_CHECKOUT:?$USAGE}"
 readonly WORK_DIR="${PTAH_WORK_DIR:?$USAGE}"
 readonly SIDE="${PTAH_SIDE:?$USAGE}"
 readonly PULL_REQUEST="${PTAH_PULL_REQUEST:?$USAGE}"
+readonly CALIBRATED_NODE="sim-pi"
+readonly CALIBRATED_SENSOR="scd4x-0"
+readonly CALIBRATED_TEMPERATURE_OFFSET="-0.3"
 
 # The history seeders accept only a screenshot database's name, and only the screenshots ask for history.
 name_database() {
@@ -67,6 +70,7 @@ set_up_app() {
   admit_simulated_nodes
   create_devices_on_simulated_pins
   wait_for_readings_and_rules_cycle
+  calibrate_one_sensor
   if is_history_wanted; then
     seed_history runtime "$SIDE"
     seed_history reading "$SIDE"
@@ -92,6 +96,27 @@ without_mirror_when_asked() {
   if [[ "${SHOWCASE_WITHOUT_MIRROR:-0}" == 1 ]]; then
     EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_MIRROR_SYNC_REQUESTS=$WORK_DIR/no-mirror-on-this-box")
   fi
+}
+
+# So the pages show a calibrated sensor beside uncalibrated ones; a side whose app predates calibrations is left as it is.
+calibrate_one_sensor() {
+  fetch_api calibrations >/dev/null || return 0
+  say "Calibrating $CALIBRATED_NODE's $CALIBRATED_SENSOR temperature by $CALIBRATED_TEMPERATURE_OFFSET °C"
+  local node_id
+  node_id="$(find_node_id "$CALIBRATED_NODE")"
+  curl -sf -X PUT "http://127.0.0.1:$SERVER_PORT/api/nodes/$node_id/calibrations/$CALIBRATED_SENSOR/temperature" \
+    -H 'Content-Type: application/json' -d "{\"offset\":$CALIBRATED_TEMPERATURE_OFFSET}" >/dev/null ||
+    fail "could not calibrate $CALIBRATED_NODE's $CALIBRATED_SENSOR"
+}
+
+find_node_id() {
+  local slug=$1
+  fetch_api nodes |
+    node -e 'let input = ""; process.stdin.on("data", (chunk) => (input += chunk)).on("end", () => {
+      const node = JSON.parse(input).find((candidate) => candidate.slug === process.argv[1]);
+      if (!node) process.exit(1);
+      console.log(node.id);
+    });' "$slug" || fail "$slug is not admitted"
 }
 
 require_database_absent() {

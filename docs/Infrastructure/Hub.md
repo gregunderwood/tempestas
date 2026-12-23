@@ -322,6 +322,10 @@ so a walkthrough can open a site through the hub. The walkthroughs live in
 stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is
 in [Showcase](../Showcase.md).
 
+A box's own hub records against the real box instead, through an SSH tunnel and with the owner's
+real Google sign-in: `tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain`, as
+[Showcase](../Showcase.md#a-hub-demo-through-a-tunnel) describes.
+
 ### Setting up Google
 
 Once per deployment, in the Google Cloud console:

@@ -53,6 +53,8 @@ export enum ApiErrorCode {
   SyncAlreadyRequested = 'SYNC_ALREADY_REQUESTED',
   /** This box has no mirror that takes a Sync now, or its server cannot reach the mirror's request folder; the message says which. */
   SyncNowUnavailable = 'SYNC_NOW_UNAVAILABLE',
+  /** An offset that large points to a faulty sensor, not one out of calibration. */
+  CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',
   NotFound = 'NOT_FOUND',
 }

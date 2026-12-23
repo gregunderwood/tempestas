@@ -4,6 +4,10 @@ import { Observable, map } from 'rxjs';
 import { buildRequestContext, type RequestOptions } from './background-request';
 import type {
   AdmitNodePayload,
+  CalibrationChange,
+  CalibrationProposal,
+  CalibrationProposalRequest,
+  ConfirmCalibrationsRequest,
   Co2EnrichmentQuery,
   Co2EnrichmentReport,
   CreateDevicePayload,
@@ -14,6 +18,7 @@ import type {
   EquipmentRuntimeReport,
   FreezeMarginQuery,
   FreezeMarginReport,
+  MetricKey,
   Node,
   NodeConfigurationRequest,
   NodeConfigurationSend,
@@ -26,6 +31,8 @@ import type {
   ReadingsQuery,
   RulesEvaluation,
   RulesCycle,
+  SensorCalibration,
+  SetCalibrationRequest,
   TimeInRangeQuery,
   TimeInRangeReport,
   UpdateDevicePayload,
@@ -224,6 +231,61 @@ export class ApiService {
     ).pipe(map((body) => body.cycle));
   }
 
+  fetchCalibrations(
+    options: RequestOptions = {},
+  ): Observable<SensorCalibration[]> {
+    return this.getFromApi<SensorCalibration[]>('/calibrations', options);
+  }
+
+  fetchCalibrationChanges(
+    options: RequestOptions = {},
+  ): Observable<CalibrationChange[]> {
+    return this.getFromApi<CalibrationChange[]>(
+      '/calibrations/changes',
+      options,
+    );
+  }
+
+  proposeCalibrations(
+    request: CalibrationProposalRequest,
+  ): Observable<CalibrationProposal> {
+    return this.postToApi<CalibrationProposal>(
+      '/calibrations/proposals',
+      request,
+    );
+  }
+
+  confirmCalibrations(
+    request: ConfirmCalibrationsRequest,
+  ): Observable<SensorCalibration[]> {
+    return this.http.put<SensorCalibration[]>(
+      `${API_ROOT}/calibrations`,
+      request,
+    );
+  }
+
+  setCalibration(
+    nodeUuid: string,
+    sensorId: string,
+    metric: MetricKey,
+    request: SetCalibrationRequest,
+  ): Observable<SensorCalibration> {
+    return this.http.put<SensorCalibration>(
+      `${API_ROOT}${buildCalibrationPath(nodeUuid, sensorId, metric)}`,
+      request,
+    );
+  }
+
+  clearCalibration(
+    nodeUuid: string,
+    sensorId: string,
+    metric: MetricKey,
+  ): Observable<void> {
+    return this.http.delete<void>(
+      `${API_ROOT}${buildCalibrationPath(nodeUuid, sensorId, metric)}`,
+    );
+  }
+
   fetchLastEvaluation(): Observable<RulesEvaluation[]> {
     return this.getFromApi<RulesEvaluation[]>('/rules/last-evaluation');
   }
@@ -245,6 +307,14 @@ export class ApiService {
   ): Observable<Payload> {
     return this.http.post<Payload>(`${API_ROOT}${path}`, body);
   }
+}
+
+function buildCalibrationPath(
+  nodeUuid: string,
+  sensorId: string,
+  metric: MetricKey,
+): string {
+  return `/nodes/${nodeUuid}/calibrations/${encodeURIComponent(sensorId)}/${metric}`;
 }
 
 // Undefined keys are dropped rather than sent as the string "undefined".

@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import type {
+  CalibrationsChanged,
   Device,
   EnvironmentName,
   Node,
@@ -14,7 +15,10 @@ import {
   type PushedDevice,
 } from '../core/device-pushes';
 import { recordEntityPush, type PushedEntities } from '../core/entity-pushes';
-import type { RealtimeService } from '../core/realtime.service';
+import type {
+  PushedCalibrations,
+  RealtimeService,
+} from '../core/realtime.service';
 
 export type FakeRealtime = Pick<
   RealtimeService,
@@ -27,6 +31,7 @@ export type FakeRealtime = Pick<
   | 'nodePushes'
   | 'zonePushes'
   | 'latestRulesCycle'
+  | 'calibrationsPush'
   | 'serverClockOffsetMilliseconds'
   | 'environmentName'
   | 'isReplay'
@@ -45,6 +50,7 @@ export function createFakeRealtime(
     nodePushes: signal<PushedEntities<Node>>(new Map()),
     zonePushes: signal<PushedEntities<Zone>>(new Map()),
     latestRulesCycle: signal<RulesCycle | null>(null),
+    calibrationsPush: signal<PushedCalibrations | null>(null),
     serverClockOffsetMilliseconds: signal(0),
     environmentName: signal<EnvironmentName | null>(null),
     isReplay: signal(false),
@@ -66,4 +72,11 @@ export function pushZone(realtime: FakeRealtime, zone: Zone): void {
   realtime.zonePushes.update((pushes) =>
     recordEntityPush(pushes, zone, Date.now()),
   );
+}
+
+export function pushCalibrations(
+  realtime: FakeRealtime,
+  changed: CalibrationsChanged,
+): void {
+  realtime.calibrationsPush.set({ ...changed, receivedAt: Date.now() });
 }
