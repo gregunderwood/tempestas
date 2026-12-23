@@ -132,10 +132,14 @@ starts `tempestas-mirror-sync-request.service`, which runs `take-sync-request` a
 Each refusal is a line starting `REFUSED:` in `journalctl -u tempestas-mirror-sync-request`, and
 starts nothing. The `tempestas` user still cannot start, stop or restart any unit itself. The sync
 it starts is the same one the timer starts, so what it serves is checked just the same, and it
-installs nothing on any box. The package makes the `tempestas` user if the box has none, turns
-the watcher on with the mirror, and leaves it off on a mirror turned off by hand. It makes
-`requests/` only with the watcher, and takes it away when it is configured over a mirror turned
-off by hand, so the server answers 503 rather than leave a request nothing takes.
+installs nothing on any box. The package makes the `tempestas` user if the box has none, and
+makes `requests/` and turns the watcher on the first time it is configured, even over a mirror
+turned off by hand. After that it leaves the watcher as a person left it, and keeps `requests/`.
+
+The server leaves no request on a mirror that would not take it: it answers 503 while the mirror's
+timer or the watcher is turned off, which it reads from the links `systemctl enable` leaves in
+`/etc/systemd/system`. Turning the mirror back on with `systemctl enable --now` is all Sync now
+needs; nothing has to be reconfigured or restarted.
 
 The server leaves a request only when its apt source reads this box's own mirror. A joining box
 may run a mirror too, but apt there reads the leader's, which only the leader's Sync now syncs, so
@@ -245,8 +249,10 @@ from a request the `tempestas` user leaves, and root refuses, starting nothing, 
 link, a second name of a file, a folder, too long, more than one line, not printable or not an id,
 and any request on a mirror turned off; the `tempestas` user cannot start, stop or restart any of
 the mirror's units.
-Last, a mirror turned off by hand stays off through a reinstall, a removed one stops and keeps what
-it served, and a purged one leaves nothing behind. The gate runs it on every pull request.
+Last, a mirror turned off by hand stays off through a reinstall, keeping the watcher and
+`requests/`, and takes Sync now again once turned back on with `systemctl` alone, as does one
+turned off before the watcher came. A watcher turned off by hand stays off through a reinstall. A
+removed mirror stops and keeps what it served, and a purged one leaves nothing behind. The gate runs it on every pull request.
 
 `tools/check-apt-source.sh` installs the server and the mirror on trixie under systemd, on a LAN
 with no route out, as a new system whose mirror syncs a next release from a stand-in for GitHub.

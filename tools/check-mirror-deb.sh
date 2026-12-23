@@ -369,6 +369,25 @@ check_bench_builds() {
   echo "  Refused as root; as the mirror's user, a bench box with the bench source installs 9.0.2~dev"
 }
 
+require_sync_now_watcher() {
+  local when="$1"
+  [ "$(read_unit_state enabled tempestas-mirror-sync-request.path)" = enabled ] && in_mirror "test -d $SYNC_REQUEST_FOLDER" ||
+    fail "the mirror has no Sync now watcher and folder $when"
+}
+
+expect_sync_now_after_turning_back_on() {
+  local request_id="$1" attempted_before
+  in_mirror "systemctl enable --now ${MIRROR_UNITS[*]} 2>/dev/null"
+  wait_for_port "$MIRROR_PORT"
+  attempted_before="$(read_served_record sync-status.json attemptedAt)"
+  sleep 1
+  as_app_user "echo $request_id >request"
+  wait_for_request_taken
+  wait_for_sync_after "$attempted_before"
+  [[ "$(read_last_sync_request_line)" == "Sync now $request_id: started tempestas-mirror-sync.service." ]] ||
+    fail "a mirror turned back on did not take Sync now"
+}
+
 check_turning_off_removing_and_purging() {
   say "Turning the mirror off, removing it and purging it"
   in_mirror "systemctl disable --now ${MIRROR_UNITS[*]} 2>/dev/null"
@@ -376,25 +395,35 @@ check_turning_off_removing_and_purging() {
   expect_mirror_units disabled "after reinstalling over a mirror turned off by hand"
   expect_mirror_units inactive "after reinstalling over a mirror turned off by hand"
   echo "  Reinstalled over a mirror turned off by hand, it stays off"
-  in_mirror "! test -e $SYNC_REQUEST_FOLDER" ||
-    fail "a mirror turned off by hand kept a folder for Sync now requests nothing takes"
-  echo "  It keeps no folder for Sync now requests, so the server refuses Sync now rather than leave one nothing takes"
+  require_sync_now_watcher "after reinstalling over a mirror turned off by hand"
+  as_app_user "echo sync-now-6 >request"
+  wait_for_request_taken
+  [[ "$(read_last_sync_request_line)" == "REFUSED: The mirror is turned off"* ]] ||
+    fail "a mirror turned off by hand and reinstalled took a Sync now"
+  echo "  It keeps the Sync now watcher and its folder, and root refuses a request, which the server refuses before it is left"
+  expect_sync_now_after_turning_back_on sync-now-7
+  echo "  Turned back on with systemctl alone, it takes Sync now at once, with no reinstall"
 
   in_mirror "systemctl disable --now tempestas-mirror-sync-request.path 2>/dev/null"
   reinstall_mirror
   [ "$(read_unit_state enabled tempestas-mirror-sync-request.path)" = disabled ] ||
-    fail "the Sync now watcher was turned on over a mirror turned off by hand"
-  in_mirror "! test -e $SYNC_REQUEST_FOLDER" ||
-    fail "a mirror turned off before the watcher came got a folder for Sync now requests"
-  echo "  Turned off before the watcher came, it gets neither the watcher nor the folder"
+    fail "a reinstall turned on a Sync now watcher turned off by hand"
+  in_mirror "systemctl enable --now tempestas-mirror-sync-request.path 2>/dev/null"
+  echo "  A Sync now watcher turned off by hand stays off through a reinstall"
+
+  in_mirror "systemctl disable --now ${MIRROR_UNITS[*]} tempestas-mirror-sync-request.path 2>/dev/null && rm -r $SYNC_REQUEST_FOLDER"
+  reinstall_mirror
+  expect_mirror_units disabled "after reinstalling over a mirror turned off before the watcher came"
+  require_sync_now_watcher "after reinstalling over a mirror turned off before the watcher came"
+  expect_sync_now_after_turning_back_on sync-now-8
+  echo "  Turned off before the watcher came, it gets the watcher and its folder and stays off; turned back on, it takes Sync now"
 
   in_mirror "systemctl enable --now ${MIRROR_UNITS[*]} 2>/dev/null && dpkg -r tempestas-mirror >/dev/null"
   expect_mirror_units inactive "after removing it"
   in_mirror "test -L $MIRROR_STATE/www/release" || fail "removing it deleted what it served"
   reinstall_mirror
   expect_mirror_units active "after installing it again"
-  [ "$(read_unit_state enabled tempestas-mirror-sync-request.path)" = enabled ] && in_mirror "test -d $SYNC_REQUEST_FOLDER" ||
-    fail "a mirror turned back on did not get the Sync now watcher and its folder back"
+  require_sync_now_watcher "after installing it again"
   echo "  Removed, it stops and keeps what it served; installed again, it serves again"
 
   in_mirror "dpkg -P tempestas-mirror >/dev/null"

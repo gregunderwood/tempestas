@@ -7,11 +7,15 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const NEXT_RELEASE_PATH = '/stand-in/next-release';
 const PACKAGE_SIZE = 1024;
 const ARCHITECTURES = ['amd64', 'arm64'];
+const MIRROR_UNIT_LINKS = [
+  'timers.target.wants/tempestas-mirror-sync.timer',
+  'paths.target.wants/tempestas-mirror-sync-request.path',
+];
 
 function runGpg(gnupgHome, gpgArguments, input) {
   return execFileSync('gpg', ['--batch', '--quiet', ...gpgArguments], {
@@ -102,9 +106,19 @@ function serveRelease(gnupgHome, version) {
   ]);
 }
 
+// The links `systemctl enable` leaves for a mirror that is turned on.
+function enableMirrorUnits(unitLinksFolder) {
+  for (const link of MIRROR_UNIT_LINKS) {
+    mkdirSync(dirname(join(unitLinksFolder, link)), { recursive: true });
+    writeFileSync(join(unitLinksFolder, link), '');
+  }
+}
+
 function writeServerSettings(folder, port, keyring) {
   const syncRequestFolder = join(folder, 'sync-requests');
   mkdirSync(syncRequestFolder);
+  const unitLinksFolder = join(folder, 'systemd-unit-links');
+  enableMirrorUnits(unitLinksFolder);
   const sourceFile = join(folder, 'tempestas.sources');
   writeFileSync(
     sourceFile,
@@ -129,6 +143,7 @@ function writeServerSettings(folder, port, keyring) {
       `TEMPESTAS_ARCHIVE_KEYRING=${keyring}`,
       `TEMPESTAS_UPGRADE_STATUS_FILE=${upgradeStatusFile}`,
       `TEMPESTAS_MIRROR_SYNC_REQUESTS=${syncRequestFolder}`,
+      `TEMPESTAS_SYSTEMD_UNIT_LINKS=${unitLinksFolder}`,
       '',
     ].join('\n'),
   );

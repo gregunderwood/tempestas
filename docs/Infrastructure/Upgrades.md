@@ -174,8 +174,8 @@ reach GitHub is not a greenhouse in trouble. A mirror that keeps serving an olde
 its syncs fail shows its last good sync time beside `failed`, never as up to date.
 
 The server reads these from its settings, which a stand-in can move: `TEMPESTAS_APT_SOURCE_FILE`,
-`TEMPESTAS_ARCHIVE_KEYRING`, `TEMPESTAS_UPGRADE_STATUS_FILE`, `TEMPESTAS_MIRROR_SYNC_REQUESTS` and
-`TEMPESTAS_PACKAGE_ARCHITECTURE`. The showcase app and `tools/e2e-stack.sh` point them at
+`TEMPESTAS_ARCHIVE_KEYRING`, `TEMPESTAS_UPGRADE_STATUS_FILE`, `TEMPESTAS_MIRROR_SYNC_REQUESTS`,
+`TEMPESTAS_SYSTEMD_UNIT_LINKS` and `TEMPESTAS_PACKAGE_ARCHITECTURE`. The showcase app and `tools/e2e-stack.sh` point them at
 [../../tools/lib/stand-in-release-source.mjs](../../tools/lib/stand-in-release-source.mjs), which
 signs an index with a throwaway key and moves to its next release on `POST /stand-in/next-release`.
 
@@ -189,9 +189,11 @@ takes it, as described in [Apt Mirror](Apt%20Mirror.md#sync-now). It answers:
 - **202** with `requestedAt` once the request is left. The server then reads its source every five
   seconds until the mirror records a sync that started after it, for up to three minutes.
 - **409** `SYNC_ALREADY_REQUESTED` while an earlier request still waits to be taken.
-- **503** `SYNC_NOW_UNAVAILABLE` on a box with no mirror or one turned off by hand, or whose apt
-  source reads another box's mirror, such as a follower, rather than leaving a request nothing
-  will read; and when the server cannot write the folder. The server's unit may
+- **503** `SYNC_NOW_UNAVAILABLE` on a box with no mirror, or whose apt source reads another box's
+  mirror, such as a follower, rather than leaving a request nothing will read. Also while the
+  mirror's timer or its Sync now watcher is turned off by hand, which the server reads from their
+  links in `/etc/systemd/system`, so turning them back on with `systemctl enable --now` is enough;
+  and when the server cannot write the folder. The server's unit may
   write there and nowhere else outside its state, with `ReadWritePaths=-`, so a mirror installed
   after the server started needs `systemctl restart tempestas-server` once before Sync now works,
   as the mirror's install says.

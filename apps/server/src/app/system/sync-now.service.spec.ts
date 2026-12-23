@@ -3,14 +3,16 @@ import { HttpException } from '@nestjs/common';
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
 import { SyncNowService } from './sync-now.service';
@@ -22,21 +24,34 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 
 const OWN_MIRROR_URI = 'http://127.0.0.1:8642/release/';
 const LEADERS_MIRROR_URI = 'http://leader:8642/release/';
+const TIMER_LINK = 'timers.target.wants/tempestas-mirror-sync.timer';
+const WATCHER_LINK = 'paths.target.wants/tempestas-mirror-sync-request.path';
 
 let mirrorFolder: string;
 let sourceFolder: string;
+let unitLinksFolder: string;
 
 beforeEach(() => {
   mirrorFolder = mkdtempSync(join(tmpdir(), 'sync-now-'));
   sourceFolder = mkdtempSync(join(tmpdir(), 'sync-now-source-'));
+  unitLinksFolder = mkdtempSync(join(tmpdir(), 'sync-now-units-'));
   writeSource(OWN_MIRROR_URI);
+  enableUnit(TIMER_LINK);
+  enableUnit(WATCHER_LINK);
 });
 
 afterEach(() => {
   chmodSync(mirrorFolder, 0o700);
   rmSync(mirrorFolder, { recursive: true, force: true });
   rmSync(sourceFolder, { recursive: true, force: true });
+  rmSync(unitLinksFolder, { recursive: true, force: true });
 });
+
+function enableUnit(link: string): void {
+  const linkFile = join(unitLinksFolder, link);
+  mkdirSync(dirname(linkFile), { recursive: true });
+  symlinkSync('/lib/systemd/system/a-unit-only-systemd-reads', linkFile);
+}
 
 function sourceFile(): string {
   return join(sourceFolder, 'tempestas.sources');
@@ -56,6 +71,7 @@ function makeService(requestFolder = mirrorFolder) {
       new ConfigService({
         TEMPESTAS_MIRROR_SYNC_REQUESTS: requestFolder,
         TEMPESTAS_APT_SOURCE_FILE: sourceFile(),
+        TEMPESTAS_SYSTEMD_UNIT_LINKS: unitLinksFolder,
       }),
     ),
     { noteSyncRequested } as unknown as SystemStatusService,
@@ -141,6 +157,35 @@ describe('SyncNowService', () => {
     expect(readdirSync(mirrorFolder)).toEqual([]);
     expect(noteSyncRequested).not.toHaveBeenCalled();
   });
+
+  // Turned off by hand, then on again with systemctl, the mirror takes Sync now at once: nothing else needs remaking.
+  it.each([
+    ['the mirror', TIMER_LINK, 'The mirror on this box is turned off'],
+    [
+      'its Sync now watcher',
+      WATCHER_LINK,
+      'The mirror’s Sync now watcher is turned off',
+    ],
+  ])(
+    'refuses while %s is turned off by hand, leaves nothing, and accepts once it is turned back on',
+    (_description, link, refusalStart) => {
+      rmSync(join(unitLinksFolder, link));
+      const { service, noteSyncRequested } = makeService();
+
+      const refusal = catchRefusal(() => service.requestSync());
+
+      expect(refusal.getStatus()).toBe(503);
+      expect(refusal.getResponse()).toMatchObject({
+        code: ApiErrorCode.SyncNowUnavailable,
+        message: expect.stringContaining(refusalStart),
+      });
+      expect(readdirSync(mirrorFolder)).toEqual([]);
+      expect(noteSyncRequested).not.toHaveBeenCalled();
+
+      enableUnit(link);
+      expect(() => service.requestSync()).not.toThrow();
+    },
+  );
 
   it('refuses on a box with no tempestas apt source, and leaves nothing', () => {
     rmSync(sourceFile());

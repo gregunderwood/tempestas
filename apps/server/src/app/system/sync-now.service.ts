@@ -7,6 +7,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
+  lstatSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -28,6 +29,20 @@ const READ_ONLY_FILE_SYSTEM = 'EROFS';
 const LOOPBACK_NAMES = new Set(['localhost', '::1']);
 const LOOPBACK_IPV4_PREFIX = '127.';
 
+// What `systemctl enable` leaves; turning the mirror off by hand takes them away.
+const MIRROR_UNIT_LINKS = [
+  {
+    link: 'timers.target.wants/tempestas-mirror-sync.timer',
+    whenMissing:
+      'The mirror on this box is turned off, so Sync now starts nothing. Turn it back on with systemctl enable --now tempestas-mirror-sync.timer tempestas-mirror-http.service.',
+  },
+  {
+    link: 'paths.target.wants/tempestas-mirror-sync-request.path',
+    whenMissing:
+      'The mirror’s Sync now watcher is turned off on this box, so nothing would take the request. Turn it back on with systemctl enable --now tempestas-mirror-sync-request.path.',
+  },
+];
+
 /** Leaves the request the mirror's root unit takes; the server starts nothing itself. */
 @Injectable()
 export class SyncNowService {
@@ -46,6 +61,7 @@ export class SyncNowService {
         message: `This box runs no apt mirror that takes a Sync now: ${requestFolder} is missing.`,
       });
     }
+    this.requireMirrorTurnedOn();
     if (existsSync(join(requestFolder, REQUEST_FILE))) {
       throw new ConflictException({
         code: ApiErrorCode.SyncAlreadyRequested,
@@ -76,6 +92,19 @@ export class SyncNowService {
     }
   }
 
+  // A request left on a mirror turned off would wait for a sync that never starts.
+  private requireMirrorTurnedOn(): void {
+    const missingUnit = MIRROR_UNIT_LINKS.find(
+      ({ link }) => !isPresent(join(this.settings.unitLinksFolder, link)),
+    );
+    if (missingUnit) {
+      throw new ServiceUnavailableException({
+        code: ApiErrorCode.SyncNowUnavailable,
+        message: missingUnit.whenMissing,
+      });
+    }
+  }
+
   // Written beside the request and renamed onto it, so the mirror's unit never reads half of one.
   private leaveRequest(requestFolder: string, requestId: string): void {
     const partialFile = join(requestFolder, `.${REQUEST_FILE}-${requestId}`);
@@ -93,6 +122,11 @@ export class SyncNowService {
       });
     }
   }
+}
+
+// The link is what enabling records; where it points is not the server's to check.
+function isPresent(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
 function readTextOrEmpty(file: string): string {

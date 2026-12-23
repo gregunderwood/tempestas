@@ -16,17 +16,9 @@ create_system_user() {
   fi
 }
 
-# Root's folder, so the tempestas user cannot swap what root reads through; requests/ is made only with its watcher.
+# Root's folder, so the tempestas user cannot swap what root reads through.
 create_sync_request_directory() {
   install -d -m 0755 -o root -g root "$SYNC_REQUEST_DIRECTORY"
-}
-
-# Only while something takes them: the server answers 503 to a Sync now with no requests/ to leave it in.
-create_sync_request_folder() {
-  if [ ! -d "$SYNC_REQUEST_DIRECTORY/requests" ]; then
-    tell_a_running_server_to_restart
-  fi
-  install -d -m 0700 -o "$APP_USER" -g "$APP_USER" "$SYNC_REQUEST_DIRECTORY/requests"
 }
 
 # Its sandbox sees a folder made after it started as read-only; restarting it is left to a person, as it moves relays.
@@ -47,14 +39,16 @@ enable_on_first_install() {
   fi
 }
 
-# Sync now follows the mirror: on with it, and off, with no folder to leave a request in, on a mirror turned off by hand.
-enable_sync_requests_with_the_mirror() {
-  if systemctl is-enabled --quiet tempestas-mirror-sync.timer; then
-    create_sync_request_folder
+# Turned on the first time, then left as a person leaves it. On a mirror turned off by hand, root refuses a request and
+# the server refuses Sync now, so the folder stays and turning the mirror back on with systemctl is all Sync now needs.
+enable_sync_requests_once() {
+  if [ ! -d "$SYNC_REQUEST_DIRECTORY/requests" ]; then
+    tell_a_running_server_to_restart
+    install -d -m 0700 -o "$APP_USER" -g "$APP_USER" "$SYNC_REQUEST_DIRECTORY/requests"
     systemctl enable "$SYNC_REQUEST_UNIT" >/dev/null
+  fi
+  if systemctl is-enabled --quiet "$SYNC_REQUEST_UNIT"; then
     systemctl restart "$SYNC_REQUEST_UNIT"
-  else
-    rm -rf "${SYNC_REQUEST_DIRECTORY:?}/requests"
   fi
 }
 
@@ -79,7 +73,7 @@ if [ "$1" = configure ]; then
     systemctl daemon-reload
     enable_on_first_install
     restart_enabled_units
-    enable_sync_requests_with_the_mirror
+    enable_sync_requests_once
   fi
   point_a_leader_at_its_own_mirror
 fi

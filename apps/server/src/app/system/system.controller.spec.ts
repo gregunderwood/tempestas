@@ -1,9 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import { API_PREFIX } from '../common/api-prefix';
 import { SystemClock } from '../common/clock';
@@ -18,6 +18,7 @@ describe('SystemController', () => {
   let syncNowUrl: string;
   let mirrorFolder: string;
   let sourceFolder: string;
+  let unitLinksFolder: string;
 
   async function startWith(requestFolder: string): Promise<void> {
     const testingModule = await Test.createTestingModule({
@@ -33,6 +34,7 @@ describe('SystemController', () => {
                   sourceFolder,
                   'tempestas.sources',
                 ),
+                TEMPESTAS_SYSTEMD_UNIT_LINKS: unitLinksFolder,
               }),
             ),
             {
@@ -57,12 +59,21 @@ describe('SystemController', () => {
       join(sourceFolder, 'tempestas.sources'),
       'Types: deb\nURIs: http://127.0.0.1:8642/release/\nSuites: ./\n',
     );
+    unitLinksFolder = mkdtempSync(join(tmpdir(), 'sync-now-http-units-'));
+    for (const link of [
+      'timers.target.wants/tempestas-mirror-sync.timer',
+      'paths.target.wants/tempestas-mirror-sync-request.path',
+    ]) {
+      mkdirSync(dirname(join(unitLinksFolder, link)), { recursive: true });
+      writeFileSync(join(unitLinksFolder, link), '');
+    }
   });
 
   afterEach(async () => {
     await app.close();
     rmSync(mirrorFolder, { recursive: true, force: true });
     rmSync(sourceFolder, { recursive: true, force: true });
+    rmSync(unitLinksFolder, { recursive: true, force: true });
   });
 
   it('accepts Sync now with 202, then answers 409 while it waits', async () => {
