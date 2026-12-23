@@ -237,12 +237,18 @@ When other sessions share the box, run it under the lock they take for that box:
   `ptah walkthrough --local --box http://localhost:7100`, and closes the tunnel.
 - **The sign-in is the owner's own.** Google refuses a browser under automation, so once the
   tunnel is up the script opens a plain Chrome window with a fresh profile at the hub's sign-in
-  page. The owner signs in with Google there himself, then closes the window. The script keeps
+  page. The owner signs in with Google there himself, then closes the window, or presses Enter if
+  Chrome stays open after its window closes; after ten minutes the script gives up. It keeps
   only the hub's own `localhost` session cookies, in a mode-600 file in a private temporary
   folder, deletes the profile with Google's cookies in it, and records with that session. The
   demo starts on the signed-in sites page and its caption says the owner signed in just before.
   The folder is deleted when the script exits, so each recording needs a fresh sign-in. Nothing
   stands in for Google, and the cookies are never printed.
+- **No hub session outlives the recording.** Deleting a file does not wipe it, so on every exit,
+  failed or interrupted ones too, the script first signs the kept session out on the hub
+  (`POST /api/auth/sign-out`) while the tunnel still reaches it, then closes the tunnel. Sign-out
+  finds the session even from a refresh token the walkthrough has since rotated away. If the hub
+  does not sign it out, the script says so, and the owner ends it with `DELETE /api/sessions/<id>`.
 - The owner sees and opens a site only with a viewer grant of his own:
   `sudo tempestas-hub grant-viewer <slug> <the owner's email>` on the box, once.
 

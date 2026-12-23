@@ -5,6 +5,7 @@ import {
   demo,
   readOwnerHubSessionFile,
   readTunnelledBoxName,
+  requireOwnerHubSession,
   skipUnlessTunnelled,
 } from '../support/demo';
 
@@ -19,6 +20,7 @@ const JUST_READ = 'Read 0 s ago';
 // Google refuses a browser under automation, so the owner signs in in a plain window first and the recording starts on his session.
 test.use({ storageState: readOwnerHubSessionFile() });
 skipUnlessTunnelled(SITE_SLUG);
+requireOwnerHubSession();
 
 function sitesList(page: Page): Locator {
   return page.getByRole('list', { name: 'Sites' });

@@ -30,6 +30,17 @@ export function readOwnerHubSessionFile(): string | undefined {
   return process.env['TEMPESTAS_DEMO_HUB_SESSION'] || undefined;
 }
 
+// Checked when the demo runs, not when it is listed, so a run without the script says why instead of timing out signed out.
+export function requireOwnerHubSession(): void {
+  test.beforeEach(() => {
+    if (!readOwnerHubSessionFile()) {
+      throw new Error(
+        "a hub demo starts signed in, so record it through tools/demo-box/record-through-hub-tunnel.sh, which keeps the owner's hub session for it",
+      );
+    }
+  });
+}
+
 // Listing every demo loads this file too, so it skips rather than throws without a tunnel.
 export function skipUnlessTunnelled(boxName: string): void {
   test.skip(

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/demo-box/record-through-hub-tunnel.sh <dev box> <demo>...
 # Records hub demos at http://localhost:7100 through an SSH tunnel to a dev box's own hub, once the far end is checked to be that box's tempestas-hub.
-# Google refuses a browser under automation, so the owner first signs in in a plain Chrome window, and only the hub's own session is kept for the recording.
+# Google refuses a browser under automation, so the owner first signs in in a plain Chrome window, and only the hub's own session is kept for the recording, then signed out on the hub.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -17,21 +17,25 @@ readonly TUNNEL_ADDRESS="http://localhost:$HUB_PORT"
 readonly HEALTHY_ANSWER='"status":"ok"'
 readonly TUNNEL_READY_ATTEMPTS=15
 readonly SESSION_KEEPER="$REPO_ROOT/tools/demo-box/keep-hub-session.mjs"
+readonly SESSION_ENDER="$REPO_ROOT/tools/demo-box/end-hub-session.mjs"
 readonly OWNER_BROWSER=google-chrome
+readonly SIGN_IN_TIME_LIMIT_SECONDS=600
 
 source "$REPO_ROOT/tools/lib/console.sh"
 
 BOX=""
 DEMOS=()
 TUNNEL_PID=""
+BROWSER_PID=""
 SESSION_FOLDER=""
 
 main() {
   read_arguments "$@"
+  require_owner_browser
   require_dev_box
   require_free_local_port
   require_box_hub_on_port
-  trap close_tunnel_and_forget_session EXIT
+  trap end_session_and_close_tunnel EXIT
   open_tunnel
   wait_for_hub_through_tunnel
   make_private_session_folder
@@ -46,6 +50,11 @@ read_arguments() {
   shift
   DEMOS=("$@")
   [[ $BOX =~ $BARE_BOX_NAME ]] || refuse "$BOX is not a bare box name, such as taldain."
+}
+
+require_owner_browser() {
+  command -v "$OWNER_BROWSER" >/dev/null ||
+    refuse "$OWNER_BROWSER is not installed here, and the owner signs in with Google in it."
 }
 
 # The purge's check: a dev box by ptah's rule, never a production box and never this machine.
@@ -83,11 +92,32 @@ open_tunnel() {
   TUNNEL_PID=$!
 }
 
-close_tunnel_and_forget_session() {
+# Runs on every exit, so a failed or interrupted recording also signs its session out while the tunnel still reaches the hub.
+end_session_and_close_tunnel() {
   local exit_status=$?
+  stop_owner_browser
+  sign_out_kept_session
   [[ -z "$TUNNEL_PID" ]] || kill "$TUNNEL_PID" 2>/dev/null || true
   [[ -z "$SESSION_FOLDER" ]] || rm -rf "$SESSION_FOLDER"
   exit "$exit_status"
+}
+
+stop_owner_browser() {
+  [[ -n "$BROWSER_PID" ]] || return 0
+  kill "$BROWSER_PID" 2>/dev/null || true
+  wait "$BROWSER_PID" 2>/dev/null || true
+  BROWSER_PID=""
+}
+
+# An interrupted sign-in may have left the session only in the profile, so it is read out first to be ended.
+sign_out_kept_session() {
+  [[ -n "$SESSION_FOLDER" ]] || return 0
+  local session_file="$SESSION_FOLDER/hub-session.json"
+  if [[ ! -f "$session_file" && -d "$SESSION_FOLDER/profile" ]]; then
+    "$REPO_ROOT/tools/with-ptah.sh" node "$SESSION_KEEPER" "$SESSION_FOLDER/profile" "$session_file" >/dev/null 2>&1 || true
+  fi
+  [[ -f "$session_file" ]] || return 0
+  "$REPO_ROOT/tools/with-ptah.sh" node "$SESSION_ENDER" "$session_file" || true
 }
 
 wait_for_hub_through_tunnel() {
@@ -102,18 +132,58 @@ wait_for_hub_through_tunnel() {
 
 make_private_session_folder() {
   SESSION_FOLDER="$(mktemp -d)"
-  chmod 700 "$SESSION_FOLDER"
+}
+
+wait_for_owner_sign_in() {
+  say "Sign in with Google in the Chrome window that opens at $TUNNEL_ADDRESS, then close that window"
+  say "If Chrome stays open after its window closes, press Enter here to go on"
+  open_owner_browser
+  wait_for_owner_browser_to_close
 }
 
 # A plain window with a fresh profile and no automation, so Google treats it as any browser.
-wait_for_owner_sign_in() {
-  say "Sign in with Google in the Chrome window that opens at $TUNNEL_ADDRESS, then close that window"
+open_owner_browser() {
   "$OWNER_BROWSER" \
     --user-data-dir="$SESSION_FOLDER/profile" \
     --password-store=basic \
     --no-first-run \
     --no-default-browser-check \
-    --new-window "$TUNNEL_ADDRESS/sign-in" >/dev/null 2>&1
+    --new-window "$TUNNEL_ADDRESS/sign-in" >/dev/null 2>&1 &
+  BROWSER_PID=$!
+}
+
+wait_for_owner_browser_to_close() {
+  local waited_seconds
+  for ((waited_seconds = 0; waited_seconds < SIGN_IN_TIME_LIMIT_SECONDS; waited_seconds++)); do
+    is_owner_browser_running || { finish_owner_browser; return; }
+    if owner_pressed_enter; then
+      stop_owner_browser
+      return
+    fi
+  done
+  refuse "the Chrome window was still open after $((SIGN_IN_TIME_LIMIT_SECONDS / 60)) minutes; run again, and close it or press Enter once signed in."
+}
+
+is_owner_browser_running() {
+  kill -0 "$BROWSER_PID" 2>/dev/null
+}
+
+# Waits a second either way, so the loop counts seconds.
+owner_pressed_enter() {
+  if [[ -t 0 ]]; then
+    read -r -t 1 _
+  else
+    sleep 1
+    return 1
+  fi
+}
+
+finish_owner_browser() {
+  local browser_status=0
+  wait "$BROWSER_PID" || browser_status=$?
+  BROWSER_PID=""
+  [[ $browser_status -eq 0 ]] ||
+    refuse "$OWNER_BROWSER exited with status $browser_status, so the sign-in cannot be trusted to have finished."
 }
 
 # The profile holds Google's own cookies too, so it goes as soon as the hub's session is out of it.
