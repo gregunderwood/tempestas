@@ -7,6 +7,8 @@ const MINIMUM_SESSION_KEY_BYTES = 32;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const CALLBACK_PATH = '/api/auth/callback';
 const MAXIMUM_PORT = 65_535;
+// A packaged hub has nothing in front of it, so only a proxy on this machine may name the visitor.
+const DEFAULT_TRUSTED_PROXIES = 'loopback';
 
 export interface HubConfig {
   port: number;
@@ -21,6 +23,8 @@ export interface HubConfig {
   issuerUrl: URL;
   clientId: string;
   clientSecret: string;
+  /** The proxies whose X-Forwarded-For names the visitor, in Express's `trust proxy` form. */
+  trustedProxies: string;
   /** Only an issuer on this machine, such as the fake one, may be reached over plain HTTP. */
   isInsecureIssuerAllowed: boolean;
 }
@@ -43,6 +47,8 @@ export function readHubConfig(readSetting: ReadSetting): HubConfig {
     issuerUrl,
     clientId: readRequired(readSetting, 'OIDC_CLIENT_ID'),
     clientSecret: readRequired(readSetting, 'OIDC_CLIENT_SECRET'),
+    trustedProxies:
+      readSetting('HUB_TRUSTED_PROXIES')?.trim() || DEFAULT_TRUSTED_PROXIES,
     isInsecureIssuerAllowed: isOnThisMachine(issuerUrl),
   };
 }

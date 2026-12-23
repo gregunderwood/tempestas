@@ -32,6 +32,7 @@ export function buildHubConfig(overrides: Partial<HubConfig> = {}): HubConfig {
     issuerUrl: new URL('http://127.0.0.1:7199'),
     clientId: 'hub-specs',
     clientSecret: 'hub-specs-secret',
+    trustedProxies: 'loopback',
     isInsecureIssuerAllowed: true,
     ...overrides,
   };
