@@ -29,6 +29,7 @@ REUSED_STAND_IN_PACKAGE=tempestas-network-watchdog
 FAILING_RELEASE_PACKAGE=tempestas-hub
 DEPENDING_RELEASE_PACKAGE=tempestas-hub
 NEW_DEPENDENCY_PACKAGE=tempestas-mirror
+SPARE_RELEASE_PACKAGE=tempestas-network-watchdog
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/release-files.sh"
@@ -406,6 +407,20 @@ show_status() {
   on_box "sed 's/^/      /' $STATUS_FILE"
 }
 
+# A package the box lacks that nothing the release moves depends on, as a box without the watchdog.
+expect_release_leaves_out_spare_package() {
+  on_box "apt-get remove -y -qq $SPARE_RELEASE_PACKAGE >/dev/null"
+  ask_for "check-release-spare release 9.0.1"
+  expect_status installed "release 9.0.1 again, from a box without $SPARE_RELEASE_PACKAGE"
+  show_status
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Abbrev}' $SPARE_RELEASE_PACKAGE")" = "rc " ] ||
+    fail "a release request installed $SPARE_RELEASE_PACKAGE, which the box did not have and nothing needed"
+  [ -z "$(read_release_status_entry "$SPARE_RELEASE_PACKAGE")" ] ||
+    fail "status.json lists $SPARE_RELEASE_PACKAGE, which the box did not have and nothing needed"
+  echo "    $SPARE_RELEASE_PACKAGE, which the box did not have and nothing needs, stayed off the box and out of status.json"
+  put_box_on_release "$SPARE_RELEASE_PACKAGE=9.0.0"
+}
+
 expect_release_refused_unchanged() {
   local request_text="$1" what="$2" versions_before
   versions_before="$(read_box_versions)"
@@ -443,6 +458,7 @@ check_release_requests() {
   [ "$(read_release_status_entry "$NEW_DEPENDENCY_PACKAGE")" = " 9.0.1" ] ||
     fail "status.json does not list the mirror the release's hub needed, with no version before"
   echo "    $NEW_DEPENDENCY_PACKAGE, which the box did not have but the release's hub needs, came at the release's 9.0.1, not 9.0.2"
+  expect_release_leaves_out_spare_package
 
   expect_release_refused_unchanged "check-release-older release 9.0.0" "an older release, which would take the server back"
   put_box_on_release "tempestas-server=9.0.0"
