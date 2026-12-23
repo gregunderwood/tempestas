@@ -7,23 +7,23 @@ set -euo pipefail
 VERSION="${1:?Usage: deploy/hub/request-release.sh <version>}"
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly REPOSITORY_ROOT
-host_directory="$REPOSITORY_ROOT/infra/hub/node_modules/nuwa/host"
 export NUWA_CONFIG="$REPOSITORY_ROOT/deploy/hub/nuwa.env"
 # shellcheck source=/dev/null
-. "$host_directory/nuwa-config.sh"
+. "$REPOSITORY_ROOT/infra/hub/node_modules/nuwa/host/nuwa-config.sh"
 load_nuwa_config
+# shellcheck source=deploy/hub/host-commands.sh
+. "$REPOSITORY_ROOT/deploy/hub/host-commands.sh"
+HOST_COMMAND_COMMENT="request $VERSION"
 
-readonly COMMAND_POLL_ATTEMPTS=60
-readonly COMMAND_POLL_INTERVAL_SECONDS=3
 # Long enough for a backup, the migrations and nuwa's own HEALTHY_TIMEOUT_SECONDS, with a rollback after them.
 readonly RELEASE_WAIT_SECONDS=1200
 readonly STATUS_POLL_INTERVAL_SECONDS=10
 
 main() {
-  local instance public_ip status_before final_status
+  local instance='' public_ip='' status_before final_status
   is_release_version "$VERSION" || { echo "$VERSION is not a version such as v1.2.3." >&2; exit 1; }
-  read -r instance public_ip < <(find_running_host)
-  [ -n "${instance:-}" ] || { echo "No running host tagged $HOST_TAG_KEY=$HOST_TAG_VALUE." >&2; exit 1; }
+  read -r instance public_ip < <(find_running_host) || true
+  [ -n "$instance" ] || { echo "No running host tagged $HOST_TAG_KEY=$HOST_TAG_VALUE." >&2; exit 1; }
   status_before="$(read_status "$instance")"
   echo "Asking $instance ($public_ip) to release $VERSION"
   run_on_host "$instance" "$(request_script)" >/dev/null
@@ -31,12 +31,6 @@ main() {
   echo "Release status: $final_status"
   share_public_ip "$public_ip"
   [ "$(jq -r .state <<<"$final_status")" = released ]
-}
-
-find_running_host() {
-  aws ec2 describe-instances \
-    --filters "Name=tag:$HOST_TAG_KEY,Values=$HOST_TAG_VALUE" Name=instance-state-name,Values=running \
-    --query 'Reservations[].Instances[].[InstanceId,PublicIpAddress]' --output text
 }
 
 # Written beside the request and renamed, so nuwa never reads half a line; the version has no quote, as checked above.
@@ -65,31 +59,6 @@ wait_for_release() {
 
 is_finished_for_this_version() {
   jq -e --arg version "$VERSION" '.requested == $version and .state != "releasing"' <<<"$1" >/dev/null 2>&1
-}
-
-run_on_host() {
-  local instance=$1 script=$2 command_id
-  command_id="$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
-    --comment "request $VERSION" --parameters "$(jq -n --arg script "$script" '{commands: [$script]}')" \
-    --query Command.CommandId --output text)"
-  wait_for_command "$instance" "$command_id"
-  aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance" \
-    --query StandardOutputContent --output text
-}
-
-wait_for_command() {
-  local instance=$1 command_id=$2 status poll_attempt
-  for poll_attempt in $(seq "$COMMAND_POLL_ATTEMPTS"); do
-    status="$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$instance" \
-      --query Status --output text 2>/dev/null || echo Pending)"
-    case "$status" in
-      Pending | InProgress | Delayed) sleep "$COMMAND_POLL_INTERVAL_SECONDS" ;;
-      Success) return ;;
-      *) echo "The command on $instance ended $status after $poll_attempt checks." >&2; exit 1 ;;
-    esac
-  done
-  echo "The command on $instance did not finish." >&2
-  exit 1
 }
 
 share_public_ip() {

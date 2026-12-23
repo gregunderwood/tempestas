@@ -114,7 +114,8 @@ jobs:
 
       - name: Sign with a throwaway key and check that tampering is refused
         run: |
-          export GNUPGHOME="$(mktemp -d)"
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
           gpg --batch --quiet --passphrase '' --quick-generate-key 'throwaway <throwaway@tempestas.invalid>' ed25519 sign never
           gpg --armor --export >"$RUNNER_TEMP/throwaway.asc"
           RELEASE_SIGNING_KEY="$(gpg --armor --export-secret-keys)" \

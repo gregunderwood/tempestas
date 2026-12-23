@@ -44,9 +44,45 @@ jobs:
             grep -qx 'RELEASE_ON=request' ||
             { echo "$VERSION's deploy/hub/nuwa.env does not release on request; refusing to stage it."; exit 1; }
 
-  # Again, so a replaced host has the version too; its images are already in ECR, so nothing is rebuilt.
-  stage:
+  # Staging again would put that tag's nuwa host scripts back over the newer ones, so only a host without it stages.
+  staged-on-host:
+    name: version already staged on the host
     needs: published-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: hub-production
+      url: https://tempestas.app
+    outputs:
+      is-staged: ${{ steps.staged.outputs.is-staged }}
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install the pinned nuwa
+        working-directory: infra/hub
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+
+      - name: Look for the version's release files on the host
+        id: staged
+        run: deploy/hub/is-release-staged.sh "$VERSION" >>"$GITHUB_OUTPUT"
+
+  # Only for a replaced host; the images are already in ECR, so nothing is rebuilt.
+  stage:
+    needs: staged-on-host
+    if: needs.staged-on-host.outputs.is-staged != 'true'
     uses: gregunderwood/nuwa/.github/workflows/deploy.yml@v0.2.0
     with:
       config-file: deploy/hub/nuwa.env
@@ -58,7 +94,8 @@ jobs:
 
   release:
     name: release on request
-    needs: stage
+    needs: [staged-on-host, stage]
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:

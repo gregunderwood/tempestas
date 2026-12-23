@@ -47,7 +47,7 @@ allows and refuses.
 - [../../deploy/hub/hub-from-release.Dockerfile](../../deploy/hub/hub-from-release.Dockerfile) and [../../deploy/hub/caddy-from-release.Dockerfile](../../deploy/hub/caddy-from-release.Dockerfile): the two images, from a release's `tempestas-hub` package
 - [../../tools/build-hub-images.sh](../../tools/build-hub-images.sh): builds them for a release tag and pushes them to ECR
 - [../../deploy/hub/docker-compose.release-requests.yml](../../deploy/hub/docker-compose.release-requests.yml): the release request folders, the hub's alone
-- [../../deploy/hub/request-release.sh](../../deploy/hub/request-release.sh) and [../../.github/workflows/hub-deploy.yml](../../.github/workflows/hub-deploy.yml): releasing a staged version, forward or back
+- [../../deploy/hub/request-release.sh](../../deploy/hub/request-release.sh), [../../deploy/hub/is-release-staged.sh](../../deploy/hub/is-release-staged.sh) and [../../.github/workflows/hub-deploy.yml](../../.github/workflows/hub-deploy.yml): releasing a staged version, forward or back
 - [../../apps/hub/packaging/](../../apps/hub/packaging/): the `tempestas-hub` package's units, install scripts and container entrypoint; [Packages](Packages.md#the-hub) covers it
 
 ## How it works
@@ -410,11 +410,16 @@ live only when someone asks for it.
   ```
 
   It refuses a version that is not a published release carrying `tempestas-hub`, or whose own
-  `deploy/hub/nuwa.env` does not release on request. It stages the version again, so a replaced
-  host has it too, then writes the request over SSM with `deploy/hub/request-release.sh`, waits for
-  nuwa's status and runs `deploy/hub/smoke-check.sh`. It fails unless the status ends `released`.
-  The schema stays where it is on a rollback, which is safe as long as migrations expand before
-  they contract.
+  `deploy/hub/nuwa.env` does not release on request. It stages the version only when the host has
+  no `releases/<version>`, as on a replaced host, checking with `deploy/hub/is-release-staged.sh`.
+  Then it writes the request over SSM with `deploy/hub/request-release.sh`, waits for nuwa's status
+  and runs `deploy/hub/smoke-check.sh`. It fails unless the status ends `released`. The schema
+  stays where it is on a rollback, which is safe as long as migrations expand before they contract.
+
+- **Staging puts that tag's nuwa host scripts on the host.** Staging installs the request handler,
+  the backup scripts and the systemd units from the nuwa the tag pins, replacing whatever is there.
+  So staging an older tag that pins an older nuwa, such as rolling back to it on a replaced host,
+  downgrades them, and every later request runs on them until a newer tag is staged again.
 
 - **Of the containers, only the hub can ask.** The request folder is the hub's to write and the
   status folder is read-only to it; no other container sees either, and the hub sees nothing else of
@@ -578,6 +583,11 @@ Once, in this order. Each step names who can do it.
    sudo sh -c 'cd /var/lib/tempestas-hub/release-request && echo v0.5.0 >version.next && mv version.next version'
    cat /var/lib/tempestas-hub/release-status/status.json
    ```
+
+   On a host moving from a commit's images to the first release, first note the serving commit
+   with `sed -n 's/^IMAGE_TAG=//p' /opt/tempestas-hub/.env`. If the status ends `failed` and the
+   site is down, put that commit back with the by-hand deploy from before releases, dispatched
+   from the last tag that still has it: `gh workflow run hub-deploy.yml --ref v0.4.0 -f sha=<that commit>`.
 
 9. **Deploy the uptime check** once the site answers, so it never alarms on a site not yet built:
    `npx cdk deploy TempestasHubUptime`. Then subscribe to both alert topics, as nuwa's README
