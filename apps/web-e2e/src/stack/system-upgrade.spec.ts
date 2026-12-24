@@ -2,10 +2,17 @@ import { writeFileSync } from 'node:fs';
 import type { Page, TestInfo, WebSocket } from '@playwright/test';
 import { REALTIME_EVENTS, type SystemStatus } from '@tempestas/domain';
 import { expect, test } from '../support/stack';
-import { offerNextRelease } from '../support/stand-in-release';
+import {
+  offerRelease,
+  putBackOldUpgradeUnit,
+} from '../support/stand-in-release';
 
-// Runs against tools/e2e-stack.sh: the server runs 0.4.0 under the stand-in upgrade unit, which restarts it onto 0.5.0.
+// Runs against tools/e2e-stack.sh: the server runs 0.4.0 under the stand-in upgrade unit, which restarts it onto
+// 0.5.0, and then, with v0.4.0's unit put back, onto 0.6.0 through the unit step.
 const NEXT_RELEASE = '0.5.0';
+const LATER_RELEASE = '0.6.0';
+const UNIT_STEP = 'Upgrading the upgrade unit first';
+const OLD_UNIT_REFUSAL = 'Only a tempestas package can be upgraded.';
 const UPGRADE = `Upgrade to ${NEXT_RELEASE}`;
 const INSTALLING = `Installing ${NEXT_RELEASE}`;
 const INSTALLED = `Installed ${NEXT_RELEASE}, was 0.4.0`;
@@ -117,7 +124,7 @@ test('the System page follows an upgrade through the server restart to its outco
   stackApi,
 }, testInfo) => {
   test.setTimeout(OFFER_WITHIN_MILLISECONDS + 2 * OUTCOME_WITHIN_MILLISECONDS);
-  await offerNextRelease(stackApi);
+  await offerRelease(stackApi, NEXT_RELEASE);
   const { timeline, markPressed } = recordTimeline(page);
 
   await page.goto('/system');
@@ -170,4 +177,66 @@ test('the System page follows an upgrade through the server restart to its outco
     '/api/health',
   );
   expect(health.release.runningVersion).toBe(NEXT_RELEASE);
+});
+
+test('on a box whose upgrade unit predates release requests, the page upgrades the unit first, then the release', async ({
+  page,
+  stackApi,
+}, testInfo) => {
+  test.setTimeout(OFFER_WITHIN_MILLISECONDS + 3 * OUTCOME_WITHIN_MILLISECONDS);
+  const upgrade = `Upgrade to ${LATER_RELEASE}`;
+  await putBackOldUpgradeUnit();
+  await offerRelease(stackApi, LATER_RELEASE);
+  const { timeline, markPressed } = recordTimeline(page);
+
+  await page.goto('/system');
+  await expect(upgradeButton(page, upgrade)).toBeVisible({
+    timeout: OFFER_WITHIN_MILLISECONDS,
+  });
+  await expect(page.locator('.unit-first')).toBeVisible({
+    timeout: OUTCOME_WITHIN_MILLISECONDS,
+  });
+  await upgradeButton(page, upgrade).click();
+  markPressed();
+  const accepted = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/system/upgrade',
+  );
+  await upgradeButton(page, upgrade).click();
+  const { request, unitRequest } = (await (await accepted).json()) as {
+    request: string;
+    unitRequest: string;
+  };
+
+  expect(unitRequest).toBe(`${request}-unit`);
+  await expect(page.getByRole('status')).toContainText(UNIT_STEP);
+  await expect(page.getByRole('status')).toContainText(
+    `Installed ${LATER_RELEASE}, was ${NEXT_RELEASE}`,
+    { timeout: 2 * OUTCOME_WITHIN_MILLISECONDS },
+  );
+  await attachTimeline(timeline, testInfo);
+  expect(
+    timeline.filter((entry) => entry.event === 'page load'),
+    'the page follows both steps without reloading',
+  ).toEqual([]);
+  const unitInstalled = timeline.findIndex((entry) =>
+    entry.detail.includes(`last upgrade ${unitRequest} installed`),
+  );
+  const releaseWaits = timeline.findIndex((entry) =>
+    entry.detail.includes(`request ${request} waits`),
+  );
+  expect(unitInstalled, 'the unit step installs').not.toBe(-1);
+  expect(
+    releaseWaits,
+    'the server leaves the release request after the unit step',
+  ).toBeGreaterThan(unitInstalled);
+  await expect(page.locator('temp-system-page')).not.toContainText(
+    OLD_UNIT_REFUSAL,
+  );
+  const health = await stackApi.get<{
+    release: { runningVersion: string; upgradeUnit: { version: string } };
+  }>('/api/health');
+  expect(health.release.runningVersion).toBe(LATER_RELEASE);
+  expect(health.release.upgradeUnit.version).toBe(LATER_RELEASE);
 });

@@ -196,6 +196,32 @@ export function buildSystemStatusAfterFailedUpgrade(now: Date): SystemStatus {
   };
 }
 
+// v0.4.0's unit's own words for a release request, which it reads as a package named release.
+export const OLD_UNIT_REFUSAL_REASON =
+  'Only a tempestas package can be upgraded.';
+
+// The server could not read the unit's version, so it asked for the release, and v0.4.0's unit refused it.
+export function buildSystemStatusAfterOldUnitRefusal(now: Date): SystemStatus {
+  const status = buildSystemStatus(now);
+  return {
+    ...status,
+    release: {
+      ...buildReleaseStatus(now),
+      upgradeUnit: { version: null, predatesReleaseRequests: false },
+      lastUpgrade: {
+        request: 'system-3b1e0c4a',
+        release: null,
+        package: null,
+        version: null,
+        state: 'refused',
+        reason: OLD_UNIT_REFUSAL_REASON,
+        packages: [],
+        updatedAt: now.toISOString(),
+      },
+    },
+  };
+}
+
 export const HUB_SITE_CONTEXT: HubSiteContext = {
   site: { slug: 'north-greenhouse', displayName: 'North greenhouse' },
   allSitesAddress: 'https://hub.tempestas.invalid/sites',

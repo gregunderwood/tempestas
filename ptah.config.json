@@ -299,6 +299,51 @@
         ]
       }
     },
+    "web-old-unit": {
+      "start": "STAND_IN_UPGRADE_UNIT_VERSION=0.4.0 \"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" start",
+      "stop": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" stop",
+      "ports": {
+        "screenshots": {
+          "server": 7026,
+          "web": 4226
+        },
+        "apiExamples": {
+          "server": 7056,
+          "web": 4256
+        }
+      },
+      "readyPath": "/",
+      "apiReadyPath": "/api/nodes",
+      "apiPrefix": "/api",
+      "curlBaseUrl": "http://localhost:7000",
+      "routes": {
+        "fromSources": {
+          "pageFiles": [
+            {
+              "file": "apps/web/src/app/app.routes.ts",
+              "prefix": ""
+            },
+            {
+              "file": "apps/web/src/app/features/reports/report-tabs.ts",
+              "prefix": "reports"
+            }
+          ],
+          "controllerFolder": "apps/server/src/app",
+          "controllerSuffix": ".controller.ts",
+          "apiPrefix": "/api"
+        }
+      },
+      "evidenceDependencies": {
+        "api-examples": [
+          "apps/server/src/",
+          "apps/server/webpack.config.js",
+          "libs/",
+          "package-lock.json",
+          "tools/showcase-app.sh",
+          "tools/lib/"
+        ]
+      }
+    },
     "hub": {
       "start": "\"$PTAH_PROJECT_ROOT/tools/hub-showcase-app.sh\" start",
       "stop": "\"$PTAH_PROJECT_ROOT/tools/hub-showcase-app.sh\" stop",

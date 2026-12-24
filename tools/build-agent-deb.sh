@@ -18,6 +18,7 @@ UNIT_FILES=(tempestas-agent.service tempestas-agent-update-rollback.service)
 OLDEST_SUPPORTED_PYTHON=3.11
 
 source "$HERE/tools/lib/debian-version.sh"
+source "$HERE/tools/lib/release-files.sh"
 
 copy_agent_code() {
   local package_root="$1" agent_version="$2"
@@ -63,7 +64,7 @@ Version: $debian_version
 Architecture: all
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
-Depends: python3 (>= $OLDEST_SUPPORTED_PYTHON), passwd, tempestas-archive-keyring, tempestas-upgrade
+Depends: python3 (>= $OLDEST_SUPPORTED_PYTHON), passwd, tempestas-archive-keyring, $UPGRADE_PACKAGE_NAME (>= $FIRST_UPGRADE_WITH_RELEASE_REQUESTS)
 Recommends: python3-lgpio, tempestas-network-watchdog
 Section: misc
 Priority: optional
