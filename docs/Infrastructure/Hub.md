@@ -144,8 +144,8 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
   the same path there is the site's, for the viewer rule to refuse.
 - **A dropped feed never reads as live.** While the socket is down, or has not yet connected, the
   page drops every version line and says the list is not updating, until the hub sends a list.
-- **A refused connection, or the hub closing the feed, renews the session.** A socket that drops
-  after the 15-minute access cookie has lapsed is refused on reconnect, and the hub closes the
+- **A refused connection, or the hub closing the feed, renews a lapsed session.** A socket that
+  drops after the 15-minute access cookie has lapsed is refused on reconnect, and the hub closes the
   feed itself when a push finds the session over. A refused WebSocket looks the same as one a
   network blocked, so on a failed connection hub-web first asks `/api/auth/me` whether the session
   still holds, and renews only when it does not. Either way hub-web refreshes the session once
