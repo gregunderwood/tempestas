@@ -127,8 +127,9 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
   with what the leader last said. hub-web shows "0.3.0 · 0.4.0 available", "0.4.0 · up to date",
   "0.2.0 · release unknown" for a leader too old to say, "Version not known · release unknown" for
   one with no version, or "Not seen since 23 Dec, 09:00" for a site the last read did not reach,
-  with no version, since one from before it went quiet would read as current. A viewer sees it only for the sites they hold a grant on, and nothing here offers an
-  upgrade: that is started on the box itself.
+  with no version, since one from before it went quiet would read as current. A viewer sees it only
+  for the sites they hold a grant on, and nothing here offers an upgrade: that is started on the box
+  itself.
 - **An answer that is not a 200, not JSON, over 64 KiB, or a contract that is not `major.minor`**
   counts as not reaching the site. A version that could not be a Debian version is dropped.
 - **The list is pushed, not polled.** hub-web opens a socket.io connection at `/api/live/`,
@@ -142,9 +143,10 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
 - **A refused reconnect, or the hub closing the feed, renews the session.** A socket that drops
   after the 15-minute access cookie has lapsed is refused on reconnect, and the hub closes the
   feed itself when a push finds the session over. Either way hub-web refreshes the session once
-  and connects again with the new cookie. When the hub will not refresh it, as after signing out
-  in another tab or the owner's revoke, the page says the list has stopped updating and the
-  session ended.
+  and connects again with the new cookie, or connects again to retry when the hub cannot be
+  reached to refresh. When the hub will not refresh it, as after signing out in another tab or the
+  owner's revoke, or closes the feed again before sending a list, the page says the list has
+  stopped updating and the session ended.
 
 | Setting                            | Default | Means                                         |
 | ---------------------------------- | ------- | --------------------------------------------- |

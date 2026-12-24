@@ -128,6 +128,28 @@ describe('HubSitesService', () => {
     expect(liveSocket.connectCalls).toBe(0);
   });
 
+  it('starts the feed again when the hub closed it and could not be reached to renew', async () => {
+    auth.renewSession.mockRejectedValue(new Error('offline'));
+    liveSocket.active = false;
+    const subscription = sites.watchSites().subscribe();
+    liveSocket.emit('disconnect', 'io server disconnect');
+    await vi.waitFor(() => expect(liveSocket.connectCalls).toBe(1));
+    subscription.unsubscribe();
+  });
+
+  it('ends the feed when the hub closes it again before any list after a renewal', async () => {
+    auth.renewSession.mockResolvedValue(true);
+    liveSocket.active = false;
+    const ended = new Promise<unknown>((resolve) =>
+      sites.watchSites().subscribe({ error: resolve }),
+    );
+    liveSocket.emit('disconnect', 'io server disconnect');
+    await vi.waitFor(() => expect(liveSocket.connectCalls).toBe(1));
+    liveSocket.emit('disconnect', 'io server disconnect');
+    expect(await ended).toBeInstanceOf(SitesFeedEndedError);
+    expect(auth.renewSession).toHaveBeenCalledTimes(1);
+  });
+
   it('renews the session once when the hub refuses a reconnect, and again only after a list arrives', async () => {
     auth.renewSession.mockResolvedValue(true);
     const subscription = sites.watchSites().subscribe();

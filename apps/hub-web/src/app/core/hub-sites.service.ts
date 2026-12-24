@@ -64,7 +64,7 @@ export class HubSitesService {
       socket.on('disconnect', (reason: string) => {
         subscriber.next({ kind: 'interrupted' });
         if (reason === SERVER_ENDED_CONNECTION) {
-          renewal.renew();
+          renewal.renewAfterServerClose();
         }
       });
       return () => socket.close();
@@ -75,29 +75,42 @@ export class HubSitesService {
   private renewSessionOncePerAdmission(
     socket: Socket,
     endFeed: () => void,
-  ): { renew: () => void; markAdmitted: () => void } {
+  ): {
+    renew: () => void;
+    renewAfterServerClose: () => void;
+    markAdmitted: () => void;
+  } {
     const renewal = { isRenewing: false, hasRenewedSinceAdmitted: false };
+    const renew = () => {
+      if (renewal.isRenewing || renewal.hasRenewedSinceAdmitted) {
+        return;
+      }
+      renewal.isRenewing = true;
+      void this.renewSessionFor(socket).then(
+        (isRenewed) => {
+          renewal.isRenewing = false;
+          renewal.hasRenewedSinceAdmitted = isRenewed;
+          if (!isRenewed) {
+            endFeed();
+          }
+        },
+        () => {
+          renewal.isRenewing = false;
+          startAgainIfStopped(socket);
+        },
+      );
+    };
     return {
       markAdmitted: () => {
         renewal.hasRenewedSinceAdmitted = false;
       },
-      renew: () => {
-        if (renewal.isRenewing || renewal.hasRenewedSinceAdmitted) {
+      renew,
+      renewAfterServerClose: () => {
+        if (renewal.hasRenewedSinceAdmitted) {
+          endFeed();
           return;
         }
-        renewal.isRenewing = true;
-        void this.renewSessionFor(socket).then(
-          (isRenewed) => {
-            renewal.isRenewing = false;
-            renewal.hasRenewedSinceAdmitted = isRenewed;
-            if (!isRenewed) {
-              endFeed();
-            }
-          },
-          () => {
-            renewal.isRenewing = false;
-          },
-        );
+        renew();
       },
     };
   }
@@ -105,8 +118,8 @@ export class HubSitesService {
   // The browser sends the renewed cookie on the next upgrade; a socket the hub closed, or that gave up retrying, is started again.
   private async renewSessionFor(socket: Socket): Promise<boolean> {
     const isRenewed = await this.auth.renewSession();
-    if (isRenewed && !socket.active) {
-      socket.connect();
+    if (isRenewed) {
+      startAgainIfStopped(socket);
     }
     return isRenewed;
   }
@@ -137,6 +150,12 @@ export class HubSitesService {
     return firstValueFrom(
       this.http.delete<void>(`/api/sites/${slug}/grants/${personId}`),
     );
+  }
+}
+
+function startAgainIfStopped(socket: Socket): void {
+  if (!socket.active) {
+    socket.connect();
   }
 }
 
