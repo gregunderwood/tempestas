@@ -52,6 +52,10 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   SYNC_REQUEST_FOLDER=/var/lib/tempestas-mirror-sync/requests
   UPGRADE_REQUEST_FOLDER=/var/lib/tempestas-upgrade/requests
   UPGRADE_WATCHER=tempestas-upgrade.path
+  OLD_UNIT_VERSION=0.4.0
+  FIRST_UNIT_WITH_RELEASE_REQUESTS=0.5.0~rc.1
+  LOCAL_SOURCE_FOLDER=/srv/local-source
+  LOCAL_SOURCE_LIST=/etc/apt/sources.list.d/check-local.list
   MIRROR_TIMER_LINK=/etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer
   MIRROR_WATCHER_LINK=/etc/systemd/system/paths.target.wants/tempestas-mirror-sync-request.path
 
@@ -88,6 +92,32 @@ ANSWERS
     echo "/tmp/tempestas-server-$suffix.deb"
   }
   read_installed_version() { dpkg-query --show --showformat="\${Version}" tempestas-server; }
+  # This build of the unit under the version v0.4.0 shipped, which the server must not be content with.
+  build_unit_at_version() {
+    local unpacked=/tmp/unit-at-$1
+    dpkg-deb --raw-extract /srv/tempestas-upgrade.deb "$unpacked"
+    sed -i "s/^Version: .*/Version: $1/" "$unpacked/DEBIAN/control"
+    dpkg-deb --root-owner-group --build "$unpacked" "/tmp/tempestas-upgrade-$1.deb" >/dev/null
+    echo "/tmp/tempestas-upgrade-$1.deb"
+  }
+  # A source apt can take this build of the unit from, so the server pulls it up rather than being handed it.
+  offer_branch_unit_in_local_source() {
+    mkdir -p "$LOCAL_SOURCE_FOLDER"
+    cp /srv/tempestas-upgrade.deb "$LOCAL_SOURCE_FOLDER/"
+    {
+      dpkg-deb --field /srv/tempestas-upgrade.deb
+      echo "Filename: ./tempestas-upgrade.deb"
+      echo "Size: $(stat -c %s /srv/tempestas-upgrade.deb)"
+      echo "SHA256: $(sha256sum /srv/tempestas-upgrade.deb | cut -d" " -f1)"
+      echo
+    } >"$LOCAL_SOURCE_FOLDER/Packages"
+    echo "deb [trusted=yes] file:$LOCAL_SOURCE_FOLDER ./" >"$LOCAL_SOURCE_LIST"
+    apt-get update -qq -o Dir::Etc::sourcelist="$LOCAL_SOURCE_LIST" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 >>"$STEP_LOG" 2>&1
+  }
+  remove_local_source() {
+    rm -f "$LOCAL_SOURCE_LIST"
+    rm -rf "$LOCAL_SOURCE_FOLDER"
+  }
   wait_for_systemd() {
     local waited_seconds=0 state
     while :; do
@@ -227,11 +257,18 @@ ANSWERS
   refusal="$(apt-get install -y /srv/tempestas-server.deb 2>&1 || true)"
   grep -Eq "Depends:? tempestas-archive-keyring" <<<"$refusal" ||
     fail "the server was not refused for want of the keyring package it depends on"
-  apt-get install -y -qq /srv/tempestas-archive-keyring.deb /srv/tempestas-upgrade.deb >>"$STEP_LOG" 2>&1 ||
-    fail "installing the keyring and the upgrade unit failed"
+  apt-get install -y -qq /srv/tempestas-archive-keyring.deb "$(build_unit_at_version "$OLD_UNIT_VERSION")" >>"$STEP_LOG" 2>&1 ||
+    fail "installing the keyring and an upgrade unit at v0.4.0'"'"'s version failed"
 
-  announce "Installing with nobody to answer, which installs Postgres and leaves the server unconfigured"
+  announce "Installing with nobody to answer beside v0.4.0'"'"'s upgrade unit, which brings the unit up in the same apt run, installs Postgres and leaves the server unconfigured"
+  dpkg-deb --field /srv/tempestas-server.deb Depends | grep -qF "tempestas-upgrade (>= $FIRST_UNIT_WITH_RELEASE_REQUESTS)" ||
+    fail "the server does not depend on an upgrade unit that takes release requests"
+  offer_branch_unit_in_local_source
   apt-get install -y -qq /srv/tempestas-server.deb >>"$STEP_LOG" 2>&1 || fail "installing failed"
+  test "$(dpkg-query --show --showformat="\${Version}" tempestas-upgrade)" = "$(dpkg-deb --field /srv/tempestas-upgrade.deb Version)" ||
+    fail "installing the server left the upgrade unit at $(dpkg-query --show --showformat="\${Version}" tempestas-upgrade)"
+  echo "    tempestas-upgrade $OLD_UNIT_VERSION -> $(dpkg-query --show --showformat="\${Version}" tempestas-upgrade), in the server'"'"'s apt run"
+  remove_local_source
   cluster="postgresql@$(ls /etc/postgresql)-main"
   test ! -e "$ENVIRONMENT_FILE" || fail "an unanswered install wrote server.env"
   ! systemctl is-enabled --quiet tempestas-server || fail "an unanswered install enabled the server"

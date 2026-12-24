@@ -2,9 +2,16 @@ import { Module } from '@nestjs/common';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readReleaseSource, verifyWithGpgv } from '@tempestas/release-source';
-import { readReleaseRequestLine } from '@tempestas/system-upgrade';
+import {
+  UPGRADE_UNIT_PACKAGE,
+  readReleaseRequestLine,
+} from '@tempestas/system-upgrade';
 import { SystemClock } from '../common/clock';
 import { DevicesModule } from '../devices/devices.module';
+import {
+  createInstalledVersionReader,
+  type InstalledVersionReader,
+} from './dpkg-status';
 import { SyncNowService } from './sync-now.service';
 import { SystemController } from './system.controller';
 import { SystemSettings } from './system-settings';
@@ -14,6 +21,7 @@ import {
   RELEASE_SOURCE_READER,
   SystemStatusService,
   UPGRADE_OUTCOME_READER,
+  UPGRADE_UNIT_READER,
   type PendingUpgradeReader,
   type ReleaseSourceReader,
   type UpgradeOutcomeReader,
@@ -68,6 +76,15 @@ import {
               'utf8',
             ),
           ),
+    },
+    {
+      provide: UPGRADE_UNIT_READER,
+      inject: [SystemSettings],
+      useFactory: (settings: SystemSettings): InstalledVersionReader =>
+        createInstalledVersionReader(
+          settings.dpkgStatusFile,
+          UPGRADE_UNIT_PACKAGE,
+        ),
     },
   ],
   exports: [SystemStatusService],

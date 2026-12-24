@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { HealthReport } from '@tempestas/domain';
 import { caption, click, emphasis, scene, waitFor } from 'ptah/walkthrough';
 import type { StackApi } from '../support/stack';
-import { offerNextRelease } from '../support/stand-in-release';
+import { offerRelease } from '../support/stand-in-release';
 import { walkthrough } from '../support/walkthrough';
 
 const RUNNING_RELEASE = '0.4.0';
@@ -49,7 +49,7 @@ walkthrough({
   title: 'Upgrading the box from its System page',
   startAt: '/system',
   prepare: async ({ stackApi }) => {
-    await offerNextRelease(stackApi);
+    await offerRelease(stackApi, NEXT_RELEASE);
     await waitUntilNextReleaseOffered(stackApi);
   },
   scenes: [

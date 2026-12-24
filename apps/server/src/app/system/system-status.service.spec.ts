@@ -4,12 +4,14 @@ import type {
   MirrorSync,
   PendingUpgrade,
   ReleaseStatus,
+  UnitFirstUpgrade,
   UpgradeOutcome,
 } from '@tempestas/domain';
 import type { ReleaseSourceReading } from '@tempestas/release-source';
 import { UPGRADE_RUN_LIMIT_MILLISECONDS } from '@tempestas/system-upgrade';
 import { FixedClock } from '../common/clock';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
+import type { InstalledVersionReader } from './dpkg-status';
 import { SystemSettings } from './system-settings';
 import {
   READ_INTERVAL_MILLISECONDS,
@@ -73,6 +75,8 @@ interface Setup {
   readings?: (ReleaseSourceReading | Error)[];
   upgrade?: UpgradeOutcome | null;
   pendingUpgrade?: PendingUpgrade | null;
+  unitVersion?: string | null;
+  readUnitVersion?: InstalledVersionReader;
 }
 
 function makeService(setup: Setup = {}) {
@@ -97,6 +101,7 @@ function makeService(setup: Setup = {}) {
     readReleaseSource,
     async () => setup.upgrade ?? null,
     async () => setup.pendingUpgrade ?? null,
+    setup.readUnitVersion ?? (async () => setup.unitVersion ?? null),
   );
   return { service, clock, readReleaseSource, publishReleaseStatus };
 }
@@ -124,6 +129,110 @@ describe('SystemStatusService', () => {
       lastUpgrade: null,
       isUpgradeRunning: false,
       pendingUpgrade: null,
+      upgradeUnit: { version: null, predatesReleaseRequests: false },
+      unitFirstUpgrade: null,
+    });
+  });
+
+  it('reports the box’s upgrade unit, and whether it predates release requests', async () => {
+    const { service } = makeService({ unitVersion: '0.4.0' });
+    await service.refresh();
+
+    expect(service.findReleaseStatus()?.upgradeUnit).toEqual({
+      version: '0.4.0',
+      predatesReleaseRequests: true,
+    });
+  });
+
+  it('reports an upgrade that goes through the unit first, as the request service notes it', async () => {
+    const { service } = makeService();
+    await service.refresh();
+    const unitFirst = {
+      request: 'system-7',
+      release: '0.5.0',
+      unitRequest: 'system-7-unit',
+      unitVersion: '0.5.0',
+      heldReason: null,
+      isReleaseRequested: false,
+    };
+
+    service.noteUnitFirstUpgrade(unitFirst);
+
+    expect(service.findReleaseStatus()?.unitFirstUpgrade).toEqual(unitFirst);
+  });
+
+  describe('once the release request of an upgrade through the unit is left', () => {
+    const UNIT_FIRST: UnitFirstUpgrade = {
+      request: 'system-7',
+      release: '0.5.0',
+      unitRequest: 'system-7-unit',
+      unitVersion: '0.5.0',
+      heldReason: null,
+      isReleaseRequested: false,
+    };
+    const UNIT_STEP_INSTALLED: UpgradeOutcome = {
+      ...INSTALLED,
+      request: UNIT_FIRST.unitRequest,
+      release: null,
+      package: 'tempestas-upgrade',
+      version: '0.5.0',
+    };
+
+    it('never publishes the unit step installed with neither the release request nor the upgrade, for a read that began before it was left', async () => {
+      let finishUnitRead: ((version: string) => void) | undefined;
+      const { service, publishReleaseStatus } = makeService({
+        upgrade: UNIT_STEP_INSTALLED,
+        readUnitVersion: () =>
+          new Promise((resolve) => {
+            finishUnitRead = resolve;
+          }),
+      });
+      service.noteUnitFirstUpgrade(UNIT_FIRST);
+      const slowRead = service.refresh();
+
+      await vi.waitFor(() => expect(finishUnitRead).not.toBeUndefined());
+      service.noteUnitFirstUpgrade({ ...UNIT_FIRST, isReleaseRequested: true });
+      finishUnitRead?.('0.5.0');
+      await slowRead;
+
+      const published = publishReleaseStatus.mock
+        .lastCall?.[0] as ReleaseStatus;
+      expect(published.pendingUpgrade).toBeNull();
+      expect(published.lastUpgrade?.request).toBe(UNIT_FIRST.unitRequest);
+      expect(published.unitFirstUpgrade).toMatchObject({
+        request: UNIT_FIRST.request,
+        isReleaseRequested: true,
+      });
+    });
+
+    it('forgets the upgrade in the same read that finds status.json naming the release request', async () => {
+      const naming: UpgradeOutcome = {
+        ...INSTALLED,
+        request: UNIT_FIRST.request,
+        release: '0.5.0',
+        state: 'installing',
+        updatedAt: NOW.toISOString(),
+      };
+      const { service, publishReleaseStatus } = makeService({
+        upgrade: naming,
+      });
+      service.noteUnitFirstUpgrade({ ...UNIT_FIRST, isReleaseRequested: true });
+
+      await service.refresh();
+
+      const published = publishReleaseStatus.mock
+        .lastCall?.[0] as ReleaseStatus;
+      expect(published.lastUpgrade?.request).toBe(UNIT_FIRST.request);
+      expect(published.unitFirstUpgrade).toBeNull();
+    });
+
+    it('keeps an upgrade still waiting for its unit step', async () => {
+      const { service } = makeService({ upgrade: UNIT_STEP_INSTALLED });
+      service.noteUnitFirstUpgrade(UNIT_FIRST);
+
+      await service.refresh();
+
+      expect(service.findUnitFirstUpgrade()).toEqual(UNIT_FIRST);
     });
   });
 

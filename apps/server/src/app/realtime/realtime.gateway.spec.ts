@@ -60,6 +60,8 @@ const RELEASE: ReleaseStatus = {
   lastUpgrade: null,
   isUpgradeRunning: false,
   pendingUpgrade: null,
+  upgradeUnit: null,
+  unitFirstUpgrade: null,
 };
 
 function createGateway(
