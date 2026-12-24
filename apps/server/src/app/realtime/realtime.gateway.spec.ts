@@ -58,6 +58,8 @@ const RELEASE: ReleaseStatus = {
   readAt: '2026-01-10T12:00:00.000Z',
   mirrorSync: null,
   lastUpgrade: null,
+  isUpgradeRunning: false,
+  pendingUpgrade: null,
 };
 
 function createGateway(

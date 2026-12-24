@@ -1,7 +1,13 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
@@ -15,11 +21,15 @@ import {
 import { SystemController } from './system.controller';
 import { SystemSettings } from './system-settings';
 import { SYSTEM_CLOCK, SystemStatusService } from './system-status.service';
+import type { DevicesService } from '../devices/devices.service';
+import { UpgradeRequestService } from './upgrade-request.service';
 
 // Over real HTTP, so the status codes are the ones a browser and the hub see.
 describe('SystemController', () => {
   let app: INestApplication;
   let syncNowUrl: string;
+  let upgradeUrl: string;
+  let upgradeFolder: string;
   let mirrorFolder: string;
   let sourceFolder: string;
   let unitLinksFolder: string;
@@ -47,6 +57,20 @@ describe('SystemController', () => {
             new SystemClock(),
           ),
         },
+        {
+          provide: UpgradeRequestService,
+          useValue: new UpgradeRequestService(
+            new SystemSettings(
+              new ConfigService({ TEMPESTAS_UPGRADE_REQUESTS: upgradeFolder }),
+            ),
+            {
+              refresh: async () => undefined,
+            } as unknown as SystemStatusService,
+            { findAll: async () => [] } as unknown as DevicesService,
+            new SystemClock(),
+            async () => null,
+          ),
+        },
         { provide: SYSTEM_CLOCK, useClass: SystemClock },
       ],
     }).compile();
@@ -54,6 +78,15 @@ describe('SystemController', () => {
     app.setGlobalPrefix(API_PREFIX);
     await app.listen(0, '127.0.0.1');
     syncNowUrl = `${await app.getUrl()}/${API_PREFIX}/system/sync-now`;
+    upgradeUrl = `${await app.getUrl()}/${API_PREFIX}/system/upgrade`;
+  }
+
+  function postUpgrade(body: unknown): Promise<Response> {
+    return fetch(upgradeUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
   }
 
   beforeEach(() => {
@@ -64,6 +97,7 @@ describe('SystemController', () => {
       'Types: deb\nURIs: http://127.0.0.1:8642/release/\nSuites: ./\n',
     );
     unitLinksFolder = mkdtempSync(join(tmpdir(), 'sync-now-http-units-'));
+    upgradeFolder = mkdtempSync(join(tmpdir(), 'upgrade-http-'));
     for (const link of [MIRROR_SYNC_TIMER_LINK, MIRROR_SYNC_WATCHER_LINK]) {
       mkdirSync(dirname(join(unitLinksFolder, link)), { recursive: true });
       writeFileSync(join(unitLinksFolder, link), '');
@@ -75,6 +109,7 @@ describe('SystemController', () => {
     rmSync(mirrorFolder, { recursive: true, force: true });
     rmSync(sourceFolder, { recursive: true, force: true });
     rmSync(unitLinksFolder, { recursive: true, force: true });
+    rmSync(upgradeFolder, { recursive: true, force: true });
   });
 
   it('accepts Sync now with 202, then answers 409 while it waits', async () => {
@@ -101,4 +136,30 @@ describe('SystemController', () => {
       code: ApiErrorCode.SyncNowUnavailable,
     });
   });
+
+  it('accepts an upgrade with 202, then answers 409 while it waits', async () => {
+    await startWith(mirrorFolder);
+
+    const accepted = await postUpgrade({ release: '0.5.0' });
+    const waiting = await postUpgrade({ release: '0.5.0' });
+
+    expect(accepted.status).toBe(202);
+    expect(await accepted.json()).toMatchObject({ release: '0.5.0' });
+    expect(waiting.status).toBe(409);
+    expect(await waiting.json()).toMatchObject({
+      code: ApiErrorCode.UpgradeAlreadyRequested,
+    });
+  });
+
+  it.each([{ release: '0.5.0; rm -rf /' }, { release: 5 }, {}])(
+    'refuses %j with 400 before anything is written',
+    async (body) => {
+      await startWith(mirrorFolder);
+
+      const refused = await postUpgrade(body);
+
+      expect(refused.status).toBe(400);
+      expect(readdirSync(upgradeFolder)).toEqual([]);
+    },
+  );
 });

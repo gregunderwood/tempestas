@@ -197,6 +197,108 @@
         ]
       }
     },
+    "web-lights-on": {
+      "start": "SHOWCASE_LIGHTS_ON=1 \"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" start",
+      "stop": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" stop",
+      "ports": {
+        "screenshots": {
+          "server": 7021,
+          "web": 4221
+        },
+        "apiExamples": {
+          "server": 7051,
+          "web": 4251
+        }
+      },
+      "readyPath": "/",
+      "apiReadyPath": "/api/nodes",
+      "apiPrefix": "/api",
+      "curlBaseUrl": "http://localhost:7000",
+      "routes": {
+        "fromSources": {
+          "pageFiles": [
+            {
+              "file": "apps/web/src/app/app.routes.ts",
+              "prefix": ""
+            },
+            {
+              "file": "apps/web/src/app/features/reports/report-tabs.ts",
+              "prefix": "reports"
+            }
+          ],
+          "controllerFolder": "apps/server/src/app",
+          "controllerSuffix": ".controller.ts",
+          "apiPrefix": "/api"
+        }
+      },
+      "evidenceDependencies": {
+        "screenshots": [
+          "apps/web/src/",
+          "apps/web/public/",
+          "apps/web/project.json",
+          "apps/web/proxy.conf.json",
+          "apps/server/src/",
+          "apps/server/webpack.config.js",
+          "libs/",
+          "package-lock.json",
+          "tools/showcase-app.sh",
+          "tools/seed-reading-history.mjs",
+          "tools/seed-runtime-history.mjs",
+          "tools/lib/"
+        ]
+      }
+    },
+    "web-up-to-date": {
+      "start": "SHOWCASE_RUNNING_RELEASE=0.5.0 \"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" start",
+      "stop": "\"$PTAH_PROJECT_ROOT/tools/showcase-app.sh\" stop",
+      "ports": {
+        "screenshots": {
+          "server": 7022,
+          "web": 4222
+        },
+        "apiExamples": {
+          "server": 7052,
+          "web": 4252
+        }
+      },
+      "readyPath": "/",
+      "apiReadyPath": "/api/nodes",
+      "apiPrefix": "/api",
+      "curlBaseUrl": "http://localhost:7000",
+      "routes": {
+        "fromSources": {
+          "pageFiles": [
+            {
+              "file": "apps/web/src/app/app.routes.ts",
+              "prefix": ""
+            },
+            {
+              "file": "apps/web/src/app/features/reports/report-tabs.ts",
+              "prefix": "reports"
+            }
+          ],
+          "controllerFolder": "apps/server/src/app",
+          "controllerSuffix": ".controller.ts",
+          "apiPrefix": "/api"
+        }
+      },
+      "evidenceDependencies": {
+        "screenshots": [
+          "apps/web/src/",
+          "apps/web/public/",
+          "apps/web/project.json",
+          "apps/web/proxy.conf.json",
+          "apps/server/src/",
+          "apps/server/webpack.config.js",
+          "libs/",
+          "package-lock.json",
+          "tools/showcase-app.sh",
+          "tools/seed-reading-history.mjs",
+          "tools/seed-runtime-history.mjs",
+          "tools/lib/"
+        ]
+      }
+    },
     "hub": {
       "start": "\"$PTAH_PROJECT_ROOT/tools/hub-showcase-app.sh\" start",
       "stop": "\"$PTAH_PROJECT_ROOT/tools/hub-showcase-app.sh\" stop",

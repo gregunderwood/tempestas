@@ -29,7 +29,11 @@
       "executor": "nx:run-commands",
       "cache": true,
       "dependsOn": ["install"],
-      "inputs": ["default", "{workspaceRoot}/deploy/hub/nuwa.env"],
+      "inputs": [
+        "default",
+        "{workspaceRoot}/deploy/hub/nuwa.env",
+        "{workspaceRoot}/deploy/hub/docker-compose*.yml"
+      ],
       "options": { "command": "vitest run", "cwd": "infra/hub" }
     },
     "build": {

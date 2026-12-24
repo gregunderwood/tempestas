@@ -166,6 +166,8 @@ function buildReleaseStatus(
     readAt: now.toISOString(),
     mirrorSync: null,
     lastUpgrade: null,
+    isUpgradeRunning: false,
+    pendingUpgrade: null,
   };
 }
 

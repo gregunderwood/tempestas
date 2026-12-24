@@ -25,7 +25,9 @@ move a whole box with a release request.
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
 - [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, release requests, refusals, tampering, what the `tempestas` user cannot do, removal and purge
 - [../../libs/release-source/](../../libs/release-source/) — reads which release a box's apt source offers, from its signed index; shared by the server and the hub
-- [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, and Sync now
+- [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, Sync now, and the upgrade request
+- [../../libs/system-upgrade/](../../libs/system-upgrade/) — the release request line, the lights guard and an upgrade's progress, shared by the server, the web app and the hub
+- [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs) — a stand-in for the unit on the e2e stack, which restarts the stack's server
 
 ## How it works
 
@@ -50,6 +52,38 @@ mv /var/lib/tempestas-upgrade/requests/request.partial /var/lib/tempestas-upgrad
 `tempestas-upgrade.path` sees the file and starts `tempestas-upgrade.service`, which first moves
 the request out of the `tempestas` user's folder and reads it once into a copy only root can
 change. A request written while one is running waits for that run to finish.
+
+### Asking from the System page
+
+`POST /api/system/upgrade` with `{ "release": "0.5.0" }` is the System page's
+[Upgrade button](../Web%20App.md#the-system-screen). The server leaves one release request,
+`system-<uuid> release <release>`, in `/var/lib/tempestas-upgrade/requests/request`, written beside
+it and renamed into place, and answers:
+
+- **202** with the request id, the release and `requestedAt`. The request shows in the release
+  status as `pendingUpgrade` until the unit takes it.
+- **400** for anything but a release version, checked against the unit's own pattern, so nothing
+  the unit would refuse for its form, and nothing with a space or a path, is ever written.
+- **409** `UPGRADE_BLOCKED_BY_LIGHTS` while any `lights` device is on, naming each one: an HPS
+  lamp that drops out during the restart needs about 15 minutes to restrike. It is checked on the
+  server when the request comes, not only in the page.
+- **409** `UPGRADE_ALREADY_REQUESTED` while a request waits in the folder, whoever left it, or while
+  `status.json` says `installing`. An `installing` older than 35 minutes, a little past the unit's
+  30-minute limit, was left by a power cut, and does not hold up a new request. The server judges
+  that by its own clock and says so in the release status's `isUpgradeRunning`, so a browser whose
+  clock differs from the box's never decides it.
+- **503** `UPGRADE_UNAVAILABLE` when the folder is missing or the server cannot write to it.
+
+The server checks only the request's form and its own guards. Whether the source lists the release,
+whether it would take a package back, and every other check below is the unit's, so a release the
+mirror does not hold is accepted here and refused in `status.json`. The server's unit may write to
+this folder and the Sync now folder and nowhere else outside its state, with `ReadWritePaths=-`, and
+`tools/check-server-deb.sh` checks both that and the answers above from inside the sandbox. The
+`tempestas` user still cannot start, stop or restart a unit, or name a package in a release request.
+
+While the unit runs, apt restarts the server and the agent. Each claimed line on this box's agent
+falls to its fail-safe level while the agent restarts, and a node elsewhere holds its lines until
+its dead-man, as for any server restart ([Safety](../Safety.md#layer-2--node-side-dead-man)).
 
 ### What it refuses
 
@@ -174,11 +208,18 @@ reach GitHub is not a greenhouse in trouble. A mirror that keeps serving an olde
 its syncs fail shows its last good sync time beside `failed`, never as up to date.
 
 The server reads these from its settings, which a stand-in can move: `TEMPESTAS_APT_SOURCE_FILE`,
-`TEMPESTAS_ARCHIVE_KEYRING`, `TEMPESTAS_UPGRADE_STATUS_FILE`, `TEMPESTAS_MIRROR_SYNC_REQUESTS`,
-`TEMPESTAS_SYSTEMD_UNIT_LINKS` and `TEMPESTAS_PACKAGE_ARCHITECTURE`. The showcase app and
-`tools/e2e-stack.sh` point them at
+`TEMPESTAS_ARCHIVE_KEYRING`, `TEMPESTAS_UPGRADE_STATUS_FILE`, `TEMPESTAS_UPGRADE_REQUESTS`,
+`TEMPESTAS_MIRROR_SYNC_REQUESTS`, `TEMPESTAS_SYSTEMD_UNIT_LINKS` and
+`TEMPESTAS_PACKAGE_ARCHITECTURE`. A server run from a checkout has no `product-version` file, so it
+takes the version it runs from `TEMPESTAS_STAND_IN_RUNNING_RELEASE`, which a packaged server never
+reads. The showcase app and `tools/e2e-stack.sh` point them at
 [../../tools/lib/stand-in-release-source.mjs](../../tools/lib/stand-in-release-source.mjs), which
 signs an index with a throwaway key and moves to its next release on `POST /stand-in/next-release`.
+The e2e stack runs its server under
+[../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs), which takes a
+release request, writes `installing`, restarts the server onto a release the source serves and
+writes `installed`, or refuses one it does not serve. The showcase app has no stand-in unit, so a
+request it accepts stays waiting.
 
 ### Sync now
 
@@ -241,4 +282,4 @@ with no route out but a repository on the box signed by a throwaway key.
 
 When the request's format, the packages it may name, how a release's versions are read, the state
 folder, `status.json`, or what the unit runs change; and when how the server reads what its source
-offers, its release status or Sync now change.
+offers, its release status, Sync now or the upgrade request change.

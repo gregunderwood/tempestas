@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # tools/check-hub-container.sh <tempestas-hub amd64 .deb>
-# Builds the hub's image from debian:trixie by apt-get install tempestas-hub=<version>, with no systemd and no database,
-# then runs it against a PostgreSQL container of its own: its entrypoint must migrate and start a hub that answers health.
+# Builds tempestas.app's two images from the package alone, as a release does: the hub's by apt-get install
+# tempestas-hub=<version>, with no systemd and no database, and Caddy's with hub-web's files out of the same package.
+# Runs them against a PostgreSQL container of their own: the hub's entrypoint must migrate and start a hub that answers
+# health, and Caddy must serve the hub's page and pass /api to it, under the production Caddyfile.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -9,18 +11,25 @@ shopt -s inherit_errexit
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 HUB_PACKAGE_FILE="$(realpath "${1:?Usage: tools/check-hub-container.sh <tempestas-hub .deb>}")"
 CHECK_NAME="tempestas-hub-container-check-$$"
-IMAGE="$CHECK_NAME:latest"
-DOCKERFILE="$HERE/deploy/hub/hub-from-release.Dockerfile"
+HUB_IMAGE="$CHECK_NAME-hub:latest"
+CADDY_IMAGE="$CHECK_NAME-caddy:latest"
 POSTGRES_IMAGE=postgres:17
 REPOSITORY_TAG=check
 REPOSITORY_PORT="${HUB_CONTAINER_CHECK_PORT:-8655}"
 DATABASE_PASSWORD=container-check-password
 HUB_URL=http://127.0.0.1:7100
+# A .internal name, so Caddy signs it with its own local authority instead of asking Let's Encrypt.
+SITE_DOMAIN=hub.tempestas.internal
+PACKAGED_HUB_WEB=./usr/lib/tempestas-hub/hub-web
+NUWA_ENV_FILE="$HERE/deploy/hub/nuwa.env"
 WAIT_SECONDS=60
+
+source "$HERE/tools/lib/hub-images.sh"
 
 fail() {
   echo "FAILED: $1" >&2
   docker logs --tail 30 "$CHECK_NAME-hub" >&2 2>/dev/null || true
+  docker logs --tail 30 "$CHECK_NAME-caddy" >&2 2>/dev/null || true
   exit 1
 }
 
@@ -31,34 +40,45 @@ announce() {
 clean_up() {
   docker ps -aq --filter "name=^$CHECK_NAME-" | xargs -r docker rm -f >/dev/null
   docker network rm "$CHECK_NAME" >/dev/null 2>&1 || true
-  docker image rm "$IMAGE" >/dev/null 2>&1 || true
+  docker image rm "$HUB_IMAGE" "$CADDY_IMAGE" >/dev/null 2>&1 || true
   if [ -n "${REPOSITORY_SERVER:-}" ]; then
     kill "$REPOSITORY_SERVER" 2>/dev/null || true
   fi
   rm -rf "${WORK:-}"
 }
 
-# A flat repository on this machine stands in for the release's apt source, so the image installs by name and version.
-serve_package_as_repository() {
-  local repository="$WORK/repository"
-  mkdir -p "$repository/pool/$REPOSITORY_TAG"
-  cp "$HUB_PACKAGE_FILE" "$repository/"
-  "$HERE/tools/mirror-tool.sh" write-index "$repository" "$REPOSITORY_TAG" >/dev/null
-  mv "$repository"/*.deb "$repository/pool/$REPOSITORY_TAG/"
-  python3 -m http.server --bind 127.0.0.1 --directory "$repository" "$REPOSITORY_PORT" >/dev/null 2>&1 &
-  REPOSITORY_SERVER=$!
+read_release_requester_uid() {
+  sed -n 's/^RELEASE_REQUESTER_UID=//p' "$NUWA_ENV_FILE"
 }
 
-build_image() {
-  local version="$1"
-  announce "Building the image from debian:trixie with apt-get install tempestas-hub=$version"
-  mkdir -p "$WORK/context"
-  docker build --quiet --network host --tag "$IMAGE" --file "$DOCKERFILE" \
-    --build-arg "TEMPESTAS_HUB_VERSION=$version" \
-    --build-arg "TEMPESTAS_APT_SOURCE=deb [trusted=yes] http://127.0.0.1:$REPOSITORY_PORT ./" \
-    "$WORK/context" >/dev/null || fail "the image did not build"
-  docker run --rm --entrypoint sh "$IMAGE" -c '! command -v psql && ! command -v systemctl' >/dev/null ||
+build_images() {
+  local version="$1" apt_source="deb [trusted=yes] http://127.0.0.1:$REPOSITORY_PORT ./"
+  announce "Building the hub's image from debian:trixie with apt-get install tempestas-hub=$version"
+  build_hub_image "$HERE" hub "$version" "$apt_source" "$HUB_IMAGE" || fail "the hub's image did not build"
+  announce "Building Caddy's image with hub-web's files out of tempestas-hub=$version"
+  build_hub_image "$HERE" caddy "$version" "$apt_source" "$CADDY_IMAGE" || fail "Caddy's image did not build"
+}
+
+require_hub_image_without_database_or_systemd() {
+  docker run --rm --entrypoint sh "$HUB_IMAGE" -c '! command -v psql && ! command -v systemctl' >/dev/null ||
     fail "the image carries PostgreSQL or systemd, which a container's hub must do without"
+}
+
+# nuwa lets only that user write a release request, so the hub's image must run as it.
+require_hub_runs_as_release_requester() {
+  local image_uid expected_uid
+  image_uid="$(docker run --rm --entrypoint id "$HUB_IMAGE" -u)"
+  expected_uid="$(read_release_requester_uid)"
+  if [ -z "$expected_uid" ] || [ "$image_uid" != "$expected_uid" ]; then
+    fail "the hub's image runs as uid $image_uid, not RELEASE_REQUESTER_UID=${expected_uid:-unset} from nuwa.env"
+  fi
+}
+
+require_caddy_serves_packaged_hub_web() {
+  local packaged_page served_page
+  packaged_page="$(dpkg-deb --fsys-tarfile "$HUB_PACKAGE_FILE" | tar -xO "$PACKAGED_HUB_WEB/index.html")"
+  served_page="$(docker run --rm --entrypoint cat "$CADDY_IMAGE" /srv/index.html)"
+  [ "$packaged_page" = "$served_page" ] || fail "Caddy's /srv/index.html is not the package's hub-web page"
 }
 
 start_database() {
@@ -75,19 +95,28 @@ start_database() {
   fail "PostgreSQL did not start"
 }
 
+hub_database_settings() {
+  printf '%s\n' -e "DATABASE_HOST=$CHECK_NAME-postgres" -e DATABASE_PORT=5432 -e DATABASE_NAME=tempestas_hub \
+    -e DATABASE_USER=tempestas_hub -e "DATABASE_PASSWORD=$DATABASE_PASSWORD"
+}
+
 start_hub() {
-  announce "Running the image, whose entrypoint migrates and starts the hub against a separate PostgreSQL"
-  docker run -d --name "$CHECK_NAME-hub" --network "$CHECK_NAME" \
-    -e "DATABASE_HOST=$CHECK_NAME-postgres" -e DATABASE_PORT=5432 -e DATABASE_NAME=tempestas_hub \
-    -e DATABASE_USER=tempestas_hub -e "DATABASE_PASSWORD=$DATABASE_PASSWORD" \
-    -e HUB_PUBLIC_ORIGIN=http://localhost:7100 -e HUB_OWNER_EMAIL=owner@example.com \
+  local database_settings
+  mapfile -t database_settings < <(hub_database_settings)
+  announce "Running the hub's image, whose entrypoint migrates and starts the hub against a separate PostgreSQL"
+  docker run -d --name "$CHECK_NAME-hub" --network "$CHECK_NAME" --network-alias hub --read-only --tmpfs /tmp \
+    "${database_settings[@]}" \
+    -e "HUB_PUBLIC_ORIGIN=https://$SITE_DOMAIN" -e HUB_OWNER_EMAIL=owner@example.com \
+    -e HUB_TRUSTED_PROXIES='loopback, uniquelocal' \
     -e HUB_SESSION_KEY=container-check-session-key-0123456789abcdef \
     -e OIDC_ISSUER_URL=https://accounts.google.com -e OIDC_CLIENT_ID=check-client -e OIDC_CLIENT_SECRET=check-secret \
-    "$IMAGE" >/dev/null
+    "$HUB_IMAGE" >/dev/null
 }
 
 require_healthy_hub() {
-  docker exec "$CHECK_NAME-hub" /usr/lib/tempestas-hub/node/bin/node -e "
+  local database_settings
+  mapfile -t database_settings < <(hub_database_settings)
+  docker exec "$CHECK_NAME-hub" node -e "
     const deadline = Date.now() + $WAIT_SECONDS * 1000;
     (async () => {
       while (Date.now() < deadline) {
@@ -101,17 +130,47 @@ require_healthy_hub() {
       process.exit(1);
     })();
   " || fail "the hub did not answer health with a reachable database and serve its page"
-  docker exec "$CHECK_NAME-hub" /usr/lib/tempestas-hub/node/bin/node /usr/lib/tempestas-hub/hub/main.js migrate:show >/dev/null ||
-    fail "the entrypoint left migrations pending"
+  docker run --rm --network "$CHECK_NAME" "${database_settings[@]}" "$HUB_IMAGE" node main.js migrate:show >/dev/null ||
+    fail "the entrypoint left migrations pending, or did not run a release's 'node main.js migrate:show' in place of the server"
+}
+
+start_caddy() {
+  announce "Running Caddy's image with the production Caddyfile for $SITE_DOMAIN"
+  docker run -d --name "$CHECK_NAME-caddy" --network "$CHECK_NAME" -e "SITE_DOMAIN=$SITE_DOMAIN" \
+    -v "$HERE/deploy/hub/caddy:/etc/caddy:ro" "$CADDY_IMAGE" >/dev/null
+}
+
+fetch_through_caddy() {
+  local path="$1" caddy_address
+  caddy_address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CHECK_NAME-caddy")"
+  curl -sk --max-time 5 --resolve "$SITE_DOMAIN:443:$caddy_address" "https://$SITE_DOMAIN$path" || true
+}
+
+require_caddy_serves_hub() {
+  for _attempt in $(seq "$WAIT_SECONDS"); do
+    if [[ "$(fetch_through_caddy /)" == *'<hub-root'* ]] &&
+      [[ "$(fetch_through_caddy /api/health)" == *'"isDatabaseReachable":true'* ]]; then
+      return
+    fi
+    sleep 1
+  done
+  fail "Caddy did not serve the hub's page at / and pass /api/health to the hub"
 }
 
 trap clean_up EXIT
 WORK="$(mktemp -d)"
 VERSION="$(dpkg-deb --field "$HUB_PACKAGE_FILE" Version)"
-echo "Checking the hub's image built from $(basename "$HUB_PACKAGE_FILE")" >&2
-serve_package_as_repository
-build_image "$VERSION"
+echo "Checking tempestas.app's images built from $(basename "$HUB_PACKAGE_FILE")" >&2
+lay_out_package_as_repository "$HERE" "$HUB_PACKAGE_FILE" "$WORK/repository" "$REPOSITORY_TAG"
+REPOSITORY_SERVER="$(serve_apt_repository "$WORK/repository" "$REPOSITORY_PORT")"
+build_images "$VERSION"
+require_hub_image_without_database_or_systemd
+require_hub_runs_as_release_requester
+require_caddy_serves_packaged_hub_web
 start_database
 start_hub
 require_healthy_hub
-echo "The image installs tempestas-hub=$VERSION with no systemd or database, then migrates and serves" >&2
+start_caddy
+require_caddy_serves_hub
+echo "The hub's image installs tempestas-hub=$VERSION with no systemd or database, then migrates and serves" >&2
+echo "Caddy's image serves that package's hub-web page and passes /api to the hub" >&2

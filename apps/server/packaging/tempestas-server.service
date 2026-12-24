@@ -31,8 +31,8 @@ StandardError=journal
 
 PrivateTmp=yes
 ProtectSystem=strict
-# Sync now's request folder, the one place outside its state it writes; - because only a box with the mirror has it.
-ReadWritePaths=-/var/lib/tempestas-mirror-sync/requests
+# The request folders of Sync now and the upgrade unit, the only places outside its state it writes; - so a box without one still starts.
+ReadWritePaths=-/var/lib/tempestas-mirror-sync/requests -/var/lib/tempestas-upgrade/requests
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes

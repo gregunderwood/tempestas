@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Usage: deploy/hub/run-locally.sh: builds the hub's two images, runs the release's compose file and
-# Caddyfile on this machine with throwaway secrets and a fake leader, and runs the deploy's smoke check
-# against them, as a viewer of one made-up site.
+# Usage: deploy/hub/run-locally.sh [<tempestas-hub amd64 .deb>]: builds the hub's two images from the package, as a
+# release does, building the package first when none is given. Runs the release's compose file and Caddyfile on this
+# machine with throwaway secrets and a fake leader, and runs the deploy's smoke check against them, as a viewer of one
+# made-up site.
 set -euo pipefail
 
 HUB_DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,14 +18,21 @@ readonly VIEWER_EMAIL=viewer@example.com
 readonly ACCESS_COOKIE=__Host-hub_access
 readonly SITE_COOKIE=__Host-hub_site
 readonly REFUSED_CHANGE='POST /api/devices/1/on'
+readonly REPOSITORY_TAG=local
+readonly REPOSITORY_PORT="${HUB_LOCAL_REPOSITORY_PORT:-8657}"
+# shellcheck source=tools/lib/hub-images.sh
+. "$REPO_ROOT/tools/lib/hub-images.sh"
+hub_package_file="${1:-}"
 certificate_file=""
 caddy_address=""
+work_directory=""
+repository_server=""
 
 main() {
   require_nuwa_installed
+  trap stop_stack EXIT
   build_images
   export_release_environment
-  trap stop_stack EXIT
   start_stack
   enter_site_with_viewer
   trust_local_certificates
@@ -38,12 +46,21 @@ require_nuwa_installed() {
 }
 
 build_images() {
-  local service
-  for service in hub caddy; do
-    echo "Building the $service image"
-    docker build --quiet --file "$HUB_DEPLOY_DIR/$service.Dockerfile" \
-      --tag "tempestas-hub/$service:$LOCAL_IMAGE_TAG" "$REPO_ROOT" >/dev/null
+  local hub_version service
+  [ -n "$hub_package_file" ] || hub_package_file="$("$REPO_ROOT/tools/build-hub-deb.sh" amd64)"
+  hub_version="$(dpkg-deb --field "$hub_package_file" Version)"
+  serve_package_as_repository
+  for service in "${HUB_IMAGE_SERVICES[@]}"; do
+    echo "Building the $service image from tempestas-hub=$hub_version"
+    build_hub_image "$REPO_ROOT" "$service" "$hub_version" \
+      "deb [trusted=yes] http://127.0.0.1:$REPOSITORY_PORT ./" "tempestas-hub/$service:$LOCAL_IMAGE_TAG"
   done
+}
+
+serve_package_as_repository() {
+  work_directory="$(mktemp -d)"
+  lay_out_package_as_repository "$REPO_ROOT" "$hub_package_file" "$work_directory" "$REPOSITORY_TAG"
+  repository_server="$(serve_apt_repository "$work_directory" "$REPOSITORY_PORT")"
 }
 
 export_release_environment() {
@@ -135,6 +152,8 @@ require_change_never_reached_leader() {
 
 stop_stack() {
   [ -z "$certificate_file" ] || rm -f "$certificate_file"
+  [ -z "$repository_server" ] || kill "$repository_server" 2>/dev/null || true
+  [ -z "$work_directory" ] || rm -rf "$work_directory"
   docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
 }
 

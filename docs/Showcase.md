@@ -142,12 +142,21 @@ app's database.
 
 It needs the dev database up, `docker compose up -d`, with at least one zone.
 
-A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It starts the side's fake
-leaders 65 above the hub's port, creates a hub database for the side, builds and migrates the hub,
-seeds it with the side's own `tools/seed-hub-development.sh` when it has one and otherwise invites
-the visitor, then starts the fake sign-in 50 above the hub's port, the hub, and hub-web. Every account is made up, from the fake issuer's list, so nothing in a
-capture names a real person or host. `tools/hub-showcase-app.sh stop` drops the database. It needs
-only the dev database container, no zone.
+The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0, so the System
+page has a release to offer. The spare relay on `sim-pi` is a `lights` device named `lights`, in
+the greenhouse, with its rules off. Three more apps in the adapter start the same script with one
+setting changed, for a state an item names with `app`: `web-without-mirror`
+(`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
+lights switched on once the serving server's nodes are up) and `web-up-to-date`
+(`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves).
+
+A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It starts the side's fake leaders
+65 above the hub's port, creates a hub database for the side, builds and migrates the hub, seeds it
+with the side's own `tools/seed-hub-development.sh` when it has one and otherwise invites the
+visitor, then starts the fake sign-in 50 above the hub's port, the hub, and hub-web. Every account
+is made up, from the fake issuer's list, so nothing in a capture names a real person or host.
+`tools/hub-showcase-app.sh stop` drops the database. It needs only the dev database container, no
+zone.
 
 ## Paced walkthroughs
 
