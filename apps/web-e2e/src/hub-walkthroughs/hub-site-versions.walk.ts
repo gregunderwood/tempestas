@@ -83,6 +83,10 @@ walkthrough({
         caption('A leader too old to say whether a release is waiting.'),
         emphasis(statusOf('Old barn')),
         caption(
+          'A leader on 0.4.0, which names its contract but not yet its release.',
+        ),
+        emphasis(statusOf('West greenhouse')),
+        caption(
           'And one the hub has not reached for hours: no version shown as if current.',
         ),
         emphasis(statusOf('Far field')),

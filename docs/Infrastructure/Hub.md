@@ -128,8 +128,9 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
 
 - **Each site on the sites list carries a `status`**: `reachable`, `unreachable` or `unchecked`,
   with what the leader last said. hub-web shows "0.3.0 · 0.4.0 available", "0.4.0 · up to date",
-  "0.2.0 · release unknown" for a leader too old to say, "Version not known · release unknown" for
-  one with no version, or "Not seen since 23 Dec, 09:00" for a site the last read did not reach,
+  "0.2.0 · release unknown" for a leader too old to say, "0.4.0 · release unknown" for a v0.4.0
+  leader, which reports its contract but not yet its release, "Version not known · release unknown"
+  for one with no version, or "Not seen since 23 Dec, 09:00" for a site the last read did not reach,
   with no version, since one from before it went quiet would read as current. A viewer sees it only
   for the sites they hold a grant on, and nothing here offers an upgrade: that is started on the box
   itself.
@@ -236,10 +237,15 @@ It covers three things:
 The leader's other paths stay outside it. The proxy passes them on without knowing them, so
 they change with the leader and its dashboard together.
 
-| Minor | Added                                                                 |
-| ----- | --------------------------------------------------------------------- |
-| 1.0   | The socket, passed on. Every release before the contract was numbered |
-| 1.1   | `/.hub/context`, and `hubContract` in the leader's health report      |
+| Minor | Added                                                                                               |
+| ----- | --------------------------------------------------------------------------------------------------- |
+| 1.0   | The socket, passed on. Every release before the contract was numbered                               |
+| 1.1   | `/.hub/context`, `hubContract` in the leader's health report, and later an optional `release` there |
+
+**`release` is optional within 1.1.** Leaders send it from the release after v0.4.0; v0.4.0 reports
+`hubContract` 1.1 without it. The hub reads `release.available.version` and
+`release.isNewerAvailable` when they are there, and a report without them reads as "release
+unknown", never as up to date, so it needed no new minor.
 
 **The leader reports the contract it speaks** as `hubContract` in `GET /api/health`, beside
 `productVersion`. A leader that reports none is on 1.0.
@@ -314,14 +320,15 @@ npx nx serve hub-web            # http://localhost:4300
 The fake leader answers the dashboard's requests with one empty greenhouse, pushes a reading over
 its socket every three seconds, answers `/api/health` with the version and release it is given,
 and prints every request it receives, so a refused change can be seen not to arrive. The seed
-enters five made-up sites, each at its own loopback address on the port `HUB_LEADER_PORT` names,
+enters six made-up sites, each at its own loopback address on the port `HUB_LEADER_PORT` names,
 as [seeded-leaders.ts](../../apps/hub/src/testing/seeded-leaders.ts) lists them: North and South
 greenhouse a release behind, East greenhouse up to date, Old barn too old to report its contract,
-and Far field, whose address answers nothing and whose last sighting the seed writes itself. The
-addresses past `127.0.0.1` need Linux, which answers on all of `127.0.0.0/8`. With
-`FAKE_LEADER_CONTROL_PORT` set, the fake leaders also listen there for
-`PUT /leaders/<slug>/health` with the changes, and `POST /leaders/<slug>/stop` or `/start`, which
-is how a walkthrough moves a site to a new release or takes it offline while the page watches.
+West greenhouse on 0.4.0, which reports its contract but not its release, and Far field, whose
+address answers nothing and whose last sighting the seed writes itself. The addresses past
+`127.0.0.1` need Linux, which answers on all of `127.0.0.0/8`. With `FAKE_LEADER_CONTROL_PORT` set,
+the fake leaders also listen there for `PUT /leaders/<slug>/health` with the changes, and
+`POST /leaders/<slug>/stop` or `/start`, which is how a walkthrough moves a site to a new release
+or takes it offline while the page watches.
 
 The fake issuer offers five accounts: the owner, an invited visitor, an invited newcomer, a
 stranger nobody invited, and an account whose email is not verified. The seed invites the visitor

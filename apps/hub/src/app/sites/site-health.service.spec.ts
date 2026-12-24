@@ -25,12 +25,17 @@ const ONLY_HEADERS_THE_HUB_SENDS = ['accept', 'connection', 'host'];
 const BEHIND_A_RELEASE: FakeLeaderHealth = {
   productVersion: '0.3.0',
   availableRelease: '0.4.0',
-  reportsHubContract: true,
+  reportedFields: 'hub-contract-and-release',
 };
 const TOO_OLD_TO_SAY: FakeLeaderHealth = {
   productVersion: '0.2.0',
   availableRelease: null,
-  reportsHubContract: false,
+  reportedFields: 'none',
+};
+const CONTRACT_WITHOUT_RELEASE: FakeLeaderHealth = {
+  productVersion: '0.4.0',
+  availableRelease: null,
+  reportedFields: 'hub-contract',
 };
 
 describe('SiteHealthService, reading leaders over the tailnet', () => {
@@ -132,6 +137,18 @@ describe('SiteHealthService, reading leaders over the tailnet', () => {
       isReachable: true,
       productVersion: '0.2.0',
       hubContract: '1.0',
+      availableRelease: null,
+      reportsRelease: false,
+    });
+  });
+
+  it('reads a contract-1.1 leader that does not report release, as v0.4.0 does, with its version and no release known', async () => {
+    await startLeader(CONTRACT_WITHOUT_RELEASE);
+    await health.refreshAll();
+    expect(storedHealth()).toMatchObject({
+      isReachable: true,
+      productVersion: '0.4.0',
+      hubContract: '1.1',
       availableRelease: null,
       reportsRelease: false,
     });

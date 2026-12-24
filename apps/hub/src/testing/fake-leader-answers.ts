@@ -32,17 +32,24 @@ export interface FakeLeaderHealth {
   productVersion: string | null;
   /** The newer release its apt source offers; null when it offers nothing newer. */
   availableRelease: string | null;
-  /** False for a release from before the hub contract was numbered, whose report has neither hubContract nor release. */
-  reportsHubContract: boolean;
+  reportedFields: FakeLeaderReportedFields;
 }
+
+/**
+ * Which hub-contract fields its report carries, as the releases that shipped them did: none before
+ * v0.4.0, hubContract alone in v0.4.0, and release beside it from the release after.
+ */
+export type FakeLeaderReportedFields =
+  'none' | 'hub-contract' | 'hub-contract-and-release';
 
 export const DEFAULT_FAKE_LEADER_HEALTH: FakeLeaderHealth = {
   productVersion: '0.4.0',
   availableRelease: null,
-  reportsHubContract: true,
+  reportedFields: 'hub-contract-and-release',
 };
 
-type OlderHealthReport = Omit<HealthReport, 'hubContract' | 'release'>;
+type UnnumberedHealthReport = Omit<HealthReport, 'hubContract' | 'release'>;
+type ReleaselessHealthReport = Omit<HealthReport, 'release'>;
 
 function buildNode(): Node {
   return {
@@ -117,8 +124,8 @@ function buildZoneHistory(): ZoneHistoryReport {
 export function buildFakeHealthReport(
   health: FakeLeaderHealth,
   now: Date,
-): HealthReport | OlderHealthReport {
-  const olderReport: OlderHealthReport = {
+): HealthReport | ReleaselessHealthReport | UnnumberedHealthReport {
+  const unnumberedReport: UnnumberedHealthReport = {
     status: 'ok',
     db: true,
     environment: 'production',
@@ -134,14 +141,17 @@ export function buildFakeHealthReport(
     },
     problems: [],
   };
-  if (!health.reportsHubContract) {
-    return olderReport;
+  if (health.reportedFields === 'none') {
+    return unnumberedReport;
   }
-  return {
-    ...olderReport,
+  const releaselessReport: ReleaselessHealthReport = {
+    ...unnumberedReport,
     hubContract: formatHubContract(HUB_CONTRACT),
-    release: buildReleaseStatus(health, now),
   };
+  if (health.reportedFields === 'hub-contract') {
+    return releaselessReport;
+  }
+  return { ...releaselessReport, release: buildReleaseStatus(health, now) };
 }
 
 function buildReleaseStatus(

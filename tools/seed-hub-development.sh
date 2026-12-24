@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tools/seed-hub-development.sh [--without-grants]
 # Fills a freshly migrated local hub database with the people and sites the hub's screenshots and walkthroughs use:
-# a site a release behind, one up to date, one too old to report its contract, and one the hub cannot reach.
+# a site a release behind, one up to date, one too old to report its contract, one that reports its contract but not
+# its release, and one the hub cannot reach.
 # The sites are made up, since captures are public and must never name a real host.
 
 set -euo pipefail
@@ -45,6 +46,7 @@ run_hub_command add-site south-greenhouse 127.0.0.2 South greenhouse
 run_hub_command add-site east-greenhouse 127.0.0.3 East greenhouse
 run_hub_command add-site old-barn 127.0.0.4 Old barn
 run_hub_command add-site "$UNREACHABLE_SITE" 127.0.0.5 Far field
+run_hub_command add-site west-greenhouse 127.0.0.6 West greenhouse
 remember_unreachable_site
 if should_grant "${1:-}"; then
   run_hub_command grant-viewer north-greenhouse visitor@example.com

@@ -10,7 +10,7 @@ export interface SeededLeader {
 const BEHIND_A_RELEASE: FakeLeaderHealth = {
   productVersion: '0.3.0',
   availableRelease: '0.4.0',
-  reportsHubContract: true,
+  reportedFields: 'hub-contract-and-release',
 };
 
 /** The leaders behind tools/seed-hub-development.sh's sites; far-field's address answers nothing, on purpose. */
@@ -23,7 +23,7 @@ export const SEEDED_LEADERS: readonly SeededLeader[] = [
     health: {
       productVersion: '0.4.0',
       availableRelease: null,
-      reportsHubContract: true,
+      reportedFields: 'hub-contract-and-release',
     },
   },
   {
@@ -32,7 +32,16 @@ export const SEEDED_LEADERS: readonly SeededLeader[] = [
     health: {
       productVersion: '0.2.0',
       availableRelease: null,
-      reportsHubContract: false,
+      reportedFields: 'none',
+    },
+  },
+  {
+    slug: 'west-greenhouse',
+    address: '127.0.0.6',
+    health: {
+      productVersion: '0.4.0',
+      availableRelease: null,
+      reportedFields: 'hub-contract',
     },
   },
 ];

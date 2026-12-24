@@ -2,7 +2,7 @@
 export interface FakeLeaderHealthChange {
   productVersion?: string | null;
   availableRelease?: string | null;
-  reportsHubContract?: boolean;
+  reportedFields?: 'none' | 'hub-contract' | 'hub-contract-and-release';
 }
 
 // tools/lib/hub-stack.sh passes the control's address to Playwright.
