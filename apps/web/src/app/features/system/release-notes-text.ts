@@ -30,7 +30,7 @@ import { parseReleaseNotes, type NotesInline } from './release-notes';
             }}</a>
           }
           @default {
-            {{ inline.text }}
+            <span>{{ inline.text }}</span>
           }
         }
       }
