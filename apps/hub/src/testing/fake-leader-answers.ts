@@ -26,8 +26,6 @@ const CO2_STEP = 3;
 const STEPS_BEFORE_REPEATING = 10;
 const RELEASE_SIGNED_AT = '2026-12-20T18:00:00.000Z';
 
-export const LEADER_HEALTH_PATH = '/api/health';
-
 /** What the fake leader says about itself in its health report, changeable while it runs. */
 export interface FakeLeaderHealth {
   /** Null as for a leader run from a checkout. */

@@ -16,8 +16,8 @@ import {
   buildFakeReading,
   DEFAULT_FAKE_LEADER_HEALTH,
   type FakeLeaderHealth,
-  LEADER_HEALTH_PATH,
 } from './fake-leader-answers';
+import { LEADER_HEALTH_PATH } from '../app/sites/leader-health-request';
 
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
