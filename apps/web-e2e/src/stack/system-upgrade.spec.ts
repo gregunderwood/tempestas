@@ -94,13 +94,6 @@ function isStatusRequest(entry: TimelineEntry): boolean {
   );
 }
 
-function findFirst(
-  timeline: TimelineEntry[],
-  isWanted: (entry: TimelineEntry) => boolean,
-): number {
-  return timeline.findIndex((entry) => isWanted(entry));
-}
-
 async function attachTimeline(
   timeline: TimelineEntry[],
   testInfo: TestInfo,
@@ -153,14 +146,12 @@ test('the System page follows an upgrade through the server restart to its outco
     timeline.filter((entry) => entry.event === 'page load'),
     'the page follows the upgrade without reloading',
   ).toEqual([]);
-  const installingFrame = findFirst(
-    timeline,
+  const installingFrame = timeline.findIndex(
     (entry) =>
       entry.event === REALTIME_EVENTS.systemStatus &&
       entry.detail.includes(`last upgrade ${request} installing`),
   );
-  const socketClosed = findFirst(
-    timeline,
+  const socketClosed = timeline.findIndex(
     (entry) => entry.event === 'socket closed',
   );
   expect(installingFrame, 'an installing frame for this request').not.toBe(-1);
@@ -168,7 +159,7 @@ test('the System page follows an upgrade through the server restart to its outco
     installingFrame,
   );
   expect(
-    findFirst(timeline, (entry) => entry.event === 'socket open'),
+    timeline.findIndex((entry) => entry.event === 'socket open'),
     'the socket opens again after the restart',
   ).toBeGreaterThan(socketClosed);
   expect(

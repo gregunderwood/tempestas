@@ -251,8 +251,8 @@ When the source offers a newer release, **Upgrade to X** asks once more, then se
 
 A page opened part-way picks up a request that waits or a release the unit is installing from the
 same status, taking the server's `isUpgradeRunning` for whether an `installing` is still live, so
-the box's clock and the browser's are never compared. While an upgrade runs, the button is gone, so the progress is never under a button
-that would start another.
+the box's clock and the browser's are never compared. While an upgrade runs, the button is gone,
+so the progress is never under a button that would start another.
 
 - **Lights.** While any `lights` device is on, the button is off and the page names each light
   and why: an HPS lamp that drops out during the restart needs about 15 minutes to restrike. The
