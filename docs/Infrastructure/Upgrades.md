@@ -14,9 +14,10 @@ outcome. It cannot start, stop or restart any unit, and it cannot write anything
 its own request. apt checks every package against the release key, as for any `apt install`, so the
 unit installs nothing the release key did not sign.
 
-`tempestas-agent` and `tempestas-server` depend on the package, so every tempestas box has it. The
-Nodes-page button is built on the one-package request; the System pages on a leader and on the hub
-move a whole box with a release request.
+`tempestas-agent` and `tempestas-server` depend on the package, at a version that takes release
+requests, so every tempestas box has one. The Nodes-page button is built on the one-package
+request; the System pages on a leader and on the hub move a whole box with a release request, first
+upgrading a unit that predates them.
 
 ## Key files
 
@@ -27,7 +28,8 @@ move a whole box with a release request.
 - [../../libs/release-source/](../../libs/release-source/) — reads which release a box's apt source offers, from its signed index; shared by the server and the hub
 - [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, Sync now, and the upgrade request
 - [../../libs/system-upgrade/](../../libs/system-upgrade/) — the release request line, the lights guard and an upgrade's progress, shared by the server, the web app and the hub
-- [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs) — a stand-in for the unit on the e2e stack, which restarts the stack's server
+- [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs) — a stand-in for the unit on the e2e stack, which restarts the stack's server, and answers as v0.4.0's unit while the stand-in box has it
+- [../../packaging/release-notes/](../../packaging/release-notes/) — what a release's notes say ahead of GitHub's, such as how a v0.4.0 box moves to v0.5.0
 
 ## How it works
 
@@ -74,6 +76,14 @@ it and renamed into place, and answers:
   clock differs from the box's never decides it.
 - **503** `UPGRADE_UNAVAILABLE` when the folder is missing or the server cannot write to it.
 
+On a box whose unit predates release requests the first line it leaves is the unit step instead,
+as the next section says, and it answers 202 with that step's id in `unitRequest`, or:
+
+- **409** `UPGRADE_UNIT_TOO_OLD` for a release other than the one the source offers, the only one
+  whose `tempestas-upgrade` the server knows; a newer unit would refuse an older release as going
+  back.
+- **503** `UPGRADE_UNAVAILABLE` when the source's index lists no `tempestas-upgrade`.
+
 The server checks only the request's form and its own guards. Whether the source lists the release,
 whether it would take a package back, and every other check below is the unit's, so a release the
 mirror does not hold is accepted here and refused in `status.json`. The server's unit may write to
@@ -84,6 +94,52 @@ this folder and the Sync now folder and nowhere else outside its state, with `Re
 While the unit runs, apt restarts the server and the agent. Each claimed line on this box's agent
 falls to its fail-safe level while the agent restarts, and a node elsewhere holds its lines until
 its dead-man, as for any server restart ([Safety](../Safety.md#layer-2--node-side-dead-man)).
+
+### A box whose unit predates release requests
+
+v0.4.0's unit, and every one before it, reads `system-7 release 0.5.0` as a request for a package
+named `release`, and refuses it with "Only a tempestas package can be upgraded." before apt runs,
+so nothing changes. The first unit that takes a release request is `0.5.0~rc.1`, and
+`tempestas-server` and `tempestas-agent` depend on at least that one, so installing either brings
+the unit up in the same apt run.
+
+The server reads the box's `tempestas-upgrade` from dpkg's status, `/var/lib/dpkg/status`, which
+it only reads, again only once dpkg has rewritten it, and reports it in the release status as
+`upgradeUnit`: its version and whether it `predatesReleaseRequests`. A version it cannot read
+counts as new. For a unit older than `0.5.0~rc.1`, `POST /api/system/upgrade`:
+
+1. checks the request's form, the lights and that no upgrade is under way, as for any request;
+2. leaves **`<id>-unit tempestas-upgrade <version>`**, with the version the box's signed index
+   lists for the release, which every unit takes. The unit upgrades itself and restarts no
+   tempestas service, so relays never pass through their fail-safe levels for this step;
+3. keeps the release to ask for in memory, shown as `unitFirstUpgrade` in the release status, and
+   every five seconds reads `status.json`. Once it says the unit step is `installed`, the server
+   checks the lights again and that the folder is empty, then leaves **`<id> release <release>`**,
+   and the upgrade goes on as any release request;
+4. sends nothing more after a unit step that is `refused` or `failed`, whose reason `status.json`
+   keeps. When lights came on, or another request was left meanwhile, it holds: the release is not
+   asked for, and `unitFirstUpgrade.heldReason` says why, until the next press.
+
+A server restarted between the steps forgets the second one. The box is then left with the new
+unit and the release it ran, and the next press asks for the release at once. The `body`'s
+`shouldUpgradeUnitFirst: true` asks for the unit step whatever version the server read, which is
+what the System page sends after a unit refused a release request with v0.4.0's reason.
+
+By hand, on a box whose server has no System page, the same two requests move it, one after the
+other, each written as the `tempestas` user and renamed into place as above:
+
+```bash
+leave_request() {
+  sudo -u tempestas sh -c "printf '%s\n' '$1' >/var/lib/tempestas-upgrade/requests/request.partial &&
+    mv /var/lib/tempestas-upgrade/requests/request.partial /var/lib/tempestas-upgrade/requests/request"
+}
+leave_request 'move-unit tempestas-upgrade 0.5.0'
+cat /var/lib/tempestas-upgrade/status.json   # wait for "state": "installed"
+leave_request 'move-box release 0.5.0'
+```
+
+`v0.5.0`'s release notes open with these, from
+[../../packaging/release-notes/v0.5.0.md](../../packaging/release-notes/v0.5.0.md).
 
 ### What it refuses
 
@@ -209,17 +265,23 @@ its syncs fail shows its last good sync time beside `failed`, never as up to dat
 
 The server reads these from its settings, which a stand-in can move: `TEMPESTAS_APT_SOURCE_FILE`,
 `TEMPESTAS_ARCHIVE_KEYRING`, `TEMPESTAS_UPGRADE_STATUS_FILE`, `TEMPESTAS_UPGRADE_REQUESTS`,
-`TEMPESTAS_MIRROR_SYNC_REQUESTS`, `TEMPESTAS_SYSTEMD_UNIT_LINKS` and
-`TEMPESTAS_PACKAGE_ARCHITECTURE`. A server run from a checkout has no `product-version` file, so it
+`TEMPESTAS_MIRROR_SYNC_REQUESTS`, `TEMPESTAS_SYSTEMD_UNIT_LINKS`, `TEMPESTAS_DPKG_STATUS_FILE`
+and `TEMPESTAS_PACKAGE_ARCHITECTURE`. A server run from a checkout has no `product-version` file, so it
 takes the version it runs from `TEMPESTAS_STAND_IN_RUNNING_RELEASE`, which a packaged server never
 reads. The showcase app and `tools/e2e-stack.sh` point them at
 [../../tools/lib/stand-in-release-source.mjs](../../tools/lib/stand-in-release-source.mjs), which
-signs an index with a throwaway key and moves to its next release on `POST /stand-in/next-release`.
+signs an index with a throwaway key, moves to its next release on `POST /stand-in/next-release`,
+serves a listed one on `POST /stand-in/serve/<release>`, and writes a dpkg status that lists only
+`tempestas-upgrade`, at `STAND_IN_UPGRADE_UNIT_VERSION` or the newest release's version, which
+`POST /stand-in/old-upgrade-unit` puts back to `0.4.0`.
 The e2e stack runs its server under
 [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs), which takes a
 release request, writes `installing`, restarts the server onto a release the source serves and
-writes `installed`, or refuses one it does not serve. The showcase app has no stand-in unit, so a
-request it accepts stays waiting.
+writes `installed`, or refuses one it does not serve. While that dpkg status lists v0.4.0's unit it
+answers as that unit did: it refuses a release request with v0.4.0's reason, and takes
+`<id> tempestas-upgrade <version>`, after which it takes release requests. The showcase app has no
+stand-in unit, so a request it accepts stays waiting; its `web-old-unit` app starts with v0.4.0's
+unit in the dpkg status.
 
 ### Sync now
 
@@ -280,6 +342,6 @@ with no route out but a repository on the box signed by a throwaway key.
 
 ## When to update this file
 
-When the request's format, the packages it may name, how a release's versions are read, the state
+When the request's format, the packages it may name, which unit first takes release requests, how a release's versions are read, the state
 folder, `status.json`, or what the unit runs change; and when how the server reads what its source
 offers, its release status, Sync now or the upgrade request change.

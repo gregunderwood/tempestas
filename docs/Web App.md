@@ -31,6 +31,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/core/live-calibrations.ts](../apps/web/src/app/core/live-calibrations.ts) — the calibrations, fetched and replaced by `calibration:changed`
 - [../apps/web/src/app/features/system/system-page.ts](../apps/web/src/app/features/system/system-page.ts) / [system-words.ts](../apps/web/src/app/features/system/system-words.ts) — what the box runs, the release its mirror offers, Upgrade and Sync now
 - [../apps/web/src/app/features/system/upgrade-tracker.ts](../apps/web/src/app/features/system/upgrade-tracker.ts) — one upgrade followed from the socket, through the server's restart
+- [../apps/web/src/app/features/system/release-notes.ts](../apps/web/src/app/features/system/release-notes.ts) / [release-notes-text.ts](../apps/web/src/app/features/system/release-notes-text.ts) — GitHub's markdown notes read into blocks and rendered as text
 - [../libs/system-upgrade/](../libs/system-upgrade/) — the release request, the lights guard and the upgrade's progress, shared with the server and the hub
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
@@ -241,19 +242,35 @@ When the source offers a newer release, **Upgrade to X** asks once more, then se
 `POST /api/system/upgrade` and follows that one request with the shared progress from
 `@tempestas/system-upgrade`:
 
-1. **requested** until the upgrade unit takes it, which `release.pendingUpgrade` shows;
-2. **installing** once the unit's `status.json` names the request;
-3. **restarting** when the socket drops, as apt restarts the server;
-4. **reconnecting** when the socket is back, until the first status after it;
-5. **installed**, "Installed 0.5.0, was 0.4.0", or **refused** or **failed** with the unit's or
-   apt's reason and the version the box still runs. A request no `status.json` names within two
-   minutes of the press, by the browser's own clock, fails as never taken.
+1. **upgrading the unit first**, "Upgrading the upgrade unit first, so it takes the request for
+   0.5.0", only on a box whose `tempestas-upgrade` predates release requests, until the server
+   leaves the release request after the unit step installs (see
+   [Upgrades](Infrastructure/Upgrades.md#a-box-whose-unit-predates-release-requests));
+2. **requested** until the upgrade unit takes it, which `release.pendingUpgrade` shows;
+3. **installing** once the unit's `status.json` names the request;
+4. **restarting** when the socket drops, as apt restarts the server;
+5. **reconnecting** when the socket is back, until the first status after it;
+6. **installed**, "Installed 0.5.0, was 0.4.0", or **refused** or **failed** with the unit's or
+   apt's reason and the version the box still runs, naming the unit step when that was the one
+   refused or failed, or **held** when the server did not go on to the release after the unit
+   step, as when lights came on in between. A request no `status.json` names within two minutes of
+   the press, or of the server leaving the release request, by the browser's own clock, fails as
+   never taken.
 
 A page opened part-way picks up a request that waits or a release the unit is installing from the
 same status, taking the server's `isUpgradeRunning` for whether an `installing` is still live, so
 the box's clock and the browser's are never compared. While an upgrade runs, the button is gone,
 so the progress is never under a button that would start another.
 
+- **An old upgrade unit.** When the server knows the box's unit predates release requests, the
+  page says the upgrade upgrades the unit first. When one refused a release request anyway, with
+  v0.4.0's "Only a tempestas package can be upgraded.", as when the server could not read the
+  unit's version, the page says the unit is older than release requests and nothing changed, and
+  its one button becomes **Upgrade the upgrade unit, then X**, which sends
+  `shouldUpgradeUnitFirst`.
+- **The notes** are rendered from GitHub's markdown: headings, lists, bold, emphasis, code and
+  links. They are read into blocks and rendered as text, never as HTML, since the mirror's notes
+  are unsigned, and only an `http` or `https` address becomes a link.
 - **Lights.** While any `lights` device is on, the button is off and the page names each light
   and why: an HPS lamp that drops out during the restart needs about 15 minutes to restrike. The
   server refuses the request too, so a page that missed a push cannot drop a lamp.

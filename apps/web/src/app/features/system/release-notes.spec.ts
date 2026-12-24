@@ -27,6 +27,16 @@ describe('parseReleaseNotes', () => {
     });
   });
 
+  it('keeps a fenced block’s lines as code, where a # is no heading', () => {
+    expect(
+      parseReleaseNotes('Run:\n\n```bash\n# wait\ncat **x**\n```\nDone.'),
+    ).toEqual([
+      { kind: 'paragraph', inlines: [{ kind: 'text', text: 'Run:' }] },
+      { kind: 'code', text: '# wait\ncat **x**' },
+      { kind: 'paragraph', inlines: [{ kind: 'text', text: 'Done.' }] },
+    ]);
+  });
+
   it('joins a paragraph’s lines and splits paragraphs on blank lines', () => {
     expect(parseReleaseNotes('one\ntwo\n\nthree')).toEqual([
       { kind: 'paragraph', inlines: [{ kind: 'text', text: 'one two' }] },

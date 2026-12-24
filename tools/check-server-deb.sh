@@ -92,7 +92,7 @@ ANSWERS
     echo "/tmp/tempestas-server-$suffix.deb"
   }
   read_installed_version() { dpkg-query --show --showformat="\${Version}" tempestas-server; }
-  # This build of the unit under v0.4.0's version, which the server's Depends must refuse to keep.
+  # This build of the unit under the version v0.4.0 shipped, which the server must not be content with.
   build_unit_at_version() {
     local unpacked=/tmp/unit-at-$1
     dpkg-deb --raw-extract /srv/tempestas-upgrade.deb "$unpacked"
@@ -100,7 +100,7 @@ ANSWERS
     dpkg-deb --root-owner-group --build "$unpacked" "/tmp/tempestas-upgrade-$1.deb" >/dev/null
     echo "/tmp/tempestas-upgrade-$1.deb"
   }
-  # A source apt can take this build of the unit from, so it must pull it up itself rather than be handed it.
+  # A source apt can take this build of the unit from, so the server pulls it up rather than being handed it.
   offer_branch_unit_in_local_source() {
     mkdir -p "$LOCAL_SOURCE_FOLDER"
     cp /srv/tempestas-upgrade.deb "$LOCAL_SOURCE_FOLDER/"

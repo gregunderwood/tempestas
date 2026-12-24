@@ -6,8 +6,10 @@ export type NotesInline =
 export type NotesBlock =
   | { kind: 'heading'; inlines: NotesInline[] }
   | { kind: 'paragraph'; inlines: NotesInline[] }
-  | { kind: 'list'; items: NotesInline[][] };
+  | { kind: 'list'; items: NotesInline[][] }
+  | { kind: 'code'; text: string };
 
+const CODE_FENCE_LINE = /^\s{0,3}(```|~~~)/;
 const HEADING_LINE = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
 const LIST_ITEM_LINE = /^\s*[*+-]\s+(.*)$/;
 // A markdown link, bold, code, emphasis or a bare address, whichever comes first.
@@ -17,10 +19,11 @@ const LINKABLE_ADDRESS = /^https?:\/\//i;
 // GitHub's sentences end an address with a full stop or comma that is not part of it.
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 
-/** The unsigned notes as blocks the page renders itself: headings, lists, paragraphs, emphasis and http(s) links only. */
+/** The unsigned notes as blocks the page renders itself: headings, lists, paragraphs, code, emphasis and http(s) links only. */
 export function parseReleaseNotes(markdown: string): NotesBlock[] {
   const blocks: NotesBlock[] = [];
   let paragraphLines: string[] = [];
+  let codeLines: string[] | null = null;
   const endParagraph = (): void => {
     if (paragraphLines.length > 0) {
       blocks.push({
@@ -31,6 +34,18 @@ export function parseReleaseNotes(markdown: string): NotesBlock[] {
     }
   };
   for (const line of markdown.split(/\r?\n/)) {
+    if (CODE_FENCE_LINE.test(line)) {
+      endParagraph();
+      if (codeLines) {
+        blocks.push({ kind: 'code', text: codeLines.join('\n') });
+      }
+      codeLines = codeLines ? null : [];
+      continue;
+    }
+    if (codeLines) {
+      codeLines.push(line);
+      continue;
+    }
     const heading = HEADING_LINE.exec(line);
     const listItem = LIST_ITEM_LINE.exec(line);
     if (heading) {
@@ -46,6 +61,9 @@ export function parseReleaseNotes(markdown: string): NotesBlock[] {
     }
   }
   endParagraph();
+  if (codeLines) {
+    blocks.push({ kind: 'code', text: codeLines.join('\n') });
+  }
   return blocks;
 }
 

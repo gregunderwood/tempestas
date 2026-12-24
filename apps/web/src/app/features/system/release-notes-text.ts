@@ -58,6 +58,9 @@ import { parseReleaseNotes, type NotesInline } from './release-notes';
             }
           </ul>
         }
+        @case ('code') {
+          <pre class="notes__code"><code>{{ block.text }}</code></pre>
+        }
         @case ('paragraph') {
           <p class="notes__paragraph">
             <ng-container
@@ -83,6 +86,14 @@ import { parseReleaseNotes, type NotesInline } from './release-notes';
     .notes__list {
       margin: 0 0 0.5rem;
       padding-left: 1.25rem;
+    }
+    .notes__code {
+      margin: 0 0 0.5rem;
+      padding: 0.5rem;
+      overflow-x: auto;
+      font-size: 0.8rem;
+      background: var(--mat-sys-surface-container-high);
+      border-radius: 0.25rem;
     }
     .notes__paragraph {
       margin: 0 0 0.5rem;

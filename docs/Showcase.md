@@ -144,11 +144,12 @@ It needs the dev database up, `docker compose up -d`, with at least one zone.
 
 The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0, so the System
 page has a release to offer. The spare relay on `sim-pi` is a `lights` device named `lights`, in
-the greenhouse, with its rules off. Three more apps in the adapter start the same script with one
+the greenhouse, with its rules off. Four more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
 (`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
-lights switched on once the serving server's nodes are up) and `web-up-to-date`
-(`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves).
+lights switched on once the serving server's nodes are up), `web-up-to-date`
+(`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves) and `web-old-unit`
+(`STAND_IN_UPGRADE_UNIT_VERSION=0.4.0`, an upgrade unit that predates release requests).
 
 A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It starts the side's fake leaders
 65 above the hub's port, creates a hub database for the side, builds and migrates the hub, seeds it
