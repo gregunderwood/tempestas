@@ -74,8 +74,7 @@ export class UpgradeRequestService {
     requireRequestableRelease(release);
     await this.requireLightsOff();
     const isUpgradeInstalling = await this.isUpgradeInstalling();
-    const isUnitFirst =
-      shouldUpgradeUnitFirst || (await this.doesUnitPredateReleaseRequests());
+    const isUnitFirst = await this.isUnitStepNeeded(shouldUpgradeUnitFirst);
     // No await from here on, so two requests at once cannot both find the folder empty.
     const unitVersion = isUnitFirst
       ? this.requireUnitVersionFor(release)
@@ -110,7 +109,7 @@ export class UpgradeRequestService {
   @Interval(TICK_MILLISECONDS)
   async continueUnitFirstUpgrade(): Promise<void> {
     const unitFirst = this.systemStatus.findUnitFirstUpgrade();
-    if (this.isContinuing || !unitFirst || unitFirst.heldReason !== null) {
+    if (this.isContinuing || !unitFirst || !isAwaitingUnitStep(unitFirst)) {
       return;
     }
     this.isContinuing = true;
@@ -149,7 +148,11 @@ export class UpgradeRequestService {
       unitFirst.request,
       composeReleaseRequestLine(unitFirst),
     );
-    this.forgetUnitFirstUpgrade(unitFirst);
+    this.systemStatus.noteUnitFirstUpgrade({
+      ...unitFirst,
+      isReleaseRequested: true,
+    });
+    void this.systemStatus.refresh();
   }
 
   private forgetUnitFirstUpgrade(unitFirst: UnitFirstUpgrade): void {
@@ -189,9 +192,14 @@ export class UpgradeRequestService {
     return isUpgradeRunning(outcome, this.clock.now().getTime());
   }
 
-  // An unreadable version counts as new: the release request goes, and the page explains an old unit's refusal.
-  private async doesUnitPredateReleaseRequests(): Promise<boolean> {
+  // The version dpkg reads decides; only an unreadable one leaves it to the page, which asks after an old unit's refusal.
+  private async isUnitStepNeeded(
+    shouldUpgradeUnitFirst: boolean,
+  ): Promise<boolean> {
     const version = await this.readUnitVersion().catch(() => null);
+    if (version === null) {
+      return shouldUpgradeUnitFirst;
+    }
     return describeUpgradeUnit(version).predatesReleaseRequests;
   }
 
@@ -246,7 +254,12 @@ function buildUnitFirstUpgrade(
     unitRequest: buildUnitStepRequestId(pending.request),
     unitVersion,
     heldReason: null,
+    isReleaseRequested: false,
   };
+}
+
+function isAwaitingUnitStep(unitFirst: UnitFirstUpgrade): boolean {
+  return unitFirst.heldReason === null && !unitFirst.isReleaseRequested;
 }
 
 function composeUnitStepLine(unitFirst: UnitFirstUpgrade): string {

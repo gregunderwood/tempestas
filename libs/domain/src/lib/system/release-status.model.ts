@@ -76,6 +76,8 @@ export interface UnitFirstUpgrade {
   unitVersion: string;
   /** Why the server did not go on to ask for the release; null while it waits for the unit step. */
   heldReason: string | null;
+  /** The release request is left; kept until status.json names it, so no status reads as the second step lost. */
+  isReleaseRequested: boolean;
 }
 
 /** A release request the server left that the upgrade unit has not taken yet. */

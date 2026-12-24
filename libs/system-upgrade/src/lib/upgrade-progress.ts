@@ -98,6 +98,12 @@ export function resumeUpgradeProgress(
   at: number,
 ): UpgradeProgress | null {
   const unitFirst = release.unitFirstUpgrade ?? null;
+  if (unitFirst?.isReleaseRequested) {
+    return startReleaseStep(
+      startUpgradeProgress(unitFirst, release.runningVersion, at),
+      at,
+    );
+  }
   if (unitFirst && unitFirst.heldReason === null) {
     return {
       ...startUpgradeProgress(unitFirst, release.runningVersion, at),
@@ -246,22 +252,32 @@ function readUnitStep(
     };
   }
   const unitFirst = release.unitFirstUpgrade ?? null;
+  const isReleaseRequested =
+    release.pendingUpgrade?.request === progress.request ||
+    (unitFirst?.request === progress.request && unitFirst.isReleaseRequested);
+  if (isReleaseRequested) {
+    return startReleaseStep(progress, at);
+  }
   if (unitFirst?.request === progress.request) {
     return readWaitingUnitStep(progress, unitFirst, unitOutcome !== null, at);
-  }
-  if (release.pendingUpgrade?.request === progress.request) {
-    return {
-      ...progress,
-      step: 'release',
-      state: 'requested',
-      isTaken: false,
-      startedAt: at,
-    };
   }
   if (unitOutcome?.state === 'installed') {
     return { ...progress, state: 'held', reason: UNIT_FIRST_LOST_REASON };
   }
   return readWaitingUnitStep(progress, null, unitOutcome !== null, at);
+}
+
+function startReleaseStep(
+  progress: UpgradeProgress,
+  at: number,
+): UpgradeProgress {
+  return {
+    ...progress,
+    step: 'release',
+    state: 'requested',
+    isTaken: false,
+    startedAt: at,
+  };
 }
 
 function readWaitingUnitStep(

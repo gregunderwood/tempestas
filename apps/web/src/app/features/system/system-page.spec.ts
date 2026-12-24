@@ -366,6 +366,9 @@ describe('SystemPage', () => {
     );
     expect(notes.querySelectorAll('li')).toHaveLength(2);
     expect(notes.querySelector('strong')?.textContent).toBe('Full Changelog');
+    expect(notes.querySelector('p:last-of-type')?.textContent?.trim()).toBe(
+      'Full Changelog: https://github.com/example/tempestas/compare/v0.4.0...v0.5.0',
+    );
     expect(
       notes.querySelector(
         'a[href="https://github.com/example/tempestas/compare/v0.4.0...v0.5.0"]',
@@ -445,6 +448,7 @@ describe('SystemPage', () => {
       unitRequest: UNIT_REQUEST_ID,
       unitVersion: '0.5.0',
       heldReason: null,
+      isReleaseRequested: false,
     };
     const unitStep = outcomeOf({
       request: UNIT_REQUEST_ID,
@@ -495,6 +499,7 @@ describe('SystemPage', () => {
           unitRequest: UNIT_REQUEST_ID,
           unitVersion: '0.5.0',
           heldReason: 'Grow lights is on.',
+          isReleaseRequested: false,
         },
       }),
     );

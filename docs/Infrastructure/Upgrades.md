@@ -14,8 +14,8 @@ outcome. It cannot start, stop or restart any unit, and it cannot write anything
 its own request. apt checks every package against the release key, as for any `apt install`, so the
 unit installs nothing the release key did not sign.
 
-`tempestas-agent` and `tempestas-server` depend on the package, at a version that takes release
-requests, so every tempestas box has one. The Nodes-page button is built on the one-package
+`tempestas-agent` and `tempestas-server` depend on the package, so every tempestas box has it, and
+the server at a version that takes release requests. The Nodes-page button is built on the one-package
 request; the System pages on a leader and on the hub move a whole box with a release request, first
 upgrading a unit that predates them.
 
@@ -100,8 +100,10 @@ its dead-man, as for any server restart ([Safety](../Safety.md#layer-2--node-sid
 v0.4.0's unit, and every one before it, reads `system-7 release 0.5.0` as a request for a package
 named `release`, and refuses it with "Only a tempestas package can be upgraded." before apt runs,
 so nothing changes. The first unit that takes a release request is `0.5.0~rc.1`, and
-`tempestas-server` and `tempestas-agent` depend on at least that one, so installing either brings
-the unit up in the same apt run.
+`tempestas-server` depends on at least that one, so installing it brings the unit up in the same
+apt run. The agent's dependency stays unversioned: v0.5.0 ships the same agent, 1.6.1, as v0.4.0,
+and a box running only an agent is moved by the Nodes page's one-package requests, which every
+unit takes.
 
 The server reads the box's `tempestas-upgrade` from dpkg's status, `/var/lib/dpkg/status`, which
 it only reads, again only once dpkg has rewritten it, and reports it in the release status as
@@ -115,15 +117,19 @@ counts as new. For a unit older than `0.5.0~rc.1`, `POST /api/system/upgrade`:
 3. keeps the release to ask for in memory, shown as `unitFirstUpgrade` in the release status, and
    every five seconds reads `status.json`. Once it says the unit step is `installed`, the server
    checks the lights again and that the folder is empty, then leaves **`<id> release <release>`**,
-   and the upgrade goes on as any release request;
+   and the upgrade goes on as any release request. `unitFirstUpgrade.isReleaseRequested` is then
+   true, and the server keeps it until `status.json` names the release request, so no status shows
+   the unit step installed with the release neither waiting nor asked for;
 4. sends nothing more after a unit step that is `refused` or `failed`, whose reason `status.json`
    keeps. When lights came on, or another request was left meanwhile, it holds: the release is not
    asked for, and `unitFirstUpgrade.heldReason` says why, until the next press.
 
 A server restarted between the steps forgets the second one. The box is then left with the new
 unit and the release it ran, and the next press asks for the release at once. The `body`'s
-`shouldUpgradeUnitFirst: true` asks for the unit step whatever version the server read, which is
-what the System page sends after a unit refused a release request with v0.4.0's reason.
+`shouldUpgradeUnitFirst: true` asks for the unit step when the server could not read the unit's
+version, which is what the System page sends after a unit refused a release request with v0.4.0's
+reason. A version it can read decides instead, so a unit upgraded by hand since then gets the
+release request at once.
 
 By hand, on a box whose server has no System page, the same two requests move it, one after the
 other, each written as the `tempestas` user and renamed into place as above:

@@ -270,6 +270,7 @@ describe('following an upgrade that upgrades the unit first', () => {
       unitRequest: UNIT_REQUEST,
       unitVersion: UNIT_VERSION,
       heldReason: null,
+      isReleaseRequested: false,
       ...overrides,
     };
   }
@@ -368,6 +369,22 @@ describe('following an upgrade that upgrades the unit first', () => {
     );
   });
 
+  it('follows the release request once the server says it left it, though the unit has already taken it from the folder', () => {
+    const progress = followUnitFirst([
+      statusEvent(
+        buildRelease({
+          unitFirstUpgrade: buildUnitFirst({ isReleaseRequested: true }),
+          lastUpgrade: buildUnitOutcome('installed'),
+        }),
+        6_000,
+      ),
+      statusEvent(buildRelease({ lastUpgrade: buildOutcome('installing') })),
+    ]);
+
+    expect(progress.step).toBe('release');
+    expect(progress.state).toBe('installing');
+  });
+
   it('times the release request’s wait from when the server left it, not from the press', () => {
     const progress = followUnitFirst([
       statusEvent(
@@ -448,6 +465,20 @@ describe('following an upgrade that upgrades the unit first', () => {
     expect(progress?.state).toBe('upgrading-unit');
     expect(progress?.unitRequest).toBe(UNIT_REQUEST);
     expect(progress?.isTaken).toBe(true);
+  });
+
+  it('is picked up on the release step by a page opened after the server left the release request', () => {
+    const progress = resumeUpgradeProgress(
+      buildRelease({
+        unitFirstUpgrade: buildUnitFirst({ isReleaseRequested: true }),
+        lastUpgrade: buildUnitOutcome('installed'),
+      }),
+      REQUESTED_AT_MILLISECONDS,
+    );
+
+    expect(progress?.step).toBe('release');
+    expect(progress?.state).toBe('requested');
+    expect(progress?.request).toBe(REQUEST_ID);
   });
 
   it('is not picked up once held', () => {

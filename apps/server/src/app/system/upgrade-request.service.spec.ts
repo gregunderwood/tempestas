@@ -365,6 +365,7 @@ describe('UpgradeRequestService on a box whose unit predates release requests', 
       unitRequest: `${accepted.request}-unit`,
       unitVersion: '0.5.0',
       heldReason: null,
+      isReleaseRequested: false,
     });
     expect(readdirSync(requestFolder)).toEqual([UPGRADE_REQUEST_FILE]);
   });
@@ -399,6 +400,17 @@ describe('UpgradeRequestService on a box whose unit predates release requests', 
     await service.requestUpgrade('0.5.0', true);
 
     expect(readRequest()).toMatch(UNIT_STEP_LINE);
+  });
+
+  it('asks for the release at once when asked for the unit first, but dpkg reads a unit that takes release requests', async () => {
+    const { service, systemStatus } = makeService({
+      unitVersion: NEW_UNIT_VERSION,
+    });
+
+    await service.requestUpgrade('0.5.0', true);
+
+    expect(readRequest()).toMatch(RELEASE_REQUEST_LINE);
+    expect(systemStatus.findUnitFirstUpgrade()).toBeNull();
   });
 
   it('refuses a release other than the one the source offers, writing nothing', async () => {
@@ -487,8 +499,27 @@ describe('UpgradeRequestService on a box whose unit predates release requests', 
     );
     await service.continueUnitFirstUpgrade();
     expect(readRequest()).toBe(`${accepted.request} release 0.5.0\n`);
-    expect(systemStatus.findUnitFirstUpgrade()).toBeNull();
+    expect(systemStatus.findUnitFirstUpgrade()).toMatchObject({
+      request: accepted.request,
+      isReleaseRequested: true,
+    });
     expect(readdirSync(requestFolder)).toEqual([UPGRADE_REQUEST_FILE]);
+  });
+
+  it('leaves the release request only once, while it waits for the unit to name it', async () => {
+    const { service, state } = makeService({ unitVersion: OLD_UNIT_VERSION });
+    const accepted = await service.requestUpgrade('0.5.0');
+    takeRequest();
+    state.outcome = buildUnitStepOutcome(
+      accepted.unitRequest as string,
+      'installed',
+    );
+    await service.continueUnitFirstUpgrade();
+    takeRequest();
+
+    await service.continueUnitFirstUpgrade();
+
+    expect(readdirSync(requestFolder)).toEqual([]);
   });
 
   it('holds the release if lights came on during the unit step, saying why, and writes nothing', async () => {

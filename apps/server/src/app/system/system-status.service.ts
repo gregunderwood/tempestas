@@ -78,6 +78,7 @@ export class SystemStatusService implements OnModuleInit {
     this.isReading = true;
     try {
       this.lastUpgrade = await this.readUpgradeOutcome().catch(() => null);
+      this.forgetUnitFirstUpgradeOnceReleaseNamed();
       this.pendingUpgrade = await this.readPendingUpgrade().catch(() => null);
       this.unitVersion = await this.readUnitVersion().catch(() => null);
       if (this.isSourceReadDue(this.clock.now())) {
@@ -132,6 +133,17 @@ export class SystemStatusService implements OnModuleInit {
       upgradeUnit: describeUpgradeUnit(this.unitVersion),
       unitFirstUpgrade: this.unitFirstUpgrade,
     };
+  }
+
+  // Forgotten only in step with the outcome that names the release request, so no status carries neither.
+  private forgetUnitFirstUpgradeOnceReleaseNamed(): void {
+    const unitFirst = this.unitFirstUpgrade;
+    if (
+      unitFirst?.isReleaseRequested &&
+      this.lastUpgrade?.request === unitFirst.request
+    ) {
+      this.unitFirstUpgrade = null;
+    }
   }
 
   private isSourceReadDue(now: Date): boolean {
