@@ -1,0 +1,10 @@
+# The hub asks nuwa for a release and reads how it went; no other service sees either folder.
+services:
+  hub:
+    # RELEASE_REQUESTER_UID in nuwa.env, the owner of the request folder.
+    user: '10001'
+    volumes:
+      # Write one line naming a version to version.next, then rename it to version.
+      - /var/lib/tempestas-hub/release-request:/run/nuwa/release-request
+      # status.json holds the latest request's state; history.jsonl the ones before it.
+      - /var/lib/tempestas-hub/release-status:/run/nuwa/release-status:ro

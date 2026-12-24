@@ -43,8 +43,11 @@ allows and refuses.
 - [../../infra/hub/src/tailnet.ts](../../infra/hub/src/tailnet.ts): how the host joins the tailnet at first boot
 - [../../deploy/hub/nuwa.env](../../deploy/hub/nuwa.env): what a release ships, which secrets it reads, how it migrates
 - [../../deploy/hub/docker-compose.yml](../../deploy/hub/docker-compose.yml) and [../../deploy/hub/caddy/Caddyfile](../../deploy/hub/caddy/Caddyfile): the three containers and what Caddy serves
-- [../../deploy/hub/smoke-check.sh](../../deploy/hub/smoke-check.sh): what every deploy checks from outside
-- [../../.github/workflows/hub-deploy.yml](../../.github/workflows/hub-deploy.yml): the deploy and the rollback
+- [../../deploy/hub/smoke-check.sh](../../deploy/hub/smoke-check.sh): what every release checks from outside
+- [../../deploy/hub/hub-from-release.Dockerfile](../../deploy/hub/hub-from-release.Dockerfile) and [../../deploy/hub/caddy-from-release.Dockerfile](../../deploy/hub/caddy-from-release.Dockerfile): the two images, from a release's `tempestas-hub` package
+- [../../tools/build-hub-images.sh](../../tools/build-hub-images.sh): builds them for a release tag and pushes them to ECR
+- [../../deploy/hub/docker-compose.release-requests.yml](../../deploy/hub/docker-compose.release-requests.yml): the release request folders, the hub's alone
+- [../../deploy/hub/request-release.sh](../../deploy/hub/request-release.sh), [../../deploy/hub/is-release-staged.sh](../../deploy/hub/is-release-staged.sh) and [../../.github/workflows/hub-deploy.yml](../../.github/workflows/hub-deploy.yml): releasing a staged version, forward or back
 - [../../apps/hub/packaging/](../../apps/hub/packaging/): the `tempestas-hub` package's units, install scripts and container entrypoint; [Packages](Packages.md#the-hub) covers it
 
 ## How it works
@@ -360,56 +363,80 @@ a greenhouse leader, and nothing else may sit on that machine.
 | The uptime check         | `TempestasHubUptime` in `us-east-1`: Route 53 fetches `/api/health` every 30 s                             |
 | Secrets                  | SSM SecureStrings under `/tempestas-hub/production/`, read into a root-only `.env` at each release         |
 
-On the host, Docker Compose runs three containers from `deploy/hub/`:
+On the host, Docker Compose runs three containers from `deploy/hub/`. Both images are built from
+the release's signed `tempestas-hub` package, never from source, so tempestas.app runs byte for
+byte what a box on the LAN installs:
 
-- **`caddy`**: an image built from `deploy/hub/caddy.Dockerfile`, which bakes `hub-web` in as
-  static files. It serves them, sends `/api/*` to the hub, and gets the certificate from Let's
-  Encrypt on the first request. Every site's subdomain goes to the hub whole, with a certificate
-  got on demand once the hub says the site exists. There is no server-side rendering, since
-  nothing here is for search engines.
-- **`hub`**: `apps/hub`, built from `deploy/hub/hub.Dockerfile`, with Google as its issuer.
+- **`caddy`**: `deploy/hub/caddy-from-release.Dockerfile`, Caddy with `hub-web`'s files taken out
+  of the package as static files. It serves them, sends `/api/*` to the hub, and gets the
+  certificate from Let's Encrypt on the first request. Every site's subdomain goes to the hub
+  whole, with a certificate got on demand once the hub says the site exists. There is no
+  server-side rendering, since nothing here is for search engines.
+- **`hub`**: `deploy/hub/hub-from-release.Dockerfile`, Debian trixie with
+  `apt-get install tempestas-hub=<version>`, with Google as its issuer. It runs as uid 10001, the
+  only user who may ask the host for a release.
 - **`postgres`**: Postgres 17, the hub's own database.
 
 `TempestasHubFoundation` also holds a wildcard record, `*.tempestas.app`, pointing at the same
 address, so every site's subdomain reaches Caddy. A subdomain that is no site gets no certificate,
 since the hub's answer to Caddy's ask is no.
 
-### Deploying and rolling back
+### Releasing and rolling back
 
-- **A merge to `main` deploys nothing.** The hub goes live only when someone runs `Deploy hub` by
-  hand, so it never moves ahead of the sites behind it by accident. Deploy `main`'s tip, or name a
-  commit to go to, forward or back:
+nuwa runs the hub with `RELEASE_ON=request`: a release tag builds and stages a version, and it goes
+live only when someone asks for it.
+
+- **A merge to `main` builds and deploys nothing.** Neither workflow has a trigger on a push to a
+  branch.
+- **A release tag builds and stages.** Once the `Release` workflow has signed and published the
+  tag's packages, its `hub images from the release` job runs `tools/build-hub-images.sh` on an
+  arm64 runner. It downloads the published release's `Packages`, `InRelease` and arm64
+  `tempestas-hub` package, serves them as an apt source checked against the release key, builds
+  both images from it and pushes them to ECR tagged with the version, such as `v0.5.0`. ECR's tags
+  are immutable, so an image already there is never built again. Then `stage the hub release` calls
+  nuwa's workflow with the version, which sends the tag's release files and host scripts to the
+  host as `/opt/tempestas-hub/releases/<version>` and releases nothing.
+- **A version goes live when asked for.** The hub's container may write one line naming a version to
+  `/run/nuwa/release-request/version`, and read how it went in
+  `/run/nuwa/release-status/status.json`, which is where the hub's own upgrade page is to ask. A
+  path unit on the host takes the request and runs the usual release: it backs the database up,
+  migrates, waits for every container to be healthy, and puts the previous version back by itself
+  when they are not. A request for a version never staged, or whose images are not all in ECR, is
+  refused and the running version is left alone.
+- **From the command line**, ask for a staged version, forward or back:
 
   ```bash
-  gh workflow run hub-deploy.yml                          # main's tip
-  gh workflow run hub-deploy.yml -f sha=<full commit SHA> # a commit on main, to roll back
+  gh workflow run hub-deploy.yml -f version=v0.5.0
   ```
 
-  nuwa's workflow builds both images for arm64, tagged with the commit SHA, releases them over SSM,
-  and runs `deploy/hub/smoke-check.sh`. A release backs the database up, migrates, waits for every
-  container to be healthy, and puts the previous images back by itself when they are not.
+  It refuses a version that is not a published release carrying `tempestas-hub`, or whose own
+  `deploy/hub/nuwa.env` does not release on request. It stages the version only when the host has
+  no `releases/<version>`, as on a replaced host, checking with `deploy/hub/is-release-staged.sh`.
+  Then it writes the request over SSM with `deploy/hub/request-release.sh`, waits for nuwa's status
+  and runs `deploy/hub/smoke-check.sh`. It fails unless the status ends `released`. The schema
+  stays where it is on a rollback, which is safe as long as migrations expand before they contract.
 
-- **Only a commit `main` was at, whose Gate passed there, is deployed.** A commit on `main`'s
-  first-parent line is a squash or merge commit, and the Gate workflow runs on each one when it is
-  pushed to `main`; a merged branch's own commits are not on that line and are refused. Rebase
-  merging is turned off in this repository for that reason: it would put every commit of a branch
-  on the line, though the gate ran only on the last. A commit whose Gate run on `main` failed, was
-  cancelled or is still running is refused too. Merges close together can cancel one: GitHub keeps
-  only the newest Gate run waiting behind a running one. Re-run a cancelled one with
-  `gh run rerun <run id>`, then deploy again once it passes.
-- **Nothing is rebuilt** while that SHA's images are still in ECR, which keeps the last 20 of each.
-  An older SHA, or one never deployed, is built fresh from its source first. The schema stays where
-  it is, which is safe as long as migrations expand before they contract.
+- **Staging puts that tag's nuwa host scripts on the host.** Staging installs the request handler,
+  the backup scripts and the systemd units from the nuwa the tag pins, replacing whatever is there.
+  So staging an older tag that pins an older nuwa, such as rolling back to it on a replaced host,
+  downgrades them, and every later request runs on them until a newer tag is staged again.
+
+- **Of the containers, only the hub can ask.** The request folder is the hub's to write and the
+  status folder is read-only to it; no other container sees either, and the hub sees nothing else of
+  the host. `infra/hub/src/release-request-mounts.spec.ts` renders the production compose files as
+  nuwa does and fails the gate if that changes. nuwa checks only a request's form, one line naming a
+  staged version; who may press the button is the hub's to decide.
 
 - **Before pushing a change to `deploy/hub/`**, run the release on this machine. It builds both
-  images, runs the compose file and Caddyfile with throwaway secrets and a fake leader, enters a
+  images from a `tempestas-hub` package, as a release does, building the package first when none
+  is given, runs the compose file and Caddyfile with throwaway secrets and a fake leader, enters a
   made-up site, opens it as a viewer through the ticket and the wildcard block, and runs the same
   smoke check against them. It ends by checking the fake leader's log: the viewer's reads arrived,
   and the refused `POST /api/devices/1/on` did not.
 
   ```bash
   npx nx install hub-infra
-  deploy/hub/run-locally.sh
+  deploy/hub/run-locally.sh                         # or give it dist/packages/tempestas-hub_<version>_amd64.deb
   ```
 
 - **Check a site live** with the same smoke check, from this machine. `SMOKE_SITE_SLUG` adds the
@@ -435,8 +462,10 @@ since the hub's answer to Caddy's ask is no.
   is the output of `TempestasHubHost`. The release lives in `/opt/tempestas-hub`; run compose
   from there, as `docker compose ps`.
 
-nuwa is pinned by commit in `infra/hub/package.json` and in `hub-deploy.yml`. Move both together,
-since the host scripts a deploy runs come from the package.
+nuwa is pinned to one tag, `v0.2.0`, in `infra/hub/package.json` and in every workflow that calls
+its `deploy.yml`: `hub-deploy.yml` and `release.yml`. Move them together, as nuwa's
+`docs/Versioning.md` says, since the host scripts a release runs come from the package; read the
+release notes and expect only what they announce in `npx nx diff hub-infra`.
 
 ### The tailnet
 
@@ -538,9 +567,28 @@ Once, in this order. Each step names who can do it.
    client. A running host is unaffected, since the secret is read only at first boot.
 
 6. **Deploy the host**: `npx cdk deploy TempestasHubHost`. It needs the Tailscale secret already in SSM.
-7. **Connect GitHub**: a `hub-production` environment that accepts only `main`, with its
-   `AWS_DEPLOY_ROLE_ARN` variable set to the foundation's `DeployRoleArn` output.
-8. **Release**: run `gh workflow run hub-deploy.yml`.
+7. **Connect GitHub**: a `hub-production` environment that accepts `main` and `v*` tags, with its
+   `AWS_DEPLOY_ROLE_ARN` variable set to the foundation's `DeployRoleArn` output. The tag rule lets
+   a release tag build and stage; `main` lets the by-hand release run:
+
+   ```bash
+   gh api -X POST repos/gregunderwood/tempestas/environments/hub-production/deployment-branch-policies \
+     -f name='v*' -f type=tag
+   ```
+
+8. **Release the first version from a shell on the host**, once a tag has staged it, since no hub
+   is running yet to ask for it. After that, `gh workflow run hub-deploy.yml -f version=<tag>`:
+
+   ```bash
+   sudo sh -c 'cd /var/lib/tempestas-hub/release-request && echo v0.5.0 >version.next && mv version.next version'
+   cat /var/lib/tempestas-hub/release-status/status.json
+   ```
+
+   On a host moving from a commit's images to the first release, first note the serving commit
+   with `sed -n 's/^IMAGE_TAG=//p' /opt/tempestas-hub/.env`. If the status ends `failed` and the
+   site is down, put that commit back with the by-hand deploy from before releases, dispatched
+   from the last tag that still has it: `gh workflow run hub-deploy.yml --ref v0.4.0 -f sha=<that commit>`.
+
 9. **Deploy the uptime check** once the site answers, so it never alarms on a site not yet built:
    `npx cdk deploy TempestasHubUptime`. Then subscribe to both alert topics, as nuwa's README
    shows.

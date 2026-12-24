@@ -9,7 +9,7 @@
     "aws-cdk-lib": "2.275.0",
     "cdk-nag": "3.0.2",
     "constructs": "10.8.1",
-    "nuwa": "git+https://github.com/gregunderwood/nuwa.git#18c8b1f277772a6ec70224f843b42f17300f9591",
+    "nuwa": "github:gregunderwood/nuwa#v0.2.0",
     "tsx": "^4.23.15"
   }
 }

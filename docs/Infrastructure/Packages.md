@@ -28,8 +28,8 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — installs a new system with its mirror, and a box that joins it, and checks where apt reads releases from
 - [../../tools/build-hub-deb.sh](../../tools/build-hub-deb.sh) — builds `tempestas-hub_<version>_<arm64|amd64>.deb`, stamped with the hub–site contract range it serves
 - [../../tools/check-hub-deb.sh](../../tools/check-hub-deb.sh) — boots bookworm and trixie with systemd and takes the amd64 build through install, start, update across a migration, revert, removal and purge, beside a running server on trixie
-- [../../tools/check-hub-container.sh](../../tools/check-hub-container.sh) — builds the hub's image from the package, with no systemd or database, and runs it against a PostgreSQL container
-- [../../deploy/hub/hub-from-release.Dockerfile](../../deploy/hub/hub-from-release.Dockerfile) — the image installed from a release's apt source by name and version
+- [../../tools/check-hub-container.sh](../../tools/check-hub-container.sh) — builds tempestas.app's hub and Caddy images from the package, with no systemd or database, and runs them against a PostgreSQL container under the production Caddyfile
+- [../../deploy/hub/hub-from-release.Dockerfile](../../deploy/hub/hub-from-release.Dockerfile) and [../../deploy/hub/caddy-from-release.Dockerfile](../../deploy/hub/caddy-from-release.Dockerfile) — the images installed from a release's apt source by name and version; [Hub](Hub.md#releasing-and-rolling-back) says how a tag builds them
 - [../../tools/lib/node-runtime.sh](../../tools/lib/node-runtime.sh) — the pinned Node release the server and the hub carry, and their production modules
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`, which every check installs first
 - [../../tools/build-mirror-deb.sh](../../tools/build-mirror-deb.sh) — builds `tempestas-mirror_<version>_all.deb`; [Apt Mirror](Apt%20Mirror.md) covers it
@@ -376,7 +376,7 @@ apt-cache show tempestas-hub | grep X-Tempestas-Hub-Contract   # X-Tempestas-Hub
 /usr/lib/tempestas-hub/hub/                       the hub bundle and its production node_modules
 /usr/lib/tempestas-hub/hub-web/                   hub-web's pages, which the hub serves itself
 /usr/lib/tempestas-hub/backup-database.sh         run as postgres by tempestas-hub-backup.service
-/usr/lib/tempestas-hub/container-entrypoint.sh    migrates and starts the hub in a container
+/usr/lib/tempestas-hub/container-entrypoint.sh    migrates and starts the hub in a container, or runs the command given
 /usr/sbin/tempestas-hub                           the owner's shell commands: invite, add-site, grant-viewer
 /usr/lib/systemd/system/tempestas-hub.service, tempestas-hub-migrate@.service, tempestas-hub-backup.service
 ```
@@ -429,14 +429,16 @@ file's `loopback, uniquelocal` for Caddy.
 **Without systemd or without PostgreSQL**, as in a container image's build, the install creates the
 user and its folder and stops there: nothing is migrated, enabled or started, and no `hub.env` is
 written. In a container, its settings come from the environment, and
-`/usr/lib/tempestas-hub/container-entrypoint.sh` migrates and then runs the hub. Whoever runs the
-container backs up before each release, as nuwa does. Build the image from a release's apt
-source:
+`/usr/lib/tempestas-hub/container-entrypoint.sh` migrates and then runs the hub; given a command,
+such as `node main.js migrate:run`, it runs that instead. Whoever runs the container backs up
+before each release, as nuwa does. Build the image from a release's apt source, with the
+repository root as the context, which the Dockerfile's `.dockerignore` cuts down to the release
+key:
 
 ```bash
 docker build --build-arg TEMPESTAS_HUB_VERSION=<version> \
-  --build-arg TEMPESTAS_APT_SOURCE='deb [signed-by=…] <apt source> ./' \
-  -f deploy/hub/hub-from-release.Dockerfile deploy/hub
+  --build-arg TEMPESTAS_APT_SOURCE='deb [signed-by=/usr/share/keyrings/tempestas-release-key.asc] <apt source> ./' \
+  -f deploy/hub/hub-from-release.Dockerfile .
 ```
 
 #### Updating it
