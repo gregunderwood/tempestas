@@ -44,8 +44,9 @@ export class HubSitesService {
 
   /**
    * The whole list again each time the hub's health reads change it, while subscribed; the hub sends it on connect too.
-   * A dropped connection says so until the next list arrives. A refused reconnect, or the hub closing the feed, renews
-   * the session once; it errors with SitesFeedEndedError when the hub will not renew it.
+   * A dropped or failed connection says so until the next list arrives. A failed connection renews the session once,
+   * and only when the hub no longer takes it; the hub closing the feed renews it once too. It errors with
+   * SitesFeedEndedError when the hub will not renew it.
    */
   watchSites(): Observable<SitesFeedEvent> {
     return new Observable<SitesFeedEvent>((subscriber) => {
@@ -60,7 +61,10 @@ export class HubSitesService {
         renewal.markAdmitted();
         subscriber.next({ kind: 'sites', sites });
       });
-      socket.on('connect_error', () => renewal.renew());
+      socket.on('connect_error', () => {
+        subscriber.next({ kind: 'interrupted' });
+        renewal.renewIfSessionEnded();
+      });
       socket.on('disconnect', (reason: string) => {
         subscriber.next({ kind: 'interrupted' });
         if (reason === SERVER_ENDED_CONNECTION) {
@@ -76,11 +80,15 @@ export class HubSitesService {
     socket: Socket,
     endFeed: () => void,
   ): {
-    renew: () => void;
+    renewIfSessionEnded: () => void;
     renewAfterServerClose: () => void;
     markAdmitted: () => void;
   } {
-    const renewal = { isRenewing: false, hasRenewedSinceAdmitted: false };
+    const renewal = {
+      isChecking: false,
+      isRenewing: false,
+      hasRenewedSinceAdmitted: false,
+    };
     const renew = () => {
       if (renewal.isRenewing || renewal.hasRenewedSinceAdmitted) {
         return;
@@ -100,11 +108,32 @@ export class HubSitesService {
         },
       );
     };
+    // A WebSocket the hub refused fails just as one the network blocked does, so the hub is asked whether the session holds.
+    const renewIfSessionEnded = () => {
+      if (renewal.isChecking || renewal.isRenewing) {
+        return;
+      }
+      renewal.isChecking = true;
+      void this.auth.isSessionCurrent().then(
+        (isCurrent) => {
+          renewal.isChecking = false;
+          if (isCurrent) {
+            startAgainIfStopped(socket);
+            return;
+          }
+          renew();
+        },
+        () => {
+          renewal.isChecking = false;
+          startAgainIfStopped(socket);
+        },
+      );
+    };
     return {
       markAdmitted: () => {
         renewal.hasRenewedSinceAdmitted = false;
       },
-      renew,
+      renewIfSessionEnded,
       renewAfterServerClose: () => {
         if (renewal.hasRenewedSinceAdmitted) {
           endFeed();

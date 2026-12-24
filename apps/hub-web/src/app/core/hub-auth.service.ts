@@ -29,6 +29,11 @@ export class HubAuthService {
     this.signedInPerson.set(null);
   }
 
+  /** False once the hub no longer takes the access cookie; it throws when the hub cannot be reached. */
+  async isSessionCurrent(): Promise<boolean> {
+    return (await this.askWhoIsSignedIn()) !== null;
+  }
+
   private async askWhoIsSignedIn(): Promise<HubPerson | null> {
     try {
       return await firstValueFrom(this.http.get<HubPerson>('/api/auth/me'));

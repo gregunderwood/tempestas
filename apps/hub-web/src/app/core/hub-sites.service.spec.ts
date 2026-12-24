@@ -43,7 +43,10 @@ vi.mock('socket.io-client', () => ({
 describe('HubSitesService', () => {
   let sites: HubSitesService;
   let http: HttpTestingController;
-  const auth = { renewSession: vi.fn(async () => true) };
+  const auth = {
+    renewSession: vi.fn(async () => true),
+    isSessionCurrent: vi.fn(async () => false),
+  };
 
   beforeEach(() => {
     liveSocket.handlers.clear();
@@ -51,6 +54,8 @@ describe('HubSitesService', () => {
     liveSocket.active = true;
     liveSocket.connectCalls = 0;
     auth.renewSession.mockReset();
+    auth.isSessionCurrent.mockReset();
+    auth.isSessionCurrent.mockResolvedValue(false);
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
@@ -107,6 +112,55 @@ describe('HubSitesService', () => {
     subscription.unsubscribe();
   });
 
+  it('says the list is interrupted when the first connection fails, and live once it connects, with no renewal while the session holds', async () => {
+    auth.isSessionCurrent.mockResolvedValue(true);
+    const received: unknown[] = [];
+    const subscription = sites
+      .watchSites()
+      .subscribe((event) => received.push(event));
+    liveSocket.emit('connect_error');
+    expect(received).toEqual([{ kind: 'interrupted' }]);
+    await vi.waitFor(() =>
+      expect(auth.isSessionCurrent).toHaveBeenCalledTimes(1),
+    );
+    await Promise.resolve();
+    liveSocket.emit('connect_error');
+    await vi.waitFor(() =>
+      expect(auth.isSessionCurrent).toHaveBeenCalledTimes(2),
+    );
+    liveSocket.emit(HUB_LIVE_EVENTS.sites, [TALDAIN]);
+    expect(received).toEqual([
+      { kind: 'interrupted' },
+      { kind: 'interrupted' },
+      { kind: 'sites', sites: [TALDAIN] },
+    ]);
+    expect(auth.renewSession).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
+  it('keeps a failed first connection trying, with no renewal, when the hub cannot be asked about the session', async () => {
+    auth.isSessionCurrent.mockRejectedValue(new Error('offline'));
+    let hasEnded = false;
+    const received: unknown[] = [];
+    const subscription = sites.watchSites().subscribe({
+      next: (event) => received.push(event),
+      error: () => (hasEnded = true),
+    });
+    liveSocket.emit('connect_error');
+    await vi.waitFor(() =>
+      expect(auth.isSessionCurrent).toHaveBeenCalledTimes(1),
+    );
+    await Promise.resolve();
+    liveSocket.emit(HUB_LIVE_EVENTS.sites, [TALDAIN]);
+    expect(received).toEqual([
+      { kind: 'interrupted' },
+      { kind: 'sites', sites: [TALDAIN] },
+    ]);
+    expect(auth.renewSession).not.toHaveBeenCalled();
+    expect(hasEnded).toBe(false);
+    subscription.unsubscribe();
+  });
+
   it('renews the session and connects again when the hub closes the feed itself', async () => {
     auth.renewSession.mockResolvedValue(true);
     liveSocket.active = false;
@@ -150,7 +204,7 @@ describe('HubSitesService', () => {
     expect(auth.renewSession).toHaveBeenCalledTimes(1);
   });
 
-  it('renews the session once when the hub refuses a reconnect, and again only after a list arrives', async () => {
+  it('renews the session once when a reconnect fails and the hub no longer takes the session, and again only after a list arrives', async () => {
     auth.renewSession.mockResolvedValue(true);
     const subscription = sites.watchSites().subscribe();
     liveSocket.emit('connect_error');
@@ -170,7 +224,7 @@ describe('HubSitesService', () => {
     subscription.unsubscribe();
   });
 
-  it('starts a socket that gave up retrying again once the session is renewed', async () => {
+  it('starts a socket that gave up retrying again once a lapsed session is renewed', async () => {
     auth.renewSession.mockResolvedValue(true);
     liveSocket.active = false;
     const subscription = sites.watchSites().subscribe();
@@ -179,7 +233,7 @@ describe('HubSitesService', () => {
     subscription.unsubscribe();
   });
 
-  it('ends the feed and closes the socket when the hub will not renew the session', async () => {
+  it('ends the feed and closes the socket when the session lapsed and the hub will not renew it', async () => {
     auth.renewSession.mockResolvedValue(false);
     const ended = new Promise<unknown>((resolve) =>
       sites.watchSites().subscribe({ error: resolve }),

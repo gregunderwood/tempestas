@@ -64,6 +64,16 @@ describe('HubAuthService', () => {
     expect(auth.person()).toEqual(VERA);
   });
 
+  it('says whether the hub still takes the session, without renewing it', async () => {
+    const asking = auth.isSessionCurrent();
+    await flushNext('/api/auth/me', VERA);
+    expect(await asking).toBe(true);
+    const askingAgain = auth.isSessionCurrent();
+    await flushNext('/api/auth/me', null, UNAUTHORIZED);
+    expect(await askingAgain).toBe(false);
+    http.expectNone('/api/auth/refresh');
+  });
+
   it('refreshes once when the access cookie has lapsed, then asks again', async () => {
     const loading = auth.loadPerson();
     await flushNext('/api/auth/me', null, UNAUTHORIZED);

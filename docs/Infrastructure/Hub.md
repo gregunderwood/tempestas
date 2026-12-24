@@ -142,11 +142,13 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
   live session, checks the session again on every push, closes it when the session ends, and sends
   a fresh list when one of that person's grants is revoked. A site's subdomain never reaches it:
   the same path there is the site's, for the viewer rule to refuse.
-- **A dropped feed never reads as live.** While the socket is down the page drops every version
-  line and says the list is not updating, until the hub sends a list again.
-- **A refused reconnect, or the hub closing the feed, renews the session.** A socket that drops
+- **A dropped feed never reads as live.** While the socket is down, or has not yet connected, the
+  page drops every version line and says the list is not updating, until the hub sends a list.
+- **A refused connection, or the hub closing the feed, renews the session.** A socket that drops
   after the 15-minute access cookie has lapsed is refused on reconnect, and the hub closes the
-  feed itself when a push finds the session over. Either way hub-web refreshes the session once
+  feed itself when a push finds the session over. A refused WebSocket looks the same as one a
+  network blocked, so on a failed connection hub-web first asks `/api/auth/me` whether the session
+  still holds, and renews only when it does not. Either way hub-web refreshes the session once
   and connects again with the new cookie, or connects again to retry when the hub cannot be
   reached to refresh. When the hub will not refresh it, as after signing out in another tab or the
   owner's revoke, or closes the feed again before sending a list, the page says the list has
