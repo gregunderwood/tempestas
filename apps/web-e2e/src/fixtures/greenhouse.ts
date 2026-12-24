@@ -158,6 +158,7 @@ export function buildReleaseStatus(now: Date): ReleaseStatus {
       lastSyncedAt: now.toISOString(),
     },
     lastUpgrade: null,
+    isUpgradeRunning: false,
     pendingUpgrade: null,
   };
 }

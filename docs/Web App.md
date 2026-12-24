@@ -247,10 +247,11 @@ When the source offers a newer release, **Upgrade to X** asks once more, then se
 4. **reconnecting** when the socket is back, until the first status after it;
 5. **installed**, "Installed 0.5.0, was 0.4.0", or **refused** or **failed** with the unit's or
    apt's reason and the version the box still runs. A request no `status.json` names within two
-   minutes fails as never taken.
+   minutes of the press, by the browser's own clock, fails as never taken.
 
 A page opened part-way picks up a request that waits or a release the unit is installing from the
-same status. While an upgrade runs, the button is gone, so the progress is never under a button
+same status, taking the server's `isUpgradeRunning` for whether an `installing` is still live, so
+the box's clock and the browser's are never compared. While an upgrade runs, the button is gone, so the progress is never under a button
 that would start another.
 
 - **Lights.** While any `lights` device is on, the button is off and the page names each light

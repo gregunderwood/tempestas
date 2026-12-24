@@ -17,7 +17,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const REQUEST_FILE = 'request';
 const REQUEST_POLL_MILLISECONDS = 500;
-const INSTALLING_MILLISECONDS = 4_000;
+// The server reads status.json every five seconds, so installing must outlast two reads to reach the page.
+const INSTALLING_MILLISECONDS = 12_000;
 const RESTART_GAP_MILLISECONDS = 2_000;
 const SERVER_ANSWER_ATTEMPTS = 120;
 const SERVER_PACKAGE = 'tempestas-server';

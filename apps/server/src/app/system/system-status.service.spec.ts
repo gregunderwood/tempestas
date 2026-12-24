@@ -7,6 +7,7 @@ import type {
   UpgradeOutcome,
 } from '@tempestas/domain';
 import type { ReleaseSourceReading } from '@tempestas/release-source';
+import { UPGRADE_RUN_LIMIT_MILLISECONDS } from '@tempestas/system-upgrade';
 import { FixedClock } from '../common/clock';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import { SystemSettings } from './system-settings';
@@ -121,6 +122,7 @@ describe('SystemStatusService', () => {
       readAt: NOW.toISOString(),
       mirrorSync: SYNCED,
       lastUpgrade: null,
+      isUpgradeRunning: false,
       pendingUpgrade: null,
     });
   });
@@ -187,6 +189,26 @@ describe('SystemStatusService', () => {
     await service.refresh();
 
     expect(service.findReleaseStatus()?.lastUpgrade).toEqual(INSTALLED);
+  });
+
+  it('says an installing is running by its own clock, and pushes the change once it goes stale', async () => {
+    const installing: UpgradeOutcome = {
+      ...INSTALLED,
+      state: 'installing',
+      updatedAt: NOW.toISOString(),
+    };
+    const { service, clock, publishReleaseStatus } = makeService({
+      upgrade: installing,
+    });
+    await service.refresh();
+    expect(service.findReleaseStatus()?.isUpgradeRunning).toBe(true);
+
+    advance(clock, UPGRADE_RUN_LIMIT_MILLISECONDS);
+    await service.refresh();
+
+    expect(publishReleaseStatus).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isUpgradeRunning: false }),
+    );
   });
 
   it('carries a release request that waits for the upgrade unit, and pushes it', async () => {

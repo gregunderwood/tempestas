@@ -79,3 +79,11 @@ export function describeStillRuns(
 ): string | null {
   return runningVersion ? `This box still runs ${runningVersion}.` : null;
 }
+
+// The notes come as GitHub wrote them, opening with a heading that repeats the release the card already names.
+const LEADING_HEADING = /^\s*#{1,6}\s+[^\n]*\n+/;
+
+export function readNotesBody(notes: string, version: string): string {
+  const heading = LEADING_HEADING.exec(notes)?.[0];
+  return heading?.includes(version) ? notes.slice(heading.length) : notes;
+}

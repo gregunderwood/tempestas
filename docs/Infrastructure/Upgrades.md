@@ -68,8 +68,10 @@ it and renamed into place, and answers:
   lamp that drops out during the restart needs about 15 minutes to restrike. It is checked on the
   server when the request comes, not only in the page.
 - **409** `UPGRADE_ALREADY_REQUESTED` while a request waits in the folder, whoever left it, or while
-  `status.json` says `installing`. An `installing` older than the unit's 30-minute limit was left
-  by a power cut, and does not hold up a new request.
+  `status.json` says `installing`. An `installing` older than 35 minutes, a little past the unit's
+  30-minute limit, was left by a power cut, and does not hold up a new request. The server judges
+  that by its own clock and says so in the release status's `isUpgradeRunning`, so a browser whose
+  clock differs from the box's never decides it.
 - **503** `UPGRADE_UNAVAILABLE` when the folder is missing or the server cannot write to it.
 
 The server checks only the request's form and its own guards. Whether the source lists the release,

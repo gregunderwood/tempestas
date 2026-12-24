@@ -52,6 +52,7 @@ function releaseOf(overrides: Partial<ReleaseStatus> = {}): ReleaseStatus {
       lastSyncedAt: NOW,
     },
     lastUpgrade: null,
+    isUpgradeRunning: false,
     pendingUpgrade: null,
     ...overrides,
   };
@@ -168,11 +169,11 @@ function renderSystemPage(setup: Setup = {}) {
       findButton(page, buttonText).click();
       render();
     },
-    accept(): void {
+    accept(requestedAt = NOW): void {
       upgradeAnswers.next({
         request: REQUEST_ID,
         release: '0.5.0',
-        requestedAt: NOW,
+        requestedAt,
       });
       render();
     },
@@ -198,7 +199,9 @@ describe('SystemPage', () => {
 
     expect(page.textContent).toContain('This box runs 0.4.0');
     expect(page.textContent).toContain('0.5.0 is available.');
-    expect(page.textContent).toContain('A System page.');
+    expect(page.querySelector('.notes__text')?.textContent).toBe(
+      'A System page.',
+    );
     expect(page.textContent).toContain('Serving v0.5.0.');
     expect(buttonLabels()).toEqual(['Upgrade to 0.5.0', 'Sync now']);
   });
@@ -305,6 +308,41 @@ describe('SystemPage', () => {
     expect(rendered.page.textContent).toContain('Installed 0.5.0, was 0.4.0');
   });
 
+  it('keeps notes whose first heading does not name the release whole', () => {
+    const notes = '## What changed\n\nA System page.';
+    const { page } = renderSystemPage({
+      release: releaseOf({
+        available: { ...releaseOf().available!, notes },
+      }),
+    });
+
+    expect(page.querySelector('.notes__text')?.textContent).toBe(notes);
+  });
+
+  it('keeps waiting for the unit when the box’s clock is well behind the browser’s', () => {
+    const rendered = renderSystemPage();
+    rendered.press('Upgrade to 0.5.0');
+    rendered.press('Upgrade to 0.5.0');
+    const tenMinutesBehind = new Date(Date.now() - 10 * 60_000).toISOString();
+    rendered.accept(tenMinutesBehind);
+
+    rendered.push(releaseOf({}));
+
+    expect(rendered.page.textContent).toContain('waiting for the upgrade unit');
+    expect(rendered.page.textContent).not.toContain('never took the request');
+  });
+
+  it('leaves an installing the box judges stale, whatever the browser’s clock says', () => {
+    const { buttonLabels } = renderSystemPage({
+      release: releaseOf({
+        lastUpgrade: outcomeOf({ updatedAt: new Date().toISOString() }),
+        isUpgradeRunning: false,
+      }),
+    });
+
+    expect(buttonLabels()).toEqual(['Upgrade to 0.5.0', 'Sync now']);
+  });
+
   it('shows apt’s reason and what the box still runs after a failed upgrade', () => {
     const { page } = renderSystemPage({
       release: releaseOf({
@@ -325,7 +363,8 @@ describe('SystemPage', () => {
   it('picks up an upgrade the unit is installing when the page opens part-way', () => {
     const { page, buttonLabels } = renderSystemPage({
       release: releaseOf({
-        lastUpgrade: outcomeOf({ updatedAt: new Date().toISOString() }),
+        lastUpgrade: outcomeOf({}),
+        isUpgradeRunning: true,
       }),
     });
 

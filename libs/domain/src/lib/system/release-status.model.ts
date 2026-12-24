@@ -77,6 +77,8 @@ export interface ReleaseStatus {
   /** Null when the source's mirror has recorded no sync, or the record could not be read. */
   mirrorSync: MirrorSync | null;
   lastUpgrade: UpgradeOutcome | null;
+  /** Whether lastUpgrade is still installing, judged by the box's own clock so a browser's never enters it. */
+  isUpgradeRunning: boolean;
   /** Null when no release request waits for the upgrade unit. */
   pendingUpgrade: PendingUpgrade | null;
 }

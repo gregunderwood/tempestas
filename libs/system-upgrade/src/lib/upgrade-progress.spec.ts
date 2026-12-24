@@ -1,6 +1,6 @@
 import type {
   ReleaseStatus,
-  UpgradeAccepted,
+  PendingUpgrade,
   UpgradeOutcome,
   UpgradeState,
 } from '@tempestas/domain';
@@ -25,10 +25,9 @@ const RUNNING_RELEASE = '0.4.0';
 const NEXT_RELEASE = '0.5.0';
 const APT_REASON = "E: Version '0.5.0' for 'tempestas-server' was not found";
 
-const ACCEPTED: UpgradeAccepted = {
+const ACCEPTED: PendingUpgrade = {
   request: REQUEST_ID,
   release: NEXT_RELEASE,
-  requestedAt: REQUESTED_AT,
 };
 
 function buildOutcome(
@@ -64,6 +63,7 @@ function buildRelease(overrides: Partial<ReleaseStatus> = {}): ReleaseStatus {
     readAt: REQUESTED_AT,
     mirrorSync: null,
     lastUpgrade: null,
+    isUpgradeRunning: false,
     pendingUpgrade: null,
     ...overrides,
   };
@@ -83,13 +83,17 @@ function statusEvent(
 function follow(events: UpgradeEvent[]): UpgradeProgress {
   return events.reduce(
     advanceUpgradeProgress,
-    startUpgradeProgress(ACCEPTED, RUNNING_RELEASE),
+    startUpgradeProgress(ACCEPTED, RUNNING_RELEASE, REQUESTED_AT_MILLISECONDS),
   );
 }
 
 describe('following an upgrade', () => {
   it('starts as requested, remembering what the box ran', () => {
-    const progress = startUpgradeProgress(ACCEPTED, RUNNING_RELEASE);
+    const progress = startUpgradeProgress(
+      ACCEPTED,
+      RUNNING_RELEASE,
+      REQUESTED_AT_MILLISECONDS,
+    );
 
     expect(progress.state).toBe('requested');
     expect(describeUpgradeProgress(progress)).toBe(
@@ -233,7 +237,7 @@ describe('following an upgrade', () => {
 
   it('says only what it installed when it never knew what the box ran', () => {
     const progress = advanceUpgradeProgress(
-      startUpgradeProgress(ACCEPTED, null),
+      startUpgradeProgress(ACCEPTED, null, REQUESTED_AT_MILLISECONDS),
       statusEvent(
         buildRelease({
           runningVersion: NEXT_RELEASE,
@@ -263,12 +267,45 @@ describe('resuming an upgrade on a page opened part-way', () => {
 
   it('picks up a release the unit is installing, with what the server ran', () => {
     const progress = resumeUpgradeProgress(
-      buildRelease({ lastUpgrade: buildOutcome('installing') }),
+      buildRelease({
+        lastUpgrade: buildOutcome('installing'),
+        isUpgradeRunning: true,
+      }),
       now,
     );
 
     expect(progress?.state).toBe('installing');
     expect(progress?.fromVersion).toBe(RUNNING_RELEASE);
+  });
+
+  it('trusts the box’s word on a stale installing, not the browser’s clock', () => {
+    expect(
+      resumeUpgradeProgress(
+        buildRelease({
+          lastUpgrade: buildOutcome('installing'),
+          isUpgradeRunning: false,
+        }),
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it('times the wait for the unit from when this page began following', () => {
+    const pageOpenedAt = REQUESTED_AT_MILLISECONDS + 30 * 60_000;
+    const resumed = resumeUpgradeProgress(
+      buildRelease({
+        pendingUpgrade: { request: REQUEST_ID, release: NEXT_RELEASE },
+      }),
+      pageOpenedAt,
+    );
+
+    const progress = advanceUpgradeProgress(resumed as UpgradeProgress, {
+      kind: 'status',
+      release: buildRelease(),
+      at: pageOpenedAt + 1_000,
+    });
+
+    expect(progress.state).toBe('requested');
   });
 
   it('picks up nothing once the last upgrade has finished', () => {

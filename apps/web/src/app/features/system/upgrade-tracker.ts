@@ -49,6 +49,6 @@ export function injectUpgradeTracker(): UpgradeTracker {
   return {
     progress: progress.asReadonly(),
     start: (accepted, runningVersion) =>
-      progress.set(startUpgradeProgress(accepted, runningVersion)),
+      progress.set(startUpgradeProgress(accepted, runningVersion, Date.now())),
   };
 }

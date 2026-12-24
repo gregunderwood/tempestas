@@ -1,6 +1,6 @@
 import type {
+  PendingUpgrade,
   ReleaseStatus,
-  UpgradeAccepted,
   UpgradeOutcome,
 } from '@tempestas/domain';
 
@@ -26,7 +26,8 @@ export interface UpgradeProgress {
   reason: string;
   /** Whether status.json has named this request, so the unit has taken it. */
   isTaken: boolean;
-  requestedAt: number;
+  /** The browser's own time when it began following, so the box's clock never enters the never-taken wait. */
+  startedAt: number;
 }
 
 export type UpgradeEvent =
@@ -50,8 +51,9 @@ const FINISHED_STATES: readonly UpgradeProgressState[] = [
 ];
 
 export function startUpgradeProgress(
-  accepted: UpgradeAccepted,
+  accepted: PendingUpgrade,
   runningVersion: string | null,
+  startedAt: number,
 ): UpgradeProgress {
   return {
     state: 'requested',
@@ -61,7 +63,7 @@ export function startUpgradeProgress(
     installedVersion: null,
     reason: '',
     isTaken: false,
-    requestedAt: Date.parse(accepted.requestedAt),
+    startedAt,
   };
 }
 
@@ -72,13 +74,10 @@ export function resumeUpgradeProgress(
 ): UpgradeProgress | null {
   const pending = release.pendingUpgrade;
   if (pending) {
-    return startUpgradeProgress(
-      { ...pending, requestedAt: new Date(at).toISOString() },
-      release.runningVersion,
-    );
+    return startUpgradeProgress(pending, release.runningVersion, at);
   }
   const outcome = release.lastUpgrade;
-  if (!outcome?.release || !isUpgradeRunning(outcome, at)) {
+  if (!outcome?.release || !release.isUpgradeRunning) {
     return null;
   }
   return {
@@ -89,7 +88,7 @@ export function resumeUpgradeProgress(
     installedVersion: null,
     reason: '',
     isTaken: true,
-    requestedAt: Date.parse(outcome.updatedAt),
+    startedAt: at,
   };
 }
 
@@ -116,7 +115,7 @@ export function isUpgradeFinished(progress: UpgradeProgress): boolean {
   return FINISHED_STATES.includes(progress.state);
 }
 
-/** Installing, and not left behind by a run a power cut stopped. */
+/** Installing, and not left behind by a run a power cut stopped; judge it by the box's clock, as the server does. */
 export function isUpgradeRunning(
   outcome: UpgradeOutcome | null,
   now: number,
@@ -159,7 +158,7 @@ function readStatus(
   if (progress.isTaken) {
     return { ...progress, state: 'installing' };
   }
-  if (at - progress.requestedAt >= NEVER_TAKEN_AFTER_MILLISECONDS) {
+  if (at - progress.startedAt >= NEVER_TAKEN_AFTER_MILLISECONDS) {
     return { ...progress, state: 'failed', reason: NEVER_TAKEN_REASON };
   }
   return { ...progress, state: 'requested' };

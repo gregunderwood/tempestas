@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import type { Page, WebSocket } from '@playwright/test';
+import type { Page, TestInfo, WebSocket } from '@playwright/test';
 import { REALTIME_EVENTS, type SystemStatus } from '@tempestas/domain';
 import { expect, test } from '../support/stack';
 import { offerNextRelease } from '../support/stand-in-release';
@@ -7,6 +7,7 @@ import { offerNextRelease } from '../support/stand-in-release';
 // Runs against tools/e2e-stack.sh: the server runs 0.4.0 under the stand-in upgrade unit, which restarts it onto 0.5.0.
 const NEXT_RELEASE = '0.5.0';
 const UPGRADE = `Upgrade to ${NEXT_RELEASE}`;
+const INSTALLING = `Installing ${NEXT_RELEASE}`;
 const INSTALLED = `Installed ${NEXT_RELEASE}, was 0.4.0`;
 const SOCKET_IO_EVENT_PREFIX = '42';
 const SOCKET_PATH = '/socket.io/';
@@ -14,7 +15,7 @@ const API_PATH = '/api/';
 const UPGRADE_REQUEST = 'POST /api/system/upgrade';
 const STATUS_PATHS = ['/api/health', '/api/system'];
 const TIMELINE_FILE = 'system-upgrade-timeline.json';
-// Installing, a restart and the first status after it; the stand-in takes about ten seconds in all.
+// Installing, a restart and the first status after it; the stand-in takes about twenty seconds in all.
 const OUTCOME_WITHIN_MILLISECONDS = 90_000;
 // The source is read every five minutes unless a Sync now waits, as it does not when an earlier spec left one.
 const OFFER_WITHIN_MILLISECONDS = 6 * 60_000;
@@ -75,6 +76,7 @@ function recordTimeline(page: Page): {
       );
     });
   });
+  page.on('load', () => record('page load', page.url()));
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (!url.pathname.startsWith(API_PATH)) return;
@@ -92,6 +94,25 @@ function isStatusRequest(entry: TimelineEntry): boolean {
   );
 }
 
+function findFirst(
+  timeline: TimelineEntry[],
+  isWanted: (entry: TimelineEntry) => boolean,
+): number {
+  return timeline.findIndex((entry) => isWanted(entry));
+}
+
+async function attachTimeline(
+  timeline: TimelineEntry[],
+  testInfo: TestInfo,
+): Promise<void> {
+  const timelineFile = testInfo.outputPath(TIMELINE_FILE);
+  writeFileSync(timelineFile, JSON.stringify(timeline, null, 2));
+  await testInfo.attach(TIMELINE_FILE, {
+    path: timelineFile,
+    contentType: 'application/json',
+  });
+}
+
 function upgradeButton(page: Page, label = UPGRADE) {
   return page
     .locator('.release-card button')
@@ -105,8 +126,6 @@ test('the System page follows an upgrade through the server restart to its outco
   test.setTimeout(OFFER_WITHIN_MILLISECONDS + 2 * OUTCOME_WITHIN_MILLISECONDS);
   await offerNextRelease(stackApi);
   const { timeline, markPressed } = recordTimeline(page);
-  let pageLoads = 0;
-  page.on('load', () => (pageLoads += 1));
 
   await page.goto('/system');
   await expect(upgradeButton(page)).toBeVisible({
@@ -115,15 +134,43 @@ test('the System page follows an upgrade through the server restart to its outco
   await upgradeButton(page).click();
   await expect(page.getByRole('note').first()).toContainText('fail-safe');
   markPressed();
+  const accepted = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/system/upgrade',
+  );
   await upgradeButton(page).click();
+  const { request } = (await (await accepted).json()) as { request: string };
 
+  await expect(page.getByRole('status')).toContainText(INSTALLING, {
+    timeout: OUTCOME_WITHIN_MILLISECONDS,
+  });
   await expect(page.getByRole('status')).toContainText(INSTALLED, {
     timeout: OUTCOME_WITHIN_MILLISECONDS,
   });
-  expect(pageLoads).toBe(1);
-  expect(timeline.map((entry) => entry.event)).toEqual(
-    expect.arrayContaining(['socket closed', 'socket open']),
+  await attachTimeline(timeline, testInfo);
+  expect(
+    timeline.filter((entry) => entry.event === 'page load'),
+    'the page follows the upgrade without reloading',
+  ).toEqual([]);
+  const installingFrame = findFirst(
+    timeline,
+    (entry) =>
+      entry.event === REALTIME_EVENTS.systemStatus &&
+      entry.detail.includes(`last upgrade ${request} installing`),
   );
+  const socketClosed = findFirst(
+    timeline,
+    (entry) => entry.event === 'socket closed',
+  );
+  expect(installingFrame, 'an installing frame for this request').not.toBe(-1);
+  expect(socketClosed, 'the socket closes for the restart').toBeGreaterThan(
+    installingFrame,
+  );
+  expect(
+    findFirst(timeline, (entry) => entry.event === 'socket open'),
+    'the socket opens again after the restart',
+  ).toBeGreaterThan(socketClosed);
   expect(
     timeline.filter((entry) => isStatusRequest(entry)),
     'the page reads the upgrade from the socket alone after the press',
@@ -132,11 +179,4 @@ test('the System page follows an upgrade through the server restart to its outco
     '/api/health',
   );
   expect(health.release.runningVersion).toBe(NEXT_RELEASE);
-
-  const timelineFile = testInfo.outputPath(TIMELINE_FILE);
-  writeFileSync(timelineFile, JSON.stringify(timeline, null, 2));
-  await testInfo.attach(TIMELINE_FILE, {
-    path: timelineFile,
-    contentType: 'application/json',
-  });
 });

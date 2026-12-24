@@ -77,7 +77,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   whether it is newer, why the source could not be read, the last sync of the mirror the source
   points at (`synced`, `failed` or `refused`, with when it last worked), and the last upgrade's
   outcome from the upgrade unit's `status.json`, with each package's versions for a release
-  request, and `pendingUpgrade`, a release request the server left that the unit has not taken.
+  request, `isUpgradeRunning`, whether that outcome is an `installing` still within the unit's
+  limit by the box's own clock, and `pendingUpgrade`, a release request the server left that the
+  unit has not taken.
   The server reads `status.json` and the request every five seconds, so an upgrade's installing and
   outcome reach the page within seconds; the source every five minutes, and every five seconds for
   up to three minutes after a Sync now. The gateway

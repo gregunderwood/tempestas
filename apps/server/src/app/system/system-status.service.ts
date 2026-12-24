@@ -9,6 +9,7 @@ import {
   compareReleaseVersions,
   type ReleaseSourceReading,
 } from '@tempestas/release-source';
+import { isUpgradeRunning } from '@tempestas/system-upgrade';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -103,6 +104,10 @@ export class SystemStatusService implements OnModuleInit {
       readAt: this.readAt?.toISOString() ?? null,
       mirrorSync: this.reading.mirrorSync,
       lastUpgrade: this.lastUpgrade,
+      isUpgradeRunning: isUpgradeRunning(
+        this.lastUpgrade,
+        this.clock.now().getTime(),
+      ),
       pendingUpgrade: this.pendingUpgrade,
     };
   }

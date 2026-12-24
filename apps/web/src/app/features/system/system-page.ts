@@ -33,6 +33,7 @@ import {
   describeMirrorOutcome,
   describeReleaseHeadline,
   describeStillRuns,
+  readNotesBody,
 } from './system-words';
 import { injectUpgradeTracker } from './upgrade-tracker';
 
@@ -72,7 +73,10 @@ import { injectUpgradeTracker } from './upgrade-tracker';
                 >
               </h3>
               @if (available.notes; as notes) {
-                <p class="notes__text">{{ notes }}</p>
+                <p
+                  class="notes__text"
+                  [textContent]="readNotesBody(notes, available.version)"
+                ></p>
               } @else {
                 <p class="quiet">The mirror kept no notes for this release.</p>
               }
@@ -304,6 +308,7 @@ export class SystemPage {
   protected readonly describeMirrorOutcome = describeMirrorOutcome;
   protected readonly describeLastUpgrade = describeLastUpgrade;
   protected readonly describeStillRuns = describeStillRuns;
+  protected readonly readNotesBody = readNotesBody;
   protected readonly upgradeQuestion = UPGRADE_QUESTION;
   protected readonly describeUpgradeProgress = describeUpgradeProgress;
   protected readonly isUpgradeFinished = isUpgradeFinished;
