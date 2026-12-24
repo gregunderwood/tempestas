@@ -294,6 +294,19 @@ describe('the hub pages', () => {
     expect(sites.listSites).toHaveBeenCalledTimes(1);
   });
 
+  it('sites drops every version line and says the list is no longer live once the feed ends', async () => {
+    const { sites } = configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    sites.pushedSites.error(new Error('The hub ended the session'));
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    const alert = page.querySelector<HTMLElement>('[role="alert"]');
+    expect(alert?.textContent).toContain('This list stopped updating');
+    expect(textOf(page)).not.toContain('0.4.0 available');
+    expect(textOf(page)).toContain(TALDAIN.displayName);
+  });
+
   it('sites stops listening once the page is gone', async () => {
     const { sites } = configure(VERA, [TALDAIN]);
     const fixture = TestBed.createComponent(SitesPage);

@@ -7,7 +7,8 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HUB_LIVE_EVENTS, HUB_LIVE_SOCKET_PATH } from '@tempestas/domain';
 import { TALDAIN, VERA } from '../testing/hub-people.fixtures';
-import { HubSitesService } from './hub-sites.service';
+import { HubAuthService } from './hub-auth.service';
+import { HubSitesService, SitesFeedEndedError } from './hub-sites.service';
 
 const liveSocket = vi.hoisted(() => {
   const handlers = new Map<string, (payload: unknown) => void>();
@@ -15,8 +16,16 @@ const liveSocket = vi.hoisted(() => {
     handlers,
     options: undefined as unknown,
     isClosed: false,
+    active: true,
+    connectCalls: 0,
     on(event: string, handler: (payload: unknown) => void) {
       handlers.set(event, handler);
+    },
+    emit(event: string, payload?: unknown) {
+      handlers.get(event)?.(payload);
+    },
+    connect() {
+      this.connectCalls += 1;
     },
     close() {
       this.isClosed = true;
@@ -34,13 +43,20 @@ vi.mock('socket.io-client', () => ({
 describe('HubSitesService', () => {
   let sites: HubSitesService;
   let http: HttpTestingController;
+  const auth = { renewSession: vi.fn(async () => true) };
 
   beforeEach(() => {
+    liveSocket.handlers.clear();
+    liveSocket.isClosed = false;
+    liveSocket.active = true;
+    liveSocket.connectCalls = 0;
+    auth.renewSession.mockReset();
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: HubAuthService, useValue: auth },
       ],
     });
     sites = TestBed.inject(HubSitesService);
@@ -74,6 +90,57 @@ describe('HubSitesService', () => {
     expect(received).toEqual([[TALDAIN]]);
     subscription.unsubscribe();
     expect(liveSocket.isClosed).toBe(true);
+  });
+
+  it('renews the session once when the hub refuses a reconnect, and again only after a connect', async () => {
+    auth.renewSession.mockResolvedValue(true);
+    const subscription = sites.watchSites().subscribe();
+    liveSocket.emit('connect_error');
+    liveSocket.emit('connect_error');
+    await vi.waitFor(() => expect(auth.renewSession).toHaveBeenCalledTimes(1));
+    liveSocket.emit('connect_error');
+    await Promise.resolve();
+    expect(auth.renewSession).toHaveBeenCalledTimes(1);
+    expect(liveSocket.connectCalls).toBe(0);
+    liveSocket.emit('connect');
+    liveSocket.emit('connect_error');
+    await vi.waitFor(() => expect(auth.renewSession).toHaveBeenCalledTimes(2));
+    subscription.unsubscribe();
+  });
+
+  it('starts a socket that gave up retrying again once the session is renewed', async () => {
+    auth.renewSession.mockResolvedValue(true);
+    liveSocket.active = false;
+    const subscription = sites.watchSites().subscribe();
+    liveSocket.emit('connect_error');
+    await vi.waitFor(() => expect(liveSocket.connectCalls).toBe(1));
+    subscription.unsubscribe();
+  });
+
+  it('ends the feed and closes the socket when the hub will not renew the session', async () => {
+    auth.renewSession.mockResolvedValue(false);
+    const ended = new Promise<unknown>((resolve) =>
+      sites.watchSites().subscribe({ error: resolve }),
+    );
+    liveSocket.emit('connect_error');
+    expect(await ended).toBeInstanceOf(SitesFeedEndedError);
+    expect(liveSocket.isClosed).toBe(true);
+  });
+
+  it('keeps the feed when the hub cannot be reached to renew, and tries again on the next refusal', async () => {
+    auth.renewSession.mockRejectedValueOnce(new Error('offline'));
+    auth.renewSession.mockResolvedValueOnce(true);
+    let hasEnded = false;
+    const subscription = sites
+      .watchSites()
+      .subscribe({ error: () => (hasEnded = true) });
+    liveSocket.emit('connect_error');
+    await vi.waitFor(() => expect(auth.renewSession).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    liveSocket.emit('connect_error');
+    await vi.waitFor(() => expect(auth.renewSession).toHaveBeenCalledTimes(2));
+    expect(hasEnded).toBe(false);
+    subscription.unsubscribe();
   });
 
   it('asks for a ticket to open a site', async () => {

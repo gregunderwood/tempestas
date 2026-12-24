@@ -38,10 +38,11 @@ describe('describeSiteStatus', () => {
     ).toEqual({ text: '0.3.0 · release unknown', tone: 'unknown' });
   });
 
-  it('says so when a leader runs from a checkout and has no version', () => {
-    expect(describeSiteStatus(statusWith({ productVersion: null })).text).toBe(
-      'Version not known · up to date',
-    );
+  it('does not call a leader with no version up to date, as one run from a checkout', () => {
+    expect(describeSiteStatus(statusWith({ productVersion: null }))).toEqual({
+      text: 'Version not known · release unknown',
+      tone: 'unknown',
+    });
   });
 
   it('gives a site the hub cannot reach the time it was last seen, and no version', () => {

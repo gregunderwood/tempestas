@@ -27,7 +27,7 @@ export function describeSiteStatus(status: HubSiteStatus): SiteStatusLine {
       tone: 'behind',
     };
   }
-  if (!status.reportsRelease) {
+  if (status.productVersion === null || !status.reportsRelease) {
     return { text: `${version}${SEPARATOR}release unknown`, tone: 'unknown' };
   }
   return { text: `${version}${SEPARATOR}up to date`, tone: 'current' };

@@ -19,6 +19,9 @@ import { HubAuthService } from '../../core/hub-auth.service';
 import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
 import { describeSiteStatus } from './site-status';
 
+const ENDED_FEED_NOTICE =
+  'This list stopped updating because your hub session ended. Sign in again to see what each site runs now.';
+
 @Component({
   selector: 'hub-sites-page',
   imports: [MatButtonModule, MatCardModule, MatChipsModule, RouterLink],
@@ -51,15 +54,20 @@ import { describeSiteStatus } from './site-status';
                 }}
               </p>
             } @else {
+              @if (!isLive()) {
+                <p class="problem" role="alert">{{ endedFeedNotice }}</p>
+              }
               <ul class="sites" aria-label="Sites">
                 @for (site of visibleSites; track site.slug) {
                   <li class="site">
                     <div class="site-text">
                       <span class="site-name">{{ site.displayName }}</span>
-                      @let statusLine = describeSiteStatus(site.status);
-                      <span [class]="'site-status tone-' + statusLine.tone">{{
-                        statusLine.text
-                      }}</span>
+                      @if (isLive()) {
+                        @let statusLine = describeSiteStatus(site.status);
+                        <span [class]="'site-status tone-' + statusLine.tone">{{
+                          statusLine.text
+                        }}</span>
+                      }
                       @if (site.hasViewerGrant) {
                         <span class="site-detail">{{ site.slug }}</span>
                       } @else {
@@ -112,6 +120,8 @@ export class SitesPage implements OnInit {
   protected readonly sites = signal<HubSite[] | null>(null);
   protected readonly problem = signal<string | null>(null);
   protected readonly openingSlug = signal<string | null>(null);
+  protected readonly isLive = signal(true);
+  protected readonly endedFeedNotice = ENDED_FEED_NOTICE;
   protected readonly greetingName = computed(
     () => this.person()?.displayName ?? this.person()?.email ?? '',
   );
@@ -132,7 +142,10 @@ export class SitesPage implements OnInit {
     this.sitesService
       .watchSites()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((sites) => this.sites.set(sites));
+      .subscribe({
+        next: (sites) => this.sites.set(sites),
+        error: () => this.isLive.set(false),
+      });
   }
 
   // Coming back from a site can restore this page from the back-forward cache, mid-open.

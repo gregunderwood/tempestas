@@ -17,7 +17,7 @@ export class HubAuthService {
   async loadPerson(): Promise<HubPerson | null> {
     const person =
       (await this.askWhoIsSignedIn()) ??
-      ((await this.refreshSession()) ? await this.askWhoIsSignedIn() : null);
+      ((await this.renewSession()) ? await this.askWhoIsSignedIn() : null);
     this.signedInPerson.set(person);
     return person;
   }
@@ -38,7 +38,8 @@ export class HubAuthService {
     }
   }
 
-  private async refreshSession(): Promise<boolean> {
+  /** False when the hub will not renew the session, so the person must sign in again. */
+  async renewSession(): Promise<boolean> {
     try {
       await firstValueFrom(this.http.post<void>('/api/auth/refresh', null));
       return true;
