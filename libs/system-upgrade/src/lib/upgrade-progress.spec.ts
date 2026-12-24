@@ -1,15 +1,19 @@
 import type {
   ReleaseStatus,
   PendingUpgrade,
+  UnitFirstUpgrade,
   UpgradeOutcome,
   UpgradeState,
 } from '@tempestas/domain';
+import { UNIT_PREDATES_RELEASE_REQUESTS_REASON } from './release-request';
 import {
   NEVER_TAKEN_AFTER_MILLISECONDS,
   NEVER_TAKEN_REASON,
+  UNIT_FIRST_LOST_REASON,
   UPGRADE_RUN_LIMIT_MILLISECONDS,
   advanceUpgradeProgress,
   describeUpgradeProgress,
+  isRefusedForOldUnit,
   isUpgradeFinished,
   isUpgradeRunning,
   resumeUpgradeProgress,
@@ -65,6 +69,8 @@ function buildRelease(overrides: Partial<ReleaseStatus> = {}): ReleaseStatus {
     lastUpgrade: null,
     isUpgradeRunning: false,
     pendingUpgrade: null,
+    upgradeUnit: null,
+    unitFirstUpgrade: null,
     ...overrides,
   };
 }
@@ -247,6 +253,243 @@ describe('following an upgrade', () => {
     );
 
     expect(describeUpgradeProgress(progress)).toBe('Installed 0.5.0');
+  });
+});
+
+describe('following an upgrade that upgrades the unit first', () => {
+  const UNIT_REQUEST = `${REQUEST_ID}-unit`;
+  const UNIT_VERSION = '0.5.0';
+  const LIGHTS_REASON = 'Grow lights is on.';
+
+  function buildUnitFirst(
+    overrides: Partial<UnitFirstUpgrade> = {},
+  ): UnitFirstUpgrade {
+    return {
+      request: REQUEST_ID,
+      release: NEXT_RELEASE,
+      unitRequest: UNIT_REQUEST,
+      unitVersion: UNIT_VERSION,
+      heldReason: null,
+      ...overrides,
+    };
+  }
+
+  // As v0.4.0's unit writes it for a one-package request.
+  function buildUnitOutcome(
+    state: UpgradeState,
+    overrides: Partial<UpgradeOutcome> = {},
+  ): UpgradeOutcome {
+    return {
+      request: UNIT_REQUEST,
+      release: null,
+      package: 'tempestas-upgrade',
+      version: UNIT_VERSION,
+      state,
+      reason: '',
+      packages: [],
+      updatedAt: REQUESTED_AT,
+      ...overrides,
+    };
+  }
+
+  function followUnitFirst(events: UpgradeEvent[]): UpgradeProgress {
+    return events.reduce(
+      advanceUpgradeProgress,
+      startUpgradeProgress(
+        { ...ACCEPTED, unitRequest: UNIT_REQUEST },
+        RUNNING_RELEASE,
+        REQUESTED_AT_MILLISECONDS,
+      ),
+    );
+  }
+
+  it('starts by naming the unit step', () => {
+    const progress = followUnitFirst([]);
+
+    expect(progress.state).toBe('upgrading-unit');
+    expect(describeUpgradeProgress(progress)).toBe(
+      'Upgrading the upgrade unit first, so it takes the request for 0.5.0',
+    );
+  });
+
+  it('stays on the unit step while the unit installs itself and the server has not yet asked for the release', () => {
+    const progress = followUnitFirst([
+      statusEvent(
+        buildRelease({
+          unitFirstUpgrade: buildUnitFirst(),
+          lastUpgrade: buildUnitOutcome('installing'),
+        }),
+      ),
+      statusEvent(
+        buildRelease({
+          unitFirstUpgrade: buildUnitFirst(),
+          lastUpgrade: buildUnitOutcome('installed'),
+        }),
+        NEVER_TAKEN_AFTER_MILLISECONDS + 1_000,
+      ),
+    ]);
+
+    expect(progress.state).toBe('upgrading-unit');
+  });
+
+  it('then follows the release request the server leaves, through to the release installed', () => {
+    const progress = followUnitFirst([
+      statusEvent(
+        buildRelease({
+          unitFirstUpgrade: buildUnitFirst(),
+          lastUpgrade: buildUnitOutcome('installed'),
+        }),
+      ),
+      statusEvent(
+        buildRelease({
+          pendingUpgrade: { request: REQUEST_ID, release: NEXT_RELEASE },
+          lastUpgrade: buildUnitOutcome('installed'),
+        }),
+        6_000,
+      ),
+    ]);
+    expect(progress.state).toBe('requested');
+    expect(progress.step).toBe('release');
+
+    const installed = [
+      statusEvent(buildRelease({ lastUpgrade: buildOutcome('installing') })),
+      { kind: 'connection-lost' } as const,
+      { kind: 'connection-back' } as const,
+      statusEvent(
+        buildRelease({
+          runningVersion: NEXT_RELEASE,
+          lastUpgrade: buildOutcome('installed'),
+        }),
+        40_000,
+      ),
+    ].reduce(advanceUpgradeProgress, progress);
+    expect(describeUpgradeProgress(installed)).toBe(
+      'Installed 0.5.0, was 0.4.0',
+    );
+  });
+
+  it('times the release request’s wait from when the server left it, not from the press', () => {
+    const progress = followUnitFirst([
+      statusEvent(
+        buildRelease({
+          pendingUpgrade: { request: REQUEST_ID, release: NEXT_RELEASE },
+        }),
+        NEVER_TAKEN_AFTER_MILLISECONDS - 1_000,
+      ),
+      statusEvent(buildRelease(), NEVER_TAKEN_AFTER_MILLISECONDS + 1_000),
+    ]);
+
+    expect(progress.state).toBe('requested');
+  });
+
+  it('holds when the server did not go on to the release, with its reason', () => {
+    const progress = followUnitFirst([
+      statusEvent(
+        buildRelease({
+          unitFirstUpgrade: buildUnitFirst({ heldReason: LIGHTS_REASON }),
+          lastUpgrade: buildUnitOutcome('installed'),
+        }),
+      ),
+    ]);
+
+    expect(progress.state).toBe('held');
+    expect(isUpgradeFinished(progress)).toBe(true);
+    expect(describeUpgradeProgress(progress)).toBe(
+      `The upgrade unit was upgraded, but 0.5.0 was not asked for: ${LIGHTS_REASON}`,
+    );
+  });
+
+  it('says so when the server lost the release step after the unit was upgraded', () => {
+    const progress = followUnitFirst([
+      statusEvent(buildRelease({ lastUpgrade: buildUnitOutcome('installed') })),
+    ]);
+
+    expect(progress.state).toBe('held');
+    expect(progress.reason).toBe(UNIT_FIRST_LOST_REASON);
+  });
+
+  it('gives a refused unit step the unit’s reason, naming the step', () => {
+    const reason = 'tempestas-upgrade is not installed here.';
+    const progress = followUnitFirst([
+      statusEvent(
+        buildRelease({
+          lastUpgrade: buildUnitOutcome('refused', { reason }),
+        }),
+      ),
+    ]);
+
+    expect(progress.state).toBe('refused');
+    expect(describeUpgradeProgress(progress)).toBe(
+      `The upgrade unit refused to upgrade itself first, so 0.5.0 was not asked for: ${reason}`,
+    );
+  });
+
+  it('fails a unit step the unit never took', () => {
+    const progress = followUnitFirst([
+      statusEvent(
+        buildRelease({ unitFirstUpgrade: buildUnitFirst() }),
+        NEVER_TAKEN_AFTER_MILLISECONDS,
+      ),
+    ]);
+
+    expect(progress.state).toBe('failed');
+    expect(progress.reason).toBe(NEVER_TAKEN_REASON);
+  });
+
+  it('is picked up by a page opened during the unit step', () => {
+    const progress = resumeUpgradeProgress(
+      buildRelease({
+        unitFirstUpgrade: buildUnitFirst(),
+        lastUpgrade: buildUnitOutcome('installing'),
+      }),
+      REQUESTED_AT_MILLISECONDS,
+    );
+
+    expect(progress?.state).toBe('upgrading-unit');
+    expect(progress?.unitRequest).toBe(UNIT_REQUEST);
+    expect(progress?.isTaken).toBe(true);
+  });
+
+  it('is not picked up once held', () => {
+    expect(
+      resumeUpgradeProgress(
+        buildRelease({
+          unitFirstUpgrade: buildUnitFirst({ heldReason: LIGHTS_REASON }),
+        }),
+        REQUESTED_AT_MILLISECONDS,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('a release request refused by a unit older than release requests', () => {
+  // v0.4.0's unit reads 'release' as a package name, refuses it, and keeps no field after the id.
+  const refusedByOldUnit = buildOutcome('refused', {
+    release: null,
+    reason: UNIT_PREDATES_RELEASE_REQUESTS_REASON,
+    packages: [],
+  });
+
+  it('is explained as a unit that must be upgraded first, not with the unit’s bare words', () => {
+    const progress = follow([
+      statusEvent(buildRelease({ lastUpgrade: refusedByOldUnit })),
+    ]);
+
+    expect(progress.isRefusedForOldUnit).toBe(true);
+    expect(isRefusedForOldUnit(refusedByOldUnit)).toBe(true);
+    expect(describeUpgradeProgress(progress)).toBe(
+      'This box’s upgrade unit is older than release requests, so it refused 0.5.0 and nothing changed. Upgrade the unit first, then the release.',
+    );
+  });
+
+  it('is not mistaken for a new unit’s refusal of a package', () => {
+    expect(
+      isRefusedForOldUnit(
+        buildOutcome('refused', {
+          reason: 'The tempestas source does not list release 0.5.0.',
+        }),
+      ),
+    ).toBe(false);
   });
 });
 

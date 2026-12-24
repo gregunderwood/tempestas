@@ -31,6 +31,9 @@ export class SystemController {
   @Post('upgrade')
   @HttpCode(HttpStatus.ACCEPTED)
   requestUpgrade(@Body() request: UpgradeRequestDto): Promise<UpgradeAccepted> {
-    return this.upgradeRequests.requestUpgrade(request.release);
+    return this.upgradeRequests.requestUpgrade(
+      request.release,
+      request.shouldUpgradeUnitFirst ?? false,
+    );
   }
 }

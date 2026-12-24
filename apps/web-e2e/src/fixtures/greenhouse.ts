@@ -160,6 +160,8 @@ export function buildReleaseStatus(now: Date): ReleaseStatus {
     lastUpgrade: null,
     isUpgradeRunning: false,
     pendingUpgrade: null,
+    upgradeUnit: null,
+    unitFirstUpgrade: null,
   };
 }
 

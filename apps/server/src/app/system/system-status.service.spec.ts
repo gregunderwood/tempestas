@@ -73,6 +73,7 @@ interface Setup {
   readings?: (ReleaseSourceReading | Error)[];
   upgrade?: UpgradeOutcome | null;
   pendingUpgrade?: PendingUpgrade | null;
+  unitVersion?: string | null;
 }
 
 function makeService(setup: Setup = {}) {
@@ -97,6 +98,7 @@ function makeService(setup: Setup = {}) {
     readReleaseSource,
     async () => setup.upgrade ?? null,
     async () => setup.pendingUpgrade ?? null,
+    async () => setup.unitVersion ?? null,
   );
   return { service, clock, readReleaseSource, publishReleaseStatus };
 }
@@ -124,7 +126,35 @@ describe('SystemStatusService', () => {
       lastUpgrade: null,
       isUpgradeRunning: false,
       pendingUpgrade: null,
+      upgradeUnit: { version: null, predatesReleaseRequests: false },
+      unitFirstUpgrade: null,
     });
+  });
+
+  it('reports the box’s upgrade unit, and whether it predates release requests', async () => {
+    const { service } = makeService({ unitVersion: '0.4.0' });
+    await service.refresh();
+
+    expect(service.findReleaseStatus()?.upgradeUnit).toEqual({
+      version: '0.4.0',
+      predatesReleaseRequests: true,
+    });
+  });
+
+  it('reports an upgrade that goes through the unit first, as the request service notes it', async () => {
+    const { service } = makeService();
+    await service.refresh();
+    const unitFirst = {
+      request: 'system-7',
+      release: '0.5.0',
+      unitRequest: 'system-7-unit',
+      unitVersion: '0.5.0',
+      heldReason: null,
+    };
+
+    service.noteUnitFirstUpgrade(unitFirst);
+
+    expect(service.findReleaseStatus()?.unitFirstUpgrade).toEqual(unitFirst);
   });
 
   it('offers nothing newer when the source serves the running release', async () => {

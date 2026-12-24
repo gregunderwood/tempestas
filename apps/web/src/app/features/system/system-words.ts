@@ -3,6 +3,7 @@ import type {
   ReleaseStatus,
   UpgradeOutcome,
 } from '@tempestas/domain';
+import { isRefusedForOldUnit } from '@tempestas/system-upgrade';
 
 export const PACKAGES_ROLLBACK_ADDRESS =
   'https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md#updating-it';
@@ -17,6 +18,12 @@ export const LEADER_FAIL_SAFE_WARNING =
 
 export const FOLLOWER_RESTART_NOTICE =
   'The server and the agent on this box restart. Relays on this box’s agent go to their fail-safe levels while it restarts.';
+
+export const UNIT_FIRST_NOTICE =
+  'This box’s upgrade unit is older than release requests, so the upgrade upgrades the unit first, which restarts nothing, and then installs the release.';
+
+export const OLD_UNIT_REFUSAL_WORDS =
+  'The upgrade unit refused a release request: it is older than release requests, so nothing changed. Upgrade the unit first, then the release.';
 
 export const THROUGH_HUB_NOTICE =
   'Through the hub this page is read-only. Upgrade from the box’s own dashboard, on its network or over Tailscale.';
@@ -55,6 +62,9 @@ export interface LastUpgradeWords {
 }
 
 export function describeLastUpgrade(outcome: UpgradeOutcome): LastUpgradeWords {
+  if (isRefusedForOldUnit(outcome)) {
+    return { headline: OLD_UNIT_REFUSAL_WORDS, reason: null };
+  }
   const target = outcome.release ?? `${outcome.package} ${outcome.version}`;
   switch (outcome.state) {
     case 'installing':
