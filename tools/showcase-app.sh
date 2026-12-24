@@ -19,8 +19,12 @@ readonly SERVING_PORT="${PTAH_SERVER_PORT:?$USAGE}"
 # ptah sends API requests as soon as the server answers, so the app is set up on another port first.
 readonly SETUP_PORT_OFFSET=100
 readonly RELEASE_SOURCE_PORT_OFFSET=400
-# The running release is unknown from a checkout, so the source serves the one after the release it is cut from.
+# A checkout knows no release of its own, so the server is told it runs one, and the source offers the next.
+readonly RUNNING_RELEASE="${SHOWCASE_RUNNING_RELEASE:-0.4.0}"
 readonly STAND_IN_RELEASES=(0.5.0 0.6.0)
+readonly LIGHTS_NODE="sim-pi"
+readonly LIGHTS_PIN=4
+readonly LIGHTS_NAME="lights"
 SERVER_PORT=$((SERVING_PORT + SETUP_PORT_OFFSET))
 readonly WEB_PORT="${PTAH_WEB_PORT:?$USAGE}"
 readonly CHECKOUT="${PTAH_CHECKOUT:?$USAGE}"
@@ -62,6 +66,7 @@ start_app() {
 
 set_up_app() {
   start_stand_in_release_source "$((SERVING_PORT + RELEASE_SOURCE_PORT_OFFSET))" "${STAND_IN_RELEASES[@]}"
+  EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_STAND_IN_RUNNING_RELEASE=$RUNNING_RELEASE")
   without_mirror_when_asked
   create_database
   build_and_migrate_server "$SIDE"
@@ -69,6 +74,7 @@ set_up_app() {
   start_server "$SIDE"
   admit_simulated_nodes
   create_devices_on_simulated_pins
+  make_spare_relay_the_lights
   wait_for_readings_and_rules_cycle
   calibrate_one_sensor
   if is_history_wanted; then
@@ -82,6 +88,7 @@ serve_app() {
   SERVER_PORT="$SERVING_PORT"
   start_server "$SIDE-serving"
   wait_for_readings_and_rules_cycle
+  switch_lights_on_when_asked
   start_web "$SIDE"
   wait
 }
@@ -96,6 +103,47 @@ without_mirror_when_asked() {
   if [[ "${SHOWCASE_WITHOUT_MIRROR:-0}" == 1 ]]; then
     EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_MIRROR_SYNC_REQUESTS=$WORK_DIR/no-mirror-on-this-box")
   fi
+}
+
+# A lights device the System page guards against, in the greenhouse, which no rule drives; it takes the spare relay from the heat tape.
+make_spare_relay_the_lights() {
+  say "Making $LIGHTS_NODE's pin $LIGHTS_PIN the $LIGHTS_NAME"
+  local lights_id zone_id
+  lights_id="$(find_device_id "$LIGHTS_NODE" "$LIGHTS_PIN")"
+  zone_id="$(find_node_field "$LIGHTS_NODE" zoneId)"
+  curl -sf -X PUT "http://127.0.0.1:$SERVER_PORT/api/devices/$lights_id" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"$LIGHTS_NAME\",\"role\":\"lights\",\"zoneId\":\"$zone_id\",\"rulesEnabled\":false}" >/dev/null ||
+    fail "could not make $LIGHTS_NODE's pin $LIGHTS_PIN the $LIGHTS_NAME"
+}
+
+# SHOWCASE_LIGHTS_ON=1 switches them on once the serving server's nodes have said hello, since a node boots with its pins off.
+switch_lights_on_when_asked() {
+  [[ "${SHOWCASE_LIGHTS_ON:-0}" == 1 ]] || return 0
+  say "Switching the $LIGHTS_NAME on"
+  curl -sf -X POST "http://127.0.0.1:$SERVER_PORT/api/devices/$(find_device_id "$LIGHTS_NODE" "$LIGHTS_PIN")/on" >/dev/null ||
+    fail "could not switch the $LIGHTS_NAME on"
+}
+
+find_device_id() {
+  local slug=$1 pin=$2 node_id
+  node_id="$(find_node_id "$slug")"
+  fetch_api devices |
+    node -e 'let input = ""; process.stdin.on("data", (chunk) => (input += chunk)).on("end", () => {
+      const [slug, nodeId, pin] = process.argv.slice(1);
+      const device = JSON.parse(input).find((candidate) => [slug, nodeId].includes(candidate.nodeId) && candidate.gpio === Number(pin));
+      if (!device) process.exit(1);
+      console.log(device.id);
+    });' "$slug" "$node_id" "$pin" || fail "no device on $slug's pin $pin"
+}
+
+find_node_field() {
+  local slug=$1 field=$2
+  fetch_api nodes |
+    node -e 'let input = ""; process.stdin.on("data", (chunk) => (input += chunk)).on("end", () => {
+      const node = JSON.parse(input).find((candidate) => candidate.slug === process.argv[1]);
+      if (!node || node[process.argv[2]] == null) process.exit(1);
+      console.log(node[process.argv[2]]);
+    });' "$slug" "$field" || fail "$slug has no $field"
 }
 
 # So the pages show a calibrated sensor beside uncalibrated ones; a side whose app predates calibrations is left as it is.

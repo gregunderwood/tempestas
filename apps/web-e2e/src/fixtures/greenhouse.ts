@@ -3,6 +3,7 @@ import {
   NodeKind,
   NodeStatus,
   type DayNightStats,
+  type HubSiteContext,
   type Node,
   type Reading,
   type ReleaseStatus,
@@ -157,8 +158,47 @@ export function buildReleaseStatus(now: Date): ReleaseStatus {
       lastSyncedAt: now.toISOString(),
     },
     lastUpgrade: null,
+    isUpgradeRunning: false,
+    pendingUpgrade: null,
   };
 }
+
+export const FAILED_UPGRADE_REASON =
+  "E: Version '0.5.0' for 'tempestas-server' was not found";
+
+// apt stops before it changes anything, so the box still runs what it had; the fake driver's stack has no apt to fail.
+export function buildSystemStatusAfterFailedUpgrade(now: Date): SystemStatus {
+  const status = buildSystemStatus(now);
+  return {
+    ...status,
+    release: {
+      ...buildReleaseStatus(now),
+      lastUpgrade: {
+        request: 'system-3b1e0c4a',
+        release: '0.5.0',
+        package: null,
+        version: null,
+        state: 'failed',
+        reason: FAILED_UPGRADE_REASON,
+        packages: [
+          {
+            package: 'tempestas-server',
+            previousVersion: '0.4.0',
+            version: '0.5.0',
+            installedVersion: '0.4.0',
+          },
+        ],
+        updatedAt: now.toISOString(),
+      },
+    },
+  };
+}
+
+export const HUB_SITE_CONTEXT: HubSiteContext = {
+  site: { slug: 'north-greenhouse', displayName: 'North greenhouse' },
+  allSitesAddress: 'https://hub.tempestas.invalid/sites',
+  otherSites: [],
+};
 
 // The fake driver's relays always obey, so a burner running against its command is only reached here.
 export function buildSystemStatusWithBurnerStuckOn(now: Date): SystemStatus {

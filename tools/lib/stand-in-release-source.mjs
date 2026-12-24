@@ -1,7 +1,7 @@
 // A stand-in for a box's tempestas apt source and its mirror, for a stack with the fake driver.
 // Usage: node tools/lib/stand-in-release-source.mjs <folder> <port> <release version>...
 // Signs each index with a throwaway key, serves the first release, and moves to the next on POST /stand-in/next-release.
-// Writes the apt source, keyring, upgrade status and Sync now folder the server is pointed at with server-settings.env.
+// Writes the apt source, keyring, upgrade status and request folder and Sync now folder the server is pointed at with server-settings.env.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -124,6 +124,8 @@ function writeServerSettings(folder, port, keyring) {
     sourceFile,
     `Types: deb\nURIs: http://127.0.0.1:${port}/release/\nSuites: ./\nSigned-By: ${keyring}\n`,
   );
+  const upgradeRequestFolder = join(folder, 'upgrade-requests');
+  mkdirSync(upgradeRequestFolder);
   const upgradeStatusFile = join(folder, 'upgrade-status.json');
   writeFileSync(
     upgradeStatusFile,
@@ -142,6 +144,7 @@ function writeServerSettings(folder, port, keyring) {
       `TEMPESTAS_APT_SOURCE_FILE=${sourceFile}`,
       `TEMPESTAS_ARCHIVE_KEYRING=${keyring}`,
       `TEMPESTAS_UPGRADE_STATUS_FILE=${upgradeStatusFile}`,
+      `TEMPESTAS_UPGRADE_REQUESTS=${upgradeRequestFolder}`,
       `TEMPESTAS_MIRROR_SYNC_REQUESTS=${syncRequestFolder}`,
       `TEMPESTAS_SYSTEMD_UNIT_LINKS=${unitLinksFolder}`,
       '',

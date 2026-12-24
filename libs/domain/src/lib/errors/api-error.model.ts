@@ -53,6 +53,12 @@ export enum ApiErrorCode {
   SyncAlreadyRequested = 'SYNC_ALREADY_REQUESTED',
   /** This box has no mirror that takes a Sync now, or its server cannot reach the mirror's request folder; the message says which. */
   SyncNowUnavailable = 'SYNC_NOW_UNAVAILABLE',
+  /** A release request already waits for the upgrade unit, or the unit is installing one. */
+  UpgradeAlreadyRequested = 'UPGRADE_ALREADY_REQUESTED',
+  /** A lights device is on, and an HPS lamp that drops out mid-upgrade needs about 15 minutes to restrike. */
+  UpgradeBlockedByLights = 'UPGRADE_BLOCKED_BY_LIGHTS',
+  /** The server cannot leave a request in the upgrade unit's folder; the message says why. */
+  UpgradeUnavailable = 'UPGRADE_UNAVAILABLE',
   /** An offset that large points to a faulty sensor, not one out of calibration. */
   CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',

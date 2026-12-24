@@ -50,6 +50,8 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   STEP_LOG=/var/log/tempestas-check.log
   BOOT_WAIT_SECONDS=90
   SYNC_REQUEST_FOLDER=/var/lib/tempestas-mirror-sync/requests
+  UPGRADE_REQUEST_FOLDER=/var/lib/tempestas-upgrade/requests
+  UPGRADE_WATCHER=tempestas-upgrade.path
   MIRROR_TIMER_LINK=/etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer
   MIRROR_WATCHER_LINK=/etc/systemd/system/paths.target.wants/tempestas-mirror-sync-request.path
 
@@ -183,6 +185,14 @@ ANSWERS
     [ "${answer%% *}" = "$expected_status" ] || fail "Sync now answered $answer, not $expected_status, $when"
     [[ "${answer#* }" == "$expected_message"* ]] || fail "Sync now answered $answer, not $expected_message, $when"
   }
+  post_upgrade() {
+    "$NODE" -e "fetch(\"http://127.0.0.1:7000/api/system/upgrade\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify({ release: process.argv[1] }) }).then(async (response) => console.log(response.status, (await response.json()).code ?? \"\"))" "$1"
+  }
+  require_upgrade_answer() {
+    local release="$1" expected_answer="$2" when="$3" answer
+    answer="$(post_upgrade "$release")"
+    [ "$answer" = "$expected_answer" ] || fail "an upgrade to $release answered $answer, not $expected_answer, $when"
+  }
   enable_mirror_unit_link() {
     mkdir -p "$(dirname "$1")"
     ln -sf "/lib/systemd/system/$(basename "$1")" "$1"
@@ -265,9 +275,9 @@ ANSWERS
   require_node_kept_to_its_own_topics
   require_node_receives_its_commands
 
-  announce "Sandboxing the server, which may write outside its state only to the mirror'"'"'s Sync now requests"
-  test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "-$SYNC_REQUEST_FOLDER" ||
-    fail "the server unit may write somewhere other than its state and $SYNC_REQUEST_FOLDER"
+  announce "Sandboxing the server, which may write outside its state only to the mirror'"'"'s Sync now requests and the upgrade unit'"'"'s requests"
+  test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "-$SYNC_REQUEST_FOLDER -$UPGRADE_REQUEST_FOLDER" ||
+    fail "the server unit may write somewhere other than its state, $SYNC_REQUEST_FOLDER and $UPGRADE_REQUEST_FOLDER"
   test "$(systemctl show --property=ProtectSystem --value tempestas-server)" = strict || fail "the server unit no longer protects the system"
   write_release_source_for http://127.0.0.1:8642
   require_sync_now_answer 503 "on a box with no mirror, though apt reads one on this box" "This box runs no apt mirror"
@@ -292,6 +302,18 @@ ANSWERS
   rm -rf "${SYNC_REQUEST_FOLDER%/requests}" "$TEMPESTAS_SOURCE_FILE" "$MIRROR_TIMER_LINK" "$MIRROR_WATCHER_LINK"
   systemctl restart tempestas-server
   require_healthy
+
+  announce "Leaving one release request for the upgrade unit from inside the sandbox, with the unit'"'"'s watcher stopped"
+  systemctl stop "$UPGRADE_WATCHER"
+  require_upgrade_answer "0.5.0; rm -rf /" "400 " "for no release version"
+  test ! -e "$UPGRADE_REQUEST_FOLDER/request" || fail "a refused upgrade left a request"
+  require_upgrade_answer 0.5.0 "202 " "with nothing waiting"
+  grep -qxE "system-[0-9a-f-]{36} release 0[.]5[.]0" "$UPGRADE_REQUEST_FOLDER/request" || fail "the upgrade request is not one release line"
+  test "$(stat -c "%a %U" "$UPGRADE_REQUEST_FOLDER/request")" = "600 tempestas" || fail "the upgrade request is not 0600 tempestas"
+  test "$(find "$UPGRADE_REQUEST_FOLDER" -mindepth 1 | wc -l)" = 1 || fail "the upgrade request left a partial file beside it"
+  require_upgrade_answer 0.5.0 "409 UPGRADE_ALREADY_REQUESTED" "while a request waits"
+  rm "$UPGRADE_REQUEST_FOLDER/request"
+  systemctl start "$UPGRADE_WATCHER"
 
   announce "Reconfiguring the new system, which keeps its logins"
   leader_password="$(read_setting MQTT_PASSWORD)"

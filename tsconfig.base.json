@@ -16,7 +16,8 @@
     "baseUrl": ".",
     "paths": {
       "@tempestas/domain": ["libs/domain/src/index.ts"],
-      "@tempestas/release-source": ["libs/release-source/src/index.ts"]
+      "@tempestas/release-source": ["libs/release-source/src/index.ts"],
+      "@tempestas/system-upgrade": ["libs/system-upgrade/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

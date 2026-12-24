@@ -22,17 +22,38 @@ export default [
           allow: ['^.*/eslint(\\.base)?\\.config\\.[cm]?[jt]s$'],
           depConstraints: [
             {
-              // A browser bundle takes only the shared contract, never a Node library.
+              // A browser bundle takes only the shared contract and logic with no framework, never a Node library.
               sourceTag: 'platform:browser',
-              onlyDependOnLibsWithTags: ['type:domain'],
+              onlyDependOnLibsWithTags: ['type:domain', 'type:shared-library'],
             },
             {
               sourceTag: 'type:app',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:node-library'],
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:node-library',
+                'type:shared-library',
+              ],
             },
             {
               sourceTag: 'type:node-library',
               onlyDependOnLibsWithTags: ['type:domain', 'type:node-library'],
+            },
+            {
+              // Plain logic both a browser and the server run, so no framework and nothing of Node's.
+              sourceTag: 'type:shared-library',
+              onlyDependOnLibsWithTags: ['type:domain'],
+              bannedExternalImports: [
+                '@angular/*',
+                '@nestjs/*',
+                'typeorm',
+                'class-validator',
+                'class-transformer',
+                'mqtt',
+                'socket.io',
+                'socket.io-client',
+                'rxjs',
+                'node:*',
+              ],
             },
             {
               sourceTag: 'type:e2e',
