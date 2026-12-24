@@ -5,12 +5,14 @@ import { firstValueFrom } from 'rxjs';
 
 export const SIGN_IN_ADDRESS = '/api/auth/sign-in';
 const HTTP_UNAUTHORIZED = 401;
+export const SESSION_RENEWAL_LOCK = 'hub-session-renewal';
 
 /** Who is signed in, asked of the hub; the session itself lives in HTTP-only cookies the page cannot read. */
 @Injectable({ providedIn: 'root' })
 export class HubAuthService {
   private readonly http = inject(HttpClient);
   private readonly signedInPerson = signal<HubPerson | null>(null);
+  private renewalInFlight: Promise<boolean> | null = null;
 
   readonly person = this.signedInPerson.asReadonly();
 
@@ -38,8 +40,20 @@ export class HubAuthService {
     }
   }
 
-  /** False when the hub will not renew the session, so the person must sign in again. */
-  async renewSession(): Promise<boolean> {
+  /**
+   * False when the hub will not renew the session, so the person must sign in again.
+   * One renewal at a time across every hub tab: the hub ends a session whose refresh token is presented twice.
+   */
+  renewSession(): Promise<boolean> {
+    this.renewalInFlight ??= holdRenewalLock(() =>
+      this.requestRenewal(),
+    ).finally(() => {
+      this.renewalInFlight = null;
+    });
+    return this.renewalInFlight;
+  }
+
+  private async requestRenewal(): Promise<boolean> {
     try {
       await firstValueFrom(this.http.post<void>('/api/auth/refresh', null));
       return true;
@@ -50,6 +64,17 @@ export class HubAuthService {
       throw error;
     }
   }
+}
+
+// Each tab's request waits for the one before it, so it carries the refresh cookie that one was given.
+async function holdRenewalLock(
+  renew: () => Promise<boolean>,
+): Promise<boolean> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) {
+    return renew();
+  }
+  return await locks.request(SESSION_RENEWAL_LOCK, renew);
 }
 
 function isUnauthorized(error: unknown): boolean {

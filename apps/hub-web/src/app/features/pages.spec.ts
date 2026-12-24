@@ -4,6 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import type { ComponentFixture } from '@angular/core/testing';
 import type { HubPerson, HubSite } from '@tempestas/domain';
+import type { SitesFeedEvent } from '../core/hub-sites.service';
 import { Subject } from 'rxjs';
 import { BrowserLocation } from '../core/browser-location';
 import { HubAuthService } from '../core/hub-auth.service';
@@ -19,7 +20,7 @@ function configure(
   visibleSites: HubSite[] = [],
 ) {
   const location = { assign: vi.fn(), replace: vi.fn() };
-  const pushedSites = new Subject<HubSite[]>();
+  const pushedSites = new Subject<SitesFeedEvent>();
   const sites = {
     pushedSites,
     listSites: vi.fn(async () => visibleSites),
@@ -277,16 +278,19 @@ describe('the hub pages', () => {
     const fixture = TestBed.createComponent(SitesPage);
     await render(fixture);
     expect(sites.watchSites).toHaveBeenCalledTimes(1);
-    sites.pushedSites.next([
-      {
-        ...TALDAIN,
-        status: {
-          ...TALDAIN.status,
-          reach: 'unreachable',
-          lastSeenAt: '2026-12-23T12:00:00.000Z',
+    sites.pushedSites.next({
+      kind: 'sites',
+      sites: [
+        {
+          ...TALDAIN,
+          status: {
+            ...TALDAIN.status,
+            reach: 'unreachable',
+            lastSeenAt: '2026-12-23T12:00:00.000Z',
+          },
         },
-      },
-    ]);
+      ],
+    });
     fixture.detectChanges();
     const page: HTMLElement = fixture.nativeElement;
     expect(textOf(page)).toContain('Not seen since 23 Dec');
@@ -305,6 +309,23 @@ describe('the hub pages', () => {
     expect(alert?.textContent).toContain('This list stopped updating');
     expect(textOf(page)).not.toContain('0.4.0 available');
     expect(textOf(page)).toContain(TALDAIN.displayName);
+  });
+
+  it('sites drops every version line while the feed is interrupted, and shows them again with the next list', async () => {
+    const { sites } = configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    sites.pushedSites.next({ kind: 'interrupted' });
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    expect(
+      page.querySelector<HTMLElement>('[role="alert"]')?.textContent,
+    ).toContain('This list is not updating while the hub cannot be reached');
+    expect(textOf(page)).not.toContain('0.4.0 available');
+    sites.pushedSites.next({ kind: 'sites', sites: [TALDAIN] });
+    fixture.detectChanges();
+    expect(page.querySelector('[role="alert"]')).toBeNull();
+    expect(textOf(page)).toContain('0.4.0 available');
   });
 
   it('sites stops listening once the page is gone', async () => {

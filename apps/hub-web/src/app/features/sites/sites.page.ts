@@ -16,11 +16,21 @@ import { Router, RouterLink } from '@angular/router';
 import { HUB_PAGE_PATHS, type HubSite } from '@tempestas/domain';
 import { BrowserLocation } from '../../core/browser-location';
 import { HubAuthService } from '../../core/hub-auth.service';
-import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
+import {
+  describeProblem,
+  HubSitesService,
+  type SitesFeedEvent,
+} from '../../core/hub-sites.service';
 import { describeSiteStatus } from './site-status';
 
-const ENDED_FEED_NOTICE =
-  'This list stopped updating because your hub session ended. Sign in again to see what each site runs now.';
+type FeedState = 'live' | 'interrupted' | 'ended';
+
+const FEED_NOTICES: Record<Exclude<FeedState, 'live'>, string> = {
+  interrupted:
+    'This list is not updating while the hub cannot be reached. It shows what each site runs again once the connection returns.',
+  ended:
+    'This list stopped updating because your hub session ended. Sign in again to see what each site runs now.',
+};
 
 @Component({
   selector: 'hub-sites-page',
@@ -54,8 +64,8 @@ const ENDED_FEED_NOTICE =
                 }}
               </p>
             } @else {
-              @if (!isLive()) {
-                <p class="problem" role="alert">{{ endedFeedNotice }}</p>
+              @if (feedNotice(); as notice) {
+                <p class="problem" role="alert">{{ notice }}</p>
               }
               <ul class="sites" aria-label="Sites">
                 @for (site of visibleSites; track site.slug) {
@@ -120,8 +130,12 @@ export class SitesPage implements OnInit {
   protected readonly sites = signal<HubSite[] | null>(null);
   protected readonly problem = signal<string | null>(null);
   protected readonly openingSlug = signal<string | null>(null);
-  protected readonly isLive = signal(true);
-  protected readonly endedFeedNotice = ENDED_FEED_NOTICE;
+  private readonly feedState = signal<FeedState>('live');
+  protected readonly isLive = computed(() => this.feedState() === 'live');
+  protected readonly feedNotice = computed(() => {
+    const state = this.feedState();
+    return state === 'live' ? null : FEED_NOTICES[state];
+  });
   protected readonly greetingName = computed(
     () => this.person()?.displayName ?? this.person()?.email ?? '',
   );
@@ -143,9 +157,18 @@ export class SitesPage implements OnInit {
       .watchSites()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (sites) => this.sites.set(sites),
-        error: () => this.isLive.set(false),
+        next: (event) => this.follow(event),
+        error: () => this.feedState.set('ended'),
       });
+  }
+
+  private follow(event: SitesFeedEvent): void {
+    if (event.kind === 'interrupted') {
+      this.feedState.set('interrupted');
+      return;
+    }
+    this.sites.set(event.sites);
+    this.feedState.set('live');
   }
 
   // Coming back from a site can restore this page from the back-forward cache, mid-open.

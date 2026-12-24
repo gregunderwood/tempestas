@@ -11,14 +11,14 @@ import { HubAuthService } from './hub-auth.service';
 import { HubSitesService, SitesFeedEndedError } from './hub-sites.service';
 
 const liveSocket = vi.hoisted(() => {
-  const handlers = new Map<string, (payload: unknown) => void>();
+  const handlers = new Map<string, (payload?: unknown) => void>();
   return {
     handlers,
     options: undefined as unknown,
     isClosed: false,
     active: true,
     connectCalls: 0,
-    on(event: string, handler: (payload: unknown) => void) {
+    on(event: string, handler: (payload?: unknown) => void) {
       handlers.set(event, handler);
     },
     emit(event: string, payload?: unknown) {
@@ -86,13 +86,49 @@ describe('HubSitesService', () => {
       path: HUB_LIVE_SOCKET_PATH,
       transports: ['websocket'],
     });
-    liveSocket.handlers.get(HUB_LIVE_EVENTS.sites)?.([TALDAIN]);
-    expect(received).toEqual([[TALDAIN]]);
+    liveSocket.emit(HUB_LIVE_EVENTS.sites, [TALDAIN]);
+    expect(received).toEqual([{ kind: 'sites', sites: [TALDAIN] }]);
     subscription.unsubscribe();
     expect(liveSocket.isClosed).toBe(true);
   });
 
-  it('renews the session once when the hub refuses a reconnect, and again only after a connect', async () => {
+  it('says the list is interrupted when the connection drops, until the next list arrives', () => {
+    const received: unknown[] = [];
+    const subscription = sites
+      .watchSites()
+      .subscribe((event) => received.push(event));
+    liveSocket.emit('disconnect', 'transport close');
+    liveSocket.emit(HUB_LIVE_EVENTS.sites, [TALDAIN]);
+    expect(received).toEqual([
+      { kind: 'interrupted' },
+      { kind: 'sites', sites: [TALDAIN] },
+    ]);
+    expect(auth.renewSession).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
+  it('renews the session and connects again when the hub closes the feed itself', async () => {
+    auth.renewSession.mockResolvedValue(true);
+    liveSocket.active = false;
+    const subscription = sites.watchSites().subscribe();
+    liveSocket.emit('disconnect', 'io server disconnect');
+    await vi.waitFor(() => expect(liveSocket.connectCalls).toBe(1));
+    expect(auth.renewSession).toHaveBeenCalledTimes(1);
+    subscription.unsubscribe();
+  });
+
+  it('ends the feed when the hub closes it and will not renew the session', async () => {
+    auth.renewSession.mockResolvedValue(false);
+    liveSocket.active = false;
+    const ended = new Promise<unknown>((resolve) =>
+      sites.watchSites().subscribe({ error: resolve }),
+    );
+    liveSocket.emit('disconnect', 'io server disconnect');
+    expect(await ended).toBeInstanceOf(SitesFeedEndedError);
+    expect(liveSocket.connectCalls).toBe(0);
+  });
+
+  it('renews the session once when the hub refuses a reconnect, and again only after a list arrives', async () => {
     auth.renewSession.mockResolvedValue(true);
     const subscription = sites.watchSites().subscribe();
     liveSocket.emit('connect_error');
@@ -103,6 +139,10 @@ describe('HubSitesService', () => {
     expect(auth.renewSession).toHaveBeenCalledTimes(1);
     expect(liveSocket.connectCalls).toBe(0);
     liveSocket.emit('connect');
+    liveSocket.emit('connect_error');
+    await Promise.resolve();
+    expect(auth.renewSession).toHaveBeenCalledTimes(1);
+    liveSocket.emit(HUB_LIVE_EVENTS.sites, [TALDAIN]);
     liveSocket.emit('connect_error');
     await vi.waitFor(() => expect(auth.renewSession).toHaveBeenCalledTimes(2));
     subscription.unsubscribe();

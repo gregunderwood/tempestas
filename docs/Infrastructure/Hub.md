@@ -84,10 +84,9 @@ URLs. A site's subdomain gets its own cookie from a single-use ticket instead; s
 - **An access cookie** (15 minutes) names the session, signed with `HUB_SESSION_KEY`. Every
   request also checks that the session is live, so the owner's revoke takes effect at once.
 - **A refresh cookie** (14 days) is rotated on every use, and only its hash is stored. A used
-  refresh token coming back means it was copied, so the whole session ends. Two tabs refreshing at
-  the same moment, as when a browser restores both after the access cookie has lapsed, look the same
-  and sign the person out. That fails safe, so there is no grace window for a token just rotated;
-  add one only if it bites.
+  refresh token coming back means it was copied, so the whole session ends, with no grace window
+  for a token just rotated. hub-web renews under a Web Lock its tabs share, so two tabs waking at
+  once take turns, and the second presents the cookie the first was given.
 - **A session expires** when its latest refresh token does, so one abandoned without signing out
   drops off the owner's list after 14 days.
 - **A change must come from the hub's own pages.** Every `POST`, `PUT`, `PATCH` and `DELETE` needs
@@ -126,9 +125,9 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
 
 - **Each site on the sites list carries a `status`**: `reachable`, `unreachable` or `unchecked`,
   with what the leader last said. hub-web shows "0.3.0 · 0.4.0 available", "0.4.0 · up to date",
-  "0.2.0 · release unknown" for a leader too old to say or one with no version, or "Not seen since 23 Dec, 09:00" for a
-  site the last read did not reach, with no version, since one from before it went quiet would read
-  as current. A viewer sees it only for the sites they hold a grant on, and nothing here offers an
+  "0.2.0 · release unknown" for a leader too old to say, "Version not known · release unknown" for
+  one with no version, or "Not seen since 23 Dec, 09:00" for a site the last read did not reach,
+  with no version, since one from before it went quiet would read as current. A viewer sees it only for the sites they hold a grant on, and nothing here offers an
   upgrade: that is started on the box itself.
 - **An answer that is not a 200, not JSON, over 64 KiB, or a contract that is not `major.minor`**
   counts as not reaching the site. A version that could not be a Debian version is dropped.
@@ -138,10 +137,14 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
   live session, checks the session again on every push, closes it when the session ends, and sends
   a fresh list when one of that person's grants is revoked. A site's subdomain never reaches it:
   the same path there is the site's, for the viewer rule to refuse.
-- **A refused reconnect renews the session.** A socket that drops after the 15-minute access
-  cookie has lapsed is refused on reconnect, so hub-web refreshes the session once and the next
-  retry carries the new cookie. When the hub will not refresh it, the page drops every version
-  line and says the list has stopped updating, rather than keep the last list as if it were live.
+- **A dropped feed never reads as live.** While the socket is down the page drops every version
+  line and says the list is not updating, until the hub sends a list again.
+- **A refused reconnect, or the hub closing the feed, renews the session.** A socket that drops
+  after the 15-minute access cookie has lapsed is refused on reconnect, and the hub closes the
+  feed itself when a push finds the session over. Either way hub-web refreshes the session once
+  and connects again with the new cookie. When the hub will not refresh it, as after signing out
+  in another tab or the owner's revoke, the page says the list has stopped updating and the
+  session ended.
 
 | Setting                            | Default | Means                                         |
 | ---------------------------------- | ------- | --------------------------------------------- |

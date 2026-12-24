@@ -19,12 +19,18 @@ const FALLBACK_PROBLEM =
   'The hub could not do that just now. Please try again.';
 const LIVE_TRANSPORTS = ['websocket'];
 
+const SERVER_ENDED_CONNECTION = 'io server disconnect';
+
 /** The sites feed ended because the hub will not renew the session; the list it last sent is no longer current. */
 export class SitesFeedEndedError extends Error {
   constructor() {
     super('The hub ended the session, so the sites list is no longer live.');
   }
 }
+
+/** The whole list the hub pushed, or word that the feed dropped and the list on screen is no longer current. */
+export type SitesFeedEvent =
+  { kind: 'sites'; sites: HubSite[] } | { kind: 'interrupted' };
 
 /** The sites a person may see, and, for the owner, who may view each one. */
 @Injectable({ providedIn: 'root' })
@@ -38,51 +44,65 @@ export class HubSitesService {
 
   /**
    * The whole list again each time the hub's health reads change it, while subscribed; the hub sends it on connect too.
-   * A refused reconnect renews the session once; it errors with SitesFeedEndedError when the hub will not renew it.
+   * A dropped connection says so until the next list arrives. A refused reconnect, or the hub closing the feed, renews
+   * the session once; it errors with SitesFeedEndedError when the hub will not renew it.
    */
-  watchSites(): Observable<HubSite[]> {
-    return new Observable<HubSite[]>((subscriber) => {
+  watchSites(): Observable<SitesFeedEvent> {
+    return new Observable<SitesFeedEvent>((subscriber) => {
       const socket = io({
         path: HUB_LIVE_SOCKET_PATH,
         transports: LIVE_TRANSPORTS,
       });
-      socket.on(HUB_LIVE_EVENTS.sites, (sites: HubSite[]) =>
-        subscriber.next(sites),
-      );
-      this.renewSessionWhenRefused(socket, () =>
+      const renewal = this.renewSessionOncePerAdmission(socket, () =>
         subscriber.error(new SitesFeedEndedError()),
       );
+      socket.on(HUB_LIVE_EVENTS.sites, (sites: HubSite[]) => {
+        renewal.markAdmitted();
+        subscriber.next({ kind: 'sites', sites });
+      });
+      socket.on('connect_error', () => renewal.renew());
+      socket.on('disconnect', (reason: string) => {
+        subscriber.next({ kind: 'interrupted' });
+        if (reason === SERVER_ENDED_CONNECTION) {
+          renewal.renew();
+        }
+      });
       return () => socket.close();
     });
   }
 
-  // Renews once per run of refusals, so a hub that keeps refusing is not asked for a session on every retry.
-  private renewSessionWhenRefused(socket: Socket, endFeed: () => void): void {
-    const renewal = { isRenewing: false, hasRenewedSinceConnect: false };
-    socket.on('connect', () => {
-      renewal.hasRenewedSinceConnect = false;
-    });
-    socket.on('connect_error', () => {
-      if (renewal.isRenewing || renewal.hasRenewedSinceConnect) {
-        return;
-      }
-      renewal.isRenewing = true;
-      void this.renewSessionFor(socket).then(
-        (isRenewed) => {
-          renewal.isRenewing = false;
-          renewal.hasRenewedSinceConnect = isRenewed;
-          if (!isRenewed) {
-            endFeed();
-          }
-        },
-        () => {
-          renewal.isRenewing = false;
-        },
-      );
-    });
+  // Renews at most once between lists, so a hub that keeps refusing is not asked for a session on every retry.
+  private renewSessionOncePerAdmission(
+    socket: Socket,
+    endFeed: () => void,
+  ): { renew: () => void; markAdmitted: () => void } {
+    const renewal = { isRenewing: false, hasRenewedSinceAdmitted: false };
+    return {
+      markAdmitted: () => {
+        renewal.hasRenewedSinceAdmitted = false;
+      },
+      renew: () => {
+        if (renewal.isRenewing || renewal.hasRenewedSinceAdmitted) {
+          return;
+        }
+        renewal.isRenewing = true;
+        void this.renewSessionFor(socket).then(
+          (isRenewed) => {
+            renewal.isRenewing = false;
+            renewal.hasRenewedSinceAdmitted = isRenewed;
+            if (!isRenewed) {
+              endFeed();
+            }
+          },
+          () => {
+            renewal.isRenewing = false;
+          },
+        );
+      },
+    };
   }
 
-  // The browser sends the renewed cookie on the next upgrade; a socket that gave up retrying is started again.
+  // The browser sends the renewed cookie on the next upgrade; a socket the hub closed, or that gave up retrying, is started again.
   private async renewSessionFor(socket: Socket): Promise<boolean> {
     const isRenewed = await this.auth.renewSession();
     if (isRenewed && !socket.active) {
