@@ -49,10 +49,14 @@ function describeRelease(status: SystemStatus): string {
   const pending = release.pendingUpgrade
     ? `, request ${release.pendingUpgrade.request} waits`
     : '';
+  const unitFirst = release.unitFirstUpgrade;
+  const asked = unitFirst?.isReleaseRequested
+    ? `, request ${unitFirst.request} asked for`
+    : '';
   const outcome = lastUpgrade
     ? `, last upgrade ${lastUpgrade.request} ${lastUpgrade.state}`
     : '';
-  return `runs ${release.runningVersion}${pending}${outcome}`;
+  return `runs ${release.runningVersion}${pending}${asked}${outcome}`;
 }
 
 /** Every socket open and close, every system status, and every API request, from the press on. */
@@ -223,12 +227,17 @@ test('on a box whose upgrade unit predates release requests, the page upgrades t
   const unitInstalled = timeline.findIndex((entry) =>
     entry.detail.includes(`last upgrade ${unitRequest} installed`),
   );
-  const releaseWaits = timeline.findIndex((entry) =>
-    entry.detail.includes(`request ${request} waits`),
+  // The stand-in unit can take the release request within one read, so it may first show as taken.
+  const releaseRequested = timeline.findIndex((entry) =>
+    [
+      `request ${request} waits`,
+      `request ${request} asked for`,
+      `last upgrade ${request} `,
+    ].some((named) => entry.detail.includes(named)),
   );
   expect(unitInstalled, 'the unit step installs').not.toBe(-1);
   expect(
-    releaseWaits,
+    releaseRequested,
     'the server leaves the release request after the unit step',
   ).toBeGreaterThan(unitInstalled);
   await expect(page.locator('temp-system-page')).not.toContainText(
