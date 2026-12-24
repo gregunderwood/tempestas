@@ -11,9 +11,13 @@ import { extname, join, normalize } from 'node:path';
 import { REALTIME_EVENTS } from '@tempestas/domain';
 import { Server as SocketServer } from 'socket.io';
 import {
+  buildFakeHealthReport,
   buildFakeLeaderAnswers,
   buildFakeReading,
+  DEFAULT_FAKE_LEADER_HEALTH,
+  type FakeLeaderHealth,
 } from './fake-leader-answers';
+import { LEADER_HEALTH_PATH } from '../app/sites/leader-health-request';
 
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
@@ -47,6 +51,7 @@ export interface FakeLeaderOptions {
   /** The built dashboard, such as dist/apps/web/browser; a placeholder page is served without one. */
   dashboardDirectory?: string;
   readingIntervalMs?: number;
+  health?: FakeLeaderHealth;
   onRequest?: (request: RecordedLeaderRequest) => void;
 }
 
@@ -54,6 +59,8 @@ export interface RunningFakeLeader {
   port: number;
   /** Every request that reached the leader, socket requests included, in order. */
   requests: RecordedLeaderRequest[];
+  health(): FakeLeaderHealth;
+  changeHealth(changes: Partial<FakeLeaderHealth>): void;
   countConnectedSockets(): number;
   stop(): Promise<void>;
 }
@@ -64,6 +71,11 @@ export async function startFakeLeader(
 ): Promise<RunningFakeLeader> {
   const requests: RecordedLeaderRequest[] = [];
   const answers = buildFakeLeaderAnswers();
+  let health = options.health ?? DEFAULT_FAKE_LEADER_HEALTH;
+  const answerHealth = (): void => {
+    answers.set(LEADER_HEALTH_PATH, buildFakeHealthReport(health, new Date()));
+  };
+  answerHealth();
   const server = createServer((request, response) =>
     answer(request, response, answers, options.dashboardDirectory),
   );
@@ -86,6 +98,11 @@ export async function startFakeLeader(
   return {
     port: (server.address() as AddressInfo).port,
     requests,
+    health: () => health,
+    changeHealth: (changes) => {
+      health = { ...health, ...changes };
+      answerHealth();
+    },
     countConnectedSockets: () => sockets.of('/').sockets.size,
     stop: async () => {
       clearInterval(pushReadings);

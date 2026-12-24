@@ -2,6 +2,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import {
   ApiErrorCode,
+  HUB_LIVE_EVENTS,
+  HUB_LIVE_SOCKET_PATH,
   type HubPerson,
   type HubSessionSummary,
   type HubSite,
@@ -11,7 +13,7 @@ import {
 import { REALTIME_EVENTS } from '@tempestas/domain';
 import { DataSource } from 'typeorm';
 import { createServer } from 'node:net';
-import type { Socket } from 'socket.io-client';
+import { io, type Socket } from 'socket.io-client';
 import {
   type RunningFakeLeader,
   startFakeLeader,
@@ -37,6 +39,7 @@ import type { HubConfig } from './config/hub-config';
 import { configureHubApp, HUB_APP_OPTIONS } from './hub-app';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './auth/session-cookies';
 import { PeopleService } from './people/people.service';
+import { SiteHealthService } from './sites/site-health.service';
 import { SitesService } from './sites/sites.service';
 
 const DATABASE = 'hub_api';
@@ -87,6 +90,7 @@ describe('the hub API, signed in through the fake issuer', () => {
       HUB_PUBLIC_ORIGIN: origin.href,
       HUB_SITE_ORIGIN: `http://localhost:${port}`,
       HUB_LEADER_PORT: String(leader.port),
+      HUB_SITE_HEALTH_TIMEOUT_SECONDS: '1',
       HUB_OWNER_EMAIL: OWNER,
       HUB_SESSION_KEY: 'a-session-key-for-the-api-spec-that-is-long-enough',
       OIDC_ISSUER_URL: issuer.issuerUrl.href,
@@ -859,13 +863,62 @@ describe('the hub API, signed in through the fake issuer', () => {
       const watcherSites = (await (
         await request('/api/sites', watcher)
       ).json()) as HubSite[];
-      expect(watcherSites).toEqual([
+      expect(watcherSites).toMatchObject([
         {
           slug: 'north-greenhouse',
           displayName: 'North greenhouse',
           hasViewerGrant: true,
         },
       ]);
+    });
+
+    it("reads each leader's health into the sites list, asking the leader nothing else", async () => {
+      await app.get(SiteHealthService).refreshAll();
+      const [north] = (await (
+        await request('/api/sites', watcher)
+      ).json()) as HubSite[];
+      expect(north.status).toMatchObject({
+        reach: 'reachable',
+        productVersion: '0.4.0',
+        hubContract: '1.1',
+        availableRelease: null,
+        reportsRelease: true,
+      });
+      expect(
+        leader.requests.map(({ method, path }) => `${method} ${path}`),
+      ).toEqual(['GET /api/health', 'GET /api/health']);
+      const owners = (await (
+        await request('/api/sites', owner)
+      ).json()) as HubSite[];
+      expect(owners.find((site) => site.slug === 'taldain')?.status.reach).toBe(
+        'unreachable',
+      );
+    });
+
+    it('pushes the signed-in watcher their sites over the sites feed, and only from the hub’s own pages', async () => {
+      const feedSocket = (originHeader: string): Socket => {
+        const socket = io(origin.origin, {
+          path: HUB_LIVE_SOCKET_PATH,
+          transports: ['websocket'],
+          extraHeaders: {
+            origin: originHeader,
+            cookie: `${ACCESS_COOKIE}=${watcher.get(ACCESS_COOKIE) ?? ''}`,
+          },
+          reconnection: false,
+          forceNew: true,
+        });
+        openSockets.push(socket);
+        return socket;
+      };
+      const pushed = (await waitForEvent(
+        feedSocket(origin.origin),
+        HUB_LIVE_EVENTS.sites,
+      )) as HubSite[];
+      expect(pushed.map((site) => site.slug)).toEqual(['north-greenhouse']);
+      const fromSite = feedSocket(`http://${NORTH_HOST}:${port}`);
+      await expect(
+        waitForEvent(fromSite, 'connect_error'),
+      ).resolves.toBeDefined();
     });
   });
 });

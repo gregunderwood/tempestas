@@ -13,7 +13,7 @@ import { Repository } from 'typeorm';
 import { isUniqueViolation } from '../common/postgres-errors';
 import type { PersonEntity } from '../people/models';
 import { toHubManagedSite, toHubSite } from './hub-site';
-import { SiteEntity, SiteGrantEntity } from './models';
+import { SiteEntity, SiteGrantEntity, SiteHealthEntity } from './models';
 import {
   findSiteEntryProblem,
   type SiteEntry,
@@ -35,6 +35,8 @@ export class SitesService {
     private readonly sites: Repository<SiteEntity>,
     @InjectRepository(SiteGrantEntity)
     private readonly grants: Repository<SiteGrantEntity>,
+    @InjectRepository(SiteHealthEntity)
+    private readonly health: Repository<SiteHealthEntity>,
   ) {}
 
   async enter(entry: SiteEntry): Promise<HubManagedSite> {
@@ -83,9 +85,17 @@ export class SitesService {
     const grantedSites = await this.listGrantedSites(person.id);
     const grantedSiteIds = new Set(grantedSites.map((site) => site.id));
     const visibleSites = person.isOwner ? await this.listAll() : grantedSites;
+    const healthBySite = await this.mapHealthBySite();
     return visibleSites
-      .map((site) => toHubSite(site, grantedSiteIds.has(site.id)))
+      .map((site) =>
+        toHubSite(site, grantedSiteIds.has(site.id), healthBySite.get(site.id)),
+      )
       .sort((left, right) => left.slug.localeCompare(right.slug));
+  }
+
+  private async mapHealthBySite(): Promise<Map<string, SiteHealthEntity>> {
+    const records = await this.health.find();
+    return new Map(records.map((record) => [record.siteId, record]));
   }
 }
 

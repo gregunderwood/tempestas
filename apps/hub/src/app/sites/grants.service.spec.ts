@@ -40,6 +40,7 @@ describe('GrantsService', () => {
       new SitesService(
         tables.sites.asRepository(),
         tables.grants.asRepository(),
+        tables.siteHealth.asRepository(),
       ),
       new PeopleService(tables.people.asRepository(), tables.clock),
       tables.grants.asRepository(),

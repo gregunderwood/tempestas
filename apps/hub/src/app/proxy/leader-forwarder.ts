@@ -4,11 +4,11 @@ import {
   type IncomingMessage,
   request as requestFromLeader,
 } from 'node:http';
-import { isIPv6 } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { Request, Response } from 'express';
 import { HUB_CONFIG } from '../config/config.module';
 import type { HubConfig } from '../config/hub-config';
+import { formatLeaderHost } from '../sites/site-address';
 import {
   buildLeaderHeaders,
   buildLeaderUpgradeHeaders,
@@ -128,9 +128,7 @@ export class LeaderForwarder {
   }
 
   private leaderHost(viewer: SiteViewer): string {
-    const address = viewer.site.leaderAddress;
-    const host = isIPv6(address) ? `[${address}]` : address;
-    return `${host}:${this.config.leaderPort}`;
+    return formatLeaderHost(viewer.site.leaderAddress, this.config.leaderPort);
   }
 
   private warnUnreachable(viewer: SiteViewer, error: Error): void {

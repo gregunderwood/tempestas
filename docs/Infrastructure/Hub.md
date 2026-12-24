@@ -13,8 +13,9 @@ this monorepo:
 - **`apps/hub-web`**, Angular, with the sign-in page, the sites a person may open, the owner's
   access page and the refusal page.
 
-It reaches a site's leader only through its proxy, and only to look: `GET` and `HEAD`, and the
-dashboard's socket. It never talks to a node or the broker. The proxy is the system's first route
+It reaches a site's leader only to look: through its proxy, `GET` and `HEAD` and the dashboard's
+socket, and on its own account, `GET /api/health` every few minutes for the sites list. It never
+talks to a node or the broker. The proxy is the system's first route
 from the internet, and [Safety](../Safety.md#the-hubs-way-in-from-the-internet) says what it
 allows and refuses.
 
@@ -28,6 +29,8 @@ allows and refuses.
 - [../../apps/hub/src/app/tickets/site-tickets.service.ts](../../apps/hub/src/app/tickets/site-tickets.service.ts): hand-off tickets
 - [../../apps/hub/src/app/sites/grants.service.ts](../../apps/hub/src/app/sites/grants.service.ts): who may view which site, and the history of every grant and revoke
 - [../../apps/hub/src/app/sites/site-hand-off.service.ts](../../apps/hub/src/app/sites/site-hand-off.service.ts): the only way to and through a site's ticket
+- [../../apps/hub/src/app/sites/site-health.service.ts](../../apps/hub/src/app/sites/site-health.service.ts): the hub's health read of every leader, and what it keeps
+- [../../apps/hub/src/app/sites/sites-feed.ts](../../apps/hub/src/app/sites/sites-feed.ts): the hub's own socket, which pushes each person their sites list
 - [../../apps/hub/src/app/proxy/viewer-rule.ts](../../apps/hub/src/app/proxy/viewer-rule.ts): the only requests a viewer may send a leader
 - [../../apps/hub/src/app/proxy/site-request-handler.ts](../../apps/hub/src/app/proxy/site-request-handler.ts): everything on a site's subdomain, in order
 - [../../apps/hub/src/app/proxy/site-access.service.ts](../../apps/hub/src/app/proxy/site-access.service.ts): who may look at a site, checked on every request
@@ -84,10 +87,9 @@ URLs. A site's subdomain gets its own cookie from a single-use ticket instead; s
 - **An access cookie** (15 minutes) names the session, signed with `HUB_SESSION_KEY`. Every
   request also checks that the session is live, so the owner's revoke takes effect at once.
 - **A refresh cookie** (14 days) is rotated on every use, and only its hash is stored. A used
-  refresh token coming back means it was copied, so the whole session ends. Two tabs refreshing at
-  the same moment, as when a browser restores both after the access cookie has lapsed, look the same
-  and sign the person out. That fails safe, so there is no grace window for a token just rotated;
-  add one only if it bites.
+  refresh token coming back means it was copied, so the whole session ends, with no grace window
+  for a token just rotated. hub-web renews under a Web Lock its tabs share, so two tabs waking at
+  once take turns, and the second presents the cookie the first was given.
 - **A session expires** when its latest refresh token does, so one abandoned without signing out
   drops off the owner's list after 14 days.
 - **A change must come from the hub's own pages.** Every `POST`, `PUT`, `PATCH` and `DELETE` needs
@@ -115,6 +117,47 @@ can change anything at a site through the hub; the owner does that over Tailscal
   else gets 403 `SITE_ACCESS_DENIED` and no ticket row is written; an unknown site is 404. Issuing
   holds the grant row `FOR SHARE`, so a revoke at the same moment waits and then deletes the
   ticket.
+
+### What each site runs
+
+Every three minutes, and once at start, the serving hub asks each leader `GET /api/health` at its
+entered address, with only `Host` and `Accept`, and gives each read five seconds. It keeps one row
+per site in `site_health`: whether the last read answered, when it was checked, when the site was
+last seen, and from the report the `productVersion`, the `hubContract` (1.0 when the leader names
+none) and, from `release`, the newer release its apt source offers. A shell command never reads.
+
+- **Each site on the sites list carries a `status`**: `reachable`, `unreachable` or `unchecked`,
+  with what the leader last said. hub-web shows "0.3.0 · 0.4.0 available", "0.4.0 · up to date",
+  "0.2.0 · release unknown" for a leader too old to say, "0.4.0 · release unknown" for a v0.4.0
+  leader, which reports its contract but not yet its release, "Version not known · release unknown"
+  for one with no version, or "Not seen since 23 Dec, 09:00" for a site the last read did not reach,
+  with no version, since one from before it went quiet would read as current. A viewer sees it only
+  for the sites they hold a grant on, and nothing here offers an upgrade: that is started on the box
+  itself.
+- **An answer that is not a 200, not JSON, over 64 KiB, or a contract that is not `major.minor`**
+  counts as not reaching the site. A version that could not be a Debian version is dropped.
+- **The list is pushed, not polled.** hub-web opens a socket.io connection at `/api/live/`,
+  WebSocket only, and gets `hub:sites`, the whole list that person may see, on connect and after
+  every read that changes what a site reports. The hub admits it only from its own origin, with a
+  live session, checks the session again on every push, closes it when the session ends, and sends
+  a fresh list when one of that person's grants is revoked. A site's subdomain never reaches it:
+  the same path there is the site's, for the viewer rule to refuse.
+- **A dropped feed never reads as live.** While the socket is down, or has not yet connected, the
+  page drops every version line and says the list is not updating, until the hub sends a list.
+- **A refused connection, or the hub closing the feed, renews a lapsed session.** A socket that
+  drops after the 15-minute access cookie has lapsed is refused on reconnect, and the hub closes the
+  feed itself when a push finds the session over. A refused WebSocket looks the same as one a
+  network blocked, so on a failed connection hub-web first asks `/api/auth/me` whether the session
+  still holds, and renews only when it does not. Either way hub-web refreshes the session once
+  and connects again with the new cookie, or connects again to retry when the hub cannot be
+  reached to refresh. When the hub will not refresh it, as after signing out in another tab or the
+  owner's revoke, or closes the feed again before sending a list, the page says the list has
+  stopped updating and the session ended.
+
+| Setting                            | Default | Means                                         |
+| ---------------------------------- | ------- | --------------------------------------------- |
+| `HUB_SITE_HEALTH_INTERVAL_SECONDS` | `180`   | how often the hub reads every site's health   |
+| `HUB_SITE_HEALTH_TIMEOUT_SECONDS`  | `5`     | how long one read may take before it gives up |
 
 | Request                                    | Who       | Does                                       |
 | ------------------------------------------ | --------- | ------------------------------------------ |
@@ -196,10 +239,15 @@ It covers three things:
 The leader's other paths stay outside it. The proxy passes them on without knowing them, so
 they change with the leader and its dashboard together.
 
-| Minor | Added                                                                 |
-| ----- | --------------------------------------------------------------------- |
-| 1.0   | The socket, passed on. Every release before the contract was numbered |
-| 1.1   | `/.hub/context`, and `hubContract` in the leader's health report      |
+| Minor | Added                                                                                               |
+| ----- | --------------------------------------------------------------------------------------------------- |
+| 1.0   | The socket, passed on. Every release before the contract was numbered                               |
+| 1.1   | `/.hub/context`, `hubContract` in the leader's health report, and later an optional `release` there |
+
+**`release` is optional within 1.1.** Leaders send it from the release after v0.4.0; v0.4.0 reports
+`hubContract` 1.1 without it. The hub reads `release.available.version` and
+`release.isNewerAvailable` when they are there, and a report without them reads as "release
+unknown", never as up to date, so it needed no new minor.
 
 **The leader reports the contract it speaks** as `hubContract` in `GET /api/health`, beside
 `productVersion`. A leader that reports none is on 1.0.
@@ -212,17 +260,18 @@ node dist/apps/hub/main.js contract-range   # {"major":1,"oldestMinor":0,"newest
 ```
 
 A site on a minor newer than the hub's is still served: its dashboard does without what the hub
-lacks. Nothing reads the range yet. The plan is for the sites list to show each site's
-`hubContract`, and for a hub upgrade to be refused when it would drop a minor that a site still reports.
+lacks. The hub keeps each site's last reported `hubContract` ([What each site runs](#what-each-site-runs)),
+and `GET /api/sites` carries it. Nothing reads the range against it yet: the plan is for a hub
+upgrade to be refused when it would drop a minor that a site still reports.
 
 The rules:
 
 - **A change adds before it removes.** The hub keeps answering every minor a site still reports.
   The dashboard checks that a hub feature is there before using it, as it does with
   `/.hub/context`, and takes any other answer as no hub.
-- **The hub drops an older minor only once no site reports it.** Until the sites list shows each
-  site's `hubContract`, check each site's `GET /api/health`.
-  Raising `HUB_OLDEST_SERVED_MINOR` is that drop.
+- **The hub drops an older minor only once no site reports it.** Each site's `status.hubContract`
+  in `GET /api/sites` says what it last reported; a site not seen for a while may still be on an
+  older one. Raising `HUB_OLDEST_SERVED_MINOR` is that drop.
 - **A PR that touches both sides says when each part reaches people** under `## After merge`: the
   hub's part once its owner upgrades it to the release, a site's once it runs that release.
 
@@ -262,18 +311,26 @@ docker compose up -d
 docker exec tempestas-db psql -U tempestas -c "CREATE DATABASE tempestas_hub"
 cp apps/hub/.env.example apps/hub/.env
 npx nx build hub && node dist/apps/hub/main.js migrate:run
-tools/seed-hub-development.sh   # two made-up sites, invites, viewer on one for the visitor
+tools/seed-hub-development.sh   # five made-up sites, invites, viewer on one for the visitor
 npx nx fake-issuer hub          # an OpenID provider on :7199, no Google needed
-npx nx build web                # optional: the fake leader then serves the real dashboard
-npx nx fake-leader hub          # both sites' leader, on :7300
+npx nx build web                # optional: the fake leaders then serve the real dashboard
+FAKE_LEADER_SITES=seeded npx nx fake-leader hub   # a leader for each seeded site, on :7300
 node dist/apps/hub/main.js      # the hub on :7100, and each site at http://<slug>.localhost:7100
 npx nx serve hub-web            # http://localhost:4300
 ```
 
 The fake leader answers the dashboard's requests with one empty greenhouse, pushes a reading over
-its socket every three seconds, and prints every request it receives, so a refused change can be
-seen not to arrive. The seed enters both made-up sites at `127.0.0.1`, which `HUB_LEADER_PORT`
-in `.env.example` points at it.
+its socket every three seconds, answers `/api/health` with the version and release it is given,
+and prints every request it receives, so a refused change can be seen not to arrive. The seed
+enters six made-up sites, each at its own loopback address on the port `HUB_LEADER_PORT` names,
+as [seeded-leaders.ts](../../apps/hub/src/testing/seeded-leaders.ts) lists them: North and South
+greenhouse a release behind, East greenhouse up to date, Old barn too old to report its contract,
+West greenhouse on 0.4.0, which reports its contract but not its release, and Far field, whose
+address answers nothing and whose last sighting the seed writes itself. The addresses past
+`127.0.0.1` need Linux, which answers on all of `127.0.0.0/8`. With `FAKE_LEADER_CONTROL_PORT` set,
+the fake leaders also listen there for `PUT /leaders/<slug>/health` with the changes, and
+`POST /leaders/<slug>/stop` or `/start`, which is how a walkthrough moves a site to a new release
+or takes it offline while the page watches.
 
 The fake issuer offers five accounts: the owner, an invited visitor, an invited newcomer, a
 stranger nobody invited, and an account whose email is not verified. The seed invites the visitor
@@ -318,9 +375,10 @@ ptah walkthrough --local --app hub              # every hub walkthrough, posted 
 
 Each starts its own throwaway stack, away from the dev stack's ports: the fake sign-in, the hub
 with made-up people, and hub-web, through `tools/hub-showcase-app.sh` for screenshots and API
-examples and `tools/hub-e2e-stack.sh` for walkthroughs. The walkthrough stack also builds the
-dashboard and starts the fake leader, and serves each site at `http://<slug>.localhost:<hub port>`,
-so a walkthrough can open a site through the hub. The walkthroughs live in
+examples and `tools/hub-e2e-stack.sh` for walkthroughs. Both start the seeded fake leaders and
+read their health every two seconds; the walkthrough stack also builds the dashboard for them to
+serve, serves each site at `http://<slug>.localhost:<hub port>`, so a walkthrough can open a site
+through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`. The walkthroughs live in
 `apps/web-e2e/src/hub-walkthroughs/`, apart from the controller's, since they record on that
 stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is
 in [Showcase](../Showcase.md).

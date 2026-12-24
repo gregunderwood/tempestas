@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import { SITE_ENTRY_PATH, SITE_TICKET_QUERY } from '@tempestas/domain';
 import { isDnsLabel } from './site-entry';
 
@@ -37,6 +38,15 @@ export function buildSiteEnterUrl(
   const enterUrl = new URL(SITE_ENTRY_PATH, buildSiteOrigin(slug, siteOrigin));
   enterUrl.searchParams.set(SITE_TICKET_QUERY, ticket);
   return enterUrl.href;
+}
+
+/** The Host a leader is asked with: its tailnet address and port, an IPv6 one bracketed. */
+export function formatLeaderHost(
+  leaderAddress: string,
+  leaderPort: number,
+): string {
+  const host = isIPv6(leaderAddress) ? `[${leaderAddress}]` : leaderAddress;
+  return `${host}${PORT_SEPARATOR}${leaderPort}`;
 }
 
 function readHostName(host: string | undefined): string {

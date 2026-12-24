@@ -25,6 +25,8 @@ HUB_URL=http://127.0.0.1:7100
 NODE=/usr/lib/tempestas-hub/node/bin/node
 STAND_IN_BROKER_URL=mqtt://192.0.2.1:1883
 HEALTH_WAIT_SECONDS=60
+# The update check reverts the newest migration by hand and expects the update to apply it again.
+NEWEST_MIGRATION="$(sed -n 's/^export { \([A-Za-z]*\)[0-9]* }.*/\1/p' "$HERE/apps/hub/src/migrations/index.ts" | tail -n 1)"
 
 source "$HERE/tools/lib/systemd-container.sh"
 
@@ -184,7 +186,7 @@ check_update_across_a_migration() {
   settings_before="$(on_box "sha256sum $HUB_ENVIRONMENT_FILE")"
   on_box "apt-get install -y -qq $CHECK_FOLDER/tempestas-hub-newer.deb >/dev/null 2>&1" || fail "updating the hub failed"
   on_box "test -f $HUB_STATE_FOLDER/applied-migrations-$previous_version.json" || fail "the update did not set the old record aside"
-  on_box "grep -q HubSiteTicketSessions $HUB_RECORD" || fail "the update did not record the migration it applied"
+  on_box "grep -q $NEWEST_MIGRATION $HUB_RECORD" || fail "the update did not record $NEWEST_MIGRATION, the migration it applied"
   [ "$(count_hub_backups)" -gt "$backups_before" ] || fail "the update migrated without a fresh backup"
   [ "$(read_hub_process)" != "$previous_process" ] || fail "the update did not restart the hub"
   [ "$(on_box "sha256sum $HUB_ENVIRONMENT_FILE")" = "$settings_before" ] || fail "the update rewrote hub.env"

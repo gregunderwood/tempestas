@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { configureHubApp, HUB_APP_OPTIONS } from './hub-app';
 import { SiteRequestHandler } from './proxy/site-request-handler';
+import { SitesFeed } from './sites/sites-feed';
 
 const ONE_REQUEST_A_MINUTE = { ttl: 60_000, limit: 1 };
 const HTTP_OK = 200;
@@ -21,6 +22,7 @@ const NO_SITE_HERE = {
     next(),
   handleUpgrade: () => undefined,
 };
+const NO_FEED_HERE = { isFeedUpgrade: () => false };
 
 @Controller('probe')
 class ProbeController {
@@ -41,6 +43,7 @@ describe('the hub behind Caddy', () => {
       providers: [
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         { provide: SiteRequestHandler, useValue: NO_SITE_HERE },
+        { provide: SitesFeed, useValue: NO_FEED_HERE },
       ],
     }).compile();
     app =
@@ -73,7 +76,10 @@ describe('a packaged hub with nothing in front of it', () => {
     peerAddress: string,
   ): Promise<boolean> {
     const moduleRef = await Test.createTestingModule({
-      providers: [{ provide: SiteRequestHandler, useValue: NO_SITE_HERE }],
+      providers: [
+        { provide: SiteRequestHandler, useValue: NO_SITE_HERE },
+        { provide: SitesFeed, useValue: NO_FEED_HERE },
+      ],
     }).compile();
     const app =
       moduleRef.createNestApplication<NestExpressApplication>(HUB_APP_OPTIONS);

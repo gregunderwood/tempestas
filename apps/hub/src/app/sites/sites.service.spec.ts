@@ -17,6 +17,7 @@ describe('SitesService', () => {
     sites = new SitesService(
       tables.sites.asRepository(),
       tables.grants.asRepository(),
+      tables.siteHealth.asRepository(),
     );
   });
 
@@ -87,13 +88,88 @@ describe('SitesService', () => {
       grantedByPersonId: owner.id,
       grantedAt: new Date(),
     });
-    expect(await sites.listVisibleTo(owner)).toEqual([
+    expect(await sites.listVisibleTo(owner)).toMatchObject([
       { slug: 'elantris', displayName: 'Elantris', hasViewerGrant: true },
       { slug: 'taldain', displayName: 'Taldain', hasViewerGrant: false },
     ]);
-    expect(await sites.listVisibleTo(visitor)).toEqual([
+    expect(await sites.listVisibleTo(visitor)).toMatchObject([
       { slug: 'taldain', displayName: 'Taldain', hasViewerGrant: true },
     ]);
     expect(await sites.listVisibleTo(newcomer)).toEqual([]);
+  });
+
+  it('gives each site what its leader last reported, and a site never read as unchecked', async () => {
+    const owner = buildPerson({ id: 'person-owner', isOwner: true });
+    const seenAt = new Date('2026-12-23T09:00:00.000Z');
+    const checkedAt = new Date('2026-12-23T12:00:00.000Z');
+    tables.sites.rows.push(
+      buildSite(),
+      buildSite({ id: 'site-elantris', slug: 'elantris' }),
+      buildSite({ id: 'site-patji', slug: 'patji' }),
+    );
+    tables.siteHealth.rows.push(
+      {
+        siteId: 'site-taldain',
+        isReachable: true,
+        checkedAt,
+        lastSeenAt: checkedAt,
+        productVersion: '0.3.0',
+        hubContract: '1.1',
+        availableRelease: '0.4.0',
+        reportsRelease: true,
+      },
+      {
+        siteId: 'site-elantris',
+        isReachable: false,
+        checkedAt,
+        lastSeenAt: seenAt,
+        productVersion: '0.2.0',
+        hubContract: '1.0',
+        availableRelease: null,
+        reportsRelease: false,
+      },
+    );
+    const statuses = (await sites.listVisibleTo(owner)).map((site) => [
+      site.slug,
+      site.status,
+    ]);
+    expect(statuses).toEqual([
+      [
+        'elantris',
+        {
+          reach: 'unreachable',
+          productVersion: '0.2.0',
+          hubContract: '1.0',
+          availableRelease: null,
+          reportsRelease: false,
+          lastSeenAt: seenAt.toISOString(),
+          checkedAt: checkedAt.toISOString(),
+        },
+      ],
+      [
+        'patji',
+        {
+          reach: 'unchecked',
+          productVersion: null,
+          hubContract: null,
+          availableRelease: null,
+          reportsRelease: false,
+          lastSeenAt: null,
+          checkedAt: null,
+        },
+      ],
+      [
+        'taldain',
+        {
+          reach: 'reachable',
+          productVersion: '0.3.0',
+          hubContract: '1.1',
+          availableRelease: '0.4.0',
+          reportsRelease: true,
+          lastSeenAt: checkedAt.toISOString(),
+          checkedAt: checkedAt.toISOString(),
+        },
+      ],
+    ]);
   });
 });

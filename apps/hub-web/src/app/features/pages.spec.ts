@@ -4,6 +4,8 @@ import { provideRouter, Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import type { ComponentFixture } from '@angular/core/testing';
 import type { HubPerson, HubSite } from '@tempestas/domain';
+import type { SitesFeedEvent } from '../core/hub-sites.service';
+import { Subject } from 'rxjs';
 import { BrowserLocation } from '../core/browser-location';
 import { HubAuthService } from '../core/hub-auth.service';
 import { HubSitesService } from '../core/hub-sites.service';
@@ -18,8 +20,11 @@ function configure(
   visibleSites: HubSite[] = [],
 ) {
   const location = { assign: vi.fn(), replace: vi.fn() };
+  const pushedSites = new Subject<SitesFeedEvent>();
   const sites = {
+    pushedSites,
     listSites: vi.fn(async () => visibleSites),
+    watchSites: vi.fn(() => pushedSites.asObservable()),
     requestTicket: vi.fn(async (slug: string) => ({
       ticket: 'ticket-1',
       enterUrl: `https://${slug}.tempestas.app/.hub/enter?ticket=ticket-1`,
@@ -255,6 +260,82 @@ describe('the hub pages', () => {
     expect(location.replace).not.toHaveBeenCalled();
   });
 
+  it('sites shows each site’s version and the release waiting for it', async () => {
+    configure({ ...OWEN }, [ELANTRIS, TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    const [elantris, taldain] = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(
+        'li.site',
+      ),
+    );
+    expect(textOf(taldain)).toContain('0.3.0 · 0.4.0 available');
+    expect(textOf(elantris)).toContain('0.3.0 · up to date');
+  });
+
+  it('sites follows the list the hub pushes, with no reload and no Open button anywhere new', async () => {
+    const { sites } = configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    expect(sites.watchSites).toHaveBeenCalledTimes(1);
+    sites.pushedSites.next({
+      kind: 'sites',
+      sites: [
+        {
+          ...TALDAIN,
+          status: {
+            ...TALDAIN.status,
+            reach: 'unreachable',
+            lastSeenAt: '2026-12-23T12:00:00.000Z',
+          },
+        },
+      ],
+    });
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    expect(textOf(page)).toContain('Not seen since 23 Dec');
+    expect(textOf(page)).not.toContain('0.4.0 available');
+    expect(sites.listSites).toHaveBeenCalledTimes(1);
+  });
+
+  it('sites drops every version line and says the list is no longer live once the feed ends', async () => {
+    const { sites } = configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    sites.pushedSites.error(new Error('The hub ended the session'));
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    const alert = page.querySelector<HTMLElement>('[role="alert"]');
+    expect(alert?.textContent).toContain('This list stopped updating');
+    expect(textOf(page)).not.toContain('0.4.0 available');
+    expect(textOf(page)).toContain(TALDAIN.displayName);
+  });
+
+  it('sites drops every version line while the feed is interrupted, and shows them again with the next list', async () => {
+    const { sites } = configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    sites.pushedSites.next({ kind: 'interrupted' });
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    expect(
+      page.querySelector<HTMLElement>('[role="alert"]')?.textContent,
+    ).toContain('This list is not updating while the hub cannot be reached');
+    expect(textOf(page)).not.toContain('0.4.0 available');
+    sites.pushedSites.next({ kind: 'sites', sites: [TALDAIN] });
+    fixture.detectChanges();
+    expect(page.querySelector('[role="alert"]')).toBeNull();
+    expect(textOf(page)).toContain('0.4.0 available');
+  });
+
+  it('sites stops listening once the page is gone', async () => {
+    const { sites } = configure(VERA, [TALDAIN]);
+    const fixture = TestBed.createComponent(SitesPage);
+    await render(fixture);
+    fixture.destroy();
+    expect(sites.pushedSites.observed).toBe(false);
+  });
+
   it('sites says so when nothing has been shared yet', async () => {
     configure(VERA, []);
     const fixture = TestBed.createComponent(SitesPage);
@@ -275,5 +356,6 @@ describe('the hub pages', () => {
     const fixture = TestBed.createComponent(SitesPage);
     await render(fixture);
     expect(textOf(fixture.nativeElement)).toContain('The database is away');
+    expect(sites.watchSites).not.toHaveBeenCalled();
   });
 });

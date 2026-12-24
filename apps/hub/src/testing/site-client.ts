@@ -136,8 +136,10 @@ export function connectSiteWebSocket(
   hubPort: number,
   siteHost: string,
   cookie: string,
+  socketPath?: string,
 ): Socket {
   return io(`http://${HUB_ADDRESS}:${hubPort}`, {
+    path: socketPath,
     transports: ['websocket'],
     extraHeaders: { host: `${siteHost}:${hubPort}`, cookie },
     reconnection: false,

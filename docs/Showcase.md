@@ -150,12 +150,13 @@ setting changed, for a state an item names with `app`: `web-without-mirror`
 lights switched on once the serving server's nodes are up) and `web-up-to-date`
 (`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves).
 
-A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It creates a hub database for
-the side, builds and migrates the hub, seeds it with the side's own `tools/seed-hub-development.sh`
-when it has one and otherwise invites the visitor, then starts the fake sign-in 50 above the hub's
-port, the hub, and hub-web. Every account is made up, from the fake issuer's list, so nothing in a
-capture names a real person or host. `tools/hub-showcase-app.sh stop` drops the database. It needs
-only the dev database container, no zone.
+A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It starts the side's fake leaders
+65 above the hub's port, creates a hub database for the side, builds and migrates the hub, seeds it
+with the side's own `tools/seed-hub-development.sh` when it has one and otherwise invites the
+visitor, then starts the fake sign-in 50 above the hub's port, the hub, and hub-web. Every account
+is made up, from the fake issuer's list, so nothing in a capture names a real person or host.
+`tools/hub-showcase-app.sh stop` drops the database. It needs only the dev database container, no
+zone.
 
 ## Paced walkthroughs
 

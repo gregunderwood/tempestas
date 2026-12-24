@@ -3,6 +3,10 @@
 
 readonly ISSUER_PORT_OFFSET=50
 readonly LEADER_PORT_OFFSET=65
+readonly LEADER_CONTROL_PORT_OFFSET=66
+# Short, so a walkthrough sees a leader's change on the sites list within seconds.
+readonly SITE_HEALTH_INTERVAL_SECONDS=2
+readonly SITE_HEALTH_TIMEOUT_SECONDS=1
 readonly HUB_OWNER_EMAIL="owner@example.com"
 readonly HUB_INVITED_EMAIL="visitor@example.com"
 readonly HUB_CLIENT_ID="hub-showcase"
@@ -10,6 +14,7 @@ readonly HUB_CLIENT_SECRET="hub-showcase-secret"
 readonly HUB_SESSION_KEY="showcase-only-session-key-never-used-for-real-0123456789"
 readonly ISSUER_PORT=$((SERVER_PORT + ISSUER_PORT_OFFSET))
 readonly LEADER_PORT=$((SERVER_PORT + LEADER_PORT_OFFSET))
+readonly LEADER_CONTROL_PORT=$((SERVER_PORT + LEADER_CONTROL_PORT_OFFSET))
 
 ISSUER_PROCESS=""
 LEADER_PROCESS=""
@@ -19,6 +24,7 @@ require_hub_ports_free() {
   require_free_port "$WEB_PORT"
   require_free_port "$ISSUER_PORT"
   require_free_port "$LEADER_PORT"
+  require_free_port "$LEADER_CONTROL_PORT"
 }
 
 require_hub_database_absent() {
@@ -78,12 +84,16 @@ build_checkout_dashboard() {
   echo "$CHECKOUT/dist/apps/web/browser"
 }
 
-# Both seeded sites lead to this one fake leader, which serves the dashboard it is given.
+# A fake leader for each seeded site, on its own loopback address, each serving the dashboard it is given.
 start_fake_leader() {
-  local label=$1 dashboard_dir=$2
-  say "Starting the fake leader on port $LEADER_PORT"
+  local label=$1 dashboard_dir=${2:-}
+  # A base checkout's fake leader reads an empty dashboard setting as its own folder, so none is passed.
+  local dashboard_setting=()
+  [[ -z "$dashboard_dir" ]] || dashboard_setting=(FAKE_LEADER_DASHBOARD="$dashboard_dir")
+  say "Starting the fake leaders on port $LEADER_PORT"
   setsid env NX_WORKSPACE_ROOT_PATH="$CHECKOUT" NX_DAEMON=false \
-    FAKE_LEADER_PORT="$LEADER_PORT" FAKE_LEADER_DASHBOARD="$dashboard_dir" \
+    FAKE_LEADER_SITES=seeded FAKE_LEADER_CONTROL_PORT="$LEADER_CONTROL_PORT" \
+    FAKE_LEADER_PORT="$LEADER_PORT" "${dashboard_setting[@]}" \
     bash -c 'cd "$1" && exec npx nx fake-leader hub' _ "$CHECKOUT" \
     >"$WORK_DIR/$label-leader.log" 2>&1 &
   LEADER_PROCESS=$!
@@ -119,7 +129,7 @@ start_hub_web() {
 write_hub_proxy_config() {
   cat >"$WORK_DIR/hub-proxy.json" <<JSON
 {
-  "/api": { "target": "http://localhost:$SERVER_PORT", "secure": false }
+  "/api": { "target": "http://localhost:$SERVER_PORT", "secure": false, "ws": true }
 }
 JSON
 }
@@ -141,6 +151,7 @@ warn_if_hub_still_listening() {
   warn_if_still_listening "$WEB_PORT"
   warn_if_still_listening "$ISSUER_PORT"
   warn_if_still_listening "$LEADER_PORT"
+  warn_if_still_listening "$LEADER_CONTROL_PORT"
 }
 
 # Run from the work folder, so the checkout's own apps/hub/.env is never read.
@@ -165,6 +176,8 @@ hub_environment() {
   echo HUB_PUBLIC_ORIGIN="$(hub_public_origin)"
   echo HUB_SITE_ORIGIN="$(hub_site_origin)"
   echo HUB_LEADER_PORT="$LEADER_PORT"
+  echo HUB_SITE_HEALTH_INTERVAL_SECONDS="$SITE_HEALTH_INTERVAL_SECONDS"
+  echo HUB_SITE_HEALTH_TIMEOUT_SECONDS="$SITE_HEALTH_TIMEOUT_SECONDS"
   echo HUB_OWNER_EMAIL="$HUB_OWNER_EMAIL"
   echo HUB_SESSION_KEY="$HUB_SESSION_KEY"
   echo OIDC_ISSUER_URL="$(issuer_url)"
@@ -199,9 +212,10 @@ tear_down_hub_stack() {
   exit "$exit_status"
 }
 
-# Playwright against the running hub, its public origin in the variable the config reads.
+# Playwright against the running hub, its public origin in the variable the config reads, and the fake leaders' control.
 run_playwright_against_hub() {
   local base_url_variable=$1
   shift
-  env "$base_url_variable=$(hub_public_origin)" npx playwright test --config "$PLAYWRIGHT_CONFIG" "$@"
+  env "$base_url_variable=$(hub_public_origin)" HUB_FAKE_LEADER_CONTROL_URL="http://127.0.0.1:$LEADER_CONTROL_PORT" \
+    npx playwright test --config "$PLAYWRIGHT_CONFIG" "$@"
 }

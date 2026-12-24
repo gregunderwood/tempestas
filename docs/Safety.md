@@ -571,6 +571,15 @@ the policy in [Hub](Infrastructure/Hub.md#the-tailnet) grants `tag:hub` only `tc
 leader: not the broker on 1883, not SSH, not Postgres, not the apt mirror. Nothing may reach
 `tag:hub`. The policy's own tests refuse to save a change that breaks either half.
 
+**The hub's own health read only looks, and carries nobody.** Every few minutes the hub asks each
+leader `GET /api/health` on its own account, to show the site's version on the sites list. That
+request carries only `Host` and `Accept`: no person's cookie, no `Authorization`, no role or person
+header, no body. It is the only request the hub makes of a leader that no viewer asked for, and
+nothing in it can start an upgrade, a Sync now or any other change. An answer the hub cannot read
+as a health report counts as not reaching the site. Proven by
+[site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts), against the
+fake leader's request log.
+
 ⚠ **Adding a handler for an incoming socket message to the leader's realtime gateway opens a
 write path through the hub.** The viewer rule lets the socket through because the gateway only
 sends. A `@SubscribeMessage` handler there must wait for leader-side roles, or the rule must stop
