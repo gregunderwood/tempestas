@@ -11,7 +11,8 @@ import {
 import { actAsOwner, revokeVisitor } from '../support/hub-owner';
 import { walkthrough } from '../support/walkthrough';
 
-const HUB_ADDRESS = process.env['HUB_WALKTHROUGH_BASE_URL'] ?? 'http://localhost:4300';
+const HUB_ADDRESS =
+  process.env['HUB_WALKTHROUGH_BASE_URL'] ?? 'http://localhost:4300';
 const SITE_SLUG = 'north-greenhouse';
 // The fake leader steps CO2 by 3 ppm every three seconds and comes back round every 30.
 const HIGHEST_FAKE_CO2 = '839';
@@ -38,7 +39,10 @@ function signInAs(name: string): Step[] {
 }
 
 // ptah has no step for acting outside the recorded page, so the target does it once, the first time it is looked up.
-function afterDoing(action: (page: Page) => Promise<void>, target: Target): Target {
+function afterDoing(
+  action: (page: Page) => Promise<void>,
+  target: Target,
+): Target {
   let done: Promise<void> | null = null;
   return (page) => {
     // A failure shows as the wait that follows timing out, with this as its cause.

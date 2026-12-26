@@ -15,6 +15,7 @@ import {
   describeLightsOn,
   describeUpgradeProgress,
   findLightsOn,
+  isRefusedForOldUnit,
   isUpgradeFinished,
   type UpgradeProgress,
 } from '@tempestas/system-upgrade';
@@ -22,12 +23,14 @@ import { ApiService } from '../../core/api.service';
 import { HubContextService } from '../../core/hub-context.service';
 import { injectLiveDevices } from '../../core/live-devices';
 import { RealtimeService } from '../../core/realtime.service';
+import { ReleaseNotesText } from './release-notes-text';
 import {
   CHECKOUT_BUILD_WORDS,
   FOLLOWER_RESTART_NOTICE,
   LEADER_FAIL_SAFE_WARNING,
   PACKAGES_ROLLBACK_ADDRESS,
   THROUGH_HUB_NOTICE,
+  UNIT_FIRST_NOTICE,
   UPGRADE_QUESTION,
   describeLastUpgrade,
   describeMirrorOutcome,
@@ -45,6 +48,7 @@ import { injectUpgradeTracker } from './upgrade-tracker';
     MatButtonModule,
     MatCardModule,
     MatProgressBarModule,
+    ReleaseNotesText,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -73,10 +77,10 @@ import { injectUpgradeTracker } from './upgrade-tracker';
                 >
               </h3>
               @if (available.notes; as notes) {
-                <p
+                <temp-release-notes-text
                   class="notes__text"
-                  [textContent]="readNotesBody(notes, available.version)"
-                ></p>
+                  [notes]="readNotesBody(notes, available.version)"
+                />
               } @else {
                 <p class="quiet">The mirror kept no notes for this release.</p>
               }
@@ -102,7 +106,10 @@ import { injectUpgradeTracker } from './upgrade-tracker';
             </div>
           } @else if (release.lastUpgrade; as lastUpgrade) {
             @let words = describeLastUpgrade(lastUpgrade);
-            <div class="last" [class.last--bad]="words.reason !== null">
+            <div
+              class="last"
+              [class.last--bad]="words.reason !== null || isRefusedForOldUnit()"
+            >
               <p class="last__headline">
                 Last upgrade,
                 {{ lastUpgrade.updatedAt | date: 'MMM d, HH:mm' }}:
@@ -121,6 +128,9 @@ import { injectUpgradeTracker } from './upgrade-tracker';
             <p class="quiet" role="note">{{ throughHubNotice }}</p>
           } @else if (offeredRelease(); as offered) {
             <p class="caution" role="note">{{ restartNotice() }}</p>
+            @if (isUnitFirst()) {
+              <p class="unit-first" role="note">{{ unitFirstNotice }}</p>
+            }
             @if (isConfirming()) {
               <p class="question">
                 Upgrade this box to {{ offered }} now? {{ upgradeQuestion }}
@@ -134,7 +144,11 @@ import { injectUpgradeTracker } from './upgrade-tracker';
                   isConfirming() ? upgrade(offered) : isConfirming.set(true)
                 "
               >
-                Upgrade to {{ offered }}
+                @if (isRefusedForOldUnit()) {
+                  Upgrade the upgrade unit, then {{ offered }}
+                } @else {
+                  Upgrade to {{ offered }}
+                }
               </button>
               @if (isConfirming()) {
                 <button mat-button (click)="isConfirming.set(false)">
@@ -248,7 +262,9 @@ import { injectUpgradeTracker } from './upgrade-tracker';
     }
     .notes__text {
       margin: 0;
-      white-space: pre-wrap;
+    }
+    .unit-first {
+      margin: 0 0 0.5rem;
     }
     .progress {
       margin: 0 0 0.75rem;
@@ -310,6 +326,7 @@ export class SystemPage {
   protected readonly describeStillRuns = describeStillRuns;
   protected readonly readNotesBody = readNotesBody;
   protected readonly upgradeQuestion = UPGRADE_QUESTION;
+  protected readonly unitFirstNotice = UNIT_FIRST_NOTICE;
   protected readonly describeUpgradeProgress = describeUpgradeProgress;
   protected readonly isUpgradeFinished = isUpgradeFinished;
 
@@ -333,6 +350,20 @@ export class SystemPage {
       : null;
   });
 
+  // The refusal of a unit older than release requests, seen live or left in status.json, which the unit step gets past.
+  protected readonly isRefusedForOldUnit = computed(() => {
+    const progress = this.progress();
+    if (progress) return progress.isRefusedForOldUnit;
+    const lastUpgrade = this.release()?.lastUpgrade;
+    return lastUpgrade ? isRefusedForOldUnit(lastUpgrade) : false;
+  });
+
+  protected readonly isUnitFirst = computed(
+    () =>
+      this.isRefusedForOldUnit() ||
+      this.release()?.upgradeUnit?.predatesReleaseRequests === true,
+  );
+
   protected readonly lightsOnReason = computed(() => {
     const lightsOn = findLightsOn(this.liveDevices.devices());
     return lightsOn.length > 0 ? describeLightsOn(lightsOn) : null;
@@ -353,8 +384,11 @@ export class SystemPage {
 
   protected upgrade(release: string): void {
     const runningVersion = this.release()?.runningVersion ?? null;
+    const request = this.isRefusedForOldUnit()
+      ? { release, shouldUpgradeUnitFirst: true }
+      : { release };
     this.isSending.set(true);
-    this.api.requestUpgrade({ release }).subscribe({
+    this.api.requestUpgrade(request).subscribe({
       next: (accepted) => {
         this.isSending.set(false);
         this.isConfirming.set(false);
@@ -373,9 +407,15 @@ export class SystemPage {
   }
 
   protected isBadOutcome(progress: UpgradeProgress): boolean {
-    return progress.state === 'failed' || progress.state === 'refused';
+    return BAD_OUTCOMES.includes(progress.state);
   }
 }
+
+const BAD_OUTCOMES: readonly UpgradeProgress['state'][] = [
+  'failed',
+  'refused',
+  'held',
+];
 
 // The mirror records whole seconds, so a sync started in the second of the request counts.
 function floorToSecond(milliseconds: number): number {

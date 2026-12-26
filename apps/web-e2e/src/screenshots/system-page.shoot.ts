@@ -5,6 +5,7 @@ import {
   HUB_SITE_CONTEXT,
   buildSystemStatus,
   buildSystemStatusAfterFailedUpgrade,
+  buildSystemStatusAfterOldUnitRefusal,
 } from '../fixtures/greenhouse';
 import { installFakeRealtimeServer } from '../support/fake-realtime-server';
 import { answerAsTheHub } from '../support/hub-site-context';
@@ -35,6 +36,12 @@ const STATES: Readonly<Record<string, SystemPageState>> = {
     buildStatus: buildSystemStatusAfterFailedUpgrade,
     isThroughHub: false,
     shows: FAILED_UPGRADE_REASON,
+  },
+  'system-page-old-unit-refused': {
+    folder: 'dist/showcase/system-page-old-unit-refused',
+    buildStatus: buildSystemStatusAfterOldUnitRefusal,
+    isThroughHub: false,
+    shows: 'Upgrade the upgrade unit, then 0.5.0',
   },
 };
 

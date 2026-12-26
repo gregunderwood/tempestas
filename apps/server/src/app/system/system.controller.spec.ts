@@ -65,9 +65,11 @@ describe('SystemController', () => {
             ),
             {
               refresh: async () => undefined,
+              noteUnitFirstUpgrade: () => undefined,
             } as unknown as SystemStatusService,
             { findAll: async () => [] } as unknown as DevicesService,
             new SystemClock(),
+            async () => null,
             async () => null,
           ),
         },

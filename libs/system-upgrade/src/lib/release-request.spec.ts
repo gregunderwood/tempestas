@@ -1,6 +1,8 @@
 import {
+  buildUnitStepRequestId,
   buildUpgradeRequestId,
   composeReleaseRequestLine,
+  composeUnitStepRequestLine,
   isRequestableRelease,
   readReleaseRequestLine,
 } from './release-request';
@@ -59,5 +61,31 @@ describe('the request line', () => {
       readReleaseRequestLine('nodes-page-42 tempestas-agent 1.6.0\n'),
     ).toBeNull();
     expect(readReleaseRequestLine('')).toBeNull();
+  });
+});
+
+describe('the unit step line', () => {
+  it('asks for tempestas-upgrade alone, under the release request id with -unit', () => {
+    expect(
+      composeUnitStepRequestLine({
+        request: buildUnitStepRequestId('system-7f3c'),
+        version: '0.5.0~rc.2',
+      }),
+    ).toBe('system-7f3c-unit tempestas-upgrade 0.5.0~rc.2\n');
+  });
+
+  it.each(['0.5.0 tempestas-agent', '0.5.0+', '1:0.5.0', '../0.5.0', ''])(
+    'is never written for the version %j',
+    (version) => {
+      expect(() =>
+        composeUnitStepRequestLine({ request: 'system-1-unit', version }),
+      ).toThrow();
+    },
+  );
+
+  it('reads back as no release request', () => {
+    expect(
+      readReleaseRequestLine('system-7f3c-unit tempestas-upgrade 0.5.0\n'),
+    ).toBeNull();
   });
 });

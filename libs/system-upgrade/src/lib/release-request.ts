@@ -4,9 +4,26 @@ import type { PendingUpgrade } from '@tempestas/domain';
 export const RELEASE_VERSION_PATTERN =
   /^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9A-Za-z]{1,20}(\.[0-9A-Za-z]{1,20}){0,4})?$/;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
+// A tempestas Debian version: no epoch, no revision, and no trailing + or -, which apt would read as install or remove.
+const PACKAGE_VERSION_PATTERN = /^[0-9]([A-Za-z0-9.+~]{0,98}[A-Za-z0-9.~])?$/;
 
 const REQUEST_ID_PREFIX = 'system-';
+const UNIT_STEP_SUFFIX = '-unit';
 const RELEASE_WORD = 'release';
+export const UPGRADE_UNIT_PACKAGE = 'tempestas-upgrade';
+
+/** The first tempestas-upgrade, in dpkg's form, that takes a release request; the packages' Depends name it too. */
+export const FIRST_UNIT_WITH_RELEASE_REQUESTS = '0.5.0~rc.1';
+
+/** What a unit older than release requests says to one: it reads `release` as a package it may not install. */
+export const UNIT_PREDATES_RELEASE_REQUESTS_REASON =
+  'Only a tempestas package can be upgraded.';
+
+/** The one-package request that upgrades the unit before a release request it would refuse. */
+export interface UnitStepRequest {
+  request: string;
+  version: string;
+}
 
 /** A release the upgrade unit takes the form of, such as `0.5.0` or `0.5.0-rc.1`; no v, no build part. */
 export function isRequestableRelease(text: unknown): text is string {
@@ -15,6 +32,28 @@ export function isRequestableRelease(text: unknown): text is string {
 
 export function buildUpgradeRequestId(uniquePart: string): string {
   return `${REQUEST_ID_PREFIX}${uniquePart}`;
+}
+
+/** The unit step's id, beside its release request's, so status.json ties the two together. */
+export function buildUnitStepRequestId(releaseRequest: string): string {
+  return `${releaseRequest}${UNIT_STEP_SUFFIX}`;
+}
+
+export function isRequestablePackageVersion(text: unknown): text is string {
+  return typeof text === 'string' && PACKAGE_VERSION_PATTERN.test(text);
+}
+
+/** The line every upgrade unit takes, the oldest too: `<request id> tempestas-upgrade <version>`. */
+export function composeUnitStepRequestLine(step: UnitStepRequest): string {
+  if (
+    !REQUEST_ID_PATTERN.test(step.request) ||
+    !isRequestablePackageVersion(step.version)
+  ) {
+    throw new Error(
+      `Not a unit step the upgrade unit takes: ${step.request} ${step.version}`,
+    );
+  }
+  return `${step.request} ${UPGRADE_UNIT_PACKAGE} ${step.version}\n`;
 }
 
 /** The one line the upgrade unit reads: `<request id> release <release>`. */

@@ -148,6 +148,8 @@ const SOURCE_THAT_CANNOT_BE_READ: ReleaseStatus = {
   lastUpgrade: null,
   isUpgradeRunning: false,
   pendingUpgrade: null,
+  upgradeUnit: null,
+  unitFirstUpgrade: null,
 };
 
 describe('HealthService', () => {

@@ -59,6 +59,8 @@ export enum ApiErrorCode {
   UpgradeBlockedByLights = 'UPGRADE_BLOCKED_BY_LIGHTS',
   /** The server cannot leave a request in the upgrade unit's folder; the message says why. */
   UpgradeUnavailable = 'UPGRADE_UNAVAILABLE',
+  /** The box's upgrade unit predates release requests, and the release asked for is not the one its source offers. */
+  UpgradeUnitTooOld = 'UPGRADE_UNIT_TOO_OLD',
   /** An offset that large points to a faulty sensor, not one out of calibration. */
   CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',

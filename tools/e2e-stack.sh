@@ -13,8 +13,9 @@ readonly PLAYWRIGHT_CONFIG="${E2E_STACK_PLAYWRIGHT_CONFIG:-apps/web-e2e/playwrig
 readonly OFFERED_AGENT_APP="agent-linux"
 # The simulated Pi runs the first, so the page offers the second, then a roll back to the first.
 readonly OFFERED_AGENT_VERSIONS=(1.2.0 1.2.1)
-# The server runs the first, which the source serves; a spec moves the source to the second while a page stays open.
-readonly STAND_IN_RELEASES=(0.4.0 0.5.0)
+# The server runs the first, which the source serves; specs move the source on while a page stays open, and the
+# unit-first upgrade spec moves the box from the second to the third.
+readonly STAND_IN_RELEASES=(0.4.0 0.5.0 0.6.0)
 readonly RELEASE_SOURCE_PORT="${E2E_STACK_RELEASE_SOURCE_PORT:-$((SERVER_PORT + 400))}"
 
 source "$REPO_ROOT/tools/lib/console.sh"

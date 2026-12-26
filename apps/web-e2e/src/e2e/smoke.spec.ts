@@ -15,6 +15,8 @@ import {
   buildReading,
   buildSystemStatus,
   buildSystemStatusAfterFailedUpgrade,
+  buildSystemStatusAfterOldUnitRefusal,
+  OLD_UNIT_REFUSAL_REASON,
   buildSystemStatusWithBurnerStuckOn,
 } from '../fixtures/greenhouse';
 import {
@@ -260,6 +262,22 @@ test.describe('smoke', () => {
       await expect(
         systemPage.getByRole('button', { name: /roll/i }),
       ).toHaveCount(0);
+    });
+
+    test('after an old upgrade unit refused the release, explains it and offers the unit step', async ({
+      page,
+    }) => {
+      await openAppWithLiveFeed(page, buildSystemStatusAfterOldUnitRefusal);
+      const systemPage = await openSystemPage(page);
+      await expect(systemPage).toContainText(
+        'it is older than release requests, so nothing changed',
+      );
+      await expect(systemPage).not.toContainText(OLD_UNIT_REFUSAL_REASON);
+      await expect(
+        systemPage.getByRole('button', {
+          name: 'Upgrade the upgrade unit, then 0.5.0',
+        }),
+      ).toBeVisible();
     });
   });
 });

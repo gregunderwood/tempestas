@@ -17,6 +17,7 @@ MAINTAINER_SCRIPTS=(config postinst prerm postrm)
 OLDEST_SUPPORTED_POSTGRES=17
 
 source "$HERE/tools/lib/debian-version.sh"
+source "$HERE/tools/lib/release-files.sh"
 source "$HERE/tools/lib/node-runtime.sh"
 
 build_server_and_web() {
@@ -69,7 +70,7 @@ Version: $debian_version
 Architecture: $ARCHITECTURE
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
-Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), mosquitto, passwd, gpgv, tempestas-archive-keyring, tempestas-upgrade, debconf (>= 0.5) | debconf-2.0
+Depends: postgresql (>= $OLDEST_SUPPORTED_POSTGRES), mosquitto, passwd, gpgv, tempestas-archive-keyring, $UPGRADE_PACKAGE_NAME (>= $FIRST_UPGRADE_WITH_RELEASE_REQUESTS), debconf (>= 0.5) | debconf-2.0
 Recommends: tempestas-network-watchdog
 Section: misc
 Priority: optional

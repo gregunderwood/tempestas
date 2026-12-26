@@ -52,7 +52,11 @@ only the file's; dpkg reads the version from inside the package.
 
 The agent package carries the agent's contract version, not the product version, as
 [Packages](Packages.md) describes. The notes are GitHub's, from the pull requests merged since the
-last final release, so `v0.2.0`'s notes include what its release candidates had.
+last final release, so `v0.2.0`'s notes include what its release candidates had. A release that
+needs more said, such as how a box on the last release moves to it, has
+`packaging/release-notes/v<version>.md`, which `tools/publish-release.sh` puts ahead of GitHub's
+notes for the release and each of its candidates. The mirror keeps the notes, so the System page
+shows that text too.
 
 ### The jobs
 

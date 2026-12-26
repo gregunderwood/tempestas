@@ -57,6 +57,29 @@ export interface UpgradeOutcome {
   updatedAt: string;
 }
 
+/** The box's tempestas-upgrade, as dpkg's status lists it. */
+export interface UpgradeUnit {
+  /** Its installed version, such as `0.5.0~rc.1`; null when dpkg's status could not be read or does not list it. */
+  version: string | null;
+  /** True only for a known version older than release requests; such a unit refuses one as no tempestas package. */
+  predatesReleaseRequests: boolean;
+}
+
+/** A release the server asks for once the unit, upgraded first by a one-package request, takes release requests. */
+export interface UnitFirstUpgrade {
+  /** The release request's id, left once the unit step installs. */
+  request: string;
+  release: string;
+  /** The one-package request for tempestas-upgrade left first. */
+  unitRequest: string;
+  /** The tempestas-upgrade version asked for, from the box's signed index. */
+  unitVersion: string;
+  /** Why the server did not go on to ask for the release; null while it waits for the unit step. */
+  heldReason: string | null;
+  /** The release request is left; kept until status.json names it, so no status reads as the second step lost. */
+  isReleaseRequested: boolean;
+}
+
 /** A release request the server left that the upgrade unit has not taken yet. */
 export interface PendingUpgrade {
   request: string;
@@ -81,6 +104,10 @@ export interface ReleaseStatus {
   isUpgradeRunning: boolean;
   /** Null when no release request waits for the upgrade unit. */
   pendingUpgrade: PendingUpgrade | null;
+  /** Null from a server older than this field. */
+  upgradeUnit: UpgradeUnit | null;
+  /** Null when no upgrade goes through the unit first; also from a server older than this field. */
+  unitFirstUpgrade: UnitFirstUpgrade | null;
 }
 
 export interface SyncNowAccepted {
@@ -91,9 +118,13 @@ export interface SyncNowAccepted {
 export interface UpgradeRequest {
   /** A release version without its v, such as `0.5.0` or `0.5.0-rc.1`. */
   release: string;
+  /** Upgrade the unit first even when its version could not be read, as after it refused a release request. */
+  shouldUpgradeUnitFirst?: boolean;
 }
 
 /** Accepted, not done: the root upgrade unit takes the request and reports in status.json. */
 export interface UpgradeAccepted extends PendingUpgrade {
   requestedAt: string;
+  /** The one-package request for tempestas-upgrade left before the release's; null when the release was asked for at once. */
+  unitRequest: string | null;
 }

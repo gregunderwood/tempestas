@@ -1,15 +1,31 @@
 // A stand-in for a box's tempestas apt source and its mirror, for a stack with the fake driver.
 // Usage: node tools/lib/stand-in-release-source.mjs <folder> <port> <release version>...
-// Signs each index with a throwaway key, serves the first release, and moves to the next on POST /stand-in/next-release.
-// Writes the apt source, keyring, upgrade status and request folder and Sync now folder the server is pointed at with server-settings.env.
+// Signs each index with a throwaway key, serves the first release, moves to the next on POST /stand-in/next-release,
+// and serves a listed one on POST /stand-in/serve/<version>. POST /stand-in/old-upgrade-unit puts v0.4.0's unit back.
+// Writes the apt source, keyring, dpkg status, upgrade status and request folder and Sync now folder the server is
+// pointed at with server-settings.env. STAND_IN_UPGRADE_UNIT_VERSION sets the unit dpkg lists, the newest release's by default.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
+import {
+  UPGRADE_UNIT_PACKAGE,
+  toDebianVersion,
+  writeUnitVersion,
+} from './stand-in-dpkg-status.mjs';
 
 const NEXT_RELEASE_PATH = '/stand-in/next-release';
+const SERVE_RELEASE_PATH = /^\/stand-in\/serve\/([0-9A-Za-z.-]+)$/;
+const OLD_UPGRADE_UNIT_PATH = '/stand-in/old-upgrade-unit';
+const OLD_UPGRADE_UNIT_VERSION = '0.4.0';
+const DPKG_STATUS_FILE = 'dpkg-status';
+// Shaped as GitHub generates a release's notes, with placeholder logins and pull requests.
+const CHANGES = [
+  'feat(web): a System page that upgrades the box to a release, with live progress',
+  'fix(upgrade): upgrade an old upgrade unit first, then the release',
+];
 const PACKAGE_SIZE = 1024;
 const ARCHITECTURES = ['amd64', 'arm64'];
 const MIRROR_UNIT_LINKS = [
@@ -63,6 +79,7 @@ function composePackages(version) {
     ),
     describePackage('tempestas-mirror', version, 'all', tag),
     describePackage('tempestas-agent', '1.6.1', 'all', tag),
+    describePackage(UPGRADE_UNIT_PACKAGE, toDebianVersion(version), 'all', tag),
   ].join('\n');
 }
 
@@ -80,6 +97,18 @@ function signIndex(gnupgHome, packages) {
   return runGpg(gnupgHome, ['--clearsign'], release).toString('utf8');
 }
 
+function composeNotes(version) {
+  return [
+    "## What's Changed",
+    ...CHANGES.map(
+      (change, position) =>
+        `* ${change} by @example-owner in https://github.com/example/tempestas/pull/${position + 1}`,
+    ),
+    '',
+    `**Full Changelog**: https://github.com/example/tempestas/compare/v0.4.0...v${version}`,
+  ].join('\n');
+}
+
 function serveRelease(gnupgHome, version) {
   const packages = composePackages(version);
   const syncedAt = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
@@ -90,7 +119,7 @@ function serveRelease(gnupgHome, version) {
       '/release-notes.json',
       JSON.stringify({
         tag: `v${version}`,
-        notes: `## tempestas ${version}\n\nA stand-in release, signed with a throwaway key.`,
+        notes: composeNotes(version),
         publishedAt: syncedAt,
       }),
     ],
@@ -98,7 +127,7 @@ function serveRelease(gnupgHome, version) {
       '/sync-status.json',
       JSON.stringify({
         outcome: 'synced',
-        message: `Serving v${version}: ${ARCHITECTURES.length + 2} packages, each checked against its signed index.`,
+        message: `Serving v${version}: ${ARCHITECTURES.length + 3} packages, each checked against its signed index.`,
         attemptedAt: syncedAt,
         lastSyncedAt: syncedAt,
       }),
@@ -114,7 +143,9 @@ function enableMirrorUnits(unitLinksFolder) {
   }
 }
 
-function writeServerSettings(folder, port, keyring) {
+function writeServerSettings(folder, port, keyring, unitVersion) {
+  const dpkgStatusFile = join(folder, DPKG_STATUS_FILE);
+  writeUnitVersion(dpkgStatusFile, unitVersion);
   const syncRequestFolder = join(folder, 'sync-requests');
   mkdirSync(syncRequestFolder);
   const unitLinksFolder = join(folder, 'systemd-unit-links');
@@ -147,6 +178,7 @@ function writeServerSettings(folder, port, keyring) {
       `TEMPESTAS_UPGRADE_REQUESTS=${upgradeRequestFolder}`,
       `TEMPESTAS_MIRROR_SYNC_REQUESTS=${syncRequestFolder}`,
       `TEMPESTAS_SYSTEMD_UNIT_LINKS=${unitLinksFolder}`,
+      `TEMPESTAS_DPKG_STATUS_FILE=${dpkgStatusFile}`,
       '',
     ].join('\n'),
   );
@@ -162,16 +194,42 @@ if (!folder || !portText || versions.length === 0) {
 
 mkdirSync(folder, { recursive: true });
 const { gnupgHome, keyring } = makeThrowawayKey(folder);
-writeServerSettings(folder, Number(portText), keyring);
+writeServerSettings(
+  folder,
+  Number(portText),
+  keyring,
+  process.env['STAND_IN_UPGRADE_UNIT_VERSION'] ??
+    toDebianVersion(versions[versions.length - 1]),
+);
 let servedIndex = 0;
 let served = serveRelease(gnupgHome, versions[servedIndex]);
 
+function answerServing(response) {
+  response.writeHead(200, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify({ serving: versions[servedIndex] }));
+}
+
+function serveIndex(index) {
+  servedIndex = index;
+  served = serveRelease(gnupgHome, versions[servedIndex]);
+}
+
 createServer((request, response) => {
+  const servedRelease = SERVE_RELEASE_PATH.exec(request.url ?? '')?.[1];
   if (request.method === 'POST' && request.url === NEXT_RELEASE_PATH) {
-    servedIndex = Math.min(servedIndex + 1, versions.length - 1);
-    served = serveRelease(gnupgHome, versions[servedIndex]);
+    serveIndex(Math.min(servedIndex + 1, versions.length - 1));
+    answerServing(response);
+    return;
+  }
+  if (request.method === 'POST' && versions.includes(servedRelease)) {
+    serveIndex(versions.indexOf(servedRelease));
+    answerServing(response);
+    return;
+  }
+  if (request.method === 'POST' && request.url === OLD_UPGRADE_UNIT_PATH) {
+    writeUnitVersion(join(folder, DPKG_STATUS_FILE), OLD_UPGRADE_UNIT_VERSION);
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ serving: versions[servedIndex] }));
+    response.end(JSON.stringify({ unit: OLD_UPGRADE_UNIT_VERSION }));
     return;
   }
   const body = served.get(request.url ?? '');

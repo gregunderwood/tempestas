@@ -4,13 +4,16 @@ import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import {
   DeviceRole,
+  type AvailableRelease,
   type Device,
   type HubSiteContext,
   type ReleaseStatus,
   type SystemStatus,
   type UpgradeAccepted,
   type UpgradeOutcome,
+  type UpgradeRequest,
 } from '@tempestas/domain';
+import { UNIT_PREDATES_RELEASE_REQUESTS_REASON } from '@tempestas/system-upgrade';
 import { ApiService } from '../../core/api.service';
 import { HubContextService } from '../../core/hub-context.service';
 import { RealtimeService } from '../../core/realtime.service';
@@ -21,10 +24,21 @@ import { SystemPage } from './system-page';
 import {
   FOLLOWER_RESTART_NOTICE,
   LEADER_FAIL_SAFE_WARNING,
+  OLD_UNIT_REFUSAL_WORDS,
   THROUGH_HUB_NOTICE,
+  UNIT_FIRST_NOTICE,
 } from './system-words';
 
 const REQUEST_ID = 'system-7f3c';
+const UNIT_REQUEST_ID = `${REQUEST_ID}-unit`;
+// Shaped as GitHub generates a release's notes.
+const GITHUB_NOTES = [
+  "## What's Changed",
+  '* feat(web): a System page by @example-owner in https://github.com/example/tempestas/pull/416',
+  '* fix(upgrade): the unit first by @example-owner in https://github.com/example/tempestas/pull/418',
+  '',
+  '**Full Changelog**: https://github.com/example/tempestas/compare/v0.4.0...v0.5.0',
+].join('\n');
 const NOW = '2026-12-23T20:00:00.000Z';
 
 const HUB_CONTEXT: HubSiteContext = {
@@ -54,7 +68,18 @@ function releaseOf(overrides: Partial<ReleaseStatus> = {}): ReleaseStatus {
     lastUpgrade: null,
     isUpgradeRunning: false,
     pendingUpgrade: null,
+    upgradeUnit: null,
+    unitFirstUpgrade: null,
     ...overrides,
+  };
+}
+
+function availableWithNotes(notes: string): AvailableRelease {
+  return {
+    version: '0.5.0',
+    signedAt: NOW,
+    notes,
+    packages: [{ name: 'tempestas-server', version: '0.5.0' }],
   };
 }
 
@@ -126,6 +151,7 @@ function renderSystemPage(setup: Setup = {}) {
     ),
   });
   const upgradeAnswers = new Subject<UpgradeAccepted>();
+  const requests: UpgradeRequest[] = [];
   const requestedReleases: string[] = [];
   let syncNowRequests = 0;
   TestBed.configureTestingModule({
@@ -137,8 +163,9 @@ function renderSystemPage(setup: Setup = {}) {
         provide: ApiService,
         useValue: {
           fetchDevices: () => of(setup.devices ?? []),
-          requestUpgrade: ({ release }: { release: string }) => {
-            requestedReleases.push(release);
+          requestUpgrade: (request: UpgradeRequest) => {
+            requests.push(request);
+            requestedReleases.push(request.release);
             return upgradeAnswers;
           },
           requestSyncNow: () => {
@@ -164,16 +191,18 @@ function renderSystemPage(setup: Setup = {}) {
   return {
     page,
     requestedReleases,
+    requests,
     syncNowCount: () => syncNowRequests,
     press(buttonText: string): void {
       findButton(page, buttonText).click();
       render();
     },
-    accept(requestedAt = NOW): void {
+    accept(requestedAt = NOW, unitRequest: string | null = null): void {
       upgradeAnswers.next({
         request: REQUEST_ID,
         release: '0.5.0',
         requestedAt,
+        unitRequest,
       });
       render();
     },
@@ -199,7 +228,7 @@ describe('SystemPage', () => {
 
     expect(page.textContent).toContain('This box runs 0.4.0');
     expect(page.textContent).toContain('0.5.0 is available.');
-    expect(page.querySelector('.notes__text')?.textContent).toBe(
+    expect(page.querySelector('.notes__text')?.textContent?.trim()).toBe(
       'A System page.',
     );
     expect(page.textContent).toContain('Serving v0.5.0.');
@@ -312,11 +341,174 @@ describe('SystemPage', () => {
     const notes = '## What changed\n\nA System page.';
     const { page } = renderSystemPage({
       release: releaseOf({
-        available: { ...releaseOf().available!, notes },
+        available: availableWithNotes(notes),
       }),
     });
 
-    expect(page.querySelector('.notes__text')?.textContent).toBe(notes);
+    expect(page.querySelector('.notes__text h4')?.textContent?.trim()).toBe(
+      'What changed',
+    );
+    expect(page.querySelector('.notes__text p')?.textContent?.trim()).toBe(
+      'A System page.',
+    );
+  });
+
+  it('renders GitHub’s markdown notes as formatted text, not raw markdown', () => {
+    const { page } = renderSystemPage({
+      release: releaseOf({
+        available: availableWithNotes(GITHUB_NOTES),
+      }),
+    });
+    const notes = page.querySelector('.notes__text') as HTMLElement;
+
+    expect(notes.querySelector('h4')?.textContent?.trim()).toBe(
+      "What's Changed",
+    );
+    expect(notes.querySelectorAll('li')).toHaveLength(2);
+    expect(notes.querySelector('strong')?.textContent).toBe('Full Changelog');
+    expect(notes.querySelector('p:last-of-type')?.textContent?.trim()).toBe(
+      'Full Changelog: https://github.com/example/tempestas/compare/v0.4.0...v0.5.0',
+    );
+    expect(
+      notes.querySelector(
+        'a[href="https://github.com/example/tempestas/compare/v0.4.0...v0.5.0"]',
+      ),
+    ).not.toBeNull();
+    expect(notes.textContent).not.toMatch(/##|\*\*|^\s*\*/m);
+  });
+
+  it('keeps any HTML in the unsigned notes as text, and links only http(s) addresses', () => {
+    const notes =
+      '<img src="x" onerror="alert(1)"> and [a link](javascript:alert(1)) <script>alert(2)</script>';
+    const { page } = renderSystemPage({
+      release: releaseOf({
+        available: availableWithNotes(notes),
+      }),
+    });
+    const rendered = page.querySelector('.notes__text') as HTMLElement;
+
+    expect(rendered.querySelector('img, script')).toBeNull();
+    expect(rendered.querySelector('a')).toBeNull();
+    expect(rendered.textContent).toContain('<img src="x" onerror="alert(1)">');
+    expect(rendered.textContent).toContain('a link');
+  });
+
+  it('explains a release request refused by a unit older than release requests, with one button that upgrades the unit first', () => {
+    const rendered = renderSystemPage({
+      release: releaseOf({
+        lastUpgrade: outcomeOf({
+          state: 'refused',
+          release: null,
+          reason: UNIT_PREDATES_RELEASE_REQUESTS_REASON,
+          packages: [],
+        }),
+      }),
+    });
+
+    expect(rendered.page.textContent).toContain(OLD_UNIT_REFUSAL_WORDS);
+    expect(rendered.page.querySelector('.last__reason')).toBeNull();
+    expect(rendered.buttonLabels()).toEqual([
+      'Upgrade the upgrade unit, then 0.5.0',
+      'Sync now',
+    ]);
+    rendered.press('Upgrade the upgrade unit, then 0.5.0');
+    rendered.press('Upgrade the upgrade unit, then 0.5.0');
+    expect(rendered.requests).toEqual([
+      { release: '0.5.0', shouldUpgradeUnitFirst: true },
+    ]);
+  });
+
+  it('says the unit is upgraded first when the server knows it predates release requests', () => {
+    const { page, buttonLabels } = renderSystemPage({
+      release: releaseOf({
+        upgradeUnit: { version: '0.4.0', predatesReleaseRequests: true },
+      }),
+    });
+
+    expect(page.textContent).toContain(UNIT_FIRST_NOTICE);
+    expect(buttonLabels()).toEqual(['Upgrade to 0.5.0', 'Sync now']);
+  });
+
+  it('follows an upgrade that upgrades the unit first, then the release, to its outcome', () => {
+    const rendered = renderSystemPage({
+      release: releaseOf({
+        upgradeUnit: { version: '0.4.0', predatesReleaseRequests: true },
+      }),
+    });
+    rendered.press('Upgrade to 0.5.0');
+    rendered.press('Upgrade to 0.5.0');
+    rendered.accept(NOW, UNIT_REQUEST_ID);
+    expect(rendered.page.textContent).toContain(
+      'Upgrading the upgrade unit first',
+    );
+
+    const unitFirstUpgrade = {
+      request: REQUEST_ID,
+      release: '0.5.0',
+      unitRequest: UNIT_REQUEST_ID,
+      unitVersion: '0.5.0',
+      heldReason: null,
+      isReleaseRequested: false,
+    };
+    const unitStep = outcomeOf({
+      request: UNIT_REQUEST_ID,
+      release: null,
+      package: 'tempestas-upgrade',
+      version: '0.5.0',
+      state: 'installed',
+      packages: [],
+    });
+    rendered.push(releaseOf({ unitFirstUpgrade, lastUpgrade: unitStep }));
+    expect(rendered.page.textContent).toContain(
+      'Upgrading the upgrade unit first',
+    );
+    expect(rendered.buttonLabels()).toEqual(['Sync now']);
+
+    rendered.push(
+      releaseOf({
+        pendingUpgrade: { request: REQUEST_ID, release: '0.5.0' },
+        lastUpgrade: unitStep,
+      }),
+    );
+    expect(rendered.page.textContent).toContain('waiting for the upgrade unit');
+
+    rendered.push(releaseOf({ lastUpgrade: outcomeOf({}) }));
+    expect(rendered.page.textContent).toContain('Installing 0.5.0');
+    rendered.push(
+      releaseOf({
+        runningVersion: '0.5.0',
+        isNewerAvailable: false,
+        lastUpgrade: outcomeOf({ state: 'installed' }),
+      }),
+    );
+    expect(rendered.page.textContent).toContain('Installed 0.5.0, was 0.4.0');
+    expect(rendered.page.textContent).not.toContain('refused');
+  });
+
+  it('says why the release was held after the unit step, as a bad outcome', () => {
+    const rendered = renderSystemPage();
+    rendered.press('Upgrade to 0.5.0');
+    rendered.press('Upgrade to 0.5.0');
+    rendered.accept(NOW, UNIT_REQUEST_ID);
+
+    rendered.push(
+      releaseOf({
+        unitFirstUpgrade: {
+          request: REQUEST_ID,
+          release: '0.5.0',
+          unitRequest: UNIT_REQUEST_ID,
+          unitVersion: '0.5.0',
+          heldReason: 'Grow lights is on.',
+          isReleaseRequested: false,
+        },
+      }),
+    );
+
+    expect(
+      rendered.page.querySelector('.progress--bad')?.textContent,
+    ).toContain(
+      'The upgrade unit was upgraded, but 0.5.0 was not asked for: Grow lights is on.',
+    );
   });
 
   it('keeps waiting for the unit when the box’s clock is well behind the browser’s', () => {

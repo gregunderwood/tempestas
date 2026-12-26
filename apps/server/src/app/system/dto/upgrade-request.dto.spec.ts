@@ -10,6 +10,28 @@ function isAcceptedRelease(release: unknown): boolean {
 }
 
 describe('UpgradeRequestDto', () => {
+  it('takes a request to upgrade the unit first', () => {
+    expect(
+      validateSync(
+        plainToInstance(UpgradeRequestDto, {
+          release: '0.5.0',
+          shouldUpgradeUnitFirst: true,
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('refuses anything but a boolean for it', () => {
+    expect(
+      validateSync(
+        plainToInstance(UpgradeRequestDto, {
+          release: '0.5.0',
+          shouldUpgradeUnitFirst: 'yes',
+        }),
+      ),
+    ).not.toEqual([]);
+  });
+
   it.each(['0.5.0', '0.5.0-rc.1'])('takes %s', (release) => {
     expect(isAcceptedRelease(release)).toBe(true);
   });

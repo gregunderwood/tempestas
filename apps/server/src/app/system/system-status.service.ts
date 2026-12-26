@@ -3,6 +3,7 @@ import { Interval } from '@nestjs/schedule';
 import type {
   PendingUpgrade,
   ReleaseStatus,
+  UnitFirstUpgrade,
   UpgradeOutcome,
 } from '@tempestas/domain';
 import {
@@ -13,12 +14,17 @@ import { isUpgradeRunning } from '@tempestas/system-upgrade';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import {
+  describeUpgradeUnit,
+  type InstalledVersionReader,
+} from './dpkg-status';
 import { SystemSettings } from './system-settings';
 
 export const SYSTEM_CLOCK = Symbol('SYSTEM_CLOCK');
 export const RELEASE_SOURCE_READER = Symbol('RELEASE_SOURCE_READER');
 export const UPGRADE_OUTCOME_READER = Symbol('UPGRADE_OUTCOME_READER');
 export const PENDING_UPGRADE_READER = Symbol('PENDING_UPGRADE_READER');
+export const UPGRADE_UNIT_READER = Symbol('UPGRADE_UNIT_READER');
 
 export type ReleaseSourceReader = () => Promise<ReleaseSourceReading>;
 export type UpgradeOutcomeReader = () => Promise<UpgradeOutcome | null>;
@@ -38,6 +44,8 @@ export class SystemStatusService implements OnModuleInit {
   private readAt: Date | null = null;
   private lastUpgrade: UpgradeOutcome | null = null;
   private pendingUpgrade: PendingUpgrade | null = null;
+  private unitVersion: string | null = null;
+  private unitFirstUpgrade: UnitFirstUpgrade | null = null;
   private syncRequestedAt: Date | null = null;
   private isReading = false;
   private publishedStatus: string | null = null;
@@ -53,6 +61,8 @@ export class SystemStatusService implements OnModuleInit {
     private readonly readUpgradeOutcome: UpgradeOutcomeReader,
     @Inject(PENDING_UPGRADE_READER)
     private readonly readPendingUpgrade: PendingUpgradeReader,
+    @Inject(UPGRADE_UNIT_READER)
+    private readonly readUnitVersion: InstalledVersionReader,
   ) {}
 
   // Not awaited, so a missing or slow source never holds up the server's start.
@@ -68,7 +78,9 @@ export class SystemStatusService implements OnModuleInit {
     this.isReading = true;
     try {
       this.lastUpgrade = await this.readUpgradeOutcome().catch(() => null);
+      this.forgetUnitFirstUpgradeOnceReleaseNamed();
       this.pendingUpgrade = await this.readPendingUpgrade().catch(() => null);
+      this.unitVersion = await this.readUnitVersion().catch(() => null);
       if (this.isSourceReadDue(this.clock.now())) {
         await this.readSource();
       }
@@ -85,6 +97,15 @@ export class SystemStatusService implements OnModuleInit {
   /** Reads the source every tick until the mirror records a sync that started after this. */
   noteSyncRequested(requestedAt: Date): void {
     this.syncRequestedAt = requestedAt;
+  }
+
+  /** Kept in memory: a server restarted between the two steps leaves the unit upgraded, and the next press asks for the release. */
+  noteUnitFirstUpgrade(upgrade: UnitFirstUpgrade | null): void {
+    this.unitFirstUpgrade = upgrade;
+  }
+
+  findUnitFirstUpgrade(): UnitFirstUpgrade | null {
+    return this.unitFirstUpgrade;
   }
 
   findReleaseStatus(): ReleaseStatus | null {
@@ -109,7 +130,20 @@ export class SystemStatusService implements OnModuleInit {
         this.clock.now().getTime(),
       ),
       pendingUpgrade: this.pendingUpgrade,
+      upgradeUnit: describeUpgradeUnit(this.unitVersion),
+      unitFirstUpgrade: this.unitFirstUpgrade,
     };
+  }
+
+  // Forgotten only in step with the outcome that names the release request, so no status carries neither.
+  private forgetUnitFirstUpgradeOnceReleaseNamed(): void {
+    const unitFirst = this.unitFirstUpgrade;
+    if (
+      unitFirst?.isReleaseRequested &&
+      this.lastUpgrade?.request === unitFirst.request
+    ) {
+      this.unitFirstUpgrade = null;
+    }
   }
 
   private isSourceReadDue(now: Date): boolean {
