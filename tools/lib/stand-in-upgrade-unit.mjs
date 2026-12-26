@@ -23,6 +23,11 @@ import {
   readUnitVersion,
   writeUnitVersion,
 } from './stand-in-dpkg-status.mjs';
+import {
+  OLD_UNIT_REFUSAL,
+  writeOldUnitRefusal,
+  writeOldUnitStatus,
+} from './old-upgrade-unit-status.mjs';
 
 const REQUEST_FILE = 'request';
 const REQUEST_POLL_MILLISECONDS = 500;
@@ -31,7 +36,6 @@ const INSTALLING_MILLISECONDS = 12_000;
 const RESTART_GAP_MILLISECONDS = 2_000;
 // Long enough for the page to show the unit step before the release's request follows it.
 const UNIT_STEP_MILLISECONDS = 8_000;
-const OLD_UNIT_REFUSAL = 'Only a tempestas package can be upgraded.';
 const SERVER_ANSWER_ATTEMPTS = 120;
 const SERVER_PACKAGE = 'tempestas-server';
 const RELEASE_LINE = /^([A-Za-z0-9][A-Za-z0-9-]{0,63}) release (\S+)$/;
@@ -121,32 +125,17 @@ function writeStatus(request, state, reason, packages) {
   console.log(`stand-in-upgrade-unit: ${state} ${request.release} ${reason}`);
 }
 
-// As v0.4.0's unit wrote status.json: one package's fields, kept empty from the first one it refused.
-function writePackageStatus(
-  request,
-  state,
-  reason,
-  previousVersion,
-  installedVersion,
-) {
-  const partial = `${statusFile}.new`;
-  writeFileSync(
-    partial,
-    JSON.stringify({
-      request: request.id,
-      package: request.package ?? '',
-      version: request.version ?? '',
-      state,
-      reason,
-      previousVersion,
-      installedVersion,
-      updatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
-    }),
-  );
-  renameSync(partial, statusFile);
-  console.log(
-    `stand-in-upgrade-unit: ${state} ${request.package ?? ''} ${reason}`,
-  );
+function writePackageStatus(request, state, previousVersion, installedVersion) {
+  writeOldUnitStatus(statusFile, {
+    request: request.id,
+    packageName: request.package,
+    version: request.version,
+    state,
+    reason: '',
+    previousVersion,
+    installedVersion,
+  });
+  console.log(`stand-in-upgrade-unit: ${state} ${request.package}`);
 }
 
 function describeServerPackage(version, installedVersion) {
@@ -185,26 +174,15 @@ function takeRequest() {
 // A unit upgrading itself restarts no tempestas service, so the server keeps running through it.
 async function upgradeUnit(request) {
   const previousVersion = readUnitVersion(dpkgStatusFile) ?? '';
-  writePackageStatus(
-    request,
-    'installing',
-    '',
-    previousVersion,
-    previousVersion,
-  );
+  writePackageStatus(request, 'installing', previousVersion, previousVersion);
   await sleep(UNIT_STEP_MILLISECONDS);
   writeUnitVersion(dpkgStatusFile, request.version);
-  writePackageStatus(
-    request,
-    'installed',
-    '',
-    previousVersion,
-    request.version,
-  );
+  writePackageStatus(request, 'installed', previousVersion, request.version);
 }
 
 function refuseAsOldUnit(request) {
-  writePackageStatus({ id: request.id }, 'refused', OLD_UNIT_REFUSAL, '', '');
+  writeOldUnitRefusal(statusFile, request.id);
+  console.log(`stand-in-upgrade-unit: refused ${OLD_UNIT_REFUSAL}`);
 }
 
 async function readServedRelease() {

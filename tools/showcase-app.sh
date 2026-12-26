@@ -22,7 +22,6 @@ readonly RELEASE_SOURCE_PORT_OFFSET=400
 # A checkout knows no release of its own, so the server is told it runs one, and the source offers the next.
 readonly RUNNING_RELEASE="${SHOWCASE_RUNNING_RELEASE:-0.4.0}"
 readonly STAND_IN_RELEASES=(0.5.0 0.6.0)
-readonly OLD_UNIT_REFUSAL="Only a tempestas package can be upgraded."
 readonly OLD_UNIT_REFUSED_REQUEST="system-3b1e0c4a"
 readonly LIGHTS_NODE="sim-pi"
 readonly LIGHTS_PIN=4
@@ -113,8 +112,7 @@ leave_old_unit_refusal_when_asked() {
   [[ "${SHOWCASE_OLD_UNIT_REFUSED:-0}" == 1 ]] || return 0
   say "Leaving v0.4.0's unit's refusal of a release request in status.json"
   : >"$RELEASE_SOURCE_FOLDER/dpkg-status"
-  printf '{"request":"%s","package":"","version":"","state":"refused","reason":"%s","previousVersion":"","installedVersion":"","updatedAt":"%s"}' \
-    "$OLD_UNIT_REFUSED_REQUEST" "$OLD_UNIT_REFUSAL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$RELEASE_SOURCE_FOLDER/upgrade-status.json"
+  node "$REPO_ROOT/tools/lib/old-upgrade-unit-status.mjs" refuse "$RELEASE_SOURCE_FOLDER/upgrade-status.json" "$OLD_UNIT_REFUSED_REQUEST"
 }
 
 # A lights device the System page guards against, in the greenhouse, which no rule drives; it takes the spare relay from the heat tape.
