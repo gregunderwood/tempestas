@@ -1,7 +1,8 @@
 #!/bin/bash
 # bench <make-replace-remove|refusals|leak-check> [box]
 # Run as root on a leader: leaves broker-login requests as the tempestas user, in the folder and form the server uses,
-# and prints only login names and outcomes. It removes every login it made. See docs/Safety.md.
+# and prints only login names and outcomes. Its box must be named bench-..., and it removes every login it made.
+# See docs/Safety.md.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -20,7 +21,8 @@ HELPER_UNIT=tempestas-broker-login.service
 SERVER_UNIT=tempestas-server.service
 NODE=/usr/lib/tempestas/node/bin/node
 SERVER_MODULES=/usr/lib/tempestas/server/node_modules
-DEFAULT_BOX=bench-test-box
+BENCH_BOX_PREFIX=bench-
+DEFAULT_BOX="${BENCH_BOX_PREFIX}test-box"
 FOLLOWER_LOGIN_SUFFIX=-server
 ANSWER_WAIT_SECONDS=30
 CONNECT_WAIT_MILLISECONDS=5000
@@ -46,6 +48,12 @@ fail() {
 
 require_root() {
   [ "$(id -u)" = 0 ] || fail "Run the bench as root: sudo $0 $*"
+}
+
+# Any login it finds for its box it removes first, so it takes only a name no real box has.
+require_bench_box() {
+  [[ "$1" == "$BENCH_BOX_PREFIX"?* ]] ||
+    fail "The bench runs only for a box named $BENCH_BOX_PREFIX..., so it never removes a real box's login: $1 is not."
 }
 
 require_leader_with_watcher() {
@@ -379,6 +387,7 @@ prove_no_password_leaks() {
 main() {
   local mode="${1:-}" box="${2:-$DEFAULT_BOX}"
   require_root "$@"
+  require_bench_box "$box"
   # The tempestas user's commands run from here, as sudo's own folder may be one it cannot enter.
   cd /
   require_leader_with_watcher

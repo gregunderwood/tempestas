@@ -10,7 +10,8 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/tempestas/broker-logins/run-broker-login
-TimeoutStartSec=60
+# Under the server's 20 s wait for an answer, so it never makes a login the server has stopped waiting for.
+TimeoutStartSec=15
 PrivateTmp=yes
 ProtectHome=yes
 StandardOutput=journal

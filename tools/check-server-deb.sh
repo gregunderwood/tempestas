@@ -255,6 +255,14 @@ ANSWERS
     done
     fail "the broker-login helper did not answer $1"
   }
+  broker_dynsec() {
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec "$@" 2>&1
+  }
+  define_node_role_as_the_helper_does() (
+    source /usr/lib/tempestas/broker-logins/broker-roles.sh
+    fail_broker_step() { fail "$1"; }
+    define_role "tempestas-node-$1" < <(list_node_permissions "$1")
+  )
   read_broker_clients_and_roles() {
     mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec listClients 2>&1
     mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec listRoles 2>&1
@@ -346,6 +354,12 @@ ANSWERS
   run_broker_login_bench make-replace-remove
   run_broker_login_bench refusals
   run_broker_login_bench leak-check
+  test "$(ask_broker_login_helper "make node patji")" = made || fail "the helper did not make a login for patji"
+  as_tempestas find "$BROKER_LOGIN_FOLDER/passwords" -mindepth 1 -delete
+  ! "$BROKER_LOGIN_BENCH" make-replace-remove patji >>"$STEP_LOG" 2>&1 || fail "the bench ran for patji, whose name does not begin bench-"
+  broker_dynsec getClient patji | grep -q "^Username: patji" || fail "the bench removed patji'"'"'s login"
+  test "$(ask_broker_login_helper "remove node patji")" = removed || fail "the helper did not remove patji'"'"'s login"
+  echo "    bench for patji, whose name does not begin bench-: refused, and patji'"'"'s login kept"
 
   announce "Refusing to hand over or remove a login made by hand with other roles, which stays as it was"
   printf "%s\n%s\n" hand-made-password hand-made-password |
@@ -358,6 +372,23 @@ ANSWERS
   test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "a refused request handed over a password"
   mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient hand-made-box >>"$STEP_LOG" 2>&1
   echo "    replace and remove of hand-made-box, which holds tempestas-leader-server: refused, broker unchanged"
+
+  announce "Refusing to give a node role widened by hand to a new login, or to share or delete one another client holds"
+  broker_dynsec createRole tempestas-node-widened-box >>"$STEP_LOG" 2>&1
+  broker_dynsec addRoleACL tempestas-node-widened-box publishClientSend tempestas/v1/node/+/gpio/set allow >>"$STEP_LOG" 2>&1
+  printf "%s\n%s\n" other-holder-password other-holder-password | broker_dynsec createClient other-holder >>"$STEP_LOG" 2>&1
+  define_node_role_as_the_helper_does shared-box >>"$STEP_LOG" 2>&1
+  broker_dynsec addClientRole other-holder tempestas-node-shared-box >>"$STEP_LOG" 2>&1
+  broker_before="$(read_broker_clients_and_roles)"
+  test "$(ask_broker_login_helper "make node widened-box")" = refused || fail "the helper gave a role widened by hand to a new login"
+  test "$(ask_broker_login_helper "make node shared-box")" = refused || fail "the helper gave a new login a role another client holds"
+  test "$(ask_broker_login_helper "remove node shared-box")" = refused || fail "the helper deleted a role another client holds"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a refused request changed the broker'"'"'s clients or roles"
+  test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "a refused request handed over a password"
+  broker_dynsec deleteClient other-holder >>"$STEP_LOG" 2>&1
+  broker_dynsec deleteRole tempestas-node-shared-box >>"$STEP_LOG" 2>&1
+  broker_dynsec deleteRole tempestas-node-widened-box >>"$STEP_LOG" 2>&1
+  echo "    make for widened-box, and make and remove for shared-box, whose role other-holder holds: refused, broker unchanged"
 
   announce "Sandboxing the server, which may write outside its state only to the request folders of Sync now, the upgrade unit and the broker-login helper, and the helper'"'"'s passwords"
   expected_writable="-$SYNC_REQUEST_FOLDER -$UPGRADE_REQUEST_FOLDER -$BROKER_LOGIN_FOLDER/requests -$BROKER_LOGIN_FOLDER/passwords"

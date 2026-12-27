@@ -342,7 +342,9 @@ removal stops it, and a purge forgets it and its folder.
 
 On a leader, `sudo /usr/lib/tempestas/broker-logins/bench <mode> [box]` leaves requests as the
 `tempestas` user, in the same folder and form the server uses, and prints only login names and
-outcomes. Its box is `bench-test-box` unless one is named, and it removes every login it made.
+outcomes. Its box is `bench-test-box` unless one is named, and it removes every login it made. It
+refuses a box whose name does not begin `bench-`, as it first removes any login it finds for its
+box, so it never disconnects a real box.
 
 - `make-replace-remove` makes the box's node login, shows its client and role appear and that its
   password connects, replaces it so only the new password connects, and removes it. It then makes
