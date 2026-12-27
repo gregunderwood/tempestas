@@ -48,6 +48,7 @@ describe('SiteAccessService', () => {
       tables.sites.asRepository(),
       tables.grants.asRepository(),
       tables.siteHealth.asRepository(),
+      tables.dataSource,
     );
     sessions = new SessionsService(
       tables.sessions.asRepository(),

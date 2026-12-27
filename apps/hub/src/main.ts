@@ -51,6 +51,10 @@ const SHELL_COMMANDS = new Map<string, ShellCommandEntry>([
     },
   ],
   [
+    'remove-site',
+    { usage: 'remove-site <slug>', minimumArguments: 1, run: removeSite },
+  ],
+  [
     'grant-viewer',
     {
       usage: 'grant-viewer <slug> <email>',
@@ -92,6 +96,25 @@ async function enterSite(
     .get(SitesService)
     .enter({ slug, leaderAddress, displayName: displayNameWords.join(' ') });
   return `Entered ${site.slug} (${site.displayName}) at ${site.leaderAddress}`;
+}
+
+async function removeSite(
+  application: INestApplicationContext,
+  [slug]: string[],
+): Promise<string> {
+  const { site, formerViewerEmails } = await application
+    .get(SitesService)
+    .remove(slug);
+  return [
+    `Removed ${site.slug} (${site.displayName}) at ${site.leaderAddress}`,
+    describeEndedAccess(formerViewerEmails),
+  ].join('\n');
+}
+
+function describeEndedAccess(formerViewerEmails: string[]): string {
+  return formerViewerEmails.length === 0
+    ? 'Nobody had access to it'
+    : `Access ended for ${formerViewerEmails.join(', ')}`;
 }
 
 async function grantViewerAsOwner(

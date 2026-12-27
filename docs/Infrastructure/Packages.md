@@ -377,7 +377,7 @@ apt-cache show tempestas-hub | grep X-Tempestas-Hub-Contract   # X-Tempestas-Hub
 /usr/lib/tempestas-hub/hub-web/                   hub-web's pages, which the hub serves itself
 /usr/lib/tempestas-hub/backup-database.sh         run as postgres by tempestas-hub-backup.service
 /usr/lib/tempestas-hub/container-entrypoint.sh    migrates and starts the hub in a container, or runs the command given
-/usr/sbin/tempestas-hub                           the owner's shell commands: invite, add-site, grant-viewer
+/usr/sbin/tempestas-hub                           the owner's shell commands: invite, add-site, remove-site, grant-viewer
 /usr/lib/systemd/system/tempestas-hub.service, tempestas-hub-migrate@.service, tempestas-hub-backup.service
 ```
 
@@ -414,6 +414,9 @@ sudo tempestas-hub invite <email>
 sudo tempestas-hub add-site <slug> <leader address> <display name>
 sudo tempestas-hub grant-viewer <slug> <email>
 ```
+
+`sudo tempestas-hub remove-site <slug>` takes a site away again, as
+[Removing a site](Hub.md#removing-a-site) describes.
 
 A `hub.env` written before the install is kept, and only what it lacks is added, so an
 unattended install can give the settings first, and the hub then starts and is enabled at once.

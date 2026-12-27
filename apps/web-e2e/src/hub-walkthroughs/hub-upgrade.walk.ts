@@ -18,7 +18,7 @@ import {
   OWNER_EMAIL,
   revokeViewer,
 } from '../support/hub-owner';
-import { changingFirst, signInAs } from '../support/hub-story';
+import { signInAs } from '../support/hub-story';
 import {
   enabledUpgradeButton,
   HUB_INSTALLED_WORDS,
@@ -28,6 +28,7 @@ import {
   systemLink,
   upgradeProgress,
 } from '../support/hub-system-targets';
+import { changingFirst } from '../support/off-page-change';
 import { walkthrough } from '../support/walkthrough';
 
 const HUB_ADDRESS =

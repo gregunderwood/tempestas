@@ -138,6 +138,7 @@ export function buildFakeHealthReport(
       lastEvaluationAt: now.toISOString(),
       ageSeconds: 5,
       staleRoles: [],
+      rolesWithNoSensor: [],
     },
     problems: [],
   };

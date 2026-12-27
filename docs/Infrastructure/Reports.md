@@ -197,8 +197,8 @@ times looks like one that ran all week. Per admitted node, over the last 30 days
   from the Nodes page are recorded; an agent installed by hand or by a deploy script changes
   `agent_version` on the node with no history, so it is not listed.
 - **Stale-sensor periods**, per zone, are the stretches a role ran on its `onStale` policy (`hold`,
-  `on` or `off`) because none of its sensors was fresh, with the policy applied. Any period that
-  overlaps the window is listed, an open one as still stale. See below.
+  `on` or `off`) because none of its sensors was fresh or the zone had none, with the policy
+  applied. Any period that overlaps the window is listed, an open one as still stale. See below.
 - A gap that straddles the start of the window is not counted, and a node with no sensors has no
   readings to read gaps or reboots from; its card lists updates only.
 
@@ -208,8 +208,9 @@ the gaps themselves are listed.
 ### Recording stale-sensor periods
 
 `RulesService` hands each zone's decisions to `StaleSensorPeriodLog` after it has dispatched them. A
-decision with reason `sensor-stale` (policy `hold`) or `stale-failsafe` (policy `on` or `off`) is a
-stale hold; a role the zone does not own had no policy applied and is never recorded.
+decision with reason `sensor-stale` or `no-sensor` (policy `hold`), or `stale-failsafe` or
+`no-sensor-failsafe` (policy `on` or `off`), is a stale hold; a role the zone does not own had no
+policy applied and is never recorded.
 
 - **Transitions only.** A row opens in `stale_sensor_periods` the first evaluation a role is stale
   and closes, `ended_at` set, the first evaluation it is not. A night-long outage is one row, not

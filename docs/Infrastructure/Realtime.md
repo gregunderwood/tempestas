@@ -58,7 +58,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   30 s publishes a node whose deadline has passed. The sweep reads only that memory, so a quiet
   greenhouse costs no queries.
 - **`system:status` is one event per cycle, not per zone.** `staleRoles` is the union across zones,
-  because a quiet sensor anywhere is worth surfacing everywhere. `quietSensors` names each sensor of
+  because a quiet sensor anywhere is worth surfacing everywhere, and `rolesWithNoSensor` the union
+  of the owned roles with no candidate sensor; either sets `sensorStale`. Each of `staleControls`
+  carries its `cause`, `sensors-quiet` or `no-sensor`. `quietSensors` names each sensor of
   an admitted node that has not reported for two minutes, with its last reading, while it is
   remembered (a day), and the node's `reason` while the node keeps refusing that sensor's
   temperature. A refusal is kept beside the last reading, never as one, so it cannot make a sensor

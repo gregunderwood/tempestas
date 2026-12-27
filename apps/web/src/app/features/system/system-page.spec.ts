@@ -95,6 +95,7 @@ function statusOf(
     at: NOW,
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],

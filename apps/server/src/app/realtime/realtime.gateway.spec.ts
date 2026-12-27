@@ -35,6 +35,7 @@ const STATUS: UnsentSystemStatus = {
   at: '2026-01-10T12:00:00.000Z',
   sensorStale: true,
   staleRoles: [],
+  rolesWithNoSensor: [],
   quietSensors: [],
   staleControls: [],
   stuckOnControls: [],

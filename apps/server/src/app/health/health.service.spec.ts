@@ -34,6 +34,7 @@ function evaluation(overrides: Partial<RulesEvaluation> = {}): RulesEvaluation {
     enabledRoles: [DeviceRole.Co2Generator],
     climateByRole: {},
     staleRoles: [],
+    rolesWithNoSensor: [],
     decisions: [],
     ...overrides,
   };
@@ -328,6 +329,24 @@ describe('HealthService', () => {
     }).check();
     expect(report.problems).toContainEqual(
       'stale sensors in zone "pumphouse" for: heater',
+    );
+  });
+
+  // Worded apart from stale, so the fix reads as "put a sensor in the zone", not "look at a node".
+  it('calls a zone with no sensor for a role it owns degraded, and names it', async () => {
+    const report = await makeService({
+      evaluations: [
+        evaluation({
+          zoneSlug: 'pumphouse',
+          rolesWithNoSensor: [DeviceRole.Heater],
+        }),
+      ],
+    }).check();
+    expect(report.status).toBe('degraded');
+    expect(report.rules.rolesWithNoSensor).toEqual([DeviceRole.Heater]);
+    expect(report.rules.staleRoles).toEqual([]);
+    expect(report.problems).toContainEqual(
+      'no sensor in zone "pumphouse" for: heater',
     );
   });
 

@@ -37,18 +37,20 @@ import { evaluateRules } from './rules.engine';
 import { parseZoneRulesConfig } from './rules-config';
 import { localTimeLabel, minutesSinceMidnight } from './local-time';
 import { QuietSensors } from '../readings/quiet-sensors';
-import { collectStaleRoles, isOnStalePolicy } from './stale-roles';
+import {
+  collectRolesWithNoSensor,
+  collectStaleRoles,
+  isOnStalePolicy,
+  readStaleCause,
+} from './stale-roles';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
 import { OTHER_HEAT_ROLES, StuckOnCheck } from './stuck-on-check';
 
 // One evaluation per sensor sample: 8,640 a day.
 const EVALUATION_INTERVAL_MS = 10_000;
 
-// Both no-op flavours repeat forever, so they log at debug even when they change.
-const QUIET_REASONS: ReadonlySet<RuleReason> = new Set([
-  'role-not-owned',
-  'no-sensor',
-]);
+// Repeats forever and is the other controller's business, so it logs at debug even when it changes.
+const QUIET_REASONS: ReadonlySet<RuleReason> = new Set(['role-not-owned']);
 
 const ALREADY_IN_STATE_CODES: ReadonlySet<ApiErrorCode> = new Set([
   ApiErrorCode.DeviceAlreadyOn,
@@ -212,6 +214,7 @@ export class RulesService implements OnApplicationBootstrap {
   ): Promise<void> {
     const now = this.clock.now();
     const staleRoles = collectStaleRoles(evaluations);
+    const rolesWithNoSensor = collectRolesWithNoSensor(evaluations);
     const counts = await this.nodes.countNodes();
     const zoneNamesBySlug = new Map(
       zones.map((zone) => [zone.slug, zone.displayName]),
@@ -223,8 +226,9 @@ export class RulesService implements OnApplicationBootstrap {
 
     this.realtime.publishSystemStatus({
       at: now.toISOString(),
-      sensorStale: staleRoles.length > 0,
+      sensorStale: staleRoles.length > 0 || rolesWithNoSensor.length > 0,
       staleRoles,
+      rolesWithNoSensor,
       quietSensors: await this.findQuietSensorsOrNone(now),
       staleControls: await this.collectStaleControlsOrNone(
         evaluations,
@@ -284,6 +288,7 @@ export class RulesService implements OnApplicationBootstrap {
           zoneName:
             zoneNamesBySlug.get(evaluation.zoneSlug) ?? evaluation.zoneSlug,
           role: decision.role,
+          cause: readStaleCause(decision),
           desired: decision.desired,
           devices,
         });
@@ -325,7 +330,11 @@ export class RulesService implements OnApplicationBootstrap {
     const config = parsed.config;
 
     const samples = await findLatestSamplesForZone(this.readings, zone.id);
-    const { climateByRole, staleRoles } = resolveClimate(samples, config, now);
+    const { climateByRole, staleRoles, rolesWithNoSensor } = resolveClimate(
+      samples,
+      config,
+      now,
+    );
     const minutesSinceMidnightLocal = minutesSinceMidnight(
       now,
       config.timezone,
@@ -342,6 +351,7 @@ export class RulesService implements OnApplicationBootstrap {
     });
 
     this.logStaleOwnedRoles(zone, config.enabledRoles, staleRoles);
+    this.logRolesWithNoSensor(zone, config, rolesWithNoSensor);
     const outcomes = await this.dispatchDecisions(
       zone,
       decisions,
@@ -365,6 +375,7 @@ export class RulesService implements OnApplicationBootstrap {
       enabledRoles: [...config.enabledRoles],
       climateByRole,
       staleRoles,
+      rolesWithNoSensor,
       decisions: outcomes,
     };
     this.lastEvaluations.set(zone.id, evaluation);
@@ -401,6 +412,20 @@ export class RulesService implements OnApplicationBootstrap {
           `Sensors for "${role}" in zone "${zone.slug}" are STALE - holding last state`,
         );
       }
+    }
+  }
+
+  // ERROR every tick, as a stale role is: an owned role with no sensor at all is a heater nobody watches.
+  private logRolesWithNoSensor(
+    zone: ZoneEntity,
+    config: ZoneRulesConfig,
+    rolesWithNoSensor: readonly DeviceRole[],
+  ): void {
+    for (const role of rolesWithNoSensor) {
+      const policy = config.rules[role]?.onStale ?? 'hold';
+      this.logger.error(
+        `Zone "${zone.slug}" has NO SENSOR for "${role}" - applying its onStale "${policy}"`,
+      );
     }
   }
 

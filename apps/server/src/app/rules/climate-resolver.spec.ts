@@ -137,7 +137,7 @@ describe('sensor sources', () => {
   });
 
   it('leaves a role unresolved when its pinned node has no reading', () => {
-    const { climateByRole, staleRoles } = resolveClimate(
+    const { climateByRole, staleRoles, rolesWithNoSensor } = resolveClimate(
       bothEnds(),
       config(
         { source: 'mean' },
@@ -146,8 +146,8 @@ describe('sensor sources', () => {
       NOW,
     );
     expect(climateByRole[DeviceRole.Co2Generator]).toBeUndefined();
-    // Absent is a configuration gap, not an incident - so not stale either.
     expect(staleRoles).toEqual([]);
+    expect(rolesWithNoSensor).toEqual([DeviceRole.Co2Generator]);
   });
 
   it('records which nodes actually contributed', () => {
@@ -477,14 +477,42 @@ describe('staleness', () => {
 });
 
 describe('no sensors at all', () => {
-  it('resolves nothing and reports nothing stale', () => {
-    const { climateByRole, staleRoles } = resolveClimate(
+  it('resolves nothing, reports nothing stale, and names every owned role as having no sensor', () => {
+    const { climateByRole, staleRoles, rolesWithNoSensor } = resolveClimate(
       [],
       config({ source: 'mean' }),
       NOW,
     );
     expect(climateByRole).toEqual({});
     expect(staleRoles).toEqual([]);
+    expect(rolesWithNoSensor).toEqual([
+      DeviceRole.Lights,
+      DeviceRole.Co2Generator,
+      DeviceRole.ExhaustFan,
+    ]);
+  });
+
+  // The other controller's role drives nothing here, so its missing sensor is not news.
+  it('leaves a role the zone does not own out of the roles with no sensor', () => {
+    const { rolesWithNoSensor } = resolveClimate(
+      [],
+      {
+        ...config({ source: 'mean' }),
+        enabledRoles: [DeviceRole.Co2Generator],
+      },
+      NOW,
+    );
+    expect(rolesWithNoSensor).toEqual([DeviceRole.Co2Generator]);
+  });
+
+  it('names no role as having no sensor while a stale sample is still a candidate', () => {
+    const { staleRoles, rolesWithNoSensor } = resolveClimate(
+      bothEnds(OLD),
+      config({ source: 'mean', maxAgeMs: 60_000 }),
+      NOW,
+    );
+    expect(staleRoles).toHaveLength(3);
+    expect(rolesWithNoSensor).toEqual([]);
   });
 });
 
