@@ -540,15 +540,16 @@ It refuses, and changes nothing in the broker, when:
 - **the login holds any role or group but its kind's**, so a login made by hand with more rights
   is never handed to the server;
 - **the role holds any permission but its kind's**, so a role widened by hand never reaches a new
-  login, or **a node's role is held by any other client or group**, so it is never shared or
+  login, though one an older release made with fewer is filled in, or **a node's role is held by any other client or group**, so it is never shared or
   deleted from under them;
 - **the box does not lead on its own broker**, or that broker was set up by hand;
 - **the request is not one plain file of one printable line** in the expected form, at most 256
   bytes. It is moved out of the `tempestas` user's folder before it is read, so it cannot be
   swapped as the helper reads it.
 
-**A make that fails part-way deletes the login and role it made**, so it changes nothing, as a
-refusal does, and the server can ask again.
+**A make that fails part-way deletes the login and role it made**, whether the broker refused a
+step, a step failed, or the unit's timeout stopped it, so it changes nothing, as a refusal does, and
+the server can ask again.
 
 **A new password reaches the server once.** The helper writes it to a file of its own, readable by
 the `tempestas` user alone, and the server deletes it as soon as it has read it. It is given to

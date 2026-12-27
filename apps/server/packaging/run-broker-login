@@ -38,6 +38,7 @@ role=""
 new_password=""
 made_client=no
 made_role=no
+is_answered=no
 
 # Cut before escaping, so the cut never splits an escape.
 encode_json_string() {
@@ -67,6 +68,7 @@ STATUS
 # Names and outcomes only: the password never reaches the status or the journal.
 finish() {
   local state="$1" reason="$2"
+  is_answered=yes
   write_status_document "$state" "$reason" >"$STATUS_FILE.new"
   chmod 0644 "$STATUS_FILE.new"
   mv -f "$STATUS_FILE.new" "$STATUS_FILE"
@@ -80,18 +82,30 @@ refuse() {
 }
 
 fail_broker_step() {
-  rm -f "$NEW_PASSWORD_FILE"
   undo_unfinished_make
   finish failed "$1"
 }
 
 # Its answers are not checked, as it runs only on the way to a failed answer.
 undo_unfinished_make() {
+  rm -f "$NEW_PASSWORD_FILE"
   if [ "$made_client" = yes ]; then
     read_broker_answer deleteClient "$login" </dev/null >/dev/null
   fi
   if [ "$made_role" = yes ]; then
     read_broker_answer deleteRole "$role" </dev/null >/dev/null
+  fi
+}
+
+has_unfinished_make() {
+  [ "$is_answered" = no ] && { [ "$made_client" = yes ] || [ "$made_role" = yes ]; }
+}
+
+# A step set -e stops, or systemd's timeout, would otherwise leave a login whose password nobody has.
+undo_make_stopped_part_way() {
+  if has_unfinished_make; then
+    undo_unfinished_make
+    finish failed "The make stopped part-way, so the login it made was deleted."
   fi
 }
 
@@ -225,19 +239,35 @@ require_no_other_role() {
     refuse "$login holds other roles or groups than $role, so it was not made here and is left as it is."
 }
 
-list_role_permissions() {
-  read_broker_answer getRole "$role" </dev/null |
-    sed -n 's/^\(ACLs:\)\{0,1\}[[:space:]]*\([A-Za-z]*\)[[:space:]]*: \([a-z]*\)[[:space:]]*: \(.*\) (priority: -\{0,1\}[0-9]*)$/\2 \3 \4/p' | sort
+parse_role_permissions() {
+  sed -n 's/^\(ACLs:\)\{0,1\}[[:space:]]*\([A-Za-z]*\)[[:space:]]*: \([a-z]*\)[[:space:]]*: \(.*\) (priority: -\{0,1\}[0-9]*)$/\2 \3 \4/p' | sort
 }
 
 list_expected_permissions() {
   list_permissions_for_kind | sed 's/ / allow /' | sort
 }
 
-# One widened by hand would reach the login it is given.
+count_lines_holding() {
+  grep -c -- "$1" || true
+}
+
+# A role the broker will not show, or that shows a line this cannot read, counts as widened.
+list_permissions_beyond_its_kinds() {
+  local role_answer role_permissions
+  role_answer="$(read_broker_answer getRole "$role" </dev/null)"
+  role_permissions="$(parse_role_permissions <<<"$role_answer")"
+  if is_refusal "$role_answer" ||
+    [ "$(count_lines_holding "(priority" <<<"$role_answer")" != "$(count_lines_holding . <<<"$role_permissions")" ]; then
+    echo "an unreadable role"
+    return
+  fi
+  comm -23 <(grep . <<<"$role_permissions" || true) <(list_expected_permissions)
+}
+
+# One widened by hand would reach the login it is given; one an older release made may hold fewer, which are added.
 require_role_with_only_its_permissions() {
   if has_broker_role "$role"; then
-    [ "$(list_role_permissions)" = "$(list_expected_permissions)" ] ||
+    [ -z "$(list_permissions_beyond_its_kinds)" ] ||
       refuse "$role holds other permissions than a $kind's, so it was changed by hand and is left as it is."
   fi
 }
@@ -316,8 +346,8 @@ make_login() {
   ! has_broker_client "$login" || refuse "$login already has a login; ask to replace it."
   require_role_its_own
   generate_new_password
-  set_password createClient
   made_client=yes
+  set_password createClient
   ensure_role_held
   hand_over_password
   finish made ""
@@ -353,6 +383,8 @@ remove_login() {
 }
 
 run_request() {
+  trap undo_make_stopped_part_way EXIT
+  trap 'exit 143' TERM
   [ -e "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ] || exit 0
   take_request
   read_request

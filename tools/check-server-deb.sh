@@ -390,6 +390,18 @@ ANSWERS
   broker_dynsec deleteRole tempestas-node-widened-box >>"$STEP_LOG" 2>&1
   echo "    make for widened-box, and make and remove for shared-box, whose role other-holder holds: refused, broker unchanged"
 
+  announce "Making a login for a box whose node role an older release made with fewer permissions, which fills them in"
+  broker_dynsec createRole tempestas-node-older-box >>"$STEP_LOG" 2>&1
+  test "$(ask_broker_login_helper "make node older-box")" = made || fail "the helper refused a node role holding fewer permissions than a node'"'"'s"
+  as_tempestas find "$BROKER_LOGIN_FOLDER/passwords" -mindepth 1 -delete
+  filled_in_role="$(broker_dynsec getRole tempestas-node-older-box | grep "(priority" | sort)"
+  test "$(ask_broker_login_helper "remove node older-box")" = removed || fail "the helper did not remove older-box'"'"'s login"
+  define_node_role_as_the_helper_does older-box >>"$STEP_LOG" 2>&1
+  test "$filled_in_role" = "$(broker_dynsec getRole tempestas-node-older-box | grep "(priority" | sort)" ||
+    fail "the helper did not give an older node role every permission a node'"'"'s has"
+  broker_dynsec deleteRole tempestas-node-older-box >>"$STEP_LOG" 2>&1
+  echo "    make for older-box, whose role held no permissions: made, with every permission a node'"'"'s role has"
+
   announce "Sandboxing the server, which may write outside its state only to the request folders of Sync now, the upgrade unit and the broker-login helper, and the helper'"'"'s passwords"
   expected_writable="-$SYNC_REQUEST_FOLDER -$UPGRADE_REQUEST_FOLDER -$BROKER_LOGIN_FOLDER/requests -$BROKER_LOGIN_FOLDER/passwords"
   test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "$expected_writable" ||
