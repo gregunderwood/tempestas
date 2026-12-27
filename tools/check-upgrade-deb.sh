@@ -24,6 +24,8 @@ STATUS_FILE="$STATE_FOLDER/status.json"
 PATH_UNIT=tempestas-upgrade.path
 SERVICE_UNIT=tempestas-upgrade.service
 UPGRADE_WAIT_SECONDS=180
+INSTALL_HOLD_FILE=/run/hold-stand-in-install
+INSTALL_HOLD_LIMIT_SECONDS=60
 STAND_IN_PACKAGES=(tempestas-agent tempestas-server tempestas-mirror tempestas-hub)
 REUSED_STAND_IN_PACKAGE=tempestas-network-watchdog
 FAILING_RELEASE_PACKAGE=tempestas-hub
@@ -89,6 +91,23 @@ CONTROL
   rm -rf "${package_root:?}"
 }
 
+# Its install waits while the hold file is on the box, so a run can be kept open for as long as a check needs it.
+make_install_holdable() {
+  local package_file="$1" package_root
+  package_root="$(mktemp -d)"
+  dpkg-deb --raw-extract "$package_file" "$package_root"
+  cat >"$package_root/DEBIAN/preinst" <<PREINST
+#!/bin/sh
+for attempt in \$(seq $((INSTALL_HOLD_LIMIT_SECONDS * 10))); do
+  test -e $INSTALL_HOLD_FILE || exit 0
+  sleep 0.1
+done
+PREINST
+  chmod 0755 "$package_root/DEBIAN/preinst"
+  dpkg-deb --root-owner-group --build "$package_root" "$package_file" >/dev/null
+  rm -rf "${package_root:?}"
+}
+
 # The package under test, relabelled one version up, so the unit can be seen upgrading itself.
 build_next_upgrade_package() {
   local output_folder="$1" package_root
@@ -116,6 +135,7 @@ build_release_folders() {
     build_stand_in_package "$first" "$package" 9.0.0
     [ "$package" = "$DEPENDING_RELEASE_PACKAGE" ] || build_stand_in_package "$second" "$package" 9.0.1
   done
+  make_install_holdable "$first/tempestas-agent_9.0.0_all.deb"
   build_stand_in_package "$second" "$DEPENDING_RELEASE_PACKAGE" 9.0.1 "$NEW_DEPENDENCY_PACKAGE"
   build_stand_in_package "$first" "$REUSED_STAND_IN_PACKAGE" 9.0.0
   cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$first/"
@@ -243,11 +263,13 @@ check_upgrading_and_going_back() {
   ask_for "check-after-itself tempestas-agent 9.0.1"
   expect_status installed "tempestas-agent 9.0.1, by the upgraded unit"
   [ "$(read_status_field request)" = check-after-itself ] || fail "status.json does not name the request it answers"
+  on_box "touch $INSTALL_HOLD_FILE"
   leave_request "check-first tempestas-agent 9.0.0"
   wait_until_request_taken
   leave_request "check-while-running tempestas-agent 9.0.1"
   [ "$(on_box "systemctl is-active $SERVICE_UNIT || true")" = activating ] ||
     fail "the first run ended before the second request was left, so this proves nothing"
+  on_box "rm $INSTALL_HOLD_FILE"
   wait_for_upgrade_to_finish
   [ "$(read_status_field request)" = check-while-running ] || fail "a request left during a run was not taken after it"
   expect_status installed "a request left while another ran"
