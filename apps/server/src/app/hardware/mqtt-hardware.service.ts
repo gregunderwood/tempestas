@@ -66,6 +66,7 @@ import {
   verifyResult,
   type CommandTopicKind,
   type Decoded,
+  type ParsedTopic,
 } from './mqtt-codec';
 import { isPinKeyOfNode, toPinKey } from './pin-key';
 import { rejectAfter } from './reject-after';
@@ -544,14 +545,14 @@ export class MqttHardwareService
     const json = parseJson(payload);
     // `=== false`, not `!`: only the literal comparison narrows these unions under this config.
     if (json.ok === false) {
-      const isRetainedClear =
-        isRetained && json.reason === EMPTY_PAYLOAD_REASON;
-      if (!isRetainedClear) {
-        this.warnThrottled(
-          `${parsed.nodeId}:${parsed.kind}:json`,
-          `${topic}: ${json.reason}`,
-        );
+      if (json.reason === EMPTY_PAYLOAD_REASON) {
+        this.receiveRetainedClear(parsed);
+        return;
       }
+      this.warnThrottled(
+        `${parsed.nodeId}:${parsed.kind}:json`,
+        `${topic}: ${json.reason}`,
+      );
       return;
     }
 
@@ -676,6 +677,12 @@ export class MqttHardwareService
       `Dropped sample from "${nodeId}"`,
     );
     if (sample) this.samples.next(sample);
+  }
+
+  // Live as well as replayed: the broker sets the retain flag only on a new subscription's replay.
+  private receiveRetainedClear(parsed: ParsedTopic): void {
+    if (parsed.kind !== 'gpio-state' || parsed.pin === undefined) return;
+    this.lastReports.delete(toPinKey(parsed.nodeId, parsed.pin));
   }
 
   private receiveGpioState(

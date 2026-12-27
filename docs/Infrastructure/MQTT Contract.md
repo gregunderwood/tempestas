@@ -141,7 +141,9 @@ interface MqttEnvelope {
   [Level-triggered, not edge-triggered](#level-triggered-not-edge-triggered) describes. An agent
   from before the removal still subscribes to it, which is harmless: nothing publishes there.
 - **`gpio/state/{pin}`** — `level` and a `known` flag. Retained, so a reconnecting server learns the
-  world without commanding it.
+  world without commanding it. A node clears it, with an empty retained message, for a line its
+  new settings no longer claim; the server then forgets that pin's last level, and never warns
+  about the empty payload, which arrives without the retain flag to a subscriber already connected.
 - **`gpio/result`** — per-line `requested` / `readback` / `ok`. A `setPin` resolves only on a
   successful readback; the caller must not persist a state change otherwise.
 - **`control/heartbeat`** — `controller` and `epoch`, every 5 s from the leader to every node it
