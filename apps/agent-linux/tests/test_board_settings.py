@@ -130,6 +130,20 @@ class TestRendering:
         original = b"dtoverlay=w1-gpio\ndtparam=gpiopin=17\n"
         assert render_boot_file(original, BoardSettings(one_wire_pin=17)) == original
 
+    @pytest.mark.parametrize(
+        "after_the_block",
+        [b"dtparam=gpiopin=17\n", b"dtoverlay=gpio-fan\ndtparam=gpiopin=5\n"],
+        ids=["the same pin", "another overlay's pin"],
+    )
+    def test_a_pin_after_the_block_that_leaves_1_wire_alone_is_kept(self, after_the_block):
+        written = render_boot_file(ZERO_W_BOOT_FILE, SETTINGS) + after_the_block
+        assert render_boot_file(written, SETTINGS) == written
+
+    def test_i2c_under_a_filter_that_is_off_for_every_board_later_frees_its_pins(self):
+        original = b"[pi4]\ndtparam=i2c_arm=on\n[all]\ndtparam=i2c_arm=off\n"
+        rendered = render_boot_file(original, BoardSettings(boot_levels={2: 1}))
+        assert rendered == original + build_block("gpio=2=op,dh")
+
 
 class TestRefusalsOfTheBootFile:
     @pytest.mark.parametrize(
@@ -147,12 +161,53 @@ class TestRefusalsOfTheBootFile:
             (b"include relays.txt\n", SETTINGS, "include relays.txt"),
             (b"dtparam=i2c_arm=on\n", BoardSettings(boot_levels={3: 1}), "BCM 3"),
             (b"dtoverlay=w1-gpio,gpiopin=5\n", BoardSettings(boot_levels={5: 0}), "BCM 5"),
+            (
+                b"[pi0]\ndtoverlay=w1-gpio,gpiopin=5\n",
+                BoardSettings(boot_levels={5: 1}),
+                "may put 1-wire on BCM 5, which carries a claimed line",
+            ),
+            (
+                b"[pi4]\ndtparam=i2c_arm=on\n",
+                BoardSettings(boot_levels={2: 1}),
+                "may put I2C on BCM 2, which carries a claimed line",
+            ),
+            (
+                b"[pi4]\ndtparam=i2c_arm=on\n",
+                BoardSettings(one_wire_pin=3),
+                "may put I2C on BCM 3, which carries 1-wire",
+            ),
+            (
+                b"[pi0]\ndtoverlay=w1-gpio,gpiopin=2\n",
+                BoardSettings(is_i2c_on=True),
+                "may put 1-wire on BCM 2, which carries I2C",
+            ),
         ],
     )
     def test_a_line_set_by_hand_that_disagrees_is_named(self, hand_set, settings, named):
         with pytest.raises(BoardSettingsRefused) as refusal:
             render_boot_file(ZERO_W_BOOT_FILE + hand_set, settings)
         assert named in str(refusal.value)
+
+    @pytest.mark.parametrize(
+        ("hand_set", "reason"),
+        [
+            (
+                b"gpio=20=op,dl\n",
+                "it holds BCM 20 low while the Pi boots, and its cut-off level is high",
+            ),
+            (
+                b"gpio=20=ip,pu\n",
+                "it does not hold BCM 20 high, its cut-off level, while the Pi boots",
+            ),
+        ],
+    )
+    def test_a_disagreeing_level_says_what_the_line_does_and_what_is_needed(self, hand_set, reason):
+        with pytest.raises(BoardSettingsRefused) as refusal:
+            render_boot_file(hand_set, BoardSettings(boot_levels={20: 1}))
+        quoted = hand_set.decode().strip()
+        assert str(refusal.value) == (
+            f'config.txt has "{quoted}", set by hand, which disagrees: {reason}'
+        )
 
     @pytest.mark.parametrize(
         "settings",
@@ -170,6 +225,16 @@ class TestRefusalsOfTheBootFile:
         written = render_boot_file(ZERO_W_BOOT_FILE, SETTINGS)
         with pytest.raises(BoardSettingsRefused, match="i2c_arm=off"):
             render_boot_file(written + b"dtparam=i2c_arm=off\n", SETTINGS)
+
+    @pytest.mark.parametrize(
+        "after_the_block",
+        [b"dtparam=gpiopin=5\n", b"[pi0]\ndtoverlay=dwc2\n[all]\ndtparam=gpiopin=5\n"],
+        ids=["at once", "after an overlay under a filter"],
+    )
+    def test_1_wire_moved_to_another_pin_after_the_block_is_refused(self, after_the_block):
+        written = render_boot_file(ZERO_W_BOOT_FILE, SETTINGS)
+        with pytest.raises(BoardSettingsRefused, match="from BCM 17 to BCM 5"):
+            render_boot_file(written + after_the_block, SETTINGS)
 
     @pytest.mark.parametrize(
         "damage",

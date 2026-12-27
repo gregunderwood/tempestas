@@ -237,7 +237,8 @@ the leader's login can do, so the node holds these lines itself:
   `dtparam=i2c_arm=on`, `dtoverlay=w1-gpio,gpiopin=<pin>` and `gpio=<pin>=op,dh` or `op,dl`, between
   its own markers at the end of the file, and keeps every other byte. It refuses, changing nothing,
   a pin off the header, a bus on a claimed line, a line with no level, damaged or repeated markers,
-  and any line set by hand that disagrees, which it names. See
+  and any line set by hand that disagrees, which it names. A bus set by hand under a filter such as
+  `[pi4]` counts as on, since the filter may match this board. See
   [the board helper](Infrastructure/Linux%20Agent.md#the-board-helper).
 - **Only a confirmed configuration writes it.** An install, an upgrade and an agent start never do,
   so a node whose lines were claimed before this release gets its boot levels from one more send. A
@@ -345,7 +346,9 @@ A reboot opens that window on purpose, so ordering one is guarded like a command
   hello says `takesReboot`, once at a time, and only the leader server's broker role may publish it.
 - **Lines are left as they are.** Nothing is freed first, as freeing a line can energise its relay.
 - **The person is told.** The confirmation says the relays are unsupervised until the agent starts,
-  and names each load whose boot level is not in place.
+  and names each load whose boot level is not in place. It also says what happens when the box is the
+  leader's own: the server, the broker and the page stop with it, and every other node goes without a
+  leader, dropping its lines to failsafe, until it is back.
 
 ## Three layers of run-time protection
 

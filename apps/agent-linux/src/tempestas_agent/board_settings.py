@@ -6,9 +6,11 @@ import re
 from dataclasses import dataclass, field
 
 from .board import (
+    ANY_OVERLAY,
     GPIO_PIN_PARAMETER,
     I2C_PINS,
     ONE_WIRE_OVERLAY,
+    OVERLAY_PARAMETERS,
     read_following_gpio_pin,
 )
 
@@ -31,6 +33,7 @@ PIN_RANGE = re.compile(r"^(?P<first>\d{1,2})(?:-(?P<last>\d{1,2}))?$")
 OUTPUT_OPTION = "op"
 LEVEL_OPTIONS = {"dl": 0, "dh": 1}
 OPTION_OF_LEVEL = {level: option for option, level in LEVEL_OPTIONS.items()}
+LEVEL_NAMES = {0: "low", 1: "high"}
 
 OWN_ONE_WIRE_LINE = re.compile(r"^dtoverlay=w1-gpio,gpiopin=(?P<pin>\d{1,2})$")
 OWN_BOOT_LEVEL_LINE = re.compile(r"^gpio=(?P<pin>\d{1,2})=op,(?P<option>dl|dh)$")
@@ -66,6 +69,15 @@ class HandSetLine:
 
 
 @dataclass(frozen=True)
+class HandSetI2c:
+    """The line that leaves I2C on, and those that may switch it on or off on some boards."""
+
+    on_line: HandSetLine | None = None
+    filtered_on_line: HandSetLine | None = None
+    off_after_the_block: HandSetLine | None = None
+
+
+@dataclass(frozen=True)
 class HandSetOneWire:
     line: HandSetLine
     pin: int
@@ -83,14 +95,14 @@ class HandSetPins:
 class HandSetBoard:
     """What the lines outside the block ask for, which tempestas never changes."""
 
-    i2c_line: HandSetLine | None
-    i2c_off_after_the_block: HandSetLine | None
+    i2c: HandSetI2c
     one_wire: tuple[HandSetOneWire, ...]
+    one_wire_pin_moves: tuple[HandSetOneWire, ...]
     pins: tuple[HandSetPins, ...]
 
     @property
     def is_i2c_on(self) -> bool:
-        return self.i2c_line is not None
+        return self.i2c.on_line is not None
 
     @property
     def one_wire_pin(self) -> int | None:
@@ -193,11 +205,10 @@ def read_block_settings(block: tuple[str, ...] | None) -> BoardSettings:
 def read_hand_set_board(boot_file: BootFile) -> HandSetBoard:
     lines = list_hand_set_lines(boot_file)
     refuse_included_files(lines)
-    i2c_line, i2c_off_after_the_block = find_hand_set_i2c(lines)
     return HandSetBoard(
-        i2c_line=i2c_line,
-        i2c_off_after_the_block=i2c_off_after_the_block,
+        i2c=find_hand_set_i2c(lines),
         one_wire=find_hand_set_one_wire(lines),
+        one_wire_pin_moves=find_one_wire_pin_moves(lines),
         pins=tuple(read_hand_set_pins(line) for line in lines if GPIO_LINE_START.match(line.text)),
     )
 
@@ -232,9 +243,9 @@ def refuse_included_files(lines: list[HandSetLine]) -> None:
             )
 
 
-def find_hand_set_i2c(lines: list[HandSetLine]) -> tuple[HandSetLine | None, HandSetLine | None]:
-    """The line that leaves I2C on, and one after the block that would turn it off again."""
+def find_hand_set_i2c(lines: list[HandSetLine]) -> HandSetI2c:
     on_line: HandSetLine | None = None
+    filtered_on_line: HandSetLine | None = None
     off_after_the_block: HandSetLine | None = None
     for line in lines:
         is_on = read_i2c_switch(line.text)
@@ -244,7 +255,10 @@ def find_hand_set_i2c(lines: list[HandSetLine]) -> tuple[HandSetLine | None, Han
             off_after_the_block = line
         if line.applies_to_every_board:
             on_line = line if is_on else None
-    return on_line, off_after_the_block
+            filtered_on_line = None
+        elif is_on:
+            filtered_on_line = line
+    return HandSetI2c(on_line, filtered_on_line, off_after_the_block)
 
 
 def read_i2c_switch(text: str) -> bool | None:
@@ -266,6 +280,21 @@ def find_hand_set_one_wire(lines: list[HandSetLine]) -> tuple[HandSetOneWire, ..
         for index, line in enumerate(lines)
         if ONE_WIRE_OVERLAY.match(line.text)
     )
+
+
+def find_one_wire_pin_moves(lines: list[HandSetLine]) -> tuple[HandSetOneWire, ...]:
+    """Pins given after the block to the overlay loaded last, which may be tempestas's own."""
+    moves: list[HandSetOneWire] = []
+    for line in lines:
+        if not line.is_after_the_block:
+            continue
+        if line.applies_to_every_board and ANY_OVERLAY.match(line.text):
+            break
+        parameters = OVERLAY_PARAMETERS.match(line.text)
+        pin = GPIO_PIN_PARAMETER.search(parameters["parameters"]) if parameters else None
+        if pin is not None:
+            moves.append(HandSetOneWire(line, int(pin["pin"])))
+    return tuple(moves)
 
 
 def read_one_wire_pin_at(texts: list[str], index: int) -> int:
@@ -309,15 +338,17 @@ def build_unreadable_gpio_refusal(line: HandSetLine) -> BoardSettingsRefused:
 def refuse_conflicts(settings: BoardSettings, hand_set: HandSetBoard) -> None:
     refuse_disagreeing_i2c(settings, hand_set)
     refuse_disagreeing_one_wire(settings, hand_set)
+    refuse_moved_one_wire(settings, hand_set)
     refuse_bus_on_a_claimed_line(settings, hand_set)
+    refuse_filtered_bus_on_a_used_pin(settings, hand_set)
     refuse_disagreeing_levels(settings, hand_set)
     refuse_driven_bus_pins(settings, hand_set)
 
 
 def refuse_disagreeing_i2c(settings: BoardSettings, hand_set: HandSetBoard) -> None:
-    if settings.is_i2c_on and hand_set.i2c_off_after_the_block is not None:
+    if settings.is_i2c_on and hand_set.i2c.off_after_the_block is not None:
         raise build_hand_set_refusal(
-            hand_set.i2c_off_after_the_block, "it turns I2C off again after tempestas's block"
+            hand_set.i2c.off_after_the_block, "it turns I2C off again after tempestas's block"
         )
 
 
@@ -335,10 +366,49 @@ def refuse_disagreeing_one_wire(settings: BoardSettings, hand_set: HandSetBoard)
             )
 
 
+def refuse_moved_one_wire(settings: BoardSettings, hand_set: HandSetBoard) -> None:
+    is_overlay_in_the_block = settings.one_wire_pin is not None and hand_set.one_wire_pin is None
+    if not is_overlay_in_the_block:
+        return
+    for move in hand_set.one_wire_pin_moves:
+        if move.pin != settings.one_wire_pin:
+            raise build_hand_set_refusal(
+                move.line,
+                f"it moves tempestas's 1-wire from BCM {settings.one_wire_pin} to BCM {move.pin}",
+            )
+
+
 def refuse_bus_on_a_claimed_line(settings: BoardSettings, hand_set: HandSetBoard) -> None:
     for pin, bus_name in list_bus_pins(settings, hand_set).items():
         if pin in settings.boot_levels:
             raise BoardSettingsRefused(f"BCM {pin} is a claimed line, but carries {bus_name}")
+
+
+def refuse_filtered_bus_on_a_used_pin(settings: BoardSettings, hand_set: HandSetBoard) -> None:
+    """A filter may match this board, so a bus under one counts as on wherever that is worse."""
+    pin_uses = {
+        **list_bus_pins(settings, hand_set),
+        **dict.fromkeys(settings.boot_levels, "a claimed line"),
+    }
+    for line, pin, bus_name in list_filtered_bus_pins(hand_set):
+        pin_use = pin_uses.get(pin, bus_name)
+        if pin_use != bus_name:
+            raise build_hand_set_refusal(
+                line,
+                f"it is under a filter, so it may put {bus_name} on BCM {pin}, "
+                f"which carries {pin_use}",
+            )
+
+
+def list_filtered_bus_pins(hand_set: HandSetBoard) -> list[tuple[HandSetLine, int, str]]:
+    i2c_line = hand_set.i2c.filtered_on_line
+    i2c_pins = [(i2c_line, pin, "I2C") for pin in I2C_PINS] if i2c_line is not None else []
+    one_wire_pins = [
+        (bus.line, bus.pin, "1-wire")
+        for bus in hand_set.one_wire
+        if not bus.line.applies_to_every_board
+    ]
+    return [*i2c_pins, *one_wire_pins]
 
 
 def refuse_disagreeing_levels(settings: BoardSettings, hand_set: HandSetBoard) -> None:
@@ -349,8 +419,18 @@ def refuse_disagreeing_levels(settings: BoardSettings, hand_set: HandSetBoard) -
                 continue
             if not hand_set_pins.is_output or hand_set_pins.level != level:
                 raise build_hand_set_refusal(
-                    hand_set_pins.line, f"BCM {pin} would boot at {level}, its cut-off level"
+                    hand_set_pins.line, describe_disagreeing_level(hand_set_pins, pin, level)
                 )
+
+
+def describe_disagreeing_level(hand_set_pins: HandSetPins, pin: int, cut_off_level: int) -> str:
+    cut_off_name = LEVEL_NAMES[cut_off_level]
+    if not hand_set_pins.is_output or hand_set_pins.level is None:
+        return f"it does not hold BCM {pin} {cut_off_name}, its cut-off level, while the Pi boots"
+    return (
+        f"it holds BCM {pin} {LEVEL_NAMES[hand_set_pins.level]} while the Pi boots, "
+        f"and its cut-off level is {cut_off_name}"
+    )
 
 
 def refuse_driven_bus_pins(settings: BoardSettings, hand_set: HandSetBoard) -> None:

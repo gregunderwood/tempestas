@@ -12,7 +12,7 @@ import { buildNode } from './greenhouse';
 
 export const BOARD_NODE_SLUG = 'sim-pi';
 export const HELPER_REFUSAL =
-  'config.txt line 41 already sets "gpio=5=op,dl" by hand, so BCM 5 cannot be held high there too';
+  'config.txt has "gpio=5=op,dl", set by hand, which disagrees: it holds BCM 5 low while the Pi boots, and its cut-off level is high';
 
 const LINES: NodeConfigurationLine[] = [
   {
