@@ -173,6 +173,21 @@ uncalibrated readings until each offset is set again there, and nothing on any p
 probe whose offset was negative then reads warm, which runs the heater less. Setting them again is
 the first step after a promotion; see [Multi-Controller](Multi-Controller.md#policy-transfers-for-free-reachability-does-not).
 
+### 4c. A zone's rules come only from a reviewed template
+
+A zone's rules decide when a heater, heat tape or propane burner runs, and what each does when its
+sensors go quiet. So no setpoint is typed into a form: the web app applies one of a fixed set of
+templates kept as code beside the engine and reviewed like any other change. Frost protection is
+the pumphouse's posture, heater on below 2 °C and off above 5 °C, heat tape on below 4 °C and off
+above 6 °C, read from the coldest probe, **both on when stale**; greenhouse CO2 is the burner as
+running, holding its last state when stale. Applying one is confirmed in the browser after it shows
+every role, setpoint and stale behaviour and every role it stops driving, is refused on a follower
+(`CONTROLLER_IS_FOLLOWER`), is checked by `parseZoneRulesConfig` before it is written, and is
+logged with the config it replaced and the address it came from. A role the template stops
+driving is left as it is, neither switched off nor on. Templates change what a zone is written
+with, never how a written zone runs: the engine, its stale handling and the no-sensor case are
+untouched. See [Rules and Climate](Rules%20and%20Climate.md#rule-templates).
+
 ## The admission gate
 
 An unknown node that publishes `hello` becomes a **`pending`** row. While pending the server sends

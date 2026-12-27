@@ -61,11 +61,10 @@ while the server was down, as designed.
 ### 2. Broker account
 
 `~/tempestas` on elantris is not a checkout, and `tools/deploy.sh` ships only the build, so copy
-the ACL and the zone script over from here first:
+the ACL over from here first:
 
 ```bash
 scp apps/broker/mosquitto/tempestas.acl elantris:tempestas/apps/broker/mosquitto/
-scp tools/frost-protection-zone.sql elantris:tempestas/tools/
 ```
 
 The `braize` block is in [tempestas.acl](../apps/broker/mosquitto/tempestas.acl). Install the
@@ -101,16 +100,14 @@ old tutorial scripts, write `credentials.py` with the password from step 2, then
 
 ### 4. Zone, admission, devices
 
-The zone script is data for one installation, so it is not a migration. It is idempotent:
-re-running it resets the rules, which is how a setpoint is changed, by review rather than through
-a form. The server checks it on its next evaluation and names a refused zone in `/api/health`
-`problems`; the gate also runs every `tools/*-zone.sql` through the same parser.
-The pumphouse runs the same script with its own slug, so a changed setpoint applies to both
-zones: re-run it for each, or split the script once the two need to differ.
+Make the zone with **New zone** on the leader's zones page, name it Crawlspace, then **Apply a
+template**, **Frost protection**, and check its setpoints before confirming. The template is code,
+so a setpoint is changed by review rather than through a form, then applied again to each zone that
+runs it; the pumphouse runs the same one. The server checks the rules with the engine's own parser
+before saving them, and logs the apply in `GET /api/zones/<id>/rule-changes`. (This step was a SQL
+script, `tools/frost-protection-zone.sql`, until the templates replaced it.)
 
 ```bash
-sudo -u postgres psql -d tempestas -v ON_ERROR_STOP=1 \
-  -v slug=crawlspace -v display_name=Crawlspace -f tools/frost-protection-zone.sql
 curl -s http://192.168.10.70:7000/api/health          # the zone is not in `problems`
 
 API=http://192.168.10.70:7000/api

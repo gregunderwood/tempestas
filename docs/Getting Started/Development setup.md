@@ -99,8 +99,10 @@ Anything other than `fake` or `mqtt` throws at boot rather than falling back to 
 
 A device needs a node and a zone to exist first (FK order: `zones → nodes → devices`). Nodes create
 themselves from `hello`. **New zone** on the zones page makes a zone with every rule off, and a
-node's page puts the node in it. A zone's rules are still set with SQL, as here for a development
-greenhouse:
+node's page puts the node in it, and **Apply a template** on its card gives it reviewed rules
+(see [Rules and Climate](../Rules%20and%20Climate.md#rule-templates)). The stacks in `tools/` copy
+their zones from the dev database, so give it a greenhouse with SQL once, as here, which keeps the
+lights and exhaust fan rules a template does not carry:
 
 ```bash
 docker exec -i tempestas-db psql -U tempestas -d tempestas <<'SQL'

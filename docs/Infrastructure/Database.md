@@ -25,7 +25,8 @@ zones ──┬── nodes ──┬── devices                     UNIQUE (
         │           ├── sensor_readings             UNIQUE (node_id, sensor_id, boot_id, node_seq)
         │           ├── sensor_calibrations         UNIQUE (node_id, sensor_id, metric)
         │           └── sensor_calibration_changes
-        └── devices (zone_id)
+        ├── devices (zone_id)
+        └── zone_rule_changes
 ```
 
 FK creation order is `zones → nodes → devices → sensor_readings`.
@@ -171,6 +172,17 @@ writes nothing): `node_id`, `sensor_id`, `metric`, `old_offset` and
 in the same transaction as the row it describes, which is locked `FOR UPDATE` first so two writes
 to one sensor cannot both read the same old offset. `ON DELETE CASCADE` from `nodes`. Like `pin_transitions`, not covered by the
 readings retention job: a change happened once.
+
+### `zone_rule_changes`
+
+An append-only log of every rule template applied to a zone: `zone_id`, `template`,
+`rules_config_before` (as it was stored, even a config the engine refused),
+`rules_config_after`, `changed_from` and `changed_at`, with
+`INDEX (zone_id, changed_at)`. `changed_from` is the request's source address as the server
+sees it, since the box has no sign-in to name a person by; no client-supplied name is trusted.
+It is written in the same transaction as the zone's new `rules_config`, with the zone row locked
+`FOR UPDATE` first, so two applies cannot log the same "before". `ON DELETE CASCADE` from
+`zones`, and never pruned. See [Rules and Climate](../Rules%20and%20Climate.md#rule-templates).
 
 ## Patterns to follow
 
