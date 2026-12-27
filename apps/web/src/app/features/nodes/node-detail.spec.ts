@@ -476,6 +476,7 @@ describe('NodeDetail', () => {
     expect(sendNodeConfiguration).toHaveBeenCalledWith('n1', {
       sensor: { kind: 'scd4x' },
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: null,
     });
   });
 

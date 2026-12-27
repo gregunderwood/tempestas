@@ -494,6 +494,19 @@ Enforced locally, counting server heartbeats, with no server involvement — it 
 the brain is gone entirely, which is the one case where nobody else can help. On expiry it
 drives every managed line to its **declared** safe level and alarms `DEADMAN_TRIPPED`.
 
+How long it waits is `deadman_s` in `agent.toml`, or `deadManS` in the leader's configuration, 30 s
+when neither says. The agent looks once per sample interval, so the lines move up to that much late.
+Its `hello` reports the time it runs as `deadManS`. The leader's is a whole number of seconds from
+30 to 900, and is saved as `leader_deadman_s`, not `deadman_s`: an agent from before contract 1.7
+knows only the second, so rolled back it runs its default, which is what the leader then says of it.
+A saved file without it, from an older agent, runs the default too.
+
+`tools/dead-man-bench.sh` shows it on simulated GPIO against a throwaway broker: it sends a 60 s
+dead-man, stops the heartbeats, and prints each line's level past the old 30 s, just before 60 s and
+after it, then the same again after a restart from the saved settings. `--full` holds for the
+pumphouse's 600 s and takes about 25 minutes. A simulated line reads unknown until it is driven, so a restart's
+own claim at the cut-off level is held by the GPIO tests, not shown there.
+
 The config **refuses to start** if any managed line has no declared safe level. A line nobody
 has decided about is not acceptable on a board where one of them is a propane burner.
 

@@ -1,5 +1,6 @@
 import {
   NodeConfigurationOutcome,
+  findSendableDeadMan,
   isSameSensorSettings,
   type Device,
   type GpioLevel,
@@ -65,6 +66,7 @@ export function buildConfigurationRequest(
         ? []
         : [{ pin: line.pin, failsafe: line.failsafe }],
     ),
+    deadManS: findSendableDeadMan(summary.deadMan),
   };
 }
 

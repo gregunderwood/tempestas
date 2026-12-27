@@ -89,6 +89,18 @@ export class NodeEntity {
   @Column({ type: 'text', name: 'settings_problem', nullable: true })
   settingsProblem!: string | null;
 
+  /** What a person chose, in whole seconds; null means the agent's default. */
+  @Column({ type: 'integer', name: 'dead_man_s', nullable: true })
+  deadManS!: number | null;
+
+  /** From the hello since contract 1.7; an agent.toml may hold a fraction. */
+  @Column({
+    type: 'double precision',
+    name: 'running_dead_man_s',
+    nullable: true,
+  })
+  runningDeadManS!: number | null;
+
   @Index()
   @Column({ type: 'uuid', name: 'zone_id', nullable: true })
   zoneId!: string | null;
@@ -179,6 +191,9 @@ export class NodeConfigurationEntity {
 
   @Column({ type: 'jsonb' })
   lines!: NodeConfigLine[];
+
+  @Column({ type: 'integer', name: 'dead_man_s', nullable: true })
+  deadManS!: number | null;
 
   @Column({ type: 'text' })
   outcome!: NodeConfigurationOutcome;

@@ -4,6 +4,7 @@ import {
   IsIn,
   IsInt,
   IsObject,
+  IsOptional,
   ValidateNested,
 } from 'class-validator';
 import type {
@@ -31,4 +32,8 @@ export class NodeConfigurationRequestDto implements NodeConfigurationRequest {
   @ValidateNested({ each: true })
   @Type(() => NodeConfigLineDto)
   lines!: NodeConfigLineDto[];
+
+  @IsOptional()
+  @IsInt()
+  deadManS?: number | null;
 }

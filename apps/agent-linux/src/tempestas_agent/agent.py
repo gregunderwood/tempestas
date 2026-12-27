@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 import time
 import uuid
@@ -289,7 +290,12 @@ class Agent:
             "configId": self.config.config_id,
             "takesConfig": self.saved_settings_path is not None,
             "updatesThrough": self.describe_update_path(),
+            contract.DEADMAN_FIELD: self.describe_deadman(),
         }
+
+    def describe_deadman(self) -> float | None:
+        # An agent.toml may hold inf, which JSON cannot carry: the server would refuse the hello.
+        return self.config.deadman_s if math.isfinite(self.config.deadman_s) else None
 
     def describe_update_path(self) -> str:
         if is_installed_from_a_package():
@@ -558,7 +564,8 @@ class Agent:
         return self._find_header_chip_label()
 
     def _is_running_settings_of(self, verdict: NodeConfigVerdict) -> bool:
-        return (verdict.sensor, verdict.gpio) == (self.config.sensor, self.config.gpio)
+        asked_for = (verdict.sensor, verdict.gpio, verdict.deadman_s)
+        return asked_for == (self.config.sensor, self.config.gpio, self.config.deadman_s)
 
     def _record_revision_it_already_runs(self, verdict: NodeConfigVerdict) -> None:
         removed_lines = self._find_lines_removed_by(verdict)

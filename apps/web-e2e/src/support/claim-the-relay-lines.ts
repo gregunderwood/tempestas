@@ -1,4 +1,3 @@
-import type { Locator, Page } from '@playwright/test';
 import {
   caption,
   choose,
@@ -10,8 +9,19 @@ import {
   type Scene,
   type Step,
 } from 'ptah/walkthrough';
-import { findDialog, findField } from './dialog';
-import { findConfigurationCard } from './simulated-pi';
+import {
+  automationToggle,
+  configurationButton,
+  configurationStatus,
+  confirmation,
+  deviceCardButton,
+  deviceCards,
+  deviceState,
+  dialogButton,
+  dialogInput,
+  linkTo,
+  pageButton,
+} from './page-targets';
 
 export type CutOffChoice = 'On' | 'Off';
 
@@ -27,10 +37,10 @@ export interface RelayLoad {
 
 const NO_ROLE_LABEL = 'None';
 const ACTIVE_LOW_LABEL = 'Low (0)';
-const ACTIVE_HIGH_LABEL = 'High (1)';
+export const ACTIVE_HIGH_LABEL = 'High (1)';
 const ENERGISED_WORD = 'ON';
 const IDLE_WORD = 'off';
-const SEND_ANSWERED_WITHIN_MILLISECONDS = 60_000;
+export const SEND_ANSWERED_WITHIN_MILLISECONDS = 60_000;
 
 export interface GreenhouseCutOffLevels {
   hpsLights: CutOffChoice;
@@ -99,12 +109,21 @@ export function buildClaimTheRelayLinesScenes(
   loads: readonly RelayLoad[],
 ): Scene[] {
   return [
+    ...buildAddLoadsScenes(nodeName, loads),
+    buildSendScene(nodeName),
+    buildTestScene(loads),
+  ];
+}
+
+export function buildAddLoadsScenes(
+  nodeName: string,
+  loads: readonly RelayLoad[],
+): Scene[] {
+  return [
     ...loads.map((load, position) =>
       buildAddLoadScene(nodeName, load, position === 0),
     ),
     buildManualScene(loads),
-    buildSendScene(nodeName),
-    buildTestScene(loads),
   ];
 }
 
@@ -202,60 +221,4 @@ function switchOnAndOff(load: RelayLoad): Step[] {
     click(deviceCardButton(load.name, 'Turn off')),
     waitFor(deviceState(load.name), IDLE_WORD),
   ];
-}
-
-function pageButton(label: string): (page: Page) => Locator {
-  return (page) => page.locator('button').filter({ hasText: label }).first();
-}
-
-function dialogInput(label: string): (page: Page) => Locator {
-  return (page) => findField(page, label).locator('input');
-}
-
-function dialogButton(label: string): (page: Page) => Locator {
-  return (page) =>
-    findDialog(page).locator('button').filter({ hasText: label });
-}
-
-function deviceCards(page: Page): Locator {
-  return page.locator('.temp-cards');
-}
-
-function deviceCard(name: string): (page: Page) => Locator {
-  return (page) => page.locator('mat-card').filter({ hasText: name });
-}
-
-function deviceState(name: string): (page: Page) => Locator {
-  return (page) => deviceCard(name)(page).locator('mat-card-content strong');
-}
-
-function deviceCardButton(
-  name: string,
-  label: string,
-): (page: Page) => Locator {
-  return (page) =>
-    deviceCard(name)(page).locator('button').filter({ hasText: label });
-}
-
-function automationToggle(name: string): (page: Page) => Locator {
-  return (page) => deviceCard(name)(page).locator('mat-slide-toggle button');
-}
-
-function linkTo(path: string): (page: Page) => Locator {
-  return (page) => page.locator(`a[href="${path}"]`).first();
-}
-
-function configurationButton(label: string): (page: Page) => Locator {
-  return (page) =>
-    findConfigurationCard(page)
-      .locator('button')
-      .filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) });
-}
-
-function confirmation(page: Page): Locator {
-  return findConfigurationCard(page).locator('.confirm');
-}
-
-function configurationStatus(page: Page): Locator {
-  return findConfigurationCard(page).locator('mat-card-subtitle');
 }

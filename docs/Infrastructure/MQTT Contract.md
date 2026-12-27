@@ -86,7 +86,7 @@ node whose minor differs from the server's as behind or ahead; it does not degra
 An agent's minor says what it accepts, not what its mirror knows. It raises its minor only once it
 handles that minor's commands, so it may sit behind `MQTT_CONTRACT_MINOR` but never ahead, and the
 contract-match tests allow exactly that. A node on minor 1 or later takes `update`, and one on
-minor 5 or later takes `config`.
+minor 5 or later takes `config`. One on minor 7 or later takes a dead-man in it.
 
 The patch counts that agent's commits since the contract version last changed, including its list
 of files to ship, `agent-files.sh`, so every change to what an agent runs raises it, in order,
@@ -131,7 +131,8 @@ interface MqttEnvelope {
   settings from the leader, so the leader offers its pins only to a node that will claim them.
   See [Nodes](Nodes.md). From 1.6 it carries `updatesThrough`: `apt` for an agent installed from
   the package, `bundle` for one on a release layout, `hand` for neither. An agent before 1.6 says
-  nothing, and is offered bundles as before.
+  nothing, and is offered bundles as before. From 1.7 it carries `deadManS`, the seconds without a
+  controller heartbeat after which the node fails its lines safe, `null` when it runs none that ends.
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
   reports `valid: false, value: null` and **never** substitutes a last-known-good value.
 - **`gpio/set`** — `id`, `issuedBy`, `expiresAt`, and `lines: [{ pin, level, label? }]`.
@@ -163,7 +164,7 @@ interface MqttEnvelope {
 - **`update/status`** (1.1) — the command's `id`, a `state` and an optional `reason`. Not retained:
   the server keeps the history, and a retained `healthy` would describe an update long gone.
 - **`config`** (1.5) — `id`, `issuedBy`, `expiresAt`, the leader's `revision`, a `sensor` and the
-  `lines` with their failsafe levels. The node's whole configuration, replacing the last. See
+  `lines` with their failsafe levels, and from 1.7 an optional `deadManS`. The node's whole configuration, replacing the last. See
   [the config command](#the-config-command).
 - **`config/result`** (1.5) — the command's `id` and `revision`, `accepted`, and when refused a
   `reason` and `refusedPins: [{ pin, reason }]`. Saved settings the node could not wholly apply
@@ -284,6 +285,7 @@ interface NodeConfigPayload extends MqttEnvelope {
   revision: number; // the leader's count, reported back in hello with this id; the node does not order by it
   sensor: { kind: 'none' | 'scd4x' | 'ds18b20' | 'simulated'; sensorId?; sampleIntervalS?; temperatureOffsetC?; altitudeM?; probes? };
   lines: { pin: number; failsafe: 0 | 1 }[]; // no default level: the person chooses it
+  deadManS?: number; // 1.7: 30 to 900 whole seconds; absent for the agent's default
 }
 ```
 
@@ -294,11 +296,18 @@ interface NodeConfigPayload extends MqttEnvelope {
 | one before any controller is bound                                                                                                                       | nothing: it waits, like `update`                               |
 | one while `agent.toml` configures it                                                                                                                     | `config/result` refused: `agent.toml` wins                     |
 | a pin off the header (BCM 2–27), BCM 2 or 3 while I2C is on or for an SCD4x, the 1-wire pin while 1-wire is on or for a DS18B20, a pin twice             | `config/result` refused, naming each pin                       |
-| a line with no failsafe level, an unknown field, a value `agent.toml` would refuse                                                                       | `config/result` refused, with a reason                         |
+| a line with no failsafe level, an unknown field in the sensor, a probe or a line, a value `agent.toml` would refuse                                      | `config/result` refused, with a reason                         |
 | one it accepts                                                                                                                                           | saves it, `config/result` accepted, restarts                   |
 | settings it already runs, whatever their revision                                                                                                        | `config/result` accepted, revision and id recorded, no restart |
 | a change within 75 s of its last restart into the leader's settings                                                                                      | `config/result` refused: send it again later                   |
+| a `deadManS` that is not a whole number from 30 to 900                                                                                                   | `config/result` refused, with a reason                         |
 | a sample interval outside 5–15 s, an offset or altitude out of bounds, a `sensorId` that is not a topic segment, a simulated sensor on a production node | `config/result` refused, with a reason                         |
+
+⚠ **An unknown field at the top level is ignored, not refused.** Only the fields inside the sensor, its
+probes and each line are checked for ones the agent does not know. So an agent on 1.5 or 1.6 sent a
+`deadManS` answers `accepted` and goes on failing safe after 30 s. Nothing it sends would show that,
+so the leader sends the field only to a node whose `contractMinor` is 7 or more, and any later
+addition at the top level needs the same gate.
 
 The Linux agent saves an accepted configuration in `/var/lib/tempestas/agent/node-config.json`,
 whole or not at all, and restarts to apply it. At every start it reads `agent.toml` if there is

@@ -26,6 +26,11 @@ HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
 # The leader's settings are saved as JSON; anything else is agent.toml.
 SAVED_SETTINGS_SUFFIX = ".json"
 REMOVED_LINES_KEY = "removed_lines"
+# Not deadman_s: an agent from before contract 1.7 reads that, and must run its default instead.
+SAVED_DEADMAN_KEY = "leader_deadman_s"
+DEFAULT_DEADMAN_S = 30.0
+MIN_LEADER_DEADMAN_S = 30
+MAX_LEADER_DEADMAN_S = 900
 METRICS = ("temperature", "humidity", "co2")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
@@ -114,7 +119,7 @@ class AgentConfig:
     sensor: SensorConfig = field(default_factory=SensorConfig)
     gpio: GpioConfig = field(default_factory=GpioConfig)
     world: WorldConfig = field(default_factory=WorldConfig)
-    deadman_s: float = 30.0
+    deadman_s: float = DEFAULT_DEADMAN_S
     environment: str = PRODUCTION_ENVIRONMENT
     # Set only when the settings came from the leader; agent.toml and a bare start have none.
     config_revision: int | None = None
@@ -162,7 +167,7 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         sensor=sensor,
         gpio=gpio,
         world=world,
-        deadman_s=float(document.get("deadman_s", AgentConfig.deadman_s)),
+        deadman_s=_read_deadman(path, document),
         environment=environment_name,
         config_revision=_read_config_revision(path, document),
         config_id=_read_config_id(path, document),
@@ -171,8 +176,32 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
     )
 
 
+def _is_saved_settings_file(path: str | Path | None) -> bool:
+    return path is not None and Path(path).suffix == SAVED_SETTINGS_SUFFIX
+
+
+def _read_deadman(path: str | Path | None, document: dict) -> float:
+    if _is_saved_settings_file(path):
+        return read_leader_deadman(document)
+    return float(document.get("deadman_s", DEFAULT_DEADMAN_S))
+
+
+def read_leader_deadman(document: dict) -> float:
+    """The dead-man the leader chose, or the default when its settings name none."""
+    if SAVED_DEADMAN_KEY not in document:
+        return DEFAULT_DEADMAN_S
+    deadman_s = document[SAVED_DEADMAN_KEY]
+    is_whole_number = isinstance(deadman_s, int) and not isinstance(deadman_s, bool)
+    if not is_whole_number or not MIN_LEADER_DEADMAN_S <= deadman_s <= MAX_LEADER_DEADMAN_S:
+        raise ConfigError(
+            f"the dead-man {json.dumps(deadman_s)} is not a whole number of seconds "
+            f"from {MIN_LEADER_DEADMAN_S} to {MAX_LEADER_DEADMAN_S}"
+        )
+    return float(deadman_s)
+
+
 def _read_config_revision(path: str | Path | None, document: dict) -> int | None:
-    if path is None or Path(path).suffix != SAVED_SETTINGS_SUFFIX:
+    if not _is_saved_settings_file(path):
         return None
     revision = document.get("config_revision")
     if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
@@ -181,7 +210,7 @@ def _read_config_revision(path: str | Path | None, document: dict) -> int | None
 
 
 def _read_config_id(path: str | Path | None, document: dict) -> str | None:
-    if path is None or Path(path).suffix != SAVED_SETTINGS_SUFFIX:
+    if not _is_saved_settings_file(path):
         return None
     config_id = document.get("config_id")
     if config_id is not None and not isinstance(config_id, str):
@@ -190,7 +219,7 @@ def _read_config_id(path: str | Path | None, document: dict) -> str | None:
 
 
 def _read_removed_lines(path: str | Path | None, document: dict) -> tuple[int, ...]:
-    if path is None or Path(path).suffix != SAVED_SETTINGS_SUFFIX:
+    if not _is_saved_settings_file(path):
         return ()
     removed_lines = document.get(REMOVED_LINES_KEY, [])
     if not isinstance(removed_lines, list) or not all(
@@ -287,7 +316,7 @@ def _read_document(path: str | Path) -> dict:
         text = Path(path).read_text()
     except OSError as error:
         raise ConfigError(f"cannot read the settings file {path}: {error}") from error
-    if Path(path).suffix == SAVED_SETTINGS_SUFFIX:
+    if _is_saved_settings_file(path):
         return _parse_saved_settings(path, text)
     return tomllib.loads(text)
 

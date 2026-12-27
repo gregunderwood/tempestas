@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -330,6 +331,32 @@ class TestDeadman:
             payload.get("code") == contract.AlarmCode.DEADMAN_CLEARED
             for payload in agent.client.payloads()
         )
+
+    def test_a_longer_deadman_holds_the_lines_past_the_default(self):
+        agent, clock = make_agent(lines=(5,), failsafe={5: 1}, deadman_s=600)
+        agent.on_heartbeat(_heartbeat())
+        agent.gpio.write(5, 0)
+
+        clock.advance(599)
+        assert agent.check_deadman() is False
+        assert agent.gpio.level(5) == 0
+
+        clock.advance(1)
+        assert agent.check_deadman() is True
+        assert agent.gpio.level(5) == 1
+
+    @pytest.mark.parametrize(("deadman_s", "reported"), [(30.0, 30), (45.5, 45.5), (600.0, 600)])
+    def test_hello_reports_the_deadman_it_runs(self, deadman_s, reported):
+        agent, _ = make_agent(deadman_s=deadman_s)
+        assert agent.build_hello_payload()["deadManS"] == reported
+
+    # agent.toml may hold inf, and a hello of Infinity is not JSON to the server.
+    @pytest.mark.parametrize("deadman_s", [math.inf, math.nan])
+    def test_hello_stays_readable_with_a_deadman_json_cannot_carry(self, deadman_s):
+        agent, _ = make_agent(deadman_s=deadman_s)
+        hello = agent.build_hello_payload()
+        assert hello["deadManS"] is None
+        json.dumps(hello, allow_nan=False)
 
     def test_binds_to_the_controller_that_heartbeats(self):
         agent, _ = make_agent()
