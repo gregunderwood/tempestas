@@ -19,7 +19,7 @@ readonly STARTUP_PAUSE_SECONDS=0.5
 readonly SECONDS_TO_NOTICE_WHAT_IS_AWAY=4
 readonly GIVE_UP_AFTER_MS=20000
 readonly EXIT_POLL_SECONDS=0.05
-readonly ROW_FORMAT='%-11s %-16s %-22s %-34s %s\n'
+readonly ROW_FORMAT='%-11s %-16s %-22s %-27s %s\n'
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
@@ -111,7 +111,7 @@ readonly SERVER_ENVIRONMENT=(
 print_heading() {
   say "Stopping a leader with SIGTERM, giving up on it after $((GIVE_UP_AFTER_MS / 1000)) s"
   # shellcheck disable=SC2059
-  printf "$ROW_FORMAT" BUILD CASE EXIT "HELD LONGEST BY" "STATUS LEFT ON THE BROKER"
+  printf "$ROW_FORMAT" BUILD CASE EXIT "HELD LONGEST BY" "BROKER LEFT WITH"
 }
 
 check_every_case_on_each_side() {
