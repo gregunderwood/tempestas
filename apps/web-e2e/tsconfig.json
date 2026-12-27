@@ -23,6 +23,7 @@
     "src/demos",
     "src/support/walkthrough.ts",
     "src/support/claim-the-relay-lines.ts",
+    "src/support/turn-on-one-wire.ts",
     "src/support/demo.ts"
   ]
 }

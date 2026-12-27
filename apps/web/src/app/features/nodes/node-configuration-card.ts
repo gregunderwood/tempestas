@@ -20,6 +20,7 @@ import {
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
 } from '@tempestas/domain';
+import { listBoardChanges } from './node-board-view';
 import {
   SEND_OUTCOME_LABELS,
   buildConfigurationRequest,
@@ -123,6 +124,9 @@ export const SHOWN_SEND_COUNT = 5;
                 }
                 @for (change of lineChanges(); track change.pin) {
                   <li>{{ describeLineChange(change) }}</li>
+                }
+                @for (change of boardChanges(); track change) {
+                  <li>{{ change }}</li>
                 }
               </ul>
               @if (isFromElsewhere()) {
@@ -318,7 +322,10 @@ export class NodeConfigurationCard {
     hasSensorChanged(this.summary()),
   );
   protected readonly runsWhileUnclaimedNames = computed(() =>
-    listRunsWhileUnclaimedNames(this.summary()),
+    listRunsWhileUnclaimedNames(this.summary(), this.node().board),
+  );
+  protected readonly boardChanges = computed(() =>
+    listBoardChanges(this.summary(), this.node().board),
   );
   protected readonly rulesOffHolds = computed(() =>
     findRulesOffHolds(this.summary(), this.devices()),

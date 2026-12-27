@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { findDialog } from '../support/dialog';
 import {
+  NO_STARTING_STATE,
   SIMULATED_PI,
   addLoadWithoutCutOffChoice,
   findConfigurationCard,
@@ -25,7 +26,7 @@ const FAN = `${DEVICE_NAME_PREFIX} fan`;
 const FAN_PIN = 17;
 const ANSWER_TIMEOUT_MILLISECONDS = 30_000;
 
-let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };
+let startingState: StartingState = NO_STARTING_STATE;
 
 function inConfigurationCard(text: string): (page: Page) => Locator {
   return (page) =>

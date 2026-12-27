@@ -19,6 +19,11 @@
       "card": "Claim the relay lines",
       "narration": "Each load the box drives becomes a device: the pin its relay is on, what on means for that relay, and what the load does if the box is cut off from the server. Send the lines to the box, which confirms it holds them, then switch each load on and off once from the Devices page, and leave it off until the rules are set.",
       "clips": ["demos/claim-the-relay-lines/claim-the-relay-lines.mp4"]
+    },
+    {
+      "card": "Turn on 1-wire, name and calibrate the probes",
+      "narration": "Temperature probes share one data wire, and the Pi has to be told which pin it is on. Choose it on the box's page and send it, with nothing typed on the box itself. The box writes its own boot settings, with each relay's cut-off level beside them, and says it needs a reboot. Reboot it from the page. When it is back it lists the probes it found, each with its temperature, so warm one in your hand to see which it is, and give it a name. The Sensors page then calibrates them together, in one glass of water.",
+      "clips": ["demos/turn-on-one-wire/turn-on-one-wire.mp4"]
     }
   ]
 }

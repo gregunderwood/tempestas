@@ -1,6 +1,7 @@
 import {
   NodeConfigurationOutcome,
   isSameSensorSettings,
+  type BoardReport,
   type Device,
   type GpioLevel,
   type NodeConfigSensor,
@@ -8,6 +9,8 @@ import {
   type NodeConfigurationRequest,
   type NodeConfigurationSummary,
 } from '@tempestas/domain';
+import { isBootLevelInPlace } from './node-board-view';
+import { findPowerOnLevel } from './power-on-level';
 
 export enum LineChangeKind {
   Claims = 'claims',
@@ -47,8 +50,6 @@ const SENSOR_KIND_LABELS: Record<NodeConfigSensor['kind'], string> = {
 
 const LEVEL_NAMES: Record<GpioLevel, string> = { 0: 'low', 1: 'high' };
 
-const FIRST_PULLED_DOWN_PIN = 9;
-
 const POLARITY_NAMES: Record<GpioLevel, string> = {
   0: 'active-low',
   1: 'active-high',
@@ -65,6 +66,7 @@ export function buildConfigurationRequest(
         ? []
         : [{ pin: line.pin, failsafe: line.failsafe }],
     ),
+    ...(summary.boardSettings ? { boardSettings: summary.boardSettings } : {}),
   };
 }
 
@@ -139,11 +141,13 @@ export function describePolarity(line: NodeConfigurationLine): string {
   return POLARITY_NAMES[line.onLevel];
 }
 
-/** The Pi header pulls BCM 2–8 up and BCM 9–27 down at power-on, on every chip the agent runs on; a matching on level runs until claimed. */
+/** A pin that rests at its load's on level runs it until claimed, unless the firmware already holds the line. */
 export function listRunsWhileUnclaimedNames(
   summary: NodeConfigurationSummary,
+  board: BoardReport | null,
 ): string[] {
   return summary.lines
+    .filter((line) => !isBootLevelInPlace(board, line))
     .filter((line) => line.onLevel === findPowerOnLevel(line.pin))
     .map((line) => line.deviceName);
 }
@@ -288,8 +292,4 @@ function describeHeld(names: readonly string[], state: 'on' | 'off'): string {
   if (names.length === 0) return '';
   const verb = names.length === 1 ? 'has' : 'have';
   return `${joinNames(names)} ${verb} rules off, so the restart leaves ${names.length === 1 ? 'it' : 'them'} ${state} until switched.`;
-}
-
-function findPowerOnLevel(pin: number): GpioLevel {
-  return pin >= FIRST_PULLED_DOWN_PIN ? 0 : 1;
 }

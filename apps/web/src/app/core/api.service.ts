@@ -78,6 +78,10 @@ export class ApiService {
     return this.postToApi<Node>(`/nodes/${id}/roll-back`, request);
   }
 
+  rebootNode(id: string): Observable<Node> {
+    return this.postToApi<Node>(`/nodes/${id}/reboot`);
+  }
+
   editNode(id: string, payload: UpdateNodePayload): Observable<Node> {
     return this.http.put<Node>(`${API_ROOT}/nodes/${id}`, payload);
   }

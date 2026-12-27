@@ -49,6 +49,7 @@ import {
 import type { NodeZoneDialogData } from './node-zone-dialog';
 import { NodeDetail, STATS_REFRESH_THROTTLE_MILLISECONDS } from './node-detail';
 import {
+  boardReport,
   configurationSend,
   configurationSummary,
 } from './node-configuration-fixtures';
@@ -160,6 +161,8 @@ function node(overrides: Partial<Node> = {}): Node {
     updateSummary: NO_UPDATE_SUMMARY,
     configuration: NO_CONFIGURATION_SUMMARY,
     capabilities: {},
+    board: null,
+    lastReboot: null,
     ...overrides,
   } as unknown as Node;
 }
@@ -206,6 +209,7 @@ function renderNodeDetail(
       id: string,
     ) => Observable<NodeConfigurationSend[]>;
     calibrations?: SensorCalibration[];
+    rebootNode?: (id: string) => Observable<Node>;
   } = {},
 ): HTMLElement {
   statsRequestCount = 0;
@@ -239,6 +243,7 @@ function renderNodeDetail(
             return isObservable(zones) ? zones : of(zones);
           },
           updateNode: options.updateNode,
+          rebootNode: options.rebootNode,
           sendNodeConfiguration: options.sendNodeConfiguration,
           fetchNodeConfigurations:
             options.fetchNodeConfigurations ?? (() => of([])),
@@ -477,6 +482,43 @@ describe('NodeDetail', () => {
       sensor: { kind: 'scd4x' },
       lines: [{ pin: 20, failsafe: 1 }],
     });
+  });
+
+  it('orders one reboot, and waits for the node to show it', async () => {
+    const rebootNode = vi.fn<(id: string) => Observable<Node>>(
+      () => new Subject(),
+    );
+    const page = renderNodeDetail({
+      node: node({ board: boardReport() }),
+      rebootNode,
+    });
+
+    clickButton(page, 'Reboot');
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(rebootNode).not.toHaveBeenCalled();
+
+    clickButton(page, 'Reboot now');
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(rebootNode).toHaveBeenCalledExactlyOnceWith('n1');
+    expect(page.textContent).toContain('elantris is rebooting');
+  });
+
+  it('offers the reboot again when ordering it fails', async () => {
+    const answer = new Subject<Node>();
+    const page = renderNodeDetail({
+      node: node({ board: boardReport() }),
+      rebootNode: () => answer,
+    });
+
+    clickButton(page, 'Reboot');
+    await TestBed.inject(ApplicationRef).whenStable();
+    clickButton(page, 'Reboot now');
+    answer.error(new Error('409'));
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(page.textContent).not.toContain('is rebooting');
+    clickButton(page, 'Reboot');
   });
 
   it("lists the node's sends once it has one", async () => {

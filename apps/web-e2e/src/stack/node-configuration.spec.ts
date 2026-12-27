@@ -7,6 +7,7 @@ import {
 } from '../support/dialog';
 import {
   ANSWERED_WITHIN_MILLISECONDS,
+  NO_STARTING_STATE,
   SIMULATED_PI,
   addLoadWithoutCutOffChoice,
   findConfigurationCard,
@@ -21,7 +22,7 @@ const DEVICE_NAME_PREFIX = 'E2E configured';
 const FAN = `${DEVICE_NAME_PREFIX} fan`;
 const FAN_PIN = 17;
 
-let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };
+let startingState: StartingState = NO_STARTING_STATE;
 
 async function pressInConfigurationCard(
   page: Page,

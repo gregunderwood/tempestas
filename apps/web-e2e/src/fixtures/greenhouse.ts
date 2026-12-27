@@ -72,6 +72,8 @@ export function buildNode(): Node {
     zoneId: 'zone-greenhouse',
     deviceCount: 0,
     latestReadingAt: null,
+    board: null,
+    lastReboot: null,
   };
 }
 
