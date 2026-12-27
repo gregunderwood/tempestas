@@ -186,7 +186,10 @@ It enables the bus in the device tree, but `/dev/i2c-1` needs the **`i2c-dev`
 module**, which is a separate `/etc/modules` entry. Setting only the dtparam and
 rebooting leaves no `/dev/i2c-*` at all, which reads like a wiring fault.
 
-Use the supported path, which does both:
+A box running the `tempestas-agent` package needs neither step by hand: the package loads the module
+at every boot, and I2C and 1-wire are turned on from
+[the node's page](Nodes.md#its-board-and-rebooting-it). On any other box, use the supported path,
+which does both:
 
 ```bash
 sudo raspi-config nonint do_i2c 0

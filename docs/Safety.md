@@ -229,14 +229,28 @@ the leader's login can do, so the node holds these lines itself:
   claimed line passes through its failsafe level, not only those the change touches. As after a
   node reboot, a device whose `rulesEnabled` is off stays there: adding a fan line turns off a
   heater run by hand whose failsafe is 0. The leader's confirmation has to say so.
+- **Its boot file is written by a root helper that trusts nobody.** From contract 1.8 a
+  configuration may carry `boardSettings`, I2C and the 1-wire pin, and every claimed line's failsafe
+  level goes into `/boot/firmware/config.txt` beside them. The agent cannot write that file: it
+  leaves a request that names only the action, and `tempestas-board-settings` reads the saved
+  configuration, which the agent's user owns, as untrusted input and checks it again. It writes
+  `dtparam=i2c_arm=on`, `dtoverlay=w1-gpio,gpiopin=<pin>` and `gpio=<pin>=op,dh` or `op,dl`, between
+  its own markers at the end of the file, and keeps every other byte. It refuses, changing nothing,
+  a pin off the header, a bus on a claimed line, a line with no level, damaged or repeated markers,
+  and any line set by hand that disagrees, which it names. See
+  [the board helper](Infrastructure/Linux%20Agent.md#the-board-helper).
+- **Only a confirmed configuration writes it.** An install, an upgrade and an agent start never do,
+  so a node whose lines were claimed before this release gets its boot levels from one more send. A
+  box configured by `agent.toml` is never written.
 - **Lines go to this board's header chip.** The leader names pins, not chips; the agent finds the
   chip behind the 40-pin header (`pinctrl-rp1` on a Pi 5, `pinctrl-bcm2711` on a Pi 4,
   `pinctrl-bcm2835` on a Pi 3 or Zero) and refuses lines on a board where it finds none.
 
 Removing a line from a node's configuration does not make its load safe. The agent stops driving
 it, but the pad keeps its last level until the board restarts, and then takes its power-on
-default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
-`gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
+default, which for BCM 9–27 is a pull-down that energises an active-low relay. Its firmware
+`gpio=` line in `config.txt` goes with it, so nothing holds the pin through the next boot, and the
+send's confirmation warns of that; see [the boot-window hazard](#the-boot-window-hazard).
 Once it has restarted without the line, the agent clears that line's retained `gpio/state`, so
 no one is shown a level for a relay nothing drives; it clears only lines it no longer claims, and
 touches no pin to do it. That changes what is shown, not the pad.
@@ -255,7 +269,9 @@ with rules off and whether that leaves it on or off; see
 
 ## The boot-window hazard
 
-⚠ **This is the most dangerous property of the physical build and it is not yet mitigated.**
+⚠ **This is the most dangerous property of the physical build. The firmware mitigation is built,
+but it is in force only on a node that was sent its configuration since and has rebooted, and the
+external pull-ups are still needed: nothing holds a line for about the first second after power-on.**
 
 BCM 9–27 default to **pull-down** on the BCM2711. Four of the five relays are **active-LOW**:
 
@@ -277,7 +293,10 @@ has its own input pull-up — **but nobody has measured it.** Measuring it is a 
 Three mitigations, all required, because each covers a window the others do not:
 
 1. **Firmware** — `gpio=12,16,20,21=op,dh` and `gpio=26=op,dl` in `/boot/firmware/config.txt`.
-   VideoCore applies this ~1 s after power-on, before the kernel. Closes the boot window.
+   VideoCore applies this ~1 s after power-on, before the kernel, so it closes the boot window from
+   then on, not that first second. A configuration sent from the node's page writes a line for each
+   claimed device at its failsafe level, and the page says for each whether it is in place. A
+   relay with no device, such as BCM 12, gets none, and still needs its line written by hand.
 2. **Hardware** — external 10 kΩ pull-ups to 3V3 on each active-low relay input. The only
    mitigation that works when no software is running.
 3. **Software** — claim each line with a bias pulling toward its **declared failsafe level**
@@ -311,6 +330,22 @@ Two related deletions, both carried from the old system:
   repeated ignition attempts. It also proves little — a readback verifies the GPIO pad, not the
   relay coil. Replace it with an on-demand `gpio-click <pin>` that refuses hazardous lines by
   default. Same for the old readiness test that claims and writes **BCM 18**, an unmanaged pin.
+
+### Rebooting a node from the web
+
+A reboot opens that window on purpose, so ordering one is guarded like a command that moves a relay:
+
+- **One order, one reboot.** `reboot` is QoS 1 and never retained. The node refuses a retained one,
+  an expired one, one from a controller it is not bound to and any before it is bound. It records the
+  order's id on disk before it asks for the reboot, and never acts on that id again, so a message
+  that is delivered twice or replayed cannot start a loop. The helper keeps the last id too.
+- **Not twice in a row.** The node refuses a reboot within 120 s of its last boot, while an update
+  is being installed, and while its boot file is still to be written.
+- **Only the leader, for a node that can.** The server orders one for an admitted, online node whose
+  hello says `takesReboot`, once at a time, and only the leader server's broker role may publish it.
+- **Lines are left as they are.** Nothing is freed first, as freeing a line can energise its relay.
+- **The person is told.** The confirmation says the relays are unsupervised until the agent starts,
+  and names each load whose boot level is not in place.
 
 ## Three layers of run-time protection
 
@@ -559,6 +594,11 @@ leader answers can set a cookie on the site.
 - **Ending access closes what is open.** A revoke, the owner ending a session, or signing out
   closes that person's WebSockets and in-flight polls on that site at once. A sweep every 30
   seconds closes anything whose access has lapsed by other means, such as the cookie's expiry.
+- **Removing a site ends everyone's access to it.** `remove-site` deletes the site, its grants and
+  its unused tickets in one transaction, and from then on the hub passes no new request to that
+  site's leader: its address answers 404 to any cookie or ticket. The command runs in its own
+  process, so a dashboard already open there is closed by the 30-second sweep, not at once.
+  Entering the same name again gives nobody their old access back.
 - **The hub's context path never reaches the leader, and names only what the person may see.**
   `GET /.hub/context` on a site's subdomain is answered by the hub itself, after the same live
   viewer check as every other request there, so signed out, revoked or with another site's cookie
@@ -569,10 +609,13 @@ leader answers can set a cookie on the site.
 - **No code path grants or proxies `operator`.** `HUB_SITE_ROLES` is `['viewer']`, and the
   database, the API and the grants service each refuse any other role.
 
-**The tailnet keeps the hub to one port on the leader.** The hub's host joins as `tag:hub`, and
+**The tailnet keeps the hub to one port on each leader.** The hub's host joins as `tag:hub`, and
 the policy in [Hub](Infrastructure/Hub.md#the-tailnet) grants `tag:hub` only `tcp:7000` on the
-leader: not the broker on 1883, not SSH, not Postgres, not the apt mirror. Nothing may reach
-`tag:hub`. The policy's own tests refuse to save a change that breaks either half.
+leader of each site it serves: not the broker on 1883, not SSH, not Postgres, not the apt mirror.
+Nothing may reach `tag:hub`. The policy's own tests refuse to save a change that breaks either half.
+The policy is changed by hand: after `remove-site`, the retired box's grant stays until the owner
+[takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves to the
+test's `deny`. Until then only the hub's own code keeps it from that box.
 
 **The hub's own health read only looks, and carries nobody.** Every few minutes the hub asks each
 leader `GET /api/health` on its own account, to show the site's version on the sites list. That
@@ -592,11 +635,13 @@ Proven by [viewer-rule.spec.ts](../apps/hub/src/app/proxy/viewer-rule.spec.ts),
 [site-proxy.spec.ts](../apps/hub/src/app/proxy/site-proxy.spec.ts), with a fake leader that
 logs every request it receives,
 [hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), which runs the whole path against
-real Postgres, [site-access.service.spec.ts](../apps/hub/src/app/proxy/site-access.service.spec.ts)
+real Postgres and removes a site from an application of its own, as the shell command is,
+[site-connections.service.spec.ts](../apps/hub/src/app/proxy/site-connections.service.spec.ts) for
+the sweep, [site-access.service.spec.ts](../apps/hub/src/app/proxy/site-access.service.spec.ts)
 for the context's sites, the [hand-off](../apps/hub/src/app/sites/site-hand-off.service.spec.ts) and
 [grants](../apps/hub/src/app/sites/grants.service.spec.ts) specs, and
 [run-locally.sh](../deploy/hub/run-locally.sh), which runs the release's own images and
-Caddyfile and checks the leader's log for the refused change.
+Caddyfile, checks the leader's log for the refused change, and removes a site.
 
 ## Only production reaches real equipment
 
@@ -747,6 +792,7 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - A device's polarity or pin assignment changes
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
-- What a node refuses in a configuration from the leader changes
+- What a node refuses in a configuration from the leader changes, what its board helper may write to
+  the boot file, or when it may reboot
 - What a hub viewer may send to a leader, who the hub lets through, or what the hub may reach on
   the tailnet changes

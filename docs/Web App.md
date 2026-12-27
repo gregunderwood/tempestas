@@ -330,6 +330,23 @@ server would refuse, the button is disabled and `cannotSendBecause` says why; on
 is read-only. A node configured on the node itself says so instead. See
 [Nodes](Infrastructure/Nodes.md#configuring-a-node-from-the-web).
 
+Under Configuration, **Board** shows what the Pi is and has on: its model, I2C, 1-wire and its pin,
+the probes found with their temperatures, and for each relay whether the Pi holds its cut-off level
+while it boots, will from the next reboot, or does not. **Edit board** opens a dialog that saves
+`boardSettings`, offering the pins this board's header has, with a pin a relay or I2C holds shown
+but not selectable; a bus set by hand in `config.txt` cannot be changed there. Saving sends nothing.
+The Configuration card's confirmation then lists each change to the boot settings, and warns that a
+released line loses its boot level. When the node reports that its new settings are written, the card
+says a reboot is needed. **Reboot** asks first: the relays are unsupervised until the agent is back,
+and each load whose boot level is not in place is named. When the node's helper refused, the card
+says why and does not say a reboot is needed. On a node that takes none of this, such as a MicroPython
+one or an older agent, it says so. See [Nodes](Infrastructure/Nodes.md#its-board-and-rebooting-it).
+
+For DS18B20 probes the sensor dialog lists the probes the node found, by id and with a live
+temperature, to be named: warming one in the hand shows which it is. One left with no name is not
+read, and a named one that is no longer on the bus is kept and said to be missing. A node that
+reports no board still asks for ids, one a line.
+
 **Zone** says which zone the node is in, and so whose rules its readings count for. For a pending or
 disabled node it says instead that its readings are dropped, so they count for no zone's rules.
 **Change zone** opens a dialog that saves `zoneId` with `PUT /api/nodes/:id`, and before saving says
@@ -659,8 +676,8 @@ The created zone arrives in every open zones page over `zone:state`. See
 through `POST /api/devices` and `PUT /api/devices/:id`. Saving switches nothing. Its limits are the
 server's: a whole, positive BTU/hr rating up to `MAX_INPUT_BTU_PER_HOUR` (blank means none), a whole
 on delay of 0 or more, and only the pins the node exposes that no other device uses. On a node that
-takes its settings from the leader, which exposes no pins until it is sent some, that is any header
-pin, BCM 2–27.
+takes its settings from the leader, which exposes no pins until it is sent some, that is any pin on
+its board's header, BCM 2–27 on most, with one that carries I2C or 1-wire shown but not selectable.
 
 It also asks what the load does **while the node is cut off from the server**, off or on, with no
 default. A device can be saved without it, but its node's configuration cannot be sent until every

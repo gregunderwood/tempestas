@@ -36,6 +36,7 @@ tempestas/v1/node/{nodeId}/update                     server→node  QoS1  retai
 tempestas/v1/node/{nodeId}/update/status              node→server  QoS1  retain=false  (1.1)
 tempestas/v1/node/{nodeId}/config                     server→node  QoS1  retain=FALSE ← hazard (1.5)
 tempestas/v1/node/{nodeId}/config/result              node→server  QoS1  retain=false  (1.5)
+tempestas/v1/node/{nodeId}/reboot                     server→node  QoS1  retain=FALSE ← hazard (1.8)
 tempestas/v1/node/{nodeId}/status                     node LWT     QoS1  retain=true
 tempestas/v1/server/status                            server LWT   QoS1  retain=true
 tempestas/v1/server/hello-request                     server→node  QoS1  retain=false  (1.3)
@@ -86,7 +87,8 @@ node whose minor differs from the server's as behind or ahead; it does not degra
 An agent's minor says what it accepts, not what its mirror knows. It raises its minor only once it
 handles that minor's commands, so it may sit behind `MQTT_CONTRACT_MINOR` but never ahead, and the
 contract-match tests allow exactly that. A node on minor 1 or later takes `update`, and one on
-minor 5 or later takes `config`.
+minor 5 or later takes `config`. `boardSettings` and `reboot` came with minor 8, but a node's minor
+is not enough for those: the server sends them only when its hello's `board` says it takes them.
 
 The patch counts that agent's commits since the contract version last changed, including its list
 of files to ship, `agent-files.sh`, so every change to what an agent runs raises it, in order,
@@ -131,7 +133,12 @@ interface MqttEnvelope {
   settings from the leader, so the leader offers its pins only to a node that will claim them.
   See [Nodes](Nodes.md). From 1.6 it carries `updatesThrough`: `apt` for an agent installed from
   the package, `bundle` for one on a release layout, `hand` for neither. An agent before 1.6 says
-  nothing, and is offered bundles as before.
+  nothing, and is offered bundles as before. From 1.8 a Linux node's hello carries `board`: its
+  model and header pins, whether it takes settings and a reboot (`takesSettings`, `takesReboot`),
+  the kernel's boot id, which buses are on and which were set by hand, the boot levels in force and
+  those for the next boot, whether a reboot is needed, why its boot file was not written, the
+  1-wire probes it found with their temperatures, and its answer to the last `reboot`. All of it is
+  optional, and it says hello again when any of it changes, a probe by half a degree.
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
   reports `valid: false, value: null` and **never** substitutes a last-known-good value.
 - **`gpio/set`** — `id`, `issuedBy`, `expiresAt`, and `lines: [{ pin, level, label? }]`.
@@ -165,6 +172,8 @@ interface MqttEnvelope {
 - **`config`** (1.5) — `id`, `issuedBy`, `expiresAt`, the leader's `revision`, a `sensor` and the
   `lines` with their failsafe levels. The node's whole configuration, replacing the last. See
   [the config command](#the-config-command).
+- **`reboot`** (1.8) — `id`, `issuedBy`, `expiresAt`. Restarts the node's board, once per `id`. See
+  [the reboot command](#the-reboot-command).
 - **`config/result`** (1.5) — the command's `id` and `revision`, `accepted`, and when refused a
   `reason` and `refusedPins: [{ pin, reason }]`. Saved settings the node could not wholly apply
   at start are raised as `SETTINGS_NOT_APPLIED` straight after every hello.
@@ -284,6 +293,7 @@ interface NodeConfigPayload extends MqttEnvelope {
   revision: number; // the leader's count, reported back in hello with this id; the node does not order by it
   sensor: { kind: 'none' | 'scd4x' | 'ds18b20' | 'simulated'; sensorId?; sampleIntervalS?; temperatureOffsetC?; altitudeM?; probes? };
   lines: { pin: number; failsafe: 0 | 1 }[]; // no default level: the person chooses it
+  boardSettings?: { isI2cOn: boolean; oneWirePin: number | null }; // 1.8, only to a node that takes it
 }
 ```
 
@@ -295,6 +305,7 @@ interface NodeConfigPayload extends MqttEnvelope {
 | one while `agent.toml` configures it                                                                                                                     | `config/result` refused: `agent.toml` wins                     |
 | a pin off the header (BCM 2–27), BCM 2 or 3 while I2C is on or for an SCD4x, the 1-wire pin while 1-wire is on or for a DS18B20, a pin twice             | `config/result` refused, naming each pin                       |
 | a line with no failsafe level, an unknown field, a value `agent.toml` would refuse                                                                       | `config/result` refused, with a reason                         |
+| `boardSettings` on a node with no helper, with an unknown field, or a 1-wire pin off the header, on I2C's pins or on a claimed line                      | `config/result` refused, with a reason                         |
 | one it accepts                                                                                                                                           | saves it, `config/result` accepted, restarts                   |
 | settings it already runs, whatever their revision                                                                                                        | `config/result` accepted, revision and id recorded, no restart |
 | a change within 75 s of its last restart into the leader's settings                                                                                      | `config/result` refused: send it again later                   |
@@ -305,6 +316,28 @@ whole or not at all, and restarts to apply it. At every start it reads `agent.to
 one, else the saved configuration, else starts bare, so with the server down a reboot still claims
 the saved lines at their failsafe levels. A node deployed by hand runs with `--config`, which
 refuses the leader's configuration outright.
+
+With `boardSettings` in it, an accepted configuration also has the node's root helper write the
+buses and each line's failsafe level into the boot file, even when the node already runs those
+settings. Accepted means saved: whether the boot file was written comes in the hello's `board`.
+Without the field, as from an older leader, the boot file is left alone.
+
+## The reboot command
+
+Added in 1.8, since a bus or a boot level comes into force only when the board starts:
+
+```typescript
+interface RebootCommandPayload extends MqttEnvelope {
+  id: string; // carried out once, however often it arrives
+  issuedBy: string; // the bound controller, or the node refuses it
+  expiresAt: string;
+}
+```
+
+A retained, expired or foreign one raises the alarm `gpio/set` would, and one before any controller
+is bound is dropped. The node answers in the hello's `board.rebootAnswer`, `{ id, accepted, reason? }`,
+and it is the boot id in the next hello that shows it rebooted. What it refuses, and why, is in
+[Safety](../Safety.md#rebooting-a-node-from-the-web). A MicroPython node never subscribes.
 
 ## The retained-command trap
 
@@ -442,10 +475,10 @@ What this means for anything speaking the contract:
 
 - **A node may not publish another node's topics**, so `node` in a payload can be trusted to match
   the topic it arrived on. That is an ACL guarantee, not a parsing one.
-- **A node may not publish `gpio/set`, `update` or `config` at all**, including to itself. The `issuedBy`
+- **A node may not publish `gpio/set`, `update`, `config` or `reboot` at all**, including to itself. The `issuedBy`
   ownership check still runs, because the ACL is one broker's configuration and the check is the
   contract.
-- **Only `tempestas-server` may publish `update` or `config`**, and a node may publish only its own
+- **Only `tempestas-server` may publish `update`, `config` or `reboot`**, and a node may publish only its own
   `update/status` and `config/result`.
 - **Only `tempestas-server` may publish `server/status`**, so another node cannot fake the server's
   LWT. Of the servers, only the leader does: a follower publishes neither the will nor an explicit
