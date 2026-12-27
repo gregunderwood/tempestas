@@ -31,6 +31,10 @@ allows and refuses.
 - [../../apps/hub/src/app/sites/site-hand-off.service.ts](../../apps/hub/src/app/sites/site-hand-off.service.ts): the only way to and through a site's ticket
 - [../../apps/hub/src/app/sites/site-health.service.ts](../../apps/hub/src/app/sites/site-health.service.ts): the hub's health read of every leader, and what it keeps
 - [../../apps/hub/src/app/sites/sites-feed.ts](../../apps/hub/src/app/sites/sites-feed.ts): the hub's own socket, which pushes each person their sites list
+- [../../apps/hub/src/app/system/hub-system.service.ts](../../apps/hub/src/app/system/hub-system.service.ts): what the hub runs and can move to, and the one place an upgrade is asked for
+- [../../apps/hub/src/app/system/upgrade-guard.ts](../../apps/hub/src/app/system/upgrade-guard.ts): which sites hold an upgrade up, and why
+- [../../apps/hub/src/app/system/upgrade-path.ts](../../apps/hub/src/app/system/upgrade-path.ts): where releases come from and who installs them, as [a box](../../apps/hub/src/app/system/box-upgrade-path.ts) or [a container](../../apps/hub/src/app/system/nuwa-upgrade-path.ts) does it
+- [../../tools/mark-hub-staged.sh](../../tools/mark-hub-staged.sh): tells every hub in a container that a release is ready to install
 - [../../apps/hub/src/app/proxy/viewer-rule.ts](../../apps/hub/src/app/proxy/viewer-rule.ts): the only requests a viewer may send a leader
 - [../../apps/hub/src/app/proxy/site-request-handler.ts](../../apps/hub/src/app/proxy/site-request-handler.ts): everything on a site's subdomain, in order
 - [../../apps/hub/src/app/proxy/site-access.service.ts](../../apps/hub/src/app/proxy/site-access.service.ts): who may look at a site, checked on every request
@@ -292,6 +296,65 @@ tools/hub-site-check.sh --against checkout    # this checkout's, built here
 
 It needs the dev database container and `gh` signed in, or `GH_TOKEN` set.
 
+### The System page
+
+The hub's owner upgrades it from **System**, linked from the sites page at `/system`. It shows the
+running version, the release on offer with its notes, one Upgrade button that asks again before it
+acts, the upgrade's progress and how the last one ended. The hub pushes all of it over its own
+socket, and only to the owner's connections; the page follows an upgrade through the hub's restart
+and through a session it has to renew.
+
+**Only the owner.** Every endpoint answers 401 signed out and 403 to an invited person, and the two
+that change something also answer 403 to a page that is not the hub's own, a site's subdomain
+included:
+
+| Endpoint                    | Answers                                                                        |
+| --------------------------- | ------------------------------------------------------------------------------ |
+| `GET /api/system/release`   | what the page shows: `upgrader`, `release`, `blockers` and `caution`           |
+| `POST /api/system/upgrade`  | 202 once a request for `{ "release": "0.6.0" }` is left, or why it was not     |
+| `POST /api/system/sync-now` | 202 once the box's mirror is asked to sync; 503 in a container, which has none |
+
+**An upgrade never locks a site out.** A release says which contracts its hub serves
+([above](#the-hubsite-contract)), and the hub reads that range only from the release's
+signature-checked index. The button is off, and the page names every reason, while:
+
+- a site reports a contract the release does not serve: "0.6.0 drops hub contract 1.0, and Old barn
+  still reports 1.0: upgrade Old barn first." A leader too old to report one counts as 1.0;
+- the hub cannot reach a site, or has not read it yet, so nobody can tell;
+- the release does not say which contracts it serves, and the hub has a site.
+
+The press checks again: the hub reads every site's health afresh before it leaves the request, and
+answers 409 `UPGRADE_BLOCKED_BY_SITES` with the same words. It takes only the release on offer, so
+going back is done from a shell. A site that is gone for good holds every upgrade up until it is
+removed from the hub.
+
+Where the releases come from, and who installs them, is `HUB_UPGRADER`:
+
+|                    | `tempestas-upgrade`, the default                            | `nuwa`                                                             |
+| ------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------ |
+| The hub runs       | from its package, on a box                                  | in a container, as on tempestas.app                                |
+| Set by             | nothing                                                     | `deploy/hub/docker-compose.release-requests.yml`, in each release  |
+| Reads releases     | from the box's apt source, as a leader does                 | from the project's newest final GitHub Release, every five minutes |
+| Leaves a request   | `<id> release 0.6.0`, for [tempestas-upgrade](Upgrades.md)  | `v0.6.0`, for nuwa on the host                                     |
+| What else restarts | every tempestas package on the box moves to the release too | nothing: the hub, Caddy and its database, on their own host        |
+
+- **Both check the signature.** `gpgv` checks the release's `InRelease` against the release key, and
+  that file vouches for `Packages`. The hub's image carries `gpgv` and the key for this alone.
+- **In a container, a release is offered only once the host can install it.** The hub has no access
+  to AWS, so the `Release` workflow adds `hub-staged.txt` to the GitHub Release after it has
+  pushed the images and staged the version. Until then the page says the release is not ready.
+  Someone who could forge that file could only have nuwa refuse a version never staged.
+- **nuwa's status carries no request id**, so the hub takes an outcome as this press's only when it
+  is newer than the press.
+- **On a box that also runs a controller**, the upgrade restarts that too, so the hub keeps the
+  controller's own guard: it reads the devices of the controller on the same box and refuses while
+  a light is on, or when the controller does not answer. The page warns that relays go to their
+  fail-safe levels. See [Safety](../Safety.md#an-upgrade-asked-for-by-the-hub).
+
+A stand-in can move what it reads: `HUB_LATEST_RELEASE_URL`, `HUB_RELEASE_REQUESTS`,
+`HUB_RELEASE_STATUS_FILE`, `HUB_LOCAL_CONTROLLER_URL` (`http://127.0.0.1:7000`), and the
+`TEMPESTAS_*` settings a leader has ([Upgrades](Upgrades.md)).
+
 ### Owner commands
 
 | Request                                                        | Who     | Does                                   |
@@ -378,7 +441,10 @@ with made-up people, and hub-web, through `tools/hub-showcase-app.sh` for screen
 examples and `tools/hub-e2e-stack.sh` for walkthroughs. Both start the seeded fake leaders and
 read their health every two seconds; the walkthrough stack also builds the dashboard for them to
 serve, serves each site at `http://<slug>.localhost:<hub port>`, so a walkthrough can open a site
-through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`. The walkthroughs live in
+through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`.
+Its hub runs release 0.5.0 on a stand-in host, `tools/lib/stand-in-hub-host.mjs`, which starts as
+tempestas.app's and becomes a box when a walkthrough asks; a stand-in source offers 0.6.0, signed
+with a throwaway key and no longer serving contract 1.0. The walkthroughs live in
 `apps/web-e2e/src/hub-walkthroughs/`, apart from the controller's, since they record on that
 stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is
 in [Showcase](../Showcase.md).
@@ -453,15 +519,18 @@ live only when someone asks for it.
   both images from it and pushes them to ECR tagged with the version, such as `v0.5.0`. ECR's tags
   are immutable, so an image already there is never built again. Then `stage the hub release` calls
   nuwa's workflow with the version, which sends the tag's release files and host scripts to the
-  host as `/opt/tempestas-hub/releases/<version>` and releases nothing.
+  host as `/opt/tempestas-hub/releases/<version>` and releases nothing. Last,
+  `mark the hub release as staged` adds `hub-staged.txt` to the GitHub Release, and the hub offers
+  the version to its owner within five minutes.
+- **Its owner puts it live from [the System page](#the-system-page)**, by pressing Upgrade.
 - **A version goes live when asked for.** The hub's container may write one line naming a version to
   `/run/nuwa/release-request/version`, and read how it went in
-  `/run/nuwa/release-status/status.json`, which is where the hub's own upgrade page is to ask. A
+  `/run/nuwa/release-status/status.json`, which is what the System page does. A
   path unit on the host takes the request and runs the usual release: it backs the database up,
   migrates, waits for every container to be healthy, and puts the previous version back by itself
   when they are not. A request for a version never staged, or whose images are not all in ECR, is
   refused and the running version is left alone.
-- **From the command line**, ask for a staged version, forward or back:
+- **From the command line**, as for going back or when the hub is down, ask for a staged version, forward or back:
 
   ```bash
   gh workflow run hub-deploy.yml -f version=v0.5.0
@@ -662,5 +731,6 @@ Once, in this order. Each step names who can do it.
 
 - A setting is added or changes meaning
 - Who may sign in, or what a session allows, changes
+- What the System page checks before an upgrade, where it reads releases, or who installs them
 - What the hub sends to a site, or how it decides who may look at one
 - Anything the host runs, how it is deployed or rolled back, or what it may reach on the tailnet

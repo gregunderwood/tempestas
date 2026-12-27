@@ -460,7 +460,12 @@
           "tools/lib/fake-stack.sh",
           "apps/web-e2e/src/support/",
           "apps/web-e2e/playwright.hub-walkthrough.config.ts",
-          "tools/hub-e2e-stack.sh"
+          "tools/hub-e2e-stack.sh",
+          "tools/lib/stand-in-hub-host.mjs",
+          "tools/lib/stand-in-nuwa.mjs",
+          "tools/lib/stand-in-upgrade-unit.mjs",
+          "tools/lib/stand-in-release-source.mjs",
+          "tools/lib/supervised-app.mjs"
         ],
         "api-examples": [
           "apps/hub/src/",

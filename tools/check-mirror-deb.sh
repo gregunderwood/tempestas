@@ -28,6 +28,7 @@ PROBE_PACKAGE=tempestas-agent
 MIRROR_UNITS=(tempestas-mirror-sync.timer tempestas-mirror-http.service)
 SYNC_REQUEST_STATE=/var/lib/tempestas-mirror-sync
 SYNC_REQUEST_FOLDER="$SYNC_REQUEST_STATE/requests"
+HUB_USER=tempestas-hub
 SYNC_REQUEST_UNIT=tempestas-mirror-sync-request.service
 REQUEST_WAIT_SECONDS=20
 
@@ -432,9 +433,21 @@ check_turning_off_removing_and_purging() {
     ! test -e /etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer &&
     ! test -e $SYNC_REQUEST_STATE && ! test -e /etc/systemd/system/paths.target.wants/tempestas-mirror-sync-request.path" ||
     fail "purging it left its state, settings or units behind"
-  in_mirror "dpkg -i $CHECK_FOLDER/$(basename "$MIRROR_PACKAGE_FILE") >/dev/null"
+  in_mirror "useradd --system --user-group --no-create-home --shell /usr/sbin/nologin $HUB_USER
+    dpkg -i $CHECK_FOLDER/$(basename "$MIRROR_PACKAGE_FILE") >/dev/null"
   expect_mirror_units enabled "after installing it again over a purge"
   echo "  Purged, it leaves nothing behind; installed fresh, it is on again"
+}
+
+check_sync_now_from_a_hub() {
+  say "A mirror installed beside a hub, whose user can leave a Sync now too"
+  [ "$(in_mirror "stat -c '%a %U %G' $SYNC_REQUEST_FOLDER")" = "1770 tempestas $HUB_USER" ] ||
+    fail "$SYNC_REQUEST_FOLDER is not the tempestas user's and the hub's alone"
+  in_mirror "runuser -u $HUB_USER -- bash -c 'cd $SYNC_REQUEST_FOLDER && echo sync-now-9 >hub-partial && mv hub-partial request'"
+  wait_for_request_taken
+  [[ "$(read_last_sync_request_line)" == "Sync now sync-now-9: started tempestas-mirror-sync.service." ]] ||
+    fail "root did not take the hub's Sync now"
+  echo "  Root took it and started the sync"
 }
 
 # Keys apart from the shared folder, which the containers read and gpg would call unsafe.
@@ -471,4 +484,5 @@ check_mirror_refuses_unsigned_release
 check_sync_now
 check_bench_builds
 check_turning_off_removing_and_purging
+check_sync_now_from_a_hub
 echo "$(basename "$MIRROR_PACKAGE_FILE") mirrors signed releases to boxes with no route to GitHub, and every tampering is refused"

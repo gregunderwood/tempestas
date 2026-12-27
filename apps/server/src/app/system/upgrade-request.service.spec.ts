@@ -33,7 +33,7 @@ const UNIT_STEP_LINE =
   /^system-[0-9a-f-]{36}-unit tempestas-upgrade 0\.5\.0\n$/;
 const OLD_UNIT_VERSION = '0.4.0';
 const NEW_UNIT_VERSION = '0.5.0~rc.1';
-const PRIVATE_FILE_MODE = 0o600;
+const REQUEST_FILE_MODE = 0o644;
 const FILE_MODE_BITS = 0o777;
 
 let requestFolder: string;
@@ -190,7 +190,7 @@ function readRequest(): string {
 }
 
 describe('UpgradeRequestService', () => {
-  it('leaves one release request line for the upgrade unit, only the server can read', async () => {
+  it('leaves one release request line for the upgrade unit, which a hub beside the server can read too', async () => {
     const { service } = makeService();
 
     const accepted = await service.requestUpgrade('0.5.0');
@@ -199,7 +199,7 @@ describe('UpgradeRequestService', () => {
     expect(readRequest()).toBe(`${accepted.request} release 0.5.0\n`);
     expect(
       statSync(join(requestFolder, UPGRADE_REQUEST_FILE)).mode & FILE_MODE_BITS,
-    ).toBe(PRIVATE_FILE_MODE);
+    ).toBe(REQUEST_FILE_MODE);
     expect(accepted).toEqual({
       request: accepted.request,
       release: '0.5.0',

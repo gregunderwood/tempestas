@@ -5,11 +5,13 @@ ACTION="$1"
 PREVIOUS_VERSION="${2:-}"
 SERVICE_USER=tempestas-hub
 SERVER_SERVICE_GROUP=tempestas
+REQUEST_OWNER=tempestas
 CONFIG_DIRECTORY=/etc/tempestas
 HUB_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/hub.env
 STATE_DIRECTORY=/var/lib/tempestas-hub
 APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
 BACKUP_DIRECTORY=/var/backups/tempestas-hub
+REQUEST_DIRECTORIES="/var/lib/tempestas-upgrade/requests /var/lib/tempestas-mirror-sync/requests"
 DATABASE_NAME=tempestas_hub
 DATABASE_USER=tempestas_hub
 DEFAULT_PORT=7100
@@ -38,6 +40,16 @@ create_service_user() {
     useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$SERVICE_USER"
   fi
   install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY"
+}
+
+# Sticky, so neither the hub nor the server can take away the other's request. A unit installed later opens its own folder.
+open_request_directories() {
+  for request_directory in $REQUEST_DIRECTORIES; do
+    if [ -d "$request_directory" ]; then
+      chown "$REQUEST_OWNER:$SERVICE_USER" "$request_directory"
+      chmod 1770 "$request_directory"
+    fi
+  done
 }
 
 # Left alone when it exists, as a controller's holds server.env and agent.env with their own owner and mode.
@@ -308,6 +320,7 @@ say_files_only() {
 
 configure_hub() {
   create_service_user
+  open_request_directories
   if ! is_systemd_running; then
     say_files_only "systemd is not running" \
       "In a container, /usr/lib/tempestas-hub/container-entrypoint.sh migrates and starts it."

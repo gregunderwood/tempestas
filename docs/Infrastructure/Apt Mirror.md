@@ -87,7 +87,7 @@ can read the mirror's folder but not write to it.
 /var/lib/tempestas-mirror/www/bench/                branch builds added by hand, unsigned
 /var/lib/tempestas-mirror/store/                    every package the served index lists, checked
 /var/lib/tempestas-mirror/generations/              the folder the release link points at
-/var/lib/tempestas-mirror-sync/requests/            where the tempestas user leaves a Sync now
+/var/lib/tempestas-mirror-sync/requests/            where the tempestas user, and a hub's, leaves a Sync now
 ```
 
 ### What a box reads beside the release
@@ -119,7 +119,8 @@ release its signed index offers, and installs nothing on their word.
 The app can ask the mirror to sync at once, with **Sync now**, the way it asks for an upgrade. The
 `tempestas` user, which the server runs as, writes one line, a request id of letters, digits and
 dashes, to `/var/lib/tempestas-mirror-sync/requests/request`. That folder is the `tempestas`
-user's alone, inside root's `/var/lib/tempestas-mirror-sync`. `tempestas-mirror-sync-request.path`
+user's, and on a box with a hub also its `tempestas-hub` user's ([Upgrades](Upgrades.md#asking-from-the-hub)
+says how), inside root's `/var/lib/tempestas-mirror-sync`. `tempestas-mirror-sync-request.path`
 starts `tempestas-mirror-sync-request.service`, which runs `take-sync-request` as root:
 
 1. it moves the request out of the `tempestas` user's folder before reading it, so it cannot be

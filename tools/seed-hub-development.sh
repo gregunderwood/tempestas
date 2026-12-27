@@ -40,7 +40,7 @@ fi
 run_hub_command invite visitor@example.com
 run_hub_command invite newcomer@example.com
 # Each leader is a fake one on its own loopback address (FAKE_LEADER_SITES=seeded npx nx fake-leader hub), at HUB_LEADER_PORT.
-# The addresses match apps/hub/src/testing/seeded-leaders.ts; nothing listens on far-field's.
+# The addresses match apps/hub/src/testing/seeded-leaders.ts; far-field's answers nothing until told to start.
 run_hub_command add-site north-greenhouse 127.0.0.1 North greenhouse
 run_hub_command add-site south-greenhouse 127.0.0.2 South greenhouse
 run_hub_command add-site east-greenhouse 127.0.0.3 East greenhouse

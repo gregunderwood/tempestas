@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run as root by tempestas-upgrade.service when the tempestas user leaves a request; see docs/Infrastructure/Upgrades.md.
+# Run as root by tempestas-upgrade.service when the tempestas or tempestas-hub user leaves a request; see docs/Infrastructure/Upgrades.md.
 # Installs exactly one version of one installed tempestas package, or moves every installed tempestas package to one
 # release, from the configured sources, and writes status.json.
 
@@ -14,6 +14,8 @@ STATUS_FILE="$STATE_FOLDER/status.json"
 CURRENT_RUN_FILE="$STATE_FOLDER/current-run"
 MIRROR_SOURCE=/etc/apt/sources.list.d/tempestas.sources
 REQUEST_BYTE_LIMIT=256
+# The hub answers the internet on some boxes, so it may move the box to a release and pick no package of its own.
+RELEASE_ONLY_USER=tempestas-hub
 REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
 # The server first, so a release that would take it back says so before naming any other package.
 TEMPESTAS_PACKAGES=(tempestas-server tempestas-archive-keyring tempestas-upgrade tempestas-network-watchdog tempestas-mirror
@@ -35,6 +37,7 @@ EMPTY_VERSION_PLACEHOLDER=-
 
 request_id=""
 request_kind=""
+request_owner=""
 package=""
 version=""
 previous_version=""
@@ -181,6 +184,7 @@ is_plain_file() {
 
 # The moved file is still the tempestas user's, who may hold it open, so it is read once into root's own copy.
 copy_request() {
+  request_owner="$(stat -c %U "$TAKEN_REQUEST_FILE")"
   rm -f "$REQUEST_COPY_FILE"
   (umask 077 && head -c "$((REQUEST_BYTE_LIMIT + 1))" -- "$TAKEN_REQUEST_FILE" >"$REQUEST_COPY_FILE")
   rm -f "$TAKEN_REQUEST_FILE"
@@ -238,6 +242,7 @@ read_request() {
     release="$requested_version"
     return
   fi
+  [ "$request_owner" != "$RELEASE_ONLY_USER" ] || refuse "The hub may ask only for a release, not for one package."
   is_tempestas_package "$requested_package" || refuse "Only a tempestas package can be upgraded."
   package="$requested_package"
   is_plain_version "$requested_version" || refuse "The version is not a plain Debian version."

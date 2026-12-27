@@ -7,7 +7,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-const PRIVATE_FILE_MODE = 0o600;
+// The server and the hub each show a request the other left; the folder keeps everyone else out.
+const REQUEST_FILE_MODE = 0o644;
 const READ_ONLY_FILE_SYSTEM = 'EROFS';
 
 export interface RequestToLeave {
@@ -27,7 +28,7 @@ export function leaveRequestFile(left: RequestToLeave): void {
   try {
     writeFileSync(partialFile, left.line, {
       flag: 'wx',
-      mode: PRIVATE_FILE_MODE,
+      mode: REQUEST_FILE_MODE,
     });
     renameSync(partialFile, join(left.requestFolder, left.fileName));
   } catch (error: unknown) {

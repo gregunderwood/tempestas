@@ -5,6 +5,7 @@ import {
   createInstalledVersionReader,
   describeUpgradeUnit,
   findInstalledVersion,
+  isPackagePresent,
 } from './dpkg-status';
 
 function describeEntry(name: string, status: string, version: string): string {
@@ -27,6 +28,22 @@ describe('findInstalledVersion', () => {
   it('is null for a package removed but not purged, or not listed', () => {
     expect(findInstalledVersion(STATUS_TEXT, 'tempestas-mirror')).toBeNull();
     expect(findInstalledVersion(STATUS_TEXT, 'tempestas-hub')).toBeNull();
+  });
+});
+
+describe('isPackagePresent', () => {
+  it.each([
+    ['install ok installed', true],
+    ['install ok half-configured', true],
+    ['install ok unpacked', true],
+    ['deinstall ok config-files', false],
+  ])('answers for a package in the state "%s"', (state, isPresent) => {
+    const statusText = describeEntry('tempestas-server', state, '0.5.0');
+    expect(isPackagePresent(statusText, 'tempestas-server')).toBe(isPresent);
+  });
+
+  it('is false for a package dpkg never listed', () => {
+    expect(isPackagePresent(STATUS_TEXT, 'tempestas-server')).toBe(false);
   });
 });
 
