@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/demo-box/purge-on-box.sh <plan|purge|check-blank> <expected hostname>
 # Run as root on a dev box by purge-box.sh: takes away tempestas, Mosquitto and PostgreSQL with their data, and keeps the OS, network and SSH.
+# For a hand-deployed box, purge-box.sh sends it as the library purge-hand-deployed-on-box.sh builds on.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -68,6 +69,12 @@ require_hostname() {
 }
 
 show_plan() {
+  show_what_purging_takes
+  echo "A stopped agent leaves each relay at its last level until the board restarts, and its pin's power-on level can switch the relay on: disconnect every load first."
+  echo "Kept: the OS, the network and its WiFi profiles, SSH, sudo, the journal, and the rest of $(read_login_home)."
+}
+
+show_what_purging_takes() {
   show_list "Packages to purge, with everything apt would take with them" list_packages_apt_would_purge
   show_list "Of those, packages outside the purge's lists (any refuses the purge)" list_unlisted_casualties
   show_list "Units to stop" list_running_units
@@ -76,8 +83,6 @@ show_plan() {
   show_list "Groups to delete" list_present_groups
   show_list "Download folders to delete" list_download_folders
   show_list "Ports listening now" list_listening_ports
-  echo "Stopping the agent lets go of its GPIO lines, so an active-low relay switches on: disconnect every load first."
-  echo "Kept: the OS, the network and its WiFi profiles, SSH, sudo, the journal, and the rest of $(read_login_home)."
 }
 
 purge() {
@@ -245,4 +250,4 @@ is_listening() {
   [[ -n $(ss --listening --tcp --numeric --no-header "sport = :$1") ]]
 }
 
-main "$@"
+[[ ${IS_PURGE_LIBRARY:-false} == true ]] || main "$@"

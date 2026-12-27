@@ -152,6 +152,17 @@ jobs:
       - name: Build the network watchdog .deb, then install, run, remove and purge it on bookworm and trixie
         run: tools/check-network-watchdog-deb.sh "$(tools/build-network-watchdog-deb.sh)"
 
+  hand-deployed-purge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Purge a container laid out like a hand-deployed box, and check what it refuses and keeps
+        run: tools/check-hand-deployed-purge.sh
+
   server-package:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
