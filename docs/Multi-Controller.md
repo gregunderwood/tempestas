@@ -254,8 +254,36 @@ What a follower's server does today, in `MqttHardwareService`:
   `CONTROLLER_IS_FOLLOWER`. The node would deny the command anyway, but as a `CONTROLLER_CONFLICT`
   alarm, and a click on a follower's UI must not manufacture a real incident signal.
 - **It says so to browsers**, from `RulesService`: `system:status` carries `isLeading: false`
-  from boot, and the zones page reads "This controller is a follower; rules run on the leader"
-  instead of a stall alert.
+  from boot, and `leaderName`, the host its `MQTT_URL` names. Its pages say which box leads and
+  [offer no change](Web%20App.md#on-a-follower).
+
+### A follower's server refuses every change
+
+Without this, a change made at a follower would alter only that box's own database and the
+greenhouse would never hear of it, while the page said it worked.
+
+`LeaderOnlyGuard`
+([../apps/server/src/app/common/leader-only.guard.ts](../apps/server/src/app/common/leader-only.guard.ts))
+stands in front of every endpoint. On a follower it answers `409 CONTROLLER_IS_FOLLOWER`, naming the
+leader, to every request that is not `GET`, `HEAD` or `OPTIONS`, before the handler runs. On a leader
+it refuses nothing.
+
+- **A new endpoint is covered without anyone listing it.** A handler is let through only when it is
+  marked `@ChangesOnlyThisBox()`.
+- **Two handlers are marked**: `POST /api/system/upgrade` and `POST /api/system/sync-now`, because
+  they concern the box's own packages and each box is upgraded on its own.
+  [changing-endpoints.spec.ts](../apps/server/src/app/changing-endpoints.spec.ts) finds every
+  changing route of the real `AppModule`, expects each refused, and pins those two, so an exemption
+  cannot be added unnoticed.
+- **Turning a device off is refused too.** The driver refuses it and the follower's broker login may
+  not publish it. Do it on the leader, or at the relay.
+- **A request that changes nothing but is a `POST` is refused as well**: a calibration proposal and
+  "run the rules now".
+- **The refusals in `MqttHardwareService` and the services stay behind it**, as a second layer.
+
+⚠ **A follower records readings only from nodes already admitted in its own database**, because
+admission is not copied from the leader yet and a follower cannot admit. A box that is to follow
+needs its nodes admitted while it still leads.
 
 That is enough for "take over if wanted", it cannot split-brain, and it needs no consensus library.
 Automatic failover can come later, and when it does the honest way to get it is a **third witness**

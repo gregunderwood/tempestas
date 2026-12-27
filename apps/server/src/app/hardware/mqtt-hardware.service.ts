@@ -417,15 +417,6 @@ export class MqttHardwareService
     }
   }
 
-  // Refused locally, so a click on a follower's UI cannot manufacture a CONTROLLER_CONFLICT alarm.
-  private refuseIfFollower(action: string): void {
-    if (this.isLeader) return;
-    throw new HardwareError(
-      ApiErrorCode.ControllerIsFollower,
-      `This server is a follower and cannot ${action}. Promote it first.`,
-    );
-  }
-
   private async dispatch(
     nodeId: NodeId,
     commands: readonly PinCommand[],

@@ -234,6 +234,32 @@ describe('MqttHardwareService server status by role', () => {
     expect(brokerClient.hasAnnouncedServerStatus()).toBe(false);
   });
 
+  it('a follower publishes hello requests and nothing else, whatever it is asked for and however it stops', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const service = startService('follower');
+    await connectAndAcknowledgeSubscribe();
+    brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
+    vi.advanceTimersByTime(3 * HEARTBEAT_INTERVAL_MS);
+
+    const refusals = await Promise.allSettled([
+      service.setPin('patji', { pin: 5, level: 0 }),
+      service.setPin('patji', { pin: 5, level: 1 }),
+      service.sendUpdate('patji', ORDER),
+      service.sendNodeConfig('patji', CONFIG_ORDER),
+    ]);
+    await service.onModuleDestroy();
+    vi.useRealTimers();
+
+    for (const refusal of refusals) {
+      expect(refusal).toMatchObject({
+        status: 'rejected',
+        reason: { code: ApiErrorCode.ControllerIsFollower },
+      });
+    }
+    expect(brokerClient.publishedTopics).toEqual([mqttTopics.helloRequest]);
+    expect(brokerClient.publish).not.toHaveBeenCalled();
+  });
+
   it("a leader never asks on the follower's topic: its online already draws the hellos", async () => {
     startService('leader');
     await connectAndAcknowledgeSubscribe();

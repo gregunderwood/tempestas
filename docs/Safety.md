@@ -183,7 +183,27 @@ that starts a combustion burner. Paired with **per-node Mosquitto credentials an
 each node to `tempestas/v1/node/{its own slug}/#` — any MQTT client can otherwise publish as any
 node. Neither layer is optional once something other than a Pi is on the network.
 
+Only the leader admits. A follower's server refuses that, like every other change to the system,
+before the request reaches its handler; see
+[Commands come from the leader only](#commands-come-from-the-leader-only).
+
 Full lifecycle in [Infrastructure/Nodes.md](Infrastructure/Nodes.md).
+
+## Commands come from the leader only
+
+A follower never publishes a command, a node configuration, an update or a heartbeat: the one thing
+it publishes is the hello request. Three layers hold that, each on its own:
+
+1. **`LeaderOnlyGuard`** refuses every HTTP request that is not `GET`, `HEAD` or `OPTIONS` with
+   `409 CONTROLLER_IS_FOLLOWER`. The two exemptions, `POST /api/system/upgrade` and
+   `POST /api/system/sync-now`, change only the follower's own packages.
+2. **The hardware driver** refuses to set a pin, send an update or send a configuration.
+3. **The broker login** of a follower's server may publish nothing but the hello request.
+
+Turning a device **off** at a follower is refused with the rest. Stop it on the leader or at the
+relay; the node's own dead-man still acts whatever the servers do. The role comes only from
+`CONTROLLER_ROLE`, read at boot. See
+[Multi-Controller](Multi-Controller.md#a-followers-server-refuses-every-change).
 
 ## Who may claim a pin
 
@@ -810,6 +830,7 @@ precondition. It also stress-tests the node abstraction against a node that spea
   "not yet mitigated")
 - The dead-man timings are decided
 - A device's polarity or pin assignment changes
+- What a follower's server refuses, or an endpoint it exempts, changes
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
 - What a node refuses in a configuration from the leader changes

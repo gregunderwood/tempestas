@@ -44,6 +44,11 @@ WiFi must not be able to inject a temperature reading that starts a combustion b
 be believed again — and unlike deleting it, a `hello` cannot bring it back, because **a hello never
 moves status**.
 
+Every human change here is made on the leader. A follower's server refuses admit, disable, edit, remove
+and the rest with `409 CONTROLLER_IS_FOLLOWER`; see
+[Multi-Controller](../Multi-Controller.md#a-followers-server-refuses-every-change). Admission is not
+copied between boxes yet, so a follower records only the nodes already admitted in its own database.
+
 ## Who owns what
 
 This split is the whole point of `node-registry.ts`, and `patchFromHello`'s return type enforces it

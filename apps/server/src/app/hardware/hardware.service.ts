@@ -1,16 +1,16 @@
 import type { Observable } from 'rxjs';
-import type {
-  AgentApp,
+import {
   ApiErrorCode,
-  GpioLevel,
-  NodeCapabilities,
-  NodeConfigLine,
-  NodeConfigSensor,
-  NodeId,
-  NodeKind,
-  RefusedPin,
-  UpdatesThrough,
-  UpdateState,
+  type AgentApp,
+  type GpioLevel,
+  type NodeCapabilities,
+  type NodeConfigLine,
+  type NodeConfigSensor,
+  type NodeId,
+  type NodeKind,
+  type RefusedPin,
+  type UpdatesThrough,
+  type UpdateState,
 } from '@tempestas/domain';
 
 // Keeps drivers free of HTTP; `translateHardwareError` maps the code to a status, never a bare 500.
@@ -171,4 +171,13 @@ export abstract class HardwareService {
 
   /** The last report for one pin since the node came online, so a new device starts from it. */
   abstract lastPinReport(nodeId: NodeId, pin: number): PinStateReport | null;
+
+  // Refused locally, so a click on a follower's UI cannot manufacture a CONTROLLER_CONFLICT alarm.
+  protected refuseIfFollower(action: string): void {
+    if (this.isLeader) return;
+    throw new HardwareError(
+      ApiErrorCode.ControllerIsFollower,
+      `This server is a follower and cannot ${action}. Promote it first.`,
+    );
+  }
 }
