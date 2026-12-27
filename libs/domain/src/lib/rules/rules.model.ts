@@ -22,7 +22,7 @@ export interface RulesInput {
   minutesSinceMidnightLocal: number;
   config: ZoneRulesConfig;
   enabledRoles: readonly DeviceRole[];
-  /** A role absent here has no usable sensor, and yields a `no-sensor` no-op. */
+  /** An owned role absent here has no candidate sensor, and its `onStale` decides it. */
   climateByRole: Readonly<Partial<Record<DeviceRole, ClimateSample>>>;
   /** Separate from absent: a sensor that went quiet is an incident, not a configuration gap. */
   staleRoles: readonly DeviceRole[];
@@ -39,15 +39,25 @@ export type RuleReason =
   | 'co2-at-threshold'
   | 'frost-protection'
   | 'role-not-owned'
+  /** No candidate sensor at all, and the role's `onStale` says to hold. */
   | 'no-sensor'
+  /** No candidate sensor at all, and the role's `onStale` says to drive it rather than hold. */
+  | 'no-sensor-failsafe'
   | 'sensor-stale'
   /** Stale, and the role's `onStale` says to drive it rather than hold. */
   | 'stale-failsafe';
+
+/** The reasons a decision applied the role's `onStale` because the zone has no sensor for it. */
+export const NO_SENSOR_REASONS: readonly RuleReason[] = [
+  'no-sensor',
+  'no-sensor-failsafe',
+];
 
 /** The reasons a decision applied the role's `onStale` policy rather than its rule. */
 export const STALE_SENSOR_REASONS: readonly RuleReason[] = [
   'sensor-stale',
   'stale-failsafe',
+  ...NO_SENSOR_REASONS,
 ];
 
 export interface RuleDecision {
@@ -82,6 +92,8 @@ export interface RulesEvaluation {
   enabledRoles: DeviceRole[];
   climateByRole: Partial<Record<DeviceRole, ClimateSample>>;
   staleRoles: DeviceRole[];
+  /** Owned roles with no candidate sensor in the zone, which run on their `onStale` as stale ones do. */
+  rolesWithNoSensor: DeviceRole[];
   decisions: DecisionOutcome[];
 }
 

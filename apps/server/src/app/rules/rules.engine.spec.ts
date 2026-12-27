@@ -1,7 +1,9 @@
 import {
   DeviceRole,
+  STALE_SENSOR_REASONS,
   type ClimateSample,
   type RuleDecision,
+  type StalePolicy,
   type ZoneRulesConfig,
 } from '@tempestas/domain';
 import {
@@ -136,10 +138,12 @@ describe('evaluateRules shape', () => {
     });
   });
 
-  it('no-ops a role with no sensor at all', () => {
-    expect(decide(DeviceRole.Co2Generator, { noClimate: true })).toMatchObject({
+  it('holds a role with no sensor at all when its onStale says hold', () => {
+    expect(decide(DeviceRole.Co2Generator, { noClimate: true })).toEqual({
+      role: DeviceRole.Co2Generator,
       desired: 'noop',
       reason: 'no-sensor',
+      sourceNodeIds: [],
     });
   });
 
@@ -480,6 +484,79 @@ describe('onStale - what a role does when its sensors go quiet', () => {
         config: { ...PUMPHOUSE, enabledRoles: [DeviceRole.HeatTape] },
       }),
     ).toMatchObject({ desired: 'noop', reason: 'role-not-owned' });
+  });
+});
+
+describe('onStale - what a role does when the zone has no sensor for it', () => {
+  function pumphouseWithNoSensor(
+    role: DeviceRole,
+    config: ZoneRulesConfig = PUMPHOUSE,
+  ): RuleDecision {
+    const decisions = evaluateRules({
+      minutesSinceMidnightLocal: NOON,
+      config,
+      enabledRoles: config.enabledRoles,
+      climateByRole: {},
+      staleRoles: [],
+    });
+    const decision = decisions.find((candidate) => candidate.role === role);
+    if (!decision) throw new Error(`no decision for ${role}`);
+    return decision;
+  }
+
+  function withHeaterOnStale(onStale: StalePolicy): ZoneRulesConfig {
+    return {
+      ...PUMPHOUSE,
+      rules: {
+        ...PUMPHOUSE.rules,
+        [DeviceRole.Heater]: {
+          ...PUMPHOUSE.rules[DeviceRole.Heater]!,
+          onStale,
+        },
+      },
+    };
+  }
+
+  // The pumphouse heater left off on a cold night because its only node moved away.
+  it('turns a role ON when told to, and says the zone has no sensor for it', () => {
+    expect(pumphouseWithNoSensor(DeviceRole.Heater)).toEqual({
+      role: DeviceRole.Heater,
+      desired: 'on',
+      reason: 'no-sensor-failsafe',
+      sourceNodeIds: [],
+    });
+  });
+
+  it('turns a role OFF when told to', () => {
+    expect(
+      pumphouseWithNoSensor(DeviceRole.Heater, withHeaterOnStale('off')),
+    ).toMatchObject({ desired: 'off', reason: 'no-sensor-failsafe' });
+  });
+
+  it('holds when told to hold, under its own reason rather than sensor-stale', () => {
+    expect(
+      pumphouseWithNoSensor(DeviceRole.Heater, withHeaterOnStale('hold')),
+    ).toMatchObject({ desired: 'noop', reason: 'no-sensor' });
+  });
+
+  it('counts every no-sensor reason as applying onStale', () => {
+    expect(STALE_SENSOR_REASONS).toEqual(
+      expect.arrayContaining(['no-sensor', 'no-sensor-failsafe']),
+    );
+  });
+
+  it('never drives a role the zone does not own, sensor or not', () => {
+    expect(
+      pumphouseWithNoSensor(DeviceRole.Heater, {
+        ...PUMPHOUSE,
+        enabledRoles: [DeviceRole.HeatTape],
+      }),
+    ).toEqual({
+      role: DeviceRole.Heater,
+      desired: 'noop',
+      reason: 'role-not-owned',
+      sourceNodeIds: [],
+    });
   });
 });
 

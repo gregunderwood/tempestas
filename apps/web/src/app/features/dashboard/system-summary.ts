@@ -73,12 +73,20 @@ export function describeSystemState(facts: SystemFacts): SystemState {
     cycle,
     (evaluation) => evaluation.staleRoles.length > 0,
   );
-  if (quietZones.length > 0 || status?.sensorStale) {
+  const staleRolesFromStatus = status?.staleRoles ?? [];
+  if (quietZones.length > 0 || staleRolesFromStatus.length > 0) {
     const where =
       quietZones.length > 0
         ? listNames(quietZones)
-        : listNames(status?.staleRoles ?? []);
+        : listNames(staleRolesFromStatus);
     return { headline: `Sensors quiet in ${where}`, tone: 'alarm' };
+  }
+  const rolesWithNoSensor = listRolesWithNoSensor(cycle, status);
+  if (rolesWithNoSensor.length > 0) {
+    return {
+      headline: `No sensor for ${listNames(rolesWithNoSensor)}`,
+      tone: 'alarm',
+    };
   }
   if (!cycle) {
     return { headline: 'Waiting for the first rules cycle', tone: 'warn' };
@@ -141,6 +149,25 @@ function formatClimate(
       : `${Math.round(climate.co2Ppm)} ppm`;
   }
   return `${climate.temperatureC.toFixed(1)} °C`;
+}
+
+// Per zone when the cycle has arrived, since two zones can each have a heater; the status's roles until then.
+function listRolesWithNoSensor(
+  cycle: RulesCycle | null,
+  status: SystemStatus | null,
+): string[] {
+  if (!cycle) {
+    return (status?.rolesWithNoSensor ?? []).map(labelRoleInSentence);
+  }
+  return cycle.evaluations.flatMap((evaluation) =>
+    evaluation.rolesWithNoSensor.map(
+      (role) => `${labelRoleInSentence(role)} in ${evaluation.zoneSlug}`,
+    ),
+  );
+}
+
+function labelRoleInSentence(role: DeviceRole): string {
+  return labelRole(role).toLowerCase();
 }
 
 function listZonesWhere(

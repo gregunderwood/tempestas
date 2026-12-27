@@ -169,20 +169,30 @@ real relays, so it is a POST and it sits behind the shared token with the other 
 
 ### The no-ops, and the stale cases
 
-| Reason           | Meaning                                                                       |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `role-not-owned` | `enabledRoles` does not include this role. Devices are not even looked up     |
-| `no-sensor`      | No node reports for this role at all — a configuration gap                    |
-| `sensor-stale`   | Sensors existed and went quiet, and the rule says `onStale: "hold"`           |
-| `stale-failsafe` | Sensors went quiet, and the rule says `onStale: "on"` or `"off"` — so it does |
-| `dead-band`      | Inside the hysteresis band; changing state here is what causes cycling        |
+| Reason               | Meaning                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| `role-not-owned`     | `enabledRoles` does not include this role. Devices are not even looked up                  |
+| `no-sensor`          | The zone owns the role but has no candidate sensor for it, and `onStale` is `"hold"`       |
+| `no-sensor-failsafe` | The zone owns the role but has no candidate sensor for it, and `onStale` is `"on"`/`"off"` |
+| `sensor-stale`       | Sensors existed and went quiet, and the rule says `onStale: "hold"`                        |
+| `stale-failsafe`     | Sensors went quiet, and the rule says `onStale: "on"` or `"off"` — so it does              |
+| `dead-band`          | Inside the hysteresis band; changing state here is what causes cycling                     |
 
 `onStale` is **required on every rule**, not defaulted: what a heater does when its thermometer dies
 is a decision somebody has to have made, per environment. The greenhouse holds, because failing the
 burner off can freeze the crop and forcing it on can cook it. The pumphouse says `on`, because a
 heater left running costs electricity and a heater left off costs the pipes. Either way a stale role
-logs at ERROR and raises the banner — `sensor-stale` is separate from `no-sensor` precisely so it can
-shout.
+logs at ERROR and raises the banner.
+
+**A zone with no sensor for a role it owns applies the same `onStale`.** Its only node moved to
+another zone, was disabled, was never admitted or was deleted: the resolver finds no candidate for
+the role and names it in `rolesWithNoSensor`, and the engine decides it by `onStale` under
+`no-sensor` (hold) or `no-sensor-failsafe` (on or off). Both are in `STALE_SENSOR_REASONS`, so the
+role logs at ERROR every tick, opens a stale-sensor period, sets `sensorStale` and raises the
+banner, exactly as a stale role does. They are kept apart from `sensor-stale` and `stale-failsafe`
+so the banner, the zones page and `GET /api/health` can say "no sensor for heater in Pumphouse"
+rather than "sensors quiet": the fix is a sensor in the zone, not a look at a node. A role the zone
+does not own stays a quiet `role-not-owned`, whether it has a sensor or not.
 
 ## ⚠ The porting landmine
 

@@ -3,6 +3,7 @@ import type { DecisionOutcome } from '@tempestas/domain';
 import { pumphouseEvaluation } from './zone-fixtures';
 import {
   chooseDecisionTone,
+  describeDecision,
   describeDispatch,
   describeSensorPolicy,
   formatDuration,
@@ -20,8 +21,39 @@ describe('chooseDecisionTone', () => {
   it('raises a stale or sensorless decision as a warning, not as on/off', () => {
     expect(toneOf({ desired: 'on', reason: 'stale-failsafe' })).toBe('warn');
     expect(toneOf({ desired: 'noop', reason: 'no-sensor' })).toBe('warn');
+    expect(toneOf({ desired: 'on', reason: 'no-sensor-failsafe' })).toBe(
+      'warn',
+    );
     expect(toneOf({ desired: 'noop', reason: 'dead-band' })).toBe('hold');
     expect(toneOf({ desired: 'on', reason: 'temp-below-setpoint' })).toBe('on');
+  });
+});
+
+describe('describeDecision', () => {
+  const heaterDecision = pumphouseEvaluation().decisions[0];
+
+  it('tells a zone with no sensor apart from sensors gone quiet', () => {
+    expect(
+      describeDecision({
+        ...heaterDecision,
+        desired: 'on',
+        reason: 'no-sensor-failsafe',
+      }),
+    ).toBe('ON · no sensor in the zone, failsafe');
+    expect(
+      describeDecision({
+        ...heaterDecision,
+        desired: 'on',
+        reason: 'stale-failsafe',
+      }),
+    ).toBe('ON · sensors stale, failsafe');
+    expect(
+      describeDecision({
+        ...heaterDecision,
+        desired: 'noop',
+        reason: 'no-sensor',
+      }),
+    ).toBe('hold · no sensor in the zone, holding last state');
   });
 });
 

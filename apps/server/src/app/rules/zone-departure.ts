@@ -14,7 +14,7 @@ export interface ZoneDeparture {
   drivenRoles: readonly DeviceRole[];
 }
 
-// A role the moving node is the last candidate for goes from read to no-sensor, which holds rather than applying onStale.
+// A role the moving node is the last candidate for goes from read to no-sensor, which runs it on its onStale and raises the banner.
 export function findRolesLeftWithNoSensor(
   departure: ZoneDeparture,
 ): DeviceRole[] {
