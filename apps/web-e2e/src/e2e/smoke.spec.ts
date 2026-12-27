@@ -18,6 +18,7 @@ import {
   buildSystemStatusAfterOldUnitRefusal,
   OLD_UNIT_REFUSAL_REASON,
   buildSystemStatusWithBurnerStuckOn,
+  buildFollowerSystemStatus,
 } from '../fixtures/greenhouse';
 import {
   findLiveIndicator,
@@ -35,7 +36,7 @@ import {
   findReportCards,
   findReportSpinner,
 } from '../support/report-tabs';
-import { stubApi } from '../support/stub-api';
+import { stubApi, type StubOptions } from '../support/stub-api';
 
 const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
 const PHONE_VIEWPORT = { width: 390, height: 844 };
@@ -46,8 +47,9 @@ type SystemStatusBuilder = typeof buildSystemStatus;
 async function openAppWithLiveFeed(
   page: Page,
   buildStatus: SystemStatusBuilder = buildSystemStatus,
+  stubOptions: StubOptions = {},
 ): Promise<void> {
-  await stubApi(page);
+  await stubApi(page, stubOptions);
   const now = new Date();
   await installFakeRealtimeServer(page, [
     { event: REALTIME_EVENTS.systemStatus, payload: buildStatus(now) },
@@ -216,6 +218,41 @@ test.describe('smoke', () => {
       });
     });
   }
+
+  test.describe('the Zones page', () => {
+    test.use({ viewport: DESKTOP_VIEWPORT });
+
+    async function openZonesPage(page: Page): Promise<Locator> {
+      await findNavLink(page, 'Zones').click();
+      await shouldShowPage(page, 'Zones');
+      return page.locator('.zone').filter({ hasText: ZONE_DISPLAY_NAME });
+    }
+
+    test('offers to apply a rule template to a zone on the leader', async ({
+      page,
+    }) => {
+      await openAppWithLiveFeed(page);
+      const zone = await openZonesPage(page);
+      await expect(
+        zone.getByRole('button', { name: 'Apply a template' }),
+      ).toBeVisible();
+    });
+
+    test('on a follower offers no template and says rules change on the leader', async ({
+      page,
+    }) => {
+      await openAppWithLiveFeed(page, buildFollowerSystemStatus, {
+        isFollower: true,
+      });
+      const zone = await openZonesPage(page);
+      await expect(zone).toContainText(
+        'Rules are changed on the leader, by applying a reviewed template.',
+      );
+      await expect(
+        zone.getByRole('button', { name: 'Apply a template' }),
+      ).toHaveCount(0);
+    });
+  });
 
   test.describe('the System page', () => {
     test.use({ viewport: DESKTOP_VIEWPORT });

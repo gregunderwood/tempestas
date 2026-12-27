@@ -169,6 +169,10 @@ export const FAILED_UPGRADE_REASON =
   "E: Version '0.5.0' for 'tempestas-server' was not found";
 
 // apt stops before it changes anything, so the box still runs what it had; the fake driver's stack has no apt to fail.
+export function buildFollowerSystemStatus(now: Date): SystemStatus {
+  return { ...buildSystemStatus(now), isLeading: false };
+}
+
 export function buildSystemStatusAfterFailedUpgrade(now: Date): SystemStatus {
   const status = buildSystemStatus(now);
   return {

@@ -31,7 +31,18 @@ import {
 import { formatDuration } from './zone-words';
 import { ZoneHistoryPanel } from './zone-history-panel';
 import { NEW_ZONE_DIALOG_SIZE, NewZoneDialog } from './new-zone-dialog';
-import type { SensorSource, Zone, ZoneRulesConfig } from '@tempestas/domain';
+import {
+  APPLY_TEMPLATE_DIALOG_SIZE,
+  ApplyTemplateDialog,
+  type ApplyTemplateDialogData,
+} from './apply-template-dialog';
+import { ZoneRuleChanges } from './zone-rule-changes';
+import type {
+  AppliedRuleTemplate,
+  SensorSource,
+  Zone,
+  ZoneRulesConfig,
+} from '@tempestas/domain';
 import { findControllingSources } from './temperature-lines';
 import {
   buildZoneHistoryCharts,
@@ -106,6 +117,7 @@ interface NamedSource {
     Pinboard,
     RelayStatePipe,
     ZoneHistoryPanel,
+    ZoneRuleChanges,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -375,11 +387,34 @@ interface NamedSource {
               }
             }
 
-            <p class="source muted">
-              Rules change only through reviewed SQL, not from here. Last
-              changed
-              {{ zone.updatedAt | date: 'MMM d, y, HH:mm' }}.
-            </p>
+            <footer class="source">
+              @if (isFollower()) {
+                <p class="muted">
+                  Rules are changed on the leader, by applying a reviewed
+                  template.
+                </p>
+              } @else {
+                <div class="source__actions">
+                  <p class="muted">
+                    Rules change only by applying a reviewed template.
+                  </p>
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="openApplyTemplate(zone.id)"
+                  >
+                    Apply a template
+                  </button>
+                </div>
+              }
+              <p class="muted">
+                Last changed {{ zone.updatedAt | date: 'MMM d, y, HH:mm' }}.
+              </p>
+              <temp-zone-rule-changes
+                [zoneId]="zone.id"
+                [updatedAt]="zone.updatedAt"
+              />
+            </footer>
           </mat-card-content>
         </mat-card>
       </ng-template>
@@ -656,6 +691,17 @@ interface NamedSource {
       margin: 1.25rem 0 0;
       font-size: 0.8rem;
     }
+    .source p {
+      margin: 0 0 0.25rem;
+    }
+    .source__actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem 1rem;
+      margin-bottom: 0.25rem;
+    }
   `,
 })
 export class ZonesPage {
@@ -773,6 +819,22 @@ export class ZonesPage {
       .afterClosed()
       .subscribe((created) => {
         if (created) this.zones.refresh();
+      });
+  }
+
+  protected openApplyTemplate(zoneId: string): void {
+    const zone = this.zones
+      .zones()
+      .find((candidate) => candidate.id === zoneId);
+    if (!zone) return;
+    this.dialog
+      .open<ApplyTemplateDialog, ApplyTemplateDialogData, AppliedRuleTemplate>(
+        ApplyTemplateDialog,
+        { ...APPLY_TEMPLATE_DIALOG_SIZE, data: { zone } },
+      )
+      .afterClosed()
+      .subscribe((applied) => {
+        if (applied) this.zones.refresh();
       });
   }
 
