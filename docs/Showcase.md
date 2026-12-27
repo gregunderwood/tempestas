@@ -265,13 +265,14 @@ in [../tools/demo-box/rehearse-hand-deployed-purge.sh](../tools/demo-box/rehears
 on throwaway containers laid out like elantris, and the Gate workflow runs it. To record the clip:
 
 ```bash
-tools/demo-box/rehearse-hand-deployed-purge.sh up      # prints the PATH that reaches the container
-ptah terminal <pr> purge-in-place -- ptah typed-session tools/demo-box/purge-hand-deployed-box.steps
+tools/demo-box/rehearse-hand-deployed-purge.sh up
+ptah terminal <pr> purge-in-place -- tools/demo-box/rehearse-hand-deployed-purge.sh with-box \
+  ptah typed-session tools/demo-box/purge-hand-deployed-box.steps
 tools/demo-box/rehearse-hand-deployed-purge.sh down
 ```
 
-Give both the same made-up `REHEARSAL_PASSWORD`. ptah refuses to record elantris itself, so how its
-own clip is made is left to [#431](https://github.com/gregunderwood/tempestas/issues/431).
+Export the same made-up `REHEARSAL_PASSWORD` for each. ptah refuses to record elantris itself, so how
+its own clip is made is left to [#431](https://github.com/gregunderwood/tempestas/issues/431).
 
 ### A hub demo through a tunnel
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # tools/demo-box/rehearse-hand-deployed-purge.sh plan|refusals|purge|part-way
-# tools/demo-box/rehearse-hand-deployed-purge.sh up|down
+# tools/demo-box/rehearse-hand-deployed-purge.sh up|down|with-box <command>...
 # Runs purge-box.sh --hand-deployed on a throwaway container laid out like elantris's hand deploy, and fails unless it does as
 # documented. Needs Docker, and reaches no real box: its ssh answers for the container only, and S3 is a folder.
-# up leaves the container running and prints the PATH that reaches it, for purge-hand-deployed-box.steps; down removes it.
+# up leaves a container running, with-box runs a command that reaches it, as for purge-hand-deployed-box.steps, and down removes it.
 
 set -euo pipefail
 shopt -s inherit_errexit
 
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-readonly USAGE="Usage: tools/demo-box/rehearse-hand-deployed-purge.sh plan|refusals|purge|part-way|up|down"
+readonly USAGE="Usage: tools/demo-box/rehearse-hand-deployed-purge.sh plan|refusals|purge|part-way|up|down|with-box <command>..."
 readonly KEPT_BOX_FOLDER="$REPO_ROOT/dist/rehearsal-box"
 readonly PURGE="tools/demo-box/purge-box.sh"
 readonly PASSWORD_PROMPT="password for"
@@ -31,6 +31,7 @@ main() {
     part-way) with_throwaway_box rehearse_purge_after_one_cut_short ;;
     up) leave_box_running ;;
     down) remove_rehearsal_box "$KEPT_BOX_FOLDER" ;;
+    with-box) run_with_box_left_running "${@:2}" ;;
     *)
       echo "$USAGE" >&2
       exit 2
@@ -49,7 +50,11 @@ leave_box_running() {
   REHEARSAL_FOLDER="$KEPT_BOX_FOLDER"
   remove_rehearsal_box "$REHEARSAL_FOLDER"
   build_and_reach_box
-  echo "export PATH=\"$REHEARSAL_FOLDER/bin:\$PATH\""
+}
+
+run_with_box_left_running() {
+  [[ -d $KEPT_BOX_FOLDER ]] || fail "no container is running; bring one up first"
+  PATH="$KEPT_BOX_FOLDER/bin:$PATH" exec "$@"
 }
 
 build_and_reach_box() {
