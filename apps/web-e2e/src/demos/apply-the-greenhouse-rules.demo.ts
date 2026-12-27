@@ -18,8 +18,8 @@ demo({
   startAt: '/zones',
   scenes: [
     scene(
-      'Apply the greenhouse rules',
-      'The greenhouse runs its burner from a reviewed template.',
+      'Check the greenhouse rules',
+      'A reviewed template shows what it sets before anything changes.',
       [
         caption(
           'The greenhouse drives nothing yet. Its rules come from a reviewed template.',
@@ -33,13 +33,15 @@ demo({
         caption(
           'If its sensors go quiet it holds its last state, and the banner says so: either way could harm the crop.',
         ),
-        click(findDialogButton(`Apply ${GREENHOUSE_CO2}`)),
-        waitFor(findRuleChanges(ZONE_NAME), `${GREENHOUSE_CO2} applied`),
-        caption('The greenhouse now runs its CO₂ generator from these rules.'),
-        emphasis(findZoneRule(ZONE_NAME, 'CO₂ generator')),
-        caption('The log keeps which template, from where and when.'),
-        emphasis(findRuleChanges(ZONE_NAME)),
       ],
     ),
+    scene('Apply them', 'Confirming saves the rules and logs the change.', [
+      click(findDialogButton(`Apply ${GREENHOUSE_CO2}`)),
+      waitFor(findRuleChanges(ZONE_NAME), `${GREENHOUSE_CO2} applied`),
+      caption('The greenhouse now runs its CO₂ generator from these rules.'),
+      emphasis(findZoneRule(ZONE_NAME, 'CO₂ generator')),
+      caption('The log keeps which template, from where and when.'),
+      emphasis(findRuleChanges(ZONE_NAME)),
+    ]),
   ],
 });
