@@ -15,6 +15,8 @@ import { walkthrough } from '../support/walkthrough';
 const ZONE_NAME = 'Greenhouse';
 const ZONE_SLUG = 'greenhouse';
 const FROST_PROTECTION = 'Frost protection';
+const GREENHOUSE_CO2 = 'Greenhouse CO₂';
+const PUMPHOUSE_NAME = 'Pumphouse';
 const STARTING_TEMPLATE = 'greenhouse-co2';
 
 interface ZoneSummary {
@@ -80,6 +82,13 @@ walkthrough({
         click(findDialogButton('Cancel')),
         caption('Cancelled, so nothing changed: the burner rule still runs.'),
         emphasis(findZoneRule(ZONE_NAME, 'CO₂ generator')),
+        click(findApplyTemplateButton(PUMPHOUSE_NAME)),
+        click(findTemplateChoice(GREENHOUSE_CO2)),
+        caption(
+          'On the pumphouse, Greenhouse CO₂ would stop driving the heater and heat tape, so it says whether each relay is on now.',
+        ),
+        emphasis(findRolesTurnedOff),
+        click(findDialogButton('Cancel')),
       ],
     ),
     scene(
