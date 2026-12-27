@@ -48,7 +48,8 @@ the ptah showcase reference; what is tempestas's own is in
    covers what it describes needs its subject moved or the caption shortened.
 
 Keep a walkthrough to one story of a minute or two. Name the file after the story, in kebab case:
-the name is the walkthrough's id in the PR's evidence manifest.
+the name is the walkthrough's id in the PR's evidence manifest. Never give it a demo's name: ptah
+would then refuse to record the demo on a box, and `tools/check-demo-names.sh` fails the gate.
 
 ## Demos on the dev box
 

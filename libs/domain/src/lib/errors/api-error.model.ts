@@ -65,6 +65,10 @@ export enum ApiErrorCode {
   UpgradeNotOffered = 'UPGRADE_NOT_OFFERED',
   /** The hub release would lock out a site, or a site could not be asked; the message names each. */
   UpgradeBlockedBySites = 'UPGRADE_BLOCKED_BY_SITES',
+  /** The leader's broker-login helper refused the request; the message gives its reason, and nothing changed. */
+  BrokerLoginRefused = 'BROKER_LOGIN_REFUSED',
+  /** This box has no broker-login helper to ask, or it did not answer or failed; the message says which. */
+  BrokerLoginUnavailable = 'BROKER_LOGIN_UNAVAILABLE',
   /** An offset that large points to a faulty sensor, not one out of calibration. */
   CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',
