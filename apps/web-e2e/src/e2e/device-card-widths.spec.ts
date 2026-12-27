@@ -2,34 +2,20 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   COOLDOWN_LEFT_MILLISECONDS,
   DEVICE_CARDS_NOW,
-  stubDeviceCards,
+  DEVICE_COUNT,
+  findDeviceCards,
+  openDevicesPage,
 } from '../fixtures/device-cards';
-import { installFakeRealtimeServer } from '../support/fake-realtime-server';
 import { FORM_FACTORS } from '../support/screenshots';
-import { stubApi } from '../support/stub-api';
 
-const DEVICE_COUNT = 4;
-
-async function openDevicesPage(
-  page: Page,
-  isHeaterCoolingDown: boolean,
-): Promise<void> {
-  await stubApi(page);
-  await stubDeviceCards(page, isHeaterCoolingDown);
-  await installFakeRealtimeServer(page, []);
-  await page.clock.install({ time: DEVICE_CARDS_NOW });
-  await page.goto('/devices');
-  await expect(findCards(page)).toHaveCount(DEVICE_COUNT);
-}
-
-function findCards(page: Page) {
-  return page.locator('temp-devices-page mat-card');
-}
+const LONG_DEVICE_NAME =
+  'Propane heater by the north wall, behind the seedling benches';
 
 async function measureCards(
   page: Page,
 ): Promise<{ widths: number[]; rows: number; overflow: number }> {
-  const boxes = await findCards(page).evaluateAll((cards) =>
+  await expect(findDeviceCards(page)).toHaveCount(DEVICE_COUNT);
+  const boxes = await findDeviceCards(page).evaluateAll((cards) =>
     cards.map((card) => card.getBoundingClientRect().toJSON() as DOMRect),
   );
   const overflow = await page.evaluate(
@@ -53,11 +39,14 @@ for (const [formFactorName, formFactor] of Object.entries(FORM_FACTORS)) {
     test('keep their width before, during and after a cooldown', async ({
       page,
     }) => {
-      await openDevicesPage(page, false);
+      await page.clock.install({ time: DEVICE_CARDS_NOW });
+      await openDevicesPage(page, { isHeaterCoolingDown: false });
       const before = await measureCards(page);
 
-      await openDevicesPage(page, true);
-      await expect(findCards(page).first()).toContainText('can restart in 3:1');
+      await openDevicesPage(page, { isHeaterCoolingDown: true });
+      await expect(findDeviceCards(page).first()).toContainText(
+        'can restart in 3:1',
+      );
       const during = await measureCards(page);
 
       await page.clock.fastForward(COOLDOWN_LEFT_MILLISECONDS);
@@ -67,6 +56,22 @@ for (const [formFactorName, formFactor] of Object.entries(FORM_FACTORS)) {
       expect(before).toMatchObject({ rows: expectedRows, overflow: 0 });
       expect(during).toEqual(before);
       expect(after).toEqual(before);
+    });
+
+    test('keep their width however long a name is', async ({ page }) => {
+      await openDevicesPage(page, { isHeaterCoolingDown: false });
+      const shortNamed = await measureCards(page);
+
+      await openDevicesPage(page, {
+        isHeaterCoolingDown: false,
+        heaterName: LONG_DEVICE_NAME,
+      });
+      await expect(findDeviceCards(page).first()).toContainText(
+        LONG_DEVICE_NAME,
+      );
+      const longNamed = await measureCards(page);
+
+      expect(longNamed).toEqual(shortNamed);
     });
   });
 }

@@ -1,12 +1,15 @@
 import { expect, test } from '@playwright/test';
-import { DEVICE_CARDS_NOW, stubDeviceCards } from '../fixtures/device-cards';
-import { installFakeRealtimeServer } from '../support/fake-realtime-server';
+import {
+  DEVICE_CARDS_NOW,
+  DEVICE_COUNT,
+  findDeviceCards,
+  openDevicesPage,
+} from '../fixtures/device-cards';
 import {
   FORM_FACTORS,
   readScreenshotsFolder,
   shootFullPage,
 } from '../support/screenshots';
-import { stubApi } from '../support/stub-api';
 
 const ITEMS: Readonly<Record<string, boolean>> = {
   'cooldown-card': true,
@@ -21,12 +24,9 @@ for (const [itemName, isHeaterCoolingDown] of Object.entries(ITEMS)) {
       test.use(formFactor);
 
       test('devices', async ({ page }) => {
-        await stubApi(page);
-        await stubDeviceCards(page, isHeaterCoolingDown);
-        await installFakeRealtimeServer(page, []);
         await page.clock.setFixedTime(DEVICE_CARDS_NOW);
-        await page.goto('/devices');
-        await expect(page.locator('temp-devices-page mat-card')).toHaveCount(4);
+        await openDevicesPage(page, { isHeaterCoolingDown });
+        await expect(findDeviceCards(page)).toHaveCount(DEVICE_COUNT);
         await shootFullPage(
           page,
           `${SCREENSHOTS_FOLDER}/${itemName}`,
