@@ -9,10 +9,20 @@ import {
   type HubSite,
   type HubSiteAccess,
   type HubSiteTicket,
+  type HubSystemStatus,
 } from '@tempestas/domain';
 import { REALTIME_EVENTS } from '@tempestas/domain';
 import { DataSource } from 'typeorm';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { io, type Socket } from 'socket.io-client';
 import {
   type RunningFakeLeader,
@@ -41,6 +51,10 @@ import { ACCESS_COOKIE, REFRESH_COOKIE } from './auth/session-cookies';
 import { PeopleService } from './people/people.service';
 import { SiteHealthService } from './sites/site-health.service';
 import { SitesService } from './sites/sites.service';
+import { HubSystemService } from './system/hub-system.service';
+import { HubSystemSettings } from './system/hub-system-settings';
+import { NUWA_REQUEST_FILE, NuwaUpgradePath } from './system/nuwa-upgrade-path';
+import { UpgradePath } from './system/upgrade-path';
 
 const DATABASE = 'hub_api';
 const CLIENT_ID = 'hub-api-specs';
@@ -55,6 +69,26 @@ const READING_INTERVAL_MS = 100;
 const SOCKET_EVENT_TIMEOUT_MS = 5_000;
 const NORTH_HOST = 'north-greenhouse.localhost';
 const SOUTH_HOST = 'south-greenhouse.localhost';
+const RUNNING_RELEASE = '0.5.0';
+const OFFERED_RELEASE = '0.6.0';
+
+/** nuwa's real request folder and status, with a release on offer that drops contract 1.0. */
+class OfferingUpgradePath extends NuwaUpgradePath {
+  override async readReleaseSource() {
+    return {
+      sourceUri: null,
+      available: {
+        version: OFFERED_RELEASE,
+        signedAt: '2026-12-26T15:00:00.000Z',
+        notes: null,
+        packages: [],
+        hubContractRange: { major: 1, oldestMinor: 1, newestMinor: 2 },
+      },
+      problem: null,
+      mirrorSync: null,
+    };
+  }
+}
 
 type CookieJar = Map<string, string>;
 
@@ -64,6 +98,7 @@ describe('the hub API, signed in through the fake issuer', () => {
   let leader: RunningFakeLeader;
   let origin: URL;
   let port: number;
+  let nuwaFolder: string;
 
   beforeAll(async () => {
     const readSetting = createHubDatabase(DATABASE);
@@ -72,6 +107,7 @@ describe('the hub API, signed in through the fake issuer', () => {
     await migrations.runMigrations();
     await migrations.destroy();
 
+    nuwaFolder = mkdtempSync(join(tmpdir(), 'hub-api-nuwa-'));
     port = await findFreePort();
     origin = new URL(`http://127.0.0.1:${port}`);
     leader = await startFakeLeader({ readingIntervalMs: READING_INTERVAL_MS });
@@ -96,10 +132,21 @@ describe('the hub API, signed in through the fake issuer', () => {
       OIDC_ISSUER_URL: issuer.issuerUrl.href,
       OIDC_CLIENT_ID: CLIENT_ID,
       OIDC_CLIENT_SECRET: CLIENT_SECRET,
+      HUB_UPGRADER: 'nuwa',
+      HUB_RELEASE_REQUESTS: nuwaFolder,
+      HUB_RELEASE_STATUS_FILE: join(nuwaFolder, 'status.json'),
+      TEMPESTAS_STAND_IN_RUNNING_RELEASE: RUNNING_RELEASE,
     });
     const testingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(UpgradePath)
+      .useFactory({
+        inject: [HubSystemSettings],
+        factory: (settings: HubSystemSettings) =>
+          new OfferingUpgradePath(settings),
+      })
+      .compile();
     app =
       testingModule.createNestApplication<NestExpressApplication>(
         HUB_APP_OPTIONS,
@@ -112,6 +159,7 @@ describe('the hub API, signed in through the fake issuer', () => {
     await app?.close();
     await issuer?.stop();
     await leader?.stop();
+    rmSync(nuwaFolder, { recursive: true, force: true });
   });
 
   function request(
@@ -919,6 +967,176 @@ describe('the hub API, signed in through the fake issuer', () => {
       await expect(
         waitForEvent(fromSite, 'connect_error'),
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe('upgrading the hub itself', () => {
+    const LOOKER = 'looker@example.com';
+    const owner: CookieJar = new Map();
+    const looker: CookieJar = new Map();
+    const openSockets: Socket[] = [];
+
+    beforeAll(async () => {
+      await app
+        .get(DataSource)
+        .query("DELETE FROM sites WHERE slug <> 'north-greenhouse'");
+      await app.get(PeopleService).invite(LOOKER, null);
+      await signIn(OWNER, owner);
+      await signIn(LOOKER, looker);
+    });
+
+    beforeEach(async () => {
+      leader.changeHealth({ reportedFields: 'hub-contract-and-release' });
+      await app.get(SiteHealthService).refreshAll();
+      await app.get(HubSystemService).refresh();
+    });
+
+    afterEach(() => {
+      rmSync(requestFile(), { force: true });
+      openSockets.splice(0).forEach((socket) => socket.disconnect());
+    });
+
+    const requestFile = (): string => join(nuwaFolder, NUWA_REQUEST_FILE);
+
+    function pressUpgrade(
+      jar: CookieJar,
+      init: RequestInit = {},
+    ): Promise<Response> {
+      return request('/api/system/upgrade', jar, {
+        method: 'POST',
+        body: JSON.stringify({ release: OFFERED_RELEASE }),
+        ...init,
+      });
+    }
+
+    function openFeed(jar: CookieJar): Socket {
+      const socket = io(origin.origin, {
+        path: HUB_LIVE_SOCKET_PATH,
+        transports: ['websocket'],
+        extraHeaders: {
+          origin: origin.origin,
+          cookie: `${ACCESS_COOKIE}=${jar.get(ACCESS_COOKIE) ?? ''}`,
+        },
+        reconnection: false,
+        forceNew: true,
+      });
+      openSockets.push(socket);
+      return socket;
+    }
+
+    it('answers nobody but the owner, on any of its paths, and leaves no request', async () => {
+      for (const [jar, status] of [
+        [new Map(), 401],
+        [looker, 403],
+      ] as [CookieJar, number][]) {
+        const answers = await Promise.all([
+          request('/api/system/release', jar),
+          pressUpgrade(jar),
+          request('/api/system/sync-now', jar, { method: 'POST', body: '{}' }),
+        ]);
+        expect(answers.map((answer) => answer.status)).toEqual([
+          status,
+          status,
+          status,
+        ]);
+      }
+      expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it.each([
+      ['another site', { origin: 'https://example.com' }],
+      ['a site’s subdomain', { origin: `http://${NORTH_HOST}` }],
+    ])('refuses the owner’s own press from %s', async (_case, headers) => {
+      const refused = await pressUpgrade(owner, { headers });
+
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({
+        code: ApiErrorCode.ForeignOrigin,
+      });
+      expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it('tells the owner what is offered, live and on request, and a viewer nothing', async () => {
+      const lookerFeed = openFeed(looker);
+      const heard: string[] = [];
+      lookerFeed.onAny((event: string) => heard.push(event));
+      await waitForEvent(lookerFeed, HUB_LIVE_EVENTS.sites);
+
+      const pushed = await waitForEvent(
+        openFeed(owner),
+        HUB_LIVE_EVENTS.system,
+      );
+      const asked = (await (
+        await request('/api/system/release', owner)
+      ).json()) as HubSystemStatus;
+      expect(pushed).toEqual(asked);
+      expect(asked).toMatchObject({
+        upgrader: 'nuwa',
+        blockers: [],
+        release: {
+          runningVersion: RUNNING_RELEASE,
+          available: { version: OFFERED_RELEASE },
+          isNewerAvailable: true,
+        },
+      });
+      expect(heard).toEqual([HUB_LIVE_EVENTS.sites]);
+    });
+
+    it('asks each site again at the press, and refuses one that moved back since the last read', async () => {
+      leader.changeHealth({ reportedFields: 'none' });
+      const refused = await pressUpgrade(owner);
+
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({
+        code: ApiErrorCode.UpgradeBlockedBySites,
+        message:
+          '0.6.0 drops hub contract 1.0, and North greenhouse still reports 1.0: upgrade North greenhouse first.',
+      });
+      expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it('takes only the release it offers', async () => {
+      const other = await pressUpgrade(owner, {
+        body: JSON.stringify({ release: '0.7.0' }),
+      });
+      const forged = await pressUpgrade(owner, {
+        body: JSON.stringify({ release: '0.6.0\nv0.1.0' }),
+      });
+
+      expect(other.status).toBe(409);
+      expect(await other.json()).toMatchObject({
+        code: ApiErrorCode.UpgradeNotOffered,
+      });
+      expect(forged.status).toBe(400);
+      expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it('leaves the offered release’s tag for the host, once, and reports how it went', async () => {
+      const [first, second] = await Promise.all([
+        pressUpgrade(owner),
+        pressUpgrade(owner),
+      ]);
+      expect([first.status, second.status].sort()).toEqual([202, 409]);
+      expect(readFileSync(requestFile(), 'utf8')).toBe('v0.6.0\n');
+
+      rmSync(requestFile());
+      writeFileSync(
+        join(nuwaFolder, 'status.json'),
+        JSON.stringify({
+          requested: 'v0.6.0',
+          previous: 'v0.5.0',
+          state: 'rolled-back',
+          reason: 'The release never became healthy. v0.5.0 is serving again.',
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+      const feed = openFeed(owner);
+      await waitForEvent(feed, HUB_LIVE_EVENTS.system);
+      const pushed = waitForEvent(feed, HUB_LIVE_EVENTS.system);
+      await app.get(HubSystemService).refresh();
+      expect(await pushed).toMatchObject({
+        release: { lastUpgrade: { state: 'rolled-back', release: '0.6.0' } },
+      });
     });
   });
 });

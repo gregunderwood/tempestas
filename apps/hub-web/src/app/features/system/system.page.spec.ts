@@ -1,0 +1,259 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import type {
+  HubSystemStatus,
+  ReleaseStatus,
+  UpgradeOutcome,
+} from '@tempestas/domain';
+import { Subject } from 'rxjs';
+import type { LiveFeedEvent } from '../../core/hub-live.service';
+import { HubSystemService } from '../../core/hub-system.service';
+import { SystemPage } from './system.page';
+
+const PRESSED_AT = '2026-12-26T16:00:00.000Z';
+
+const RELEASE: ReleaseStatus = {
+  runningVersion: '0.5.0',
+  available: {
+    version: '0.6.0',
+    signedAt: PRESSED_AT,
+    notes: '## tempestas 0.6.0\n\nThe hub upgrades itself.',
+    packages: [],
+    hubContractRange: { major: 1, oldestMinor: 1, newestMinor: 1 },
+  },
+  isNewerAvailable: true,
+  sourceProblem: null,
+  readAt: null,
+  mirrorSync: null,
+  lastUpgrade: null,
+  isUpgradeRunning: false,
+  pendingUpgrade: null,
+  upgradeUnit: null,
+  unitFirstUpgrade: null,
+};
+
+function outcomeOf(
+  state: UpgradeOutcome['state'],
+  reason = '',
+): UpgradeOutcome {
+  return {
+    request: '',
+    release: '0.6.0',
+    package: null,
+    version: null,
+    state,
+    reason,
+    packages: [],
+    updatedAt: '2026-12-26T16:00:05Z',
+  };
+}
+
+describe('the hub’s System page', () => {
+  let feed: Subject<LiveFeedEvent<HubSystemStatus>>;
+  let fixture: ComponentFixture<SystemPage>;
+  let page: HTMLElement;
+  const system = {
+    watchStatus: vi.fn(),
+    requestUpgrade: vi.fn(),
+    requestSyncNow: vi.fn(),
+  };
+
+  beforeEach(async () => {
+    feed = new Subject();
+    system.watchStatus.mockReset().mockReturnValue(feed);
+    system.requestUpgrade.mockReset().mockResolvedValue({
+      request: '',
+      release: '0.6.0',
+      requestedAt: PRESSED_AT,
+      unitRequest: null,
+    });
+    system.requestSyncNow
+      .mockReset()
+      .mockResolvedValue({ requestedAt: PRESSED_AT });
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideRouter([]),
+        { provide: HubSystemService, useValue: system },
+      ],
+    });
+    fixture = TestBed.createComponent(SystemPage);
+    page = fixture.nativeElement;
+    await fixture.whenStable();
+  });
+
+  async function push(
+    release: Partial<ReleaseStatus> = {},
+    status: Partial<HubSystemStatus> = {},
+  ): Promise<void> {
+    feed.next({
+      kind: 'pushed',
+      payload: {
+        upgrader: 'nuwa',
+        release: { ...RELEASE, ...release },
+        blockers: [],
+        caution: null,
+        ...status,
+      },
+    });
+    await fixture.whenStable();
+  }
+
+  function text(): string {
+    return page.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  }
+
+  function findButton(name: string): HTMLButtonElement | undefined {
+    return [...page.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === name,
+    );
+  }
+
+  async function press(name: string): Promise<void> {
+    findButton(name)?.click();
+    await fixture.whenStable();
+  }
+
+  async function confirmUpgrade(): Promise<void> {
+    await press('Upgrade to 0.6.0');
+    await press('Upgrade to 0.6.0');
+  }
+
+  it('waits for the hub’s first read', () => {
+    expect(text()).toContain(
+      'Waiting for the hub to read which release it can move to.',
+    );
+  });
+
+  it('says an up-to-date hub is, and offers nothing', async () => {
+    await push({
+      runningVersion: '0.6.0',
+      isNewerAvailable: false,
+    });
+
+    expect(text()).toContain('This hub runs 0.6.0');
+    expect(text()).toContain('This hub is up to date');
+    expect(findButton('Upgrade to 0.6.0')).toBeUndefined();
+  });
+
+  it('asks before it upgrades, then follows it across the restart', async () => {
+    await push();
+    await press('Upgrade to 0.6.0');
+    expect(text()).toContain('Upgrade this hub to 0.6.0 now?');
+    expect(system.requestUpgrade).not.toHaveBeenCalled();
+
+    await press('Upgrade to 0.6.0');
+    expect(system.requestUpgrade).toHaveBeenCalledExactlyOnceWith('0.6.0');
+    expect(text()).toContain('waiting for the hub’s host to take it');
+    expect(findButton('Upgrade to 0.6.0')).toBeUndefined();
+
+    await push({ lastUpgrade: outcomeOf('installing') });
+    expect(text()).toContain('Installing 0.6.0');
+
+    feed.next({ kind: 'interrupted' });
+    await fixture.whenStable();
+    expect(text()).toContain('The hub is restarting onto 0.6.0');
+    expect(page.querySelector('[role="alert"]')).toBeNull();
+
+    await push({
+      runningVersion: '0.6.0',
+      isNewerAvailable: false,
+      lastUpgrade: outcomeOf('installed'),
+    });
+    expect(text()).toContain('Installed 0.6.0, was 0.5.0');
+  });
+
+  it('names every site that holds it up, and cannot be pressed', async () => {
+    const blockers = [
+      '0.6.0 drops hub contract 1.0, and Old barn still reports 1.0: upgrade Old barn first.',
+      'The hub cannot reach Far field, so it cannot tell whether 0.6.0 still serves it: bring Far field back first.',
+    ];
+    await push({}, { blockers });
+
+    expect(
+      [...page.querySelectorAll('.blocked li')].map((item) => item.textContent),
+    ).toEqual(blockers);
+    expect(findButton('Upgrade to 0.6.0')?.disabled).toBe(true);
+
+    await push();
+    expect(findButton('Upgrade to 0.6.0')?.disabled).toBe(false);
+  });
+
+  it('shows the hub’s own refusal, and lets the owner try again', async () => {
+    system.requestUpgrade.mockRejectedValue(
+      new HttpErrorResponse({
+        status: 409,
+        error: { code: 'UPGRADE_BLOCKED_BY_SITES', message: 'Old barn first.' },
+      }),
+    );
+    await push();
+    await confirmUpgrade();
+
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(
+      'Old barn first.',
+    );
+    expect(findButton('Upgrade to 0.6.0')?.disabled).toBe(false);
+  });
+
+  it('says why the host put the old release back', async () => {
+    await push({
+      lastUpgrade: outcomeOf(
+        'rolled-back',
+        'The release never became healthy.',
+      ),
+    });
+
+    expect(text()).toContain(
+      '0.6.0 did not come up, so the hub’s host put the release before it back:',
+    );
+    expect(text()).toContain('The release never became healthy.');
+    expect(text()).toContain('This hub still runs 0.5.0.');
+  });
+
+  it('says it is no longer live, and offers no press, while the hub cannot be reached', async () => {
+    await push();
+    feed.next({ kind: 'interrupted' });
+    await fixture.whenStable();
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(
+      'This page is not updating',
+    );
+    expect(findButton('Upgrade to 0.6.0')?.disabled).toBe(true);
+
+    feed.error(new Error('ended'));
+    await fixture.whenStable();
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(
+      'Sign in again',
+    );
+  });
+
+  it('shows the mirror only on a box, and waits for the sync it asked for', async () => {
+    await push();
+    expect(findButton('Sync now')).toBeUndefined();
+
+    const onBox: Partial<HubSystemStatus> = {
+      upgrader: 'tempestas-upgrade',
+      caution: 'This box also runs the controller.',
+    };
+    await push({}, onBox);
+    expect(text()).toContain('This box also runs the controller.');
+    await press('Sync now');
+    expect(system.requestSyncNow).toHaveBeenCalledTimes(1);
+    expect(findButton('Sync now')?.disabled).toBe(true);
+
+    await push(
+      {
+        mirrorSync: {
+          outcome: 'synced',
+          message: 'Serving v0.6.0.',
+          attemptedAt: '2026-12-26T16:00:02Z',
+          lastSyncedAt: '2026-12-26T16:00:02Z',
+        },
+      },
+      onBox,
+    );
+    expect(findButton('Sync now')?.disabled).toBe(false);
+    expect(text()).toContain('Serving v0.6.0.');
+  });
+});

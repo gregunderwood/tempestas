@@ -16,11 +16,8 @@ import { Router, RouterLink } from '@angular/router';
 import { HUB_PAGE_PATHS, type HubSite } from '@tempestas/domain';
 import { BrowserLocation } from '../../core/browser-location';
 import { HubAuthService } from '../../core/hub-auth.service';
-import {
-  describeProblem,
-  HubSitesService,
-  type SitesFeedEvent,
-} from '../../core/hub-sites.service';
+import type { LiveFeedEvent } from '../../core/hub-live.service';
+import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
 import { describeSiteStatus } from './site-status';
 
 type FeedState = 'live' | 'interrupted' | 'ended';
@@ -108,6 +105,7 @@ const FEED_NOTICES: Record<Exclude<FeedState, 'live'>, string> = {
         <mat-card-actions class="actions">
           @if (signedIn.isOwner) {
             <a mat-flat-button [routerLink]="accessPath">Manage access</a>
+            <a mat-stroked-button [routerLink]="systemPath">System</a>
           }
           <button mat-stroked-button type="button" (click)="signOut()">
             Sign out
@@ -126,6 +124,7 @@ export class SitesPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly accessPath = HUB_PAGE_PATHS.access;
+  protected readonly systemPath = HUB_PAGE_PATHS.system;
   protected readonly person = this.auth.person;
   protected readonly sites = signal<HubSite[] | null>(null);
   protected readonly problem = signal<string | null>(null);
@@ -162,12 +161,12 @@ export class SitesPage implements OnInit {
       });
   }
 
-  private follow(event: SitesFeedEvent): void {
+  private follow(event: LiveFeedEvent<HubSite[]>): void {
     if (event.kind === 'interrupted') {
       this.feedState.set('interrupted');
       return;
     }
-    this.sites.set(event.sites);
+    this.sites.set(event.payload);
     this.feedState.set('live');
   }
 
