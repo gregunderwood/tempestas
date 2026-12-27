@@ -248,13 +248,14 @@ list_node_ids() {
     });'
 }
 
+# Watching reloads the page mid-capture once the machine runs out of file watchers.
 start_web() {
   local label=$1
   say "Starting the web app on port $WEB_PORT"
   write_proxy_config
   setsid env NX_WORKSPACE_ROOT_PATH="$CHECKOUT" NX_DAEMON=false \
     bash -c 'cd "$1" && shift && exec npx nx serve web "$@"' _ "$CHECKOUT" \
-    --port "$WEB_PORT" --proxy-config "$WORK_DIR/proxy.json" \
+    --port "$WEB_PORT" --proxy-config "$WORK_DIR/proxy.json" --watch=false --live-reload=false \
     >"$WORK_DIR/$label-web.log" 2>&1 &
   WEB_PROCESS=$!
   remember_stack_process_group "$WEB_PROCESS"
