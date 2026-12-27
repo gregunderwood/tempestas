@@ -1,0 +1,46 @@
+import {
+  buildClaimTheRelayLinesScenes,
+  listGreenhouseBoardLoads,
+} from '../support/claim-the-relay-lines';
+import {
+  SIMULATED_PI,
+  readStartingState,
+  sendStartingStateBack,
+  type StartingState,
+} from '../support/simulated-pi';
+import { walkthrough } from '../support/walkthrough';
+import { removeDevicesNamedFrom } from '../stack/test-devices';
+import type { StackApi } from '../support/stack';
+
+// The stack's simulated Pi plays the greenhouse board, with the fans' cut-off level chosen as on.
+const LOADS = listGreenhouseBoardLoads('On');
+const RESTORED_DEVICE_PREFIX = 'Walkthrough';
+
+let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };
+
+async function removeLoads(stackApi: StackApi): Promise<void> {
+  for (const load of LOADS) {
+    await removeDevicesNamedFrom(stackApi, load.name);
+  }
+}
+
+walkthrough({
+  name: 'claim-the-relay-lines',
+  title: 'Claiming the relay lines, each with its cut-off level',
+  startAt: '/devices',
+  prepare: async ({ stackApi }) => {
+    await removeLoads(stackApi);
+    startingState = await readStartingState(stackApi);
+  },
+  cleanUp: async ({ stackApi, browser, baseURL }) => {
+    await removeLoads(stackApi);
+    await sendStartingStateBack(
+      stackApi,
+      browser,
+      baseURL,
+      startingState,
+      RESTORED_DEVICE_PREFIX,
+    );
+  },
+  scenes: buildClaimTheRelayLinesScenes(SIMULATED_PI, LOADS),
+});

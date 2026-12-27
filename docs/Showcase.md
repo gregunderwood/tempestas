@@ -286,6 +286,21 @@ ptah demo install           # join it and publish its player under the PR media 
 
 The published copy expires with the PR media, after 180 days; publishing it again renews it.
 
+The whole install, from the first controller to the last box joined, is the demo file
+[../apps/web-e2e/src/demos/full-install.demo.json](../apps/web-e2e/src/demos/full-install.demo.json).
+Each step's issue adds its clip there as a chapter, recorded on the box from where the chapter
+before left it. Chapter 3, `claim-the-relay-lines`, claims the dev box's relay lines, so it takes
+the fans' cut-off level the owner chose, and refuses to start without it:
+
+```bash
+TEMPESTAS_DEMO_FANS_CUT_OFF=On ptah walkthrough --local --box http://taldain:7000 claim-the-relay-lines
+```
+
+Its scenes are shared with the stack walkthrough of the same name, in
+[../apps/web-e2e/src/support/claim-the-relay-lines.ts](../apps/web-e2e/src/support/claim-the-relay-lines.ts),
+so the stack exercises every step the box's clip records. Disconnect every load before recording
+it: it switches each line on and off once.
+
 ## Comparing scenarios
 
 A rule or control change is shown by what it does to the equipment: the same
