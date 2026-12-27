@@ -12,8 +12,12 @@ import { walkthrough } from '../support/walkthrough';
 import { removeDevicesNamedFrom } from '../stack/test-devices';
 import type { StackApi } from '../support/stack';
 
-// The stack's simulated Pi plays the greenhouse board, with the fans' cut-off level chosen as on.
-const LOADS = listGreenhouseBoardLoads('On');
+// The stack's simulated Pi plays the greenhouse board, with the lights off and the fans on while cut off.
+const LOADS = listGreenhouseBoardLoads({
+  hpsLights: 'Off',
+  mhLight: 'Off',
+  exhaustFans: 'On',
+});
 const RESTORED_DEVICE_PREFIX = 'Walkthrough';
 
 let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };

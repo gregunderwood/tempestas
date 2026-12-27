@@ -290,10 +290,11 @@ The whole install, from the first controller to the last box joined, is the demo
 [../apps/web-e2e/src/demos/full-install.demo.json](../apps/web-e2e/src/demos/full-install.demo.json).
 Each step's issue adds its clip there as a chapter, recorded on the box from where the chapter
 before left it. Chapter 3, `claim-the-relay-lines`, claims the dev box's relay lines, so it takes
-the fans' cut-off level the owner chose, and refuses to start without it:
+the cut-off level the owner chose for the HPS lights, the MH light and the fans, and refuses to
+start without all three:
 
 ```bash
-TEMPESTAS_DEMO_FANS_CUT_OFF=On ptah walkthrough --local --box http://taldain:7000 claim-the-relay-lines
+TEMPESTAS_DEMO_HPS_CUT_OFF=<On|Off> TEMPESTAS_DEMO_MH_CUT_OFF=<On|Off> TEMPESTAS_DEMO_FANS_CUT_OFF=<On|Off> ptah walkthrough --local --box http://taldain:7000 claim-the-relay-lines
 ```
 
 Its scenes are shared with the stack walkthrough of the same name, in

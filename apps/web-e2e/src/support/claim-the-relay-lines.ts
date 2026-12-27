@@ -32,6 +32,17 @@ const ENERGISED_WORD = 'ON';
 const IDLE_WORD = 'off';
 const SEND_ANSWERED_WITHIN_MILLISECONDS = 60_000;
 
+export interface GreenhouseCutOffLevels {
+  hpsLights: CutOffChoice;
+  mhLight: CutOffChoice;
+  exhaustFans: CutOffChoice;
+}
+
+const LIGHTS_CUT_OFF_REASONS: Record<CutOffChoice, string> = {
+  On: 'On while cut off: the plants keep their light until the server is back.',
+  Off: 'Off while cut off: lights left on with nothing to turn them off would break the dark period.',
+};
+
 const FANS_CUT_OFF_REASONS: Record<CutOffChoice, string> = {
   On: 'On while cut off: a greenhouse cut off from the server is not left to overheat.',
   Off: 'Off while cut off: a greenhouse cut off from the server is not chilled in winter.',
@@ -39,7 +50,7 @@ const FANS_CUT_OFF_REASONS: Record<CutOffChoice, string> = {
 
 // The greenhouse board as docs/Hardware.md wires it; BCM 12, its spare, stays unclaimed.
 export function listGreenhouseBoardLoads(
-  fansCutOff: CutOffChoice,
+  cutOffLevels: GreenhouseCutOffLevels,
 ): RelayLoad[] {
   return [
     {
@@ -47,29 +58,28 @@ export function listGreenhouseBoardLoads(
       roleLabel: 'Lights',
       pin: 21,
       onLevelLabel: ACTIVE_LOW_LABEL,
-      cutOff: 'Off',
+      cutOff: cutOffLevels.hpsLights,
       wiring:
         'The two HPS lights run through a contactor on BCM 21, on an active-low relay.',
-      cutOffReason:
-        'Off while cut off: lights left on with nothing to turn them off would break the dark period.',
+      cutOffReason: LIGHTS_CUT_OFF_REASONS[cutOffLevels.hpsLights],
     },
     {
       name: 'MH light',
       roleLabel: 'Lights',
       pin: 26,
       onLevelLabel: ACTIVE_HIGH_LABEL,
-      cutOff: 'Off',
+      cutOff: cutOffLevels.mhLight,
       wiring: 'The MH light has its own relay on BCM 26, which is active-high.',
-      cutOffReason: 'Off while cut off, like the HPS lights.',
+      cutOffReason: LIGHTS_CUT_OFF_REASONS[cutOffLevels.mhLight],
     },
     {
       name: 'Exhaust fans',
       roleLabel: 'Exhaust fan',
       pin: 20,
       onLevelLabel: ACTIVE_LOW_LABEL,
-      cutOff: fansCutOff,
+      cutOff: cutOffLevels.exhaustFans,
       wiring: 'The exhaust fans are on BCM 20, on an active-low relay.',
-      cutOffReason: FANS_CUT_OFF_REASONS[fansCutOff],
+      cutOffReason: FANS_CUT_OFF_REASONS[cutOffLevels.exhaustFans],
     },
     {
       name: 'CO₂',

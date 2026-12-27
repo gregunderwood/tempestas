@@ -545,14 +545,18 @@ export class MqttHardwareService
     const json = parseJson(payload);
     // `=== false`, not `!`: only the literal comparison narrows these unions under this config.
     if (json.ok === false) {
-      if (json.reason === EMPTY_PAYLOAD_REASON) {
-        this.receiveRetainedClear(parsed);
+      const isEmpty = json.reason === EMPTY_PAYLOAD_REASON;
+      if (isEmpty && isGpioStateTopic(parsed)) {
+        this.receiveRetainedClear(parsed.nodeId, parsed.pin);
         return;
       }
-      this.warnThrottled(
-        `${parsed.nodeId}:${parsed.kind}:json`,
-        `${topic}: ${json.reason}`,
-      );
+      const isReplayedClear = isEmpty && isRetained;
+      if (!isReplayedClear) {
+        this.warnThrottled(
+          `${parsed.nodeId}:${parsed.kind}:json`,
+          `${topic}: ${json.reason}`,
+        );
+      }
       return;
     }
 
@@ -680,9 +684,8 @@ export class MqttHardwareService
   }
 
   // Live as well as replayed: the broker sets the retain flag only on a new subscription's replay.
-  private receiveRetainedClear(parsed: ParsedTopic): void {
-    if (parsed.kind !== 'gpio-state' || parsed.pin === undefined) return;
-    this.lastReports.delete(toPinKey(parsed.nodeId, parsed.pin));
+  private receiveRetainedClear(nodeId: NodeId, pin: number): void {
+    this.lastReports.delete(toPinKey(nodeId, pin));
   }
 
   private receiveGpioState(
@@ -1025,4 +1028,10 @@ export class MqttHardwareService
     }
     return this.client;
   }
+}
+
+function isGpioStateTopic(
+  parsed: ParsedTopic,
+): parsed is ParsedTopic & { pin: number } {
+  return parsed.kind === 'gpio-state' && parsed.pin !== undefined;
 }

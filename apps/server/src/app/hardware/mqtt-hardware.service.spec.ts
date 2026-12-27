@@ -824,6 +824,17 @@ describe('MqttHardwareService refusing a node from another environment', () => {
     warn.mockRestore();
   });
 
+  it('still warns of a live empty payload on a topic other than a line state, which no node clears', async () => {
+    startService('production');
+    await connectToBroker();
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+
+    brokerClient.deliverRetainedClear(mqttTopics.hello('elantris'));
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('empty payload'));
+    warn.mockRestore();
+  });
+
   it('sends a refused node no command, so a virtual agent never takes orders from a real server', async () => {
     startService('production');
     await connectToBroker();
