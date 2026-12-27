@@ -1,6 +1,7 @@
 import {
   AgentApp,
   MQTT_SCHEMAS,
+  mqttQos,
   NodeKind,
   UpdatesThrough,
   UpdateState,
@@ -10,6 +11,7 @@ import {
   buildGpioSet,
   buildHelloRequest,
   buildNodeConfig,
+  buildReboot,
   buildStatus,
   buildUpdate,
   decodeAlarm,
@@ -88,6 +90,7 @@ describe('parseNodeTopic', () => {
     ['tempestas/v1/node/elantris/update/status', 'update-status'],
     ['tempestas/v1/node/elantris/config/result', 'node-config-result'],
     ['tempestas/v1/node/elantris/config', 'node-config'],
+    ['tempestas/v1/node/elantris/reboot', 'reboot'],
   ])('parses %s as %s', (topic, kind) => {
     expect(parseNodeTopic(topic)).toEqual({ nodeId: 'elantris', kind });
   });
@@ -654,6 +657,45 @@ describe('builders', () => {
     });
   });
 
+  it('builds a reboot order that expires, names its issuer and carries nothing else', () => {
+    expect(
+      buildReboot(
+        { nodeId: 'taldain', now: NOW },
+        'nestjs-1',
+        'reboot-1',
+        30_000,
+      ),
+    ).toEqual({
+      schema: MQTT_SCHEMAS.reboot,
+      node: 'taldain',
+      ts: NOW.toISOString(),
+      id: 'reboot-1',
+      issuedBy: 'nestjs-1',
+      expiresAt: '2026-01-10T12:00:30.000Z',
+    });
+    expect(mqttQos.reboot).toEqual({ qos: 1, retain: false });
+  });
+
+  it('names board settings only when the order has them', () => {
+    const order = {
+      id: 'config-1',
+      revision: 4,
+      sensor: { kind: 'none' as const },
+      lines: [],
+    };
+    const build = (settings: object) =>
+      buildNodeConfig(
+        { nodeId: 'taldain', now: NOW },
+        'nestjs-1',
+        { ...order, ...settings },
+        30_000,
+      );
+    const boardSettings = { isI2cOn: false, oneWirePin: 17 };
+
+    expect(build({})).not.toHaveProperty('boardSettings');
+    expect(build({ boardSettings })).toMatchObject({ boardSettings });
+  });
+
   it('builds the server status the LWT uses', () => {
     expect(buildStatus('server', 'offline', NOW)).toEqual({
       schema: MQTT_SCHEMAS.status,
@@ -787,6 +829,7 @@ describe('the command topics', () => {
     expect(isCommandTopicKind('gpio-set')).toBe(true);
     expect(isCommandTopicKind('update')).toBe(true);
     expect(isCommandTopicKind('node-config')).toBe(true);
+    expect(isCommandTopicKind('reboot')).toBe(true);
     expect(isCommandTopicKind('alarm')).toBe(false);
     expect(isCommandTopicKind('unknown')).toBe(false);
   });
@@ -797,6 +840,7 @@ describe('the command topics', () => {
     expect(readCommandIssuer('gpio-set', command)).toBe('laptop');
     expect(readCommandIssuer('update', command)).toBe('laptop');
     expect(readCommandIssuer('node-config', command)).toBe('laptop');
+    expect(readCommandIssuer('reboot', command)).toBe('laptop');
   });
 });
 

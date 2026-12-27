@@ -4,9 +4,11 @@ import {
   IsIn,
   IsInt,
   IsObject,
+  IsOptional,
   ValidateNested,
 } from 'class-validator';
 import type {
+  BoardSettings,
   GpioLevel,
   NodeConfigLine,
   NodeConfigSensor,
@@ -31,4 +33,8 @@ export class NodeConfigurationRequestDto implements NodeConfigurationRequest {
   @ValidateNested({ each: true })
   @Type(() => NodeConfigLineDto)
   lines!: NodeConfigLineDto[];
+
+  @IsOptional()
+  @IsObject()
+  boardSettings?: BoardSettings | null;
 }

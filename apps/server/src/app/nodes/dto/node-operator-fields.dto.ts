@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import {
   DeviceRole,
+  type BoardSettings,
   type NodeConfigSensor,
   type RolesLeftWithNoSensor,
 } from '@tempestas/domain';
@@ -48,4 +49,9 @@ export abstract class NodeOperatorFieldsDto {
   @IsOptional()
   @IsObject()
   sensorSettings?: NodeConfigSensor | null;
+
+  // Checked against this node's board by the service.
+  @IsOptional()
+  @IsObject()
+  boardSettings?: BoardSettings;
 }

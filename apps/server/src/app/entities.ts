@@ -6,6 +6,7 @@ import { DeviceEntity, PinTransitionEntity } from './devices/models';
 import {
   NodeConfigurationEntity,
   NodeEntity,
+  NodeRebootEntity,
   NodeUpdateEntity,
 } from './nodes/models';
 import { SensorReadingEntity } from './readings/models';
@@ -18,6 +19,7 @@ export const ENTITIES = [
   NodeEntity,
   NodeUpdateEntity,
   NodeConfigurationEntity,
+  NodeRebootEntity,
   DeviceEntity,
   PinTransitionEntity,
   SensorReadingEntity,

@@ -46,6 +46,7 @@ import {
   buildHelloRequest,
   buildStatus,
   buildNodeConfig,
+  buildReboot,
   buildUpdate,
   decodeAlarm,
   decodeGpioState,
@@ -82,6 +83,7 @@ const COMMAND_TIMEOUT_MS = 5_000;
 const COMMAND_TTL_MS = 15_000;
 const UPDATE_COMMAND_TTL_MS = 30_000;
 const NODE_CONFIG_COMMAND_TTL_MS = 30_000;
+const REBOOT_COMMAND_TTL_MS = 30_000;
 const COMMAND_PUBLISH_TIMEOUT_MS = 5_000;
 /** The node's dead-man counts these. Missing them is what makes it fail safe. */
 export const HEARTBEAT_INTERVAL_MS = 5_000;
@@ -239,6 +241,21 @@ export class MqttHardwareService
       topic: mqttTopics.nodeConfig(nodeId),
       payload,
       qos: mqttQos.nodeConfig,
+    });
+  }
+
+  async sendReboot(nodeId: NodeId, orderId: string): Promise<void> {
+    this.refuseIfFollower('reboot a node');
+    const payload = buildReboot(
+      { nodeId, now: this.clock.now() },
+      this.controllerId,
+      orderId,
+      REBOOT_COMMAND_TTL_MS,
+    );
+    await this.publishOwnedCommand(nodeId, 'the reboot', {
+      topic: mqttTopics.reboot(nodeId),
+      payload,
+      qos: mqttQos.reboot,
     });
   }
 

@@ -15,6 +15,7 @@ import {
   type NodeConfigResultReport,
 } from '../hardware/hardware.service';
 import type { SensorReadingEntity } from '../readings/models';
+import { buildBoardReport } from './board-report.fixtures';
 import type { NodeConfigurationEntity, NodeEntity } from './models';
 import { NODE_CONFIGURATION_ANSWER_TIMEOUT_MS } from './node-configuration-rules';
 import { NodeConfigurationsService } from './node-configurations.service';
@@ -623,5 +624,88 @@ describe('NodeConfigurationsService.findHistory', () => {
       [2, NodeConfigurationOutcome.Sent],
       [1, NodeConfigurationOutcome.Accepted],
     ]);
+  });
+});
+
+describe('NodeConfigurationsService board settings', () => {
+  const BUSES = { isI2cOn: true, oneWirePin: 17 };
+
+  function makeBoardService(node: Partial<NodeEntity> = {}) {
+    return makeService({
+      nodes: [
+        taldain({ board: buildBoardReport(), boardSettings: BUSES, ...node }),
+      ],
+    });
+  }
+
+  it('sends the buses a person confirmed, and keeps them with the send', async () => {
+    const { service, sendRows, sendNodeConfig } = makeBoardService();
+
+    await service.send('taldain-uuid', { ...CONFIRMED, boardSettings: BUSES });
+
+    expect(sendNodeConfig).toHaveBeenCalledWith(
+      'taldain',
+      expect.objectContaining({ boardSettings: BUSES }),
+    );
+    expect(sendRows[0].boardSettings).toEqual(BUSES);
+  });
+
+  it.each([
+    ['other buses', { isI2cOn: false, oneWirePin: null }],
+    ['none at all', undefined],
+  ])(
+    'sends nothing when the page confirmed %s',
+    async (_case, boardSettings) => {
+      const { service, sendNodeConfig } = makeBoardService();
+
+      await expectConflict(
+        service.send('taldain-uuid', { ...CONFIRMED, boardSettings }),
+        ApiErrorCode.ConfigurationChanged,
+      );
+      expect(sendNodeConfig).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never sends the field to a node that cannot write them', async () => {
+    const { service, sendNodeConfig } = makeBoardService({ board: null });
+
+    await service.send('taldain-uuid', CONFIRMED);
+
+    expect(sendNodeConfig).toHaveBeenCalledWith(
+      'taldain',
+      expect.not.objectContaining({ boardSettings: expect.anything() }),
+    );
+  });
+
+  it('calls a node out of date until one confirmed send gives it its boot levels', async () => {
+    const { service, nodes, reportRunningFirstSend } = makeBoardService({
+      board: null,
+      boardSettings: null,
+    });
+    const isUpToDate = async () =>
+      (await service.summarize([{ node: nodes[0], isOnline: true }])).get(
+        'taldain-uuid',
+      )?.isUpToDate;
+    await service.send('taldain-uuid', CONFIRMED);
+    reportRunningFirstSend();
+    expect(await isUpToDate()).toBe(true);
+
+    nodes[0].board = buildBoardReport();
+
+    expect(await isUpToDate()).toBe(false);
+  });
+
+  it.each([
+    ['chosen', { boardSettings: { isI2cOn: false, oneWirePin: 20 } }],
+    ['set by hand', { board: buildBoardReport({ oneWirePinSetByHand: 20 }) }],
+    ['still running', { board: buildBoardReport({ oneWirePin: 20 }) }],
+  ])('refuses while a device is on a 1-wire pin %s', async (_case, node) => {
+    const { service } = makeBoardService(node);
+
+    await expectConflict(
+      service.send('taldain-uuid', CONFIRMED),
+      ApiErrorCode.ConfigurationNotSendable,
+      /Exhaust Fan is on BCM 20, which carries 1-wire/,
+    );
   });
 });

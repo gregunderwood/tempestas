@@ -13,11 +13,16 @@ import { Repository } from 'typeorm';
 import { Subscription, merge } from 'rxjs';
 import {
   ApiErrorCode,
+  BUS_NAMES,
   describeAgent,
+  describeBoardSettingsProblem,
   describeSensorSettingsProblem,
   NodeStatus,
   NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
+  findBusOnPin,
+  type BoardReport,
+  type BoardSettings,
   type Node,
   type NodeCapabilities,
   type NodeConfigSensor,
@@ -40,6 +45,7 @@ import { ZoneEntity } from '../zones/models';
 import { NodeEntity } from './models';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { NodeRebootsService } from './node-reboots.service';
 import { ZoneDepartureGuard } from './zone-departure-guard';
 import { DevicesService } from '../devices/devices.service';
 import type { NodeOperatorFieldsDto } from './dto/node-operator-fields.dto';
@@ -136,6 +142,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly updateSources: AgentUpdateSourcesService,
     private readonly nodeUpdates: NodeUpdatesService,
     private readonly nodeConfigurations: NodeConfigurationsService,
+    private readonly nodeReboots: NodeRebootsService,
     private readonly devicesService: DevicesService,
     private readonly zoneDepartures: ZoneDepartureGuard,
   ) {}
@@ -164,6 +171,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     this.subscriptions.add(
       merge(
         this.nodeConfigurations.changes$,
+        this.nodeReboots.changes$,
         this.devicesService.nodeChanges$,
       ).subscribe((nodeId) => this.enqueue(() => this.republishNode(nodeId))),
     );
@@ -497,6 +505,44 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     if (fields.sensorSettings !== undefined) {
       node.sensorSettings = requireSettableSensor(fields.sensorSettings);
     }
+    if (fields.boardSettings) {
+      node.boardSettings = await this.requireUsableBoardSettings(
+        node,
+        fields.boardSettings,
+      );
+    }
+  }
+
+  private async requireUsableBoardSettings(
+    node: NodeEntity,
+    settings: BoardSettings,
+  ): Promise<BoardSettings> {
+    const board = requireSettableBoard(node);
+    const problem = describeBoardSettingsProblem(settings, board.headerPins);
+    if (problem !== null) {
+      throw new BadRequestException({
+        code: ApiErrorCode.ValidationFailed,
+        message: problem,
+      });
+    }
+    await this.refuseBusOnADevicePin(node, settings);
+    return settings;
+  }
+
+  private async refuseBusOnADevicePin(
+    node: NodeEntity,
+    settings: BoardSettings,
+  ): Promise<void> {
+    const devices = await this.devices.find({ where: { nodeId: node.id } });
+    for (const device of devices) {
+      const bus = findBusOnPin(device.gpio, settings, null);
+      if (bus === null) continue;
+      throw new ConflictException({
+        code: ApiErrorCode.PinNotAvailable,
+        message: `BCM ${device.gpio} on "${node.slug}" is used by ${device.name}, so it cannot carry ${BUS_NAMES[bus]}`,
+        details: { usedBy: device.id },
+      });
+    }
   }
 
   private async findZoneId(zoneId: string): Promise<string> {
@@ -531,6 +577,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     const updateSummaries = await this.nodeUpdates.summarize(candidates);
     const configurationSummaries =
       await this.nodeConfigurations.summarize(candidates);
+    const lastReboots = await this.nodeReboots.summarize(nodes);
 
     return candidates.map(({ node, isOnline }) => {
       const latestReadingAt = latestReadings.get(node.id) ?? null;
@@ -552,6 +599,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
         updateSummary: updateSummaries.get(node.id) ?? NO_UPDATE_SUMMARY,
         configuration:
           configurationSummaries.get(node.id) ?? NO_CONFIGURATION_SUMMARY,
+        board: node.board,
+        lastReboot: lastReboots.get(node.id) ?? null,
         capabilities: node.capabilities,
         zoneId: node.zoneId,
         deviceCount: deviceCounts.get(node.id) ?? 0,
@@ -616,8 +665,17 @@ function toHelloFacts(hello: NodeHello): HelloFacts {
     configId: hello.configId,
     takesConfig: hello.takesConfig,
     updatesThrough: hello.updatesThrough,
+    board: hello.board,
     receivedAt: hello.receivedAt,
   };
+}
+
+function requireSettableBoard(node: NodeEntity): BoardReport {
+  if (node.board?.takesSettings) return node.board;
+  throw new ConflictException({
+    code: ApiErrorCode.ConfigurationNotSendable,
+    message: `"${node.slug}" takes no board settings from here: its agent is older, is not on Linux, or is configured on the node itself.`,
+  });
 }
 
 function requireSettableSensor(

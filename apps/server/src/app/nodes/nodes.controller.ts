@@ -13,6 +13,7 @@ import type { Node, NodeConfigurationSend } from '@tempestas/domain';
 import { NodesService } from './nodes.service';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { NodeRebootsService } from './node-reboots.service';
 import { NodeConfigurationRequestDto } from './dto/node-configuration-request.dto';
 import { AdmitNodeDto } from './dto/admit-node.dto';
 import { UpdateNodeDto } from './dto/update-node.dto';
@@ -25,6 +26,7 @@ export class NodesController {
     private readonly nodes: NodesService,
     private readonly nodeUpdates: NodeUpdatesService,
     private readonly nodeConfigurations: NodeConfigurationsService,
+    private readonly nodeReboots: NodeRebootsService,
   ) {}
 
   @Get()
@@ -87,6 +89,13 @@ export class NodesController {
     @Body() confirmed: NodeConfigurationRequestDto,
   ): Promise<Node> {
     await this.nodeConfigurations.send(id, confirmed);
+    return this.nodes.findOne(id);
+  }
+
+  @Post(':id/reboot')
+  @HttpCode(202)
+  async reboot(@Param('id', ParseUUIDPipe) id: string): Promise<Node> {
+    await this.nodeReboots.order(id);
     return this.nodes.findOne(id);
   }
 

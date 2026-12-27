@@ -1,4 +1,8 @@
 import type { GpioLevel } from '../devices/device.model';
+import {
+  isSameBoardSettings,
+  type BoardSettings,
+} from './board-settings.model';
 import type {
   NodeConfigLine,
   NodeConfigSensor,
@@ -35,6 +39,8 @@ export interface NodeConfigurationSend {
   revision: number;
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
+  /** Null for a send to a node that takes no board settings. */
+  boardSettings: BoardSettings | null;
   outcome: NodeConfigurationOutcome;
   reason: string | null;
   refusedPins: RefusedPin[];
@@ -51,6 +57,8 @@ export interface NodeConfigurationSummary {
   settingsProblem: string | null;
   sensor: NodeConfigSensor;
   lines: NodeConfigurationLine[];
+  /** Null for a node that takes no board settings. */
+  boardSettings: BoardSettings | null;
   /** Why the configuration cannot be sent now; null when it can. */
   cannotSendBecause: string | null;
   lastSend: NodeConfigurationSend | null;
@@ -60,10 +68,11 @@ export interface NodeConfigurationSummary {
   isUpToDate: boolean;
 }
 
-/** The sensor and lines the operator confirmed, so the server never sends one they did not see. */
+/** The settings the operator confirmed, so the server never sends one they did not see. */
 export interface NodeConfigurationRequest {
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
+  boardSettings?: BoardSettings | null;
 }
 
 export const NO_CONFIGURATION_SUMMARY: NodeConfigurationSummary = {
@@ -72,6 +81,7 @@ export const NO_CONFIGURATION_SUMMARY: NodeConfigurationSummary = {
   settingsProblem: null,
   sensor: NO_SENSOR,
   lines: [],
+  boardSettings: null,
   cannotSendBecause: null,
   lastSend: null,
   runningSend: null,
@@ -103,7 +113,8 @@ export function isSameConfiguration(
 ): boolean {
   return (
     isSameSensorSettings(first.sensor, second.sensor) &&
-    describeLines(first.lines) === describeLines(second.lines)
+    describeLines(first.lines) === describeLines(second.lines) &&
+    isSameBoardSettings(first.boardSettings, second.boardSettings)
   );
 }
 

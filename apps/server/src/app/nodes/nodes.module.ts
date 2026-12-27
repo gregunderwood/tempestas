@@ -9,10 +9,12 @@ import { NodesService } from './nodes.service';
 import {
   NodeConfigurationEntity,
   NodeEntity,
+  NodeRebootEntity,
   NodeUpdateEntity,
 } from './models';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { NodeRebootsService } from './node-reboots.service';
 import { ZoneDepartureGuard } from './zone-departure-guard';
 import { DevicesModule } from '../devices/devices.module';
 
@@ -24,6 +26,7 @@ import { DevicesModule } from '../devices/devices.module';
       NodeEntity,
       NodeUpdateEntity,
       NodeConfigurationEntity,
+      NodeRebootEntity,
       DeviceEntity,
       SensorReadingEntity,
       ZoneEntity,
@@ -34,6 +37,7 @@ import { DevicesModule } from '../devices/devices.module';
     NodesService,
     NodeUpdatesService,
     NodeConfigurationsService,
+    NodeRebootsService,
     ZoneDepartureGuard,
   ],
   exports: [NodesService],

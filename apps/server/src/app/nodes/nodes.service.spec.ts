@@ -10,6 +10,7 @@ import {
   mqttTopics,
   NodeKind,
   NodeStatus,
+  type BoardSettings,
   type NodeCapabilities,
 } from '@tempestas/domain';
 import type { HardwareService, NodeHello } from '../hardware/hardware.service';
@@ -26,6 +27,8 @@ import type { DeviceEntity } from '../devices/models';
 import type { SensorReadingEntity } from '../readings/models';
 import type { ZoneEntity } from '../zones/models';
 import { NodesService, ONLINE_SWEEP_INTERVAL_MS } from './nodes.service';
+import type { NodeRebootsService } from './node-reboots.service';
+import { buildBoardReport } from './board-report.fixtures';
 import type { ZoneDepartureGuard } from './zone-departure-guard';
 import { NODE_OFFLINE_AFTER_MS } from './node-registry';
 import type { NodeEntity } from './models';
@@ -54,6 +57,11 @@ const nodeConfigurationsWithNoHistory = {
   changes$: EMPTY,
   summarize: async () => new Map(),
 } as unknown as NodeConfigurationsService;
+
+const nodeRebootsWithNoHistory = {
+  changes$: EMPTY,
+  summarize: async () => new Map(),
+} as unknown as NodeRebootsService;
 
 const departuresAlwaysAllowed = {
   assertAcknowledged: async () => undefined,
@@ -91,6 +99,7 @@ function hello(overrides: Partial<NodeHello> = {}): NodeHello {
     configId: null,
     takesConfig: false,
     updatesThrough: null,
+    board: null,
     receivedAt: AT,
     ...overrides,
   };
@@ -127,6 +136,7 @@ interface ServiceCollaborators {
   zoneDepartures?: ZoneDepartureGuard;
   nodeConfigurations?: NodeConfigurationsService;
   devices?: DevicesService;
+  deviceRows?: DeviceEntity[];
 }
 
 function makeService(
@@ -140,6 +150,7 @@ function makeService(
     zoneDepartures = departuresAlwaysAllowed,
     nodeConfigurations = nodeConfigurationsWithNoHistory,
     devices = devicesWithNoChanges,
+    deviceRows = [],
   }: ServiceCollaborators = {},
 ) {
   const rows = [...initial];
@@ -182,6 +193,7 @@ function makeService(
   };
   const deviceRepository = {
     createQueryBuilder: () => aggregate,
+    find: async () => deviceRows,
   } as unknown as Repository<DeviceEntity>;
   const latestReadingAggregate = {
     ...aggregate,
@@ -223,6 +235,7 @@ function makeService(
     ),
     nodeUpdatesWithNoHistory,
     nodeConfigurations,
+    nodeRebootsWithNoHistory,
     devices,
     zoneDepartures,
   );
@@ -1041,5 +1054,86 @@ describe('NodesService online deadline', () => {
     clock.advanceSeconds(PAST_DEADLINE_SECONDS);
     await service.publishLapsedNodes();
     expect(publishNodeState).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('NodesService board settings', () => {
+  const HEATER = { id: 'heater-uuid', name: 'Heater', gpio: 5 } as DeviceEntity;
+
+  function makeBoardService(overrides: Partial<NodeEntity> = {}) {
+    return makeService(
+      [node({ board: buildBoardReport(), ...overrides })],
+      [],
+      {
+        deviceRows: [HEATER],
+      },
+    );
+  }
+
+  it("keeps the board a hello reports, and drops it with an older agent's", async () => {
+    const { service, rows } = makeService([node()]);
+    const board = buildBoardReport({ oneWirePin: 17 });
+
+    await service.handleHello(hello({ board }));
+    expect(rows[0].board).toEqual(board);
+
+    await service.handleHello(hello());
+    expect(rows[0].board).toBeNull();
+  });
+
+  it('never lets a hello change what a person chose', async () => {
+    const boardSettings = { isI2cOn: true, oneWirePin: 17 };
+    const { service, rows } = makeBoardService({ boardSettings });
+
+    await service.handleHello(hello({ board: buildBoardReport() }));
+
+    expect(rows[0].boardSettings).toEqual(boardSettings);
+  });
+
+  it('saves buses on pins nothing uses', async () => {
+    const { service, rows } = makeBoardService();
+    const boardSettings = { isI2cOn: true, oneWirePin: 17 };
+
+    await service.update('node-uuid', { boardSettings });
+
+    expect(rows[0].boardSettings).toEqual(boardSettings);
+  });
+
+  it.each([
+    ['a device already uses the pin', { isI2cOn: false, oneWirePin: 5 }, {}],
+    [
+      'the node takes none',
+      { isI2cOn: false, oneWirePin: 17 },
+      { board: buildBoardReport({ takesSettings: false }) },
+    ],
+    [
+      'the node reports no board',
+      { isI2cOn: false, oneWirePin: 17 },
+      { board: null },
+    ],
+  ])('refuses when %s', async (_case, boardSettings, overrides) => {
+    const { service, rows } = makeBoardService(overrides);
+
+    await expect(
+      service.update('node-uuid', { boardSettings }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(rows[0].boardSettings).toBeUndefined();
+  });
+
+  it.each([
+    [{ isI2cOn: true, oneWirePin: 3 }],
+    [{ isI2cOn: false, oneWirePin: 40 }],
+    [{ isI2cOn: false, oneWirePin: 4.5 }],
+    [{ isI2cOn: 'yes', oneWirePin: null }],
+    [{ isI2cOn: false }],
+    [{ isI2cOn: false, oneWirePin: null, spi: true }],
+  ])('refuses %j as no board setting', async (boardSettings) => {
+    const { service } = makeBoardService();
+
+    await expect(
+      service.update('node-uuid', {
+        boardSettings: boardSettings as BoardSettings,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

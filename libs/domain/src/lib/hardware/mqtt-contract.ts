@@ -1,16 +1,19 @@
 import type { GpioLevel } from '../devices/device.model';
 import type { NodeCapabilities, NodeId, NodeKind } from '../nodes/node.model';
+import type { BoardReport, BoardSettings } from '../nodes/board-settings.model';
 import type { EnvironmentName } from '../environment/environment.model';
 
 export const MQTT_CONTRACT_VERSION = 'v1' as const;
 
 /** Semver for the contract: a major changes it, a minor only adds to it. Agents version as major.minor.patch. */
 export const MQTT_CONTRACT_MAJOR = 1;
-export const MQTT_CONTRACT_MINOR = 6;
+export const MQTT_CONTRACT_MINOR = 8;
 /** The contract that added `update`: a node on an older one never subscribes to it. */
 export const UPDATE_COMMAND_CONTRACT = { major: 1, minor: 1 } as const;
 /** The contract that added `config`: a node on an older one never subscribes to it. */
 export const NODE_CONFIG_CONTRACT = { major: 1, minor: 5 } as const;
+/** The contract that added board settings and `reboot`: an older node is sent neither. */
+export const BOARD_SETTINGS_CONTRACT = { major: 1, minor: 8 } as const;
 export const MQTT_ROOT = `tempestas/${MQTT_CONTRACT_VERSION}` as const;
 
 export const mqttTopics = {
@@ -31,6 +34,7 @@ export const mqttTopics = {
   nodeConfig: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/config`,
   nodeConfigResult: (nodeId: NodeId) =>
     `${MQTT_ROOT}/node/${nodeId}/config/result`,
+  reboot: (nodeId: NodeId) => `${MQTT_ROOT}/node/${nodeId}/reboot`,
   allNodes: `${MQTT_ROOT}/node/+/#`,
   serverStatus: `${MQTT_ROOT}/server/status`,
   helloRequest: `${MQTT_ROOT}/server/hello-request`,
@@ -60,6 +64,7 @@ export const MQTT_SCHEMAS = {
   helloRequest: 'helloRequest/1',
   nodeConfig: 'nodeConfig/1',
   nodeConfigResult: 'nodeConfigResult/1',
+  reboot: 'reboot/1',
 } as const;
 
 /** `"sample/2"` -> `2`. Null when the value is not a schema string at all. */
@@ -97,6 +102,8 @@ export interface HelloPayload extends MqttEnvelope {
   takesConfig?: boolean;
   /** Added in 1.6: how this agent installs an update; absent from older agents, which take bundles. */
   updatesThrough?: UpdatesThrough;
+  /** Added in 1.8, from a Linux agent on a real board; found probes and the helper's answers travel here. */
+  board?: BoardReport;
 }
 
 /** `apt` for an agent installed from the package, `bundle` for one on a release layout, `hand` for neither. */
@@ -275,6 +282,16 @@ export interface NodeConfigPayload extends MqttEnvelope {
   revision: number;
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
+  /** Added in 1.8: absent leaves the node's boot file alone. */
+  boardSettings?: BoardSettings;
+}
+
+/** Added in contract 1.8: restart the whole board, once. Owned, expiring and never retained; the hello answers it. */
+export interface RebootCommandPayload extends MqttEnvelope {
+  id: string;
+  issuedBy: string;
+  /** Rejected as COMMAND_EXPIRED after this instant. */
+  expiresAt: string;
 }
 
 export interface RefusedPin {
@@ -334,6 +351,7 @@ export const mqttQos = {
   updateStatus: { qos: 1, retain: false },
   nodeConfig: { qos: 1, retain: false },
   nodeConfigResult: { qos: 1, retain: false },
+  reboot: { qos: 1, retain: false },
   serverStatus: { qos: 1, retain: true },
   /** Never retained: a replayed request would only repeat the hello every connect already sends. */
   helloRequest: { qos: 1, retain: false },

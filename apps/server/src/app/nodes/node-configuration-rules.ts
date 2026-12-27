@@ -1,10 +1,14 @@
 import {
   ApiErrorCode,
+  BUS_NAMES,
+  NO_BOARD_SETTINGS,
   NO_SENSOR,
   NodeConfigurationOutcome,
   NodeStatus,
+  findBusOnPin,
   findFailsafeLevel,
   isSameConfiguration,
+  type BoardSettings,
   type NodeConfigSensor,
   type NodeConfigurationLine,
   type NodeConfigurationRequest,
@@ -47,11 +51,18 @@ export function readSensorSettings(node: NodeEntity): NodeConfigSensor {
   return node.sensorSettings ?? NO_SENSOR;
 }
 
+/** Null for a node with no helper that writes them, which is never sent any. */
+export function readBoardSettings(node: NodeEntity): BoardSettings | null {
+  if (!node.board?.takesSettings) return null;
+  return node.boardSettings ?? NO_BOARD_SETTINGS;
+}
+
 /** What the server would send now; lines with no chosen failsafe level are left for the refusal to name. */
 export function buildIntendedConfiguration(
   node: NodeEntity,
   lines: NodeConfigurationLine[],
 ): NodeConfigurationRequest {
+  const boardSettings = readBoardSettings(node);
   return {
     sensor: readSensorSettings(node),
     lines: lines.flatMap((line) =>
@@ -59,6 +70,7 @@ export function buildIntendedConfiguration(
         ? []
         : [{ pin: line.pin, failsafe: line.failsafe }],
     ),
+    ...(boardSettings ? { boardSettings } : {}),
   };
 }
 
@@ -98,6 +110,23 @@ export function findSendRefusal(
     return {
       code: ApiErrorCode.ConfigurationNotSendable,
       message: `Choose what each of these does while the node is cut off: ${names}.`,
+    };
+  }
+  return findBusPinRefusal(node, lines);
+}
+
+function findBusPinRefusal(
+  node: NodeEntity,
+  lines: NodeConfigurationLine[],
+): SendRefusal | null {
+  const boardSettings = readBoardSettings(node);
+  if (boardSettings === null) return null;
+  for (const line of lines) {
+    const bus = findBusOnPin(line.pin, boardSettings, node.board);
+    if (bus === null) continue;
+    return {
+      code: ApiErrorCode.ConfigurationNotSendable,
+      message: `${line.deviceName} is on BCM ${line.pin}, which carries ${BUS_NAMES[bus]}. Move one of them.`,
     };
   }
   return null;
@@ -177,10 +206,11 @@ export function isUpToDate(
 ): boolean {
   if (!runningSend) return false;
   if (lines.some((line) => line.failsafe === null)) return false;
-  return isSameConfiguration(
-    buildIntendedConfiguration(node, lines),
-    runningSend,
-  );
+  return isSameConfiguration(buildIntendedConfiguration(node, lines), {
+    ...runningSend,
+    // A node that can no longer write them still runs the rest of what it was sent.
+    boardSettings: node.board?.takesSettings ? runningSend.boardSettings : null,
+  });
 }
 
 export function toNodeConfigurationSend(
@@ -191,6 +221,7 @@ export function toNodeConfigurationSend(
     revision: send.revision,
     sensor: send.sensor,
     lines: send.lines,
+    boardSettings: send.boardSettings,
     outcome: send.outcome,
     reason: send.reason,
     refusedPins: send.refusedPins,

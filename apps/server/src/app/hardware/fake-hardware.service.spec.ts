@@ -301,3 +301,66 @@ describe('FakeHardwareService node configuration', () => {
     hardware.onModuleDestroy();
   });
 });
+
+describe('FakeHardwareService board', () => {
+  const ONE_WIRE_ORDER = {
+    id: 'config-1',
+    revision: 1,
+    sensor: { kind: 'none' as const },
+    lines: [{ pin: 6, failsafe: 1 as const }],
+    boardSettings: { isI2cOn: false, oneWirePin: 17 },
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('finds its probes only once it has rebooted into the 1-wire bus it was sent', async () => {
+    const hardware = new FakeHardwareService(DEFAULT_FAKE_NODES, TICK_MS);
+    const hellos: NodeHello[] = [];
+    const availability: boolean[] = [];
+    hardware.hello$.subscribe((hello) => hellos.push(hello));
+    hardware.availability$.subscribe(({ online }) => availability.push(online));
+
+    await hardware.sendNodeConfig('sim-pi', ONE_WIRE_ORDER);
+    await vi.runAllTimersAsync();
+    expect(hellos[0].board).toMatchObject({
+      isRebootNeeded: true,
+      oneWirePin: null,
+      probes: [],
+      nextBootLevels: [{ pin: 6, level: 1 }],
+    });
+
+    await hardware.sendReboot('sim-pi', 'reboot-1');
+    await vi.runAllTimersAsync();
+
+    expect(availability).toEqual([false, true]);
+    expect(hellos[1].board).toMatchObject({
+      isRebootNeeded: false,
+      oneWirePin: 17,
+      bootLevels: [{ pin: 6, level: 1 }],
+      rebootAnswer: { id: 'reboot-1', accepted: true },
+    });
+    expect(hellos[1].board?.probes).toHaveLength(3);
+    expect(hellos[1].board?.hostBootId).not.toBe(hellos[0].board?.hostBootId);
+  });
+
+  it('gives the ESP32 no board, and refuses to reboot it', async () => {
+    const hardware = new FakeHardwareService(DEFAULT_FAKE_NODES, TICK_MS);
+    const hellos: NodeHello[] = [];
+    hardware.hello$.subscribe((hello) => hellos.push(hello));
+    hardware.start();
+
+    expect(
+      hellos.find((hello) => hello.nodeId === 'sim-esp32')?.board,
+    ).toBeNull();
+    await expect(
+      hardware.sendReboot('sim-esp32', 'reboot-1'),
+    ).rejects.toMatchObject({ code: ApiErrorCode.NodeNotRebootable });
+    hardware.onModuleDestroy();
+  });
+});

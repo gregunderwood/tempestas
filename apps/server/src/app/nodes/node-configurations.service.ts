@@ -16,6 +16,7 @@ import {
   ApiErrorCode,
   NodeConfigurationOutcome,
   isSameConfiguration,
+  type BoardSettings,
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
   type NodeConfigurationSummary,
@@ -43,6 +44,7 @@ import {
   markUnanswered,
   markUnconfirmed,
   nextRevision,
+  readBoardSettings,
   readSensorSettings,
   toNodeConfigurationSend,
 } from './node-configuration-rules';
@@ -110,12 +112,16 @@ export class NodeConfigurationsService
           await this.findLastRevision(node),
           node.configRevision,
         ),
-        ...intended,
+        sensor: intended.sensor,
+        lines: intended.lines,
+        ...(intended.boardSettings
+          ? { boardSettings: intended.boardSettings }
+          : {}),
       };
       const send = await this.recordSent(node, order);
       await this.publishOrMarkUnanswered(node, order, send);
       this.logger.warn(
-        `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind} (${order.id})`,
+        `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind}, ${describeBoardSettings(order.boardSettings)} (${order.id})`,
       );
       this.changes.next(node.id);
     });
@@ -150,6 +156,7 @@ export class NodeConfigurationsService
           settingsProblem: node.settingsProblem,
           sensor: readSensorSettings(node),
           lines,
+          boardSettings: readBoardSettings(node),
           cannotSendBecause:
             findSendRefusal(node, lines, {
               isLeader: this.hardware.isLeader,
@@ -201,6 +208,7 @@ export class NodeConfigurationsService
         revision: order.revision,
         sensor: order.sensor,
         lines: order.lines,
+        boardSettings: order.boardSettings ?? null,
         outcome: NodeConfigurationOutcome.Sent,
         reason: null,
         refusedPins: [],
@@ -352,6 +360,14 @@ export class NodeConfigurationsService
       this.logger.error(`Could not ${action}: ${describeError(error)}`);
     });
   }
+}
+
+// Its lines decide the levels written into the boot file, so the log names both.
+function describeBoardSettings(settings: BoardSettings | undefined): string {
+  if (!settings) return 'no board settings';
+  const oneWire =
+    settings.oneWirePin === null ? 'off' : `on BCM ${settings.oneWirePin}`;
+  return `I2C ${settings.isI2cOn ? 'on' : 'off'}, 1-wire ${oneWire}, a boot level for each line`;
 }
 
 // What the page showed can change while the confirmation is open, by another browser or a device edit.
