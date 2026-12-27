@@ -162,13 +162,18 @@ against a checksum pinned in the build script, and a mismatch fails the build.
 /usr/lib/tempestas/web/                           the web app, which the server serves from ../web
 /usr/lib/tempestas/product-version, release-id    what /api/health reports
 /usr/lib/tempestas/backup-database.sh             run as postgres by tempestas-backup.service
+/usr/lib/tempestas/broker-logins/                 the broker-login helper, its bench, and the roles it shares with the install
 /usr/lib/systemd/system/tempestas-server.service, tempestas-migrate@.service, tempestas-backup.service
+/usr/lib/systemd/system/tempestas-broker-login.path, tempestas-broker-login.service
 ```
 
 It depends on `postgresql (>= 17)` and `mosquitto`, so apt installs Postgres and the broker with it.
 The broker is on every server box, ready for a promotion, but runs only on the leader. The units run as the
 `tempestas` user, in `/var/lib/tempestas`, which holds the agent bundles the leader serves and the
 record of applied migrations. Backups go to `/var/backups/tempestas`, as they do on elantris.
+The broker-login helper keeps its requests, its answers and the passwords it hands over in
+`/var/lib/tempestas-broker-logins`; [Making a box's login while the leader runs](#making-a-boxs-login-while-the-leader-runs)
+covers it.
 
 - **One build of the modules serves every architecture.** npm leaves out optional and peer
   dependencies. Those would bring ts-node and a compiled swc, through typeorm, and the server runs
@@ -243,8 +248,9 @@ box's broker once the server follows. A join to this box's own broker, `mqtt://1
 changes nothing and asks for the URL again, since that broker runs only while the box leads.
 It points apt at the leader's mirror, on the broker URL's host, when the box has no tempestas
 source yet and that mirror answers; otherwise it prints the source to write. Until "Add box" makes join codes (#219), make the follower's login on the leader.
-The role is made once per system, so for a later follower skip the `createRole` and `addRoleACL`
-lines:
+The role is made once per system, by these lines or by the leader's
+[broker-login helper](#making-a-boxs-login-while-the-leader-runs), so for a later follower skip
+the `createRole` and `addRoleACL` lines:
 
 ```bash
 sudo mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createClient <host>-server
@@ -300,6 +306,53 @@ tempestas-server tempestas-server/broker-username string <host>-server
 tempestas-server tempestas-server/broker-password password <password>
 ANSWERS
 ```
+
+#### Making a box's login while the leader runs
+
+Only root can make a broker login, because only root can read the admin login in
+`/etc/tempestas/broker-admin.options`. So the package ships a narrow root helper, shaped like
+the [upgrade unit](Upgrades.md), that the running leader asks. "Add box" will call it from the
+server's `BrokerLoginRequestService`; nothing in the web app or the API calls it yet.
+
+1. The server writes one line, `<request id> <make|replace|remove> <node|follower> <box>`, to
+   `/var/lib/tempestas-broker-logins/requests/request`. That folder and `passwords/` beside it
+   are the `tempestas` user's, `0700`, inside a folder that is root's. The server's sandbox lets
+   it write those two folders and nothing else outside its state.
+2. `tempestas-broker-login.path` sees the file and starts `tempestas-broker-login.service`,
+   which runs `/usr/lib/tempestas/broker-logins/run-broker-login` as root. The `tempestas` user
+   cannot start, stop or restart either unit itself.
+3. The helper moves the request out of the `tempestas` user's folder before reading it, so a run
+   cannot loop or be swapped underneath. It makes, replaces or removes one login, and writes
+   `status.json`, root's and `0644`, with the request, the login, the state (`made`,
+   `replaced`, `removed`, `refused` or `failed`) and the reason.
+4. For a login it made or replaced, it writes the new password to `passwords/<request id>`,
+   `0600 tempestas`, before the status. The server reads it once and deletes it at once, and
+   deletes any password left there by a request it stopped waiting for.
+
+A node's login is the box's name, with the role `tempestas-node-<box>`. A follower server's is
+`<box>-server`, with the shared role `tempestas-follower-server`. The helper makes either role
+when it is missing, with the permissions the install would give it, from
+`/usr/lib/tempestas/broker-logins/broker-roles.sh`, which the install reads too. Removing a node's
+login deletes its client and its role; removing a follower's keeps the shared role. Deleting a
+client disconnects it, and replacing a password disconnects whoever holds the old one.
+
+What it refuses, changing nothing, is in [Safety](../Safety.md#the-broker-login-helper). The
+watcher is turned on by the first install that has it, and stays off if turned off by hand. A
+removal stops it, and a purge forgets it and its folder.
+
+On a leader, `sudo /usr/lib/tempestas/broker-logins/bench <mode> [box]` leaves requests as the
+`tempestas` user, in the same folder and form the server uses, and prints only login names and
+outcomes. Its box is `bench-test-box` unless one is named, and it removes every login it made.
+
+- `make-replace-remove` makes the box's node login, shows its client and role appear and that its
+  password connects, replaces it so only the new password connects, and removes it. It then makes
+  and removes the box's follower login.
+- `refusals` asks for each refused request and checks the broker's clients and roles are the
+  same afterwards.
+- `leak-check` shows the `tempestas` user cannot read the admin login or start the helper, makes
+  and replaces logins, then looks for every password it was handed in the journal, `/var/log` and
+  the helper's folder. It checks this box's own server and agent logins are unchanged, and that
+  the server is healthy.
 
 #### Updating it
 

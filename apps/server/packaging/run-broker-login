@@ -1,0 +1,295 @@
+#!/bin/bash
+# Run as root by tempestas-broker-login.service when the tempestas user leaves a request; see docs/Safety.md.
+# Makes, replaces or removes one box's node or follower login on this leader's broker, and nothing else, writes
+# status.json, and hands a new password to the tempestas user once, in a file of its own.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+source /usr/lib/tempestas/apt-source.sh
+source /usr/lib/tempestas/broker-logins/broker-roles.sh
+
+STATE_FOLDER=/var/lib/tempestas-broker-logins
+REQUEST_FILE="$STATE_FOLDER/requests/request"
+PASSWORD_FOLDER="$STATE_FOLDER/passwords"
+TAKEN_REQUEST_FILE="$STATE_FOLDER/taken-request"
+REQUEST_COPY_FILE="$STATE_FOLDER/request-copy"
+NEW_PASSWORD_FILE="$STATE_FOLDER/new-password"
+STATUS_FILE="$STATE_FOLDER/status.json"
+AGENT_ENVIRONMENT_FILE=/etc/tempestas/agent.env
+SERVICE_USER=tempestas
+LOCAL_BROKER_URL=mqtt://127.0.0.1:1883
+REQUEST_BYTE_LIMIT=256
+REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
+BOX_NAME_CHARACTER_LIMIT=63
+RESERVED_NAME_PREFIX=tempestas
+FOLLOWER_LOGIN_SUFFIX=-server
+ACTIONS=(make replace remove)
+KINDS=(node follower)
+REASON_CHARACTER_LIMIT=300
+GENERATED_PASSWORD_LENGTH=32
+
+request_id=""
+action=""
+kind=""
+box=""
+login=""
+role=""
+new_password=""
+
+# Cut before escaping, so the cut never splits an escape.
+encode_json_string() {
+  local text
+  text="$(printf '%s' "$1" | LC_ALL=C tr -cd ' -~' | cut -c "1-$REASON_CHARACTER_LIMIT")"
+  text="${text//\\/\\\\}"
+  text="${text//\"/\\\"}"
+  printf '"%s"' "$text"
+}
+
+write_status_document() {
+  local state="$1" reason="$2"
+  cat <<STATUS
+{
+  "request": $(encode_json_string "$request_id"),
+  "action": $(encode_json_string "$action"),
+  "kind": $(encode_json_string "$kind"),
+  "box": $(encode_json_string "$box"),
+  "login": $(encode_json_string "$login"),
+  "state": $(encode_json_string "$state"),
+  "reason": $(encode_json_string "$reason"),
+  "updatedAt": $(encode_json_string "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+}
+STATUS
+}
+
+# Names and outcomes only: the password never reaches the status or the journal.
+finish() {
+  local state="$1" reason="$2"
+  write_status_document "$state" "$reason" >"$STATUS_FILE.new"
+  chmod 0644 "$STATUS_FILE.new"
+  mv -f "$STATUS_FILE.new" "$STATUS_FILE"
+  echo "$state: ${reason:-$action $kind login $login}"
+  exit 0
+}
+
+# A refused request is an answer, not a failure of the unit, so the path unit keeps watching.
+refuse() {
+  finish refused "$1"
+}
+
+fail_broker_step() {
+  rm -f "$NEW_PASSWORD_FILE"
+  finish failed "$1"
+}
+
+# Moved out of the folder the tempestas user owns before anything reads it, so it cannot be swapped underneath.
+take_request() {
+  rm -rf "${TAKEN_REQUEST_FILE:?}"
+  mv -f -T "$REQUEST_FILE" "$TAKEN_REQUEST_FILE"
+}
+
+is_plain_file() {
+  [ ! -L "$TAKEN_REQUEST_FILE" ] && [ -f "$TAKEN_REQUEST_FILE" ] && [ "$(stat -c %h "$TAKEN_REQUEST_FILE")" = 1 ]
+}
+
+# The moved file is still the tempestas user's, who may hold it open, so it is read once into root's own copy.
+copy_request() {
+  rm -f "$REQUEST_COPY_FILE"
+  (umask 077 && head -c "$((REQUEST_BYTE_LIMIT + 1))" -- "$TAKEN_REQUEST_FILE" >"$REQUEST_COPY_FILE")
+  rm -f "$TAKEN_REQUEST_FILE"
+}
+
+is_small() {
+  [ "$(stat -c %s "$REQUEST_COPY_FILE")" -le "$REQUEST_BYTE_LIMIT" ]
+}
+
+has_only_printable_text() {
+  [ "$(LC_ALL=C tr -d '\n -~' <"$REQUEST_COPY_FILE" | wc -c)" = 0 ]
+}
+
+has_one_line() {
+  [ "$(wc -l <"$REQUEST_COPY_FILE")" -le 1 ] && [ "$(grep -c '' "$REQUEST_COPY_FILE")" = 1 ]
+}
+
+is_one_of() {
+  local wanted="$1" choice
+  shift
+  for choice in "$@"; do
+    [ "$wanted" = "$choice" ] && return 0
+  done
+  return 1
+}
+
+is_node_name() {
+  [[ "$1" =~ $NODE_ID_PATTERN ]] && [ "${#1}" -le "$BOX_NAME_CHARACTER_LIMIT" ]
+}
+
+# The system's own logins and roles all begin with tempestas, and a follower's login is its box's name and -server.
+is_reserved_name() {
+  [[ "$1" == "$RESERVED_NAME_PREFIX" || "$1" == "$RESERVED_NAME_PREFIX"-* || "$1" == *"$FOLLOWER_LOGIN_SUFFIX" ]]
+}
+
+# Each value is checked before it is kept, so status.json never echoes what was refused.
+read_request() {
+  local line requested_id requested_action requested_kind requested_box extra
+  if ! is_plain_file; then
+    rm -rf "${TAKEN_REQUEST_FILE:?}"
+    refuse "The request is not a plain file."
+  fi
+  copy_request
+  is_small || refuse "The request is longer than $REQUEST_BYTE_LIMIT bytes."
+  has_only_printable_text || refuse "The request holds characters other than printable text."
+  has_one_line || refuse "The request is not one line."
+  IFS= read -r line <"$REQUEST_COPY_FILE" || true
+  read -r requested_id requested_action requested_kind requested_box extra <<<"$line"
+  [ -z "${extra:-}" ] && [ "$line" = "$requested_id $requested_action $requested_kind $requested_box" ] ||
+    refuse "The request is not '<request id> <make|replace|remove> <node|follower> <box>'."
+  [[ "$requested_id" =~ $REQUEST_ID_PATTERN ]] || refuse "The request id is not letters, digits and dashes."
+  request_id="$requested_id"
+  is_one_of "$requested_action" "${ACTIONS[@]}" || refuse "The action is not make, replace or remove."
+  action="$requested_action"
+  is_one_of "$requested_kind" "${KINDS[@]}" || refuse "Only a node's or a follower's login can be asked for."
+  kind="$requested_kind"
+  is_node_name "$requested_box" ||
+    refuse "The box name is not lower-case letters, digits and -, at most $BOX_NAME_CHARACTER_LIMIT characters."
+  ! is_reserved_name "$requested_box" ||
+    refuse "A box name may not be or begin with $RESERVED_NAME_PREFIX, nor end in $FOLLOWER_LOGIN_SUFFIX: the system's own logins use those."
+  box="$requested_box"
+}
+
+choose_login_and_role() {
+  if [ "$kind" = node ]; then
+    login="$box"
+    role="$NODE_ROLE_PREFIX$box"
+  else
+    login="$box$FOLLOWER_LOGIN_SUFFIX"
+    role="$FOLLOWER_SERVER_ROLE"
+  fi
+}
+
+list_permissions_for_kind() {
+  if [ "$kind" = node ]; then
+    list_node_permissions "$box"
+  else
+    list_follower_server_permissions
+  fi
+}
+
+# A file that is not there holds no setting.
+read_box_setting() {
+  read_setting_from "$1" "$2" || true
+}
+
+# This box's own agent and server keep the logins the install gave them.
+refuse_this_boxs_own_logins() {
+  local agent_login server_login
+  agent_login="$(read_box_setting "$AGENT_ENVIRONMENT_FILE" MQTT_USERNAME)"
+  server_login="$(read_box_setting "$SERVER_SETTINGS_FILE" MQTT_USERNAME)"
+  if [ "$login" = "$agent_login" ] || [ "$login" = "$server_login" ]; then
+    refuse "$login is this box's own login, which only its install changes."
+  fi
+}
+
+leads_on_its_own_broker() {
+  [ "$(read_box_setting "$SERVER_SETTINGS_FILE" CONTROLLER_ROLE)" = leader ] &&
+    [ "$(read_box_setting "$SERVER_SETTINGS_FILE" MQTT_URL)" = "$LOCAL_BROKER_URL" ]
+}
+
+require_leader_with_its_broker() {
+  leads_on_its_own_broker || refuse "This box does not lead on its own broker, so it makes no logins."
+  [ -f "$BROKER_ADMIN_OPTIONS_FILE" ] ||
+    refuse "This box's broker has no admin login in $BROKER_ADMIN_OPTIONS_FILE, so it was set up by hand."
+  does_broker_accept_admin || finish failed "The broker did not accept its admin login."
+}
+
+list_other_roles_and_groups() {
+  read_broker_answer getClient "$login" </dev/null | grep "(priority" | grep -v "[[:space:]]$role (priority" || true
+}
+
+# One that holds anything more, made by hand, could be handed to the server with what it holds.
+require_no_other_role() {
+  [ -z "$(list_other_roles_and_groups)" ] ||
+    refuse "$login holds other roles or groups than $role, so it was not made here and is left as it is."
+}
+
+# head may stop reading before tr has written, which pipefail would count as a failure.
+generate_new_password() {
+  new_password="$(
+    set +o pipefail
+    generate_password
+  )"
+  [ "${#new_password}" = "$GENERATED_PASSWORD_LENGTH" ] || fail_broker_step "No new password could be made."
+}
+
+# Given on standard input, twice as mosquitto_ctrl asks, so it never shows in a process list.
+set_password() {
+  run_broker_command "$1" "$login" <<<"$new_password"$'\n'"$new_password"
+}
+
+# Readable by the tempestas user alone, and renamed into its folder, so root never writes through a link it placed.
+hand_over_password() {
+  (umask 077 && printf '%s\n' "$new_password" >"$NEW_PASSWORD_FILE")
+  chown "$SERVICE_USER:$SERVICE_USER" "$NEW_PASSWORD_FILE"
+  chmod 0600 "$NEW_PASSWORD_FILE"
+  mv -f -T "$NEW_PASSWORD_FILE" "$PASSWORD_FOLDER/$request_id" ||
+    fail_broker_step "The new password could not be handed over in $PASSWORD_FOLDER."
+}
+
+ensure_role_held() {
+  define_role "$role" < <(list_permissions_for_kind)
+  if ! does_client_hold_role "$login" "$role"; then
+    run_broker_command addClientRole "$login" "$role" </dev/null
+  fi
+}
+
+make_login() {
+  ! has_broker_client "$login" || refuse "$login already has a login; ask to replace it."
+  generate_new_password
+  set_password createClient
+  ensure_role_held
+  hand_over_password
+  finish made ""
+}
+
+# Setting a password disconnects whoever holds the old one.
+replace_login() {
+  has_broker_client "$login" || refuse "$login has no login to replace."
+  require_no_other_role
+  generate_new_password
+  set_password setClientPassword
+  ensure_role_held
+  hand_over_password
+  finish replaced ""
+}
+
+# Deleting a client disconnects it, so a removed box stops at once; the follower role is shared and stays.
+remove_login() {
+  local had_login=no
+  if has_broker_client "$login"; then
+    require_no_other_role
+    run_broker_command deleteClient "$login" </dev/null
+    had_login=yes
+  fi
+  if [ "$kind" = node ] && has_broker_role "$role"; then
+    run_broker_command deleteRole "$role" </dev/null
+    had_login=yes
+  fi
+  [ "$had_login" = yes ] || refuse "$login has no login to remove."
+  finish removed ""
+}
+
+run_request() {
+  [ -e "$REQUEST_FILE" ] || [ -L "$REQUEST_FILE" ] || exit 0
+  take_request
+  read_request
+  choose_login_and_role
+  refuse_this_boxs_own_logins
+  require_leader_with_its_broker
+  case "$action" in
+    make) make_login ;;
+    replace) replace_login ;;
+    remove) remove_login ;;
+  esac
+}
+
+run_request

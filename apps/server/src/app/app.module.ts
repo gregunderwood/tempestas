@@ -8,6 +8,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AgentReleasesModule } from './agent-releases/agent-releases.module';
+import { BrokerLoginsModule } from './broker-logins/broker-logins.module';
 import { CalibrationsModule } from './calibrations/calibrations.module';
 import { CommonModule } from './common/common.module';
 import { postgresConnectionOptions } from './common/postgres-connection';
@@ -60,6 +61,7 @@ const RUNAWAY_CLIENT_LIMIT = { ttl: 60_000, limit: 300 };
     HealthModule,
     SystemModule,
     AgentReleasesModule,
+    BrokerLoginsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

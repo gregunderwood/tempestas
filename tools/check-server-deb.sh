@@ -51,6 +51,9 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   BOOT_WAIT_SECONDS=90
   SYNC_REQUEST_FOLDER=/var/lib/tempestas-mirror-sync/requests
   UPGRADE_REQUEST_FOLDER=/var/lib/tempestas-upgrade/requests
+  BROKER_LOGIN_FOLDER=/var/lib/tempestas-broker-logins
+  BROKER_LOGIN_BENCH=/usr/lib/tempestas/broker-logins/bench
+  BROKER_LOGIN_WATCHER=tempestas-broker-login.path
   UPGRADE_WATCHER=tempestas-upgrade.path
   OLD_UNIT_VERSION=0.4.0
   FIRST_UNIT_WITH_RELEASE_REQUESTS=0.5.0~rc.1
@@ -233,6 +236,29 @@ ANSWERS
   delete_node_login() {
     mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient "$(read_agent_setting MQTT_USERNAME)" >/dev/null 2>&1
   }
+  run_broker_login_bench() {
+    "$BROKER_LOGIN_BENCH" "$1" | tee -a "$STEP_LOG" | sed "s/^/    /" || fail "the broker-login bench failed its $1 run"
+  }
+  as_tempestas() {
+    runuser -u tempestas -- "$@"
+  }
+  ask_broker_login_helper() {
+    local status_before
+    status_before="$(stat -c "%i %.9Y" "$BROKER_LOGIN_FOLDER/status.json" 2>/dev/null || true)"
+    as_tempestas sh -c "printf \"%s\\n\" \"\$1\" >$BROKER_LOGIN_FOLDER/requests/.request && mv $BROKER_LOGIN_FOLDER/requests/.request $BROKER_LOGIN_FOLDER/requests/request" ask "check-$RANDOM $1"
+    for _ in $(seq 30); do
+      if [ ! -e "$BROKER_LOGIN_FOLDER/requests/request" ] && [ "$(stat -c "%i %.9Y" "$BROKER_LOGIN_FOLDER/status.json" 2>/dev/null || true)" != "$status_before" ]; then
+        sed -n "s/^  \"state\": \"\(.*\)\",$/\1/p" "$BROKER_LOGIN_FOLDER/status.json"
+        return
+      fi
+      sleep 1
+    done
+    fail "the broker-login helper did not answer $1"
+  }
+  read_broker_clients_and_roles() {
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec listClients 2>&1
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec listRoles 2>&1
+  }
   # The settings file stays the same, so only a check of the running broker notices.
   reset_broker_to_its_defaults() {
     mv /etc/mosquitto/conf.d/tempestas.conf /tmp/tempestas.conf.ours
@@ -312,9 +338,31 @@ ANSWERS
   require_node_kept_to_its_own_topics
   require_node_receives_its_commands
 
-  announce "Sandboxing the server, which may write outside its state only to the mirror'"'"'s Sync now requests and the upgrade unit'"'"'s requests"
-  test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "-$SYNC_REQUEST_FOLDER -$UPGRADE_REQUEST_FOLDER" ||
-    fail "the server unit may write somewhere other than its state, $SYNC_REQUEST_FOLDER and $UPGRADE_REQUEST_FOLDER"
+  announce "Making, replacing and removing box logins through the broker-login helper, as the tempestas user asks"
+  systemctl is-enabled --quiet "$BROKER_LOGIN_WATCHER" || fail "the first install did not turn the broker-login watcher on"
+  test "$(stat -c "%a %U" "$BROKER_LOGIN_FOLDER")" = "755 root" || fail "the broker-login folder is not 0755 root"
+  test "$(stat -c "%a %U" "$BROKER_LOGIN_FOLDER/requests")" = "700 tempestas" || fail "the broker-login requests are not 0700 tempestas"
+  test "$(stat -c "%a %U" "$BROKER_LOGIN_FOLDER/passwords")" = "700 tempestas" || fail "the handed-over passwords are not 0700 tempestas"
+  run_broker_login_bench make-replace-remove
+  run_broker_login_bench refusals
+  run_broker_login_bench leak-check
+
+  announce "Refusing to hand over or remove a login made by hand with other roles, which stays as it was"
+  printf "%s\n%s\n" hand-made-password hand-made-password |
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createClient hand-made-box >>"$STEP_LOG" 2>&1
+  mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec addClientRole hand-made-box tempestas-leader-server >>"$STEP_LOG" 2>&1
+  broker_before="$(read_broker_clients_and_roles)"
+  test "$(ask_broker_login_helper "replace node hand-made-box")" = refused || fail "the helper replaced a login that holds the leader'"'"'s role"
+  test "$(ask_broker_login_helper "remove node hand-made-box")" = refused || fail "the helper removed a login that holds the leader'"'"'s role"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a refused request changed the broker'"'"'s clients or roles"
+  test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "a refused request handed over a password"
+  mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient hand-made-box >>"$STEP_LOG" 2>&1
+  echo "    replace and remove of hand-made-box, which holds tempestas-leader-server: refused, broker unchanged"
+
+  announce "Sandboxing the server, which may write outside its state only to the request folders of Sync now, the upgrade unit and the broker-login helper, and the helper'"'"'s passwords"
+  expected_writable="-$SYNC_REQUEST_FOLDER -$UPGRADE_REQUEST_FOLDER -$BROKER_LOGIN_FOLDER/requests -$BROKER_LOGIN_FOLDER/passwords"
+  test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "$expected_writable" ||
+    fail "the server unit may write somewhere other than its state and $expected_writable"
   test "$(systemctl show --property=ProtectSystem --value tempestas-server)" = strict || fail "the server unit no longer protects the system"
   write_release_source_for http://127.0.0.1:8642
   require_sync_now_answer 503 "on a box with no mirror, though apt reads one on this box" "This box runs no apt mirror"
@@ -424,6 +472,8 @@ ANSWERS
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the running server still leads"
   test "$(read_setting MQTT_PASSWORD)" = follower-password || fail "the password was not asked again"
   require_broker_off "joining a leader to another system"
+  test "$(ask_broker_login_helper "make node follower-made-box")" = refused || fail "a follower'"'"'s helper made a login"
+  echo "    a follower'"'"'s helper refuses to make a login"
 
   announce "Joining again with no new password, which keeps the old one"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "joining again failed"
@@ -557,6 +607,8 @@ ANSWERS
   test ! -e "$BROKER_LOGINS_FILE" || fail "purging kept the broker logins"
   test ! -e /etc/mosquitto/conf.d/tempestas.conf || fail "purging kept the broker settings"
   test ! -e "$AGENT_ENVIRONMENT_FILE" || fail "purging kept an agent login the broker no longer has"
+  test ! -e "$BROKER_LOGIN_FOLDER" || fail "purging kept the broker-login helper'"'"'s folder"
+  ! systemctl is-enabled --quiet "$BROKER_LOGIN_WATCHER" 2>/dev/null || fail "purging left the broker-login watcher on"
   require_broker_off "purging"
   runuser -u postgres -- psql --quiet --no-psqlrc --tuples-only --command="SELECT 1 FROM pg_database WHERE datname = '\''tempestas'\''" | grep -q 1 ||
     fail "purging dropped the database"
