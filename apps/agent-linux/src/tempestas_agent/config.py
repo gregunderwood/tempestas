@@ -11,6 +11,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .board import BusSettings
+from .board_requests import BOARD_SETTINGS_KEY
 from .contract import PRODUCTION_ENVIRONMENT, is_environment_name, is_virtual_environment
 from .ds18b20 import ROM_PATTERN, W1_ROOT
 from .sensor import WorldSensorPlacement
@@ -124,6 +126,8 @@ class AgentConfig:
     clock_url: str | None = None
     # Lines the settings before these claimed and these do not: their retained state is cleared.
     removed_lines: tuple[int, ...] = ()
+    # The buses the leader chose with those settings; None when it named none.
+    bus_settings: BusSettings | None = None
 
     @property
     def has_gpio(self) -> bool:
@@ -168,6 +172,7 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         config_id=_read_config_id(path, document),
         clock_url=clock_url,
         removed_lines=_read_removed_lines(path, document),
+        bus_settings=_read_bus_settings(path, document),
     )
 
 
@@ -198,6 +203,20 @@ def _read_removed_lines(path: str | Path | None, document: dict) -> tuple[int, .
     ):
         raise ConfigError(f"the saved settings' {REMOVED_LINES_KEY} {removed_lines!r} are not pins")
     return tuple(removed_lines)
+
+
+def _read_bus_settings(path: str | Path | None, document: dict) -> BusSettings | None:
+    """Only reported on, never applied from here, so a damaged entry must not cost the lines."""
+    if path is None or Path(path).suffix != SAVED_SETTINGS_SUFFIX:
+        return None
+    section = document.get(BOARD_SETTINGS_KEY)
+    if not isinstance(section, dict):
+        return None
+    one_wire_pin = section.get("one_wire_pin")
+    return BusSettings(
+        is_i2c_on=section.get("is_i2c_on") is True,
+        one_wire_pin=one_wire_pin if isinstance(one_wire_pin, int) else None,
+    )
 
 
 def read_node_settings(document: dict, environment) -> tuple[SensorConfig, GpioConfig]:

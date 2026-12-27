@@ -23,7 +23,14 @@ from tempestas_agent.__main__ import (
     start_backends,
 )
 from tempestas_agent.agent import Agent, build_backends
-from tempestas_agent.board import BoardPaths, read_one_wire_pin, read_reserved_pins
+from tempestas_agent.board import (
+    BoardPaths,
+    BusSettings,
+    read_one_wire_pin,
+    read_reserved_pins,
+)
+from tempestas_agent.board_report import Board, BoardPlaces
+from tempestas_agent.board_requests import BoardFolder
 from tempestas_agent.config import AgentConfig, ConfigError, load
 from tempestas_agent.node_config import (
     ANSWER_RESULT,
@@ -66,7 +73,7 @@ def judge(body: dict | bytes, reserved_pins: dict[int, str] | None = None, **con
         "takes_settings_from_leader": True,
         "current_config": BARE_CONFIG,
         "is_simulated": False,
-        "read_reserved_pins": lambda sensor_kind: reserved_pins or {},
+        "read_reserved_pins": lambda sensor_kind, chosen_buses: reserved_pins or {},
         "header_chip_label": PI_4_HEADER_CHIP,
         "now": NOW,
         **context,
@@ -238,7 +245,7 @@ class TestJudging:
 class TestBoard:
     def test_reserves_nothing_while_the_buses_are_off(self, tmp_path):
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
-        assert read_reserved_pins("none", paths) == {}
+        assert read_reserved_pins("none", paths=paths) == {}
 
     def test_reserves_the_i2c_and_one_wire_pins_while_they_are_on(self, tmp_path):
         (tmp_path / "i2c-1").touch()
@@ -246,12 +253,12 @@ class TestBoard:
         boot_config = tmp_path / "config.txt"
         boot_config.write_text("dtparam=i2c_arm=on\ndtoverlay=w1-gpio,gpiopin=17\n")
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), (str(boot_config),))
-        assert sorted(read_reserved_pins("none", paths)) == [2, 3, 17]
+        assert sorted(read_reserved_pins("none", paths=paths)) == [2, 3, 17]
 
     def test_reserves_the_bus_a_sensor_needs_before_it_is_on(self, tmp_path):
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
-        assert sorted(read_reserved_pins("scd4x", paths)) == [2, 3]
-        assert sorted(read_reserved_pins("ds18b20", paths)) == [4]
+        assert sorted(read_reserved_pins("scd4x", paths=paths)) == [2, 3]
+        assert sorted(read_reserved_pins("ds18b20", paths=paths)) == [4]
 
     @pytest.mark.parametrize(
         ("chips", "header_chip"),
@@ -320,7 +327,7 @@ def make_agent(
         clock=clock or FakeClock(),
         saved_settings_path=saved_settings_path,
         has_started_from_saved_settings=has_started_from_saved_settings,
-        read_reserved_pins=lambda sensor_kind: I2C_RESERVED,
+        read_reserved_pins=lambda sensor_kind, chosen_buses: I2C_RESERVED,
         find_header_chip_label=lambda: PI_4_HEADER_CHIP,
     )
     agent.bound_controller = LEADER
@@ -740,3 +747,131 @@ class TestSettingsThatCannotRun:
         )
         with pytest.raises(ConfigError, match="dead-man"):
             load(hand_written, environment={})
+
+
+BOARD_SETTINGS = {"isI2cOn": True, "oneWirePin": 17}
+
+
+def judge_board_settings(settings, **context):
+    body = build_config_body(boardSettings=settings, sensor={"kind": "none"})
+    paths = BoardPaths("/nonexistent/i2c-1", "/nonexistent/w1", ())
+    return judge(
+        body,
+        **{
+            "can_write_board_settings": True,
+            "read_reserved_pins": partial(read_reserved_pins, paths=paths),
+            **context,
+        },
+    )
+
+
+class TestBoardSettings:
+    def test_saves_them_under_a_key_of_their_own(self):
+        verdict = judge_board_settings(BOARD_SETTINGS)
+        assert verdict.is_accepted
+        assert verdict.document["board_settings"] == {"is_i2c_on": True, "one_wire_pin": 17}
+
+    @pytest.mark.parametrize(
+        ("settings", "context", "reason"),
+        [
+            (BOARD_SETTINGS, {"can_write_board_settings": False}, "no helper"),
+            ([], {}, "not an object"),
+            ({**BOARD_SETTINGS, "spi": True}, {}, "unknown fields: spi"),
+            ({"isI2cOn": 1, "oneWirePin": None}, {}, "true or false"),
+            ({"isI2cOn": False, "oneWirePin": 40}, {}, "not a GPIO"),
+            ({"isI2cOn": False, "oneWirePin": "17"}, {}, "not a GPIO"),
+            ({"isI2cOn": True, "oneWirePin": 3}, {}, "both I2C and 1-wire"),
+            ({"isI2cOn": False, "oneWirePin": 26}, {"header_pins": (4, 17)}, "not a GPIO"),
+        ],
+    )
+    def test_refuses(self, settings, context, reason):
+        verdict = judge_board_settings(settings, **context)
+        assert not verdict.is_accepted
+        assert verdict.answer == ANSWER_RESULT
+        assert reason in verdict.reason
+
+    @pytest.mark.parametrize("pin", [16, 20])
+    def test_refuses_a_line_on_the_1_wire_pin_it_would_turn_on(self, pin):
+        verdict = judge_board_settings({"isI2cOn": False, "oneWirePin": pin})
+        assert [refused["pin"] for refused in verdict.refused_pins] == [pin]
+
+    def test_the_chosen_1_wire_pin_frees_the_usual_one_for_a_line(self, tmp_path):
+        chosen = BusSettings(one_wire_pin=17)
+        paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
+        assert set(read_reserved_pins("ds18b20", chosen, paths)) == {17}
+
+    def test_an_order_without_them_leaves_the_boot_file_alone(self, tmp_path):
+        agent, requests = make_agent_with_a_helper(tmp_path)
+        deliver(agent, build_config_body(sensor={"kind": "none"}))
+        assert list(requests.iterdir()) == []
+
+    def test_asks_the_helper_to_write_what_it_saved_and_nothing_more(self, tmp_path):
+        agent, requests = make_agent_with_a_helper(tmp_path)
+        deliver(agent, build_config_body(boardSettings=BOARD_SETTINGS, sensor={"kind": "none"}))
+        assert (requests / "write").read_text() == "config-1\n"
+        assert agent.restart_requested.is_set()
+
+    # A node whose lines were claimed before this release gets its boot levels from one more send.
+    def test_settings_it_already_runs_are_still_written(self, tmp_path):
+        agent, requests = make_agent_with_a_helper(tmp_path)
+        deliver(
+            agent,
+            build_config_body(boardSettings=BOARD_SETTINGS, sensor={"kind": "none"}, lines=[]),
+        )
+        assert not agent.restart_requested.is_set()
+        assert (requests / "write").read_text() == "config-1\n"
+        assert agent.config.bus_settings == BusSettings(True, 17)
+
+    def test_a_refused_configuration_asks_for_nothing(self, tmp_path):
+        agent, requests = make_agent_with_a_helper(tmp_path)
+        deliver(agent, build_config_body(boardSettings=BOARD_SETTINGS, lines=[{"pin": 17}]))
+        assert list(requests.iterdir()) == []
+
+
+def make_agent_with_a_helper(tmp_path):
+    folder = BoardFolder(tmp_path / "board")
+    folder.requests_folder.mkdir(parents=True)
+    boot_file = tmp_path / "config.txt"
+    boot_file.write_bytes(b"")
+    agent = make_agent(tmp_path)
+    agent.board = Board(
+        BoardPlaces(folder=folder, boot_file=boot_file),
+        find_chip_label=lambda: PI_4_HEADER_CHIP,
+        read_model=lambda: None,
+    )
+    return agent, folder.requests_folder
+
+
+# The settings an agent before contract 1.8 reads; it skips any other key at the top.
+KEYS_AN_OLDER_AGENT_READS = {
+    "config_revision",
+    "config_id",
+    "removed_lines",
+    "sensor",
+    "gpio",
+}
+
+
+class TestRollingBack:
+    def test_the_new_settings_sit_beside_what_an_older_agent_reads_unchanged(self):
+        with_board_settings = judge_board_settings(BOARD_SETTINGS).document
+        without = judge(build_config_body(sensor={"kind": "none"})).document
+        assert set(with_board_settings) - KEYS_AN_OLDER_AGENT_READS == {"board_settings"}
+        assert {
+            key: value for key, value in with_board_settings.items() if key != "board_settings"
+        } == without
+
+    @pytest.mark.parametrize(
+        "unknown_to_the_agent", [{"a_newer_agents_key": {"x": 1}}, {"board_settings": "damaged"}]
+    )
+    def test_a_key_it_cannot_read_does_not_cost_its_lines(
+        self, tmp_path, monkeypatch, unknown_to_the_agent
+    ):
+        monkeypatch.setenv("TEMPESTAS_NODE_ID", "bench")
+        saved_file = tmp_path / "node-config.json"
+        document = judge(build_config_body(sensor={"kind": "none"})).document
+        save_settings(saved_file, {**document, **unknown_to_the_agent})
+        config, problem = load_or_start_bare(ConfigSource(str(saved_file), str(saved_file)))
+        assert problem is None
+        assert config.gpio.lines == (16, 20)
+        assert config.bus_settings is None
