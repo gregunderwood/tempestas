@@ -639,7 +639,6 @@ describe('degraded conditions', () => {
   });
 });
 
-// docs/Safety.md layer 3: a burner running against its command is alarmed, never cut.
 describe('a zone left with no sensor for a role it owns', () => {
   const PUMPHOUSE_ID = 'zone-pumphouse';
   const PUMPHOUSE = zone({
@@ -839,6 +838,7 @@ describe('a zone left with no sensor for a role it owns', () => {
   });
 });
 
+// docs/Safety.md layer 3: a burner running against its command is alarmed, never cut.
 describe('a burner stuck on after its off command', () => {
   const TICK_SECONDS = 10;
   const TICKS_PAST_DRAIN = 8;

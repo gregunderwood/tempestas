@@ -24,7 +24,7 @@ export interface RulesInput {
   enabledRoles: readonly DeviceRole[];
   /** An owned role absent here has no candidate sensor, and its `onStale` decides it. */
   climateByRole: Readonly<Partial<Record<DeviceRole, ClimateSample>>>;
-  /** Separate from absent: a sensor that went quiet is an incident, not a configuration gap. */
+  /** Separate from absent, so the banner can say whether a node went quiet or the zone has no sensor. */
   staleRoles: readonly DeviceRole[];
 }
 

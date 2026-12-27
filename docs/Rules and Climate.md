@@ -122,8 +122,8 @@ sample (per sensor; a node may carry several)
 parseZoneRulesConfig — refuses the whole zone on any error
    ▼
 ClimateResolver — applies each rule's sensor policy, or the zone default
-   │  mean | max | min | node:<slug> | sensor:<slug>/<id>, with maxAgeMs collapsing
-   │  staleness into "no sensor"
+   │  mean | max | min | node:<slug> | sensor:<slug>/<id>; maxAgeMs moves a quiet role
+   │  into staleRoles, and a role with no candidate into rolesWithNoSensor
    ▼
 evaluateRules(minutesSinceMidnightLocal, config, enabledRoles, climateByRole)
    │  RuleDecision[] — { role, desired, reason, sourceNodeIds }

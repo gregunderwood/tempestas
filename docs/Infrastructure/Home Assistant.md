@@ -314,9 +314,10 @@ reasons specific to this system rather than a preference for owning code.
 **The failure direction has to be decided, not emergent.** A null CO2 coerces to `+Infinity` so the
 enrichment branch stays off; a stale sensor holds last state and alarms. In HA, an `unknown` entity
 in a `numeric_state` trigger simply does not fire, and in a template renders whichever way the
-expression happens to collapse. Both are _silent_. The distinction `RulesInput` draws between a role
-with no sensor and a role whose sensor went quiet — a configuration gap versus an incident worth
-waking somebody for — has no natural expression in an automation.
+expression happens to collapse. Both are _silent_. `RulesInput` drives a role with no sensor and a
+role whose sensor went quiet by the rule's `onStale`, alarms on both, and still tells them apart so
+the banner names the fix — a sensor for the zone, or a look at a node. None of that has a natural
+expression in an automation.
 
 **The engine has to be testable against time it is not currently experiencing.** `evaluateRules` is
 pure and takes `minutesSinceMidnightLocal` as a number, which is what makes the DST tests possible.
