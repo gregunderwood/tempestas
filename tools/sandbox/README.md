@@ -141,6 +141,9 @@ check <file> --site <snapshot>` refuses an event or expectation naming a node
   zone left alone crosses its own rule's off point at a minute nobody chose. A test in
   `apps/sim` refuses a `no-relay-changes` scenario whose heated zones could switch by
   themselves, or whose next event falls as the watch closes.
+  It does not check the burner, whose own rule can also switch it: start the
+  greenhouse's CO2 and temperature well clear of the burner's thresholds, as
+  `node-killed` does at 900 ppm by day.
 - **A lost node's lines.** A clean stop drives every line to its failsafe on the
   way out, so `node-stops-cleanly` sees the burner off while the leader still
   calls its pin unknown. A killed agent drives nothing, and the world holds each
