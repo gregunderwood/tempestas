@@ -103,6 +103,7 @@ describe('NodeBoardCard', () => {
     expect(countReboots()).toBe(0);
     expect(card.textContent).toContain('relays are unsupervised');
     expect(card.textContent).toContain('Exhaust Fan (BCM 20)');
+    expect(card.textContent).toContain('If tempestas itself runs on this box');
 
     click('Reboot now');
     expect(countReboots()).toBe(1);
@@ -130,6 +131,7 @@ describe('NodeBoardCard', () => {
     expect(card.querySelector('[role="alert"]')?.textContent).toContain(
       'config.txt line 7 already sets BCM 17',
     );
+    expect(card.textContent).toContain('cannot change its boot settings');
     expect(card.textContent).not.toContain('Reboot needed');
   });
 

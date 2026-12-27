@@ -50,7 +50,7 @@ import {
         @if (node().board; as board) {
           @if (board.problem; as problem) {
             <p class="problem" role="alert">
-              {{ node().displayName }} did not change its boot settings:
+              {{ node().displayName }} cannot change its boot settings:
               {{ problem }}
             </p>
           }
@@ -144,6 +144,11 @@ import {
                   }
                 </ul>
               }
+              <p class="caution">
+                If tempestas itself runs on this box, this page, the server and
+                the broker stop with it, and every other node has no leader
+                until it is back.
+              </p>
               <p class="quiet">
                 A boot level holds a line from about a second after power-on.
                 Before that only a pull resistor does.
