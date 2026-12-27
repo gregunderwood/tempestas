@@ -1,7 +1,10 @@
 import { AccessRevocations } from '../common/access-revocations';
 import { buildSite } from '../../testing/hub.fixtures';
 import type { SiteAccessService, SiteViewer } from './site-access.service';
-import { SiteConnectionsService } from './site-connections.service';
+import {
+  SiteConnectionsService,
+  SWEEP_INTERVAL_MS,
+} from './site-connections.service';
 
 const NORTH = buildSite({ id: 'site-north', slug: 'north-greenhouse' });
 const SOUTH = buildSite({ id: 'site-south', slug: 'south-greenhouse' });
@@ -85,6 +88,30 @@ describe('SiteConnectionsService', () => {
     await connections.sweep();
     expect(keptClose).not.toHaveBeenCalled();
     expect(lapsedClose).toHaveBeenCalledOnce();
+  });
+
+  it('closes a connection within 30 seconds of its access ending with nothing announced, as when another process removes the site', async () => {
+    connections.onApplicationShutdown();
+    vi.useFakeTimers();
+    try {
+      connections.onModuleInit();
+      const veraOnNorth = viewerOf('vera');
+      const veraOnSouth = viewerOf('vera', SOUTH);
+      stillLive.add(veraOnNorth).add(veraOnSouth);
+      const closeNorth = vi.fn();
+      const closeSouth = vi.fn();
+      connections.track(veraOnNorth, closeNorth, 0);
+      connections.track(veraOnSouth, closeSouth, 0);
+      await vi.advanceTimersByTimeAsync(SWEEP_INTERVAL_MS);
+      expect(closeNorth).not.toHaveBeenCalled();
+      stillLive.delete(veraOnNorth);
+      expect(SWEEP_INTERVAL_MS).toBe(30_000);
+      await vi.advanceTimersByTimeAsync(SWEEP_INTERVAL_MS);
+      expect(closeNorth).toHaveBeenCalledOnce();
+      expect(closeSouth).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('closes everything still open when the hub shuts down', () => {

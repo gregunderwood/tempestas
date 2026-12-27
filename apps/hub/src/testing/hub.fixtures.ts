@@ -104,26 +104,37 @@ export function createHubRepositories(): HubRepositories {
     (column: string) =>
     (row: Record<string, unknown>): PersonEntity | undefined =>
       people.rows.find((person) => person.id === row[column]);
-  const sites = new InMemoryRepository<SiteEntity>({
-    defaults: () => ({ enteredAt: clock.now() }),
-  });
+  const sites: InMemoryRepository<SiteEntity> =
+    new InMemoryRepository<SiteEntity>({
+      defaults: () => ({ enteredAt: clock.now() }),
+      onDelete: ({ id: siteId }) =>
+        Promise.all([
+          grants.delete({ siteId }),
+          grantEvents.delete({ siteId }),
+          siteHealth.delete({ siteId }),
+        ]),
+    });
   const tickets = new InMemoryRepository<SiteTicketEntity>({
     defaults: () => ({ redeemedAt: null }),
   });
-  const grants = new InMemoryRepository<SiteGrantEntity>({
-    defaults: () => ({ grantedAt: clock.now(), grantedByPersonId: null }),
-    relations: {
-      person: findPersonIn('personId'),
-      grantedBy: findPersonIn('grantedByPersonId'),
-      site: (row) => sites.rows.find((site) => site.id === row['siteId']),
-    },
-  });
+  const grants: InMemoryRepository<SiteGrantEntity> =
+    new InMemoryRepository<SiteGrantEntity>({
+      defaults: () => ({ grantedAt: clock.now(), grantedByPersonId: null }),
+      relations: {
+        person: findPersonIn('personId'),
+        grantedBy: findPersonIn('grantedByPersonId'),
+        site: (row) => sites.rows.find((site) => site.id === row['siteId']),
+      },
+    });
   const grantEvents = new InMemoryRepository<SiteGrantEventEntity>({
     defaults: () => ({ actedAt: clock.now(), actedByPersonId: null }),
     relations: {
       person: findPersonIn('personId'),
       actedBy: findPersonIn('actedByPersonId'),
     },
+  });
+  const siteHealth = new InMemoryRepository<SiteHealthEntity>({
+    defaults: () => ({ reportsRelease: false }),
   });
   return {
     clock,
@@ -145,9 +156,7 @@ export function createHubRepositories(): HubRepositories {
     sites,
     grants,
     grantEvents,
-    siteHealth: new InMemoryRepository<SiteHealthEntity>({
-      defaults: () => ({ reportsRelease: false }),
-    }),
+    siteHealth,
     dataSource: createInMemoryDataSource(
       new Map<unknown, InMemoryRepository<object>>([
         [SiteEntity, sites],
