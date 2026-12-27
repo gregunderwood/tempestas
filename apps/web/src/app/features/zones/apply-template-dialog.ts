@@ -4,6 +4,7 @@ import {
   computed,
   inject,
   signal,
+  type Signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
@@ -13,17 +14,24 @@ import {
   MatDialogRef,
 } from '@angular/material/dialog';
 import { MatRadioModule } from '@angular/material/radio';
+import { RouterLink } from '@angular/router';
 import type {
   AppliedRuleTemplate,
+  DeviceRole,
   RuleTemplate,
   RuleTemplateId,
   Zone,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
+import { RelayStatePipe } from '../../shared/relay-state';
 import { buildTemplatePreview } from './rule-template-words';
+import type { DeviceLine } from './zone-view';
+
+export type RelaysByRole = ReadonlyMap<DeviceRole, readonly DeviceLine[]>;
 
 export interface ApplyTemplateDialogData {
   zone: Zone;
+  relaysByRole: Signal<RelaysByRole>;
 }
 
 export const APPLY_TEMPLATE_DIALOG_SIZE = {
@@ -43,7 +51,13 @@ function describeZoneTimezone(zone: Zone): string {
 
 @Component({
   selector: 'temp-apply-template-dialog',
-  imports: [MatDialogModule, MatButtonModule, MatRadioModule],
+  imports: [
+    MatDialogModule,
+    MatButtonModule,
+    MatRadioModule,
+    RouterLink,
+    RelayStatePipe,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>Apply a template to {{ zone.displayName }}</h2>
@@ -88,12 +102,31 @@ function describeZoneTimezone(zone: Zone): string {
               </li>
             }
           </ul>
-          @if (shown.rolesTurnedOff.length > 0) {
-            <p class="temp-problem" role="alert">
-              No longer driven by tempestas:
-              {{ shown.rolesTurnedOff.join(', ') }}. Their relays stay as they
-              are when you confirm.
-            </p>
+          @if (rolesTurnedOff().length > 0) {
+            <div class="temp-problem" role="alert">
+              <p>
+                No longer driven by tempestas: {{ rolesTurnedOffNames() }}.
+                Their relays stay as they are when you confirm, with no rule and
+                nothing watching their sensors.
+              </p>
+              <ul class="dropped" aria-label="Relays left as they are">
+                @for (dropped of rolesTurnedOff(); track dropped.role) {
+                  @for (relay of dropped.relays; track relay.id) {
+                    <li [class.dropped--on]="relay.isOn">
+                      {{ relay.name }} ({{ dropped.label }}) is
+                      <strong>{{ relay.isOn | relayState }}</strong> now
+                    </li>
+                  } @empty {
+                    <li>{{ dropped.label }} has no relay in this zone</li>
+                  }
+                }
+              </ul>
+              <p>
+                Switch one off on the
+                <a routerLink="/devices">Devices page</a>, before or after you
+                apply.
+              </p>
+            </div>
           }
           <p class="temp-muted">
             Keeps the zone's timezone, {{ shown.timezone }}.
@@ -159,6 +192,13 @@ function describeZoneTimezone(zone: Zone): string {
     .temp-muted {
       opacity: 0.7;
     }
+    .dropped {
+      margin: 0 0 0.5rem;
+      padding-left: 1.25rem;
+    }
+    .dropped--on strong {
+      color: var(--mat-sys-error);
+    }
     .temp-problem {
       margin: 0 0 0.5rem;
       padding: 0.5rem 0.75rem;
@@ -171,8 +211,8 @@ export class ApplyTemplateDialog {
   private readonly dialogRef = inject(
     MatDialogRef<ApplyTemplateDialog, AppliedRuleTemplate>,
   );
-  protected readonly zone =
-    inject<ApplyTemplateDialogData>(MAT_DIALOG_DATA).zone;
+  private readonly data = inject<ApplyTemplateDialogData>(MAT_DIALOG_DATA);
+  protected readonly zone = this.data.zone;
 
   protected readonly templates = signal<RuleTemplate[]>([]);
   protected readonly templatesState = signal<TemplatesState>('loading');
@@ -194,6 +234,20 @@ export class ApplyTemplateDialog {
       describeZoneTimezone(this.zone),
     );
   });
+
+  protected readonly rolesTurnedOff = computed(() => {
+    const relaysByRole = this.data.relaysByRole();
+    return (this.preview()?.rolesTurnedOff ?? []).map((dropped) => ({
+      ...dropped,
+      relays: relaysByRole.get(dropped.role) ?? [],
+    }));
+  });
+
+  protected readonly rolesTurnedOffNames = computed(() =>
+    this.rolesTurnedOff()
+      .map((dropped) => dropped.label)
+      .join(', '),
+  );
 
   protected readonly confirmLabel = computed(() => {
     const template = this.chosen();

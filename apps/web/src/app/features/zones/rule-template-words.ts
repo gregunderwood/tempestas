@@ -18,11 +18,16 @@ export interface TemplateRoleLine {
   whenStale: string;
 }
 
+export interface RoleTurnedOff {
+  role: DeviceRole;
+  label: string;
+}
+
 export interface TemplatePreview {
   sensorPolicy: string;
   daylight: string | null;
   roles: TemplateRoleLine[];
-  rolesTurnedOff: string[];
+  rolesTurnedOff: RoleTurnedOff[];
   timezone: string;
 }
 
@@ -41,7 +46,7 @@ export function buildTemplatePreview(
       describeTemplateRole(role, rulesConfig.rules[role]),
     ),
     rolesTurnedOff: findRolesTurnedOff(zoneRulesConfig, template).map(
-      labelRole,
+      (role) => ({ role, label: labelRole(role) }),
     ),
     timezone: zoneTimezone,
   };

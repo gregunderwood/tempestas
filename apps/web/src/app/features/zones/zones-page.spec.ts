@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
-import { MatDialog } from '@angular/material/dialog';
+import { MatDialog, type MatDialogConfig } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../../testing/fake-realtime';
 import { findButton } from '../../testing/find-button';
 import { ZonesPage } from './zones-page';
+import type { ApplyTemplateDialogData } from './apply-template-dialog';
 import {
   NOW,
   PUMPHOUSE,
@@ -227,10 +228,17 @@ describe('ZonesPage', () => {
     findButton(page, 'Apply a template').click();
     render();
 
-    expect(openDialog).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ data: { zone: PUMPHOUSE } }),
-    );
+    const [, options] = openDialog.mock.calls[0] as unknown as [
+      unknown,
+      MatDialogConfig<ApplyTemplateDialogData>,
+    ];
+    expect(options.data?.zone).toBe(PUMPHOUSE);
+    expect(
+      options.data
+        ?.relaysByRole()
+        .get(DeviceRole.HeatTape)
+        ?.map((relay) => relay.name),
+    ).toEqual(['Heat tape']);
   });
 
   it('offers no template on a follower and says rules are changed on the leader', () => {

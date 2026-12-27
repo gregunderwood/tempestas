@@ -4,6 +4,7 @@ import {
   findRuleChanges,
   findTemplateChoice,
   findTemplatePreview,
+  findZoneCardOnceDialogCloses,
   findZoneRule,
 } from '../support/zone-templates';
 import { demo } from '../support/demo';
@@ -37,6 +38,7 @@ demo({
     ),
     scene('Apply them', 'Confirming saves the rules and logs the change.', [
       click(findDialogButton(`Apply ${GREENHOUSE_CO2}`)),
+      waitFor(findZoneCardOnceDialogCloses(ZONE_NAME), ZONE_NAME),
       waitFor(findRuleChanges(ZONE_NAME), `${GREENHOUSE_CO2} applied`),
       caption('The greenhouse now runs its CO₂ generator from these rules.'),
       emphasis(findZoneRule(ZONE_NAME, 'CO₂ generator')),

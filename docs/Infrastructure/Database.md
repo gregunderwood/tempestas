@@ -180,6 +180,8 @@ An append-only log of every rule template applied to a zone: `zone_id`, `templat
 `rules_config_after`, `changed_from` and `changed_at`, with
 `INDEX (zone_id, changed_at)`. `changed_from` is the request's source address as the server
 sees it, since the box has no sign-in to name a person by; no client-supplied name is trusted.
+An apply that comes through the hub logs the hub's tailnet address, since the hub withholds
+`X-Forwarded-For` from the leader, so that address names the hub, not a person.
 It is written in the same transaction as the zone's new `rules_config`, with the zone row locked
 `FOR UPDATE` first, so two applies cannot log the same "before". `ON DELETE CASCADE` from
 `zones`, and never pruned. See [Rules and Climate](../Rules%20and%20Climate.md#rule-templates).

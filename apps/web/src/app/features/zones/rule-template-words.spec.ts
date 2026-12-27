@@ -69,7 +69,10 @@ describe('buildTemplatePreview', () => {
     expect(
       buildTemplatePreview(FROST_PROTECTION, GREENHOUSE_NOW, 'UTC')
         .rolesTurnedOff,
-    ).toEqual(['CO₂ generator', 'Lights']);
+    ).toEqual([
+      { role: 'co2_generator', label: 'CO₂ generator' },
+      { role: 'lights', label: 'Lights' },
+    ]);
   });
 });
 

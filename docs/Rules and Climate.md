@@ -99,7 +99,8 @@ is the burner as running, above.
 - **Leader only.** A follower answers `409 CONTROLLER_IS_FOLLOWER` and writes nothing. An unknown
   template is `400 RULE_TEMPLATE_UNKNOWN`, an unknown zone `404 NOT_FOUND`.
 - **Logged.** Each apply writes one `zone_rule_changes` row with the config before and after, when,
-  and the request's source address, since the box has no sign-in to name a person by.
+  and the request's source address, since the box has no sign-in to name a person by. An apply
+  through the hub logs the hub's own address, since the hub withholds `X-Forwarded-For`.
   `GET /api/zones/:id/rule-changes` lists them, newest first. See
   [Database](Infrastructure/Database.md#zone_rule_changes).
 - The zone is published over `zone:state`, so every open zones page shows its new rules.

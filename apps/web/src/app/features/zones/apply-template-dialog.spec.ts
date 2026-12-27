@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError, type Observable } from 'rxjs';
 import {
@@ -10,7 +11,11 @@ import {
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { findButton } from '../../testing/find-button';
-import { ApplyTemplateDialog } from './apply-template-dialog';
+import {
+  ApplyTemplateDialog,
+  type RelaysByRole,
+} from './apply-template-dialog';
+import type { DeviceLine } from './zone-view';
 import { RULE_TEMPLATES } from './rule-template-fixtures';
 import { PUMPHOUSE } from './zone-fixtures';
 
@@ -38,10 +43,25 @@ const GREENHOUSE: Zone = {
 
 const APPLIED = { zone: GREENHOUSE } as AppliedRuleTemplate;
 
+function buildRelay(name: string, isOn: boolean): DeviceLine {
+  return {
+    id: `relay-${name}`,
+    name,
+    nodeId: 'node-elantris',
+    where: 'elantris · BCM 17',
+    isOn,
+    isManual: false,
+    cooldownSeconds: null,
+    outcome: null,
+    hasFailed: false,
+  };
+}
+
 interface DialogOptions {
   zone?: Zone;
   templates?: Observable<RuleTemplate[]>;
   apply?: Observable<AppliedRuleTemplate>;
+  relaysByRole?: RelaysByRole;
 }
 
 function renderDialog(options: DialogOptions = {}) {
@@ -51,6 +71,7 @@ function renderDialog(options: DialogOptions = {}) {
     imports: [ApplyTemplateDialog],
     providers: [
       provideZonelessChangeDetection(),
+      provideRouter([]),
       {
         provide: ApiService,
         useValue: {
@@ -61,7 +82,10 @@ function renderDialog(options: DialogOptions = {}) {
       { provide: MatDialogRef, useValue: { close } },
       {
         provide: MAT_DIALOG_DATA,
-        useValue: { zone: options.zone ?? GREENHOUSE },
+        useValue: {
+          zone: options.zone ?? GREENHOUSE,
+          relaysByRole: signal(options.relaysByRole ?? new Map()),
+        },
       },
     ],
   });
@@ -122,6 +146,36 @@ describe('ApplyTemplateDialog', () => {
 
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
       'No longer driven by tempestas: Lights.',
+    );
+  });
+
+  it('says whether each relay the template stops driving is on now, and where to switch it off', () => {
+    const { dialog, choose } = renderDialog({
+      relaysByRole: new Map([
+        [
+          DeviceRole.Lights,
+          [buildRelay('Grow lights', true), buildRelay('Bench lights', false)],
+        ],
+      ]),
+    });
+
+    choose('Frost protection');
+
+    const warning = dialog.querySelector('[role="alert"]');
+    expect(warning?.textContent).toContain('Grow lights (Lights) is ON now');
+    expect(warning?.textContent).toContain('Bench lights (Lights) is off now');
+    expect(warning?.querySelector('a[href="/devices"]')?.textContent).toContain(
+      'Devices page',
+    );
+  });
+
+  it('says so when a role the template stops driving has no relay', () => {
+    const { dialog, choose } = renderDialog();
+
+    choose('Frost protection');
+
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+      'Lights has no relay in this zone',
     );
   });
 

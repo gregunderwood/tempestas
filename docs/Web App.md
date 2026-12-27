@@ -661,7 +661,9 @@ Each zone card on the leader has **Apply a template**, which opens
 `features/zones/apply-template-dialog.ts`. It lists the templates from `GET /api/zones/templates`
 and, for the one chosen, shows every role with its setpoints and what it does when its sensors go
 quiet, the sensor policy, the daylight window, the timezone it keeps, and any role the zone drives
-now that the template would stop driving, whose relays are left as they are. Nothing is saved until
+now that the template would stop driving, whose relays are left as they are. For each such role
+it names every relay and whether it is on right now, read live from the zones page, and points to
+the Devices page to switch one off. Nothing is saved until
 **Apply**, which posts `POST /api/zones/:id/template`. Cancel changes nothing.
 
 The new rules reach every open zones page over `zone:state`. Each card lists its last three rule

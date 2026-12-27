@@ -41,6 +41,7 @@ async function requireGreenhouseRunsCo2(stackApi: StackApi): Promise<void> {
   }
 }
 
+// Approximate on a throwaway stack: the dev greenhouse's lights and exhaust_fan rules, which no role owns, are not put back.
 async function applyGreenhouseCo2Again(stackApi: StackApi): Promise<void> {
   const greenhouse = await findGreenhouse(stackApi);
   await stackApi.post(`/api/zones/${greenhouse.id}/template`, {

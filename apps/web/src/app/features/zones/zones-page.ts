@@ -35,6 +35,7 @@ import {
   APPLY_TEMPLATE_DIALOG_SIZE,
   ApplyTemplateDialog,
   type ApplyTemplateDialogData,
+  type RelaysByRole,
 } from './apply-template-dialog';
 import { ZoneRuleChanges } from './zone-rule-changes';
 import type {
@@ -827,15 +828,23 @@ export class ZonesPage {
       .zones()
       .find((candidate) => candidate.id === zoneId);
     if (!zone) return;
+    const relaysByRole = computed(() => this.findRelaysByRole(zoneId));
     this.dialog
       .open<ApplyTemplateDialog, ApplyTemplateDialogData, AppliedRuleTemplate>(
         ApplyTemplateDialog,
-        { ...APPLY_TEMPLATE_DIALOG_SIZE, data: { zone } },
+        { ...APPLY_TEMPLATE_DIALOG_SIZE, data: { zone, relaysByRole } },
       )
       .afterClosed()
       .subscribe((applied) => {
         if (applied) this.zones.refresh();
       });
+  }
+
+  private findRelaysByRole(zoneId: string): RelaysByRole {
+    const card = this.cards().find((candidate) => candidate.id === zoneId);
+    return new Map(
+      (card?.rules ?? []).map((rule) => [rule.role, rule.devices]),
+    );
   }
 
   private nameSourcesIn(state: SourceState): string[] {

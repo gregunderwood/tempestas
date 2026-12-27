@@ -3,11 +3,26 @@ import { findDialog } from './dialog';
 
 export type Target = (page: Page) => Locator;
 
+const PAGE_WITH_NO_DIALOG_OPEN = 'body:not(:has(mat-dialog-container))';
+
 export function findZoneCard(zoneName: string): Target {
+  return (page) => findZoneCardWithin(page, page.locator('body'), zoneName);
+}
+
+// Matches only once every dialog has closed, which the apply dialog does after the server saves.
+export function findZoneCardOnceDialogCloses(zoneName: string): Target {
   return (page) =>
-    page
-      .locator('mat-card')
-      .filter({ has: page.locator('.zone__name', { hasText: zoneName }) });
+    findZoneCardWithin(page, page.locator(PAGE_WITH_NO_DIALOG_OPEN), zoneName);
+}
+
+function findZoneCardWithin(
+  page: Page,
+  root: Locator,
+  zoneName: string,
+): Locator {
+  return root
+    .locator('mat-card')
+    .filter({ has: page.locator('.zone__name', { hasText: zoneName }) });
 }
 
 export function findApplyTemplateButton(zoneName: string): Target {
