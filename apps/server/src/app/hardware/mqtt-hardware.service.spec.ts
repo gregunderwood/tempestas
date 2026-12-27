@@ -18,10 +18,12 @@ import {
   HELLO_WAIT_BEFORE_ASKING_AGAIN_MS,
   MqttHardwareService,
 } from './mqtt-hardware.service';
-import type {
-  NodeAvailability,
-  NodeConfigOrder,
-  UpdateOrder,
+import {
+  HardwareError,
+  UnconfirmedCommandError,
+  type NodeAvailability,
+  type NodeConfigOrder,
+  type UpdateOrder,
 } from './hardware.service';
 import {
   buildHelloPayload,
@@ -304,9 +306,12 @@ describe('MqttHardwareService updates', () => {
     const service = startService('leader');
     brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
 
-    await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
-      code: ApiErrorCode.HardwareUnreachable,
-    });
+    await expect(service.sendUpdate('patji', ORDER)).rejects.toSatisfy(
+      (error) =>
+        error instanceof HardwareError &&
+        !(error instanceof UnconfirmedCommandError) &&
+        error.code === ApiErrorCode.HardwareUnreachable,
+    );
     expect(brokerClient.publishAsync).not.toHaveBeenCalled();
     await service.onModuleDestroy();
   });
@@ -321,10 +326,12 @@ describe('MqttHardwareService updates', () => {
     );
 
     const sending = service.sendUpdate('patji', ORDER);
-    const refused = expect(sending).rejects.toMatchObject({
-      code: ApiErrorCode.HardwareUnreachable,
-      message: expect.stringContaining('did not acknowledge'),
-    });
+    const refused = expect(sending).rejects.toSatisfy(
+      (error) =>
+        error instanceof UnconfirmedCommandError &&
+        error.code === ApiErrorCode.HardwareUnreachable &&
+        error.message.includes('did not acknowledge'),
+    );
     await vi.advanceTimersByTimeAsync(5_000);
 
     await refused;

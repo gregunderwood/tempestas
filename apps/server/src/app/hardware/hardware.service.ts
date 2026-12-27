@@ -26,6 +26,9 @@ export class HardwareError extends Error {
   }
 }
 
+/** The command was published but not confirmed, so the node may still act on it. */
+export class UnconfirmedCommandError extends HardwareError {}
+
 export interface SensorSample {
   nodeId: NodeId;
   sensorId: string;
@@ -161,7 +164,7 @@ export abstract class HardwareService {
     order: NodeConfigOrder,
   ): Promise<void>;
 
-  /** Resolves once the broker has the command. The node answers in its next hellos. */
+  /** Resolves once the broker has the command, and rejects with `UnconfirmedCommandError` when it may have it. The node answers in its next hellos. */
   abstract sendReboot(nodeId: NodeId, orderId: string): Promise<void>;
 
   /** Called once the hello is stored, so heartbeats name a version only the registry has taken. */

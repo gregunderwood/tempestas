@@ -4,10 +4,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  type OnModuleInit,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, MoreThan, Repository } from 'typeorm';
 import { Subject, type Observable } from 'rxjs';
 import {
   ApiErrorCode,
@@ -16,7 +17,11 @@ import {
   type OrderedReboot,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
-import { HardwareService } from '../hardware/hardware.service';
+import {
+  HardwareError,
+  HardwareService,
+  UnconfirmedCommandError,
+} from '../hardware/hardware.service';
 import { translateHardwareError } from '../hardware/hardware-http-error';
 import { SensorReadingEntity } from '../readings/models';
 import { NodeEntity, NodeRebootEntity } from './models';
@@ -27,7 +32,7 @@ export const REBOOT_ANSWER_TIMEOUT_MS = 5 * 60_000;
 export const UNANSWERED_REBOOT_SWEEP_MS = 30_000;
 
 @Injectable()
-export class NodeRebootsService {
+export class NodeRebootsService implements OnModuleInit {
   private readonly logger = new Logger(NodeRebootsService.name);
   private readonly changes = new Subject<string>();
   private readonly awaitedOrders = new Map<string, NodeRebootEntity>();
@@ -47,13 +52,26 @@ export class NodeRebootsService {
     private readonly clock: Clock,
   ) {}
 
+  async onModuleInit(): Promise<void> {
+    const unansweredSince = new Date(
+      this.clock.now().getTime() - REBOOT_ANSWER_TIMEOUT_MS,
+    );
+    const oldestFirst = await this.reboots.find({
+      where: { orderedAt: MoreThan(unansweredSince) },
+      order: { orderedAt: 'ASC' },
+    });
+    for (const reboot of oldestFirst) {
+      this.awaitedOrders.set(reboot.nodeId, reboot);
+    }
+  }
+
   order(nodeId: string): Promise<void> {
     return this.runSerially(async () => {
       const node = await this.findNode(nodeId);
       await this.refuseUnlessRebootable(node);
       const reboot = await this.recordOrder(node);
-      await this.publish(node, reboot);
       this.awaitedOrders.set(node.id, reboot);
+      await this.publish(node, reboot);
       this.logger.warn(`Ordered "${node.slug}" to reboot (${reboot.id})`);
       this.changes.next(node.id);
     });
@@ -143,9 +161,15 @@ export class NodeRebootsService {
     try {
       await this.hardware.sendReboot(node.slug, reboot.id);
     } catch (error: unknown) {
+      if (wasNeverSent(error)) await this.withdraw(reboot);
       this.changes.next(node.id);
       throw translateHardwareError(error);
     }
+  }
+
+  private async withdraw(reboot: NodeRebootEntity): Promise<void> {
+    await this.reboots.delete({ id: reboot.id });
+    this.awaitedOrders.delete(reboot.nodeId);
   }
 
   private async findNode(id: string): Promise<NodeEntity> {
@@ -194,6 +218,13 @@ export function describeReboot(
         reason: `it has not come back within ${REBOOT_ANSWER_TIMEOUT_MS / 60_000} minutes`,
       }
     : { ...described, outcome: NodeRebootOutcome.Ordered };
+}
+
+function wasNeverSent(error: unknown): boolean {
+  return (
+    error instanceof HardwareError &&
+    !(error instanceof UnconfirmedCommandError)
+  );
 }
 
 function hasNewHostBoot(node: NodeEntity, reboot: NodeRebootEntity): boolean {

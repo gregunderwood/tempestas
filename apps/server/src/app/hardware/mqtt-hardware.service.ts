@@ -28,6 +28,7 @@ import { EnvironmentSetting } from '../common/environment-setting';
 import {
   HardwareError,
   HardwareService,
+  UnconfirmedCommandError,
   type NodeAvailability,
   type NodeHello,
   type PinStateReport,
@@ -427,7 +428,7 @@ export class MqttHardwareService
         `the broker did not acknowledge it within ${COMMAND_PUBLISH_TIMEOUT_MS}ms`,
       );
     } catch (error: unknown) {
-      throw new HardwareError(
+      throw new UnconfirmedCommandError(
         ApiErrorCode.HardwareUnreachable,
         `Could not send ${description} to "${nodeId}": ${describeError(error)}`,
       );

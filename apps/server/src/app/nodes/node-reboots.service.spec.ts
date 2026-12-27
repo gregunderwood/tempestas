@@ -4,6 +4,7 @@ import { ApiErrorCode, NodeRebootOutcome, NodeStatus } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
 import {
   HardwareError,
+  UnconfirmedCommandError,
   type HardwareService,
 } from '../hardware/hardware.service';
 import type { SensorReadingEntity } from '../readings/models';
@@ -30,8 +31,11 @@ function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
   } as NodeEntity;
 }
 
-function makeService(node = taldain(), isLeader = true) {
-  const rows: NodeRebootEntity[] = [];
+function makeService(
+  node = taldain(),
+  isLeader = true,
+  rows: NodeRebootEntity[] = [],
+) {
   const nodes = {
     findOne: async ({ where }: { where: { id: string } }) =>
       where.id === node.id ? node : null,
@@ -43,6 +47,12 @@ function makeService(node = taldain(), isLeader = true) {
       return row;
     },
     find: async () => rows,
+    delete: async ({ id }: { id: string }) => {
+      rows.splice(
+        rows.findIndex((row) => row.id === id),
+        1,
+      );
+    },
   } as unknown as Repository<NodeRebootEntity>;
   const readings = {
     findOne: async () => null,
@@ -140,13 +150,72 @@ describe('NodeRebootsService.order', () => {
   });
 
   it('keeps an order the broker did not confirm, since the node may still carry it out', async () => {
-    const { service, rows, sendReboot } = makeService();
+    const { service, rows, sendReboot, clock, changes, readLastReboot } =
+      makeService();
     sendReboot.mockRejectedValueOnce(
-      new HardwareError(ApiErrorCode.HardwareUnreachable, 'broker gone'),
+      new UnconfirmedCommandError(
+        ApiErrorCode.HardwareUnreachable,
+        'the broker did not acknowledge it',
+      ),
     );
 
-    await expect(service.order(NODE_ID)).rejects.toBeDefined();
+    await expect(service.order(NODE_ID)).rejects.toMatchObject({
+      response: { code: ApiErrorCode.HardwareUnreachable },
+    });
     expect(rows).toHaveLength(1);
+    expect((await readLastReboot())?.outcome).toBe(NodeRebootOutcome.Ordered);
+
+    changes.mockClear();
+    clock.advanceSeconds(ANSWER_TIMEOUT_SECONDS);
+    service.announceUnansweredReboots();
+    expect(changes).toHaveBeenCalledExactlyOnceWith(NODE_ID);
+    expect((await readLastReboot())?.outcome).toBe(NodeRebootOutcome.NoAnswer);
+  });
+
+  it('withdraws an order that never left, tells the page and lets it be ordered again at once', async () => {
+    const { service, rows, sendReboot, clock, changes, readLastReboot } =
+      makeService();
+    sendReboot.mockRejectedValueOnce(
+      new HardwareError(
+        ApiErrorCode.HardwareUnreachable,
+        'Not connected to the broker, so nothing was sent',
+      ),
+    );
+
+    await expect(service.order(NODE_ID)).rejects.toMatchObject({
+      response: { code: ApiErrorCode.HardwareUnreachable },
+    });
+    expect(rows).toEqual([]);
+    expect(await readLastReboot()).toBeUndefined();
+    expect(changes).toHaveBeenCalledExactlyOnceWith(NODE_ID);
+
+    clock.advanceSeconds(ANSWER_TIMEOUT_SECONDS);
+    service.announceUnansweredReboots();
+    expect(changes).toHaveBeenCalledTimes(1);
+
+    clock.advanceSeconds(-ANSWER_TIMEOUT_SECONDS);
+    await service.order(NODE_ID);
+    expect(sendReboot).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('NodeRebootsService after a server restart', () => {
+  it('still tells the page when an order from before it goes unanswered', async () => {
+    const beforeRestart = makeService();
+    await beforeRestart.service.order(NODE_ID);
+    const { service, clock, changes } = makeService(
+      beforeRestart.node,
+      true,
+      beforeRestart.rows,
+    );
+
+    await service.onModuleInit();
+    service.announceUnansweredReboots();
+    expect(changes).not.toHaveBeenCalled();
+
+    clock.advanceSeconds(ANSWER_TIMEOUT_SECONDS);
+    service.announceUnansweredReboots();
+    expect(changes).toHaveBeenCalledExactlyOnceWith(NODE_ID);
   });
 });
 

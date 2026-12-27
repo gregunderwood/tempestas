@@ -275,7 +275,9 @@ settings for it and can be rebooted.
   whose agent takes no reboot or that has not come back from the last. Each order is a row in
   `node_reboots`, and `node.lastReboot` says how it went: `ordered`, then `rebooted` once a hello
   names a new kernel boot, `refused` with the node's reason, or `no-answer` after 5 minutes. A late
-  boot still turns that into `rebooted`.
+  boot still turns that into `rebooted`. An order that never left the server, because it has no
+  broker connection, is deleted; one the broker did not confirm is kept, since the node may still
+  act on it.
 
 **There is no `POST /api/nodes`.** A node comes into existence by announcing itself; the only thing a
 human does is admit it. That asymmetry keeps the registry a record of what is actually on the
