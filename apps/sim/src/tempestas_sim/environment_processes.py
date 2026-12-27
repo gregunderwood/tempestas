@@ -152,7 +152,7 @@ class EnvironmentProcesses:
         pids_file.write_text("".join(f"{line}\n" for line in [*other_lines, f"{name} {pid}"]))
 
     def wait_until_own(self, pid: int, description: str, log: Path) -> None:
-        """Until the start script execs the agent, its command line names no run directory."""
+        """Until the start script reaches its exec, the recorded process names no run directory."""
         deadline = time.monotonic() + START_TIMEOUT_SECONDS
         while not self.is_own(pid):
             if not is_running(pid):
