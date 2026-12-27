@@ -33,6 +33,7 @@ WORK_DIR=""
 BROKER_PROCESS=""
 SERVER_PROCESS=""
 HAS_HUNG_AT_HEAD=false
+HAS_LEFT_WRONG_STATUS_AT_HEAD=false
 
 main() {
   parse_arguments "$@"
@@ -47,6 +48,7 @@ main() {
   print_heading
   check_every_case_on_each_side
   ! $HAS_HUNG_AT_HEAD || fail "this checkout's server did not stop within $((GIVE_UP_AFTER_MS / 1000)) s"
+  ! $HAS_LEFT_WRONG_STATUS_AT_HEAD || fail "this checkout's server left a broker that was up without its offline status"
 }
 
 parse_arguments() {
@@ -130,12 +132,14 @@ check_case() {
   start_server "$side" "$case_name" "$waits_log"
   "make_$(tr - _ <<<"$case_name")"
 
-  local outcome
+  local outcome status_left
   outcome="$(stop_server_and_time_it)"
   [[ "$side" != head || "$outcome" != "never"* ]] || HAS_HUNG_AT_HEAD=true
+  status_left="$(read_status_left_on_broker)"
+  [[ "$side" != head || -z "$BROKER_PROCESS" || "$status_left" == offline ]] || HAS_LEFT_WRONG_STATUS_AT_HEAD=true
   # shellcheck disable=SC2059
   printf "$ROW_FORMAT" "$(describe_side "$side")" "$case_name" "$outcome" \
-    "$(name_longest_wait "$waits_log")" "$(read_status_left_on_broker)"
+    "$(name_longest_wait "$waits_log")" "$status_left"
 
   force_stop "$SERVER_PROCESS"; SERVER_PROCESS=""
   force_stop "$BROKER_PROCESS"; BROKER_PROCESS=""

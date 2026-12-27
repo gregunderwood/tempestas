@@ -309,6 +309,7 @@ export class MqttHardwareService
   ): void {
     client.on('connect', () => {
       this.logger.log(`Connected to ${url} as ${clientId}`);
+      if (this.isStopping(client)) return;
       this.restartHelloWaits();
       void this.subscribeThenAskForHellos(client);
       this.startHeartbeat();

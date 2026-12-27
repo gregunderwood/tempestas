@@ -153,8 +153,8 @@ and the agent reading its sensors from the world.
 SIGTERM six times: with everything up, the broker away, the database away, both away, the broker
 connected but silent, and the database silent under a waiting web request. Each row says how long the
 server took to exit, which wait held it longest, and the status it left retained on the broker. It
-gives up on a hung server after 20 s and fails if this checkout's is one. Run it when a change
-touches how the server stops:
+gives up on a hung server after 20 s. It fails if this checkout's server hangs, or leaves a broker
+that was up with anything but `offline`. Run it when a change touches how the server stops:
 
 ```bash
 tools/server-stop-check.sh                      # merge-base, then this checkout, about 5 minutes

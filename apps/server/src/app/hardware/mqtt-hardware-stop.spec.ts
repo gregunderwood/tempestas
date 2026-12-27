@@ -9,7 +9,10 @@ import { ConfigService } from '@nestjs/config';
 import { mqttTopics } from '@tempestas/domain';
 import { generate, parser, type Packet } from 'mqtt-packet';
 import { FixedClock } from '../common/clock';
-import { MqttHardwareService } from './mqtt-hardware.service';
+import {
+  HEARTBEAT_INTERVAL_MS,
+  MqttHardwareService,
+} from './mqtt-hardware.service';
 
 const NOW = new Date('2026-12-27T12:00:00Z');
 const STOPS_WITHIN_MS = 5_000;
@@ -186,6 +189,23 @@ describe('MqttHardwareService stopping', { timeout: TEST_TIMEOUT_MS }, () => {
 
     expect(broker.publishedStates).toEqual(['offline']);
     expect(broker.hasReceived('disconnect')).toBe(true);
+  });
+
+  it('does not start heartbeating again for a broker that comes back during the stop', async () => {
+    const service = await startOnlineLeader();
+    await broker.goAway();
+    const startTimer = vi.spyOn(globalThis, 'setInterval');
+    const stopped = expectStopWithinDeadline(service);
+
+    broker = new SmallBroker();
+    await broker.listen(brokerPort);
+    await stopped;
+
+    expect(broker.hasReceived('connect')).toBe(true);
+    expect(startTimer).not.toHaveBeenCalledWith(
+      expect.any(Function),
+      HEARTBEAT_INTERVAL_MS,
+    );
   });
 
   it('has its `offline` acknowledged before it disconnects when the broker answers', async () => {
