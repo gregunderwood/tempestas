@@ -16,7 +16,11 @@ import { areSourcesCurrent, hasLoadedOnce } from '../../core/live-source';
 import { injectLiveZones } from '../../core/live-zones';
 import { RealtimeService } from '../../core/realtime.service';
 import { FollowerNotice } from '../../shared/follower-notice';
-import { isFollowing } from '../../shared/leadership';
+import {
+  describeUnrecordedNode,
+  isFollowing,
+  nameLeader,
+} from '../../shared/leadership';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import {
   NODE_ZONE_DIALOG_SIZE,
@@ -69,7 +73,9 @@ const CONTRACT_STANDING_NOTES: Record<
               }}</mat-chip>
               <mat-chip>{{ node.online ? 'online' : 'offline' }}</mat-chip>
             </mat-chip-set>
-            @if (isPending(node)) {
+            @if (isPending(node) && isFollower()) {
+              <p class="temp-muted">{{ unrecordedNote() }}</p>
+            } @else if (isPending(node)) {
               <p class="temp-warn">
                 Receiving no commands, and its readings are discarded, until it
                 is admitted.
@@ -155,6 +161,10 @@ export class NodesPage {
 
   protected readonly isFollower = computed(() =>
     isFollowing(this.realtime.status()),
+  );
+
+  protected readonly unrecordedNote = computed(() =>
+    describeUnrecordedNode(nameLeader(this.realtime.status())),
   );
 
   // Before the zones arrive, an empty list would admit with no zone and never ask which.

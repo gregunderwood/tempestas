@@ -50,33 +50,38 @@ interface ForwardReferenceLike {
   forwardRef: () => unknown;
 }
 
-function listControllers(
+async function listControllers(
   importedModule: unknown,
   seenModules = new Set<unknown>(),
-): Type[] {
-  if (!importedModule || seenModules.has(importedModule)) return [];
-  seenModules.add(importedModule);
-  if (isForwardReference(importedModule)) {
-    return listControllers(importedModule.forwardRef(), seenModules);
+): Promise<Type[]> {
+  // A dynamic module may be imported as a promise of itself, as ConfigModule is.
+  const module = await importedModule;
+  if (seenModules.has(module)) return [];
+  seenModules.add(module);
+  if (isForwardReference(module)) {
+    return listControllers(module.forwardRef(), seenModules);
   }
-  if (isDynamicModule(importedModule)) {
+  if (isDynamicModule(module)) {
     return [
-      ...listControllers(importedModule.module, seenModules),
-      ...listControllersOf(importedModule, seenModules),
+      ...(await listControllers(module.module, seenModules)),
+      ...(await listControllersOf(module, seenModules)),
     ];
   }
-  if (typeof importedModule !== 'function') return [];
-  return listControllersOf(readModuleParts(importedModule), seenModules);
+  if (typeof module !== 'function') {
+    throw new Error(`Cannot read the endpoints of this import: ${module}`);
+  }
+  return listControllersOf(readModuleParts(module), seenModules);
 }
 
-function listControllersOf(
+async function listControllersOf(
   { imports = [], controllers = [] }: ModuleParts,
   seenModules: Set<unknown>,
-): Type[] {
-  return [
-    ...controllers,
-    ...imports.flatMap((imported) => listControllers(imported, seenModules)),
-  ];
+): Promise<Type[]> {
+  const imported: Type[] = [];
+  for (const importedModule of imports) {
+    imported.push(...(await listControllers(importedModule, seenModules)));
+  }
+  return [...controllers, ...imported];
 }
 
 function readModuleParts(module: object): ModuleParts {
@@ -87,11 +92,11 @@ function readModuleParts(module: object): ModuleParts {
 }
 
 function isForwardReference(value: unknown): value is ForwardReferenceLike {
-  return (value as ForwardReferenceLike).forwardRef !== undefined;
+  return (value as ForwardReferenceLike | undefined)?.forwardRef !== undefined;
 }
 
 function isDynamicModule(value: unknown): value is DynamicModuleLike {
-  return (value as DynamicModuleLike).module !== undefined;
+  return (value as DynamicModuleLike | undefined)?.module !== undefined;
 }
 
 function listChangingRoutes(controllers: readonly Type[]): Route[] {
@@ -217,7 +222,11 @@ class ExampleController {
 }
 
 describe('every changing endpoint of the server', () => {
-  const controllers = listControllers(AppModule);
+  let controllers: Type[];
+
+  beforeAll(async () => {
+    controllers = await listControllers(AppModule);
+  });
 
   it('is refused on a follower, but for the pinned few that change only this box', async () => {
     const { refused, accepted } = await sortByRefusal(controllers);
@@ -255,6 +264,25 @@ describe('the check itself', () => {
       refused: ['POST /examples/new'],
       accepted: ['POST /examples/marked'],
     });
+  });
+
+  it('finds the endpoints of a module imported as a promise', async () => {
+    class ExampleModule {}
+    const promisedModule = Promise.resolve({
+      module: ExampleModule,
+      controllers: [ExampleController],
+    });
+
+    expect(await listControllers(promisedModule)).toEqual([ExampleController]);
+  });
+
+  it('stops at an import it cannot read, rather than skipping its endpoints', async () => {
+    await expect(listControllers({ controllers: [] })).rejects.toThrow(
+      'Cannot read the endpoints',
+    );
+    await expect(listControllers(undefined)).rejects.toThrow(
+      'Cannot read the endpoints',
+    );
   });
 
   it('finds an endpoint nothing guards', async () => {

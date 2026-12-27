@@ -99,20 +99,31 @@ describe('describeZoneMove', () => {
 
 describe('describeReadingsUse', () => {
   it("says an admitted node's readings count for its zone's rules", () => {
-    expect(describeReadingsUse(nodeIn('z1'))).toBe(
+    expect(describeReadingsUse(nodeIn('z1'), false)).toBe(
       "its readings count for that zone's rules.",
     );
-    expect(describeReadingsUse(nodeIn(null))).toBe(
+    expect(describeReadingsUse(nodeIn(null), false)).toBe(
       "its readings count for no zone's rules.",
     );
   });
 
   it('says the readings are dropped for a node not admitted', () => {
-    expect(describeReadingsUse(nodeIn('z1', NodeStatus.Pending))).toBe(
+    expect(describeReadingsUse(nodeIn('z1', NodeStatus.Pending), false)).toBe(
       "its readings are dropped until it is admitted, so they count for no zone's rules.",
     );
-    expect(describeReadingsUse(nodeIn('z1', NodeStatus.Disabled))).toBe(
+    expect(describeReadingsUse(nodeIn('z1', NodeStatus.Disabled), false)).toBe(
       "its readings are dropped while it is disabled, so they count for no zone's rules.",
+    );
+  });
+
+  it('says on a follower only that this box does not record a node not admitted here', () => {
+    for (const status of [NodeStatus.Pending, NodeStatus.Disabled]) {
+      expect(describeReadingsUse(nodeIn('z1', status), true)).toBe(
+        'this controller does not record its readings.',
+      );
+    }
+    expect(describeReadingsUse(nodeIn('z1'), true)).toBe(
+      "its readings count for that zone's rules.",
     );
   });
 });

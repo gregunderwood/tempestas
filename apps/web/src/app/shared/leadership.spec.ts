@@ -1,5 +1,9 @@
 import type { SystemStatus } from '@tempestas/domain';
-import { describeFollowing, nameLeader } from './leadership';
+import {
+  describeFollowing,
+  describeUnrecordedNode,
+  nameLeader,
+} from './leadership';
 
 describe('nameLeader', () => {
   it('uses the name the server sends', () => {
@@ -18,6 +22,14 @@ describe('describeFollowing', () => {
   it('says where rules run and changes are made', () => {
     expect(describeFollowing('north-leader')).toBe(
       'This controller is a follower: rules run, and changes are made, on north-leader.',
+    );
+  });
+});
+
+describe('describeUnrecordedNode', () => {
+  it('speaks only for this controller, and leaves admission to the leader', () => {
+    expect(describeUnrecordedNode('north-leader')).toBe(
+      "This controller does not record this node's readings yet. Whether it is admitted is decided on north-leader.",
     );
   });
 });

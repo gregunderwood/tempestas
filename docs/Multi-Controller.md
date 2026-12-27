@@ -271,7 +271,10 @@ it refuses nothing.
 - **A new endpoint is covered without anyone listing it.** A handler is let through only when it is
   marked `@ChangesOnlyThisBox()`.
 - **Two handlers are marked**: `POST /api/system/upgrade` and `POST /api/system/sync-now`, because
-  they concern the box's own packages and each box is upgraded on its own.
+  they act on the box they are sent to and each box is upgraded on its own. An upgrade still
+  restarts that box's agent, which drops the relays it claims to their fail-safe levels, and its
+  lights check knows only the devices in that box's own database: see
+  [Safety](Safety.md#commands-come-from-the-leader-only).
   [changing-endpoints.spec.ts](../apps/server/src/app/changing-endpoints.spec.ts) finds every
   changing route of the real `AppModule`, expects each refused, and pins those two, so an exemption
   cannot be added unnoticed.

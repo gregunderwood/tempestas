@@ -196,13 +196,18 @@ it publishes is the hello request. Three layers hold that, each on its own:
 
 1. **`LeaderOnlyGuard`** refuses every HTTP request that is not `GET`, `HEAD` or `OPTIONS` with
    `409 CONTROLLER_IS_FOLLOWER`. The two exemptions, `POST /api/system/upgrade` and
-   `POST /api/system/sync-now`, change only the follower's own packages.
+   `POST /api/system/sync-now`, act on the follower's own box. **An upgrade there can still move a
+   relay**: it restarts that box's agent, and each line the agent claims falls to its fail-safe
+   level while it does. `UPGRADE_BLOCKED_BY_LIGHTS` does not fully cover that on a follower: it
+   reads the devices in the follower's own database, which are not copied from the leader, so a
+   light added on the leader since is not seen. Before upgrading a follower whose agent drives
+   relays, look at the leader's Devices page for a light that is on.
 2. **The hardware driver** refuses to set a pin, send an update or send a configuration.
 3. **The broker login** of a follower's server may publish nothing but the hello request.
 
 Turning a device **off** at a follower is refused with the rest. Stop it on the leader or at the
-relay; the node's own dead-man still acts whatever the servers do. The role comes only from
-`CONTROLLER_ROLE`, read at boot. See
+relay. The node's dead-man is no substitute: it does not act while the leader heartbeats. The role
+comes only from `CONTROLLER_ROLE`, read at boot. See
 [Multi-Controller](Multi-Controller.md#a-followers-server-refuses-every-change).
 
 ## Who may claim a pin

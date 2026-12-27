@@ -216,6 +216,26 @@ describe('NodesPage', () => {
     expect(page.textContent).toContain('changes are made, on north-leader.');
   });
 
+  it('says of a pending node on a follower only what this box knows', () => {
+    const { page, realtime, render } = renderNodesPage([
+      node({ id: 'braize-id', status: NodeStatus.Pending }),
+    ]);
+    expect(cardTexts(page)[0]).toContain('Receiving no commands');
+
+    realtime.status.set({
+      isLeading: false,
+      leaderName: 'north-leader',
+    } as SystemStatus);
+    render();
+
+    const [braize] = cardTexts(page);
+    expect(braize).toContain(
+      "This controller does not record this node's readings yet. Whether it is admitted is decided on north-leader.",
+    );
+    expect(braize).not.toContain('Receiving no commands');
+    expect(page.querySelector('.temp-warn')).toBeNull();
+  });
+
   it('says nothing of following on the leader', () => {
     const { page, realtime, render } = renderNodesPage();
     realtime.status.set({ isLeading: true } as SystemStatus);

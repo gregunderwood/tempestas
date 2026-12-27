@@ -245,11 +245,13 @@ function describeNodeHeading(slug: string, node: Node | null) {
         <mat-card-header><mat-card-title>Zone</mat-card-title></mat-card-header>
         <mat-card-content>
           @if (shownNode.zoneId === null) {
-            <p>In no zone: {{ describeReadingsUse(shownNode) }}</p>
+            <p>
+              In no zone: {{ describeReadingsUse(shownNode, isFollower()) }}
+            </p>
           } @else if (zoneName(); as shownZoneName) {
             <p>
               In <a routerLink="/zones">{{ shownZoneName }}</a
-              >: {{ describeReadingsUse(shownNode) }}
+              >: {{ describeReadingsUse(shownNode, isFollower()) }}
             </p>
           }
           @if (isFollower()) {

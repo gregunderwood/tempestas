@@ -430,6 +430,21 @@ describe('NodeDetail zone', () => {
     expect(findZoneCard(page).textContent).not.toContain('Change zone');
   });
 
+  it('does not say on a follower that a node pending here waits to be admitted', async () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1', status: NodeStatus.Pending }),
+      zones: [zone()],
+    });
+
+    realtime.status.set({ isLeading: false } as SystemStatus);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(findZoneCard(page).textContent).toContain(
+      'this controller does not record its readings.',
+    );
+    expect(findZoneCard(page).textContent).not.toContain('admitted');
+  });
+
   it('opens the zone choice for this node, to move it', () => {
     const shownNode = node({ zoneId: 'z1' });
     const page = renderNodeDetail({

@@ -68,7 +68,9 @@ it and renamed into place, and answers:
   the unit would refuse for its form, and nothing with a space or a path, is ever written.
 - **409** `UPGRADE_BLOCKED_BY_LIGHTS` while any `lights` device is on, naming each one: an HPS
   lamp that drops out during the restart needs about 15 minutes to restrike. It is checked on the
-  server when the request comes, not only in the page.
+  server when the request comes, not only in the page. It reads this box's own devices, so on a
+  follower it misses a light added on the leader since
+  ([Safety](../Safety.md#commands-come-from-the-leader-only)).
 - **409** `UPGRADE_ALREADY_REQUESTED` while a request waits in the folder, whoever left it, or while
   `status.json` says `installing`. An `installing` older than 35 minutes, a little past the unit's
   30-minute limit, was left by a power cut, and does not hold up a new request. The server judges

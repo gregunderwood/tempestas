@@ -734,6 +734,19 @@ describe('Dashboard attention panel', () => {
     expect(rendered.text()).toContain('Nothing needs you.');
   });
 
+  it.each([
+    [1, 'This controller does not record the readings of 1 node yet.'],
+    [2, 'This controller does not record the readings of 2 nodes yet.'],
+  ])(
+    'asks nobody to admit a node on a follower, with %i pending there',
+    (nodesPending, expected) => {
+      const rendered = renderDashboard({
+        status: statusOf({ isLeading: false, nodesPending }),
+      });
+      expect(attentionOf(rendered)).toEqual([expected]);
+    },
+  );
+
   it('lists a probe that has gone quiet', () => {
     const rendered = renderDashboard({
       readings: [probe('28-a', 3.1, { createdAt: minutesAgo(5) })],
