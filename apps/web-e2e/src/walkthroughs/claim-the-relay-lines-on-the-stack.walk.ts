@@ -29,7 +29,7 @@ async function removeLoads(stackApi: StackApi): Promise<void> {
 }
 
 walkthrough({
-  name: 'claim-the-relay-lines',
+  name: 'claim-the-relay-lines-on-the-stack',
   title: 'Claiming the relay lines, each with its cut-off level',
   startAt: '/devices',
   prepare: async ({ stackApi }) => {
