@@ -266,9 +266,13 @@ check_upgrading_and_going_back() {
   on_box "touch $INSTALL_HOLD_FILE"
   leave_request "check-first tempestas-agent 9.0.0"
   wait_until_request_taken
+  wait_for_state installing
   leave_request "check-while-running tempestas-agent 9.0.1"
   [ "$(on_box "systemctl is-active $SERVICE_UNIT || true")" = activating ] ||
     fail "the first run ended before the second request was left, so this proves nothing"
+  # The second request's own run is activating too, so the unit's state alone does not say which run is going.
+  [ "$(read_status_field request) $(read_status_field state)" = "check-first installing" ] ||
+    fail "the run going when the second request was left was not the first, so this proves nothing"
   on_box "rm $INSTALL_HOLD_FILE"
   wait_for_upgrade_to_finish
   [ "$(read_status_field request)" = check-while-running ] || fail "a request left during a run was not taken after it"
