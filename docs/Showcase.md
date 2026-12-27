@@ -316,7 +316,7 @@ without it:
 TEMPESTAS_DEMO_NODE=<node slug> ptah walkthrough --local --box http://taldain:7000 set-the-dead-man
 ```
 
-Its scenes are shared with its stack walkthrough too, in
+Its scenes are shared with the stack walkthrough `set-the-dead-man-on-the-stack`, in
 [../apps/web-e2e/src/support/set-the-dead-man.ts](../apps/web-e2e/src/support/set-the-dead-man.ts).
 
 ## Comparing scenarios
