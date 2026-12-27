@@ -17,6 +17,7 @@
       "npx nx test hub --coverage",
       "tools/typecheck-ptah-scripts.sh",
       "tools/check-demo-box-rule.sh",
+      "tools/check-demo-names.sh",
       "ptah doctor"
     ],
     "checkName": "gate"
