@@ -24,6 +24,7 @@ import {
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import {
+  HOLD_TIME_PROBLEM,
   formatHoldTime,
   readHoldTimeChoice,
   splitHoldTime,
@@ -50,7 +51,15 @@ export const HOLD_TIME_DIALOG_SIZE = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>Hold time on {{ node.displayName }}</h2>
-    <form [formGroup]="form" (ngSubmit)="save()">
+    <form
+      [formGroup]="form"
+      (input)="
+        hasUnreadableNumber.set(
+          minutesInput.validity.badInput || secondsInput.validity.badInput
+        )
+      "
+      (ngSubmit)="save()"
+    >
       <mat-dialog-content>
         <p>
           How long the node keeps each relay as it is after losing the server.
@@ -64,6 +73,7 @@ export const HOLD_TIME_DIALOG_SIZE = {
           <mat-form-field>
             <mat-label>Minutes</mat-label>
             <input
+              #minutesInput
               matInput
               type="number"
               inputmode="numeric"
@@ -74,6 +84,7 @@ export const HOLD_TIME_DIALOG_SIZE = {
           <mat-form-field>
             <mat-label>Seconds</mat-label>
             <input
+              #secondsInput
               matInput
               type="number"
               inputmode="numeric"
@@ -129,6 +140,8 @@ export class HoldTimeDialog {
 
   protected readonly node = this.dialogInput.node;
   protected readonly isSaving = signal(false);
+  // The browser hands the form an empty value for text it cannot read as a number.
+  protected readonly hasUnreadableNumber = signal(false);
 
   private readonly initialParts = splitHoldTime(
     this.node.configuration.deadMan.chosenS,
@@ -138,11 +151,17 @@ export class HoldTimeDialog {
     seconds: new FormControl<number | null>(this.initialParts.seconds),
   });
 
-  private readonly choice = toSignal(
+  private readonly readableChoice = toSignal(
     this.form.valueChanges.pipe(
       map(() => readHoldTimeChoice(this.form.getRawValue())),
     ),
     { initialValue: readHoldTimeChoice(this.initialParts) },
+  );
+
+  private readonly choice = computed(() =>
+    this.hasUnreadableNumber()
+      ? { problem: HOLD_TIME_PROBLEM }
+      : this.readableChoice(),
   );
 
   protected readonly problem = computed(() => {

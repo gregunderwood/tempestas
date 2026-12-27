@@ -17,7 +17,9 @@ describe('formatHoldTime', () => {
   it.each([
     [30, '30 s'],
     [45.5, '45.5 s'],
+    [59.99, '1 min'],
     [90, '1 min 30 s'],
+    [100.1, '1 min 40.1 s'],
     [600, '10 min'],
   ])('writes %s s as %s', (seconds, expected) => {
     expect(formatHoldTime(seconds)).toBe(expected);
@@ -70,26 +72,43 @@ describe('describeHoldTimeNote', () => {
     },
   );
 
-  it('counts a refused send as not sent', () => {
+  it.each([
+    [
+      NodeConfigurationOutcome.Refused,
+      '10 min was sent and the node refused it, so it is not in force.',
+    ],
+    [
+      NodeConfigurationOutcome.NoAnswer,
+      '10 min was sent and the node did not answer, so it is not in force until the node reports it.',
+    ],
+  ])('says what became of a send that ended in %s', (outcome, expected) => {
     const summary = configurationSummary({
       deadMan,
-      lastSend: configurationSend({
-        deadManS: 600,
-        outcome: NodeConfigurationOutcome.Refused,
-      }),
+      lastSend: configurationSend({ deadManS: 600, outcome }),
     });
 
-    expect(describeHoldTimeNote(summary)).toContain('chosen here but not sent');
+    expect(describeHoldTimeNote(summary)).toBe(expected);
   });
 
-  it('says the default chosen again is not in force while the node runs another', () => {
+  it('says a time chosen since the last send is not sent', () => {
+    const summary = configurationSummary({
+      deadMan,
+      lastSend: configurationSend({ deadManS: 300 }),
+    });
+
+    expect(describeHoldTimeNote(summary)).toBe(
+      '10 min is chosen here but not sent, so it is not in force.',
+    );
+  });
+
+  it('says the next send brings back the default when no time is chosen here', () => {
     const summary = configurationSummary({
       deadMan: { chosenS: null, runningS: 600, isSettable: true },
     });
 
     expect(describeHoldTimeInForce(summary)).toContain('10 min');
     expect(describeHoldTimeNote(summary)).toBe(
-      'The default of 30 s is chosen here but not sent, so it is not in force.',
+      'No time is chosen here, so the next send puts it back to the default of 30 s.',
     );
   });
 

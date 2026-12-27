@@ -325,9 +325,10 @@ line claimed, changed, kept or released, and warns:
 **Hold time**, beside the relay lines, is the node's dead-man: how long it keeps each relay as it is
 after losing the server. The time shown is only ever the one the node reports, or the 30 s an agent
 too old to report one is known to run. Under it the card says when nobody has chosen a time, when
-one is chosen but not sent, and when one was sent but the node does not report it yet. **Set hold
-time** opens a dialog in minutes and seconds, both blank for the default, and saves `deadManS`
-without sending. The confirmation gives the new time and the old one, names what each load then
+one is chosen but not sent, and when one was sent but the node refused it, did not answer or does
+not report it yet. When no time is chosen here and the node reports another, it says the next send
+puts the node back to the default. **Set hold time** opens a dialog in minutes and seconds, both
+blank for the default, and saves `deadManS` without sending. The confirmation gives the new time and the old one, names what each load then
 does, and the restart warning above still applies: any send, this one too, passes every line through
 its cut-off level. A follower cannot set it, and an agent before contract 1.7 is offered no button,
 only what it will really do and that it needs updating. Each send in the list says the time it carried.

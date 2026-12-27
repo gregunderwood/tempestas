@@ -33,7 +33,7 @@ function renderDialog(chosenS: number | null) {
     seconds,
     typeInto(input: HTMLInputElement, text: string) {
       input.value = text;
-      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
       fixture.detectChanges();
     },
     findSave: () =>
@@ -41,6 +41,11 @@ function renderDialog(chosenS: number | null) {
         (button) => button.textContent?.trim() === 'Save',
       ),
   };
+}
+
+// jsdom never reports the text a real browser cannot read as a number.
+function markUnreadable(input: HTMLInputElement): void {
+  Object.defineProperty(input, 'validity', { value: { badInput: true } });
 }
 
 describe('HoldTimeDialog', () => {
@@ -68,6 +73,18 @@ describe('HoldTimeDialog', () => {
     findSave()?.click();
 
     expect(editNode).toHaveBeenCalledWith('taldain-id', { deadManS: null });
+  });
+
+  it('refuses text that is not a number instead of taking it as blank', () => {
+    const { dialog, minutes, typeInto, findSave } = renderDialog(null);
+
+    markUnreadable(minutes);
+    typeInto(minutes, '');
+
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+      'Choose from 30 s to 15 min',
+    );
+    expect(findSave()?.disabled).toBe(true);
   });
 
   it('names the bounds, and will not save a time outside them', () => {

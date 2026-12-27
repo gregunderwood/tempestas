@@ -19,15 +19,36 @@ export interface HoldTimeParts {
 
 export type HoldTimeChoice = { deadManS: number | null } | { problem: string };
 
+const HOLD_TIME_DECIMALS = 1;
+
+const AWAITING_REPORT =
+  'was sent, and is not in force until the node reports it.';
+
+const SENT_CHOICE_STANDINGS: Record<NodeConfigurationOutcome, string> = {
+  [NodeConfigurationOutcome.Sent]: AWAITING_REPORT,
+  [NodeConfigurationOutcome.Accepted]: AWAITING_REPORT,
+  [NodeConfigurationOutcome.Refused]:
+    'was sent and the node refused it, so it is not in force.',
+  [NodeConfigurationOutcome.NoAnswer]:
+    'was sent and the node did not answer, so it is not in force until the node reports it.',
+};
+
 export function formatHoldTime(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE);
-  const seconds = totalSeconds % SECONDS_PER_MINUTE;
+  const roundedSeconds = roundHoldTime(totalSeconds);
+  const minutes = Math.floor(roundedSeconds / SECONDS_PER_MINUTE);
+  const seconds = roundHoldTime(roundedSeconds % SECONDS_PER_MINUTE);
   if (minutes === 0) return `${seconds} s`;
   if (seconds === 0) return `${minutes} min`;
   return `${minutes} min ${seconds} s`;
 }
 
+function roundHoldTime(seconds: number): number {
+  return Number(seconds.toFixed(HOLD_TIME_DECIMALS));
+}
+
 const DEFAULT_HOLD_TIME = formatHoldTime(DEFAULT_DEAD_MAN_S);
+
+export const HOLD_TIME_PROBLEM = `Choose from ${formatHoldTime(MIN_DEAD_MAN_S)} to ${formatHoldTime(MAX_DEAD_MAN_S)}, in whole seconds.`;
 
 /** Only what the node reported, or the default an agent too old to report it is known to run. */
 export function describeHoldTimeInForce(
@@ -100,10 +121,7 @@ export function readHoldTimeChoice(parts: HoldTimeParts): HoldTimeChoice {
   const deadManS = minutes * SECONDS_PER_MINUTE + seconds;
   const isAllowed =
     minutes >= 0 && seconds >= 0 && describeDeadManProblem(deadManS) === null;
-  if (isAllowed) return { deadManS };
-  return {
-    problem: `Choose from ${formatHoldTime(MIN_DEAD_MAN_S)} to ${formatHoldTime(MAX_DEAD_MAN_S)}, in whole seconds.`,
-  };
+  return isAllowed ? { deadManS } : { problem: HOLD_TIME_PROBLEM };
 }
 
 function findChosenHoldTime(deadMan: NodeDeadMan): number {
@@ -128,24 +146,26 @@ function describeTooOldAgent(deadMan: NodeDeadMan): string {
 }
 
 function describeChoiceNotInForce(summary: NodeConfigurationSummary): string {
-  const choice =
-    summary.deadMan.chosenS === null
-      ? `The default of ${DEFAULT_HOLD_TIME}`
-      : formatHoldTime(summary.deadMan.chosenS);
-  return isChoiceSent(summary)
-    ? `${choice} was sent, and is not in force until the node reports it.`
-    : `${choice} is chosen here but not sent, so it is not in force.`;
+  const { chosenS } = summary.deadMan;
+  const sentOutcome = findChoiceSendOutcome(summary);
+  if (sentOutcome !== null) {
+    const choice =
+      chosenS === null
+        ? `The default of ${DEFAULT_HOLD_TIME}`
+        : formatHoldTime(chosenS);
+    return `${choice} ${SENT_CHOICE_STANDINGS[sentOutcome]}`;
+  }
+  return chosenS === null
+    ? `No time is chosen here, so the next send puts it back to the default of ${DEFAULT_HOLD_TIME}.`
+    : `${formatHoldTime(chosenS)} is chosen here but not sent, so it is not in force.`;
 }
 
-function isChoiceSent({
+function findChoiceSendOutcome({
   lastSend,
   deadMan,
-}: NodeConfigurationSummary): boolean {
-  if (!lastSend || lastSend.deadManS !== deadMan.chosenS) return false;
-  return (
-    lastSend.outcome === NodeConfigurationOutcome.Sent ||
-    lastSend.outcome === NodeConfigurationOutcome.Accepted
-  );
+}: NodeConfigurationSummary): NodeConfigurationOutcome | null {
+  const isChoiceInLastSend = lastSend?.deadManS === deadMan.chosenS;
+  return lastSend && isChoiceInLastSend ? lastSend.outcome : null;
 }
 
 function describeCutOffOutcome(summary: NodeConfigurationSummary): string {
