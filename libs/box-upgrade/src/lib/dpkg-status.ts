@@ -14,6 +14,15 @@ export function findInstalledVersion(
   statusText: string,
   packageName: string,
 ): string | null {
+  return findInstalledField(statusText, packageName, 'Version');
+}
+
+/** One field of an installed package's control file; null when it has none, or as for findInstalledVersion. */
+export function findInstalledField(
+  statusText: string,
+  packageName: string,
+  field: string,
+): string | null {
   const entry = parseStanzas(statusText).find(
     (stanza) => stanza.get('Package') === packageName,
   );
@@ -21,7 +30,7 @@ export function findInstalledVersion(
   if (state !== INSTALLED_STATE) {
     return null;
   }
-  return entry?.get('Version') ?? null;
+  return entry?.get(field) ?? null;
 }
 
 /** Whether any of the package's files may be on the box: half-installed counts, removed with its settings kept does not. */

@@ -371,6 +371,9 @@ answers 409 `UPGRADE_BLOCKED_BY_SITES` with the same words. It takes only the re
 going back is done from a shell. A site that is gone for good holds every upgrade up until it is
 removed with `remove-site` ([below](#owner-commands)).
 
+**A leader's own System page does not make this check.** On a box that has both, pressing Upgrade
+there moves the hub too, whatever its sites report, so upgrade such a box from the hub's page.
+
 Where the releases come from, and who installs them, is `HUB_UPGRADER`:
 
 |                    | `tempestas-upgrade`, the default                            | `nuwa`                                                             |

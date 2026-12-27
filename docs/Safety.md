@@ -676,7 +676,8 @@ fail-safe levels as for any upgrade. The hub gains no way to switch anything:
 - **It leaves a request, and starts nothing.** Its user may write the request folders of the upgrade
   unit and the mirror and nothing else of theirs. The folders are sticky, so it cannot replace or
   remove a request the server left. The unit takes only a whole release from the hub's user, never
-  one package, and its own refusals are unchanged: it takes no server back to an older version.
+  one package, and the hub's package leaves the folder of an older unit, which has no such rule,
+  shut to it. Its own refusals are unchanged: it takes no server back to an older version.
 - **It asks for no release that would lock a site out**, checked again on every press.
 
 Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),

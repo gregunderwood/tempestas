@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   createInstalledVersionReader,
   describeUpgradeUnit,
+  findInstalledField,
   findInstalledVersion,
   isPackagePresent,
 } from './dpkg-status';
@@ -28,6 +29,23 @@ describe('findInstalledVersion', () => {
   it('is null for a package removed but not purged, or not listed', () => {
     expect(findInstalledVersion(STATUS_TEXT, 'tempestas-mirror')).toBeNull();
     expect(findInstalledVersion(STATUS_TEXT, 'tempestas-hub')).toBeNull();
+  });
+});
+
+describe('findInstalledField', () => {
+  it('reads a field the package has, and is null for one it lacks', () => {
+    expect(
+      findInstalledField(STATUS_TEXT, 'tempestas-upgrade', 'Priority'),
+    ).toBe('optional');
+    expect(
+      findInstalledField(STATUS_TEXT, 'tempestas-upgrade', 'Homepage'),
+    ).toBeNull();
+  });
+
+  it('is null for a package removed but not purged', () => {
+    expect(
+      findInstalledField(STATUS_TEXT, 'tempestas-mirror', 'Priority'),
+    ).toBeNull();
   });
 });
 

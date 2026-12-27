@@ -137,6 +137,22 @@ describe('HubSystemService', () => {
     });
   });
 
+  it('shows no release until the host and every site are read too', async () => {
+    let finishHostRead: () => void = () => undefined;
+    vi.spyOn(path, 'readHostReadiness').mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishHostRead = () => resolve(path.readiness);
+      }),
+    );
+    const refreshed = service.refresh();
+    await vi.waitFor(() => expect(path.readHostReadiness).toHaveBeenCalled());
+    expect(service.findStatus().release).toBeNull();
+
+    finishHostRead();
+    await refreshed;
+    expect(service.findStatus().release).not.toBeNull();
+  });
+
   it('offers a newer release with nothing in its way', async () => {
     await service.refresh();
 

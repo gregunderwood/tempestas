@@ -11,7 +11,9 @@ HUB_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/hub.env
 STATE_DIRECTORY=/var/lib/tempestas-hub
 APPLIED_MIGRATIONS_FILE=$STATE_DIRECTORY/applied-migrations.json
 BACKUP_DIRECTORY=/var/backups/tempestas-hub
-REQUEST_DIRECTORIES="/var/lib/tempestas-upgrade/requests /var/lib/tempestas-mirror-sync/requests"
+UPGRADE_REQUEST_DIRECTORY=/var/lib/tempestas-upgrade/requests
+MIRROR_REQUEST_DIRECTORY=/var/lib/tempestas-mirror-sync/requests
+UPGRADE_PACKAGE=tempestas-upgrade
 DATABASE_NAME=tempestas_hub
 DATABASE_USER=tempestas_hub
 DEFAULT_PORT=7100
@@ -42,14 +44,24 @@ create_service_user() {
   install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY"
 }
 
-# Sticky, so neither the hub nor the server can take away the other's request. A unit installed later opens its own folder.
+# Sticky, so neither the hub nor the server can take away the other's request.
+open_request_directory() {
+  if [ -d "$1" ]; then
+    chown "$REQUEST_OWNER:$SERVICE_USER" "$1"
+    chmod 1770 "$1"
+  fi
+}
+
+does_upgrade_unit_hold_the_hub_to_releases() {
+  [ "$(dpkg-query --show --showformat='${X-Tempestas-Hub-Requests}' "$UPGRADE_PACKAGE" 2>/dev/null)" = release-only ]
+}
+
+# An older upgrade unit would install any single package the hub named, so its folder stays shut until a newer unit opens it.
 open_request_directories() {
-  for request_directory in $REQUEST_DIRECTORIES; do
-    if [ -d "$request_directory" ]; then
-      chown "$REQUEST_OWNER:$SERVICE_USER" "$request_directory"
-      chmod 1770 "$request_directory"
-    fi
-  done
+  open_request_directory "$MIRROR_REQUEST_DIRECTORY"
+  if does_upgrade_unit_hold_the_hub_to_releases; then
+    open_request_directory "$UPGRADE_REQUEST_DIRECTORY"
+  fi
 }
 
 # Left alone when it exists, as a controller's holds server.env and agent.env with their own owner and mode.

@@ -28,6 +28,12 @@ import { HubSystemSettings } from './hub-system-settings';
 import { findSiteBlockers, type GuardedSite } from './upgrade-guard';
 import { UpgradePath, type HostReadiness } from './upgrade-path';
 
+/** What besides the release decides whether the hub may move. */
+interface UpgradeSurroundings {
+  host: HostReadiness;
+  sites: GuardedSite[];
+}
+
 /** What this hub runs and can move to, told live to its owner, and the one place an upgrade is asked for. */
 @Injectable()
 export class HubSystemService implements OnModuleInit, OnModuleDestroy {
@@ -37,12 +43,7 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
     event: HUB_LIVE_EVENTS.system,
     read: () => this.findStatus(),
   };
-  private host: HostReadiness = {
-    refusals: [],
-    caution: null,
-    upgradeUnit: null,
-  };
-  private sites: GuardedSite[] = [];
+  private surroundings: UpgradeSurroundings | null = null;
   private timer?: NodeJS.Timeout;
   private stopFollowingSites?: () => void;
 
@@ -60,7 +61,7 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
       readReleaseSource: () => path.readReleaseSource(),
       readUpgradeOutcome: () => path.readUpgradeOutcome(),
       readPendingUpgrade: () => path.readPendingUpgrade(),
-      readMore: () => this.readHostAndSites(),
+      readMore: () => this.readSurroundings(),
       compose: (kept) => this.composeStatus(kept),
       publish: () => void feed.pushToOwners(this.ownerTopic),
       warn: (message) => this.logger.warn(message),
@@ -94,14 +95,7 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
   }
 
   findStatus(): HubSystemStatus {
-    return (
-      this.keeper.findStatus() ?? {
-        upgrader: this.path.upgrader,
-        release: null,
-        blockers: [],
-        caution: this.host.caution,
-      }
-    );
+    return this.keeper.findStatus() ?? this.describeUnread();
   }
 
   /** Every site is asked again at the press, so one that dropped off or moved back since the last read still holds the upgrade up. */
@@ -134,32 +128,41 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
     return { requestedAt: requestedAt.toISOString() };
   }
 
-  private async readHostAndSites(): Promise<void> {
-    this.host = await this.path.readHostReadiness();
-    this.sites = await this.sitesService.listReports();
+  private async readSurroundings(): Promise<void> {
+    this.surroundings = {
+      host: await this.path.readHostReadiness(),
+      sites: await this.sitesService.listReports(),
+    };
   }
 
+  private describeUnread(): HubSystemStatus {
+    return {
+      upgrader: this.path.upgrader,
+      release: null,
+      blockers: [],
+      caution: null,
+    };
+  }
+
+  // A release shown before the host and the sites are read would look clear to install.
   private composeStatus(kept: KeptReleaseStatus): HubSystemStatus {
+    if (!this.surroundings) {
+      return this.describeUnread();
+    }
+    const { host, sites } = this.surroundings;
     return {
       upgrader: this.path.upgrader,
       release: {
         ...kept,
-        upgradeUnit: this.host.upgradeUnit,
+        upgradeUnit: host.upgradeUnit,
         unitFirstUpgrade: null,
       },
       blockers:
         kept.isNewerAvailable && kept.available
-          ? this.findBlockers(kept.available)
+          ? findBlockers(kept.available, { host, sites })
           : [],
-      caution: this.host.caution,
+      caution: host.caution,
     };
-  }
-
-  private findBlockers(release: AvailableRelease): string[] {
-    return [
-      ...this.host.refusals.map((refusal) => refusal.message),
-      ...findSiteBlockers(release, this.sites),
-    ];
   }
 
   private requireOffered(version: string): AvailableRelease {
@@ -202,4 +205,14 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
     const outcome = await this.path.readUpgradeOutcome().catch(() => null);
     return isUpgradeRunning(outcome, this.clock.now().getTime());
   }
+}
+
+function findBlockers(
+  release: AvailableRelease,
+  { host, sites }: UpgradeSurroundings,
+): string[] {
+  return [
+    ...host.refusals.map((refusal) => refusal.message),
+    ...findSiteBlockers(release, sites),
+  ];
 }

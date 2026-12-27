@@ -3,12 +3,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   inject,
   type OnInit,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -36,7 +34,7 @@ import {
   readNotesBody,
   ReleaseNotesText,
 } from '@tempestas/upgrade-ui';
-import type { LiveFeedEvent } from '../../core/hub-live.service';
+import { injectFeedFollower, type FeedNotices } from '../../core/feed-follower';
 import { describeProblem } from '../../core/hub-sites.service';
 import { HubSystemService } from '../../core/hub-system.service';
 import {
@@ -45,9 +43,7 @@ import {
   UPGRADE_QUESTION,
 } from './system-words';
 
-type FeedState = 'live' | 'interrupted' | 'ended';
-
-const FEED_NOTICES: Record<Exclude<FeedState, 'live'>, string> = {
+const FEED_NOTICES: FeedNotices = {
   interrupted:
     'This page is not updating while the hub cannot be reached. It carries on once the connection returns.',
   ended:
@@ -251,7 +247,6 @@ const UPGRADE_SUBJECTS: Readonly<Record<HubUpgrader, UpgradeSubject>> = {
 })
 export class SystemPage implements OnInit {
   private readonly system = inject(HubSystemService);
-  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly sitesPath = HUB_PAGE_PATHS.sites;
   protected readonly checkoutBuildWords = CHECKOUT_BUILD_WORDS;
@@ -271,8 +266,10 @@ export class SystemPage implements OnInit {
   protected readonly isConfirming = signal(false);
   private readonly isSending = signal(false);
   private readonly syncRequestedAt = signal<number | null>(null);
-  private readonly feedState = signal<FeedState>('live');
-  private readonly isLive = computed(() => this.feedState() === 'live');
+  private readonly feed = injectFeedFollower<HubSystemStatus>(
+    FEED_NOTICES,
+    (status) => this.status.set(status),
+  );
 
   protected readonly release = computed(() => this.status()?.release ?? null);
   protected readonly blockers = computed(() => this.status()?.blockers ?? []);
@@ -285,7 +282,7 @@ export class SystemPage implements OnInit {
   private readonly subject = computed(() => UPGRADE_SUBJECTS[this.upgrader()]);
   private readonly tracker = injectUpgradeTracker({
     release: this.release,
-    isConnected: this.isLive,
+    isConnected: this.feed.isLive,
     subject: this.subject,
   });
   protected readonly progress = this.tracker.progress;
@@ -295,15 +292,11 @@ export class SystemPage implements OnInit {
   });
 
   // A dropped connection is part of the upgrade while one runs, and its progress already says so.
-  protected readonly feedNotice = computed(() => {
-    const state = this.feedState();
-    if (state === 'live') {
-      return null;
-    }
-    return state === 'interrupted' && this.isUpgradeUnderWay()
+  protected readonly feedNotice = computed(() =>
+    this.feed.isInterrupted() && this.isUpgradeUnderWay()
       ? null
-      : FEED_NOTICES[state];
-  });
+      : this.feed.notice(),
+  );
 
   protected readonly offeredRelease = computed(() => {
     const release = this.release();
@@ -313,7 +306,8 @@ export class SystemPage implements OnInit {
   });
 
   protected readonly canUpgrade = computed(
-    () => this.isLive() && this.blockers().length === 0 && !this.isSending(),
+    () =>
+      this.feed.isLive() && this.blockers().length === 0 && !this.isSending(),
   );
 
   protected readonly lastUpgrade = computed(() => {
@@ -336,22 +330,7 @@ export class SystemPage implements OnInit {
   );
 
   ngOnInit(): void {
-    this.system
-      .watchStatus()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (event) => this.follow(event),
-        error: () => this.feedState.set('ended'),
-      });
-  }
-
-  private follow(event: LiveFeedEvent<HubSystemStatus>): void {
-    if (event.kind === 'interrupted') {
-      this.feedState.set('interrupted');
-      return;
-    }
-    this.status.set(event.payload);
-    this.feedState.set('live');
+    this.feed.follow(this.system.watchStatus());
   }
 
   protected async upgrade(release: string): Promise<void> {

@@ -84,7 +84,7 @@ Architecture: $ARCHITECTURE
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
 Depends: passwd, gpgv
-Recommends: postgresql, tempestas-archive-keyring, $UPGRADE_PACKAGE_NAME (>= $FIRST_UPGRADE_WITH_RELEASE_REQUESTS)
+Recommends: postgresql, tempestas-archive-keyring, $UPGRADE_PACKAGE_NAME (>= $FIRST_UPGRADE_FOR_THE_HUB)
 Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas

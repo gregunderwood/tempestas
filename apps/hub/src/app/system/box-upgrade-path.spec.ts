@@ -17,7 +17,7 @@ import { catchRefusal } from '../../testing/catch-refusal';
 import { BoxUpgradePath } from './box-upgrade-path';
 import { HubSystemSettings } from './hub-system-settings';
 
-const TAKES_RELEASES = '0.5.0';
+const TAKES_HUB_REQUESTS = '0.6.0';
 const UNANSWERED_CONTROLLER = 'http://127.0.0.1:9';
 
 describe('BoxUpgradePath', () => {
@@ -46,13 +46,19 @@ describe('BoxUpgradePath', () => {
     rmSync(box, { recursive: true, force: true });
   });
 
+  function describeHubRequests(name: string, version: string): string {
+    return name === 'tempestas-upgrade' && version === TAKES_HUB_REQUESTS
+      ? 'X-Tempestas-Hub-Requests: release-only\n'
+      : '';
+  }
+
   function installPackages(packages: Record<string, string>): void {
     writeFileSync(
       join(box, 'dpkg-status'),
       Object.entries(packages)
         .map(
           ([name, version]) =>
-            `Package: ${name}\nStatus: install ok installed\nVersion: ${version}\n`,
+            `Package: ${name}\nStatus: install ok installed\nVersion: ${version}\n${describeHubRequests(name, version)}`,
         )
         .join('\n'),
     );
@@ -83,7 +89,7 @@ describe('BoxUpgradePath', () => {
     beforeEach(() =>
       installPackages({
         'tempestas-hub': '0.5.0',
-        'tempestas-upgrade': TAKES_RELEASES,
+        'tempestas-upgrade': TAKES_HUB_REQUESTS,
       }),
     );
 
@@ -96,7 +102,7 @@ describe('BoxUpgradePath', () => {
         refusals: [],
         caution: null,
         upgradeUnit: {
-          version: TAKES_RELEASES,
+          version: TAKES_HUB_REQUESTS,
           predatesReleaseRequests: false,
         },
       });
@@ -146,6 +152,14 @@ describe('BoxUpgradePath', () => {
     ]);
   });
 
+  it('says to upgrade a unit that would take a single package from the hub', async () => {
+    installPackages({ 'tempestas-upgrade': '0.5.0' });
+
+    expect(await listRefusals(makePath())).toEqual([
+      'This box’s tempestas-upgrade 0.5.0 is too old to take a request from the hub. Upgrade it first with sudo apt install tempestas-upgrade.',
+    ]);
+  });
+
   it('is not ready when it cannot tell what else the box runs', async () => {
     const [refusal] = await listRefusals(makePath());
 
@@ -158,7 +172,7 @@ describe('BoxUpgradePath', () => {
         'tempestas-hub': '0.5.0',
         'tempestas-server': '0.5.0',
         'tempestas-agent': '1.7.0',
-        'tempestas-upgrade': TAKES_RELEASES,
+        'tempestas-upgrade': TAKES_HUB_REQUESTS,
       }),
     );
 
@@ -198,7 +212,7 @@ describe('BoxUpgradePath', () => {
   it('warns of a node’s relays on a box that runs only its agent beside the hub', async () => {
     installPackages({
       'tempestas-agent': '1.7.0',
-      'tempestas-upgrade': TAKES_RELEASES,
+      'tempestas-upgrade': TAKES_HUB_REQUESTS,
     });
 
     expect((await makePath().readHostReadiness()).caution).toContain(

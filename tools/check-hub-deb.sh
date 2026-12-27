@@ -35,6 +35,7 @@ OIDC_CLIENT_ID=check-client
 OIDC_CLIENT_SECRET=check-secret
 RUNNING_RELEASE=9.0.0
 OFFERED_RELEASE=9.0.1
+UNIT_BEFORE_THE_HUB=0.5.0
 # The update check reverts the newest migration by hand and expects the update to apply it again.
 NEWEST_MIGRATION="$(sed -n 's/^export { \([A-Za-z]*\)[0-9]* }.*/\1/p' "$HERE/apps/hub/src/migrations/index.ts" | tail -n 1)"
 
@@ -65,6 +66,7 @@ prepare_check_folder() {
   cp "$SERVER_PACKAGE_FILE" "$WORK/tempestas-server.deb"
   cp "$KEYRING_PACKAGE_FILE" "$WORK/tempestas-archive-keyring.deb"
   cp "$UPGRADE_PACKAGE_FILE" "$WORK/tempestas-upgrade.deb"
+  build_unit_from_before_the_hub "$WORK/tempestas-upgrade-before-the-hub.deb"
   build_newer_hub_package "$WORK/tempestas-hub.deb" "$WORK/tempestas-hub-newer.deb"
   bundle_owner_tools
   make_signed_releases
@@ -276,6 +278,40 @@ check_left_off_stays_off() {
   require_healthy_hub
 }
 
+# v0.5.0's own scripts, whose unit has no rule for the hub's user.
+build_unit_from_before_the_hub() {
+  local package_file="$1" unpacked script
+  unpacked="$(mktemp -d)"
+  dpkg-deb --raw-extract "$UPGRADE_PACKAGE_FILE" "$unpacked"
+  for script in postinst prerm postrm; do
+    git -C "$HERE" show "v$UNIT_BEFORE_THE_HUB:apps/upgrade/packaging/$script" >"$unpacked/DEBIAN/$script"
+  done
+  git -C "$HERE" show "v$UNIT_BEFORE_THE_HUB:apps/upgrade/packaging/run-upgrade" >"$unpacked/usr/lib/tempestas/upgrade/run-upgrade"
+  sed -i -e "s/^Version: .*/Version: $UNIT_BEFORE_THE_HUB/" -e '/^X-Tempestas-Hub-Requests:/d' "$unpacked/DEBIAN/control"
+  dpkg-deb --root-owner-group -Zxz --build "$unpacked" "$package_file" >/dev/null
+  rm -rf "${unpacked:?}"
+}
+
+install_unit_from_before_the_hub() {
+  on_box "apt-get install -y -qq $CHECK_FOLDER/tempestas-archive-keyring.deb $CHECK_FOLDER/tempestas-upgrade-before-the-hub.deb >/dev/null 2>&1" ||
+    fail "installing the keyring and v$UNIT_BEFORE_THE_HUB's upgrade unit failed"
+}
+
+can_hub_leave_a_request() {
+  on_box "runuser -u tempestas-hub -- sh -c 'touch $REQUESTS_FOLDER/.probe && rm $REQUESTS_FOLDER/.probe' 2>/dev/null"
+}
+
+check_older_unit_keeps_the_hub_out() {
+  announce "Leaving v$UNIT_BEFORE_THE_HUB's upgrade unit shut to the hub, as it would take a single package, until a newer unit opens it"
+  [ "$(on_box "dpkg-query -W -f '\${Version}' tempestas-upgrade")" = "$UNIT_BEFORE_THE_HUB" ] ||
+    fail "the box no longer has v$UNIT_BEFORE_THE_HUB's upgrade unit"
+  [ "$(on_box "stat -c '%a %U %G' $REQUESTS_FOLDER")" = "700 tempestas tempestas" ] ||
+    fail "installing the hub opened the request folder of a unit that takes a single package from it"
+  ! can_hub_leave_a_request || fail "the hub's user can leave v$UNIT_BEFORE_THE_HUB's upgrade unit a request"
+  install_upgrade_unit
+  can_hub_leave_a_request || fail "the newer upgrade unit did not let the hub's user leave a request"
+}
+
 install_upgrade_unit() {
   on_box "apt-get install -y -qq $CHECK_FOLDER/tempestas-archive-keyring.deb $CHECK_FOLDER/tempestas-upgrade.deb >/dev/null 2>&1" ||
     fail "installing the keyring and the upgrade unit failed"
@@ -366,12 +402,14 @@ check_on() {
   boot_systemd_container "$BOX" "$BOX_RELEASE" "$WORK" "$CHECK_FOLDER" || fail "systemd did not finish booting"
   on_box "apt-get update -qq && apt-get install -y -qq curl python3 postgresql >/dev/null 2>&1" || fail "installing PostgreSQL failed"
   if [ "$HAS_SERVER" = yes ]; then
-    install_upgrade_unit
+    install_unit_from_before_the_hub
     install_server_beside
   fi
   check_install_waits_for_its_owner
   check_owner_starts_the_hub
-  if [ "$HAS_SERVER" = no ]; then
+  if [ "$HAS_SERVER" = yes ]; then
+    check_older_unit_keeps_the_hub_out
+  else
     check_upgrade_unit_installed_after_the_hub
   fi
   check_update_across_a_migration

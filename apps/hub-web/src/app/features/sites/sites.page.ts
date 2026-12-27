@@ -2,27 +2,23 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   HostListener,
   inject,
   type OnInit,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
 import { Router, RouterLink } from '@angular/router';
 import { HUB_PAGE_PATHS, type HubSite } from '@tempestas/domain';
 import { BrowserLocation } from '../../core/browser-location';
+import { injectFeedFollower, type FeedNotices } from '../../core/feed-follower';
 import { HubAuthService } from '../../core/hub-auth.service';
-import type { LiveFeedEvent } from '../../core/hub-live.service';
 import { describeProblem, HubSitesService } from '../../core/hub-sites.service';
 import { describeSiteStatus } from './site-status';
 
-type FeedState = 'live' | 'interrupted' | 'ended';
-
-const FEED_NOTICES: Record<Exclude<FeedState, 'live'>, string> = {
+const FEED_NOTICES: FeedNotices = {
   interrupted:
     'This list is not updating while the hub cannot be reached. It shows what each site runs again once the connection returns.',
   ended:
@@ -121,7 +117,6 @@ export class SitesPage implements OnInit {
   private readonly sitesService = inject(HubSitesService);
   private readonly router = inject(Router);
   private readonly location = inject(BrowserLocation);
-  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly accessPath = HUB_PAGE_PATHS.access;
   protected readonly systemPath = HUB_PAGE_PATHS.system;
@@ -129,12 +124,11 @@ export class SitesPage implements OnInit {
   protected readonly sites = signal<HubSite[] | null>(null);
   protected readonly problem = signal<string | null>(null);
   protected readonly openingSlug = signal<string | null>(null);
-  private readonly feedState = signal<FeedState>('live');
-  protected readonly isLive = computed(() => this.feedState() === 'live');
-  protected readonly feedNotice = computed(() => {
-    const state = this.feedState();
-    return state === 'live' ? null : FEED_NOTICES[state];
-  });
+  private readonly feed = injectFeedFollower<HubSite[]>(FEED_NOTICES, (sites) =>
+    this.sites.set(sites),
+  );
+  protected readonly isLive = this.feed.isLive;
+  protected readonly feedNotice = this.feed.notice;
   protected readonly greetingName = computed(
     () => this.person()?.displayName ?? this.person()?.email ?? '',
   );
@@ -148,26 +142,7 @@ export class SitesPage implements OnInit {
       this.problem.set(describeProblem(error));
       return;
     }
-    this.followPushedSites();
-  }
-
-  private followPushedSites(): void {
-    this.sitesService
-      .watchSites()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (event) => this.follow(event),
-        error: () => this.feedState.set('ended'),
-      });
-  }
-
-  private follow(event: LiveFeedEvent<HubSite[]>): void {
-    if (event.kind === 'interrupted') {
-      this.feedState.set('interrupted');
-      return;
-    }
-    this.sites.set(event.payload);
-    this.feedState.set('live');
+    this.feed.follow(this.sitesService.watchSites());
   }
 
   // Coming back from a site can restore this page from the back-forward cache, mid-open.

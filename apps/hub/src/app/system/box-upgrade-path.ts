@@ -5,6 +5,7 @@ import {
   RequestRefusal,
   createDpkgStatusReader,
   describeUpgradeUnit,
+  findInstalledField,
   findInstalledVersion,
   isPackagePresent,
   leaveUpgradeRequest,
@@ -41,6 +42,9 @@ import { UpgradePath, type HostReadiness } from './upgrade-path';
 
 const SERVER_PACKAGE = 'tempestas-server';
 const AGENT_PACKAGE = 'tempestas-agent';
+// A unit without it would install any single package the hub named, so the hub's package keeps that unit's request folder shut.
+const HUB_REQUESTS_FIELD = 'X-Tempestas-Hub-Requests';
+const RELEASE_ONLY = 'release-only';
 
 const CONTROLLER_CAUTION =
   'This box also runs the controller, which the upgrade restarts with the hub. Its rules stop meanwhile, and a node that waits longer than its dead-man puts its relays at their fail-safe levels. Relays on this box’s own agent go to theirs while the agent restarts.';
@@ -49,6 +53,7 @@ const AGENT_CAUTION =
 
 interface BoxPackages {
   unitVersion: string | null;
+  doesUnitHoldHubToReleases: boolean;
   hasController: boolean;
   hasAgent: boolean;
 }
@@ -99,7 +104,7 @@ export class BoxUpgradePath extends UpgradePath {
     }
     const upgradeUnit = describeUpgradeUnit(packages.unitVersion);
     const refusals = [
-      this.findUnitRefusal(upgradeUnit),
+      this.findUnitRefusal(upgradeUnit, packages.doesUnitHoldHubToReleases),
       packages.hasController ? await this.findControllerRefusal() : null,
     ];
     return {
@@ -132,7 +137,10 @@ export class BoxUpgradePath extends UpgradePath {
     requestMirrorSync(this.settings, HUB_APP);
   }
 
-  private findUnitRefusal(unit: UpgradeUnit): RequestRefusal | null {
+  private findUnitRefusal(
+    unit: UpgradeUnit,
+    doesUnitHoldHubToReleases: boolean,
+  ): RequestRefusal | null {
     if (unit.version === null) {
       return refuseUpgradeAsUnavailable(
         'This box has no upgrade unit to install a release. Install it with sudo apt install tempestas-upgrade.',
@@ -143,6 +151,13 @@ export class BoxUpgradePath extends UpgradePath {
         ApiErrorCode.UpgradeUnitTooOld,
         HTTP_CONFLICT,
         `This box’s tempestas-upgrade ${unit.version} is older than release requests. Upgrade it first with sudo apt install tempestas-upgrade.`,
+      );
+    }
+    if (!doesUnitHoldHubToReleases) {
+      return new RequestRefusal(
+        ApiErrorCode.UpgradeUnitTooOld,
+        HTTP_CONFLICT,
+        `This box’s tempestas-upgrade ${unit.version} is too old to take a request from the hub. Upgrade it first with sudo apt install tempestas-upgrade.`,
       );
     }
     return null;
@@ -172,6 +187,12 @@ export class BoxUpgradePath extends UpgradePath {
 function findBoxPackages(dpkgStatus: string): BoxPackages {
   return {
     unitVersion: findInstalledVersion(dpkgStatus, UPGRADE_UNIT_PACKAGE),
+    doesUnitHoldHubToReleases:
+      findInstalledField(
+        dpkgStatus,
+        UPGRADE_UNIT_PACKAGE,
+        HUB_REQUESTS_FIELD,
+      ) === RELEASE_ONLY,
     hasController: isPackagePresent(dpkgStatus, SERVER_PACKAGE),
     hasAgent: isPackagePresent(dpkgStatus, AGENT_PACKAGE),
   };
