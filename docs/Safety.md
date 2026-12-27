@@ -328,9 +328,13 @@ Neither automatic alternative is safe: failing everything off can freeze the gre
 heat on can cook it. A human decides. **This is only sound if the alarm is actually visible** — the
 banner is a required part of the feature, not a nice-to-have.
 
-A role whose zone has **no** candidate sensor is different: the engine reads it as `no-sensor`,
-holds its last state, applies no `onStale` and raises no banner. Moving a zone's last reporting node
-out of it does exactly that, so the server refuses such a move with
+A role whose zone has **no** candidate sensor gets the same treatment. Whether its only node moved
+to another zone, was disabled, was never admitted or was deleted, the engine decides an owned role
+with no sensor by its `onStale` (reason `no-sensor` for hold, `no-sensor-failsafe` for on or off),
+logs at ERROR, opens a stale-sensor period and sets `sensorStale`, and the banner says "No sensor
+for heater in Pumphouse" with what each device is doing. No owned role can sit unwatched. A role the
+zone does not own stays a quiet `role-not-owned` and drives nothing. Moving a zone's last reporting
+node out of it is still worth stopping first, so the server refuses such a move with
 `ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, naming the zone and the roles, unless the request
 acknowledges that zone and every one of those roles (`ZoneDepartureGuard`). The check runs on the
 leader with the engine's own sample query and source selection, so a browser's stale copy can only

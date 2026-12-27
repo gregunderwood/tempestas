@@ -223,7 +223,7 @@ describe('describeRolesLeftWithNoSensor', () => {
         DeviceRole.HeatTape,
       ]),
     ).toBe(
-      'Pumphouse\'s Heater and Heat tape will be left with no sensor. They will hold whatever state they are in, and their "If its sensors go quiet" setting will not apply.',
+      'Pumphouse\'s Heater and Heat tape will be left with no sensor. They will each do what their "If its sensors go quiet" setting says, and the banner will stay up until the zone has a sensor again.',
     );
   });
 
@@ -231,7 +231,7 @@ describe('describeRolesLeftWithNoSensor', () => {
     expect(
       describeRolesLeftWithNoSensor('Pumphouse', [DeviceRole.Heater]),
     ).toBe(
-      'Pumphouse\'s Heater will be left with no sensor. It will hold whatever state it is in, and its "If its sensors go quiet" setting will not apply.',
+      'Pumphouse\'s Heater will be left with no sensor. It will do what its "If its sensors go quiet" setting says, and the banner will stay up until the zone has a sensor again.',
     );
   });
 });
