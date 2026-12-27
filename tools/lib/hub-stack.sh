@@ -159,6 +159,20 @@ run_hub_command() {
   (cd "$WORK_DIR" && with_hub_environment node "$CHECKOUT/dist/apps/hub/main.js" "$@")
 }
 
+# For Playwright, which has none of the hub's settings: the same command, with them written in.
+write_hub_command_file() {
+  local command_file="$WORK_DIR/hub-command" environment
+  mapfile -t environment < <(hub_environment)
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'cd %q && exec env' "$WORK_DIR"
+    printf ' %q' "${environment[@]}" node "$CHECKOUT/dist/apps/hub/main.js"
+    echo ' "$@"'
+  } >"$command_file"
+  chmod 700 "$command_file"
+  echo "$command_file"
+}
+
 with_hub_environment() {
   local environment
   mapfile -t environment < <(hub_environment)
@@ -212,10 +226,12 @@ tear_down_hub_stack() {
   exit "$exit_status"
 }
 
-# Playwright against the running hub, its public origin in the variable the config reads, and the fake leaders' control.
+# Playwright against the running hub, its public origin in the variable the config reads, the fake leaders' control, and the hub's shell commands.
 run_playwright_against_hub() {
-  local base_url_variable=$1
+  local base_url_variable=$1 command_file
   shift
+  command_file="$(write_hub_command_file)"
   env "$base_url_variable=$(hub_public_origin)" HUB_FAKE_LEADER_CONTROL_URL="http://127.0.0.1:$LEADER_CONTROL_PORT" \
+    HUB_COMMAND_FILE="$command_file" \
     npx playwright test --config "$PLAYWRIGHT_CONFIG" "$@"
 }

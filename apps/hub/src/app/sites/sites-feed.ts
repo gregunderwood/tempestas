@@ -34,7 +34,7 @@ interface FeedWatcher {
 }
 
 /**
- * Pushes each signed-in person the sites list they may see, whenever a health read changes it.
+ * Pushes each signed-in person the sites list they may see, whenever a health read finds it changed.
  * It is the hub's own socket, on the hub's own address only; a site's subdomain never reaches it.
  */
 @Injectable()

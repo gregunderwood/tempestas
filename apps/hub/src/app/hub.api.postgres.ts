@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import {
   ApiErrorCode,
@@ -25,6 +26,7 @@ import {
   type SiteAnswer,
 } from '../testing/site-client';
 import { hashSecretToken } from './common/secret-tokens';
+import { SiteConnectionsService } from './proxy/site-connections.service';
 import { SITE_COOKIE } from './proxy/site-cookie';
 import {
   type RunningFakeIssuer,
@@ -40,7 +42,7 @@ import { configureHubApp, HUB_APP_OPTIONS } from './hub-app';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './auth/session-cookies';
 import { PeopleService } from './people/people.service';
 import { SiteHealthService } from './sites/site-health.service';
-import { SitesService } from './sites/sites.service';
+import { type RemovedSite, SitesService } from './sites/sites.service';
 
 const DATABASE = 'hub_api';
 const CLIENT_ID = 'hub-api-specs';
@@ -51,10 +53,12 @@ const STRANGER = 'stranger@example.com';
 const HTTP_NO_CONTENT = 204;
 const HTTP_FOUND = 302;
 const REVOKE_IN_FLIGHT_MS = 300;
+const GRANT_IN_FLIGHT_MS = 300;
 const READING_INTERVAL_MS = 100;
 const SOCKET_EVENT_TIMEOUT_MS = 5_000;
 const NORTH_HOST = 'north-greenhouse.localhost';
 const SOUTH_HOST = 'south-greenhouse.localhost';
+const RETIRED_HOST = 'retired-greenhouse.localhost';
 
 type CookieJar = Map<string, string>;
 
@@ -893,6 +897,204 @@ describe('the hub API, signed in through the fake issuer', () => {
       expect(owners.find((site) => site.slug === 'taldain')?.status.reach).toBe(
         'unreachable',
       );
+    });
+
+    describe('when the site is removed from a shell', () => {
+      const RETIRED = 'retired-greenhouse';
+
+      beforeEach(async () => {
+        await enterRetired();
+        await grantWatcher(RETIRED);
+      });
+
+      afterEach(async () => {
+        await app
+          .get(DataSource)
+          .query('DELETE FROM sites WHERE slug = $1', [RETIRED]);
+      });
+
+      function enterRetired(): Promise<unknown> {
+        return app.get(SitesService).enter({
+          slug: RETIRED,
+          displayName: 'Retired greenhouse',
+          leaderAddress: '127.0.0.1',
+        });
+      }
+
+      // Its own application, as the shell command's process has, so nothing it announces reaches the serving hub.
+      async function removeFromShell(slug: string): Promise<RemovedSite> {
+        const shell = await NestFactory.createApplicationContext(AppModule, {
+          logger: false,
+        });
+        try {
+          return await shell.get(SitesService).remove(slug);
+        } finally {
+          await shell.close();
+        }
+      }
+
+      async function openSite(slug: string, host: string): Promise<string> {
+        const { ticket } = await issueTicket(slug);
+        const cookie = readSiteCookie(await enter(host, ticket));
+        if (!cookie) {
+          throw new Error(`No site cookie was set for ${slug}`);
+        }
+        return cookie;
+      }
+
+      function readNodes(host: string, cookie: string): Promise<SiteAnswer> {
+        return requestSite(port, host, {
+          path: '/api/nodes',
+          headers: { cookie },
+        });
+      }
+
+      async function countRowsAbout(table: string): Promise<number> {
+        const [{ count }] = (await app.get(DataSource).query(
+          `SELECT count(*)::int AS count FROM ${table}
+             WHERE site_id NOT IN (SELECT id FROM sites)`,
+        )) as { count: number }[];
+        return count;
+      }
+
+      async function listOwnerSites(): Promise<HubSite[]> {
+        return (await (await request('/api/sites', owner)).json()) as HubSite[];
+      }
+
+      it('lets nobody reach its leader: not with an old cookie, an unused ticket or a new one', async () => {
+        const oldCookie = await openSite(RETIRED, RETIRED_HOST);
+        const unused = await issueTicket(RETIRED);
+        expect((await readNodes(RETIRED_HOST, oldCookie)).status).toBe(200);
+        leader.requests.length = 0;
+
+        expect(await removeFromShell(RETIRED)).toEqual({
+          site: {
+            slug: RETIRED,
+            displayName: 'Retired greenhouse',
+            leaderAddress: '127.0.0.1',
+          },
+          formerViewerEmails: [WATCHER],
+        });
+
+        const refused = await readNodes(RETIRED_HOST, oldCookie);
+        expect(refused.status).toBe(404);
+        expect(JSON.parse(refused.body)).toMatchObject({
+          code: ApiErrorCode.NotFound,
+        });
+        expect((await enter(RETIRED_HOST, unused.ticket)).status).toBe(404);
+        const asked = await request(`/api/sites/${RETIRED}/ticket`, watcher, {
+          method: 'POST',
+        });
+        expect(asked.status).toBe(404);
+        const certificate = await request(
+          `/internal/tls-allowed?domain=${RETIRED_HOST}`,
+        );
+        expect(certificate.status).toBe(404);
+        expect(leader.requests).toEqual([]);
+      });
+
+      it('closes a dashboard left open on it at the next sweep, and leaves another site open', async () => {
+        const retiredSocket = connectWebSocket(
+          RETIRED_HOST,
+          await openSite(RETIRED, RETIRED_HOST),
+        );
+        const northSocket = connectWebSocket(NORTH_HOST, await enterNorth());
+        await waitForEvent(retiredSocket, REALTIME_EVENTS.readingLatest);
+        await waitForEvent(northSocket, REALTIME_EVENTS.readingLatest);
+        await removeFromShell(RETIRED);
+        const disconnected = waitForEvent(retiredSocket, 'disconnect');
+        await app.get(SiteConnectionsService).sweep();
+        await disconnected;
+        await waitForEvent(northSocket, REALTIME_EVENTS.readingLatest);
+        expect(northSocket.connected).toBe(true);
+      });
+
+      it('leaves no grant, history, ticket or health behind, and its contract is no longer listed', async () => {
+        await issueTicket(RETIRED);
+        await app.get(SiteHealthService).refreshAll();
+        const before = await listOwnerSites();
+        expect(
+          before.find((site) => site.slug === RETIRED)?.status.hubContract,
+        ).toBe('1.1');
+        await removeFromShell(RETIRED);
+        for (const table of [
+          'site_grants',
+          'site_grant_events',
+          'site_health',
+        ]) {
+          expect(await countRowsAbout(table)).toBe(0);
+        }
+        const tickets: unknown[] = await app
+          .get(DataSource)
+          .query('SELECT id FROM site_tickets WHERE site_slug = $1', [RETIRED]);
+        expect(tickets).toEqual([]);
+        expect(await listOwnerSites()).toEqual(
+          before.filter((site) => site.slug !== RETIRED),
+        );
+        leader.requests.length = 0;
+        await app.get(SiteHealthService).refreshAll();
+        expect(leader.requests).toHaveLength(2);
+      });
+
+      it('brings no old access back when the same name is entered again', async () => {
+        const oldCookie = await openSite(RETIRED, RETIRED_HOST);
+        const { ticket } = await issueTicket(RETIRED);
+        await removeFromShell(RETIRED);
+        await enterRetired();
+        leader.requests.length = 0;
+        expect((await readNodes(RETIRED_HOST, oldCookie)).status).toBe(403);
+        expectRefusedHandOff(await enter(RETIRED_HOST, ticket));
+        const asked = await request(`/api/sites/${RETIRED}/ticket`, watcher, {
+          method: 'POST',
+        });
+        expect(asked.status).toBe(403);
+        expect(leader.requests).toEqual([]);
+      });
+
+      it('says no site has that name when asked again, and changes nothing', async () => {
+        await removeFromShell(RETIRED);
+        const before = await listOwnerSites();
+        for (const slug of [RETIRED, 'nowhere']) {
+          await expect(removeFromShell(slug)).rejects.toThrow(
+            `No site is called ${slug}`,
+          );
+        }
+        expect(await listOwnerSites()).toEqual(before);
+      });
+
+      it('waits for a grant in flight, then ends that one too', async () => {
+        await revokeWatcher(RETIRED);
+        const grantInFlight = app.get(DataSource).createQueryRunner();
+        await grantInFlight.startTransaction();
+        await grantInFlight.query(
+          `INSERT INTO site_grants (site_id, person_id, role)
+             SELECT id, $1, 'viewer' FROM sites WHERE slug = $2`,
+          [watcherId, RETIRED],
+        );
+        const removal = removeFromShell(RETIRED);
+        await new Promise((resolve) => setTimeout(resolve, GRANT_IN_FLIGHT_MS));
+        await grantInFlight.commitTransaction();
+        await grantInFlight.release();
+        expect((await removal).formerViewerEmails).toEqual([WATCHER]);
+        expect(await countRowsAbout('site_grants')).toBe(0);
+      });
+
+      it('answers a grant that waited for the removal with 404', async () => {
+        const removalInFlight = app.get(DataSource).createQueryRunner();
+        await revokeWatcher(RETIRED);
+        await removalInFlight.startTransaction();
+        await removalInFlight.query('DELETE FROM sites WHERE slug = $1', [
+          RETIRED,
+        ]);
+        const granting = request(`/api/sites/${RETIRED}/grants`, owner, {
+          method: 'POST',
+          body: JSON.stringify({ email: WATCHER, role: 'viewer' }),
+        });
+        await new Promise((resolve) => setTimeout(resolve, GRANT_IN_FLIGHT_MS));
+        await removalInFlight.commitTransaction();
+        await removalInFlight.release();
+        expect((await granting).status).toBe(404);
+      });
     });
 
     it('pushes the signed-in watcher their sites over the sites feed, and only from the hub’s own pages', async () => {
