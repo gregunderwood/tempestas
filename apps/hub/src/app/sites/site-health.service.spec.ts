@@ -16,6 +16,7 @@ import {
   type HubRepositories,
 } from '../../testing/hub.fixtures';
 import type { HubConfig } from '../config/hub-config';
+import { QueryFailedError } from 'typeorm';
 import { SiteHealthService } from './site-health.service';
 
 const LEADER_ADDRESS = '127.0.0.1';
@@ -37,6 +38,14 @@ const CONTRACT_WITHOUT_RELEASE: FakeLeaderHealth = {
   availableRelease: null,
   reportedFields: 'hub-contract',
 };
+
+const SITE_IS_GONE = new QueryFailedError(
+  'INSERT INTO site_health',
+  [],
+  Object.assign(new Error('violates foreign key constraint'), {
+    code: '23503',
+  }),
+);
 
 describe('SiteHealthService, reading leaders over the tailnet', () => {
   const leaders: RunningFakeLeader[] = [];
@@ -220,6 +229,65 @@ describe('SiteHealthService, reading leaders over the tailnet', () => {
       productVersion: '0.4.0',
       availableRelease: null,
     });
+  });
+
+  it('says it changed when a site is removed, though no other site reports anything new', async () => {
+    await startLeader(BEHIND_A_RELEASE);
+    tables.sites.rows.push(
+      buildSite({
+        id: 'site-south',
+        slug: 'south-greenhouse',
+        leaderAddress: LEADER_ADDRESS,
+      }),
+    );
+    await health.refreshAll();
+    const announced = vi.fn();
+    health.onChange(announced);
+    await health.refreshAll();
+    expect(announced).not.toHaveBeenCalled();
+    await tables.sites.delete({ id: 'site-south' });
+    await health.refreshAll();
+    expect(announced).toHaveBeenCalledTimes(1);
+    await health.refreshAll();
+    expect(announced).toHaveBeenCalledTimes(1);
+  });
+
+  it('still keeps and announces the other sites when one is removed while its leader is read', async () => {
+    const leader = await startLeader(BEHIND_A_RELEASE);
+    tables.sites.rows.push(
+      buildSite({
+        id: 'site-south',
+        slug: 'south-greenhouse',
+        leaderAddress: LEADER_ADDRESS,
+      }),
+    );
+    await health.refreshAll();
+    const announced = vi.fn();
+    health.onChange(announced);
+    leader.changeHealth({ productVersion: '0.4.0', availableRelease: null });
+    await tables.siteHealth.delete({ siteId: 'site-south' });
+    const keepHealth = tables.siteHealth.upsert.bind(tables.siteHealth);
+    vi.spyOn(tables.siteHealth, 'upsert').mockImplementation(
+      async (record, conflictColumns) => {
+        if (record.siteId === 'site-south') {
+          throw SITE_IS_GONE;
+        }
+        await keepHealth(record, conflictColumns);
+      },
+    );
+    await health.refreshAll();
+    expect(announced).toHaveBeenCalledTimes(1);
+    expect(tables.siteHealth.rows).toMatchObject([
+      { siteId: 'site-taldain', productVersion: '0.4.0' },
+    ]);
+  });
+
+  it('fails the round when the database refuses a record for any other reason', async () => {
+    await startLeader(BEHIND_A_RELEASE);
+    vi.spyOn(tables.siteHealth, 'upsert').mockRejectedValueOnce(
+      new Error('the database is away'),
+    );
+    await expect(health.refreshAll()).rejects.toThrow('the database is away');
   });
 
   it('keeps announcing to the other listeners when one fails', async () => {

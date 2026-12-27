@@ -243,7 +243,9 @@ to `patji`, with the password unchanged, and `pumphouse` is now refused.) The
 zone came from a reviewed SQL script, `tools/frost-protection-zone.sql`, and evaluated as
 `no-sensor` until the node existed. That script is gone: the same rules are now the **Frost
 protection** template, applied from the zones page (see
-[Rules and Climate](Rules%20and%20Climate.md#rule-templates)).
+[Rules and Climate](Rules%20and%20Climate.md#rule-templates)). A zone with no sensor for a role it
+owns now applies the role's `onStale` and raises the banner, so Frost protection applied before the
+node exists runs both loads; see [Rules and Climate](Rules%20and%20Climate.md#the-no-ops-and-the-stale-cases).
 
 Two things were found on the way. `tools/deploy.sh` refused to deploy because a browser tab
 held a client socket on :7000; it now checks listeners only. And the Provisioning advice to

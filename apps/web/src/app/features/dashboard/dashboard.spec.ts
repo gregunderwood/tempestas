@@ -105,6 +105,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     at: NOW.toISOString(),
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],
@@ -383,6 +384,22 @@ describe('Dashboard hero', () => {
     expect(page.querySelector('.hero__state')?.textContent).toContain(
       'Sensors quiet in pumphouse',
     );
+  });
+
+  it('names the zone with no sensor for a role it drives, apart from quiet sensors', () => {
+    const evaluation = pumphouseEvaluation({
+      rolesWithNoSensor: [DeviceRole.Heater],
+    });
+    const { page } = renderDashboard({
+      cycle: cycleOf([evaluation]),
+      status: statusOf({
+        sensorStale: true,
+        rolesWithNoSensor: [DeviceRole.Heater],
+      }),
+    });
+    const state = page.querySelector('.hero__state')?.textContent ?? '';
+    expect(state).toContain('No sensor for heater in pumphouse');
+    expect(state).not.toContain('Sensors quiet');
   });
 
   it('shows an em-dash for nodes online before the first status', () => {

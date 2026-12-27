@@ -41,6 +41,7 @@ describe('SiteHandOffService redeeming a ticket', () => {
       tables.sites.asRepository(),
       tables.grants.asRepository(),
       tables.siteHealth.asRepository(),
+      tables.dataSource,
     );
     grants = new GrantsService(
       sites,

@@ -252,6 +252,9 @@ Removing a line from a node's configuration does not make its load safe. The age
 it, but the pad keeps its last level until the board restarts, and then takes its power-on
 default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
 `gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
+Once it has restarted without the line, the agent clears that line's retained `gpio/state`, so
+no one is shown a level for a relay nothing drives; it clears only lines it no longer claims, and
+touches no pin to do it. That changes what is shown, not the pad.
 
 Only the leader server publishes `config`, and only for `POST /api/nodes/:id/configuration`,
 which names the sensor and lines the operator confirmed and is refused if the server would now
@@ -340,9 +343,13 @@ Neither automatic alternative is safe: failing everything off can freeze the gre
 heat on can cook it. A human decides. **This is only sound if the alarm is actually visible** — the
 banner is a required part of the feature, not a nice-to-have.
 
-A role whose zone has **no** candidate sensor is different: the engine reads it as `no-sensor`,
-holds its last state, applies no `onStale` and raises no banner. Moving a zone's last reporting node
-out of it does exactly that, so the server refuses such a move with
+A role whose zone has **no** candidate sensor gets the same treatment. Whether its only node moved
+to another zone, was disabled, was never admitted or was deleted, the engine decides an owned role
+with no sensor by its `onStale` (reason `no-sensor` for hold, `no-sensor-failsafe` for on or off),
+logs at ERROR, opens a stale-sensor period and sets `sensorStale`, and the banner says "No sensor
+for heater in Pumphouse" with what each device is doing. No owned role can sit unwatched. A role the
+zone does not own stays a quiet `role-not-owned` and drives nothing. Moving a zone's last reporting
+node out of it is still worth stopping first, so the server refuses such a move with
 `ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, naming the zone and the roles, unless the request
 acknowledges that zone and every one of those roles (`ZoneDepartureGuard`). The check runs on the
 leader with the engine's own sample query and source selection, so a browser's stale copy can only
@@ -507,8 +514,9 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    publish `config`, which claims pins; see [Who may claim a pin](#who-may-claim-a-pin). Each node holds its own
    `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
    `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A follower's server logs in
-   as `<host>-server` with the role `tempestas-follower-server` made by hand on the leader as
-   [Packages](Infrastructure/Packages.md) says. That role reads the whole tree and publishes
+   as `<host>-server` with the role `tempestas-follower-server`, made on the leader by hand as
+   [Packages](Infrastructure/Packages.md) says or by the
+   [broker-login helper](#the-broker-login-helper). That role reads the whole tree and publishes
    **only** the hello request, so promoting a follower takes a credential change as well as config.
    A packaged box does not know its interface's name, so its listener is on every interface, with
    `allow_anonymous false` still ahead of it.
@@ -526,6 +534,56 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    CO2 generator.
 4. **Keep the global throttler.** It protects against a runaway client loop, which is the failure
    that actually happens on a home LAN.
+
+## The broker-login helper
+
+A box that joins needs its own broker login, made by the leader while it runs. The broker's admin
+login can make any login with any role, so it stays root's alone, in
+`/etc/tempestas/broker-admin.options`, `0600 root`. **The server never holds it.** It asks a narrow
+root helper instead, the same shape as the upgrade unit: a request file in a folder only the
+`tempestas` user and root can write, a path unit, and a oneshot service. How it runs is in
+[Packages](Infrastructure/Packages.md#making-a-boxs-login-while-the-leader-runs).
+
+The helper does exactly three things, for one named box: make a login, replace its password, or
+remove it, as a node's login with the box's own `tempestas-node-<box>` role, or as a follower
+server's `<box>-server` login with the shared, read-only `tempestas-follower-server` role.
+
+It refuses, and changes nothing in the broker, when:
+
+- **the kind is anything but `node` or `follower`**, so no request can ask for the leader server's
+  role, the admin role or any other;
+- **the box's name is not lower-case letters, digits and `-`**, at most 63 characters, or **is or
+  begins with `tempestas`**, which covers `tempestas-admin`, `tempestas-server` and a follower
+  `tempestas` whose login would be `tempestas-server`, or **ends in `-server`**, which a follower's
+  login uses;
+- **the login is this box's own**: its agent's or its server's, which only its install changes;
+- **make finds the login already there**, unless the request is to replace it, and **replace or
+  remove finds none**;
+- **the login holds any role or group but its kind's**, so a login made by hand with more rights
+  is never handed to the server;
+- **the role holds any permission but its kind's**, so a role widened by hand never reaches a new
+  login, though one an older release made with fewer is filled in, or **a node's role is held by
+  any other client or group**, so it is never shared or deleted from under them;
+- **the box does not lead on its own broker**, or that broker was set up by hand;
+- **the request is not one plain file of one printable line** in the expected form, at most 256
+  bytes. It is moved out of the `tempestas` user's folder before it is read, so it cannot be
+  swapped as the helper reads it.
+
+**A make that fails part-way deletes the login and role it made**, whether the broker refused a
+step, a step failed, or the unit's timeout stopped it, so it changes nothing, as a refusal does, and
+the server can ask again.
+
+**A new password reaches the server once.** The helper writes it to a file of its own, readable by
+the `tempestas` user alone, and the server deletes it as soon as it has read it. It is given to
+`mosquitto_ctrl` on standard input, never on a command line, and neither the status file nor any
+log line carries it. The bench's `leak-check` looks for every password it was handed in the
+journal and `/var/log` after a run.
+
+⚠ **The broker password crosses the LAN in clear when a box later fetches it** with its join code,
+as every MQTT login on the plain listener already does. That is the posture of
+[Authentication is an interlock](#authentication-is-an-interlock-not-security): a home LAN, not
+security against someone already on it. What a box installs stays protected by the signed apt
+index.
 
 ## The hub's way in from the internet
 
@@ -571,6 +629,11 @@ leader answers can set a cookie on the site.
 - **Ending access closes what is open.** A revoke, the owner ending a session, or signing out
   closes that person's WebSockets and in-flight polls on that site at once. A sweep every 30
   seconds closes anything whose access has lapsed by other means, such as the cookie's expiry.
+- **Removing a site ends everyone's access to it.** `remove-site` deletes the site, its grants and
+  its unused tickets in one transaction, and from then on the hub passes no new request to that
+  site's leader: its address answers 404 to any cookie or ticket. The command runs in its own
+  process, so a dashboard already open there is closed by the 30-second sweep, not at once.
+  Entering the same name again gives nobody their old access back.
 - **The hub's context path never reaches the leader, and names only what the person may see.**
   `GET /.hub/context` on a site's subdomain is answered by the hub itself, after the same live
   viewer check as every other request there, so signed out, revoked or with another site's cookie
@@ -581,10 +644,13 @@ leader answers can set a cookie on the site.
 - **No code path grants or proxies `operator`.** `HUB_SITE_ROLES` is `['viewer']`, and the
   database, the API and the grants service each refuse any other role.
 
-**The tailnet keeps the hub to one port on the leader.** The hub's host joins as `tag:hub`, and
+**The tailnet keeps the hub to one port on each leader.** The hub's host joins as `tag:hub`, and
 the policy in [Hub](Infrastructure/Hub.md#the-tailnet) grants `tag:hub` only `tcp:7000` on the
-leader: not the broker on 1883, not SSH, not Postgres, not the apt mirror. Nothing may reach
-`tag:hub`. The policy's own tests refuse to save a change that breaks either half.
+leader of each site it serves: not the broker on 1883, not SSH, not Postgres, not the apt mirror.
+Nothing may reach `tag:hub`. The policy's own tests refuse to save a change that breaks either half.
+The policy is changed by hand: after `remove-site`, the retired box's grant stays until the owner
+[takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves to the
+test's `deny`. Until then only the hub's own code keeps it from that box.
 
 **The hub's own health read only looks, and carries nobody.** Every few minutes the hub asks each
 leader `GET /api/health` on its own account, to show the site's version on the sites list. That
@@ -604,11 +670,13 @@ Proven by [viewer-rule.spec.ts](../apps/hub/src/app/proxy/viewer-rule.spec.ts),
 [site-proxy.spec.ts](../apps/hub/src/app/proxy/site-proxy.spec.ts), with a fake leader that
 logs every request it receives,
 [hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), which runs the whole path against
-real Postgres, [site-access.service.spec.ts](../apps/hub/src/app/proxy/site-access.service.spec.ts)
+real Postgres and removes a site from an application of its own, as the shell command is,
+[site-connections.service.spec.ts](../apps/hub/src/app/proxy/site-connections.service.spec.ts) for
+the sweep, [site-access.service.spec.ts](../apps/hub/src/app/proxy/site-access.service.spec.ts)
 for the context's sites, the [hand-off](../apps/hub/src/app/sites/site-hand-off.service.spec.ts) and
 [grants](../apps/hub/src/app/sites/grants.service.spec.ts) specs, and
 [run-locally.sh](../deploy/hub/run-locally.sh), which runs the release's own images and
-Caddyfile and checks the leader's log for the refused change.
+Caddyfile, checks the leader's log for the refused change, and removes a site.
 
 ## Only production reaches real equipment
 

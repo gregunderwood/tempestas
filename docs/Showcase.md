@@ -87,8 +87,9 @@ page parts, the demos, and the scenario comparison.
 [../ptah.config.json](../ptah.config.json) tells ptah:
 
 - **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck, the demo
-  config's box check, [../tools/check-demo-box-rule.sh](../tools/check-demo-box-rule.sh), and
-  `ptah doctor`, and the `gate` check `present` waits for.
+  config's box check, [../tools/check-demo-box-rule.sh](../tools/check-demo-box-rule.sh), the demo
+  names' check, [../tools/check-demo-names.sh](../tools/check-demo-names.sh), and `ptah doctor`,
+  and the `gate` check `present` waits for. The names' check also runs in the Gate workflow.
 - **The safety doc and its triggers**: [Safety.md](Safety.md), read first by the planner and the
   reviewer, and a safety item made mandatory, when a change touches anything Safety.md governs:
   the hardware seam, devices, rules, node admission, readings, the server's `postinst`, either
@@ -208,6 +209,10 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
 - **A demo file names a timelapsed demo's mp4 itself**, as `demos/<name>/<name>.mp4`. A demo
   that waits with `timelapse: true`, as admit-the-box does, also leaves `<name>.realtime.mp4`
   beside it, and `ptah demo` refuses a bare `demos/<name>` folder that holds two videos.
+- **A demo never shares its name with a walkthrough**, of any app. A stack walkthrough clears data a
+  real box must keep, so ptah refuses its name with `--box`, even when a demo has that name too.
+  Name the stack's rehearsal of a demo after it, as `claim-the-relay-lines-on-the-stack` is.
+  [../tools/check-demo-names.sh](../tools/check-demo-names.sh) fails the gate on a shared name.
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
 - **Purge the box with one command.**
@@ -286,6 +291,22 @@ ptah demo install           # join it and publish its player under the PR media 
 ```
 
 The published copy expires with the PR media, after 180 days; publishing it again renews it.
+
+The whole install, from the first controller to the last box joined, is the demo file
+[../apps/web-e2e/src/demos/full-install.demo.json](../apps/web-e2e/src/demos/full-install.demo.json).
+Each step's issue adds its clip there as a chapter, recorded on the box from where the chapter
+before left it. Chapter 3, `claim-the-relay-lines`, claims the dev box's relay lines, so it takes
+the cut-off level the owner chose for the HPS lights, the MH light and the fans, and refuses to
+start without all three:
+
+```bash
+TEMPESTAS_DEMO_HPS_CUT_OFF=<On|Off> TEMPESTAS_DEMO_MH_CUT_OFF=<On|Off> TEMPESTAS_DEMO_FANS_CUT_OFF=<On|Off> ptah walkthrough --local --box http://taldain:7000 claim-the-relay-lines
+```
+
+Its scenes are shared with the stack walkthrough `claim-the-relay-lines-on-the-stack`, in
+[../apps/web-e2e/src/support/claim-the-relay-lines.ts](../apps/web-e2e/src/support/claim-the-relay-lines.ts),
+so the stack exercises every step the box's clip records. Disconnect every load before recording
+it: it switches each line on and off once.
 
 ## Comparing scenarios
 

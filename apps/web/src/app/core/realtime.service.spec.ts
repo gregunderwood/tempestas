@@ -32,6 +32,7 @@ function statusSentAt(sentAt: string): SystemStatus {
     at: '2026-11-20T21:13:55.000Z',
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],

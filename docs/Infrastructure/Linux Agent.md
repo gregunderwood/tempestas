@@ -467,6 +467,19 @@ restart. So every path that changes a line publishes it, through one method — 
 - **on entering the failsafe**, via `enter_failsafe`, which orders it deliberately: **hardware,
   then state, then alarm**, so anything reacting to the alarm already has the truth.
 
+A line the leader's settings no longer claim gets the opposite: its retained `gpio/state` is
+**cleared**, with an empty retained message, so a fresh subscriber no longer reads a level nobody
+drives. When the agent saves new settings it records, as `removed_lines` in the saved file, each
+line the settings saved before them claimed, or that it had still to clear, that the new ones do
+not. After restarting into them it clears each of those on connect, once the claimed lines have
+reported, and never one it claims again. A clear that does not leave the node is tried again on
+the next connect; settings it already runs, which cost no restart, clear theirs at once. The
+saved file keeps `removed_lines` until the next settings, so each later start clears them again,
+which is harmless. A first boot, and an agent run from `agent.toml`, clear nothing. Clearing
+only stops the leader showing a stale level: the pad keeps its last level until the board
+restarts, as [Safety](../Safety.md#who-may-claim-a-pin) says. `tools/line-removal-bench.sh` shows
+it on simulated GPIO against a throwaway broker.
+
 The level published is read back from the pad, never from intent, and an unreadable pad is published
 as `known: false` with a null level. Unknown is not off.
 

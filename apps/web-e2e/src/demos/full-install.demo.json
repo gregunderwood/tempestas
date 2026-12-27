@@ -1,0 +1,24 @@
+{
+  "title": "Installing tempestas, from a fresh Pi to the whole greenhouse",
+  "chapters": [
+    {
+      "card": "Install the first controller",
+      "narration": "Start with a Raspberry Pi running Raspberry Pi OS. One install turns it into the first controller, with its own database, broker and web app.",
+      "clips": ["terminal/install-first-controller"]
+    },
+    {
+      "card": "Admit the box, its sensor and the greenhouse zone",
+      "narration": "Open the web app on the box. Admit its agent, choose the sensor it reads, and send the configuration. The box accepts it, and readings start. A zone is the space the rules look after. Create the greenhouse, then put the box in it, so its readings count for the greenhouse's rules.",
+      "clips": [
+        "demos/admit-the-box/admit-the-box.mp4",
+        "demos/create-the-greenhouse-zone/create-the-greenhouse-zone.mp4",
+        "demos/put-the-box-in-the-greenhouse/put-the-box-in-the-greenhouse.mp4"
+      ]
+    },
+    {
+      "card": "Claim the relay lines",
+      "narration": "Each load the box drives becomes a device: the pin its relay is on, what on means for that relay, and what the load does if the box is cut off from the server. Send the lines to the box, which confirms it holds them, then switch each load on and off once from the Devices page, and leave it off until the rules are set.",
+      "clips": ["demos/claim-the-relay-lines/claim-the-relay-lines.mp4"]
+    }
+  ]
+}

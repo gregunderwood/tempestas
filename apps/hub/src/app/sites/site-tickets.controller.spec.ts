@@ -53,6 +53,7 @@ describe('SiteTicketsController', () => {
       tables.sites.asRepository(),
       tables.grants.asRepository(),
       tables.siteHealth.asRepository(),
+      tables.dataSource,
     );
     grants = new GrantsService(
       sites,

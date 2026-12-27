@@ -12,6 +12,7 @@ import {
   startLeader,
   stopLeader,
 } from '../support/fake-leaders';
+import { changingFirst } from '../support/off-page-change';
 import { walkthrough } from '../support/walkthrough';
 
 const UPGRADING_SITE = 'south-greenhouse';
@@ -32,20 +33,6 @@ function statusOf(displayName: string): Target {
       .getByRole('listitem')
       .filter({ hasText: displayName })
       .locator('.site-status');
-}
-
-// ptah has no step that acts off the page, so the change starts when the recorder first looks for what it changes.
-function changingFirst(change: () => Promise<void>, target: Target): Target {
-  let hasChanged = false;
-  return (page) => {
-    if (!hasChanged) {
-      hasChanged = true;
-      void change().catch((error: unknown) =>
-        console.error(`The fake leader change failed: ${String(error)}`),
-      );
-    }
-    return target(page);
-  };
 }
 
 function signInAs(name: string): Step[] {

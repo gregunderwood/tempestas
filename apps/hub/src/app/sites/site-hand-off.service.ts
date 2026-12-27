@@ -10,9 +10,9 @@ import {
   type TicketHolder,
   type TicketRefusal,
 } from '../tickets/site-tickets.service';
-import { siteNotFound } from './grants.service';
 import { SiteEntity, SiteGrantEntity } from './models';
 import { buildSiteEnterUrl } from './site-address';
+import { siteNotFound } from './site-not-found';
 import { SitesService } from './sites.service';
 
 export type HandOffRefusal = TicketRefusal | 'no-live-grant';
