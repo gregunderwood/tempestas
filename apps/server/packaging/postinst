@@ -2,6 +2,7 @@
 set -e
 . /usr/share/debconf/confmodule
 . /usr/lib/tempestas/apt-source.sh
+. /usr/lib/tempestas/broker-logins/broker-roles.sh
 
 ACTION="$1"
 PREVIOUS_VERSION="${2:-}"
@@ -23,28 +24,24 @@ SERVER_UNIT=tempestas-server.service
 HEALTH_WAIT_SECONDS=60
 POSTGRES_WAIT_SECONDS=30
 PACKAGED_UNIT_DIRECTORY=/usr/lib/systemd/system
-PACKAGED_UNITS="tempestas-server.service tempestas-migrate@show.service tempestas-backup.service"
+PACKAGED_UNITS="tempestas-server.service tempestas-migrate@show.service tempestas-backup.service tempestas-broker-login.path tempestas-broker-login.service"
+BROKER_LOGIN_WATCHER=tempestas-broker-login.path
+BROKER_LOGIN_STATE_DIRECTORY=/var/lib/tempestas-broker-logins
+BROKER_LOGIN_WATCHER_ENABLED_MARKER=$BROKER_LOGIN_STATE_DIRECTORY/watcher-enabled-once
 EXIT_MIGRATIONS_PENDING=3
 EXIT_IRREVERSIBLE_MIGRATIONS_PENDING=4
 EXIT_MIGRATIONS_APPLIED_BUT_NOT_RECORDED=5
 GENERATED_PASSWORD_PATTERN='^[A-Za-z0-9]+$'
 LOCAL_BROKER_URL=mqtt://127.0.0.1:1883
-MQTT_ROOT=tempestas/v1
 BROKER_UNIT=mosquitto.service
 BROKER_SETTINGS_DIRECTORY=/etc/mosquitto/conf.d
 BROKER_SETTINGS_FILE=$BROKER_SETTINGS_DIRECTORY/tempestas.conf
 BROKER_MAIN_SETTINGS_FILE=/etc/mosquitto/mosquitto.conf
 BROKER_LOGINS_FILE=/var/lib/mosquitto/dynamic-security.json
-BROKER_ADMIN_OPTIONS_FILE=$CONFIG_DIRECTORY/broker-admin.options
-BROKER_ADMIN_USERNAME=tempestas-admin
 BROKER_WAIT_SECONDS=30
-SERVER_BROKER_USERNAME=tempestas-server
-LEADER_SERVER_ROLE=tempestas-leader-server
-NODE_ROLE_PREFIX=tempestas-node-
 AGENT_ENVIRONMENT_FILE=$CONFIG_DIRECTORY/agent.env
 AGENT_UNIT=tempestas-agent.service
 AGENT_CONFIG_FILE=$CONFIG_DIRECTORY/agent.toml
-NODE_ID_PATTERN='^[a-z0-9][a-z0-9-]*$'
 BROKER_SETTINGS_HEADER="# Written by tempestas-server's install, which rewrites it. Why each line: docs/Safety.md."
 MIRROR_WAIT_SECONDS=5
 
@@ -65,6 +62,28 @@ create_directories() {
   fi
   install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY"
   install -d -m 0700 -o postgres -g postgres "$BACKUP_DIRECTORY"
+  create_broker_login_directories
+}
+
+# Root's folder, so the tempestas user cannot swap what root writes through; only requests/ and passwords/ are its own.
+create_broker_login_directories() {
+  install -d -m 0755 -o root -g root "$BROKER_LOGIN_STATE_DIRECTORY"
+  install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$BROKER_LOGIN_STATE_DIRECTORY/requests"
+  install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$BROKER_LOGIN_STATE_DIRECTORY/passwords"
+}
+
+# Enabled once, on the first install that has it, so a watcher turned off by hand stays off.
+enable_broker_login_watcher_once() {
+  if [ ! -e "$BROKER_LOGIN_WATCHER_ENABLED_MARKER" ]; then
+    systemctl enable --quiet "$BROKER_LOGIN_WATCHER"
+    touch "$BROKER_LOGIN_WATCHER_ENABLED_MARKER"
+  fi
+}
+
+restart_broker_login_watcher_if_enabled() {
+  if systemctl is-enabled --quiet "$BROKER_LOGIN_WATCHER"; then
+    systemctl restart "$BROKER_LOGIN_WATCHER"
+  fi
 }
 
 is_systemd_running() {
@@ -118,10 +137,6 @@ are_answers_plain() {
 
 read_existing_setting() {
   read_setting_from "$SERVER_ENVIRONMENT_FILE" "$1"
-}
-
-generate_password() {
-  head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32
 }
 
 reuse_or_generate_password() {
@@ -553,30 +568,6 @@ create_broker_logins_once() {
   chmod 0600 "$BROKER_LOGINS_FILE"
 }
 
-# mosquitto_ctrl exits 0 even when the broker refuses or never answers, so its output is what says whether it worked.
-read_broker_answer() {
-  mosquitto_ctrl -o "$BROKER_ADMIN_OPTIONS_FILE" dynsec "$@" 2>&1 || echo "Error: mosquitto_ctrl failed"
-}
-
-is_refusal() {
-  case "$1" in
-    *"Error:"* | *"Connection error"*) return 0 ;;
-  esac
-  return 1
-}
-
-run_broker_command() {
-  broker_answer="$(read_broker_answer "$@")"
-  if is_refusal "$broker_answer"; then
-    fail_broker_step "The broker refused $1 $2: $(printf '%s\n' "$broker_answer" | grep -E 'Error:|Connection error')"
-  fi
-}
-
-# Only an answer counts: a broker still on its defaults, without the plugin, says nothing at all.
-does_broker_accept_admin() {
-  read_broker_answer getDefaultACLAccess </dev/null | grep -q publishClientSend
-}
-
 # A broker already running on these settings is left up, so its clients stay connected through an update.
 start_broker() {
   systemctl enable --quiet "$BROKER_UNIT"
@@ -597,76 +588,6 @@ wait_for_broker() {
     sleep 1
     waited_seconds=$((waited_seconds + 1))
   done
-}
-
-has_broker_role() {
-  ! is_refusal "$(read_broker_answer getRole "$1" </dev/null)"
-}
-
-has_broker_client() {
-  ! is_refusal "$(read_broker_answer getClient "$1" </dev/null)"
-}
-
-does_client_hold_role() {
-  read_broker_answer getClient "$1" </dev/null | grep -q "[[:space:]]$2 (priority"
-}
-
-# Only ever adds: a permission dropped from a role here must also be removed from the boxes that have it.
-grant_permission() {
-  broker_answer="$(read_broker_answer addRoleACL "$1" "$2" "$3" allow </dev/null)"
-  case "$broker_answer" in
-    *"already exists"*) return ;;
-  esac
-  if is_refusal "$broker_answer"; then
-    fail_broker_step "The broker refused $2 $3 for $1: $(printf '%s\n' "$broker_answer" | grep -E 'Error:|Connection error')"
-  fi
-}
-
-# Reads "<kind> <topic>" lines; Mosquitto 2.0's roles do not expand %u, so a node's role names its own topics.
-define_role() {
-  role="$1"
-  if ! has_broker_role "$role"; then
-    run_broker_command createRole "$role" </dev/null
-  fi
-  while read -r permission_kind topic; do
-    grant_permission "$role" "$permission_kind" "$topic"
-  done
-}
-
-# It reads every node topic, commands included, so it sees one published by anyone else.
-list_leader_server_permissions() {
-  cat <<PERMISSIONS
-publishClientSend $MQTT_ROOT/server/status
-publishClientSend $MQTT_ROOT/server/hello-request
-publishClientSend $MQTT_ROOT/node/+/gpio/set
-publishClientSend $MQTT_ROOT/node/+/control/heartbeat
-publishClientSend $MQTT_ROOT/node/+/update
-publishClientSend $MQTT_ROOT/node/+/config
-publishClientSend $MQTT_ROOT/node/+/reboot
-subscribePattern $MQTT_ROOT/node/+/#
-PERMISSIONS
-}
-
-# A node writes only its own subtree and never a command; server/status lets it fail safe on the server's will.
-list_node_permissions() {
-  node_root="$MQTT_ROOT/node/$1"
-  cat <<PERMISSIONS
-publishClientSend $node_root/hello
-publishClientSend $node_root/status
-publishClientSend $node_root/sensor/+/sample
-publishClientSend $node_root/gpio/result
-publishClientSend $node_root/gpio/state/+
-publishClientSend $node_root/alarm
-publishClientSend $node_root/update/status
-publishClientSend $node_root/config/result
-subscribeLiteral $node_root/gpio/set
-subscribeLiteral $node_root/control/heartbeat
-subscribeLiteral $node_root/update
-subscribeLiteral $node_root/config
-subscribeLiteral $node_root/reboot
-subscribeLiteral $MQTT_ROOT/server/status
-subscribeLiteral $MQTT_ROOT/server/hello-request
-PERMISSIONS
 }
 
 # Setting a password disconnects whoever holds it, so it is set only when it changed.
@@ -917,6 +838,8 @@ configure_server() {
   if is_systemd_running; then
     systemctl daemon-reload
     require_packaged_units
+    enable_broker_login_watcher_once
+    restart_broker_login_watcher_if_enabled
   fi
   if should_write_configuration; then
     wait_for_postgres

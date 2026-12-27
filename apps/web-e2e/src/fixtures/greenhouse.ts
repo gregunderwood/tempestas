@@ -111,6 +111,7 @@ export function buildSystemStatus(now: Date): SystemStatus {
     at: now.toISOString(),
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [
       {
         nodeId: NODE_SLUG,

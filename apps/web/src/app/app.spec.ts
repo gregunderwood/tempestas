@@ -23,6 +23,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     at: '2026-01-10T12:00:00.000Z',
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],
@@ -178,6 +179,7 @@ describe('App shell stale-sensor banner', () => {
     at: '2026-01-10T12:14:00.000Z',
     sensorStale: true,
     staleRoles: ['heater'] as never,
+    rolesWithNoSensor: [],
     quietSensors: [
       {
         nodeId: 'patji',
@@ -190,6 +192,7 @@ describe('App shell stale-sensor banner', () => {
         zoneSlug: 'pumphouse',
         zoneName: 'Pumphouse',
         role: 'heater' as never,
+        cause: 'sensors-quiet',
         desired: 'on',
         devices: [
           { deviceId: 'heater-1', deviceName: 'Heater', outcome: 'applied' },

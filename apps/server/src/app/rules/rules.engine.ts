@@ -7,6 +7,7 @@ import {
   type RuleDecision,
   type RuleReason,
   type RulesInput,
+  type StaleCause,
   type StalePolicy,
 } from '@tempestas/domain';
 import { MINUTES_PER_HOUR } from '../common/time-units';
@@ -25,6 +26,15 @@ export const ROLE_ORDER: readonly DeviceRole[] = [
 ];
 
 type Verdict = { desired: RuleDecision['desired']; reason: RuleReason };
+
+// Losing the last sensor honours the same written onStale as sensors going quiet, under its own reasons.
+const STALE_POLICY_REASONS: Record<
+  StaleCause,
+  { hold: RuleReason; drive: RuleReason }
+> = {
+  'sensors-quiet': { hold: 'sensor-stale', drive: 'stale-failsafe' },
+  'no-sensor': { hold: 'no-sensor', drive: 'no-sensor-failsafe' },
+};
 
 // Pure: time enters as minutesSinceMidnightLocal, never as new Date(). See docs/Rules and Climate.md.
 export function evaluateRules(input: RulesInput): RuleDecision[] {
@@ -48,10 +58,15 @@ export function evaluateRules(input: RulesInput): RuleDecision[] {
 
     const climate = input.climateByRole[role];
     if (input.staleRoles.includes(role)) {
-      return decideStale(role, rule.onStale, climate?.sourceNodeIds ?? []);
+      return applyStalePolicy(
+        role,
+        rule.onStale,
+        'sensors-quiet',
+        climate?.sourceNodeIds ?? [],
+      );
     }
     if (!climate) {
-      return createNoop(role, 'no-sensor', []);
+      return applyStalePolicy(role, rule.onStale, 'no-sensor', []);
     }
 
     return {
@@ -89,15 +104,17 @@ function applyRule(
   }
 }
 
-function decideStale(
+function applyStalePolicy(
   role: DeviceRole,
   policy: StalePolicy,
+  cause: StaleCause,
   sourceNodeIds: string[],
 ): RuleDecision {
+  const reasons = STALE_POLICY_REASONS[cause];
   if (policy === 'hold') {
-    return createNoop(role, 'sensor-stale', sourceNodeIds);
+    return createNoop(role, reasons.hold, sourceNodeIds);
   }
-  return { role, desired: policy, reason: 'stale-failsafe', sourceNodeIds };
+  return { role, desired: policy, reason: reasons.drive, sourceNodeIds };
 }
 
 // Strict comparisons, so the setpoints sit inside the dead band; changing state there makes a relay chatter.

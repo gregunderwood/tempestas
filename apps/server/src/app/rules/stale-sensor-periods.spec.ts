@@ -45,12 +45,28 @@ describe('findStaleSensorHolds', () => {
     ]);
   });
 
+  // Losing the last sensor applies the same written policy, so it is the same kind of stretch.
+  it('names the policy each no-sensor decision applied', () => {
+    expect(
+      findStaleSensorHolds([
+        decision({ role: DeviceRole.Heater, reason: 'no-sensor' }),
+        decision({
+          role: DeviceRole.HeatTape,
+          desired: 'on',
+          reason: 'no-sensor-failsafe',
+        }),
+      ]),
+    ).toEqual([
+      { role: DeviceRole.Heater, policy: 'hold' },
+      { role: DeviceRole.HeatTape, policy: 'on' },
+    ]);
+  });
+
   // A role another controller owns had no policy applied, stale or not.
-  it('leaves out every decision made on fresh readings or on nothing at all', () => {
+  it('leaves out every decision made on fresh readings or for a role the zone does not own', () => {
     expect(
       findStaleSensorHolds([
         decision({ desired: 'on', reason: 'temp-below-setpoint' }),
-        decision({ reason: 'no-sensor' }),
         decision({ reason: 'role-not-owned' }),
       ]),
     ).toEqual([]);

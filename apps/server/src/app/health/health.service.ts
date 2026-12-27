@@ -35,7 +35,10 @@ import {
 } from '../readings/quiet-sensors';
 import { RulesService } from '../rules/rules.service';
 import { SystemStatusService } from '../system/system-status.service';
-import { collectStaleRoles } from '../rules/stale-roles';
+import {
+  collectRolesWithNoSensor,
+  collectStaleRoles,
+} from '../rules/stale-roles';
 import { RISE_THRESHOLDS } from '../rules/stuck-on-check';
 import { describeTimezoneDisagreement } from './timezone-agreement';
 import { TimezoneCheckService } from './timezone-check.service';
@@ -112,7 +115,9 @@ export class HealthService {
     problems.push(...this.rules.findStuckOnControls().map(describeStuckOn));
 
     const staleRoles = collectStaleRoles(evaluations);
+    const rolesWithNoSensor = collectRolesWithNoSensor(evaluations);
     problems.push(...describeStaleZones(evaluations));
+    problems.push(...describeZonesWithNoSensor(evaluations));
     if (counts.pending > 0) {
       problems.push(`${counts.pending} node(s) ${AWAITING_ADMISSION}`);
     }
@@ -140,6 +145,7 @@ export class HealthService {
         lastEvaluationAt: evaluatedAt?.toISOString() ?? null,
         ageSeconds: evaluationAge,
         staleRoles,
+        rolesWithNoSensor,
       },
       problems,
     };
@@ -194,7 +200,12 @@ function unreachableDatabaseReport(
     uptimeSeconds: Math.round(process.uptime()),
     nodes: { total: 0, online: 0, pending: 0 },
     readings: { latestAt: null, ageSeconds: null },
-    rules: { lastEvaluationAt: null, ageSeconds: null, staleRoles: [] },
+    rules: {
+      lastEvaluationAt: null,
+      ageSeconds: null,
+      staleRoles: [],
+      rolesWithNoSensor: [],
+    },
     problems: ['database unreachable'],
   };
 }
@@ -247,6 +258,16 @@ function describeStaleZones(evaluations: RulesEvaluation[]): string[] {
     .map(
       (evaluation) =>
         `stale sensors in zone "${evaluation.zoneSlug}" for: ${evaluation.staleRoles.join(', ')}`,
+    );
+}
+
+// Worded apart from stale: a quiet sensor wants a node looked at, a missing one wants one put in the zone.
+function describeZonesWithNoSensor(evaluations: RulesEvaluation[]): string[] {
+  return evaluations
+    .filter((evaluation) => evaluation.rolesWithNoSensor.length > 0)
+    .map(
+      (evaluation) =>
+        `no sensor in zone "${evaluation.zoneSlug}" for: ${evaluation.rolesWithNoSensor.join(', ')}`,
     );
 }
 

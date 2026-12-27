@@ -18,7 +18,7 @@ const ONE_WIRE_PIN = 17;
 let startingState: StartingState = NO_STARTING_STATE;
 
 walkthrough({
-  name: 'turn-on-one-wire',
+  name: 'turn-on-one-wire-on-the-stack',
   title: 'Turning on 1-wire and naming the probes, from the web',
   startAt: `/nodes/${SIMULATED_PI}`,
   prepare: async ({ stackApi }) => {
