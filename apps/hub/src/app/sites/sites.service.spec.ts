@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ApiErrorCode } from '@tempestas/domain';
 import {
   buildPerson,
@@ -18,6 +22,7 @@ describe('SitesService', () => {
       tables.sites.asRepository(),
       tables.grants.asRepository(),
       tables.siteHealth.asRepository(),
+      tables.dataSource,
     );
   });
 
@@ -58,6 +63,104 @@ describe('SitesService', () => {
       sites.enter({ slug, displayName, leaderAddress }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(tables.sites.rows).toHaveLength(0);
+  });
+
+  describe('removing a site', () => {
+    const NORTH = buildSite({
+      id: 'site-north',
+      slug: 'north-greenhouse',
+      displayName: 'North greenhouse',
+    });
+    const SOUTH = buildSite({
+      id: 'site-south',
+      slug: 'south-greenhouse',
+      displayName: 'South greenhouse',
+    });
+    const VERA = buildPerson({ id: 'person-vera', email: 'vera@example.com' });
+    const NIA = buildPerson({ id: 'person-nia', email: 'nia@example.com' });
+
+    beforeEach(async () => {
+      tables.people.rows.push(VERA, NIA);
+      tables.sites.rows.push(NORTH, SOUTH);
+      for (const [siteId, personId] of [
+        [NORTH.id, VERA.id],
+        [NORTH.id, NIA.id],
+        [SOUTH.id, VERA.id],
+      ]) {
+        const grant = { siteId, personId, role: 'viewer' } as const;
+        await tables.grants.insert(grant);
+        await tables.grantEvents.insert({ ...grant, action: 'granted' });
+      }
+      for (const { id: siteId, slug: siteSlug } of [NORTH, SOUTH]) {
+        await tables.tickets.insert({ siteSlug, personId: VERA.id });
+        await tables.siteHealth.insert({
+          siteId,
+          hubContract: '1.0',
+          checkedAt: tables.clock.now(),
+        });
+      }
+    });
+
+    function countRows(): Record<string, number> {
+      return {
+        sites: tables.sites.rows.length,
+        grants: tables.grants.rows.length,
+        grantEvents: tables.grantEvents.rows.length,
+        tickets: tables.tickets.rows.length,
+        siteHealth: tables.siteHealth.rows.length,
+      };
+    }
+
+    it('says which site went and whose access ended', async () => {
+      expect(await sites.remove('north-greenhouse')).toEqual({
+        site: {
+          slug: 'north-greenhouse',
+          displayName: 'North greenhouse',
+          leaderAddress: NORTH.leaderAddress,
+        },
+        formerViewerEmails: ['vera@example.com', 'nia@example.com'],
+      });
+    });
+
+    it('leaves nothing of the site, and every other site as it was', async () => {
+      await sites.remove('north-greenhouse');
+      expect(countRows()).toEqual({
+        sites: 1,
+        grants: 1,
+        grantEvents: 1,
+        tickets: 1,
+        siteHealth: 1,
+      });
+      expect(tables.sites.rows).toEqual([SOUTH]);
+      expect(tables.grants.rows[0].siteId).toBe(SOUTH.id);
+      expect(tables.tickets.rows[0].siteSlug).toBe('south-greenhouse');
+      expect(await sites.listVisibleTo(VERA)).toMatchObject([
+        { slug: 'south-greenhouse', hasViewerGrant: true },
+      ]);
+      expect(await sites.listVisibleTo(NIA)).toEqual([]);
+    });
+
+    it('refuses a site already removed, or never entered, and changes nothing', async () => {
+      await sites.remove('north-greenhouse');
+      const afterRemoval = countRows();
+      for (const slug of ['north-greenhouse', 'nowhere']) {
+        const refused = sites.remove(slug);
+        await expect(refused).rejects.toBeInstanceOf(NotFoundException);
+        await expect(refused).rejects.toThrow(`No site is called ${slug}`);
+      }
+      expect(countRows()).toEqual(afterRemoval);
+    });
+
+    it('gives nobody their old access back when the same name is entered again', async () => {
+      await sites.remove('north-greenhouse');
+      await sites.enter({
+        slug: 'north-greenhouse',
+        displayName: 'North greenhouse',
+        leaderAddress: NORTH.leaderAddress,
+      });
+      expect(await sites.listGrantedSites(VERA.id)).toEqual([SOUTH]);
+      expect(await sites.listGrantedSites(NIA.id)).toEqual([]);
+    });
   });
 
   it('shows the owner every site, and anyone else only the sites granted to them, marking the ones each may open', async () => {

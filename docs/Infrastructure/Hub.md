@@ -118,6 +118,48 @@ can change anything at a site through the hub; the owner does that over Tailscal
   holds the grant row `FOR SHARE`, so a revoke at the same moment waits and then deletes the
   ticket.
 
+### Removing a site
+
+For a box that is retired, or about to be purged and installed as something else. `remove-site`
+runs where `add-site` does, and in this order, so the hub stops asking for the leader before its
+path there closes:
+
+1. **Remove the site from the hub.**
+
+   ```bash
+   sudo tempestas-hub remove-site <slug>                                  # a box's own hub
+   sudo docker exec tempestas-hub-hub-1 node main.js remove-site <slug>   # tempestas.app's host
+   ```
+
+   It prints the site and the email of everyone whose access ended. **Keep that output if you may
+   need it:** the site's grant history is deleted with it, so nothing in the hub can say afterwards
+   who could see the site.
+
+2. **Take its path out of the tailnet policy**, for a hub on the tailnet, as
+   [below](#taking-a-site-out-of-the-policy). Until then the hub's host could still reach the box,
+   though the hub no longer asks for it.
+
+In one transaction it deletes the site, every grant on it, their history, its unused tickets and its
+last health report. Then:
+
+- **`<slug>.tempestas.app` answers 404**, as a subdomain that was never a site does, whatever cookie
+  or ticket the browser still holds. Caddy gets no new certificate for it.
+- **A dashboard already open on it closes within 30 seconds.** The command runs in its own process
+  and cannot tell the serving hub, so the hub's 30-second sweep closes the connection. No new
+  request gets through in the meantime.
+- **It leaves a sites list already open at the next health read**, about three minutes at most. A
+  page loaded after the removal never shows it.
+- **Its last `hubContract` goes too**, so a retired site never holds back
+  [the range the hub serves](#the-hubsite-contract).
+- **Entering the same name again starts afresh.** Nobody has access until it is granted again.
+
+A name that is not a site, or was already removed, gets `No site is called <slug>` and a failing
+exit status, and nothing changes.
+
+If it fails with `deadlock detected`, nothing was removed: run it again. That can happen only when
+someone's access to the site is revoked, or a ticket to it is used, at the same moment. Postgres may
+fail that request instead, and the removal then goes through and ends the access anyway.
+
 ### What each site runs
 
 Every three minutes, and once at start, the serving hub asks each leader `GET /api/health` at its
@@ -138,10 +180,11 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
   counts as not reaching the site. A version that could not be a Debian version is dropped.
 - **The list is pushed, not polled.** hub-web opens a socket.io connection at `/api/live/`,
   WebSocket only, and gets `hub:sites`, the whole list that person may see, on connect and after
-  every read that changes what a site reports. The hub admits it only from its own origin, with a
-  live session, checks the session again on every push, closes it when the session ends, and sends
-  a fresh list when one of that person's grants is revoked. A site's subdomain never reaches it:
-  the same path there is the site's, for the viewer rule to refuse.
+  every read that finds a site reporting something new, or a site entered or removed since the
+  last. The hub admits it only from its own origin, with a live session, checks the session again on
+  every push, closes it when the session ends, and sends a fresh list when one of that person's
+  grants is revoked. A site's subdomain never reaches it: the same path there is the site's, for the
+  viewer rule to refuse.
 - **A dropped feed never reads as live.** While the socket is down, or has not yet connected, the
   page drops every version line and says the list is not updating, until the hub sends a list.
 - **A refused connection, or the hub closing the feed, renews a lapsed session.** A socket that
@@ -302,6 +345,7 @@ It needs the dev database container and `gh` signed in, or `GH_TOKEN` set.
 | `DELETE /api/sessions/:id`                                     | owner   | ends that session now                  |
 | `node main.js invite <email>`                                  | a shell | invites before anyone can sign in      |
 | `node main.js add-site <slug> <leader address> <display name>` | a shell | enters a site                          |
+| `node main.js remove-site <slug>`                              | a shell | removes a site and all access to it    |
 | `node main.js grant-viewer <slug> <email>`                     | a shell | grants viewer, recorded as the owner's |
 
 ### Running it locally
@@ -378,7 +422,8 @@ with made-up people, and hub-web, through `tools/hub-showcase-app.sh` for screen
 examples and `tools/hub-e2e-stack.sh` for walkthroughs. Both start the seeded fake leaders and
 read their health every two seconds; the walkthrough stack also builds the dashboard for them to
 serve, serves each site at `http://<slug>.localhost:<hub port>`, so a walkthrough can open a site
-through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`. The walkthroughs live in
+through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`
+and the hub's shell commands as `HUB_COMMAND_FILE`. The walkthroughs live in
 `apps/web-e2e/src/hub-walkthroughs/`, apart from the controller's, since they record on that
 stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is
 in [Showcase](../Showcase.md).
@@ -489,8 +534,10 @@ live only when someone asks for it.
   images from a `tempestas-hub` package, as a release does, building the package first when none
   is given, runs the compose file and Caddyfile with throwaway secrets and a fake leader, enters a
   made-up site, opens it as a viewer through the ticket and the wildcard block, and runs the same
-  smoke check against them. It ends by checking the fake leader's log: the viewer's reads arrived,
-  and the refused `POST /api/devices/1/on` did not.
+  smoke check against them. It checks the fake leader's log: the viewer's reads arrived, and the
+  refused `POST /api/devices/1/on` did not. It ends by removing the site: its address answers 404 to
+  the viewer's old cookie, a second made-up site still opens for its own viewer, and removing the
+  site again, or one that never was, is refused and changes nothing.
 
   ```bash
   npx nx install hub-infra
@@ -575,6 +622,37 @@ name `tag:hub` as a destination. The whole policy then reads:
   ],
 }
 ```
+
+#### Taking a site out of the policy
+
+Each site the hub serves has its own alias under `hosts`, its own `tag:hub` grant to `tcp:7000`,
+and its `:7000` in the hub's test. Once `remove-site` has run, make these three changes to the
+policy in one save, here for a site whose alias is `<slug>`:
+
+```diff
+   "hosts": {
+     "leader": "<the leader's tailnet IP>",
+     "<slug>": "<the retired box's tailnet IP>",
+   },
+   "grants": [
+     { "src": ["tag:hub"], "dst": ["leader"], "ip": ["tcp:7000"] },
+-    { "src": ["tag:hub"], "dst": ["<slug>"], "ip": ["tcp:7000"] },
+   ],
+   "tests": [
+     {
+       "src": "tag:hub",
+-      "accept": ["leader:7000", "<slug>:7000"],
+-      "deny": ["leader:22", "leader:1883", "leader:5432", "<slug>:22"],
++      "accept": ["leader:7000"],
++      "deny": ["leader:22", "leader:1883", "leader:5432", "<slug>:22", "<slug>:7000"],
+     },
+   ],
+```
+
+If one grant lists both boxes in `dst`, take only `<slug>` out of it. **Keep the alias under `hosts`
+while the test names it**: Tailscale refuses a policy whose test names a host it does not know. The
+test then refuses any later change that would give the hub its path back. When the box leaves the
+tailnet or its address changes, take out the alias and its test entries together.
 
 Replacing the host joins a new machine, so remove the old one in the admin console.
 
