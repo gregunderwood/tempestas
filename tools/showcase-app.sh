@@ -26,6 +26,8 @@ readonly OLD_UNIT_REFUSED_REQUEST="system-3b1e0c4a"
 readonly LIGHTS_NODE="sim-pi"
 readonly LIGHTS_PIN=4
 readonly LIGHTS_NAME="lights"
+readonly SENSORLESS_ZONE="pumphouse"
+readonly SENSORLESS_ZONE_ROLES='["heater","heat_tape"]'
 SERVER_PORT=$((SERVING_PORT + SETUP_PORT_OFFSET))
 readonly WEB_PORT="${PTAH_WEB_PORT:?$USAGE}"
 readonly CHECKOUT="${PTAH_CHECKOUT:?$USAGE}"
@@ -91,6 +93,7 @@ serve_app() {
   start_server "$SIDE-serving"
   wait_for_readings_and_rules_cycle
   switch_lights_on_when_asked
+  leave_pumphouse_with_no_sensor_when_asked
   start_web "$SIDE"
   wait
 }
@@ -132,6 +135,31 @@ switch_lights_on_when_asked() {
   say "Switching the $LIGHTS_NAME on"
   curl -sf -X POST "http://127.0.0.1:$SERVER_PORT/api/devices/$(find_device_id "$LIGHTS_NODE" "$LIGHTS_PIN")/on" >/dev/null ||
     fail "could not switch the $LIGHTS_NAME on"
+}
+
+# SHOWCASE_PUMPHOUSE_NO_SENSOR=1 moves the pumphouse's only node to another zone; its relays stay, so the zone drives them with no sensor.
+leave_pumphouse_with_no_sensor_when_asked() {
+  [[ "${SHOWCASE_PUMPHOUSE_NO_SENSOR:-0}" == 1 ]] || return 0
+  local pumphouse_id other_zone_id node_slug
+  pumphouse_id="$(run_sql "$DATABASE_NAME" "select id from zones where slug = '$SENSORLESS_ZONE'")"
+  other_zone_id="$(run_sql "$DATABASE_NAME" "select id from zones where slug <> '$SENSORLESS_ZONE' order by slug limit 1")"
+  node_slug="$(find_node_slug_in_zone "$pumphouse_id")"
+  say "Moving $node_slug out of the $SENSORLESS_ZONE, leaving it no sensor"
+  curl -sf -X PUT "http://127.0.0.1:$SERVER_PORT/api/nodes/$(find_node_id "$node_slug")" -H 'Content-Type: application/json' \
+    -d "{\"zoneId\":\"$other_zone_id\",\"acknowledgedRolesLeftWithNoSensor\":{\"zoneId\":\"$pumphouse_id\",\"roles\":$SENSORLESS_ZONE_ROLES}}" >/dev/null ||
+    fail "could not move $node_slug out of the $SENSORLESS_ZONE"
+  curl -sf -X POST "http://127.0.0.1:$SERVER_PORT/api/rules/evaluate" >/dev/null ||
+    fail "could not run the rules after leaving the $SENSORLESS_ZONE with no sensor"
+}
+
+find_node_slug_in_zone() {
+  local zone_id=$1
+  fetch_api nodes |
+    node -e 'let input = ""; process.stdin.on("data", (chunk) => (input += chunk)).on("end", () => {
+      const node = JSON.parse(input).find((candidate) => candidate.zoneId === process.argv[1]);
+      if (!node) process.exit(1);
+      console.log(node.slug);
+    });' "$zone_id" || fail "no node is in zone $zone_id"
 }
 
 find_device_id() {
