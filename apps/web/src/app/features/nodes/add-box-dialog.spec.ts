@@ -5,6 +5,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
 import {
   BoxKind,
+  NodeStatus,
   WaitingBoxState,
   type AddedBox,
   type Node,
@@ -115,10 +116,20 @@ describe('AddBoxDialog', () => {
     expect(dialog.querySelector('pre')).toBeNull();
     expect(dialog.textContent).toContain('used its code');
 
-    nodes.set([{ slug: 'bench-box' } as Node]);
+    nodes.set([{ slug: 'bench-box', status: NodeStatus.Admitted } as Node]);
     waitingBoxes.set([]);
     render();
     expect(dialog.textContent).toContain('bench-box joined');
+  });
+
+  it('never says a box joined when another said hello under its name first', () => {
+    const { dialog, nodes, addBench, render } = renderDialog();
+    addBench();
+    nodes.set([{ slug: 'bench-box', status: NodeStatus.Pending } as Node]);
+    render();
+    expect(dialog.textContent).toContain('not admitted');
+    expect(dialog.textContent).not.toContain('joined');
+    expect(dialog.querySelector('pre')).toBeNull();
   });
 
   it('says the code no longer works once the box leaves the list', () => {

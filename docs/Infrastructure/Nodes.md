@@ -131,7 +131,7 @@ GET    /api/boxes                       # the boxes added and not joined yet, ne
 GET    /api/boxes/kinds                 # what can be added now, with a reason for each that cannot
 POST   /api/boxes                       # { name, kind }: the box, its one-time code and command; no-store
 DELETE /api/boxes/:id                   # cancels it, and removes a login it was given and never used
-POST   /api/boxes/join                  # { code }: the box's name, broker address, login and password, once; no-store
+POST   /api/boxes/join                  # { code }: the box's name, kind, broker address and nodeLogin, once; no-store
 ```
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The

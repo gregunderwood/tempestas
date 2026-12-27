@@ -1,10 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * A box added on the leader waits here until its node says hello. Only a digest of its join code is
- * kept, and only until the code is used. Reverting forgets the boxes still waiting; a box whose
- * login was already made keeps it, and its node then arrives pending.
- */
+/** Reverting forgets the waiting boxes, so one that already has its login then arrives pending. */
 export class AddWaitingBoxes1798354287919 implements MigrationInterface {
   name = 'AddWaitingBoxes1798354287919';
 

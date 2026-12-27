@@ -70,7 +70,9 @@ describe('BoxesController', () => {
     const joined = await send('POST', '/join', { code });
     expect(joined.status).toBe(200);
     expect(joined.headers.get('cache-control')).toBe('no-store');
-    expect(await joined.json()).toMatchObject({ mqttPassword: MADE_PASSWORD });
+    expect(await joined.json()).toMatchObject({
+      nodeLogin: { password: MADE_PASSWORD },
+    });
 
     expect((await send('DELETE', `/${box.id}`)).status).toBe(204);
     expect(bench.brokerLogins.held.size).toBe(0);

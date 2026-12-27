@@ -53,10 +53,16 @@ export interface JoinBoxPayload {
   code: string;
 }
 
-/** The one answer that carries the box's broker password: what its agent.env needs. */
-export interface JoinedBoxLogin {
+export interface BrokerCredentials {
+  username: string;
+  password: string;
+}
+
+/** The one answer that carries the box's broker password: what the box needs to set itself up. */
+export interface JoinedBox {
   nodeId: NodeId;
+  kind: BoxKind;
   mqttUrl: string;
-  mqttUsername: string;
-  mqttPassword: string;
+  /** What the box's agent signs in to the broker with. */
+  nodeLogin: BrokerCredentials;
 }

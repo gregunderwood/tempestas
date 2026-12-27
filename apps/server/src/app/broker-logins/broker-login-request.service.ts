@@ -23,6 +23,7 @@ import {
   composeBrokerLoginRequestLine,
   findBoxNameProblem,
   handsOverPassword,
+  isRefusedAsExisting,
   parseBrokerLoginOutcome,
   readGeneratedPassword,
   type BrokerLoginKind,
@@ -40,6 +41,13 @@ const READ_ONLY_FILE_SYSTEM = 'EROFS';
 export class UnsettledBrokerLoginException extends ServiceUnavailableException {
   constructor(message: string) {
     super({ code: ApiErrorCode.BrokerLoginUnavailable, message });
+  }
+}
+
+/** The broker already holds a login of that name, whoever made it. */
+export class BrokerLoginExistsException extends ConflictException {
+  constructor(message: string) {
+    super({ code: ApiErrorCode.BrokerLoginRefused, message });
   }
 }
 
@@ -64,6 +72,19 @@ export class BrokerLoginRequestService {
   /** Disconnects whoever holds the old password. */
   replaceLogin(kind: BrokerLoginKind, box: string): Promise<HandedOverLogin> {
     return this.askForPassword({ action: 'replace', kind, box });
+  }
+
+  /** Hands over a login whether or not one of that name was left on the broker. */
+  async makeOrReplaceLogin(
+    kind: BrokerLoginKind,
+    box: string,
+  ): Promise<HandedOverLogin> {
+    try {
+      return await this.makeLogin(kind, box);
+    } catch (error: unknown) {
+      if (!(error instanceof BrokerLoginExistsException)) throw error;
+      return this.replaceLogin(kind, box);
+    }
   }
 
   /** Disconnects the box at once. */
@@ -233,6 +254,9 @@ function requireUsableBoxName(box: string): void {
 }
 
 function requireDone(outcome: BrokerLoginOutcome): void {
+  if (isRefusedAsExisting(outcome)) {
+    throw new BrokerLoginExistsException(outcome.reason);
+  }
   if (outcome.state === 'refused') {
     throw new ConflictException({
       code: ApiErrorCode.BrokerLoginRefused,

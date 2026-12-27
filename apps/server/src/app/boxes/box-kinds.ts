@@ -17,7 +17,7 @@ const BOX_KINDS: Readonly<Record<BoxKind, BoxKindDefinition>> = {
   [BoxKind.Pico]: {
     label: 'Pico',
     unfinishedReason:
-      'Not ready yet: a Pico cannot run the join command. Provision it over USB instead.',
+      'Not ready yet: a Pico cannot run the join command. Set it up over USB instead, as docs/Infrastructure/MicroPython Agent.md says.',
   },
 };
 

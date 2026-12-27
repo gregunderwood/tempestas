@@ -28,17 +28,20 @@ export class FakeBrokerLogins {
   makeFailure: Error | null = null;
   leavesLoginWhenItFails = false;
   removeFailure: Error | null = null;
+  replaceRefusal: string | null = null;
+  readonly replaced: string[] = [];
   beforeMaking: () => Promise<void> = async () => undefined;
 
-  async makeLogin(_kind: string, box: string) {
+  async makeOrReplaceLogin(_kind: string, box: string) {
     await this.beforeMaking();
     if (this.makeFailure !== null) {
       if (this.leavesLoginWhenItFails) this.held.add(box);
       throw this.makeFailure;
     }
-    if (this.held.has(box)) {
-      throw refuse(`${box} already has a login; ask to replace it.`);
+    if (this.replaceRefusal !== null && this.held.has(box)) {
+      throw refuse(this.replaceRefusal);
     }
+    if (this.held.has(box)) this.replaced.push(box);
     this.held.add(box);
     return { login: box, password: MADE_PASSWORD };
   }

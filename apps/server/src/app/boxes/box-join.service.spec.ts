@@ -60,9 +60,9 @@ describe('BoxJoinService', () => {
 
     await expect(bench.boxJoins.join(code)).resolves.toEqual({
       nodeId: BOX,
+      kind: BoxKind.Agent,
       mqttUrl: 'mqtt://192.0.2.10:1883',
-      mqttUsername: BOX,
-      mqttPassword: MADE_PASSWORD,
+      nodeLogin: { username: BOX, password: MADE_PASSWORD },
     });
     expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
     await expect(bench.boxes.list()).resolves.toMatchObject([
@@ -150,7 +150,7 @@ describe('BoxJoinService', () => {
 
       bench.brokerLogins.makeFailure = null;
       await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
-        mqttPassword: MADE_PASSWORD,
+        nodeLogin: { password: MADE_PASSWORD },
       });
     });
 
@@ -176,16 +176,45 @@ describe('BoxJoinService', () => {
         expect(bench.store.rows).toEqual([]);
       },
     );
+  });
 
-    it('never replaces or removes a login it did not make', async () => {
+  describe('when a login no node uses was left under its name', () => {
+    beforeEach(() => bench.brokerLogins.held.add(BOX));
+
+    it('takes it over, so a box removed and added again can join', async () => {
+      const { code } = await addBox();
+      await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
+        nodeLogin: { username: BOX, password: MADE_PASSWORD },
+      });
+      expect(bench.brokerLogins.replaced).toEqual([BOX]);
+    });
+
+    it('takes it over the same way after an exchange that failed part-way', async () => {
+      const { code } = await addBox();
+      bench.brokerLogins.makeFailure = new UnsettledBrokerLoginException(
+        'did not answer',
+      );
+      await catchRefusal(bench.boxJoins.join(code));
+      bench.brokerLogins.makeFailure = null;
+
+      await expect(bench.boxJoins.join(code)).resolves.toBeDefined();
+      expect(bench.brokerLogins.replaced).toEqual([BOX]);
+    });
+
+    it('leaves it alone while the code is unused', async () => {
+      const { box } = await addBox();
+      await bench.boxes.cancel(box.id);
+      expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
+    });
+
+    it('leaves one the helper will not replace, before and after cancelling', async () => {
       const { box, code } = await addBox();
-      bench.brokerLogins.held.add(BOX);
+      bench.brokerLogins.replaceRefusal = `${BOX} holds other roles`;
 
       await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual({
         status: 409,
         code: ApiErrorCode.BrokerLoginRefused,
       });
-      await catchRefusal(bench.boxJoins.join(code));
       await bench.boxes.cancel(box.id);
 
       expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
@@ -223,6 +252,15 @@ describe('BoxJoinService', () => {
       code: ApiErrorCode.BoxNameTaken,
     });
     expect(bench.brokerLogins.held.size).toBe(0);
+  });
+
+  it('never touches the login of a node that has the name', async () => {
+    const { code } = await addBox();
+    bench.brokerLogins.held.add(BOX);
+    bench.store.nodeNames.add(BOX);
+    await catchRefusal(bench.boxJoins.join(code));
+    expect(bench.brokerLogins.replaced).toEqual([]);
+    expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
   });
 
   it('keeps the code and the password out of every log line, row and event', async () => {

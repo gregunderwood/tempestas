@@ -237,7 +237,7 @@ ANSWERS
     " -- "$@"
   }
   add_box() { call_boxes POST boxes "{\"name\":\"$1\",\"kind\":\"agent\"}" box.id code; }
-  exchange_join_code() { call_boxes POST boxes/join "{\"code\":\"$1\"}" nodeId mqttUrl mqttUsername mqttPassword; }
+  exchange_join_code() { call_boxes POST boxes/join "{\"code\":\"$1\"}" nodeId mqttUrl nodeLogin.username nodeLogin.password; }
   require_join_code_refused() {
     local answer
     answer="$(exchange_join_code "$1")"
@@ -507,6 +507,15 @@ ANSWERS
   test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "cancelling a box that never said hello left its login"
   test "$(ask_broker_login_helper "remove node joined-box")" = removed || fail "the helper did not remove joined-box'"'"'s login"
   echo "    silent-box, cancelled after its code was used and before any hello: its login removed"
+  test "$(ask_broker_login_helper "make node used-box")" = made || fail "the helper did not make used-box'"'"'s first login"
+  left_password="$(cat "$BROKER_LOGIN_FOLDER"/passwords/*)"
+  read -r status used_box used_code < <(add_box used-box)
+  read -r status _ _ used_login used_password < <(exchange_join_code "$used_code")
+  test "$status $used_login" = "200 used-box" || fail "a name with a login left on the broker answered $status"
+  require_node_kept_to_its_own_topics "$used_login" "$used_password"
+  ! mosquitto_pub -h 127.0.0.1 -u used-box -P "$left_password" -t tempestas/v1/node/used-box/status -m old 2>/dev/null || fail "the login left on the broker still works"
+  test "$(call_boxes DELETE "boxes/$used_box" "")" = 204 || fail "cancelling used-box was refused"
+  echo "    used-box, with a login left on the broker and no node: it was taken over, and the old password stopped working"
   stop_stand_in_join_command
 
   announce "Leaving one release request for the upgrade unit from inside the sandbox, with the unit'"'"'s watcher stopped"

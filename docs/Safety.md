@@ -581,9 +581,14 @@ that box, so:
 - **Unknown, used, cancelled and expired codes get one answer**, `403 JOIN_CODE_REFUSED`, and an
   address gets ten exchanges a minute before `429`, so guessing learns nothing.
 - **The login is made at the exchange, never when the code is made.** An unused, expired or
-  cancelled code never had one. Cancelling a box that used its code but never said hello removes
-  its login. When the helper may have made one and never said so, it is removed before the next
-  try, on cancel or at expiry. A login Add box did not make is never replaced or removed.
+  cancelled code leaves the broker as it was. Cancelling a box that used its code but never said
+  hello removes its login.
+- **An exchange takes over a login left under a name no node holds**, such as one whose pending
+  node was deleted: its password is replaced, so whoever held the old one is disconnected. From
+  then on the login is the added box's. If the helper took the request and never said how it went,
+  or the server restarted meanwhile, the login under that name is replaced at the next try, and
+  removed on cancel or at expiry, even if it was there before. **The login of a name a node holds
+  is never touched**, nor one the helper refuses to replace.
 - **The code is shown once and the password is handed out once.** The database keeps the code's
   SHA-256 digest, until it is used; the password is kept nowhere on the leader. Neither is in a log
   line, a socket event or any `GET`, all of which a hub viewer could otherwise read.

@@ -15,7 +15,7 @@ import { Throttle } from '@nestjs/throttler';
 import type {
   AddedBox,
   BoxKindOffer,
-  JoinedBoxLogin,
+  JoinedBox,
   WaitingBox,
 } from '@tempestas/domain';
 import { BoxJoinService } from './box-join.service';
@@ -60,7 +60,7 @@ export class BoxesController {
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   @Throttle(JOIN_ATTEMPT_LIMIT)
-  join(@Body() request: JoinBoxDto): Promise<JoinedBoxLogin> {
+  join(@Body() request: JoinBoxDto): Promise<JoinedBox> {
     return this.boxJoins.join(request.code);
   }
 }

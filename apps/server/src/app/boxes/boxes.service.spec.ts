@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ApiErrorCode, BoxKind, WaitingBoxState } from '@tempestas/domain';
 import {
   ADDED_AT,
@@ -149,6 +149,28 @@ describe('BoxesService', () => {
 
       expect(await bench.boxes.list()).toHaveLength(1);
     });
+  });
+
+  it('tidies the other boxes when one login cannot be removed, and warns once', async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    await bench.boxes.add(AGENT_BOX);
+    await bench.boxes.add({ ...AGENT_BOX, name: 'later-box' });
+    bench.store.rows[0].isLoginUnsettled = true;
+    bench.brokerLogins.removeFailure = new ServiceUnavailableException();
+    bench.clock.advanceSeconds(CODE_LIFETIME_SECONDS);
+
+    await bench.waitingBoxes.sweep();
+    await bench.waitingBoxes.sweep();
+
+    expect(bench.store.rows.map((row) => row.name)).toEqual([BOX]);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    bench.brokerLogins.removeFailure = null;
+    await bench.waitingBoxes.sweep();
+    expect(bench.store.rows).toEqual([]);
+    warn.mockRestore();
   });
 
   it('forgets a joined box, and tells every viewer', async () => {

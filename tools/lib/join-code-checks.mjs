@@ -1,7 +1,7 @@
 // Run by tools/check-join-code.sh against its throwaway stack: exchanges join codes by direct calls, masked in what it prints.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import mqtt from 'mqtt';
@@ -42,6 +42,7 @@ async function main() {
   await checkUnknownNodeStaysPending(broker);
   await checkCancelledBeforeUse();
   await checkCancelledAfterUse();
+  await checkNameUsedBefore(broker);
   await checkExpiry();
   await checkGuessing();
   await checkNothingSecretKept();
@@ -96,6 +97,20 @@ async function checkCancelledAfterUse() {
   expectLogins(['bench-box']);
 }
 
+async function checkNameUsedBefore(broker) {
+  announce('A login left under a name no node has is taken over');
+  const strangerId = (await waitForNode('stranger-box')).id;
+  const removal = await send('DELETE', `nodes/${strangerId}`);
+  expectEqual(removal.status, 204, 'removing the pending stranger-box');
+  await leaveLogin('stranger-box');
+  const { code } = await addBox('stranger-box');
+  await expectJoin(code, 200, 'its code');
+  expectLogins(['bench-box', 'stranger-box']);
+  await sayHello(broker, 'stranger-box');
+  const node = await waitForNode('stranger-box');
+  expectEqual(node.status, 'admitted', 'stranger-box after its next hello');
+}
+
 async function checkExpiry() {
   announce('An expired code is refused and leaves no login');
   const { box, code } = await addBox('late-box');
@@ -111,7 +126,7 @@ async function checkExpiry() {
     async () => (await read('boxes')).length === 0,
     'the expired box to leave the list',
   );
-  expectLogins(['bench-box']);
+  expectLogins(['bench-box', 'stranger-box']);
 }
 
 async function checkGuessing() {
@@ -171,11 +186,12 @@ async function cancelBox(box) {
 async function expectJoin(code, status, what) {
   const response = await postJoin(code);
   const answer = await response.json();
-  if (answer.mqttPassword) secrets.push(answer.mqttPassword);
+  if (answer.nodeLogin) secrets.push(answer.nodeLogin.password);
   expectEqual(response.status, status, what);
   if (status === 200) {
     expectEqual(response.headers.get('cache-control'), 'no-store', 'caching');
-    console.log(`  ${JSON.stringify({ ...answer, mqttPassword: MASK })}`);
+    const nodeLogin = { ...answer.nodeLogin, password: MASK };
+    console.log(`  ${JSON.stringify({ ...answer, nodeLogin })}`);
   } else {
     console.log(`  ${answer.code}: ${answer.message}`);
   }
@@ -190,9 +206,16 @@ async function expectWaiting(names) {
   expectEqual(JSON.stringify(waiting), JSON.stringify(names), 'boxes waiting');
 }
 
+function readLogins() {
+  return JSON.parse(readFileSync(join(HELPER_FOLDER, 'logins.json'), 'utf8'));
+}
+
 function expectLogins(names) {
-  const logins = readFileSync(join(HELPER_FOLDER, 'logins.json'), 'utf8');
-  expectEqual(logins, JSON.stringify(names), 'logins on the broker');
+  expectEqual(
+    JSON.stringify(readLogins()),
+    JSON.stringify(names),
+    'logins on the broker',
+  );
 }
 
 function expectEqual(actual, expected, what) {
@@ -200,6 +223,20 @@ function expectEqual(actual, expected, what) {
     throw new Error(`${what}: ${actual}, not ${expected}`);
   }
   console.log(`  ${what}: ${actual}`);
+}
+
+async function leaveLogin(name) {
+  const requestId = `left-${name}`;
+  const requestFile = join(HELPER_FOLDER, 'requests', 'request');
+  writeFileSync(`${requestFile}.partial`, `${requestId} make node ${name}\n`);
+  renameSync(`${requestFile}.partial`, requestFile);
+  await waitUntil(
+    async () => readLogins().includes(name),
+    `a login left for ${name}`,
+  );
+  const passwordFile = join(HELPER_FOLDER, 'passwords', requestId);
+  secrets.push(readFileSync(passwordFile, 'utf8').trimEnd());
+  expectLogins(['bench-box', name]);
 }
 
 function stopHelper() {

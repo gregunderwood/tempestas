@@ -15,6 +15,7 @@ const SWEEP_INTERVAL_MILLISECONDS = 5_000;
 export class WaitingBoxes {
   private readonly logger = new Logger(WaitingBoxes.name);
   private isSweeping = false;
+  private readonly boxIdsNotDiscarded = new Set<string>();
 
   constructor(
     private readonly store: WaitingBoxStore,
@@ -68,11 +69,31 @@ export class WaitingBoxes {
   }
 
   private async discardFinished(): Promise<void> {
-    const finished = await this.findFinished();
-    for (const box of finished) {
-      await this.discard(box);
+    let hasDiscarded = false;
+    for (const box of await this.findFinished()) {
+      hasDiscarded = (await this.tryDiscard(box)) || hasDiscarded;
     }
-    if (finished.length > 0) await this.publish();
+    if (hasDiscarded) await this.publish();
+  }
+
+  // A box whose login cannot be removed is tried again at each sweep, so it warns once and holds up no other.
+  private async tryDiscard(box: WaitingBoxEntity): Promise<boolean> {
+    try {
+      await this.discard(box);
+      this.boxIdsNotDiscarded.delete(box.id);
+      return true;
+    } catch (error: unknown) {
+      this.warnOnce(box, error);
+      return false;
+    }
+  }
+
+  private warnOnce(box: WaitingBoxEntity, error: unknown): void {
+    if (this.boxIdsNotDiscarded.has(box.id)) return;
+    this.boxIdsNotDiscarded.add(box.id);
+    this.logger.warn(
+      `Box ${box.name} not tidied away, and will be tried again: ${describeError(error)}`,
+    );
   }
 
   private async findFinished(): Promise<WaitingBoxEntity[]> {

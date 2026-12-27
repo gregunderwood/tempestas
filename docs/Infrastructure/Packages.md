@@ -322,6 +322,8 @@ server's `BrokerLoginRequestService`, when a new box exchanges its one-time code
 
 The new box is told to reach the leader and its broker at `<host name>.local`. Set
 `TEMPESTAS_LAN_HOST_NAME` in `server.env` when boxes on the LAN find the leader by another name.
+Nothing checks that the name resolves: a Pi on Raspberry Pi OS answers to it through `avahi-daemon`,
+which `tempestas-server` does not install.
 ⚠ The code and the broker password cross the LAN in clear when the box exchanges one for the other.
 
 1. The server writes one line, `<request id> <make|replace|remove> <node|follower> <box>`, to

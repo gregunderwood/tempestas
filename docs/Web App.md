@@ -218,7 +218,10 @@ it again.
 - **Boxes waiting to join** are listed above the nodes, with their name, kind and when their code
   stops working, never the code. The list follows `boxes:waiting` over the socket. **Cancel** takes
   the code out of use at once, and removes the broker login of a box that used its code but never
-  said hello.
+  said hello. A box that shows its code as used when nobody ran the command means someone else used
+  it: cancel it.
+- **A name a node has cannot be added.** A login left on the broker under a name no node has is
+  taken over when the code is used; see [Add box's join codes](Safety.md#add-boxs-join-codes).
 - **A kind that cannot be added says why.** An agent needs this leader's own mirror to serve
   `/join`, which it does not until
   [#187](https://github.com/gregunderwood/tempestas/issues/187); the server asks the mirror each

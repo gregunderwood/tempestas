@@ -31,6 +31,7 @@ import { ApiService } from '../../core/api.service';
 import {
   findJoinProgress,
   formatClockTime,
+  readCommandBeforeCode,
   type JoinProgress,
 } from './add-box-view';
 
@@ -63,10 +64,12 @@ export interface AddBoxDialogData {
         @switch (progress()) {
           @case ('awaiting-command') {
             <p>
-              On the new box, paste this and press Enter. Anyone on the LAN who
-              sees it can use it, so do not share it.
+              Sign in to the new box over SSH, on the same LAN as this leader,
+              then paste this and press Enter. Anyone on the LAN who sees it can
+              use it, so do not share it.
             </p>
-            <pre class="temp-command">{{ addedBox.command }}</pre>
+            <pre
+              class="temp-command">{{ readCommandBeforeCode(addedBox) }}<span class="temp-code">{{ addedBox.code }}</span></pre>
             <button mat-stroked-button (click)="copy(addedBox.command)">
               {{ isCopied() ? 'Copied' : 'Copy command' }}
             </button>
@@ -81,11 +84,21 @@ export interface AddBoxDialogData {
               {{ addedBox.box.name }} used its code and has its broker login.
               Waiting for its first hello.
             </p>
+            <p>
+              If you have not run the command yet, someone else used its code:
+              cancel this box.
+            </p>
           }
           @case ('joined') {
             <p>
               {{ addedBox.box.name }} joined. It is admitted, with no zone and
               no relay lines: choose those on its page.
+            </p>
+          }
+          @case ('name-taken') {
+            <p>
+              A box already said hello as {{ addedBox.box.name }}, so this code
+              no longer works. That box is not admitted: check its card.
             </p>
           }
           @case ('ended') {
@@ -163,6 +176,9 @@ export interface AddBoxDialogData {
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+    .temp-code {
+      white-space: nowrap;
+    }
   `,
 })
 export class AddBoxDialog {
@@ -184,6 +200,7 @@ export class AddBoxDialog {
   protected readonly isBusy = signal(false);
   protected readonly isCopied = signal(false);
   protected readonly added = signal<AddedBox | null>(null);
+  protected readonly readCommandBeforeCode = readCommandBeforeCode;
   private readonly hasBeenListed = signal(false);
 
   protected readonly progress = computed<JoinProgress | null>(() => {

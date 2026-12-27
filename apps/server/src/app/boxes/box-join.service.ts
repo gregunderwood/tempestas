@@ -5,7 +5,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { ApiErrorCode, type JoinedBoxLogin } from '@tempestas/domain';
+import { ApiErrorCode, type JoinedBox } from '@tempestas/domain';
 import {
   BrokerLoginRequestService,
   UnsettledBrokerLoginException,
@@ -38,18 +38,18 @@ export class BoxJoinService implements OnApplicationBootstrap {
     await this.store.releaseInterruptedCodes();
   }
 
-  async join(code: string): Promise<JoinedBoxLogin> {
+  async join(code: string): Promise<JoinedBox> {
     assertIsLeader(this.hardware.isLeader, 'takes join codes');
     const box = await this.claimCode(code);
-    const { login, password } = await this.makeLoginOrRelease(box);
+    const { login, password } = await this.takeLoginOrRelease(box);
     await this.recordLogin(box);
     await this.waitingBoxes.publish();
     this.logger.log(`Box ${box.name} used its join code and has its login.`);
     return {
       nodeId: box.name,
+      kind: box.kind,
       mqttUrl: this.settings.brokerUrl,
-      mqttUsername: login,
-      mqttPassword: password,
+      nodeLogin: { username: login, password },
     };
   }
 
@@ -62,21 +62,17 @@ export class BoxJoinService implements OnApplicationBootstrap {
     return box;
   }
 
-  private async makeLoginOrRelease(
+  // No node holds the name, so a login left under it is this box's to take over.
+  private async takeLoginOrRelease(
     box: WaitingBoxEntity,
   ): Promise<HandedOverLogin> {
-    let mayHoldLogin = box.isLoginUnsettled;
     try {
       await this.requireFreeName(box.name);
-      if (mayHoldLogin) {
-        await this.waitingBoxes.removeLogin(box.name);
-        mayHoldLogin = false;
-      }
-      return await this.brokerLogins.makeLogin('node', box.name);
+      return await this.brokerLogins.makeOrReplaceLogin('node', box.name);
     } catch (error: unknown) {
       await this.store.releaseCode(
         box.id,
-        mayHoldLogin || error instanceof UnsettledBrokerLoginException,
+        box.isLoginUnsettled || error instanceof UnsettledBrokerLoginException,
       );
       throw error;
     }

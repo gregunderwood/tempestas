@@ -151,6 +151,28 @@ describe('BrokerLoginRequestService', () => {
     expect(requestsSeen[0]).toMatch(/ remove node patji\n$/);
   });
 
+  it('replaces a login that is already there when asked to make or replace one', async () => {
+    runFakeHelper((line) =>
+      line.includes(' make ')
+        ? {
+            state: 'refused',
+            reason: 'patji already has a login; ask to replace it.',
+          }
+        : { state: 'replaced' },
+    );
+
+    await expect(
+      makeService().makeOrReplaceLogin('node', 'patji'),
+    ).resolves.toEqual({ login: 'patji', password: MADE_PASSWORD });
+    expect(requestsSeen[1]).toMatch(/ replace node patji\n$/);
+  });
+
+  it('replaces nothing when a make is refused for any other reason', async () => {
+    runFakeHelper(() => ({ state: 'refused', reason: 'Not a leader.' }));
+    await catchRefusal(makeService().makeOrReplaceLogin('node', 'patji'));
+    expect(requestsSeen).toHaveLength(1);
+  });
+
   it('reports the helper’s refusal in its own words, and keeps no password', async () => {
     runFakeHelper(() => ({
       state: 'refused',
