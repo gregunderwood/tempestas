@@ -82,6 +82,12 @@ walkthrough({
         click(findDialogButton('Cancel')),
         caption('Cancelled, so nothing changed: the burner rule still runs.'),
         emphasis(findZoneRule(ZONE_NAME, 'CO₂ generator')),
+      ],
+    ),
+    scene(
+      'What it leaves running',
+      'Each relay a template stops driving shows whether it is on now.',
+      [
         click(findApplyTemplateButton(PUMPHOUSE_NAME)),
         click(findTemplateChoice(GREENHOUSE_CO2)),
         caption(
