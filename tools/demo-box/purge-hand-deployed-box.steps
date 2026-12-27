@@ -7,12 +7,13 @@ wait active
 pause 2
 say First, a fresh backup of its database.
 type ssh rehearsal-box sudo -n systemctl start tempestas-backup.service
-pause 5
+wait $
+pause 2
 say Copy the newest backup to this laptop.
 type ssh -t rehearsal-box 'sudo sh -c "cat \$(ls /var/backups/tempestas/*.dump | tail -n 1) > backups/newest.dump"'
 wait password for
 type-secret REHEARSAL_PASSWORD
-wait closed
+wait $
 type scp -q rehearsal-box:backups/newest.dump /tmp/rehearsal-box.dump && ls -l /tmp/rehearsal-box.dump
 wait rehearsal-box.dump
 pause 2
@@ -44,12 +45,12 @@ say Restart it, and it still answers over SSH, with its network and login as the
 type ssh -t rehearsal-box sudo reboot
 wait password for
 type-secret REHEARSAL_PASSWORD
-pause 3
-type until ssh -o ConnectTimeout=2 rehearsal-box uptime 2>/dev/null; do sleep 1; done
-timelapse load average
+pause 5
+type until ssh -o ConnectTimeout=2 rehearsal-box 'systemctl show --property=UserspaceTimestamp; date' 2>/dev/null; do sleep 1; done
+timelapse UserspaceTimestamp=
 pause 2
 type ssh rehearsal-box 'ls /etc/tempestas ~/tempestas; systemctl list-unit-files "tempestas*"'
 wait 0 unit files
 say Nothing of tempestas is there. It is ready to join the new system.
 pause 4
-type exit
+type exit 0
