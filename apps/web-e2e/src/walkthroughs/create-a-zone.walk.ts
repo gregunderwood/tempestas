@@ -1,6 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
 import { findDialog, findField } from '../support/dialog';
-import { SIMULATED_PI } from '../support/simulated-pi';
+import {
+  findFreePinOnSimulatedPi,
+  SIMULATED_PI,
+} from '../support/simulated-pi';
 import type { StackApi } from '../support/stack';
 import { removeDevicesNamedFrom } from '../stack/test-devices';
 import {
@@ -24,11 +27,6 @@ interface NodeZone {
   capabilities: { gpio?: { pins: number[] } };
 }
 
-interface DevicePin {
-  nodeId: string;
-  gpio: number;
-}
-
 let startingZoneId: string | null = null;
 
 async function findSimulatedPi(stackApi: StackApi): Promise<NodeZone> {
@@ -47,27 +45,12 @@ async function addHeaterRelayToSimulatedPi(
     nodeId: simulatedPi.slug,
     zoneId: simulatedPi.zoneId,
     name: `${WALKTHROUGH_RELAY_PREFIX} heater`,
-    gpio: await findFreePin(stackApi, simulatedPi),
+    gpio: await findFreePinOnSimulatedPi(stackApi),
     onLevel: 1,
     onDelayDuration: 0,
     rulesEnabled: true,
     role: 'heater',
   });
-}
-
-async function findFreePin(
-  stackApi: StackApi,
-  simulatedPi: NodeZone,
-): Promise<number> {
-  const devices = await stackApi.get<DevicePin[]>('/api/devices');
-  const takenPins = devices
-    .filter((device) => device.nodeId === simulatedPi.slug)
-    .map((device) => device.gpio);
-  const freePin = (simulatedPi.capabilities.gpio?.pins ?? []).find(
-    (pin) => !takenPins.includes(pin),
-  );
-  if (freePin === undefined) throw new Error(`${SIMULATED_PI} has no free pin`);
-  return freePin;
 }
 
 // The new zone stays, since nothing deletes a zone; the stack's database is thrown away after the run.

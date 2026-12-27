@@ -1,4 +1,9 @@
+import {
+  findFreePinOnSimulatedPi,
+  SIMULATED_PI,
+} from '../support/simulated-pi';
 import type { StackApi } from '../support/stack';
+import { removeDevicesNamedFrom } from '../stack/test-devices';
 import {
   findApplyTemplateButton,
   findDialogButton,
@@ -17,6 +22,8 @@ const ZONE_SLUG = 'greenhouse';
 const FROST_PROTECTION = 'Frost protection';
 const GREENHOUSE_CO2 = 'Greenhouse CO₂';
 const PUMPHOUSE_NAME = 'Pumphouse';
+const PUMPHOUSE_SLUG = 'pumphouse';
+const WALKTHROUGH_RELAY_PREFIX = 'Walkthrough';
 const STARTING_TEMPLATE = 'greenhouse-co2';
 
 interface ZoneSummary {
@@ -25,11 +32,33 @@ interface ZoneSummary {
   rulesConfig: { enabledRoles: string[] };
 }
 
-async function findGreenhouse(stackApi: StackApi): Promise<ZoneSummary> {
+async function findZone(
+  stackApi: StackApi,
+  zoneSlug: string,
+): Promise<ZoneSummary> {
   const zones = await stackApi.get<ZoneSummary[]>('/api/zones');
-  const greenhouse = zones.find((zone) => zone.slug === ZONE_SLUG);
-  if (!greenhouse) throw new Error(`the stack has no ${ZONE_SLUG} zone`);
-  return greenhouse;
+  const zone = zones.find((candidate) => candidate.slug === zoneSlug);
+  if (!zone) throw new Error(`the stack has no ${zoneSlug} zone`);
+  return zone;
+}
+
+function findGreenhouse(stackApi: StackApi): Promise<ZoneSummary> {
+  return findZone(stackApi, ZONE_SLUG);
+}
+
+// The stack wires no relays to roles, so the warning would otherwise show only its no-relay line.
+async function addPumphouseHeaterRelay(stackApi: StackApi): Promise<void> {
+  const pumphouse = await findZone(stackApi, PUMPHOUSE_SLUG);
+  await stackApi.post('/api/devices', {
+    nodeId: SIMULATED_PI,
+    zoneId: pumphouse.id,
+    name: `${WALKTHROUGH_RELAY_PREFIX} pumphouse heater`,
+    gpio: await findFreePinOnSimulatedPi(stackApi),
+    onLevel: 1,
+    onDelayDuration: 0,
+    rulesEnabled: true,
+    role: 'heater',
+  });
 }
 
 // The template the dev database's greenhouse runs, so applying it again gives the greenhouse back what it drove.
@@ -55,8 +84,14 @@ walkthrough({
   name: 'apply-a-rule-template',
   title: 'Applying a reviewed rule template to a zone',
   startAt: '/zones',
-  prepare: ({ stackApi }) => requireGreenhouseRunsCo2(stackApi),
-  cleanUp: ({ stackApi }) => applyGreenhouseCo2Again(stackApi),
+  prepare: async ({ stackApi }) => {
+    await requireGreenhouseRunsCo2(stackApi);
+    await addPumphouseHeaterRelay(stackApi);
+  },
+  cleanUp: async ({ stackApi }) => {
+    await applyGreenhouseCo2Again(stackApi);
+    await removeDevicesNamedFrom(stackApi, WALKTHROUGH_RELAY_PREFIX);
+  },
   scenes: [
     scene(
       'Look before applying',
@@ -91,7 +126,7 @@ walkthrough({
         click(findApplyTemplateButton(PUMPHOUSE_NAME)),
         click(findTemplateChoice(GREENHOUSE_CO2)),
         caption(
-          'On the pumphouse, Greenhouse CO₂ would stop driving the heater and heat tape, so it says whether each relay is on now.',
+          'On the pumphouse, Greenhouse CO₂ would stop driving the heater, so it says whether the heater’s relay is on now.',
         ),
         emphasis(findRolesTurnedOff),
         click(findDialogButton('Cancel')),

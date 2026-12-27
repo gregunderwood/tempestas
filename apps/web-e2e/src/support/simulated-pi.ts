@@ -41,6 +41,26 @@ async function findSimulatedPi(stackApi: StackApi): Promise<NodeSummary> {
   return simulatedPi;
 }
 
+interface DevicePin {
+  nodeId: string;
+  gpio: number;
+}
+
+export async function findFreePinOnSimulatedPi(
+  stackApi: StackApi,
+): Promise<number> {
+  const simulatedPi = await findSimulatedPi(stackApi);
+  const devices = await stackApi.get<DevicePin[]>('/api/devices');
+  const takenPins = devices
+    .filter((device) => device.nodeId === simulatedPi.slug)
+    .map((device) => device.gpio);
+  const freePin = (simulatedPi.capabilities.gpio?.pins ?? []).find(
+    (pin) => !takenPins.includes(pin),
+  );
+  if (freePin === undefined) throw new Error(`${SIMULATED_PI} has no free pin`);
+  return freePin;
+}
+
 export async function readStartingState(
   stackApi: StackApi,
 ): Promise<StartingState> {
