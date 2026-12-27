@@ -8,6 +8,7 @@ import {
   HTTP_CONFLICT,
   ReleaseStatusKeeper,
   RequestRefusal,
+  refuseUpgradeAsUnavailable,
   TICK_MILLISECONDS,
   type KeptReleaseStatus,
 } from '@tempestas/box-upgrade';
@@ -16,10 +17,17 @@ import {
   HUB_LIVE_EVENTS,
   type AvailableRelease,
   type HubSystemStatus,
+  type PendingUpgrade,
   type SyncNowAccepted,
   type UpgradeAccepted,
+  type UpgradeOutcome,
 } from '@tempestas/domain';
-import { isUpgradeRunning } from '@tempestas/system-upgrade';
+import {
+  isOwnOutcome,
+  isUpgradeRunning,
+  NEVER_TAKEN_AFTER_MILLISECONDS,
+  TAKEN_BACK_AFTER_MILLISECONDS,
+} from '@tempestas/system-upgrade';
 import { Clock } from '../common/clock';
 import { SiteHealthService } from '../sites/site-health.service';
 import { SitesFeed, type OwnerTopic } from '../sites/sites-feed';
@@ -44,6 +52,8 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
     read: () => this.findStatus(),
   };
   private surroundings: UpgradeSurroundings | null = null;
+  private acceptedUpgrade: UpgradeAccepted | null = null;
+  private takenBackUpgrade: UpgradeOutcome | null = null;
   private timer?: NodeJS.Timeout;
   private stopFollowingSites?: () => void;
 
@@ -60,7 +70,7 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
       findNow: () => clock.now(),
       readReleaseSource: () => path.readReleaseSource(),
       readUpgradeOutcome: () => path.readUpgradeOutcome(),
-      readPendingUpgrade: () => path.readPendingUpgrade(),
+      readPendingUpgrade: () => this.readPendingUpgrade(),
       readMore: () => this.readSurroundings(),
       compose: (kept) => this.composeStatus(kept),
       publish: () => void feed.pushToOwners(this.ownerTopic),
@@ -101,24 +111,29 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
   /** Every site is asked again at the press, so one that dropped off or moved back since the last read still holds the upgrade up. */
   async requestUpgrade(version: string): Promise<UpgradeAccepted> {
     const release = this.requireOffered(version);
+    if (release.notReadyReason) {
+      throw refuseUpgradeAsUnavailable(release.notReadyReason);
+    }
     const [hostRefusal] = (await this.path.readHostReadiness()).refusals;
     if (hostRefusal) {
       throw hostRefusal;
     }
     await this.requireEverySiteServed(release);
-    const isUpgradeInstalling = await this.isUpgradeInstalling();
+    const outcome = await this.path.readUpgradeOutcome().catch(() => null);
     const requestedAt = this.clock.now();
-    const pending = this.path.requestUpgrade(
-      release.version,
-      isUpgradeInstalling,
-    );
-    this.logger.log(`The owner asked for ${release.version}`);
-    void this.refresh();
-    return {
-      ...pending,
+    const accepted: UpgradeAccepted = {
+      ...this.path.requestUpgrade(
+        release.version,
+        this.isUpgradeUnderWay(outcome, requestedAt),
+      ),
       requestedAt: requestedAt.toISOString(),
       unitRequest: null,
     };
+    this.acceptedUpgrade = accepted;
+    this.takenBackUpgrade = null;
+    this.logger.log(`The owner asked for ${release.version}`);
+    void this.refresh();
+    return accepted;
   }
 
   requestSyncNow(): SyncNowAccepted {
@@ -133,6 +148,31 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
       host: await this.path.readHostReadiness(),
       sites: await this.sitesService.listReports(),
     };
+  }
+
+  // A request left waiting would install whenever its watcher came back, on a site check long out of date.
+  private async readPendingUpgrade(): Promise<PendingUpgrade | null> {
+    const pending = await this.path.readPendingUpgrade();
+    const now = this.clock.now();
+    const leftBy = new Date(now.getTime() - TAKEN_BACK_AFTER_MILLISECONDS);
+    if (!pending || !this.path.takeBackRequest(leftBy)) {
+      return pending;
+    }
+    this.acceptedUpgrade = null;
+    this.takenBackUpgrade = {
+      request: pending.request,
+      release: pending.release,
+      package: null,
+      version: null,
+      state: 'failed',
+      reason: this.path.takenBackReason,
+      packages: [],
+      updatedAt: now.toISOString(),
+    };
+    this.logger.warn(
+      `Took back the request for ${pending.release}, which nobody took`,
+    );
+    return null;
   }
 
   private describeUnread(): HubSystemStatus {
@@ -154,6 +194,7 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
       upgrader: this.path.upgrader,
       release: {
         ...kept,
+        lastUpgrade: findLatest(this.takenBackUpgrade, kept.lastUpgrade),
         upgradeUnit: host.upgradeUnit,
         unitFirstUpgrade: null,
       },
@@ -201,9 +242,27 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async isUpgradeInstalling(): Promise<boolean> {
-    const outcome = await this.path.readUpgradeOutcome().catch(() => null);
-    return isUpgradeRunning(outcome, this.clock.now().getTime());
+  private isUpgradeUnderWay(
+    outcome: UpgradeOutcome | null,
+    now: Date,
+  ): boolean {
+    return (
+      isUpgradeRunning(outcome, now.getTime()) ||
+      this.isAcceptedUpgradeUnanswered(outcome, now)
+    );
+  }
+
+  // The installer takes the request a few seconds before it writes that it is installing.
+  private isAcceptedUpgradeUnanswered(
+    outcome: UpgradeOutcome | null,
+    now: Date,
+  ): boolean {
+    const accepted = this.acceptedUpgrade;
+    if (!accepted || (outcome && isOwnOutcome(outcome, accepted))) {
+      return false;
+    }
+    const waitedMilliseconds = now.getTime() - Date.parse(accepted.requestedAt);
+    return waitedMilliseconds < NEVER_TAKEN_AFTER_MILLISECONDS;
   }
 }
 
@@ -213,6 +272,19 @@ function findBlockers(
 ): string[] {
   return [
     ...host.refusals.map((refusal) => refusal.message),
+    ...(release.notReadyReason ? [release.notReadyReason] : []),
     ...findSiteBlockers(release, sites),
   ];
+}
+
+function findLatest(
+  takenBack: UpgradeOutcome | null,
+  recorded: UpgradeOutcome | null,
+): UpgradeOutcome | null {
+  if (!takenBack || !recorded) {
+    return takenBack ?? recorded;
+  }
+  return Date.parse(recorded.updatedAt) > Date.parse(takenBack.updatedAt)
+    ? recorded
+    : takenBack;
 }

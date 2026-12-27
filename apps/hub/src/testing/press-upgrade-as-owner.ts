@@ -2,8 +2,10 @@ import type { HubSystemStatus } from '@tempestas/domain';
 import { followAuthorization } from './follow-authorization';
 
 const USAGE =
-  'Usage: press-upgrade-as-owner <hub address> <owner email> <release> [refused]';
+  'Usage: press-upgrade-as-owner <hub address> <owner email> <release> [refused|untaken]';
 const EXPECT_REFUSAL = 'refused';
+const EXPECT_UNTAKEN = 'untaken';
+const TAKEN_BACK_WORDS = 'the hub took it back';
 const OFFER_WAIT_MILLISECONDS = 60_000;
 const UPGRADE_WAIT_MILLISECONDS = 240_000;
 const POLL_MILLISECONDS = 1_000;
@@ -35,6 +37,10 @@ async function pressUpgradeAsOwner(): Promise<void> {
     );
   }
   console.log(`The hub took the request for ${release}`);
+  if (expectation === EXPECT_UNTAKEN) {
+    await requireTakenBack(hub, release);
+    return;
+  }
   await followUpgrade(hub, release);
 }
 
@@ -63,6 +69,20 @@ async function requireRefusal(answer: Response): Promise<void> {
   }
   const { message } = (await answer.json()) as { message: string };
   console.log(`The hub refused with ${answer.status}: ${message}`);
+}
+
+async function requireTakenBack(hub: URL, release: string): Promise<void> {
+  const status = await waitForStatus(
+    hub,
+    `the hub to take its request for ${release} back`,
+    UPGRADE_WAIT_MILLISECONDS,
+    (current) => hasUpgradeEnded(current, release),
+  );
+  const reason = status.release?.lastUpgrade?.reason ?? '';
+  if (!reason.includes(TAKEN_BACK_WORDS)) {
+    throw new Error(`The request nobody took ended with: ${reason}`);
+  }
+  console.log(`The hub says: ${reason}`);
 }
 
 async function followUpgrade(hub: URL, release: string): Promise<void> {

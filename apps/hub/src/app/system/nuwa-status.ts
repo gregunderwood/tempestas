@@ -26,7 +26,7 @@ export function parseNuwaStatus(text: string): UpgradeOutcome | null {
   }
   const reason = status?.['reason'];
   return {
-    request: '',
+    request: null,
     release,
     package: null,
     version: null,

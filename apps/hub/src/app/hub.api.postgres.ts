@@ -13,12 +13,14 @@ import {
   type HubSystemStatus,
 } from '@tempestas/domain';
 import { REALTIME_EVENTS } from '@tempestas/domain';
+import { TAKEN_BACK_AFTER_MILLISECONDS } from '@tempestas/system-upgrade';
 import { DataSource } from 'typeorm';
 import {
   existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -1211,6 +1213,15 @@ describe('the hub API, signed in through the fake issuer', () => {
       });
     }
 
+    async function letRequestGoUntaken(): Promise<void> {
+      const longAgo = new Date(Date.now() - 2 * TAKEN_BACK_AFTER_MILLISECONDS);
+      utimesSync(requestFile(), longAgo, longAgo);
+      await vi.waitFor(async () => {
+        await app.get(HubSystemService).refresh();
+        expect(existsSync(requestFile())).toBe(false);
+      });
+    }
+
     function openFeed(jar: CookieJar): Socket {
       const socket = io(origin.origin, {
         path: HUB_LIVE_SOCKET_PATH,
@@ -1311,6 +1322,25 @@ describe('the hub API, signed in through the fake issuer', () => {
       });
       expect(forged.status).toBe(400);
       expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it('takes a request the host never took back, tells the owner, and takes the next press', async () => {
+      expect((await pressUpgrade(owner)).status).toBe(202);
+      await letRequestGoUntaken();
+      const status = await request('/api/system/release', owner);
+      expect(await status.json()).toMatchObject({
+        release: {
+          pendingUpgrade: null,
+          lastUpgrade: {
+            state: 'failed',
+            release: OFFERED_RELEASE,
+            reason: expect.stringContaining('the hub took it back'),
+          },
+        },
+      });
+      expect((await pressUpgrade(owner)).status).toBe(202);
+      expect(readFileSync(requestFile(), 'utf8')).toBe('v0.6.0\n');
+      await letRequestGoUntaken();
     });
 
     it('leaves the offered release’s tag for the host, once, and reports how it went', async () => {

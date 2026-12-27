@@ -8,6 +8,7 @@ import {
   isReadOnlyFolder,
   isRequestWaiting,
   leaveRequestFile,
+  takeBackRequestFile,
 } from './request-file';
 import {
   HTTP_CONFLICT,
@@ -61,6 +62,13 @@ export function leaveUpgradeRequest(left: UpgradeRequestToLeave): void {
   } catch (error: unknown) {
     throw refuseUpgradeAsUnavailable(describeUnwritableFolder(left, error));
   }
+}
+
+export function takeBackUpgradeRequest(
+  requestFolder: string,
+  leftBy: Date,
+): boolean {
+  return takeBackRequestFile(requestFolder, UPGRADE_REQUEST_FILE, leftBy);
 }
 
 /** The release request waiting for the unit; null when none does. */

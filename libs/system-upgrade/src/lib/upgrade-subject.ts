@@ -22,7 +22,8 @@ export const PACKAGED_HUB_UPGRADE_SUBJECT: UpgradeSubject = {
   packageName: 'tempestas-hub',
   app: 'the hub',
   installer: 'the upgrade unit',
-  neverTakenReason: BOX_NEVER_TAKEN_REASON,
+  neverTakenReason:
+    'The upgrade unit has not said that it took the request. Check that tempestas-upgrade.path is running on this box.',
 };
 
 export const CONTAINER_HUB_UPGRADE_SUBJECT: UpgradeSubject = {
@@ -30,7 +31,7 @@ export const CONTAINER_HUB_UPGRADE_SUBJECT: UpgradeSubject = {
   app: 'the hub',
   installer: 'the hub’s host',
   neverTakenReason:
-    'The hub’s host never took the request, so nothing changed. Check that nuwa’s release request watcher is running on it.',
+    'The hub’s host has not said that it took the request. Check that nuwa’s release request watcher is running on it.',
 };
 
 /** For a subject's words at the start of a sentence. */

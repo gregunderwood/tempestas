@@ -630,7 +630,7 @@ describe('following a hub upgrade its container host installs', () => {
     updatedAt: string,
     reason = '',
   ): UpgradeOutcome =>
-    buildOutcome(state, { request: '', updatedAt, reason, packages: [] });
+    buildOutcome(state, { request: null, updatedAt, reason, packages: [] });
 
   function followHub(...outcomes: UpgradeOutcome[]): UpgradeProgress {
     return outcomes

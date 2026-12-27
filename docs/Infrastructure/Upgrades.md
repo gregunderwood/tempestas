@@ -105,7 +105,8 @@ to releases, the folder is `1770 tempestas:tempestas-hub`, and elsewhere `0700 t
 of the two packages is installed second opens it. It is sticky, so neither user can replace or
 remove the other's request, and the hub's user never joins the server's group. When the upgrade unit
 comes after the hub, its install restarts the hub once, since a sandbox sees a folder made after it
-started as read-only.
+started as read-only. The hub takes its own request back when the unit has not taken it within 90
+seconds, and leaves the server's alone.
 
 The unit takes only `<request id> release <release>` from the hub's user and refuses one that names
 a package, judging by who owns the file. Its package says so, as `X-Tempestas-Hub-Requests:

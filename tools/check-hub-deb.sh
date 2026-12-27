@@ -365,12 +365,25 @@ check_upgrade_refused_beside_a_silent_controller() {
   SERVER_FINGERPRINT="$(fingerprint_server)"
 }
 
+# The path unit starts for a file already there, so a request left behind would install as soon as it came back.
+check_untaken_request_is_taken_back() {
+  announce "Taking back a request the upgrade unit never took, so nothing installs when its watcher comes back"
+  on_box "systemctl stop tempestas-upgrade.path"
+  press_upgrade_as_owner untaken || fail "the hub did not take back a request nobody took"
+  on_box "[ ! -e $REQUESTS_FOLDER/request ]" || fail "the request nobody took is still there"
+  on_box "systemctl start tempestas-upgrade.path && sleep 3"
+  [ "$(on_box "dpkg-query -W -f '\${Version}' tempestas-hub")" = "$RUNNING_RELEASE" ] ||
+    fail "the hub moved on a request it had taken back"
+}
+
 check_hub_upgrades_itself() {
   announce "Moving the box from release $RUNNING_RELEASE to $OFFERED_RELEASE, as the hub's owner presses Upgrade"
   require_request_folder_shared_with_the_hub
   serve_signed_releases
   if [ "$HAS_SERVER" = yes ]; then
     check_upgrade_refused_beside_a_silent_controller
+  else
+    check_untaken_request_is_taken_back
   fi
   press_upgrade_as_owner || fail "the hub's owner could not upgrade it"
   [ "$(on_box "dpkg-query -W -f '\${Version}' tempestas-hub")" = "$OFFERED_RELEASE" ] ||

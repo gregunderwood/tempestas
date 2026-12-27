@@ -1,4 +1,5 @@
 import {
+  READ_INTERVAL_MILLISECONDS,
   RequestRefusal,
   refuseUpgradeAsUnavailable,
 } from '@tempestas/box-upgrade';
@@ -11,6 +12,10 @@ import {
   type UpgradeOutcome,
 } from '@tempestas/domain';
 import type { ReleaseSourceReading } from '@tempestas/release-source';
+import {
+  NEVER_TAKEN_AFTER_MILLISECONDS,
+  TAKEN_BACK_AFTER_MILLISECONDS,
+} from '@tempestas/system-upgrade';
 import { catchLaterRefusal } from '../../testing/catch-refusal';
 import { FixedClock } from '../common/clock';
 import type { SiteHealthService } from '../sites/site-health.service';
@@ -40,11 +45,24 @@ const SERVED: HubSiteStatus = {
   checkedAt: null,
 };
 
+const INSTALLING: UpgradeOutcome = {
+  request: null,
+  release: '0.6.0',
+  package: null,
+  version: null,
+  state: 'installing',
+  reason: '',
+  packages: [],
+  updatedAt: NOW.toISOString(),
+};
+
 class StandInPath extends UpgradePath {
   readonly upgrader = 'nuwa';
+  readonly takenBackReason = 'Nobody took it.';
   readonly requested: string[] = [];
   available: AvailableRelease | null = OFFERED;
   outcome: UpgradeOutcome | null = null;
+  waiting: PendingUpgrade | null = null;
   readiness: HostReadiness = {
     refusals: [],
     caution: null,
@@ -65,19 +83,27 @@ class StandInPath extends UpgradePath {
   }
 
   async readPendingUpgrade(): Promise<PendingUpgrade | null> {
-    return null;
+    return this.waiting;
+  }
+
+  takeBackRequest(leftBy: Date): boolean {
+    if (!this.waiting || Date.parse(this.waiting.requestedAt ?? '') > +leftBy) {
+      return false;
+    }
+    this.waiting = null;
+    return true;
   }
 
   async readHostReadiness(): Promise<HostReadiness> {
     return this.readiness;
   }
 
-  requestUpgrade(release: string, isInstalling: boolean): PendingUpgrade {
-    if (isInstalling) {
+  requestUpgrade(release: string, isUnderWay: boolean): PendingUpgrade {
+    if (isUnderWay || this.waiting) {
       throw new RequestRefusal(ApiErrorCode.UpgradeAlreadyRequested, 409, '');
     }
     this.requested.push(release);
-    return { request: '', release };
+    return { request: null, release };
   }
 
   requestSync(): void {
@@ -87,6 +113,7 @@ class StandInPath extends UpgradePath {
 
 describe('HubSystemService', () => {
   let path: StandInPath;
+  let clock: FixedClock;
   let site: HubSiteStatus;
   let leaderSaysNow: HubSiteStatus;
   let pushes: OwnerTopic[];
@@ -96,6 +123,7 @@ describe('HubSystemService', () => {
 
   beforeEach(() => {
     path = new StandInPath();
+    clock = new FixedClock(NOW);
     site = SERVED;
     leaderSaysNow = SERVED;
     pushes = [];
@@ -121,7 +149,7 @@ describe('HubSystemService', () => {
           pushes.push(topic);
         },
       } as unknown as SitesFeed,
-      new FixedClock(NOW),
+      clock,
     );
     service.onModuleInit();
   });
@@ -180,12 +208,14 @@ describe('HubSystemService', () => {
     await vi.waitFor(() => expect(pushes).toHaveLength(2));
   });
 
-  it('names what holds the upgrade up: the host first, then each site', async () => {
-    path.readiness.refusals = [refuseUpgradeAsUnavailable('Not staged.')];
+  it('names what holds the upgrade up: the host, the release, then each site', async () => {
+    path.readiness.refusals = [refuseUpgradeAsUnavailable('A light is on.')];
+    path.available = { ...OFFERED, notReadyReason: 'Not staged.' };
     site = { ...SERVED, hubContract: '1.0' };
     await service.refresh();
 
     expect(service.findStatus().blockers).toEqual([
+      'A light is on.',
       'Not staged.',
       '0.6.0 drops hub contract 1.0, and Taldain still reports 1.0: upgrade Taldain first.',
     ]);
@@ -214,7 +244,7 @@ describe('HubSystemService', () => {
 
     it('asks for the offered release', async () => {
       expect(await service.requestUpgrade('0.6.0')).toEqual({
-        request: '',
+        request: null,
         release: '0.6.0',
         requestedAt: NOW.toISOString(),
         unitRequest: null,
@@ -269,17 +299,75 @@ describe('HubSystemService', () => {
       expect(path.requested).toEqual([]);
     });
 
-    it('refuses while an upgrade installs, but not for one a power cut left behind', async () => {
+    it('refuses a release that is not ready, until it is', async () => {
+      path.available = { ...OFFERED, notReadyReason: 'Not staged.' };
+      clock.advanceMilliseconds(READ_INTERVAL_MILLISECONDS);
+      await service.refresh();
+      await expect(service.requestUpgrade('0.6.0')).rejects.toThrow(
+        'Not staged.',
+      );
+      expect(path.requested).toEqual([]);
+
+      path.available = OFFERED;
+      clock.advanceMilliseconds(READ_INTERVAL_MILLISECONDS);
+      await service.refresh();
+      await service.requestUpgrade('0.6.0');
+      expect(path.requested).toEqual(['0.6.0']);
+    });
+
+    it('takes back a request nobody took, says so, and takes the next press', async () => {
       path.outcome = {
-        request: '',
-        release: '0.6.0',
-        package: null,
-        version: null,
-        state: 'installing',
-        reason: '',
-        packages: [],
-        updatedAt: NOW.toISOString(),
+        ...INSTALLING,
+        state: 'installed',
+        release: '0.5.0',
+        updatedAt: '2026-12-20T12:00:00Z',
       };
+      const { requestedAt } = await service.requestUpgrade('0.6.0');
+      path.waiting = { request: null, release: '0.6.0', requestedAt };
+      clock.advanceMilliseconds(TAKEN_BACK_AFTER_MILLISECONDS - 1);
+      await vi.waitFor(async () => {
+        await service.refresh();
+        expect(service.findStatus().release?.pendingUpgrade).toEqual(
+          path.waiting,
+        );
+      });
+      expect(path.waiting).not.toBeNull();
+
+      clock.advanceMilliseconds(1);
+      await service.refresh();
+      expect(service.findStatus().release).toMatchObject({
+        pendingUpgrade: null,
+        lastUpgrade: {
+          release: '0.6.0',
+          state: 'failed',
+          reason: 'Nobody took it.',
+        },
+      });
+
+      await service.requestUpgrade('0.6.0');
+      expect(path.requested).toEqual(['0.6.0', '0.6.0']);
+      expect(service.findStatus().release?.lastUpgrade?.release).toBe('0.5.0');
+    });
+
+    it('refuses a second press while the first is taken but not yet answered', async () => {
+      await service.requestUpgrade('0.6.0');
+      const refusal = await catchLaterRefusal(service.requestUpgrade('0.6.0'));
+      expect(refusal.code).toBe(ApiErrorCode.UpgradeAlreadyRequested);
+
+      path.outcome = { ...INSTALLING, state: 'rolled-back' };
+      await service.requestUpgrade('0.6.0');
+      expect(path.requested).toEqual(['0.6.0', '0.6.0']);
+    });
+
+    it('takes another press once a request that was taken has gone unanswered too long', async () => {
+      await service.requestUpgrade('0.6.0');
+      clock.advanceMilliseconds(NEVER_TAKEN_AFTER_MILLISECONDS);
+      await service.requestUpgrade('0.6.0');
+      expect(path.requested).toEqual(['0.6.0', '0.6.0']);
+    });
+
+    it('refuses while an upgrade installs, but not for one a power cut left behind', async () => {
+      path.outcome = { ...INSTALLING };
       const refusal = await catchLaterRefusal(service.requestUpgrade('0.6.0'));
       expect(refusal.code).toBe(ApiErrorCode.UpgradeAlreadyRequested);
 

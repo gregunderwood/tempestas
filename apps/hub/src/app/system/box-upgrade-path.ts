@@ -15,6 +15,7 @@ import {
   requestMirrorSync,
   requireNoUpgradeUnderWay,
   requireUpgradeRequestFolder,
+  takeBackUpgradeRequest,
 } from '@tempestas/box-upgrade';
 import {
   ApiErrorCode,
@@ -61,6 +62,8 @@ interface BoxPackages {
 /** The hub installed from its package: the box's apt source, installed by tempestas-upgrade. */
 export class BoxUpgradePath extends UpgradePath {
   readonly upgrader: HubUpgrader = 'tempestas-upgrade';
+  readonly takenBackReason =
+    'The upgrade unit did not take the request, so the hub took it back and nothing was installed. Check that tempestas-upgrade.path is running on this box, then press Upgrade again.';
   private readonly readPackages: () => Promise<BoxPackages>;
 
   constructor(private readonly settings: HubSystemSettings) {
@@ -116,21 +119,22 @@ export class BoxUpgradePath extends UpgradePath {
     };
   }
 
-  requestUpgrade(
-    release: string,
-    isUpgradeInstalling: boolean,
-  ): PendingUpgrade {
+  requestUpgrade(release: string, isUpgradeUnderWay: boolean): PendingUpgrade {
     const requestFolder = this.settings.upgradeRequestFolder;
     requireUpgradeRequestFolder(requestFolder);
-    requireNoUpgradeUnderWay(requestFolder, isUpgradeInstalling);
-    const pending = { request: buildUpgradeRequestId(randomUUID()), release };
+    requireNoUpgradeUnderWay(requestFolder, isUpgradeUnderWay);
+    const request = buildUpgradeRequestId(randomUUID());
     leaveUpgradeRequest({
       requestFolder,
-      request: pending.request,
-      line: composeReleaseRequestLine(pending),
+      request,
+      line: composeReleaseRequestLine({ request, release }),
       app: HUB_APP,
     });
-    return pending;
+    return { request, release };
+  }
+
+  takeBackRequest(leftBy: Date): boolean {
+    return takeBackUpgradeRequest(this.settings.upgradeRequestFolder, leftBy);
   }
 
   requestSync(): void {

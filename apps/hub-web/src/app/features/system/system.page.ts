@@ -93,24 +93,6 @@ const UPGRADE_SUBJECTS: Readonly<Record<HubUpgrader, UpgradeSubject>> = {
           <p class="headline" [class.bad]="release.sourceProblem">
             {{ describeReleaseHeadline(release, upgrader()) }}
           </p>
-          @if (release.available; as available) {
-            <section class="notes" aria-label="Release notes">
-              <h2 class="notes-title">
-                tempestas {{ available.version }}
-                <span class="signed"
-                  >signed {{ available.signedAt | date: 'MMM d, HH:mm' }}</span
-                >
-              </h2>
-              @if (available.notes; as notes) {
-                <temp-release-notes-text
-                  [notes]="readNotesBody(notes, available.version)"
-                />
-              } @else {
-                <p class="detail">This release came with no notes.</p>
-              }
-            </section>
-          }
-
           @if (progress(); as progress) {
             <div
               class="progress"
@@ -186,6 +168,24 @@ const UPGRADE_SUBJECTS: Readonly<Record<HubUpgrader, UpgradeSubject>> = {
           }
           @if (problem(); as problemText) {
             <p class="problem" role="alert">{{ problemText }}</p>
+          }
+
+          @if (release.available; as available) {
+            <section class="notes" aria-label="Release notes">
+              <h2 class="notes-title">
+                tempestas {{ available.version }}
+                <span class="signed"
+                  >signed {{ available.signedAt | date: 'MMM d, HH:mm' }}</span
+                >
+              </h2>
+              @if (available.notes; as notes) {
+                <temp-release-notes-text
+                  [notes]="readNotesBody(notes, available.version)"
+                />
+              } @else {
+                <p class="detail">This release came with no notes.</p>
+              }
+            </section>
           }
 
           <p class="links">

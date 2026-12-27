@@ -39,7 +39,7 @@ function outcomeOf(
   reason = '',
 ): UpgradeOutcome {
   return {
-    request: '',
+    request: null,
     release: '0.6.0',
     package: null,
     version: null,
@@ -64,7 +64,7 @@ describe('the hub’s System page', () => {
     feed = new Subject();
     system.watchStatus.mockReset().mockReturnValue(feed);
     system.requestUpgrade.mockReset().mockResolvedValue({
-      request: '',
+      request: null,
       release: '0.6.0',
       requestedAt: PRESSED_AT,
       unitRequest: null,
@@ -210,6 +210,32 @@ describe('the hub’s System page', () => {
     );
     expect(text()).toContain('The release never became healthy.');
     expect(text()).toContain('This hub still runs 0.5.0.');
+  });
+
+  it('says a request nobody took was taken back, and lets the owner press again', async () => {
+    await push();
+    await confirmUpgrade();
+    await push({
+      lastUpgrade: outcomeOf('failed', 'The hub took the request back.'),
+    });
+
+    expect(text()).toContain(
+      'Upgrading to 0.6.0 failed: The hub took the request back.',
+    );
+    await confirmUpgrade();
+    expect(system.requestUpgrade).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts what holds the upgrade up, and the button, above the release notes', async () => {
+    await push({}, { blockers: ['Old barn first.'] });
+
+    const words = text();
+    expect(words.indexOf('Old barn first.')).toBeLessThan(
+      words.indexOf('Upgrade to 0.6.0'),
+    );
+    expect(words.indexOf('Upgrade to 0.6.0')).toBeLessThan(
+      words.indexOf('The hub upgrades itself.'),
+    );
   });
 
   it('says it is no longer live, and offers no press, while the hub cannot be reached', async () => {

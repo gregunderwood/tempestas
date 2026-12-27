@@ -94,10 +94,29 @@ export function buildHubSystemStatus(
 export const ROLLED_BACK_REASON =
   'The release never became healthy. v0.5.0 is serving again.';
 
+// In the words of the hub's NuwaUpgradePath.
+export const TAKEN_BACK_REASON =
+  'The hub’s host did not take the request, so the hub took it back and nothing changed. Check that nuwa’s release request watcher is running on it, then press Upgrade again.';
+
+export function buildTakenBackHubStatus(now: Date): HubSystemStatus {
+  return buildHubSystemStatus(now, {
+    lastUpgrade: {
+      request: null,
+      release: OFFERED_HUB_RELEASE,
+      package: null,
+      version: null,
+      state: 'failed',
+      reason: TAKEN_BACK_REASON,
+      packages: [],
+      updatedAt: now.toISOString(),
+    },
+  });
+}
+
 export function buildRolledBackHubStatus(now: Date): HubSystemStatus {
   return buildHubSystemStatus(now, {
     lastUpgrade: {
-      request: '',
+      request: null,
       release: OFFERED_HUB_RELEASE,
       package: null,
       version: null,

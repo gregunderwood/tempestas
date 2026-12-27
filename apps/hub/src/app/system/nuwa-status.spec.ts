@@ -26,7 +26,7 @@ describe('parseNuwaStatus', () => {
 
   it('speaks of releases without the v their tags carry', () => {
     expect(parseNuwaStatus(nuwaStatus({ state: 'released' }))).toMatchObject({
-      request: '',
+      request: null,
       release: '0.6.0',
       updatedAt: UPDATED_AT,
       packages: [

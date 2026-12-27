@@ -17,6 +17,8 @@ export interface HostReadiness {
 /** Where a hub's releases come from and who installs them; the hub itself installs nothing. */
 export abstract class UpgradePath {
   abstract readonly upgrader: HubUpgrader;
+  /** What the owner reads when a request nobody took is taken back. */
+  abstract readonly takenBackReason: string;
   abstract readReleaseSource(): Promise<ReleaseSourceReading>;
   abstract readUpgradeOutcome(): Promise<UpgradeOutcome | null>;
   abstract readPendingUpgrade(): Promise<PendingUpgrade | null>;
@@ -24,7 +26,9 @@ export abstract class UpgradePath {
   /** Leaves the request without awaiting anything, so two presses at once cannot both find the folder empty. */
   abstract requestUpgrade(
     release: string,
-    isUpgradeInstalling: boolean,
+    isUpgradeUnderWay: boolean,
   ): PendingUpgrade;
+  /** Removes the hub's own request if it was left by then and still waits; false when it was not there to remove. */
+  abstract takeBackRequest(leftBy: Date): boolean;
   abstract requestSync(): void;
 }

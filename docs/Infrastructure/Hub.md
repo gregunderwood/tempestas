@@ -389,9 +389,15 @@ Where the releases come from, and who installs them, is `HUB_UPGRADER`:
 - **In a container, a release is offered only once the host can install it.** The hub has no access
   to AWS, so the `Release` workflow adds `hub-staged.txt` to the GitHub Release after it has
   pushed the images and staged the version. Until then the page says the release is not ready.
-  Someone who could forge that file could only have nuwa refuse a version never staged.
+  Someone who could forge that file could only have nuwa refuse a version never staged. Only a
+  final release is ever offered: a release candidate, such as `v0.6.0-rc.1`, never shows here.
 - **nuwa's status carries no request id**, so the hub takes an outcome as this press's only when it
   is newer than the press.
+- **A request nobody takes is taken back.** The watcher takes one within a second. If it is stopped,
+  the hub removes its own request after 90 seconds, the page says so and what to check, and Upgrade
+  can be pressed again. Left there, it would install whenever the watcher came back, on a site
+  check long out of date. A request someone else left, such as `hub-deploy.yml`'s, is not the
+  hub's to remove.
 - **On a box that also runs a controller**, the upgrade restarts that too, so the hub keeps the
   controller's own guard: it reads the devices of the controller on the same box and refuses while
   a light is on, or when the controller does not answer. The page warns that relays go to their

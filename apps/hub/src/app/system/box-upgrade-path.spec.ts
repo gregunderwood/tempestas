@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -18,6 +19,7 @@ import { BoxUpgradePath } from './box-upgrade-path';
 import { HubSystemSettings } from './hub-system-settings';
 
 const TAKES_HUB_REQUESTS = '0.6.0';
+const ANOTHER_USER_ID = 65_533;
 const UNANSWERED_CONTROLLER = 'http://127.0.0.1:9';
 
 describe('BoxUpgradePath', () => {
@@ -42,6 +44,7 @@ describe('BoxUpgradePath', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     controller.close();
     rmSync(box, { recursive: true, force: true });
   });
@@ -118,6 +121,31 @@ describe('BoxUpgradePath', () => {
       expect(catchRefusal(() => path.requestUpgrade('0.6.0', false)).code).toBe(
         ApiErrorCode.UpgradeAlreadyRequested,
       );
+    });
+
+    it('takes back a request the unit never took, and takes the next one', () => {
+      const path = makePath();
+      const requestFile = join(requestFolder, UPGRADE_REQUEST_FILE);
+      const leftAt = new Date('2026-12-26T16:00:00Z');
+      path.requestUpgrade('0.6.0', false);
+      utimesSync(requestFile, leftAt, leftAt);
+
+      expect(path.takeBackRequest(leftAt)).toBe(true);
+      expect(existsSync(requestFile)).toBe(false);
+
+      path.requestUpgrade('0.6.0', false);
+      expect(existsSync(requestFile)).toBe(true);
+    });
+
+    it('leaves a request the server left alone', () => {
+      const path = makePath();
+      path.requestUpgrade('0.6.0', false);
+      vi.spyOn(process as { getuid(): number }, 'getuid').mockReturnValue(
+        ANOTHER_USER_ID,
+      );
+
+      expect(path.takeBackRequest(new Date(Date.now() + 1_000))).toBe(false);
+      expect(existsSync(join(requestFolder, UPGRADE_REQUEST_FILE))).toBe(true);
     });
 
     it('leaves nothing while an upgrade installs', () => {

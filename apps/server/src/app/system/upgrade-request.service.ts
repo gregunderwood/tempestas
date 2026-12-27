@@ -20,7 +20,6 @@ import {
 } from '@tempestas/box-upgrade';
 import {
   ApiErrorCode,
-  type PendingUpgrade,
   type UnitFirstUpgrade,
   type UpgradeAccepted,
 } from '@tempestas/domain';
@@ -35,6 +34,7 @@ import {
   isRequestablePackageVersion,
   isRequestableRelease,
   isUpgradeRunning,
+  type ReleaseRequest,
 } from '@tempestas/system-upgrade';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
@@ -79,7 +79,7 @@ export class UpgradeRequestService {
       : null;
     const requestFolder = this.requireRequestFolder(isUpgradeInstalling);
     const requestedAt = this.clock.now();
-    const pending: PendingUpgrade = {
+    const pending: ReleaseRequest = {
       request: buildUpgradeRequestId(randomUUID()),
       release,
     };
@@ -240,7 +240,7 @@ function requireRequestableRelease(release: string): void {
 }
 
 function buildUnitFirstUpgrade(
-  pending: PendingUpgrade,
+  pending: ReleaseRequest,
   unitVersion: string,
 ): UnitFirstUpgrade {
   return {

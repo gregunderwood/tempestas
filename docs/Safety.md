@@ -678,7 +678,8 @@ fail-safe levels as for any upgrade. The hub gains no way to switch anything:
   remove a request the server left. The unit takes only a whole release from the hub's user, never
   one package, and the hub's package leaves the folder of an older unit, which has no such rule,
   shut to it. Its own refusals are unchanged: it takes no server back to an older version.
-- **It asks for no release that would lock a site out**, checked again on every press.
+- **It asks for no release that would lock a site out**, checked again on every press. A request
+  nobody takes within 90 seconds is taken back, so none installs later on an old check.
 
 Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),
 [upgrade-guard.spec.ts](../apps/hub/src/app/system/upgrade-guard.spec.ts) and

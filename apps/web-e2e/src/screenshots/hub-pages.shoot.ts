@@ -10,10 +10,12 @@ import {
   buildHubSites,
   buildHubSystemStatus,
   buildRolledBackHubStatus,
+  buildTakenBackHubStatus,
   HUB_OWNER,
   HUB_VIEWER,
   OFFERED_HUB_RELEASE,
   ROLLED_BACK_REASON,
+  TAKEN_BACK_REASON,
 } from '../fixtures/hub';
 import { installFakeSocket } from '../support/fake-realtime-server';
 import {
@@ -66,6 +68,10 @@ const SYSTEM_STATES: Readonly<Record<string, SystemPageState>> = {
   'rolled-back': {
     status: buildRolledBackHubStatus(NOW),
     shows: ROLLED_BACK_REASON,
+  },
+  'request-taken-back': {
+    status: buildTakenBackHubStatus(NOW),
+    shows: TAKEN_BACK_REASON,
   },
 };
 

@@ -36,7 +36,7 @@ export interface UpgradeProgress {
   subject: UpgradeSubject;
   state: UpgradeProgressState;
   step: UpgradeStep;
-  request: string;
+  request: string | null;
   /** The unit step's request; null when the release was asked for at once. */
   unitRequest: string | null;
   release: string;
@@ -56,6 +56,11 @@ export interface UpgradeProgress {
   startedAt: number;
 }
 
+export type FollowedRequest = Pick<
+  UpgradeProgress,
+  'request' | 'release' | 'requestedAt'
+>;
+
 export type UpgradeEvent =
   | { kind: 'status'; release: ReleaseStatus; at: number }
   | { kind: 'connection-lost' }
@@ -63,6 +68,8 @@ export type UpgradeEvent =
 
 // The path unit starts within a second of the request; minutes without a word means nothing is watching.
 export const NEVER_TAKEN_AFTER_MILLISECONDS = 2 * 60_000;
+// Sooner than the page gives up, so the page hears that a hub took its request back.
+export const TAKEN_BACK_AFTER_MILLISECONDS = 90_000;
 // The unit's own TimeoutStartSec is 30 minutes; an installing older than that was cut off by a power loss.
 export const UPGRADE_RUN_LIMIT_MILLISECONDS = 35 * 60_000;
 
@@ -372,18 +379,18 @@ function readOwnOutcome(
   }
 }
 
-// A host that keeps no request id: only an outcome from this request's second or later is its own, so an earlier try at the same release is not.
-function isOwnOutcome(
+/** Whether an outcome is this request's; a host that keeps no request id is matched by release, from the request's second on. */
+export function isOwnOutcome(
   outcome: UpgradeOutcome,
-  progress: UpgradeProgress,
+  asked: FollowedRequest,
 ): boolean {
-  if (outcome.request !== '') {
-    return outcome.request === progress.request;
+  if (outcome.request !== null) {
+    return outcome.request === asked.request;
   }
   return (
-    outcome.release === progress.release &&
-    progress.requestedAt !== null &&
-    Date.parse(outcome.updatedAt) >= floorToSecond(progress.requestedAt)
+    outcome.release === asked.release &&
+    asked.requestedAt !== null &&
+    Date.parse(outcome.updatedAt) >= floorToSecond(asked.requestedAt)
   );
 }
 

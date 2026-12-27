@@ -3,6 +3,7 @@ import {
   lstatSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -42,6 +43,25 @@ export function isRequestWaiting(
   fileName: string,
 ): boolean {
   return existsSync(join(requestFolder, fileName));
+}
+
+/** Takes this app's own request back when it was left by then; false when it is gone, newer or another user's. */
+export function takeBackRequestFile(
+  requestFolder: string,
+  fileName: string,
+  leftBy: Date,
+): boolean {
+  const requestFile = join(requestFolder, fileName);
+  try {
+    const { mtime, uid } = statSync(requestFile);
+    if (mtime > leftBy || uid !== process.getuid?.()) {
+      return false;
+    }
+    rmSync(requestFile);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Whether anything has the name, a link that points nowhere included. */

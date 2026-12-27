@@ -14,7 +14,7 @@ import {
 const PRESSED_AT = new Date('2026-12-26T16:00:00.000Z');
 
 const ACCEPTED: UpgradeAccepted = {
-  request: '',
+  request: null,
   release: '0.6.0',
   requestedAt: PRESSED_AT.toISOString(),
   unitRequest: null,
@@ -37,7 +37,7 @@ const IDLE: ReleaseStatus = {
 const REFUSED: ReleaseStatus = {
   ...IDLE,
   lastUpgrade: {
-    request: '',
+    request: null,
     release: '0.6.0',
     package: null,
     version: null,

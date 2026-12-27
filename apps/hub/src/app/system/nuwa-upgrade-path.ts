@@ -10,9 +10,11 @@ import {
   isRequestWaiting,
   leaveRequestFile,
   refuseUpgradeAsUnavailable,
+  takeBackRequestFile,
 } from '@tempestas/box-upgrade';
 import {
   ApiErrorCode,
+  type AvailableRelease,
   type HubUpgrader,
   type PendingUpgrade,
   type UpgradeOutcome,
@@ -31,25 +33,24 @@ export const NUWA_REQUEST_FILE = 'version';
 /** The hub in a container: GitHub's published releases, installed by nuwa on the host. */
 export class NuwaUpgradePath extends UpgradePath {
   readonly upgrader: HubUpgrader = 'nuwa';
-  private unstagedRelease: string | null = null;
+  readonly takenBackReason =
+    'The hub’s host did not take the request, so the hub took it back and nothing changed. Check that nuwa’s release request watcher is running on it, then press Upgrade again.';
 
   constructor(private readonly settings: HubSystemSettings) {
     super();
   }
 
   async readReleaseSource(): Promise<ReleaseSourceReading> {
-    const reading = await readGithubRelease({
+    const { available, isHubStaged, problem } = await readGithubRelease({
       latestReleaseUrl: this.settings.latestReleaseUrl,
       architecture: this.settings.architecture,
       verifySignature: verifyWithGpgv(this.settings.archiveKeyring),
     });
-    this.unstagedRelease = reading.isHubStaged
-      ? null
-      : (reading.available?.version ?? null);
     return {
       sourceUri: this.settings.latestReleaseUrl,
-      available: reading.available,
-      problem: reading.problem,
+      available:
+        available && !isHubStaged ? describeUnstaged(available) : available,
+      problem,
       mirrorSync: null,
     };
   }
@@ -70,27 +71,22 @@ export class NuwaUpgradePath extends UpgradePath {
       return null;
     }
     const leftAt = (await stat(requestFile)).mtime;
-    return { request: '', release, requestedAt: leftAt.toISOString() };
+    return { request: null, release, requestedAt: leftAt.toISOString() };
   }
 
   async readHostReadiness(): Promise<HostReadiness> {
-    const refusals = [this.findMissingHost(), this.findUnstagedRelease()];
+    const missingHost = this.findMissingHost();
     return {
-      refusals: refusals.filter(
-        (refusal): refusal is RequestRefusal => refusal !== null,
-      ),
+      refusals: missingHost ? [missingHost] : [],
       caution: null,
       upgradeUnit: null,
     };
   }
 
-  requestUpgrade(
-    release: string,
-    isUpgradeInstalling: boolean,
-  ): PendingUpgrade {
+  requestUpgrade(release: string, isUpgradeUnderWay: boolean): PendingUpgrade {
     const requestFolder = this.settings.hostRequestFolder;
     if (
-      isUpgradeInstalling ||
+      isUpgradeUnderWay ||
       isRequestWaiting(requestFolder, NUWA_REQUEST_FILE)
     ) {
       throw new RequestRefusal(
@@ -111,7 +107,15 @@ export class NuwaUpgradePath extends UpgradePath {
         `The hub cannot leave a release request in ${requestFolder}: ${describeError(error)}`,
       );
     }
-    return { request: '', release };
+    return { request: null, release };
+  }
+
+  takeBackRequest(leftBy: Date): boolean {
+    return takeBackRequestFile(
+      this.settings.hostRequestFolder,
+      NUWA_REQUEST_FILE,
+      leftBy,
+    );
   }
 
   requestSync(): void {
@@ -130,12 +134,11 @@ export class NuwaUpgradePath extends UpgradePath {
           `The hub’s host takes no release requests: ${requestFolder} is not mounted.`,
         );
   }
+}
 
-  private findUnstagedRelease(): RequestRefusal | null {
-    return this.unstagedRelease === null
-      ? null
-      : refuseUpgradeAsUnavailable(
-          `${this.unstagedRelease} is published, but its hub images are not on the hub’s host yet, so it is not ready to install.`,
-        );
-  }
+function describeUnstaged(release: AvailableRelease): AvailableRelease {
+  return {
+    ...release,
+    notReadyReason: `${release.version} is published, but its hub images are not on the hub’s host yet, so it is not ready to install.`,
+  };
 }

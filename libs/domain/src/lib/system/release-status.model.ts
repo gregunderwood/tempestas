@@ -17,6 +17,8 @@ export interface AvailableRelease {
   packages: ReleasePackage[];
   /** The hub–site contracts the release's hub serves, from its signed package record; null when it does not say. */
   hubContractRange: HubContractRange | null;
+  /** Why it cannot be installed yet, though it is published; absent when it can be. */
+  notReadyReason?: string;
 }
 
 export type MirrorSyncOutcome = 'synced' | 'failed' | 'refused';
@@ -48,8 +50,8 @@ export interface UpgradedPackage {
 
 /** The last upgrade the root upgrade unit ran, from its status.json. */
 export interface UpgradeOutcome {
-  /** Empty from a hub's container host, which knows a request only by its release. */
-  request: string;
+  /** Null from a hub's container host, which knows a request only by its release. */
+  request: string | null;
   /** A release request's version, such as `0.5.0`; null for a single package's. */
   release: string | null;
   /** A single package request's package; null for a release's. */
@@ -89,7 +91,8 @@ export interface UnitFirstUpgrade {
 
 /** A release request the server left that the upgrade unit has not taken yet. */
 export interface PendingUpgrade {
-  request: string;
+  /** Null where a hub's container host takes it, which keeps no request id. */
+  request: string | null;
   release: string;
   /** When the request was left; absent where only its words are known. */
   requestedAt?: string;
