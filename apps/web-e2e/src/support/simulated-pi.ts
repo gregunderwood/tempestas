@@ -10,9 +10,10 @@ interface SensorSettings {
   kind: string;
 }
 
-interface NodeSummary {
+export interface NodeSummary {
   id: string;
   slug: string;
+  zoneId: string | null;
   capabilities: { gpio?: { pins: number[] } };
   configuration: {
     sensor: SensorSettings;
@@ -34,7 +35,7 @@ export function findConfigurationCard(page: Page): Locator {
   return page.locator('mat-card').filter({ hasText: 'Relay lines' });
 }
 
-async function findSimulatedPi(stackApi: StackApi): Promise<NodeSummary> {
+export async function findSimulatedPi(stackApi: StackApi): Promise<NodeSummary> {
   const nodes = await stackApi.get<NodeSummary[]>('/api/nodes');
   const simulatedPi = nodes.find((node) => node.slug === SIMULATED_PI);
   if (!simulatedPi) throw new Error(`${SIMULATED_PI} is not admitted`);

@@ -2,6 +2,8 @@ import type { Locator, Page } from '@playwright/test';
 import { findDialog, findField } from '../support/dialog';
 import {
   findFreePinOnSimulatedPi,
+  findSimulatedPi,
+  type NodeSummary,
   SIMULATED_PI,
 } from '../support/simulated-pi';
 import type { StackApi } from '../support/stack';
@@ -20,26 +22,12 @@ import { walkthrough } from '../support/walkthrough';
 const NEW_ZONE_NAME = 'Seed room';
 const WALKTHROUGH_RELAY_PREFIX = 'Walkthrough';
 
-interface NodeZone {
-  id: string;
-  slug: string;
-  zoneId: string | null;
-  capabilities: { gpio?: { pins: number[] } };
-}
-
 let startingZoneId: string | null = null;
-
-async function findSimulatedPi(stackApi: StackApi): Promise<NodeZone> {
-  const nodes = await stackApi.get<NodeZone[]>('/api/nodes');
-  const simulatedPi = nodes.find((node) => node.slug === SIMULATED_PI);
-  if (!simulatedPi) throw new Error(`${SIMULATED_PI} is not admitted`);
-  return simulatedPi;
-}
 
 // A role with no relay under rules drives nothing, so the dialog warns only for one that has a relay.
 async function addHeaterRelayToSimulatedPi(
   stackApi: StackApi,
-  simulatedPi: NodeZone,
+  simulatedPi: NodeSummary,
 ): Promise<void> {
   await stackApi.post('/api/devices', {
     nodeId: simulatedPi.slug,

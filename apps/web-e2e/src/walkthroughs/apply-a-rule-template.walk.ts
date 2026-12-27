@@ -126,7 +126,7 @@ walkthrough({
         click(findApplyTemplateButton(PUMPHOUSE_NAME)),
         click(findTemplateChoice(GREENHOUSE_CO2)),
         caption(
-          'On the pumphouse, Greenhouse CO₂ would stop driving the heater, so it says whether the heater’s relay is on now.',
+          'On the pumphouse, Greenhouse CO₂ would stop driving the heater and heat tape, so it says whether each relay is on now.',
         ),
         emphasis(findRolesTurnedOff),
         click(findDialogButton('Cancel')),
