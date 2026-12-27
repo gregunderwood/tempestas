@@ -65,6 +65,16 @@ export enum ApiErrorCode {
   BrokerLoginRefused = 'BROKER_LOGIN_REFUSED',
   /** This box has no broker-login helper to ask, or it did not answer or failed; the message says which. */
   BrokerLoginUnavailable = 'BROKER_LOGIN_UNAVAILABLE',
+  /** A box of that kind cannot be added yet; the message says why. */
+  BoxKindUnavailable = 'BOX_KIND_UNAVAILABLE',
+  /** This leader's mirror does not serve the join command, so there is nothing to paste on a new box. */
+  JoinCommandNotServed = 'JOIN_COMMAND_NOT_SERVED',
+  /** A node already has that name. */
+  BoxNameTaken = 'BOX_NAME_TAKEN',
+  /** A box of that name was added and has not joined yet. */
+  BoxAlreadyWaiting = 'BOX_ALREADY_WAITING',
+  /** The code was never made, was used, was cancelled or has expired; the answer never says which. */
+  JoinCodeRefused = 'JOIN_CODE_REFUSED',
   /** An offset that large points to a faulty sensor, not one out of calibration. */
   CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',

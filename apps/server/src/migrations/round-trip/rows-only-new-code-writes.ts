@@ -11,6 +11,7 @@ import {
   AddPinTransitions1789170000000,
   AddSensorCalibrations1797909521564,
   AddStaleSensorPeriods1795905221325,
+  AddWaitingBoxes1798354287919,
   HumidityIsOptional1794977000000,
   InitialSchema1788917132521,
   RuleKindsPerRole1794975900000,
@@ -323,6 +324,25 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               1200,
               2,
               '2026-12-21T13:00:10Z',
+            ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddWaitingBoxes1798354287919.name,
+      {
+        statements: [
+          {
+            sql: `INSERT INTO waiting_boxes (name, kind, created_at, expires_at, code_used_at, login_made_at)
+                    VALUES ($1, $2, $3, $4, $5, $5)`,
+            parameters: [
+              'joined-box',
+              'agent',
+              '2026-12-27T12:00:00Z',
+              '2026-12-27T12:15:00Z',
+              '2026-12-27T12:05:00Z',
             ],
           },
         ],

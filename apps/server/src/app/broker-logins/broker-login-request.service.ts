@@ -36,6 +36,13 @@ const PRIVATE_FILE_MODE = 0o600;
 const STATUS_POLL_MILLISECONDS = 200;
 const READ_ONLY_FILE_SYSTEM = 'EROFS';
 
+/** The helper took the request and no good answer came, so the broker may hold a login nobody has the password to. */
+export class UnsettledBrokerLoginException extends ServiceUnavailableException {
+  constructor(message: string) {
+    super({ code: ApiErrorCode.BrokerLoginUnavailable, message });
+  }
+}
+
 /** A login the helper made or replaced; its password is held only by whoever asked for it. */
 export interface HandedOverLogin {
   login: string;
@@ -69,10 +76,9 @@ export class BrokerLoginRequestService {
   ): Promise<HandedOverLogin> {
     const { outcome, password } = await this.ask(request);
     if (password === null) {
-      throw new ServiceUnavailableException({
-        code: ApiErrorCode.BrokerLoginUnavailable,
-        message: `The broker-login helper ${outcome.state} ${outcome.login}, but handed over no password it made.`,
-      });
+      throw new UnsettledBrokerLoginException(
+        `The broker-login helper ${outcome.state} ${outcome.login}, but handed over no password it made.`,
+      );
     }
     return { login: outcome.login, password };
   }
@@ -161,10 +167,13 @@ export class BrokerLoginRequestService {
       }
       await sleep(STATUS_POLL_MILLISECONDS);
     }
-    this.withdrawRequest(requestId);
+    const message = `The broker-login helper did not answer within ${this.settings.answerWaitMilliseconds / 1000} s: check tempestas-broker-login.path.`;
+    if (!this.withdrawRequest(requestId)) {
+      throw new UnsettledBrokerLoginException(message);
+    }
     throw new ServiceUnavailableException({
       code: ApiErrorCode.BrokerLoginUnavailable,
-      message: `The broker-login helper did not answer within ${this.settings.answerWaitMilliseconds / 1000} s: check tempestas-broker-login.path.`,
+      message,
     });
   }
 
@@ -178,18 +187,20 @@ export class BrokerLoginRequestService {
     }
   }
 
-  // Only a request the helper has not taken yet can still be withdrawn.
-  private withdrawRequest(requestId: string): void {
+  // False when the helper has already taken it.
+  private withdrawRequest(requestId: string): boolean {
     const requestFile = join(
       this.settings.requestFolder,
       BROKER_LOGIN_REQUEST_FILE,
     );
     try {
-      if (readFileSync(requestFile, 'utf8').startsWith(`${requestId} `)) {
-        rmSync(requestFile, { force: true });
+      if (!readFileSync(requestFile, 'utf8').startsWith(`${requestId} `)) {
+        return false;
       }
+      rmSync(requestFile);
+      return true;
     } catch {
-      // Already taken.
+      return false;
     }
   }
 
@@ -229,10 +240,9 @@ function requireDone(outcome: BrokerLoginOutcome): void {
     });
   }
   if (outcome.state === 'failed') {
-    throw new ServiceUnavailableException({
-      code: ApiErrorCode.BrokerLoginUnavailable,
-      message: `The broker-login helper failed: ${outcome.reason}`,
-    });
+    throw new UnsettledBrokerLoginException(
+      `The broker-login helper failed: ${outcome.reason}`,
+    );
   }
 }
 

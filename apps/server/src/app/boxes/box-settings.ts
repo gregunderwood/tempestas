@@ -1,0 +1,42 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { MILLISECONDS_PER_SECOND } from '../common/time-units';
+import { isLoopbackHost, readLanHostName } from '../common/this-box';
+import { DEFAULT_MQTT_URL } from '../hardware/mqtt-hardware.service';
+
+const CODE_LIFETIME_SETTING = 'TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS';
+const LONGEST_CODE_LIFETIME_SECONDS = 15 * 60;
+
+@Injectable()
+export class BoxSettings {
+  readonly codeLifetimeMilliseconds: number;
+  /** The broker as another box on the LAN reaches it. */
+  readonly brokerUrl: string;
+
+  constructor(config: ConfigService) {
+    this.codeLifetimeMilliseconds =
+      resolveCodeLifetimeSeconds(config.get<string>(CODE_LIFETIME_SETTING)) *
+      MILLISECONDS_PER_SECOND;
+    this.brokerUrl = buildLanBrokerUrl(
+      config.get<string>('MQTT_URL', DEFAULT_MQTT_URL),
+    );
+  }
+}
+
+/** A setting can shorten a code's life for a test, never lengthen it. */
+export function resolveCodeLifetimeSeconds(
+  configuredSeconds: string | undefined,
+): number {
+  const seconds = Number(configuredSeconds);
+  const isShorter = seconds > 0 && seconds < LONGEST_CODE_LIFETIME_SECONDS;
+  return isShorter ? seconds : LONGEST_CODE_LIFETIME_SECONDS;
+}
+
+export function buildLanBrokerUrl(
+  serverMqttUrl: string,
+  lanHostName = readLanHostName(),
+): string {
+  const { protocol, hostname, port } = new URL(serverMqttUrl);
+  const host = isLoopbackHost(hostname) ? lanHostName : hostname;
+  return `${protocol}//${host}${port ? `:${port}` : ''}`;
+}

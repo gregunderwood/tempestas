@@ -14,7 +14,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import type { BrokerLoginState } from './broker-login-request';
-import { BrokerLoginRequestService } from './broker-login-request.service';
+import {
+  BrokerLoginRequestService,
+  UnsettledBrokerLoginException,
+} from './broker-login-request.service';
 import { BrokerLoginSettings } from './broker-login-settings';
 
 const HELPER_POLL_MILLISECONDS = 5;
@@ -245,6 +248,22 @@ describe('BrokerLoginRequestService', () => {
       message: expect.stringContaining('did not answer'),
     });
     expect(readdirSync(requestFolder)).toEqual([]);
+    expect(refusal).not.toBeInstanceOf(UnsettledBrokerLoginException);
+  });
+
+  it('says the login is unsettled when the helper took the request and never answered', async () => {
+    const requestFile = join(requestFolder, 'request');
+    helperTimer = setInterval(
+      () => rmSync(requestFile, { force: true }),
+      HELPER_POLL_MILLISECONDS,
+    );
+
+    const refusal = await catchRefusal(
+      makeService(SHORT_WAIT_MILLISECONDS).makeLogin('node', 'patji'),
+    );
+
+    expect(refusal).toBeInstanceOf(UnsettledBrokerLoginException);
+    expect(refusal.getStatus()).toBe(503);
   });
 
   it('waits for the answer to its own request, not one the helper gave before', async () => {

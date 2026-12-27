@@ -1,4 +1,4 @@
-import { readMirrorHost } from './apt-source-file';
+import { readMirrorHost, readMirrorRoot } from './apt-source-file';
 
 function sourceReading(uri: string): string {
   return `Types: deb\nURIs: ${uri}\nSuites: ./\nSigned-By: /usr/share/keyrings/tempestas-archive-keyring.gpg\n`;
@@ -37,5 +37,19 @@ describe('readMirrorHost', () => {
     ['an empty file', ''],
   ])('names no mirror for %s', (_description, sourceText) => {
     expect(readMirrorHost(sourceText)).toBeNull();
+  });
+});
+
+describe('readMirrorRoot', () => {
+  it('reads the mirror’s address with its port, without the release folder', () => {
+    expect(readMirrorRoot(sourceReading('http://leader:8642/release/'))).toBe(
+      'http://leader:8642/',
+    );
+  });
+
+  it('names no mirror for a source that is not a tempestas mirror’s', () => {
+    expect(
+      readMirrorRoot(sourceReading('http://deb.debian.org/debian/')),
+    ).toBeNull();
   });
 });

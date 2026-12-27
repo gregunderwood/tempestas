@@ -33,6 +33,7 @@ import { AgentUpdateSourcesService } from '../agent-releases/agent-update-source
 import { Clock } from '../common/clock';
 import { assertIsLeader } from '../common/assert-is-leader';
 import { describeError } from '../common/describe-error';
+import { JoinedBoxes } from '../boxes/joined-boxes';
 import { DeviceEntity } from '../devices/models';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { SensorReadingEntity } from '../readings/models';
@@ -138,6 +139,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly nodeConfigurations: NodeConfigurationsService,
     private readonly devicesService: DevicesService,
     private readonly zoneDepartures: ZoneDepartureGuard,
+    private readonly joinedBoxes: JoinedBoxes,
   ) {}
 
   onModuleInit(): void {
@@ -179,7 +181,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       where: { slug: facts.nodeId },
     });
     if (!existing) {
-      await this.registerPendingNode(hello, facts);
+      await this.registerNewNode(hello, facts);
       return;
     }
 
@@ -365,15 +367,26 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async registerPendingNode(
+  private async registerNewNode(
     hello: NodeHello,
     facts: HelloFacts,
   ): Promise<void> {
+    const hasJoined = await this.joinedBoxes.isJoined(facts.nodeId);
     const node = await this.nodes.save(
-      this.nodes.create(newNodeFromHello(facts)),
+      this.nodes.create({
+        ...newNodeFromHello(facts),
+        status: hasJoined ? NodeStatus.Admitted : NodeStatus.Pending,
+      }),
     );
     this.hardware.recordAcceptedHello(hello);
     await this.publishNodeState(node);
+    if (hasJoined) {
+      await this.joinedBoxes.finishJoining(facts.nodeId);
+      this.logger.log(
+        `Node "${facts.nodeId}" joined with the login Add box made for it, and is ADMITTED with no zone and no relay lines.`,
+      );
+      return;
+    }
     this.logger.warn(
       `Node "${facts.nodeId}" announced itself and is PENDING - it receives no commands and ` +
         `its readings are DISCARDED until it is admitted.`,

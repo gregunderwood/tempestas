@@ -1,0 +1,62 @@
+import type { NodeId } from '../nodes/node.model';
+
+/** What a box is added as; it decides what the join command installs, never how the server treats its node. */
+export enum BoxKind {
+  Agent = 'agent',
+  AgentAndWebApp = 'agent-and-web-app',
+  Pico = 'pico',
+}
+
+export interface BoxKindOffer {
+  kind: BoxKind;
+  label: string;
+  /** Null when a box of this kind can be added now. */
+  unavailableReason: string | null;
+}
+
+export enum WaitingBoxState {
+  /** Its code has not been used, and stops working at `expiresAt`. */
+  AwaitingCommand = 'awaiting-command',
+  /** Its code was exchanged for its broker login, and it has not said hello yet. */
+  AwaitingHello = 'awaiting-hello',
+}
+
+/** A box added on the leader that has not joined yet. Every viewer reads it, so it never carries the code. */
+export interface WaitingBox {
+  id: string;
+  /** The name its node will say hello with. */
+  name: NodeId;
+  kind: BoxKind;
+  state: WaitingBoxState;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface WaitingBoxesChanged {
+  boxes: WaitingBox[];
+}
+
+export interface AddBoxPayload {
+  name: string;
+  kind: BoxKind;
+}
+
+/** The one answer that carries the code. */
+export interface AddedBox {
+  box: WaitingBox;
+  code: string;
+  /** What to paste on the new box, with the code filled in. */
+  command: string;
+}
+
+export interface JoinBoxPayload {
+  code: string;
+}
+
+/** The one answer that carries the box's broker password: what its agent.env needs. */
+export interface JoinedBoxLogin {
+  nodeId: NodeId;
+  mqttUrl: string;
+  mqttUsername: string;
+  mqttPassword: string;
+}

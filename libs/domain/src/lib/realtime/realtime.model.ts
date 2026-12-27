@@ -1,3 +1,4 @@
+import type { WaitingBoxesChanged } from '../boxes/box-join.model';
 import type { Device, DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
@@ -20,6 +21,7 @@ export const REALTIME_EVENTS = {
   zoneState: 'zone:state',
   environment: 'site:environment',
   calibrationChanged: 'calibration:changed',
+  waitingBoxesChanged: 'boxes:waiting',
 } as const;
 
 export type RealtimeEvent =
@@ -115,4 +117,5 @@ export interface RealtimePayloads {
   [REALTIME_EVENTS.zoneState]: Zone;
   [REALTIME_EVENTS.environment]: EnvironmentNotice;
   [REALTIME_EVENTS.calibrationChanged]: CalibrationsChanged;
+  [REALTIME_EVENTS.waitingBoxesChanged]: WaitingBoxesChanged;
 }
