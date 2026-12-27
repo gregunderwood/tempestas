@@ -333,7 +333,7 @@ hand_over_password() {
 }
 
 ensure_role_held() {
-  if [ "$kind" = node ] && ! has_broker_role "$role"; then
+  if [ "$action" = make ] && [ "$kind" = node ] && ! has_broker_role "$role"; then
     made_role=yes
   fi
   define_role "$role" < <(list_permissions_for_kind)

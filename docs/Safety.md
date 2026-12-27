@@ -540,8 +540,8 @@ It refuses, and changes nothing in the broker, when:
 - **the login holds any role or group but its kind's**, so a login made by hand with more rights
   is never handed to the server;
 - **the role holds any permission but its kind's**, so a role widened by hand never reaches a new
-  login, though one an older release made with fewer is filled in, or **a node's role is held by any other client or group**, so it is never shared or
-  deleted from under them;
+  login, though one an older release made with fewer is filled in, or **a node's role is held by
+  any other client or group**, so it is never shared or deleted from under them;
 - **the box does not lead on its own broker**, or that broker was set up by hand;
 - **the request is not one plain file of one printable line** in the expected form, at most 256
   bytes. It is moved out of the `tempestas` user's folder before it is read, so it cannot be
