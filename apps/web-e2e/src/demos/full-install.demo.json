@@ -19,6 +19,11 @@
       "card": "Claim the relay lines",
       "narration": "Each load the box drives becomes a device: the pin its relay is on, what on means for that relay, and what the load does if the box is cut off from the server. Send the lines to the box, which confirms it holds them, then switch each load on and off once from the Devices page, and leave it off until the rules are set.",
       "clips": ["demos/claim-the-relay-lines/claim-the-relay-lines.mp4"]
+    },
+    {
+      "card": "The follower's web app",
+      "narration": "The second box has a web app of its own. It keeps its own copy of the history and shows the live readings, the zones, the relays and the nodes. It cannot change any of them: every page says which box leads, and changes are made there. Its server refuses them too, so nobody can believe they switched a heater when nothing happened.",
+      "clips": ["demos/a-followers-web-app/a-followers-web-app.mp4"]
     }
   ]
 }

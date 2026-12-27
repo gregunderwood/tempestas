@@ -23,8 +23,11 @@ function buildResponsesByPath(): ReadonlyMap<string, unknown> {
 }
 
 // Readings come only over the socket, so a card on the dashboard proves the socket stub delivered.
-export async function stubApi(page: Page): Promise<void> {
-  const responsesByPath = buildResponsesByPath();
+export async function stubApi(
+  page: Page,
+  ownResponses: readonly (readonly [string, unknown])[] = [],
+): Promise<void> {
+  const responsesByPath = new Map([...buildResponsesByPath(), ...ownResponses]);
   await page.route(API_URLS, (route) => answer(route, responsesByPath));
 }
 

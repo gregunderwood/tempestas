@@ -17,12 +17,15 @@
   "exclude": [
     "playwright.walkthrough.config.ts",
     "playwright.hub-walkthrough.config.ts",
+    "playwright.follower-walkthrough.config.ts",
     "playwright.demo.config.ts",
     "src/walkthroughs",
     "src/hub-walkthroughs",
+    "src/follower-walkthroughs",
     "src/demos",
     "src/support/walkthrough.ts",
     "src/support/claim-the-relay-lines.ts",
+    "src/support/a-followers-web-app.ts",
     "src/support/demo.ts",
     "src/support/off-page-change.ts"
   ]
