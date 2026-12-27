@@ -143,7 +143,8 @@ app's database.
 It needs the dev database up, `docker compose up -d`, with at least one zone.
 
 The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0, so the System
-page has a release to offer. The spare relay on `sim-pi` is a `lights` device named `lights`, in
+page has a release to offer. On a side that has rule templates, the `pumphouse` zone has Frost
+protection applied once during setup, so the zones page shows a template applied and logged. The spare relay on `sim-pi` is a `lights` device named `lights`, in
 the greenhouse, with its rules off. Five more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
 (`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
