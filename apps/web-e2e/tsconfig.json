@@ -22,6 +22,7 @@
     "src/hub-walkthroughs",
     "src/demos",
     "src/support/walkthrough.ts",
+    "src/support/claim-the-relay-lines.ts",
     "src/support/demo.ts"
   ]
 }

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { connect } from 'mqtt';
 import {
@@ -794,6 +795,44 @@ describe('MqttHardwareService refusing a node from another environment', () => {
     expect(availability).toEqual([
       { nodeId: 'elantris', online: false, at: NOW },
     ]);
+  });
+
+  it('forgets the last level of a line its node cleared, quietly, so a new device on that pin is not seeded from it', async () => {
+    startService('production');
+    await connectToBroker();
+    brokerClient.deliver(
+      mqttTopics.hello('elantris'),
+      buildHelloPayload({ node: 'elantris' }),
+    );
+    for (const pin of [20, 21]) {
+      brokerClient.deliver(mqttTopics.gpioState('elantris', pin), {
+        schema: MQTT_SCHEMAS.gpioState,
+        node: 'elantris',
+        ts: NOW.toISOString(),
+        pin,
+        level: 1,
+        known: true,
+      });
+    }
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+
+    brokerClient.deliverRetainedClear(mqttTopics.gpioState('elantris', 21));
+
+    expect(service.lastPinReport('elantris', 21)).toBeNull();
+    expect(service.lastPinReport('elantris', 20)).toMatchObject({ level: 1 });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('still warns of a live empty payload on a topic other than a line state, which no node clears', async () => {
+    startService('production');
+    await connectToBroker();
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+
+    brokerClient.deliverRetainedClear(mqttTopics.hello('elantris'));
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('empty payload'));
+    warn.mockRestore();
   });
 
   it('sends a refused node no command, so a virtual agent never takes orders from a real server', async () => {

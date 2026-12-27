@@ -32,6 +32,8 @@ from .node_config import (
     NodeConfigVerdict,
     build_refusal,
     judge_node_config,
+    read_saved_lines,
+    record_removed_lines,
     save_settings,
 )
 from .release_installer import ReleaseInstaller
@@ -257,6 +259,7 @@ class Agent:
         self.last_heartbeat_at: float | None = None
         self.last_hello_at: float | None = None
         self.is_deadman_tripped = False
+        self.lines_left_to_clear = set(config.removed_lines) - set(config.gpio.lines)
 
     def build_capabilities(self) -> dict:
         capabilities: dict = {
@@ -558,8 +561,12 @@ class Agent:
         return (verdict.sensor, verdict.gpio) == (self.config.sensor, self.config.gpio)
 
     def _record_revision_it_already_runs(self, verdict: NodeConfigVerdict) -> None:
-        if not self._save_or_refuse(verdict):
+        removed_lines = self._find_lines_removed_by(verdict)
+        if not self._save_or_refuse(verdict, removed_lines):
             return
+        # It already runs without them, so it need not restart before clearing them.
+        self.lines_left_to_clear |= removed_lines
+        self.clear_removed_lines_state()
         self.config = replace(
             self.config, config_revision=verdict.revision, config_id=verdict.command_id
         )
@@ -581,7 +588,7 @@ class Agent:
         )
 
     def _save_and_restart_into(self, verdict: NodeConfigVerdict) -> None:
-        if not self._save_or_refuse(verdict):
+        if not self._save_or_refuse(verdict, self._find_lines_removed_by(verdict)):
             return
         log.warning(
             "saved configuration revision %s from the leader; restarting to apply it",
@@ -590,13 +597,19 @@ class Agent:
         self.publish_node_config_result(verdict)
         self.request_restart()
 
-    def _save_or_refuse(self, verdict: NodeConfigVerdict) -> bool:
+    def _save_or_refuse(self, verdict: NodeConfigVerdict, removed_lines: set[int]) -> bool:
+        document = record_removed_lines(verdict.document, removed_lines)
         try:
-            save_settings(self.saved_settings_path, verdict.document)
+            save_settings(self.saved_settings_path, document)
         except OSError as error:
             self._report_node_config_refusal(build_refusal(verdict, f"could not save it: {error}"))
             return False
         return True
+
+    def _find_lines_removed_by(self, verdict: NodeConfigVerdict) -> set[int]:
+        """The lines last saved, or still to clear, that these settings no longer claim."""
+        earlier_lines = read_saved_lines(self.saved_settings_path) | self.lines_left_to_clear
+        return earlier_lines - set(verdict.gpio.lines)
 
     def _report_node_config_refusal(self, verdict: NodeConfigVerdict) -> None:
         log.warning("refused a configuration: %s", verdict.reason)
@@ -727,6 +740,15 @@ class Agent:
                 contract.build_gpio_state_topic(self.config.node_id, pin),
                 self.build_gpio_state_payload(pin),
             )
+
+    def clear_removed_lines_state(self) -> None:
+        """An empty retained message deletes the level a line it no longer claims last reported."""
+        qos, retain = contract.QOS["gpioState"]
+        for pin in sorted(self.lines_left_to_clear):
+            topic = contract.build_gpio_state_topic(self.config.node_id, pin)
+            if has_left_this_node(self.client.publish(topic, b"", qos=qos, retain=retain)):
+                log.info("cleared the reported level of BCM %s, which it no longer claims", pin)
+                self.lines_left_to_clear.discard(pin)
 
     def report_settings_problem(self) -> None:
         if self.settings_problem is not None:

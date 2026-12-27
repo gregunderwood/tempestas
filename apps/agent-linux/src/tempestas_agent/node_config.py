@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .board import explain_pin_refusal
 from .config import (
+    REMOVED_LINES_KEY,
     AgentConfig,
     ConfigError,
     GpioConfig,
@@ -243,6 +244,20 @@ def check_settings_would_start(
     ):
         raise ConfigError("a simulated sensor would feed invented readings to production's rules")
     return sensor, gpio
+
+
+def read_saved_lines(path: str | Path) -> set[int]:
+    """The lines the settings saved at `path` claim; none when there are none it can read."""
+    try:
+        document = json.loads(Path(path).read_text())
+        return {int(pin) for pin in document["gpio"]["lines"]}
+    # Whatever a missing, damaged or older file raises: it names no line this node can clear.
+    except Exception:
+        return set()
+
+
+def record_removed_lines(document: dict, removed_lines: set[int]) -> dict:
+    return {**document, REMOVED_LINES_KEY: sorted(removed_lines)}
 
 
 def save_settings(path: str | Path, document: dict) -> None:

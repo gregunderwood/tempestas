@@ -237,6 +237,9 @@ Removing a line from a node's configuration does not make its load safe. The age
 it, but the pad keeps its last level until the board restarts, and then takes its power-on
 default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
 `gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
+Once it has restarted without the line, the agent clears that line's retained `gpio/state`, so
+no one is shown a level for a relay nothing drives; it clears only lines it no longer claims, and
+touches no pin to do it. That changes what is shown, not the pad.
 
 Only the leader server publishes `config`, and only for `POST /api/nodes/:id/configuration`,
 which names the sensor and lines the operator confirmed and is refused if the server would now

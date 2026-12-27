@@ -32,7 +32,7 @@ from tempestas_agent.node_config import (
 )
 from tempestas_agent.sensor import NoSensors
 from tempestas_agent.update_command import ANSWER_ALARM, ANSWER_LOG
-from test_agent import FakeClient, FakeClock
+from test_agent import PUBLISH_NO_CONNECTION, PUBLISH_QUEUED, FakeClient, FakeClock
 
 LEADER = "tempestas-leader"
 PI_4_HEADER_CHIP = "pinctrl-bcm2711"
@@ -437,6 +437,132 @@ class TestAgent:
 
     def test_subscribes_to_its_own_config_topic(self):
         assert (contract.build_node_config_topic("bench"), 1) in build_subscriptions("bench")
+
+
+TWO_LINES = [{"pin": 16, "failsafe": 1}, {"pin": 20, "failsafe": 0}]
+ONE_LINE = [{"pin": 16, "failsafe": 1}]
+
+
+def start_from_saved_settings(tmp_path, lines, clock=None, **settings):
+    """An agent as a restart into the saved settings of `lines` leaves it."""
+    saved_file = tmp_path / "node-config.json"
+    if not saved_file.exists():
+        save_settings(saved_file, judge(build_config_body(lines=lines, **settings)).document)
+    config = load(saved_file, environment=NODE_ENVIRONMENT)
+    return make_agent(tmp_path, config, clock=clock)
+
+
+def saved_removed_lines(tmp_path) -> list[int]:
+    return json.loads((tmp_path / "node-config.json").read_text())["removed_lines"]
+
+
+def clears_published(agent) -> list[str]:
+    return [topic for topic, payload, _, _ in agent.client.published if payload is None]
+
+
+def restart(tmp_path, agent):
+    """The same agent once systemd has restarted it into what it saved."""
+    config = load(tmp_path / "node-config.json", environment=NODE_ENVIRONMENT)
+    restarted = make_agent(tmp_path, config)
+    restarted.client = agent.client
+    return restarted
+
+
+class TestRemovedLines:
+    def test_settings_that_drop_a_line_record_the_removed_line(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2, lines=ONE_LINE))
+        assert agent.restart_requested.is_set()
+        assert saved_removed_lines(tmp_path) == [20]
+        assert clears_published(agent) == [], "it clears only once it runs without the line"
+
+    def test_a_removed_line_is_cleared_once_after_the_restart(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2, lines=ONE_LINE))
+        restarted = restart(tmp_path, agent)
+        restarted.clear_removed_lines_state()
+        restarted.clear_removed_lines_state()
+        assert clears_published(restarted) == [contract.build_gpio_state_topic("bench", 20)]
+        clear = next(message for message in restarted.client.published if message[1] is None)
+        assert clear[2:] == contract.QOS["gpioState"]
+
+    def test_a_kept_or_changed_line_is_not_a_removed_line(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        changed_failsafe = [{"pin": 16, "failsafe": 0}, {"pin": 20, "failsafe": 0}]
+        deliver(agent, build_config_body(revision=2, lines=changed_failsafe))
+        assert saved_removed_lines(tmp_path) == []
+        restarted = restart(tmp_path, agent)
+        restarted.clear_removed_lines_state()
+        assert clears_published(restarted) == []
+
+    def test_a_first_boot_with_no_earlier_settings_clears_no_removed_line(self, tmp_path):
+        agent = make_agent(tmp_path)
+        deliver(agent, build_config_body(lines=ONE_LINE))
+        assert saved_removed_lines(tmp_path) == []
+        restarted = restart(tmp_path, agent)
+        restarted.clear_removed_lines_state()
+        assert clears_published(restarted) == []
+
+    def test_a_hand_deployed_agent_toml_names_no_removed_line(self, tmp_path):
+        hand_written_file = tmp_path / "agent.toml"
+        hand_written_file.write_text('node_id = "bench"\nremoved_lines = [20]\n')
+        config = load(hand_written_file, environment=NODE_ENVIRONMENT)
+        assert config.removed_lines == ()
+        agent = make_agent(tmp_path, config, has_saved_settings_path=False)
+        agent.clear_removed_lines_state()
+        assert clears_published(agent) == []
+
+    def test_a_removed_line_whose_clear_never_left_is_cleared_on_the_next_connect(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2, lines=ONE_LINE))
+        restarted = restart(tmp_path, agent)
+        restarted.client.publish_rc = PUBLISH_NO_CONNECTION
+        restarted.clear_removed_lines_state()
+        restarted.client.publish_rc = PUBLISH_QUEUED
+        restarted.clear_removed_lines_state()
+        restarted.clear_removed_lines_state()
+        state_topic = contract.build_gpio_state_topic("bench", 20)
+        assert clears_published(restarted) == [state_topic, state_topic]
+
+    def test_a_removed_line_not_yet_cleared_is_carried_into_the_next_settings(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2, lines=ONE_LINE))
+        restarted = restart(tmp_path, agent)
+        restarted._clock.advance(75)
+        deliver(restarted, build_config_body(revision=3, lines=[]))
+        assert saved_removed_lines(tmp_path) == [16, 20]
+
+    def test_settings_it_already_runs_clear_a_removed_line_at_once(self, tmp_path):
+        save_settings(
+            tmp_path / "node-config.json", judge(build_config_body(lines=TWO_LINES)).document
+        )
+        # As a node that could not claim its saved lines runs: bare, and never restarted for this.
+        agent = make_agent(tmp_path, AgentConfig(node_id="bench"))
+        deliver(agent, build_config_body(revision=2, sensor={"kind": "none"}, lines=[]))
+        assert not agent.restart_requested.is_set()
+        assert clears_published(agent) == [
+            contract.build_gpio_state_topic("bench", 16),
+            contract.build_gpio_state_topic("bench", 20),
+        ]
+        assert saved_removed_lines(tmp_path) == [16, 20]
+
+    @pytest.mark.parametrize("removed_lines", ["20", [20.0], [True], {"20": 1}])
+    def test_saved_removed_lines_that_are_not_pins_are_refused(self, tmp_path, removed_lines):
+        saved_file = tmp_path / "node-config.json"
+        document = judge(build_config_body()).document
+        save_settings(saved_file, {**document, "removed_lines": removed_lines})
+        with pytest.raises(ConfigError):
+            load(saved_file, environment=NODE_ENVIRONMENT)
 
 
 def build_arguments(tmp_path, **overrides) -> argparse.Namespace:
