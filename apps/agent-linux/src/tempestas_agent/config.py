@@ -25,6 +25,7 @@ SENSOR_KINDS = (NO_SENSOR_KIND, "scd4x", "simulated", "world", "ds18b20")
 HARDWARE_SENSOR_KINDS = ("scd4x", "ds18b20")
 # The leader's settings are saved as JSON; anything else is agent.toml.
 SAVED_SETTINGS_SUFFIX = ".json"
+REMOVED_LINES_KEY = "removed_lines"
 METRICS = ("temperature", "humidity", "co2")
 # The SCD4x reads every 5 s; three DS18B20 conversions take most of 3 s.
 MIN_SAMPLE_INTERVAL_S = 5
@@ -121,6 +122,8 @@ class AgentConfig:
     config_id: str | None = None
     # The world whose clock a virtual environment follows; unset means the host's clock.
     clock_url: str | None = None
+    # Lines the settings before these claimed and these do not: their retained state is cleared.
+    removed_lines: tuple[int, ...] = ()
 
     @property
     def has_gpio(self) -> bool:
@@ -164,6 +167,7 @@ def load(path: str | Path | None = None, environment: dict[str, str] | None = No
         config_revision=_read_config_revision(path, document),
         config_id=_read_config_id(path, document),
         clock_url=clock_url,
+        removed_lines=_read_removed_lines(path, document),
     )
 
 
@@ -183,6 +187,17 @@ def _read_config_id(path: str | Path | None, document: dict) -> str | None:
     if config_id is not None and not isinstance(config_id, str):
         raise ConfigError(f"the saved settings' config_id {config_id!r} is not an id")
     return config_id
+
+
+def _read_removed_lines(path: str | Path | None, document: dict) -> tuple[int, ...]:
+    if path is None or Path(path).suffix != SAVED_SETTINGS_SUFFIX:
+        return ()
+    removed_lines = document.get(REMOVED_LINES_KEY, [])
+    if not isinstance(removed_lines, list) or not all(
+        isinstance(pin, int) and not isinstance(pin, bool) for pin in removed_lines
+    ):
+        raise ConfigError(f"the saved settings' {REMOVED_LINES_KEY} {removed_lines!r} are not pins")
+    return tuple(removed_lines)
 
 
 def read_node_settings(document: dict, environment) -> tuple[SensorConfig, GpioConfig]:

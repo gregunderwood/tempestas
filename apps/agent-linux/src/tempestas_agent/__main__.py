@@ -356,6 +356,7 @@ def announce(agent: Agent) -> None:
     agent.say_hello()
     # Retained, so a restarting controller would otherwise read the level from before our restart.
     agent.publish_gpio_state(agent.config.gpio.lines)
+    agent.clear_removed_lines_state()
     agent.report_settled_update()
 
 
