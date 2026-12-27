@@ -156,6 +156,10 @@ last health report. Then:
 A name that is not a site, or was already removed, gets `No site is called <slug>` and a failing
 exit status, and nothing changes.
 
+If it fails with `deadlock detected`, nothing was removed: run it again. That can happen only when
+someone's access to the site is revoked, or a ticket to it is used, at the same moment. Postgres may
+fail that request instead, and the removal then goes through and ends the access anyway.
+
 ### What each site runs
 
 Every three minutes, and once at start, the serving hub asks each leader `GET /api/health` at its
@@ -177,9 +181,10 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
 - **The list is pushed, not polled.** hub-web opens a socket.io connection at `/api/live/`,
   WebSocket only, and gets `hub:sites`, the whole list that person may see, on connect and after
   every read that finds a site reporting something new, or a site entered or removed since the
-  last. The hub admits it only from its own origin, with a live session, checks the session again on every push, closes it when the session ends, and sends
-  a fresh list when one of that person's grants is revoked. A site's subdomain never reaches it:
-  the same path there is the site's, for the viewer rule to refuse.
+  last. The hub admits it only from its own origin, with a live session, checks the session again on
+  every push, closes it when the session ends, and sends a fresh list when one of that person's
+  grants is revoked. A site's subdomain never reaches it: the same path there is the site's, for the
+  viewer rule to refuse.
 - **A dropped feed never reads as live.** While the socket is down, or has not yet connected, the
   page drops every version line and says the list is not updating, until the hub sends a list.
 - **A refused connection, or the hub closing the feed, renews a lapsed session.** A socket that
