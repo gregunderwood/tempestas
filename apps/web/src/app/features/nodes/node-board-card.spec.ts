@@ -104,6 +104,9 @@ describe('NodeBoardCard', () => {
     expect(card.textContent).toContain('relays are unsupervised');
     expect(card.textContent).toContain('Exhaust Fan (BCM 20)');
     expect(card.textContent).toContain('If tempestas itself runs on this box');
+    expect(card.textContent).toContain(
+      'may drop its relays to their cut-off state until it is back',
+    );
 
     click('Reboot now');
     expect(countReboots()).toBe(1);

@@ -65,7 +65,9 @@ class BootFile:
 class HandSetLine:
     text: str
     applies_to_every_board: bool
-    is_after_the_block: bool = False
+    is_after_the_block: bool
+    # How many filters come before the line: lines that share a count apply to the same boards.
+    filter_section: int
 
 
 @dataclass(frozen=True)
@@ -224,13 +226,17 @@ def list_hand_set_lines(boot_file: BootFile) -> list[HandSetLine]:
 def mark_filtered_lines(lines: tuple[str, ...], is_after_the_block: bool) -> list[HandSetLine]:
     marked: list[HandSetLine] = []
     applies_to_every_board = True
+    filter_section = 0
     for line in lines:
         text = line.strip()
         board_filter = ANY_FILTER.match(text)
         if board_filter is not None:
             applies_to_every_board = board_filter["name"].strip().lower() == "all"
+            filter_section += 1
         elif text and not text.startswith("#"):
-            marked.append(HandSetLine(text, applies_to_every_board, is_after_the_block))
+            marked.append(
+                HandSetLine(text, applies_to_every_board, is_after_the_block, filter_section)
+            )
     return marked
 
 
@@ -285,11 +291,16 @@ def find_hand_set_one_wire(lines: list[HandSetLine]) -> tuple[HandSetOneWire, ..
 def find_one_wire_pin_moves(lines: list[HandSetLine]) -> tuple[HandSetOneWire, ...]:
     """Pins given after the block to the overlay loaded last, which may be tempestas's own."""
     moves: list[HandSetOneWire] = []
+    section_with_its_own_overlay: int | None = None
     for line in lines:
         if not line.is_after_the_block:
             continue
-        if line.applies_to_every_board and ANY_OVERLAY.match(line.text):
-            break
+        if ANY_OVERLAY.match(line.text):
+            if line.applies_to_every_board:
+                break
+            section_with_its_own_overlay = line.filter_section
+        if line.filter_section == section_with_its_own_overlay:
+            continue
         parameters = OVERLAY_PARAMETERS.match(line.text)
         pin = GPIO_PIN_PARAMETER.search(parameters["parameters"]) if parameters else None
         if pin is not None:

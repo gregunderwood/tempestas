@@ -132,8 +132,12 @@ class TestRendering:
 
     @pytest.mark.parametrize(
         "after_the_block",
-        [b"dtparam=gpiopin=17\n", b"dtoverlay=gpio-fan\ndtparam=gpiopin=5\n"],
-        ids=["the same pin", "another overlay's pin"],
+        [
+            b"dtparam=gpiopin=17\n",
+            b"dtoverlay=gpio-fan\ndtparam=gpiopin=5\n",
+            b"[pi4]\ndtoverlay=gpio-fan\ndtparam=gpiopin=12\n",
+        ],
+        ids=["the same pin", "another overlay's pin", "another overlay's pin under one filter"],
     )
     def test_a_pin_after_the_block_that_leaves_1_wire_alone_is_kept(self, after_the_block):
         written = render_boot_file(ZERO_W_BOOT_FILE, SETTINGS) + after_the_block
@@ -228,8 +232,18 @@ class TestRefusalsOfTheBootFile:
 
     @pytest.mark.parametrize(
         "after_the_block",
-        [b"dtparam=gpiopin=5\n", b"[pi0]\ndtoverlay=dwc2\n[all]\ndtparam=gpiopin=5\n"],
-        ids=["at once", "after an overlay under a filter"],
+        [
+            b"dtparam=gpiopin=5\n",
+            b"[pi0]\ndtoverlay=dwc2\n[all]\ndtparam=gpiopin=5\n",
+            b"[pi0]\ndtoverlay=dwc2\n[pi4]\ndtparam=gpiopin=5\n",
+            b"[pi4]\ndtparam=gpiopin=5\ndtoverlay=gpio-fan\n",
+        ],
+        ids=[
+            "at once",
+            "after an overlay under a filter",
+            "after an overlay under another filter",
+            "before an overlay under its own filter",
+        ],
     )
     def test_1_wire_moved_to_another_pin_after_the_block_is_refused(self, after_the_block):
         written = render_boot_file(ZERO_W_BOOT_FILE, SETTINGS)

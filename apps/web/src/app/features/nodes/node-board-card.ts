@@ -146,8 +146,8 @@ import {
               }
               <p class="caution">
                 If tempestas itself runs on this box, this page, the server and
-                the broker stop with it, and every other node has no leader
-                until it is back.
+                the broker stop with it, and every other node has no leader and
+                may drop its relays to their cut-off state until it is back.
               </p>
               <p class="quiet">
                 A boot level holds a line from about a second after power-on.
