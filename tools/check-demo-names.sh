@@ -15,13 +15,13 @@ main() {
   walkthrough_sources="$(list_walkthrough_sources)"
   require_folders "$demos_folder" "$walkthrough_sources"
 
-  local clashes=0 demo_file
+  local has_clash=false demo_file
   for demo_file in "$demos_folder"/*"$demo_suffix"; do
     [[ -f "$demo_file" ]] || continue
-    report_clashes "$demo_file" "$(basename "$demo_file" "$demo_suffix")" "$walkthrough_sources" ||
-      clashes=$((clashes + 1))
+    check_demo_name "$demo_file" "$(basename "$demo_file" "$demo_suffix")" "$walkthrough_sources" ||
+      has_clash=true
   done
-  ((clashes == 0)) || {
+  [[ "$has_clash" == false ]] || {
     echo "check-demo-names: rename the walkthrough; a box records only a demo whose name no stack walkthrough has" >&2
     exit 1
   }
@@ -45,16 +45,16 @@ require_folders() {
   done < <(echo "$demos_folder" && cut -f 1 <<<"$walkthrough_sources")
 }
 
-report_clashes() {
+check_demo_name() {
   local demo_file="$1" demo_name="$2" walkthrough_sources="$3"
-  local folder suffix walkthrough_file has_clash=false
+  local folder suffix walkthrough_file is_shared=false
   while IFS=$'\t' read -r folder suffix; do
     walkthrough_file="$folder/$demo_name$suffix"
     [[ -f "$walkthrough_file" ]] || continue
     echo "check-demo-names: $demo_file and $walkthrough_file share the name $demo_name" >&2
-    has_clash=true
+    is_shared=true
   done <<<"$walkthrough_sources"
-  [[ "$has_clash" == false ]]
+  [[ "$is_shared" == false ]]
 }
 
 main "$@"
