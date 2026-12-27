@@ -81,6 +81,7 @@ set_up_app() {
   make_spare_relay_the_lights
   wait_for_readings_and_rules_cycle
   calibrate_one_sensor
+  leave_pumphouse_with_no_sensor_when_asked
   if is_history_wanted; then
     seed_history runtime "$SIDE"
     seed_history reading "$SIDE"
@@ -93,7 +94,6 @@ serve_app() {
   start_server "$SIDE-serving"
   wait_for_readings_and_rules_cycle
   switch_lights_on_when_asked
-  leave_pumphouse_with_no_sensor_when_asked
   start_web "$SIDE"
   wait
 }
@@ -148,8 +148,6 @@ leave_pumphouse_with_no_sensor_when_asked() {
   curl -sf -X PUT "http://127.0.0.1:$SERVER_PORT/api/nodes/$(find_node_id "$node_slug")" -H 'Content-Type: application/json' \
     -d "{\"zoneId\":\"$other_zone_id\",\"acknowledgedRolesLeftWithNoSensor\":{\"zoneId\":\"$pumphouse_id\",\"roles\":$SENSORLESS_ZONE_ROLES}}" >/dev/null ||
     fail "could not move $node_slug out of the $SENSORLESS_ZONE"
-  curl -sf -X POST "http://127.0.0.1:$SERVER_PORT/api/rules/evaluate" >/dev/null ||
-    fail "could not run the rules after leaving the $SENSORLESS_ZONE with no sensor"
 }
 
 find_node_slug_in_zone() {
