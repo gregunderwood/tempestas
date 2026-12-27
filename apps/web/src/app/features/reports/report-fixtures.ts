@@ -234,6 +234,7 @@ export function heaterCycle(reason: 'sensor-stale' | 'dead-band'): RulesCycle {
         enabledRoles: [DeviceRole.Heater],
         climateByRole: {},
         staleRoles: reason === 'sensor-stale' ? [DeviceRole.Heater] : [],
+        rolesWithNoSensor: [],
         decisions: [
           {
             role: DeviceRole.Heater,

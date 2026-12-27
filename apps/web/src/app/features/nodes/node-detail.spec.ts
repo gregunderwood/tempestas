@@ -262,6 +262,7 @@ function statusWith(quietSensors: QuietSensor[]): SystemStatus {
     at: '2026-09-10T22:40:00.000Z',
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors,
     staleControls: [],
     stuckOnControls: [],

@@ -100,8 +100,10 @@ heat on (which can cook it). A zone can choose otherwise, as the pumphouse's fai
 names each quiet sensor as `node/sensor`, linked to its node, with when it last reported. For each
 zone on its stale policy it says what each device is actually doing, from the dispatch outcome:
 "Pumphouse: Heater turned ON", or "Heater could not be turned ON" when the relay could not be
-reached. A sensor that is quiet while the rules still have others to go on raises it too,
-because a dying probe beside a working one is otherwise invisible.
+reached. A zone with no sensor at all for a role it owns is worded apart, since there is no node to
+look at: "No sensor for heater in Pumphouse: Pumphouse heater turned ON", from each stale control's
+`cause` and the status's `rolesWithNoSensor`. A sensor that is quiet while the rules still have
+others to go on raises it too, because a dying probe beside a working one is otherwise invisible.
 
 It sits in the content column, full width, under the top bar and above the page, so it is never
 inside the drawer that a narrow screen hides. `app.spec.ts` checks that placement with the menu
@@ -353,9 +355,9 @@ behind. A node cannot be taken out of every zone from here.
 The dialog also says what the move leaves behind (`features/nodes/zone-departure.ts`). The node's
 relays do not move with it: each keeps its own zone. When the node is the only one its zone's owned
 roles could read, and the zone has a relay with that role under rules, the dialog names those roles
-and says they will be left with no sensor, holding whatever state they are in, with their "If its
-sensors go quiet" setting not applying, since the engine reads a role with no candidate sensor as
-`no-sensor`, not stale. Save stays disabled until a person ticks that they accept it. The dialog
+and says they will be left with no sensor, doing what their "If its sensors go quiet" setting says,
+with the banner up until the zone has a sensor again, since the engine decides an owned role with no
+candidate sensor by its `onStale`. Save stays disabled until a person ticks that they accept it. The dialog
 reads the page's live zones, nodes and relays, so a push while it is open, such as a relay put under
 rules or this node moved elsewhere, changes the warning; a change in the zone or roles it names
 clears the tick, and if any of those sources falls behind, Save waits and the dialog says why. The
@@ -542,7 +544,7 @@ The order logic is plain functions in `shared/arrange/card-order.ts`, specced th
 
 ### Each card still shows a reading's age
 
-The shell banner fires only when an **owned role** goes stale. A node can go quiet without that, so
+The shell banner fires only when an **owned role** goes stale or has no sensor. A node can go quiet without that, so
 each card carries its own age and marks itself after two minutes. A confident number with nothing
 saying how old it is is how somebody trusts a reading from an hour ago.
 

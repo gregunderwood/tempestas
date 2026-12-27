@@ -139,6 +139,7 @@ function statusWhile(isLeading: boolean): SystemStatus {
     at: NOW.toISOString(),
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],

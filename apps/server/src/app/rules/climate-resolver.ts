@@ -37,6 +37,8 @@ export interface ResolvedClimate {
   climateByRole: Partial<Record<DeviceRole, ClimateSample>>;
   // Roles that had a sensor and lost it, kept apart from absent roles so the dashboard can raise its banner.
   staleRoles: DeviceRole[];
+  // Owned roles only: an unowned role with no sensor drives nothing here, so it is not news.
+  rolesWithNoSensor: DeviceRole[];
 }
 
 // Pure: `now` is a parameter. The sources are described in docs/Rules and Climate.md.
@@ -47,6 +49,7 @@ export function resolveClimate(
 ): ResolvedClimate {
   const climateByRole: Partial<Record<DeviceRole, ClimateSample>> = {};
   const staleRoles: DeviceRole[] = [];
+  const rolesWithNoSensor: DeviceRole[] = [];
 
   // Every role with a rule, owned or not, so last-evaluation shows what an unowned role would have seen.
   const roles = ROLE_ORDER.filter((role) => config.rules[role] !== undefined);
@@ -56,6 +59,9 @@ export function resolveClimate(
     const candidates = selectSource(samples, policy.source);
 
     if (candidates.length === 0) {
+      if (config.enabledRoles.includes(role)) {
+        rolesWithNoSensor.push(role);
+      }
       continue;
     }
 
@@ -70,7 +76,7 @@ export function resolveClimate(
     climateByRole[role] = aggregate(fresh, policy.source);
   }
 
-  return { climateByRole, staleRoles };
+  return { climateByRole, staleRoles, rolesWithNoSensor };
 }
 
 // An override without its own maxAgeMs must still go stale, or a dead sensor drives the role forever.

@@ -6,6 +6,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     at: '2026-12-01T19:50:00.000Z',
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],
@@ -25,6 +26,7 @@ function control(overrides: Partial<StaleControl> = {}): StaleControl {
     zoneSlug: 'pumphouse',
     zoneName: 'Pumphouse',
     role: 'heater' as never,
+    cause: 'sensors-quiet',
     desired: 'on',
     devices: [
       { deviceId: 'heater-1', deviceName: 'Heater', outcome: 'applied' },
@@ -199,6 +201,78 @@ describe('summarizeQuietSensors', () => {
     );
     expect(summary?.headline).toBe('Sensors have gone quiet · stale: heater');
     expect(summary?.hasRulesStillCovered).toBe(false);
+  });
+
+  it('names the zone with no sensor for its heater and what the heater is doing', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({
+        sensorStale: true,
+        rolesWithNoSensor: ['heater'] as never,
+        staleControls: [
+          control({
+            cause: 'no-sensor',
+            devices: [
+              {
+                deviceId: 'heater-1',
+                deviceName: 'Pumphouse heater',
+                outcome: 'applied',
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(summary?.headline).toBe(
+      'No sensor for heater in Pumphouse: Pumphouse heater turned ON',
+    );
+    expect(summary?.hasRulesStillCovered).toBe(false);
+  });
+
+  it('keeps a quiet zone and a zone with no sensor apart', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({
+        sensorStale: true,
+        staleRoles: ['co2_generator'] as never,
+        rolesWithNoSensor: ['heater'] as never,
+        quietSensors: [PIPES_QUIET],
+        staleControls: [
+          control({
+            zoneSlug: 'greenhouse',
+            zoneName: 'Greenhouse',
+            role: 'co2_generator' as never,
+            desired: 'noop',
+            devices: [
+              { deviceId: 'burner', deviceName: 'CO2 burner', outcome: null },
+            ],
+          }),
+          control({ cause: 'no-sensor' }),
+        ],
+      }),
+    );
+    expect(summary?.headline).toBe(
+      '1 sensor quiet · Greenhouse: CO2 burner held as it was · No sensor for heater in Pumphouse: Heater turned ON',
+    );
+  });
+
+  it('names the roles with no sensor when no device is affected', () => {
+    const summary = summarizeQuietSensors(
+      statusOf({ sensorStale: true, rolesWithNoSensor: ['heater'] as never }),
+    );
+    expect(summary?.headline).toBe('no sensor for: heater');
+  });
+
+  it('changes its signature when a zone loses its last sensor', () => {
+    const quiet = summarizeQuietSensors(
+      statusOf({ sensorStale: true, staleRoles: ['heater'] as never }),
+    );
+    const alsoMissing = summarizeQuietSensors(
+      statusOf({
+        sensorStale: true,
+        staleRoles: ['heater'] as never,
+        rolesWithNoSensor: ['heat_tape'] as never,
+      }),
+    );
+    expect(alsoMissing?.signature).not.toBe(quiet?.signature);
   });
 
   it('says the rules are still covered only when no role is stale', () => {

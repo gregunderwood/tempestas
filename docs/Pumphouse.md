@@ -244,8 +244,9 @@ sensor-only one. The credential was generated on elantris and is kept at
 It was verified with MQTT v5: own topics RC:0, another node's sample and its own `gpio/set`
 RC:135. (For one day the identity was called `pumphouse`; on 2026-11-18 it was renamed back
 to `patji`, with the password unchanged, and `pumphouse` is now refused.) The
-zone came from [tools/frost-protection-zone.sql](../tools/frost-protection-zone.sql) and evaluates as
-`no-sensor` until the node exists.
+zone came from [tools/frost-protection-zone.sql](../tools/frost-protection-zone.sql) and evaluated as
+`no-sensor` until the node existed. A zone with no sensor for a role it owns now applies the role's
+`onStale` and raises the banner; see [Rules and Climate](Rules%20and%20Climate.md#the-no-ops-and-the-stale-cases).
 
 Two things were found on the way. `tools/deploy.sh` refused to deploy because a browser tab
 held a client socket on :7000; it now checks listeners only. And the Provisioning advice to

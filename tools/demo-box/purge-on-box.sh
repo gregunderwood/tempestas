@@ -13,6 +13,7 @@ readonly FOLDERS=(
   /var/lib/tempestas-mirror
   /var/lib/tempestas-network-watchdog
   /var/lib/tempestas-upgrade
+  /var/lib/tempestas-broker-logins
   /var/backups/tempestas
   /etc/mosquitto
   /var/lib/mosquitto

@@ -12,6 +12,9 @@ PACKAGING_DIRECTORY="$HERE/apps/server/packaging"
 PACKAGE_NAME=tempestas-server
 INSTALL_DIRECTORY=usr/lib/tempestas
 UNIT_DIRECTORY=usr/lib/systemd/system
+BROKER_LOGIN_DIRECTORY=$INSTALL_DIRECTORY/broker-logins
+PACKAGED_UNITS=(tempestas-server.service tempestas-migrate@.service tempestas-backup.service tempestas-broker-login.path
+  tempestas-broker-login.service)
 BACKUP_DROP_IN_UNITS=(run revert revert-applied)
 MAINTAINER_SCRIPTS=(config postinst prerm postrm)
 OLDEST_SUPPORTED_POSTGRES=17
@@ -40,7 +43,11 @@ copy_scripts_and_units() {
   mkdir -p "$package_root/$UNIT_DIRECTORY"
   cp "$HERE/tools/host/backup-database.sh" "$package_root/$INSTALL_DIRECTORY/backup-database.sh"
   cp "$HERE/packaging/apt-source/apt-source.sh" "$package_root/$INSTALL_DIRECTORY/apt-source.sh"
-  for unit in tempestas-server.service tempestas-migrate@.service tempestas-backup.service; do
+  mkdir -p "$package_root/$BROKER_LOGIN_DIRECTORY"
+  cp "$PACKAGING_DIRECTORY/broker-roles.sh" "$package_root/$BROKER_LOGIN_DIRECTORY/broker-roles.sh"
+  cp "$PACKAGING_DIRECTORY/run-broker-login" "$package_root/$BROKER_LOGIN_DIRECTORY/run-broker-login"
+  cp "$PACKAGING_DIRECTORY/bench-broker-logins" "$package_root/$BROKER_LOGIN_DIRECTORY/bench"
+  for unit in "${PACKAGED_UNITS[@]}"; do
     cp "$PACKAGING_DIRECTORY/$unit" "$package_root/$UNIT_DIRECTORY/"
   done
   for unit in "${BACKUP_DROP_IN_UNITS[@]}"; do
@@ -56,7 +63,9 @@ normalise_modes() {
   find "$package_root" -path "$package_root/DEBIAN" -prune -o -type d -exec chmod 0755 {} +
   find "$package_root" -path "$package_root/DEBIAN" -prune -o -type f -exec chmod 0644 {} +
   chmod 0755 "$package_root/$INSTALL_DIRECTORY/node/bin/node" \
-    "$package_root/$INSTALL_DIRECTORY/backup-database.sh"
+    "$package_root/$INSTALL_DIRECTORY/backup-database.sh" \
+    "$package_root/$BROKER_LOGIN_DIRECTORY/run-broker-login" \
+    "$package_root/$BROKER_LOGIN_DIRECTORY/bench"
 }
 
 write_control() {

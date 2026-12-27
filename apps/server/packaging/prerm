@@ -31,8 +31,16 @@ stop_broker_for_removal() {
   fi
 }
 
+# Stopped, not disabled: a reinstall brings back a watcher that was on, and purge forgets it.
+stop_broker_login_watcher() {
+  if [ -d /run/systemd/system ]; then
+    systemctl stop tempestas-broker-login.path || true
+  fi
+}
+
 if [ "$1" = remove ]; then
   abandon_first_start
+  stop_broker_login_watcher
   stop_server_for_removal
   stop_broker_for_removal
 fi

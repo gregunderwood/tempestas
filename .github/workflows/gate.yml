@@ -41,6 +41,9 @@ jobs:
 
       - run: npm ci
 
+      - name: No demo shares its name with a walkthrough
+        run: tools/check-demo-names.sh
+
       - name: Lint, typecheck, test, build and migration round trip
         run: npx nx run-many -t lint,typecheck,test,build,migration-round-trip
 

@@ -330,9 +330,13 @@ Neither automatic alternative is safe: failing everything off can freeze the gre
 heat on can cook it. A human decides. **This is only sound if the alarm is actually visible** — the
 banner is a required part of the feature, not a nice-to-have.
 
-A role whose zone has **no** candidate sensor is different: the engine reads it as `no-sensor`,
-holds its last state, applies no `onStale` and raises no banner. Moving a zone's last reporting node
-out of it does exactly that, so the server refuses such a move with
+A role whose zone has **no** candidate sensor gets the same treatment. Whether its only node moved
+to another zone, was disabled, was never admitted or was deleted, the engine decides an owned role
+with no sensor by its `onStale` (reason `no-sensor` for hold, `no-sensor-failsafe` for on or off),
+logs at ERROR, opens a stale-sensor period and sets `sensorStale`, and the banner says "No sensor
+for heater in Pumphouse" with what each device is doing. No owned role can sit unwatched. A role the
+zone does not own stays a quiet `role-not-owned` and drives nothing. Moving a zone's last reporting
+node out of it is still worth stopping first, so the server refuses such a move with
 `ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, naming the zone and the roles, unless the request
 acknowledges that zone and every one of those roles (`ZoneDepartureGuard`). The check runs on the
 leader with the engine's own sample query and source selection, so a browser's stale copy can only
@@ -513,8 +517,9 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    publish `config`, which claims pins; see [Who may claim a pin](#who-may-claim-a-pin). Each node holds its own
    `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
    `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A follower's server logs in
-   as `<host>-server` with the role `tempestas-follower-server` made by hand on the leader as
-   [Packages](Infrastructure/Packages.md) says. That role reads the whole tree and publishes
+   as `<host>-server` with the role `tempestas-follower-server`, made on the leader by hand as
+   [Packages](Infrastructure/Packages.md) says or by the
+   [broker-login helper](#the-broker-login-helper). That role reads the whole tree and publishes
    **only** the hello request, so promoting a follower takes a credential change as well as config.
    A packaged box does not know its interface's name, so its listener is on every interface, with
    `allow_anonymous false` still ahead of it.
@@ -532,6 +537,56 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    CO2 generator.
 4. **Keep the global throttler.** It protects against a runaway client loop, which is the failure
    that actually happens on a home LAN.
+
+## The broker-login helper
+
+A box that joins needs its own broker login, made by the leader while it runs. The broker's admin
+login can make any login with any role, so it stays root's alone, in
+`/etc/tempestas/broker-admin.options`, `0600 root`. **The server never holds it.** It asks a narrow
+root helper instead, the same shape as the upgrade unit: a request file in a folder only the
+`tempestas` user and root can write, a path unit, and a oneshot service. How it runs is in
+[Packages](Infrastructure/Packages.md#making-a-boxs-login-while-the-leader-runs).
+
+The helper does exactly three things, for one named box: make a login, replace its password, or
+remove it, as a node's login with the box's own `tempestas-node-<box>` role, or as a follower
+server's `<box>-server` login with the shared, read-only `tempestas-follower-server` role.
+
+It refuses, and changes nothing in the broker, when:
+
+- **the kind is anything but `node` or `follower`**, so no request can ask for the leader server's
+  role, the admin role or any other;
+- **the box's name is not lower-case letters, digits and `-`**, at most 63 characters, or **is or
+  begins with `tempestas`**, which covers `tempestas-admin`, `tempestas-server` and a follower
+  `tempestas` whose login would be `tempestas-server`, or **ends in `-server`**, which a follower's
+  login uses;
+- **the login is this box's own**: its agent's or its server's, which only its install changes;
+- **make finds the login already there**, unless the request is to replace it, and **replace or
+  remove finds none**;
+- **the login holds any role or group but its kind's**, so a login made by hand with more rights
+  is never handed to the server;
+- **the role holds any permission but its kind's**, so a role widened by hand never reaches a new
+  login, though one an older release made with fewer is filled in, or **a node's role is held by
+  any other client or group**, so it is never shared or deleted from under them;
+- **the box does not lead on its own broker**, or that broker was set up by hand;
+- **the request is not one plain file of one printable line** in the expected form, at most 256
+  bytes. It is moved out of the `tempestas` user's folder before it is read, so it cannot be
+  swapped as the helper reads it.
+
+**A make that fails part-way deletes the login and role it made**, whether the broker refused a
+step, a step failed, or the unit's timeout stopped it, so it changes nothing, as a refusal does, and
+the server can ask again.
+
+**A new password reaches the server once.** The helper writes it to a file of its own, readable by
+the `tempestas` user alone, and the server deletes it as soon as it has read it. It is given to
+`mosquitto_ctrl` on standard input, never on a command line, and neither the status file nor any
+log line carries it. The bench's `leak-check` looks for every password it was handed in the
+journal and `/var/log` after a run.
+
+⚠ **The broker password crosses the LAN in clear when a box later fetches it** with its join code,
+as every MQTT login on the plain listener already does. That is the posture of
+[Authentication is an interlock](#authentication-is-an-interlock-not-security): a home LAN, not
+security against someone already on it. What a box installs stays protected by the signed apt
+index.
 
 ## The hub's way in from the internet
 
