@@ -164,11 +164,10 @@ ANSWERS
     ! systemctl is-active --quiet mosquitto || fail "$1 left the broker running"
     ! systemctl is-enabled --quiet mosquitto || fail "$1 left the broker enabled"
   }
-  # Read with the server login, which subscribes to every node.
+  # Read with the server login, which subscribes to every node. The login is this box'"'"'s own agent'"'"'s unless one is given.
   require_node_kept_to_its_own_topics() {
-    local node_id node_password seen=/tmp/seen-by-the-server listener
-    node_id="$(read_agent_setting MQTT_USERNAME)"
-    node_password="$(read_agent_setting MQTT_PASSWORD)"
+    local node_id="${1:-$(read_agent_setting MQTT_USERNAME)}" node_password="${2:-$(read_agent_setting MQTT_PASSWORD)}"
+    local seen=/tmp/seen-by-the-server listener
     ! mosquitto_pub -h 127.0.0.1 -t "tempestas/v1/node/$node_id/hello" -m anonymous 2>/dev/null || fail "the broker let an anonymous client in"
     mosquitto_sub -h 127.0.0.1 -u tempestas-server -P "$(read_setting MQTT_PASSWORD)" -t "tempestas/v1/node/+/#" -v -W 4 >"$seen" 2>/dev/null &
     listener=$!
@@ -225,6 +224,43 @@ ANSWERS
     local release="$1" expected_answer="$2" when="$3" answer
     answer="$(post_upgrade "$release")"
     [ "$answer" = "$expected_answer" ] || fail "an upgrade to $release answered $answer, not $expected_answer, $when"
+  }
+  # Prints the status, then the answer'"'"'s fields named after the body, or its error code for a refusal.
+  call_boxes() {
+    "$NODE" -e "
+      const [method, path, body, ...fields] = process.argv.slice(1);
+      const readField = (answer, field) => field.split(\".\").reduce((part, name) => part?.[name], answer);
+      fetch(\"http://127.0.0.1:7000/api/\" + path, { method, headers: { \"Content-Type\": \"application/json\" }, body: body || undefined }).then(async (response) => {
+        const answer = JSON.parse((await response.text()) || \"{}\");
+        console.log(response.status, ...(response.ok ? fields.map((field) => readField(answer, field)) : [answer.code]));
+      });
+    " -- "$@"
+  }
+  add_box() { call_boxes POST boxes "{\"name\":\"$1\",\"kind\":\"agent\"}" box.id code; }
+  exchange_join_code() { call_boxes POST boxes/join "{\"code\":\"$1\"}" nodeId mqttUrl mqttUsername mqttPassword; }
+  require_join_code_refused() {
+    local answer
+    answer="$(exchange_join_code "$1")"
+    [ "$answer" = "403 JOIN_CODE_REFUSED" ] || fail "$2 answered ${answer%% *}, not 403 JOIN_CODE_REFUSED"
+  }
+  read_node_status() {
+    "$NODE" -e "fetch(\"http://127.0.0.1:7000/api/nodes\").then(async (response) => console.log((await response.json()).find((node) => node.slug === process.argv[1])?.status ?? \"unknown\"))" "$1"
+  }
+  serve_stand_in_join_command() {
+    "$NODE" -e "require(\"node:http\").createServer((request, response) => { response.statusCode = request.url === \"/join\" ? 200 : 404; response.end(); }).listen(8642, \"127.0.0.1\")" &
+    JOIN_COMMAND_PROCESS=$!
+    write_release_source_for http://127.0.0.1:8642
+  }
+  stop_stand_in_join_command() {
+    kill "$JOIN_COMMAND_PROCESS"
+    rm "$TEMPESTAS_SOURCE_FILE"
+  }
+  restart_with_join_codes_lasting() {
+    sed -i "/^TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS=/d" "$ENVIRONMENT_FILE"
+    [ -z "$1" ] || echo "TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS=$1" >>"$ENVIRONMENT_FILE"
+    systemctl restart tempestas-server
+    require_healthy
+    require_server_subscribed
   }
   enable_mirror_unit_link() {
     mkdir -p "$(dirname "$1")"
@@ -430,6 +466,48 @@ ANSWERS
   rm -rf "${SYNC_REQUEST_FOLDER%/requests}" "$TEMPESTAS_SOURCE_FILE" "$MIRROR_TIMER_LINK" "$MIRROR_WATCHER_LINK"
   systemctl restart tempestas-server
   require_healthy
+
+  announce "Exchanging an Add box code for a login through the sandboxed server, the real helper and this broker"
+  answer="$(add_box joined-box)"
+  [ "$answer" = "503 JOIN_COMMAND_NOT_SERVED" ] || fail "Add box answered ${answer%% *} with no join command to paste"
+  serve_stand_in_join_command
+  broker_before="$(read_broker_clients_and_roles)"
+  read -r status cancelled_box cancelled_code < <(add_box cancelled-box)
+  test "$status" = 201 || fail "Add box answered $status, not 201"
+  test "$(call_boxes DELETE "boxes/$cancelled_box" "")" = 204 || fail "cancelling a box was refused"
+  require_join_code_refused "$cancelled_code" "a cancelled code"
+  restart_with_join_codes_lasting 2
+  read -r status _ expired_code < <(add_box expired-box)
+  test "$status" = 201 || fail "Add box answered $status, not 201"
+  sleep 3
+  require_join_code_refused "$expired_code" "an expired code"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a cancelled or expired code changed the broker'"'"'s clients or roles"
+  echo "    a cancelled and an expired code: 403, broker unchanged"
+  restart_with_join_codes_lasting ""
+  read -r status _ join_code < <(add_box joined-box)
+  read -r status joined_node joined_url joined_login joined_password < <(exchange_join_code "$join_code")
+  test "$status $joined_node $joined_login" = "200 joined-box joined-box" || fail "the exchange answered $status for $joined_node"
+  test "$joined_url" = "mqtt://$(hostname -s).local:1883" || fail "the exchange named the broker $joined_url"
+  require_join_code_refused "$join_code" "a second use"
+  require_node_kept_to_its_own_topics "$joined_login" "$joined_password"
+  mosquitto_pub -h 127.0.0.1 -u "$joined_login" -P "$joined_password" -q 1 -t tempestas/v1/node/joined-box/hello \
+    -m "{\"schema\":\"hello/1\",\"node\":\"joined-box\",\"ts\":\"$(date -u +%FT%TZ)\",\"kind\":\"rpi\",\"agentName\":\"agent-linux\",\"agentVersion\":\"1.6.1\",\"bootId\":\"check\",\"capabilities\":{\"contractVersion\":1,\"contractMinor\":2}}"
+  for _ in $(seq 30); do
+    [ "$(read_node_status joined-box)" = unknown ] || break
+    sleep 1
+  done
+  test "$(read_node_status joined-box)" = admitted || fail "the joined box is $(read_node_status joined-box) after its first hello"
+  ! journalctl --no-pager -u tempestas-server | grep -qF -e "$joined_password" -e "$join_code" || fail "the server logged a code or a password"
+  test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "the exchange left a password behind"
+  echo "    joined-box: its code worked once, its login reaches its own topics only, and its first hello admitted it"
+  read -r status silent_box silent_code < <(add_box silent-box)
+  broker_before="$(read_broker_clients_and_roles)"
+  test "$(exchange_join_code "$silent_code" | cut -d" " -f1)" = 200 || fail "the second box'"'"'s code was refused"
+  test "$(call_boxes DELETE "boxes/$silent_box" "")" = 204 || fail "cancelling a box that used its code was refused"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "cancelling a box that never said hello left its login"
+  test "$(ask_broker_login_helper "remove node joined-box")" = removed || fail "the helper did not remove joined-box'"'"'s login"
+  echo "    silent-box, cancelled after its code was used and before any hello: its login removed"
+  stop_stand_in_join_command
 
   announce "Leaving one release request for the upgrade unit from inside the sandbox, with the unit'"'"'s watcher stopped"
   systemctl stop "$UPGRADE_WATCHER"

@@ -119,8 +119,9 @@ sudo systemctl restart tempestas-agent
 
 On a broker set up by hand, the broker account and its ACL are made on the leader, as
 [Provisioning](Provisioning.md) describes. A new system's broker reads no password or ACL file, so
-on it, until "Add box" makes join codes (#219), make the node's login on the leader with its own
-role, granting what the install grants this box's agent:
+on it, until a box can run the join command that [Add box](../Web%20App.md#adding-a-box) shows
+([#187](https://github.com/gregunderwood/tempestas/issues/187)), make the node's login on the
+leader with its own role, granting what the install grants this box's agent:
 
 ```bash
 admin='-o /etc/tempestas/broker-admin.options dynsec'
@@ -247,7 +248,8 @@ system's broker URL and this server's broker username and password. It stops and
 box's broker once the server follows. A join to this box's own broker, `mqtt://127.0.0.1:1883`,
 changes nothing and asks for the URL again, since that broker runs only while the box leads.
 It points apt at the leader's mirror, on the broker URL's host, when the box has no tempestas
-source yet and that mirror answers; otherwise it prints the source to write. Until "Add box" makes join codes (#219), make the follower's login on the leader.
+source yet and that mirror answers; otherwise it prints the source to write. Add box cannot add a follower yet
+([#428](https://github.com/gregunderwood/tempestas/issues/428)), so make its login on the leader.
 The role is made once per system, by these lines or by the leader's
 [broker-login helper](#making-a-boxs-login-while-the-leader-runs), so for a later follower skip
 the `createRole` and `addRoleACL` lines:
@@ -311,8 +313,13 @@ ANSWERS
 
 Only root can make a broker login, because only root can read the admin login in
 `/etc/tempestas/broker-admin.options`. So the package ships a narrow root helper, shaped like
-the [upgrade unit](Upgrades.md), that the running leader asks. "Add box" will call it from the
-server's `BrokerLoginRequestService`; nothing in the web app or the API calls it yet.
+the [upgrade unit](Upgrades.md), that the running leader asks. [Add box](../Web%20App.md#adding-a-box) calls it, through the
+server's `BrokerLoginRequestService`, when a new box exchanges its one-time code; see
+[Add box's join codes](../Safety.md#add-boxs-join-codes).
+
+The new box is told to reach the leader and its broker at `<host name>.local`. Set
+`TEMPESTAS_LAN_HOST_NAME` in `server.env` when boxes on the LAN find the leader by another name.
+⚠ The code and the broker password cross the LAN in clear when the box exchanges one for the other.
 
 1. The server writes one line, `<request id> <make|replace|remove> <node|follower> <box>`, to
    `/var/lib/tempestas-broker-logins/requests/request`. That folder and `passwords/` beside it
