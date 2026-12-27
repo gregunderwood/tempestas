@@ -95,8 +95,11 @@ install says so.
   Python and ride inside it, and the build fails if a vendored file is compiled. Bundling them is
   deliberate: bookworm's `python3-paho-mqtt` is 1.6, too old for the agent's 2.1, and trixie's
   smbus2 is below its floor. The pins come from `uv.lock`, as everywhere else.
-- **`lgpio` comes from Debian.** It is compiled, so the package recommends `python3-lgpio`, and the
-  unit runs the system `/usr/bin/python3` so it can import it.
+- **`lgpio` comes from Raspberry Pi OS's apt archive**; Debian itself has none. It is compiled, so
+  the package recommends `python3-lgpio`, and the unit runs the system `/usr/bin/python3` so it can
+  import it. Importing it makes a pipe, `.lgd-nfy*`, in the working directory, so that must be
+  writable: it is `/run/tempestas`, which systemd makes afresh for each start. Python imports nothing
+  from there (`PYTHONSAFEPATH`).
 - **Its version is the agent's own**, from
   [tools/describe-agent-version.sh](../../tools/describe-agent-version.sh), because that is what
   `hello` reports and what the server compares. The product version names the server and the

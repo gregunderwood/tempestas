@@ -2,8 +2,9 @@
 # tools/check-agent-deb.sh <tempestas-agent .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
 # Installs the package in clean bookworm and trixie containers, checks its user, units and imports,
 # starts it bare, takes settings from a stand-in leader and boots from them, asks for a rollback, then
-# removes it; then runs the units under systemd on trixie through the same settings, an apt order, the boot
-# file's helper and a real reboot of the container.
+# removes it; then runs the units under systemd on trixie: the real lgpio loads in the agent's sandbox, the
+# agent goes through the same settings and an apt order, and the boot file's helper writes the file and
+# really reboots the container.
 
 set -euo pipefail
 
@@ -144,9 +145,13 @@ IN_CONTAINER
 }
 
 SYSTEMD_RELEASE=trixie
-SYSTEMD_IMAGE="tempestas-check-systemd:$SYSTEMD_RELEASE"
+SYSTEMD_IMAGE="tempestas-agent-check-systemd:$SYSTEMD_RELEASE"
 SYSTEMD_CONTAINER="tempestas-agent-check-$$"
 REBOOT_WAIT_SECONDS=60
+# Debian has no lgpio; Raspberry Pi's archive builds the Pi's own version for amd64 too.
+RASPBERRY_PI_ARCHIVE=https://archive.raspberrypi.com/debian
+RASPBERRY_PI_KEYRING_PACKAGE=pool/main/r/raspberrypi-archive-keyring/raspberrypi-archive-keyring_2025.1+rpt1_all.deb
+RASPBERRY_PI_KEYRING_SHA256=2e727149d7acb8cc7f604e66d0049161039c8aa1eaf1175e54f9e69d963d60e4
 
 remove_systemd_container() {
   docker rm --force "$SYSTEMD_CONTAINER" >/dev/null 2>&1 || true
@@ -157,7 +162,12 @@ check_under_systemd() {
   echo "Checking $(basename "$PACKAGE_FILE") on Debian $SYSTEMD_RELEASE under systemd" >&2
   docker build --quiet --tag "$SYSTEMD_IMAGE" - >/dev/null <<DOCKERFILE
 FROM debian:$SYSTEMD_RELEASE
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients ca-certificates curl >/dev/null
+RUN curl -fsSL -o /tmp/raspberrypi-keyring.deb $RASPBERRY_PI_ARCHIVE/$RASPBERRY_PI_KEYRING_PACKAGE && \\
+  echo "$RASPBERRY_PI_KEYRING_SHA256  /tmp/raspberrypi-keyring.deb" | sha256sum --check --quiet && \\
+  dpkg --install /tmp/raspberrypi-keyring.deb >/dev/null
+RUN printf '%s\\n' 'Types: deb' 'URIs: $RASPBERRY_PI_ARCHIVE' 'Suites: $SYSTEMD_RELEASE' 'Components: main' \\
+  'Signed-By: /usr/share/keyrings/raspberrypi-archive-keyring.pgp' 'Include: liblgpio1 python3-lgpio' >/etc/apt/sources.list.d/raspberrypi.sources
 CMD ["/lib/systemd/systemd"]
 DOCKERFILE
   trap remove_systemd_container EXIT
@@ -205,12 +215,52 @@ is_boot_file_untouched() {
   cmp "$BOOT_FILE" /root/config.txt && test "$(ls /boot/firmware)" = config.txt
 }
 apt-get update -qq
-apt-get install -y -qq mosquitto /srv/tempestas-agent.deb /srv/tempestas-archive-keyring.deb /srv/tempestas-upgrade.deb >/dev/null
+apt-get install -y -qq mosquitto python3-lgpio /srv/tempestas-agent.deb /srv/tempestas-archive-keyring.deb /srv/tempestas-upgrade.deb >/dev/null
 # The image's policy-rc.d keeps an install from starting services.
 systemctl start mosquitto
 # A virtual environment, so a simulated sensor is a setting the agent will take.
 printf '%s\n' TEMPESTAS_NODE_ID=bench MQTT_URL=mqtt://127.0.0.1:1883 TEMPESTAS_ENVIRONMENT=bench-trial >/etc/tempestas/agent.env
 chmod 0600 /etc/tempestas/agent.env
+
+LGPIO_DROP_IN=/run/systemd/system/tempestas-agent.service.d/load-lgpio.conf
+LGPIO_LOADER=/usr/local/lib/load_lgpio.py
+# Replaces only what the unit runs, so lgpio meets the packaged sandbox itself. Importing it makes its pipe, with no GPIO chip.
+run_lgpio_in_the_agent_unit() {
+  cat >"$LGPIO_LOADER" <<'LOAD_LGPIO'
+import os
+import signal
+import sys
+
+import lgpio
+from tempestas_agent.runtime import sd_notify
+
+assert sys.flags.safe_path, "python -m would import from the working directory, which the agent writes in"
+print("loaded lgpio", lgpio.__file__, "in", os.getcwd(), flush=True)
+sd_notify("READY=1")
+signal.pause()
+LOAD_LGPIO
+  mkdir -p "$(dirname "$LGPIO_DROP_IN")"
+  printf '%s\n' '[Service]' 'ExecStart=' "ExecStart=/usr/bin/python3 $LGPIO_LOADER" >"$LGPIO_DROP_IN"
+  systemctl daemon-reload
+}
+run_the_agent_in_its_unit_again() {
+  systemctl stop tempestas-agent
+  rm "$LGPIO_DROP_IN" "$LGPIO_LOADER"
+  systemctl daemon-reload
+  systemctl reset-failed tempestas-agent
+}
+RUNTIME_DIRECTORY=/run/tempestas
+LEFT_BY_THE_LAST_RUN="$RUNTIME_DIRECTORY/left-by-the-last-run"
+run_lgpio_in_the_agent_unit
+systemctl restart tempestas-agent || fail "lgpio did not load in the agent's sandbox"
+test -p "$RUNTIME_DIRECTORY"/.lgd-nfy* || fail "lgpio made no pipe in the agent's working directory"
+touch "$LEFT_BY_THE_LAST_RUN"
+systemctl restart tempestas-agent || fail "lgpio did not load in the agent's sandbox after a restart"
+test -p "$RUNTIME_DIRECTORY"/.lgd-nfy* || fail "lgpio made no pipe after a restart"
+test ! -e "$LEFT_BY_THE_LAST_RUN" || fail "a restart kept what the last run left in $RUNTIME_DIRECTORY"
+run_the_agent_in_its_unit_again
+echo "  The real lgpio loads in the agent's own sandbox, and again after a restart in a fresh working directory"
+
 mosquitto_sub -t "$NODE_ROOT/hello" -C 1 -W 30 >/tmp/hello.json &
 hello_listener=$!
 sleep 1
