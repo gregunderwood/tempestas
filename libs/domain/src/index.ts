@@ -4,6 +4,7 @@ export * from './lib/nodes/node-update.model';
 export * from './lib/nodes/node-configuration.model';
 export * from './lib/zones/zone.model';
 export * from './lib/zones/zone-history.model';
+export * from './lib/zones/rule-template.model';
 export * from './lib/devices/device.model';
 export * from './lib/readings/reading.model';
 export * from './lib/readings/calibration.model';

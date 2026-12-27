@@ -5,6 +5,7 @@ import {
   AddPinTransitions1789170000000,
   AddSensorCalibrations1797909521564,
   AddStaleSensorPeriods1795905221325,
+  AddZoneRuleChanges1798337772942,
   InitialSchema1788917132521,
 } from '..';
 
@@ -18,6 +19,7 @@ const STALE_SENSOR_PERIOD_ID = '00000000-0000-4000-8000-000000000007';
 export const NODE_CONFIGURATION_ID = '00000000-0000-4000-8000-000000000008';
 const SENSOR_CALIBRATION_ID = '00000000-0000-4000-8000-000000000009';
 const SENSOR_CALIBRATION_CHANGE_ID = '00000000-0000-4000-8000-00000000000a';
+const ZONE_RULE_CHANGE_ID = '00000000-0000-4000-8000-00000000000b';
 
 // The greenhouse as it was before the CO2 dead band, so every later down can still express it.
 const GREENHOUSE_RULES_BEFORE_DEAD_BAND = {
@@ -206,6 +208,49 @@ export const ROWS_ADDED_AFTER = new Map<string, Statement[]>([
           -0.33,
           'same-medium',
           '2026-12-21T12:00:00Z',
+        ],
+      },
+    ],
+  ],
+  [
+    AddZoneRuleChanges1798337772942.name,
+    [
+      {
+        sql: `INSERT INTO zone_rule_changes (id, zone_id, template, rules_config_before, rules_config_after, changed_from, changed_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        parameters: [
+          ZONE_RULE_CHANGE_ID,
+          ZONE_ID,
+          'frost-protection',
+          {
+            enabledRoles: [],
+            sensorPolicy: { default: { source: 'mean' } },
+            rules: {},
+            timezone: 'America/Vancouver',
+          },
+          {
+            enabledRoles: ['heater', 'heat_tape'],
+            sensorPolicy: { default: { source: 'min', maxAgeMs: 120_000 } },
+            rules: {
+              heat_tape: {
+                kind: 'thermostat',
+                mode: 'heat',
+                onAtC: 4,
+                offAtC: 6,
+                onStale: 'on',
+              },
+              heater: {
+                kind: 'thermostat',
+                mode: 'heat',
+                onAtC: 2,
+                offAtC: 5,
+                onStale: 'on',
+              },
+            },
+            timezone: 'America/Vancouver',
+          },
+          '192.168.10.20',
+          '2026-12-27T12:00:00Z',
         ],
       },
     ],
