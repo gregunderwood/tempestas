@@ -663,7 +663,9 @@ and, for the one chosen, shows every role with its setpoints and what it does wh
 quiet, the sensor policy, the daylight window, the timezone it keeps, and any role the zone drives
 now that the template would stop driving, whose relays are left as they are. For each such role
 it names every relay and whether it is on right now, read live from the zones page, and points to
-the Devices page to switch one off. Nothing is saved until
+the Devices page to switch one off. While a zones page source is loading or has failed, or the
+zone's card cannot be drawn, it says the role's relay state is unknown rather than that it has
+no relay. Nothing is saved until
 **Apply**, which posts `POST /api/zones/:id/template`. Cancel changes nothing.
 
 The new rules reach every open zones page over `zone:state`. Each card lists its last three rule

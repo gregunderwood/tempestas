@@ -170,13 +170,27 @@ describe('ApplyTemplateDialog', () => {
   });
 
   it('says so when a role the template stops driving has no relay', () => {
-    const { dialog, choose } = renderDialog();
+    const { dialog, choose } = renderDialog({
+      relaysByRole: new Map([[DeviceRole.Lights, []]]),
+    });
 
     choose('Frost protection');
 
     expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
       'Lights has no relay in this zone',
     );
+  });
+
+  it('says the relay state is unknown, not that there is no relay, when the zone page cannot read its relays', () => {
+    const { dialog, choose } = renderDialog({ relaysByRole: new Map() });
+
+    choose('Frost protection');
+
+    const warning = dialog.querySelector('[role="alert"]')?.textContent ?? '';
+    expect(warning).toContain(
+      'Lights: relay state unknown, check the Devices page',
+    );
+    expect(warning).not.toContain('has no relay');
   });
 
   it('warns of nothing when the template drives what the zone drives now', () => {

@@ -27,6 +27,7 @@ import { RelayStatePipe } from '../../shared/relay-state';
 import { buildTemplatePreview } from './rule-template-words';
 import type { DeviceLine } from './zone-view';
 
+// A role missing from the map has no rule row to read, so its relays are unknown, not absent.
 export type RelaysByRole = ReadonlyMap<DeviceRole, readonly DeviceLine[]>;
 
 export interface ApplyTemplateDialogData {
@@ -111,13 +112,20 @@ function describeZoneTimezone(zone: Zone): string {
               </p>
               <ul class="dropped" aria-label="Relays left as they are">
                 @for (dropped of rolesTurnedOff(); track dropped.role) {
-                  @for (relay of dropped.relays; track relay.id) {
-                    <li [class.dropped--on]="relay.isOn">
-                      {{ relay.name }} ({{ dropped.label }}) is
-                      <strong>{{ relay.isOn | relayState }}</strong> now
+                  @if (dropped.relays; as relays) {
+                    @for (relay of relays; track relay.id) {
+                      <li [class.dropped--on]="relay.isOn">
+                        {{ relay.name }} ({{ dropped.label }}) is
+                        <strong>{{ relay.isOn | relayState }}</strong> now
+                      </li>
+                    } @empty {
+                      <li>{{ dropped.label }} has no relay in this zone</li>
+                    }
+                  } @else {
+                    <li class="dropped--unknown">
+                      {{ dropped.label }}: relay state unknown, check the
+                      Devices page
                     </li>
-                  } @empty {
-                    <li>{{ dropped.label }} has no relay in this zone</li>
                   }
                 }
               </ul>
@@ -196,7 +204,8 @@ function describeZoneTimezone(zone: Zone): string {
       margin: 0 0 0.5rem;
       padding-left: 1.25rem;
     }
-    .dropped--on strong {
+    .dropped--on strong,
+    .dropped--unknown {
       color: var(--mat-sys-error);
     }
     .temp-problem {
@@ -239,7 +248,7 @@ export class ApplyTemplateDialog {
     const relaysByRole = this.data.relaysByRole();
     return (this.preview()?.rolesTurnedOff ?? []).map((dropped) => ({
       ...dropped,
-      relays: relaysByRole.get(dropped.role) ?? [],
+      relays: relaysByRole.get(dropped.role),
     }));
   });
 

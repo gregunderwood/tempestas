@@ -241,6 +241,25 @@ describe('ZonesPage', () => {
     ).toEqual(['Heat tape']);
   });
 
+  it('gives the dialog no relays to read for a zone whose card cannot be drawn, so it cannot say a role has none', () => {
+    const undrawablePumphouse = {
+      ...PUMPHOUSE,
+      rulesConfig: null,
+    } as unknown as Zone;
+    const { page, openDialog, render } = renderZonesPage({
+      zones: [undrawablePumphouse],
+    });
+
+    findButton(page, 'Apply a template').click();
+    render();
+
+    const [, options] = openDialog.mock.calls[0] as unknown as [
+      unknown,
+      MatDialogConfig<ApplyTemplateDialogData>,
+    ];
+    expect(options.data?.relaysByRole().has(DeviceRole.HeatTape)).toBe(false);
+  });
+
   it('offers no template on a follower and says rules are changed on the leader', () => {
     const { page, realtime, render } = renderZonesPage();
     realtime.status.set(statusWhile(false));

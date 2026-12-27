@@ -185,7 +185,8 @@ every role, setpoint and stale behaviour and every role it stops driving, is ref
 (`CONTROLLER_IS_FOLLOWER`), is checked by `parseZoneRulesConfig` before it is written, and is
 logged with the config it replaced and the address it came from. A role the template stops
 driving is left as it is, neither switched off nor on, so the dialog names each of its relays,
-says whether it is on right now and points to the Devices page to switch it off: Frost protection
+says whether it is on right now, or that its state is unknown when the zones page cannot read the
+zone's relays, and points to the Devices page to switch it off: Frost protection
 applied to a greenhouse whose burner is on leaves the burner on with no rule. Templates change what
 a zone is written with, never how a written zone runs: the engine and its stale handling are not
 changed by them. A role a template owns that has no sensor is decided by its `onStale` as any
