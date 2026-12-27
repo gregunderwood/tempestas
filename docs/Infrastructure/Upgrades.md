@@ -340,7 +340,9 @@ npx nx run upgrade:package
 ```
 
 It builds the package and runs `tools/check-upgrade-deb.sh` on bookworm and trixie under systemd,
-with no route out but a repository on the box signed by a throwaway key.
+with no route out but a repository on the box signed by a throwaway key. To check a request left during
+a run, it holds the first run's install open with a file on the box until the second request is in
+place, so the check does not depend on how long an install takes.
 
 ## Pitfalls
 
