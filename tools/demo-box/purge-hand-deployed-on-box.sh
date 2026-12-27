@@ -24,6 +24,8 @@ readonly BACKUP_FOLDER=/var/backups/tempestas
 readonly NEWEST_BACKUP_AGE_LIMIT_MINUTES=$((24 * 60))
 readonly PURGED_DATABASES=(tempestas postgres template0 template1)
 
+UNITS_TO_GIVE_BACK=()
+
 main_hand_deployed() {
   local mode="${1:-}" expected_hostname="${2:-}" dump_checksum="${3:-}"
   cd /
@@ -278,11 +280,25 @@ confirm_by_name() {
 # The server goes first, so nothing can switch a relay on between a reading and the agent's stop.
 stop_control_with_relays_off() {
   local unit
+  remember_units_in_control
   for unit in "${CONTROL_UNITS[@]}"; do
     # Whatever its state, as a unit waiting to restart is not active but comes back.
     if has_unit_file "$unit"; then systemctl stop "$unit"; fi
     refuse_if_a_relay_came_on
   done
+}
+
+remember_units_in_control() {
+  local unit
+  for unit in "${CONTROL_UNITS[@]}"; do
+    if is_running_or_waiting_to_restart "$unit"; then UNITS_TO_GIVE_BACK+=("$unit"); fi
+  done
+}
+
+is_running_or_waiting_to_restart() {
+  local state
+  state="$(systemctl show --property ActiveState --value "$1")"
+  [[ $state =~ ^(active|activating|reloading)$ ]]
 }
 
 has_unit_file() {
@@ -299,11 +315,12 @@ give_control_back() {
   local unit running_units=() stopped_units=()
   trap '' INT TERM
   # Before anything is printed, as printing to a dropped terminal ends the script.
-  for unit in "${CONTROL_UNITS[@]}"; do
-    if has_unit_file "$unit"; then systemctl start --no-block "$unit" || true; fi
+  for unit in "${UNITS_TO_GIVE_BACK[@]}"; do
+    # Or a few purges abandoned in a row meet systemd's start limit, and the unit stays down.
+    systemctl reset-failed "$unit" || true
+    systemctl start --no-block "$unit" || true
   done
-  for unit in "${CONTROL_UNITS[@]}"; do
-    if ! has_unit_file "$unit"; then continue; fi
+  for unit in "${UNITS_TO_GIVE_BACK[@]}"; do
     if systemctl start "$unit"; then running_units+=("$unit"); else stopped_units+=("$unit"); fi
   done
   echo "Nothing was deleted." >&2

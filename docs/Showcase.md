@@ -251,9 +251,9 @@ tools/demo-box/purge-box.sh --hand-deployed --yes \
   can no longer compare the dump with the box, and still needs both copies.
 - **It refuses while a relay is on**, reading each line in the agent's `agent.toml` with `pinctrl`,
   again after the server stops, and again after the agent stops. If a relay came on in between, or
-  the purge ends there for any other reason, it starts the agent and the server again, says whether
-  they started, and deletes nothing. A high pin counts as off, so a box may
-  be added to the list only if its relay board is active-low.
+  the purge ends there for any other reason, it starts again whichever of the two was running, says
+  whether each started, and deletes nothing. A high pin counts as off, so a box may be added to the
+  list only if its relay board is active-low.
 - **It refuses if PostgreSQL holds any other database**, or if apt would take any other package.
 - **Then it asks for the box's name**, typed, and checks at the end that the box is blank.
 

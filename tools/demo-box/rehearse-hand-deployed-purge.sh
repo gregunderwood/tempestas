@@ -14,9 +14,8 @@ readonly KEPT_BOX_FOLDER="$REPO_ROOT/dist/rehearsal-box"
 readonly PURGE="tools/demo-box/purge-box.sh"
 readonly PASSWORD_PROMPT="password for"
 readonly NAME_PROMPT="to purge it:"
-readonly PURGING_HEADING="==> Purging"
-readonly CTRL_C=$'\x03'
 readonly CONTROL_GIVEN_BACK="Running again: tempestas-server.service tempestas-agent.service."
+readonly ONLY_AGENT_GIVEN_BACK="Running again: tempestas-agent.service."
 readonly DUMP_IN_S3=s3://grow-history/rehearsal-box.dump
 
 source "$REPO_ROOT/tools/lib/console.sh"
@@ -111,8 +110,10 @@ rehearse_refusals() {
     'echo lo >/dev/stand-in-pins/level-at-stop' 'rm /dev/stand-in-pins/level-at-stop'
   expect_refusal_when "a relay cannot be read once the agent has stopped" "gave no level for BCM 5" \
     'echo unreadable >/dev/stand-in-pins/level-at-stop' 'rm /dev/stand-in-pins/level-at-stop'
-  TYPED_WHILE_STOPPING="$CTRL_C" expect_refusal_when "Ctrl-C is pressed as the agent stops" "$CONTROL_GIVEN_BACK" \
-    'echo 5 >/dev/stand-in-pins/seconds-to-stop' 'rm /dev/stand-in-pins/seconds-to-stop'
+  expect_refusal_when "the server was already stopped, and a relay comes on as the agent stops" "$ONLY_AGENT_GIVEN_BACK" \
+    'systemctl stop tempestas-server && echo lo >/dev/stand-in-pins/level-at-stop' \
+    'rm /dev/stand-in-pins/level-at-stop && systemctl start tempestas-server'
+  expect_control_back_after_ctrl_c_as_the_agent_stops
   TYPED_NAME=yes expect_refusal_when "the box's name is not typed" "was not typed" true true
 }
 
@@ -152,6 +153,21 @@ rehearse_purge_after_one_cut_short() {
   expect_kept "$kept_before"
 }
 
+expect_control_back_after_ctrl_c_as_the_agent_stops() {
+  local agent_before container
+  container="$(<"$REHEARSAL_FOLDER/$CONTAINER_NAME_FILE")"
+  agent_before="$(read_agent_process)"
+  CTRL_C_ONCE="docker exec $container systemctl is-active tempestas-agent | grep --quiet --line-regexp deactivating" \
+    expect_refusal_when "Ctrl-C is pressed as the agent stops" "$CONTROL_GIVEN_BACK" \
+    'echo 5 >/dev/stand-in-pins/seconds-to-stop' 'rm /dev/stand-in-pins/seconds-to-stop'
+  [[ $(read_agent_process) != "$agent_before" ]] || fail "the agent never stopped, so Ctrl-C came too early"
+  echo "  The agent had stopped, and runs again as a new process."
+}
+
+read_agent_process() {
+  run_as_root_in_box 'systemctl show --property MainPID --value tempestas-agent'
+}
+
 copy_newest_backup_off_the_box() {
   run_as_root_in_box 'cat "$(ls /var/backups/tempestas/*.dump | tail --lines 1)"' >"$DUMP"
   aws s3 cp "$DUMP" "$DUMP_IN_S3" >/dev/null
@@ -162,9 +178,8 @@ run_confirmed_purge() {
 }
 
 run_purge_typing_password() {
-  python3 "$REPO_ROOT/tools/lib/answer-prompts.py" "$PASSWORD_PROMPT" "$BOX_PASSWORD" \
-    "$NAME_PROMPT" "${TYPED_NAME:-$BOX_NAME}" \
-    "$PURGING_HEADING" "${TYPED_WHILE_STOPPING:-}" -- "$PURGE" "$@"
+  python3 "$REPO_ROOT/tools/lib/answer-prompts.py" ${CTRL_C_ONCE:+--ctrl-c-once "$CTRL_C_ONCE"} \
+    "$PASSWORD_PROMPT" "$BOX_PASSWORD" "$NAME_PROMPT" "${TYPED_NAME:-$BOX_NAME}" -- "$PURGE" "$@"
 }
 
 expect_refusal_when() {
@@ -182,7 +197,7 @@ expect_refusal() {
     echo "$output" >&2
     fail "the purge went ahead though $description"
   fi
-  refusal="$(tr --delete '\r' <<<"$output" | grep --extended-regexp '^(refusing to purge:|Nothing was deleted|Running again:|NOT running:)')" || refusal="$output"
+  refusal="$(tr --delete '\r' <<<"${output//^C/}" | grep --extended-regexp '^(refusing to purge:|Nothing was deleted|Running again:|NOT running:)')" || refusal="$output"
   [[ $refusal == *"$expected_reason"* ]] || {
     echo "$output" >&2
     fail "the purge did not say \"$expected_reason\" when $description"
