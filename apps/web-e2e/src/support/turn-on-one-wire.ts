@@ -31,6 +31,7 @@ const PROBES_FOUND_WITHIN_MILLISECONDS = 60_000;
 
 export function buildTurnOnOneWireScenes(box: OneWireBox): Scene[] {
   return [
+    buildSeeBoardScene(box),
     buildChoosePinScene(box),
     buildSendScene(box),
     buildRebootScene(box),
@@ -39,15 +40,24 @@ export function buildTurnOnOneWireScenes(box: OneWireBox): Scene[] {
   ];
 }
 
-function buildChoosePinScene({ name, oneWirePin }: OneWireBox): Scene {
+function buildSeeBoardScene({ name }: OneWireBox): Scene {
   return scene(
-    'Choose the 1-wire pin',
-    'DS18B20 probes share one data wire, and the Pi has to be told which pin it is on.',
+    `See what ${name} has on`,
+    'A new Pi has 1-wire off, so its probes stay silent.',
     [
       caption(
         `${name} says what its board is, what it has on, and what holds each relay while it boots.`,
       ),
       emphasis(findBoardCard),
+    ],
+  );
+}
+
+function buildChoosePinScene({ oneWirePin }: OneWireBox): Scene {
+  return scene(
+    'Choose the 1-wire pin',
+    'DS18B20 probes share one data wire, and the Pi has to be told which pin it is on.',
+    [
       click(boardButton('Edit board')),
       caption(
         'A pin a relay is wired to cannot be chosen, so a bus and a load never share one.',
