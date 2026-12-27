@@ -4,7 +4,7 @@ Greenhouse environment control: sensors, relays and an automation loop that runs
 the exhaust fans and a propane CO2 generator that doubles as the night heater.
 
 A ground-up rebuild of `environment-controller` + `environment-controller-api` (Flask + Angular 16,
-eight years of accumulated fixes on one Pi) as an Nx monorepo with a multi-node architecture.
+three years of accumulated fixes on one Pi) as an Nx monorepo with a multi-node architecture.
 
 ```
 Zone "greenhouse"  ── rules: thresholds, enabledRoles, sensor policy
