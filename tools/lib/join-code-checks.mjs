@@ -1,0 +1,300 @@
+// Run by tools/check-join-code.sh against its throwaway stack: exchanges join codes by direct calls, masked in what it prints.
+
+import { execFileSync } from 'node:child_process';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import mqtt from 'mqtt';
+import { io } from 'socket.io-client';
+
+const SERVER_URL = process.env['CHECK_SERVER_URL'];
+const HELPER_FOLDER = process.env['CHECK_HELPER_FOLDER'];
+const STOPPED_FILE = join(HELPER_FOLDER, 'stopped');
+const WAIT_ATTEMPTS = 120;
+const WAIT_MILLISECONDS = 500;
+const MOST_GUESSES = 20;
+const MASK = '[masked]';
+const READS = [
+  'boxes',
+  'boxes/kinds',
+  'nodes',
+  'devices',
+  'devices/transitions',
+  'zones',
+  'zone-history',
+  'health',
+  'calibrations',
+  'calibrations/changes',
+  'rules/latest-cycle',
+  'rules/last-evaluation',
+  'readings/latest',
+];
+
+const secrets = [];
+const socketEvents = [];
+
+async function main() {
+  const broker = await mqtt.connectAsync(process.env['CHECK_BROKER_URL']);
+  const socket = await watchSocket();
+  await waitForLeader();
+
+  await checkJoining(broker);
+  await checkUnknownNodeStaysPending(broker);
+  await checkCancelledBeforeUse();
+  await checkCancelledAfterUse();
+  await checkExpiry();
+  await checkGuessing();
+  await checkNothingSecretKept();
+
+  socket.close();
+  await broker.endAsync();
+  console.log('\nEvery check passed.');
+}
+
+async function checkJoining(broker) {
+  announce('A code gives one box its login, once');
+  const { code } = await addBox('bench-box');
+
+  stopHelper();
+  await expectJoin(code, 503, 'with the helper stopped');
+  expectLogins([]);
+  startHelper();
+
+  await expectJoin(code, 200, 'the same code, with the helper back');
+  expectLogins(['bench-box']);
+  await expectJoin(code, 403, 'a second use');
+
+  await sayHello(broker, 'bench-box');
+  const node = await waitForNode('bench-box');
+  expectEqual(node.status, 'admitted', 'bench-box after its first hello');
+  expectEqual(node.zoneId ?? null, null, 'its zone');
+  expectEqual(node.deviceCount, 0, 'its devices');
+  await expectWaiting([]);
+}
+
+async function checkUnknownNodeStaysPending(broker) {
+  announce('A box nobody added still waits for a person');
+  await sayHello(broker, 'stranger-box');
+  const node = await waitForNode('stranger-box');
+  expectEqual(node.status, 'pending', 'stranger-box after its first hello');
+}
+
+async function checkCancelledBeforeUse() {
+  announce('A cancelled code is refused and leaves no login');
+  const { box, code } = await addBox('cancelled-box');
+  await cancelBox(box);
+  await expectJoin(code, 403, 'a cancelled code');
+  expectLogins(['bench-box']);
+}
+
+async function checkCancelledAfterUse() {
+  announce('Cancelling a box that never said hello removes its login');
+  const { box, code } = await addBox('silent-box');
+  await expectJoin(code, 200, 'its code');
+  expectLogins(['bench-box', 'silent-box']);
+  await cancelBox(box);
+  expectLogins(['bench-box']);
+}
+
+async function checkExpiry() {
+  announce('An expired code is refused and leaves no login');
+  const { box, code } = await addBox('late-box');
+  const lifetimeSeconds = Math.round(
+    (Date.parse(box.expiresAt) - Date.parse(box.createdAt)) / 1000,
+  );
+  console.log(
+    `  this check shortens the 15 minutes to ${lifetimeSeconds} s, and waits them out`,
+  );
+  await sleep(Date.parse(box.expiresAt) - Date.now() + WAIT_MILLISECONDS);
+  await expectJoin(code, 403, 'an expired code');
+  await waitUntil(
+    async () => (await read('boxes')).length === 0,
+    'the expired box to leave the list',
+  );
+  expectLogins(['bench-box']);
+}
+
+async function checkGuessing() {
+  announce('Guessing is turned away');
+  for (let guess = 1; guess <= MOST_GUESSES; guess += 1) {
+    const response = await postJoin(
+      `0000-0000-${String(guess).padStart(4, '0')}`,
+    );
+    if (response.status === 429) {
+      console.log(
+        `  429 on guess ${guess}, counting the exchanges above in the same minute`,
+      );
+      return;
+    }
+    expectEqual(response.status, 403, `guess ${guess}`);
+  }
+  throw new Error(`${MOST_GUESSES} guesses were all taken`);
+}
+
+async function checkNothingSecretKept() {
+  announce('No code or password is kept or shown');
+  const reads = await Promise.all(READS.map(read));
+  // Each place is first shown to hold the box's name, so an empty search is not an empty place.
+  const places = {
+    'the server log': readFileSync(process.env['CHECK_SERVER_LOG'], 'utf8'),
+    'the database': dumpDatabase(),
+    [`${READS.length} reads of the API`]: JSON.stringify(reads),
+    [`${socketEvents.length} socket events`]: JSON.stringify(socketEvents),
+  };
+  for (const [place, contents] of Object.entries(places)) {
+    if (!contents.includes('bench-box')) {
+      throw new Error(
+        `${place} never names bench-box, so nothing was searched`,
+      );
+    }
+    if (secrets.some((secret) => contents.includes(secret))) {
+      throw new Error(`${place} holds a code or a password`);
+    }
+    console.log(`  none of the ${secrets.length} secrets is in ${place}`);
+  }
+}
+
+async function addBox(name) {
+  const response = await send('POST', 'boxes', { name, kind: 'agent' });
+  expectEqual(response.status, 201, `adding ${name}`);
+  const added = await response.json();
+  secrets.push(added.code, added.code.replaceAll('-', ''));
+  console.log(`  ${added.command.replace(added.code, MASK)}`);
+  return added;
+}
+
+async function cancelBox(box) {
+  const response = await send('DELETE', `boxes/${box.id}`);
+  expectEqual(response.status, 204, `cancelling ${box.name}`);
+}
+
+async function expectJoin(code, status, what) {
+  const response = await postJoin(code);
+  const answer = await response.json();
+  if (answer.mqttPassword) secrets.push(answer.mqttPassword);
+  expectEqual(response.status, status, what);
+  if (status === 200) {
+    expectEqual(response.headers.get('cache-control'), 'no-store', 'caching');
+    console.log(`  ${JSON.stringify({ ...answer, mqttPassword: MASK })}`);
+  } else {
+    console.log(`  ${answer.code}: ${answer.message}`);
+  }
+}
+
+function postJoin(code) {
+  return send('POST', 'boxes/join', { code });
+}
+
+async function expectWaiting(names) {
+  const waiting = (await read('boxes')).map((box) => box.name);
+  expectEqual(JSON.stringify(waiting), JSON.stringify(names), 'boxes waiting');
+}
+
+function expectLogins(names) {
+  const logins = readFileSync(join(HELPER_FOLDER, 'logins.json'), 'utf8');
+  expectEqual(logins, JSON.stringify(names), 'logins on the broker');
+}
+
+function expectEqual(actual, expected, what) {
+  if (actual !== expected) {
+    throw new Error(`${what}: ${actual}, not ${expected}`);
+  }
+  console.log(`  ${what}: ${actual}`);
+}
+
+function stopHelper() {
+  writeFileSync(STOPPED_FILE, '');
+}
+
+function startHelper() {
+  rmSync(STOPPED_FILE);
+}
+
+function send(method, path, body) {
+  return fetch(`${SERVER_URL}/api/${path}`, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body && JSON.stringify(body),
+  });
+}
+
+async function read(path) {
+  const response = await send('GET', path);
+  if (!response.ok) throw new Error(`GET ${path} answered ${response.status}`);
+  return response.json();
+}
+
+function dumpDatabase() {
+  return execFileSync(
+    'docker',
+    [
+      'exec',
+      process.env['CHECK_DATABASE_CONTAINER'],
+      'pg_dump',
+      '-U',
+      process.env['CHECK_DATABASE_USER'],
+      '--data-only',
+      process.env['CHECK_DATABASE_NAME'],
+    ],
+    { encoding: 'utf8' },
+  );
+}
+
+async function sayHello(broker, node) {
+  const hello = {
+    schema: 'hello/1',
+    node,
+    ts: new Date().toISOString(),
+    kind: 'rpi',
+    agentName: 'agent-linux',
+    agentVersion: '1.6.1',
+    environment: process.env['CHECK_ENVIRONMENT'],
+    bootId: `${node}-boot`,
+    capabilities: { contractVersion: 1, contractMinor: 2 },
+  };
+  await broker.publishAsync(
+    `tempestas/v1/node/${node}/hello`,
+    JSON.stringify(hello),
+    { qos: 1 },
+  );
+}
+
+async function watchSocket() {
+  const socket = io(SERVER_URL, { transports: ['websocket'] });
+  socket.onAny((event, payload) => socketEvents.push({ event, payload }));
+  await waitUntil(async () => socket.connected, 'the socket to connect');
+  return socket;
+}
+
+async function waitForLeader() {
+  await waitUntil(
+    async () => socketEvents.some(({ payload }) => payload?.isLeading === true),
+    'the server to lead',
+  );
+}
+
+async function waitForNode(name) {
+  let found;
+  await waitUntil(async () => {
+    found = (await read('nodes')).find((node) => node.slug === name);
+    return found !== undefined;
+  }, `${name} to be registered`);
+  return found;
+}
+
+async function waitUntil(isDone, what) {
+  for (let attempt = 0; attempt < WAIT_ATTEMPTS; attempt += 1) {
+    if (await isDone()) return;
+    await sleep(WAIT_MILLISECONDS);
+  }
+  throw new Error(`Waited too long for ${what}`);
+}
+
+function announce(check) {
+  console.log(`\n${check}`);
+}
+
+main().catch((error) => {
+  console.error(`check-join-code: ${error.message}`);
+  process.exit(1);
+});

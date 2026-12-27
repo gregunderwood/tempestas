@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import {
+  buildBoxKindOffers,
   buildEmptyDayNightStats,
   buildEmptyZoneHistory,
   buildNode,
@@ -13,6 +14,8 @@ function buildResponsesByPath(): ReadonlyMap<string, unknown> {
   return new Map<string, unknown>([
     ['/api/nodes', [buildNode()]],
     ['/api/devices', []],
+    ['/api/boxes', []],
+    ['/api/boxes/kinds', buildBoxKindOffers()],
     ['/api/zones', [buildZone()]],
     ['/api/zone-history', buildEmptyZoneHistory()],
     ['/api/readings/latest', []],

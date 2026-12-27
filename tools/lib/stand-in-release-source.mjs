@@ -3,7 +3,8 @@
 // Signs each index with a throwaway key, serves the first release, moves to the next on POST /stand-in/next-release,
 // and serves a listed one on POST /stand-in/serve/<version>. POST /stand-in/old-upgrade-unit puts v0.4.0's unit back.
 // Writes the apt source, keyring, dpkg status, upgrade status and request folder and Sync now folder the server is
-// pointed at with server-settings.env. STAND_IN_UPGRADE_UNIT_VERSION sets the unit dpkg lists, the newest release's by default.
+// pointed at with server-settings.env. STAND_IN_JOIN_COMMAND=1 serves a /join that joins nothing, for Add box.
+// STAND_IN_UPGRADE_UNIT_VERSION sets the unit dpkg lists, the newest release's by default.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -20,6 +21,9 @@ const NEXT_RELEASE_PATH = '/stand-in/next-release';
 const SERVE_RELEASE_PATH = /^\/stand-in\/serve\/([0-9A-Za-z.-]+)$/;
 const OLD_UPGRADE_UNIT_PATH = '/stand-in/old-upgrade-unit';
 const OLD_UPGRADE_UNIT_VERSION = '0.4.0';
+const JOIN_COMMAND_PATH = '/join';
+const JOIN_COMMAND_PLACEHOLDER =
+  '#!/bin/sh\necho "A stand-in join command: it joins nothing." >&2\nexit 1\n';
 const DPKG_STATUS_FILE = 'dpkg-status';
 // Shaped as GitHub generates a release's notes, with placeholder logins and pull requests.
 const CHANGES = [
@@ -109,10 +113,17 @@ function composeNotes(version) {
   ].join('\n');
 }
 
+function listJoinCommand() {
+  return process.env['STAND_IN_JOIN_COMMAND'] === '1'
+    ? [[JOIN_COMMAND_PATH, JOIN_COMMAND_PLACEHOLDER]]
+    : [];
+}
+
 function serveRelease(gnupgHome, version) {
   const packages = composePackages(version);
   const syncedAt = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   return new Map([
+    ...listJoinCommand(),
     ['/release/InRelease', signIndex(gnupgHome, packages)],
     ['/release/Packages', packages],
     [

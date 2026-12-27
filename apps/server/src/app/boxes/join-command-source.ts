@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { readMirrorRoot } from '@tempestas/release-source';
-import { isThisBoxsAddress, readLanHostName } from '../common/this-box';
+import { isThisBoxsAddress } from '../common/this-box';
 import { SystemSettings } from '../system/system-settings';
+import { BoxSettings } from './box-settings';
 
 const JOIN_COMMAND_PATH = 'join';
 const MIRROR_ANSWER_MILLISECONDS = 3_000;
@@ -17,7 +18,10 @@ export type JoinCommandAvailability =
 /** Finds the join command on this leader's own mirror, as a new box on the LAN will ask for it. */
 @Injectable()
 export class JoinCommandSource {
-  constructor(private readonly settings: SystemSettings) {}
+  constructor(
+    private readonly systemSettings: SystemSettings,
+    private readonly boxSettings: BoxSettings,
+  ) {}
 
   async find(): Promise<JoinCommandAvailability> {
     const mirrorRoot = this.readOwnMirrorRoot();
@@ -27,12 +31,15 @@ export class JoinCommandSource {
     if (!(await isServed(new URL(JOIN_COMMAND_PATH, mirrorRoot)))) {
       return { isServed: false, reason: NOT_SERVED_REASON };
     }
-    return { isServed: true, url: buildLanJoinUrl(mirrorRoot) };
+    return {
+      isServed: true,
+      url: buildLanJoinUrl(mirrorRoot, this.boxSettings.lanHostName),
+    };
   }
 
   private readOwnMirrorRoot(): string | null {
     const mirrorRoot = readMirrorRoot(
-      readTextOrEmpty(this.settings.aptSourceFile),
+      readTextOrEmpty(this.systemSettings.aptSourceFile),
     );
     return mirrorRoot !== null && isThisBoxsAddress(readHost(mirrorRoot))
       ? mirrorRoot
@@ -47,7 +54,7 @@ export function composeJoinCommand(joinUrl: string, code: string): string {
 
 export function buildLanJoinUrl(
   mirrorRoot: string,
-  lanHostName = readLanHostName(),
+  lanHostName: string,
 ): string {
   const { protocol, port } = new URL(mirrorRoot);
   return `${protocol}//${lanHostName}${port ? `:${port}` : ''}/${JOIN_COMMAND_PATH}`;

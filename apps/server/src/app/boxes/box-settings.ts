@@ -5,11 +5,14 @@ import { isLoopbackHost, readLanHostName } from '../common/this-box';
 import { DEFAULT_MQTT_URL } from '../hardware/mqtt-hardware.service';
 
 const CODE_LIFETIME_SETTING = 'TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS';
+const LAN_HOST_NAME_SETTING = 'TEMPESTAS_LAN_HOST_NAME';
 const LONGEST_CODE_LIFETIME_SECONDS = 15 * 60;
 
 @Injectable()
 export class BoxSettings {
   readonly codeLifetimeMilliseconds: number;
+  /** The name a new box on the LAN finds this one by. */
+  readonly lanHostName: string;
   /** The broker as another box on the LAN reaches it. */
   readonly brokerUrl: string;
 
@@ -17,8 +20,13 @@ export class BoxSettings {
     this.codeLifetimeMilliseconds =
       resolveCodeLifetimeSeconds(config.get<string>(CODE_LIFETIME_SETTING)) *
       MILLISECONDS_PER_SECOND;
+    this.lanHostName = config.get<string>(
+      LAN_HOST_NAME_SETTING,
+      readLanHostName(),
+    );
     this.brokerUrl = buildLanBrokerUrl(
       config.get<string>('MQTT_URL', DEFAULT_MQTT_URL),
+      this.lanHostName,
     );
   }
 }
@@ -34,7 +42,7 @@ export function resolveCodeLifetimeSeconds(
 
 export function buildLanBrokerUrl(
   serverMqttUrl: string,
-  lanHostName = readLanHostName(),
+  lanHostName: string,
 ): string {
   const { protocol, hostname, port } = new URL(serverMqttUrl);
   const host = isLoopbackHost(hostname) ? lanHostName : hostname;

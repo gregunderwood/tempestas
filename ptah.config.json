@@ -188,6 +188,20 @@
         }
       },
       "evidenceDependencies": {
+        "screenshots": [
+          "apps/web/src/",
+          "apps/web/public/",
+          "apps/web/project.json",
+          "apps/web/proxy.conf.json",
+          "apps/server/src/",
+          "apps/server/webpack.config.js",
+          "libs/",
+          "package-lock.json",
+          "tools/showcase-app.sh",
+          "tools/seed-reading-history.mjs",
+          "tools/seed-runtime-history.mjs",
+          "tools/lib/"
+        ],
         "api-examples": [
           "apps/server/src/",
           "apps/server/webpack.config.js",

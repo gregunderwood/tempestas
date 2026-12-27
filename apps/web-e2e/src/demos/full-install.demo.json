@@ -19,6 +19,11 @@
       "card": "Claim the relay lines",
       "narration": "Each load the box drives becomes a device: the pin its relay is on, what on means for that relay, and what the load does if the box is cut off from the server. Send the lines to the box, which confirms it holds them, then switch each load on and off once from the Devices page, and leave it off until the rules are set.",
       "clips": ["demos/claim-the-relay-lines/claim-the-relay-lines.mp4"]
+    },
+    {
+      "card": "Add another box",
+      "narration": "The next box is added from the leader's own page. Give it a name and say what it is, and the page makes one command to paste on it. The command's code works once, for fifteen minutes, and only for that box.",
+      "clips": ["demos/add-a-box/add-a-box.mp4"]
     }
   ]
 }

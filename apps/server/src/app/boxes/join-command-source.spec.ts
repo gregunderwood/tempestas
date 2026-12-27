@@ -5,7 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SystemSettings } from '../system/system-settings';
-import { buildLanJoinUrl, JoinCommandSource } from './join-command-source';
+import { BoxSettings } from './box-settings';
+import { JoinCommandSource } from './join-command-source';
 
 let folder: string;
 let mirror: Server;
@@ -34,10 +35,17 @@ function makeSource(mirrorHost: string): JoinCommandSource {
     aptSourceFile,
     `Types: deb\nURIs: http://${mirrorHost}/release/\nSuites: ./\n`,
   );
+  return makeSourceReading(aptSourceFile);
+}
+
+function makeSourceReading(aptSourceFile: string): JoinCommandSource {
+  const config = new ConfigService({
+    TEMPESTAS_APT_SOURCE_FILE: aptSourceFile,
+    TEMPESTAS_LAN_HOST_NAME: 'leader.local',
+  });
   return new JoinCommandSource(
-    new SystemSettings(
-      new ConfigService({ TEMPESTAS_APT_SOURCE_FILE: aptSourceFile }),
-    ),
+    new SystemSettings(config),
+    new BoxSettings(config),
   );
 }
 
@@ -50,11 +58,8 @@ describe('JoinCommandSource', () => {
     await expect(makeSource(`127.0.0.1:${readPort()}`).find()).resolves.toEqual(
       {
         isServed: true,
-        url: buildLanJoinUrl(`http://127.0.0.1:${readPort()}/`),
+        url: `http://leader.local:${readPort()}/join`,
       },
-    );
-    expect(buildLanJoinUrl('http://127.0.0.1:8642/', 'leader.local')).toBe(
-      'http://leader.local:8642/join',
     );
   });
 
@@ -78,13 +83,7 @@ describe('JoinCommandSource', () => {
   });
 
   it('takes a box with no release source as one with no mirror', async () => {
-    const source = new JoinCommandSource(
-      new SystemSettings(
-        new ConfigService({
-          TEMPESTAS_APT_SOURCE_FILE: join(folder, 'missing'),
-        }),
-      ),
-    );
+    const source = makeSourceReading(join(folder, 'missing'));
     await expect(source.find()).resolves.toMatchObject({ isServed: false });
   });
 });
