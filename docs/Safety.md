@@ -40,6 +40,15 @@ kill, or a network drop — and not an orderly shutdown. Anything that stops cle
 own retained `status: offline` first, or it is left looking online forever while nothing is driving
 its pins. The server does this in `onModuleDestroy`; every node must do the same.
 
+The server waits at most 3 s for the broker to acknowledge that status, long enough for one reconnect,
+so a broker that is only restarting still hears it. If the wait runs out, it drops the connection
+**without** a DISCONNECT, so a broker that is there but not answering still holds the will. A broker
+that has crashed has lost the will and keeps the retained `online` until a server connects again;
+no node acts on that status, and each one's dead-man counts from the last heartbeat either way. Whatever
+else is still open 6 s after the signal, such as a web request waiting on a silent database, the
+server exits. A stop never publishes a `gpio/set`. `tools/server-stop-check.sh` stops a real server
+in each of these states.
+
 Found by testing: a virtual node calling `client.end()` fired no will at all, and the registry went
 on reporting it as online.
 

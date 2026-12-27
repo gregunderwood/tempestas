@@ -56,9 +56,14 @@ labelled with its run directory, and its ports.
 - **Its own passwords and marker** mean a server pointed at another
   environment's broker cannot log in, and with that environment's password
   still refuses the marker naming the other.
-- **`down.sh` stops only its own**: the processes in its pid file, strays whose
-  command line names its run directory, and the containers labelled with it.
-  It removes its passwords and its slot, and leaves its logs.
+- **`down.sh` stops only its own**: the processes whose command line names its
+  run directory, and the containers labelled with it. The pid file only gives
+  them their names, since a dead process's pid is reused. It stops the broker
+  last, so a server or agent can still say it is going, waits up to 10 s for
+  each step, then forces what is left and names it. It removes its passwords and
+  its slot, and leaves its logs. If something cannot be stopped even then, it
+  says so, exits 1 and keeps the slot. It also clears up after an environment
+  that was forgotten while a process of its own still ran.
 
 ## Scenarios: failures and edges, checked every time
 
