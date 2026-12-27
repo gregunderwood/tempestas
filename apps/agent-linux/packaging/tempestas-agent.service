@@ -27,10 +27,14 @@ ExecStart=/usr/bin/python3 -m tempestas_agent --config-if-present /etc/tempestas
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/usr/lib/tempestas/agent:/usr/lib/tempestas/agent/vendor
+# The agent writes in its working directory, so Python must not import from there.
+Environment=PYTHONSAFEPATH=1
 EnvironmentFile=/etc/tempestas/agent.env
 
 RuntimeDirectory=tempestas
 RuntimeDirectoryMode=0755
+# lgpio makes its notification pipe in the working directory, and cannot be imported where it may not write.
+WorkingDirectory=/run/tempestas
 # The leader's settings, so a reboot with the server down still claims the lines at their failsafe levels.
 StateDirectory=tempestas/agent
 StateDirectoryMode=0750
