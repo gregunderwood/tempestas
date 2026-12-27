@@ -100,18 +100,19 @@ its dead-man, as for any server restart ([Safety](../Safety.md#layer-2--node-sid
 ### Asking from the hub
 
 A hub on the box asks in the same folder, as its own `tempestas-hub` user, from
-[its System page](Hub.md#the-system-page). Where that user exists the folder is
-`1770 tempestas:tempestas-hub`, beside a unit that holds the hub to releases, and elsewhere `0700 tempestas`: whichever of the two packages is
-installed second opens it. It is sticky, so neither user can replace or remove the other's request,
-and the hub's user never joins the server's group. When the upgrade unit comes after the hub, its
-install restarts the hub once, since a sandbox sees a folder made after it started as read-only.
+[its System page](Hub.md#the-system-page). Where that user exists, beside a unit that holds the hub
+to releases, the folder is `1770 tempestas:tempestas-hub`, and elsewhere `0700 tempestas`: whichever
+of the two packages is installed second opens it. It is sticky, so neither user can replace or
+remove the other's request, and the hub's user never joins the server's group. When the upgrade unit
+comes after the hub, its install restarts the hub once, since a sandbox sees a folder made after it
+started as read-only.
 
 The unit takes only `<request id> release <release>` from the hub's user and refuses one that names
-a package, judging by who owns the file. Its package says so with `X-Tempestas-Hub-Requests:
-release-only`. Units up to 0.6.0-rc.1's have neither, and would take the hub's request for a single
-package, so the hub's install leaves their folder `0700 tempestas`, and its page says to upgrade the
-unit first; installing the newer unit opens the folder. The hub refuses, too, on a box whose unit predates release
-requests, and says how to upgrade the unit by hand, rather than taking that step itself.
+a package, judging by who owns the file. Its package says so, as `X-Tempestas-Hub-Requests:
+release-only`. The units up to 0.6.0-rc.1's have no such rule, and would take the hub's request for
+a single package, so the hub's install leaves their folder `0700 tempestas`. The hub's page then
+says to upgrade the unit by hand, as it does for one that predates release requests, rather than
+taking that step itself, and installing the newer unit opens the folder.
 
 ### A box whose unit predates release requests
 
