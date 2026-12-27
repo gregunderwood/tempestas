@@ -243,6 +243,20 @@ ANSWERS
     answer="$(exchange_join_code "$1")"
     [ "$answer" = "403 JOIN_CODE_REFUSED" ] || fail "$2 answered ${answer%% *}, not 403 JOIN_CODE_REFUSED"
   }
+  hold_connection_as() {
+    mosquitto_sub -h 127.0.0.1 -u "$1" -P "$2" -t "tempestas/v1/node/$1/gpio/set" >>"$STEP_LOG" 2>&1 &
+    HELD_CONNECTION_PROCESS=$!
+    sleep 1
+    is_connection_held || fail "the broker did not keep a connection open for $1"
+  }
+  is_connection_held() { kill -0 "$HELD_CONNECTION_PROCESS" 2>/dev/null; }
+  require_held_connection_cut_off() {
+    for _ in $(seq 10); do
+      is_connection_held || return 0
+      sleep 1
+    done
+    fail "$1 left the connection on the old password open"
+  }
   read_node_status() {
     "$NODE" -e "fetch(\"http://127.0.0.1:7000/api/nodes\").then(async (response) => console.log((await response.json()).find((node) => node.slug === process.argv[1])?.status ?? \"unknown\"))" "$1"
   }
@@ -509,13 +523,16 @@ ANSWERS
   echo "    silent-box, cancelled after its code was used and before any hello: its login removed"
   test "$(ask_broker_login_helper "make node used-box")" = made || fail "the helper did not make used-box'"'"'s first login"
   left_password="$(cat "$BROKER_LOGIN_FOLDER"/passwords/*)"
+  hold_connection_as used-box "$left_password"
   read -r status used_box used_code < <(add_box used-box)
+  is_connection_held || fail "Add box cut off used-box before its code was used"
   read -r status _ _ used_login used_password < <(exchange_join_code "$used_code")
   test "$status $used_login" = "200 used-box" || fail "a name with a login left on the broker answered $status"
+  require_held_connection_cut_off "taking over used-box"
   require_node_kept_to_its_own_topics "$used_login" "$used_password"
   ! mosquitto_pub -h 127.0.0.1 -u used-box -P "$left_password" -t tempestas/v1/node/used-box/status -m old 2>/dev/null || fail "the login left on the broker still works"
   test "$(call_boxes DELETE "boxes/$used_box" "")" = 204 || fail "cancelling used-box was refused"
-  echo "    used-box, with a login left on the broker and no node: it was taken over, and the old password stopped working"
+  echo "    used-box, with a login left on the broker and no node: it was taken over, whoever was connected on the old password was cut off, and that password stopped working"
   stop_stand_in_join_command
 
   announce "Leaving one release request for the upgrade unit from inside the sandbox, with the unit'"'"'s watcher stopped"
