@@ -1,22 +1,30 @@
-import { effect, inject, signal, untracked, type Signal } from '@angular/core';
-import type { UpgradeAccepted } from '@tempestas/domain';
+import { effect, signal, untracked, type Signal } from '@angular/core';
+import type { ReleaseStatus, UpgradeAccepted } from '@tempestas/domain';
 import {
   advanceUpgradeProgress,
   resumeUpgradeProgress,
   startUpgradeProgress,
   type UpgradeEvent,
   type UpgradeProgress,
+  type UpgradeSubject,
 } from '@tempestas/system-upgrade';
-import { RealtimeService } from '../../core/realtime.service';
 
 export interface UpgradeTracker {
   progress: Signal<UpgradeProgress | null>;
   start(accepted: UpgradeAccepted, runningVersion: string | null): void;
 }
 
-/** Follows one upgrade from the socket alone: each system status, and the socket going and coming back. */
-export function injectUpgradeTracker(): UpgradeTracker {
-  const realtime = inject(RealtimeService);
+/** What the page's live connection says, and what an upgrade there moves. */
+export interface UpgradeTrackerSource {
+  release: Signal<ReleaseStatus | null | undefined>;
+  isConnected: Signal<boolean>;
+  subject: Signal<UpgradeSubject>;
+}
+
+/** Follows one upgrade from the socket alone: each release status, and the socket going and coming back. */
+export function injectUpgradeTracker(
+  source: UpgradeTrackerSource,
+): UpgradeTracker {
   const progress = signal<UpgradeProgress | null>(null);
   const apply = (event: UpgradeEvent): void =>
     progress.update((current) =>
@@ -24,21 +32,21 @@ export function injectUpgradeTracker(): UpgradeTracker {
     );
 
   effect(() => {
-    const release = realtime.status()?.release;
+    const release = source.release();
     if (!release) return;
     const at = Date.now();
     untracked(() => {
       if (progress() === null) {
-        progress.set(resumeUpgradeProgress(release, at));
+        progress.set(resumeUpgradeProgress(release, at, source.subject()));
         return;
       }
       apply({ kind: 'status', release, at });
     });
   });
 
-  let wasConnected = untracked(realtime.connected);
+  let wasConnected = untracked(source.isConnected);
   effect(() => {
-    const isConnected = realtime.connected();
+    const isConnected = source.isConnected();
     if (isConnected === wasConnected) return;
     wasConnected = isConnected;
     untracked(() =>
@@ -49,6 +57,13 @@ export function injectUpgradeTracker(): UpgradeTracker {
   return {
     progress: progress.asReadonly(),
     start: (accepted, runningVersion) =>
-      progress.set(startUpgradeProgress(accepted, runningVersion, Date.now())),
+      progress.set(
+        startUpgradeProgress(
+          accepted,
+          runningVersion,
+          Date.now(),
+          untracked(source.subject),
+        ),
+      ),
   };
 }

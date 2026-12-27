@@ -20,14 +20,12 @@ import {
   type UnitFirstUpgrade,
   type UpgradeOutcome,
 } from '@tempestas/domain';
+import { UPGRADE_REQUEST_FILE } from '@tempestas/box-upgrade';
 import { FixedClock } from '../common/clock';
 import type { DevicesService } from '../devices/devices.service';
 import { SystemSettings } from './system-settings';
 import type { SystemStatusService } from './system-status.service';
-import {
-  UPGRADE_REQUEST_FILE,
-  UpgradeRequestService,
-} from './upgrade-request.service';
+import { UpgradeRequestService } from './upgrade-request.service';
 
 const NOW = new Date('2026-12-23T20:00:00.000Z');
 const RELEASE_REQUEST_LINE = /^system-[0-9a-f-]{36} release 0\.5\.0\n$/;
@@ -99,6 +97,7 @@ function offer(
         ? [{ name: 'tempestas-upgrade', version: unitVersion }]
         : []),
     ],
+    hubContractRange: null,
   };
 }
 

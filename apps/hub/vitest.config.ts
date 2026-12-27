@@ -24,6 +24,7 @@ export default defineConfig({
         'src/app/tickets/**',
         'src/app/sites/**',
         'src/app/proxy/**',
+        'src/app/system/**',
       ],
       exclude: [
         '**/*.module.ts',

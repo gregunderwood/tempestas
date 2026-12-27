@@ -1,0 +1,208 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ConfigService } from '@nestjs/config';
+import { UPGRADE_REQUEST_FILE } from '@tempestas/box-upgrade';
+import { ApiErrorCode, DeviceRole } from '@tempestas/domain';
+import { catchRefusal } from '../../testing/catch-refusal';
+import { BoxUpgradePath } from './box-upgrade-path';
+import { HubSystemSettings } from './hub-system-settings';
+
+const TAKES_RELEASES = '0.5.0';
+const UNANSWERED_CONTROLLER = 'http://127.0.0.1:9';
+
+describe('BoxUpgradePath', () => {
+  let box: string;
+  let requestFolder: string;
+  let controller: Server;
+  let controllerUrl: string;
+  let devices: unknown;
+
+  beforeEach(async () => {
+    box = mkdtempSync(join(tmpdir(), 'hub-box-'));
+    requestFolder = join(box, 'requests');
+    mkdirSync(requestFolder);
+    devices = [];
+    controller = createServer((_request, response) =>
+      response.end(JSON.stringify(devices)),
+    );
+    await new Promise<void>((resolve) =>
+      controller.listen(0, '127.0.0.1', () => resolve()),
+    );
+    controllerUrl = `http://127.0.0.1:${(controller.address() as AddressInfo).port}`;
+  });
+
+  afterEach(() => {
+    controller.close();
+    rmSync(box, { recursive: true, force: true });
+  });
+
+  function installPackages(packages: Record<string, string>): void {
+    writeFileSync(
+      join(box, 'dpkg-status'),
+      Object.entries(packages)
+        .map(
+          ([name, version]) =>
+            `Package: ${name}\nStatus: install ok installed\nVersion: ${version}\n`,
+        )
+        .join('\n'),
+    );
+  }
+
+  function makePath(settings: Record<string, string> = {}): BoxUpgradePath {
+    return new BoxUpgradePath(
+      new HubSystemSettings(
+        new ConfigService({
+          TEMPESTAS_DPKG_STATUS_FILE: join(box, 'dpkg-status'),
+          TEMPESTAS_UPGRADE_REQUESTS: requestFolder,
+          TEMPESTAS_UPGRADE_STATUS_FILE: join(box, 'status.json'),
+          TEMPESTAS_APT_SOURCE_FILE: join(box, 'tempestas.sources'),
+          HUB_LOCAL_CONTROLLER_URL: controllerUrl,
+          ...settings,
+        }),
+      ),
+    );
+  }
+
+  async function listRefusals(path: BoxUpgradePath): Promise<string[]> {
+    return (await path.readHostReadiness()).refusals.map(
+      (refusal) => refusal.message,
+    );
+  }
+
+  describe('on a box that runs only the hub', () => {
+    beforeEach(() =>
+      installPackages({
+        'tempestas-hub': '0.5.0',
+        'tempestas-upgrade': TAKES_RELEASES,
+      }),
+    );
+
+    it('is ready, with nothing else to warn of, and never asks for a controller', async () => {
+      const path = makePath({
+        HUB_LOCAL_CONTROLLER_URL: UNANSWERED_CONTROLLER,
+      });
+
+      expect(await path.readHostReadiness()).toEqual({
+        refusals: [],
+        caution: null,
+        upgradeUnit: {
+          version: TAKES_RELEASES,
+          predatesReleaseRequests: false,
+        },
+      });
+    });
+
+    it('leaves a release request the upgrade unit takes, once', () => {
+      const path = makePath();
+      const pending = path.requestUpgrade('0.6.0', false);
+
+      expect(
+        readFileSync(join(requestFolder, UPGRADE_REQUEST_FILE), 'utf8'),
+      ).toBe(`${pending.request} release 0.6.0\n`);
+      expect(catchRefusal(() => path.requestUpgrade('0.6.0', false)).code).toBe(
+        ApiErrorCode.UpgradeAlreadyRequested,
+      );
+    });
+
+    it('leaves nothing while an upgrade installs', () => {
+      const path = makePath();
+
+      expect(catchRefusal(() => path.requestUpgrade('0.6.0', true)).code).toBe(
+        ApiErrorCode.UpgradeAlreadyRequested,
+      );
+      expect(existsSync(join(requestFolder, UPGRADE_REQUEST_FILE))).toBe(false);
+    });
+
+    it('refuses Sync now on a box whose apt reads no mirror', () => {
+      expect(catchRefusal(() => makePath().requestSync()).code).toBe(
+        ApiErrorCode.SyncNowUnavailable,
+      );
+    });
+  });
+
+  it('says to install the upgrade unit on a box without one', async () => {
+    installPackages({ 'tempestas-hub': '0.5.0' });
+
+    expect(await listRefusals(makePath())).toEqual([
+      'This box has no upgrade unit to install a release. Install it with sudo apt install tempestas-upgrade.',
+    ]);
+  });
+
+  it('says to upgrade a unit older than release requests', async () => {
+    installPackages({ 'tempestas-upgrade': '0.4.0' });
+
+    expect(await listRefusals(makePath())).toEqual([
+      'This box’s tempestas-upgrade 0.4.0 is older than release requests. Upgrade it first with sudo apt install tempestas-upgrade.',
+    ]);
+  });
+
+  it('is not ready when it cannot tell what else the box runs', async () => {
+    const [refusal] = await listRefusals(makePath());
+
+    expect(refusal).toContain('so it cannot tell what else this box runs');
+  });
+
+  describe('on a box that also runs the controller', () => {
+    beforeEach(() =>
+      installPackages({
+        'tempestas-hub': '0.5.0',
+        'tempestas-server': '0.5.0',
+        'tempestas-agent': '1.7.0',
+        'tempestas-upgrade': TAKES_RELEASES,
+      }),
+    );
+
+    it('waits for a light that is on, naming it', async () => {
+      devices = [{ name: 'Grow lights', role: DeviceRole.Lights, isOn: true }];
+
+      const { refusals } = await makePath().readHostReadiness();
+      expect(refusals.map((refusal) => refusal.code)).toEqual([
+        ApiErrorCode.UpgradeBlockedByLights,
+      ]);
+      expect(refusals[0].message).toContain('Grow lights is on.');
+    });
+
+    it('is ready with everything off, and warns of the relays', async () => {
+      devices = [{ name: 'Grow lights', role: DeviceRole.Lights, isOn: false }];
+
+      const readiness = await makePath().readHostReadiness();
+      expect(readiness.refusals).toEqual([]);
+      expect(readiness.caution).toContain('This box also runs the controller');
+    });
+
+    it.each([
+      ['does not answer', { HUB_LOCAL_CONTROLLER_URL: UNANSWERED_CONTROLLER }],
+      ['answers with something else', {}],
+    ])(
+      'is not ready when the controller %s',
+      async (_case, settings: Record<string, string>) => {
+        devices = { error: 'starting' };
+
+        expect(await listRefusals(makePath(settings))).toEqual([
+          'This box also runs the controller, which does not answer, so the hub cannot tell whether a light is on. Bring the controller back first.',
+        ]);
+      },
+    );
+  });
+
+  it('warns of a node’s relays on a box that runs only its agent beside the hub', async () => {
+    installPackages({
+      'tempestas-agent': '1.7.0',
+      'tempestas-upgrade': TAKES_RELEASES,
+    });
+
+    expect((await makePath().readHostReadiness()).caution).toContain(
+      'This box also runs a node’s agent',
+    );
+  });
+});

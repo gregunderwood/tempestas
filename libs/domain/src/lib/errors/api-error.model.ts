@@ -61,6 +61,10 @@ export enum ApiErrorCode {
   UpgradeUnavailable = 'UPGRADE_UNAVAILABLE',
   /** The box's upgrade unit predates release requests, and the release asked for is not the one its source offers. */
   UpgradeUnitTooOld = 'UPGRADE_UNIT_TOO_OLD',
+  /** The release asked for is not the newer one the source offers. */
+  UpgradeNotOffered = 'UPGRADE_NOT_OFFERED',
+  /** The hub release would lock out a site, or a site could not be asked; the message names each. */
+  UpgradeBlockedBySites = 'UPGRADE_BLOCKED_BY_SITES',
   /** An offset that large points to a faulty sensor, not one out of calibration. */
   CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',

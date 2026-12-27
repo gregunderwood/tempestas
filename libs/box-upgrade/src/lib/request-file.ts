@@ -1,0 +1,58 @@
+import {
+  existsSync,
+  lstatSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+
+const PRIVATE_FILE_MODE = 0o600;
+const READ_ONLY_FILE_SYSTEM = 'EROFS';
+
+export interface RequestToLeave {
+  requestFolder: string;
+  /** The one name the root unit watches for. */
+  fileName: string;
+  request: string;
+  line: string;
+}
+
+/** Written beside the request and renamed onto it, so the root unit never reads half of one. */
+export function leaveRequestFile(left: RequestToLeave): void {
+  const partialFile = join(
+    left.requestFolder,
+    `.${left.fileName}-${left.request}`,
+  );
+  try {
+    writeFileSync(partialFile, left.line, {
+      flag: 'wx',
+      mode: PRIVATE_FILE_MODE,
+    });
+    renameSync(partialFile, join(left.requestFolder, left.fileName));
+  } catch (error: unknown) {
+    rmSync(partialFile, { force: true });
+    throw error;
+  }
+}
+
+export function isRequestWaiting(
+  requestFolder: string,
+  fileName: string,
+): boolean {
+  return existsSync(join(requestFolder, fileName));
+}
+
+/** Whether anything has the name, a link that points nowhere included. */
+export function isPresent(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+}
+
+/** What a systemd sandbox answers for a folder its unit may not write, or one made after the unit started. */
+export function isReadOnlyFolder(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === READ_ONLY_FILE_SYSTEM;
+}
+
+export function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

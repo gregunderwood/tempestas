@@ -31,11 +31,16 @@ export function toHubSite(
     slug: site.slug,
     displayName: site.displayName,
     hasViewerGrant,
-    status: health ? toHubSiteStatus(health) : UNCHECKED_STATUS,
+    status: toHubSiteStatus(health),
   };
 }
 
-export function toHubSiteStatus(health: SiteHealthEntity): HubSiteStatus {
+export function toHubSiteStatus(
+  health: SiteHealthEntity | undefined,
+): HubSiteStatus {
+  if (!health) {
+    return UNCHECKED_STATUS;
+  }
   return {
     reach: health.isReachable ? 'reachable' : 'unreachable',
     productVersion: health.productVersion,

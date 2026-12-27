@@ -18,6 +18,7 @@ import { PeopleService } from './app/people/people.service';
 import { GrantsService } from './app/sites/grants.service';
 import { SiteHealthService } from './app/sites/site-health.service';
 import { SitesService } from './app/sites/sites.service';
+import { HubSystemService } from './app/system/hub-system.service';
 import { runMigrationCommand } from './migrate';
 
 const MIGRATION_COMMAND_PREFIX = 'migrate:';
@@ -69,6 +70,7 @@ async function serveHub(): Promise<void> {
   app.enableShutdownHooks();
   await app.listen(port);
   app.get(SiteHealthService).startReading();
+  app.get(HubSystemService).startReading();
   Logger.log(
     `tempestas hub listening on http://localhost:${port}/${API_PREFIX}`,
   );

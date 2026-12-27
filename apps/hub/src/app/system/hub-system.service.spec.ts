@@ -1,0 +1,282 @@
+import {
+  RequestRefusal,
+  refuseUpgradeAsUnavailable,
+} from '@tempestas/box-upgrade';
+import {
+  ApiErrorCode,
+  HUB_LIVE_EVENTS,
+  type AvailableRelease,
+  type HubSiteStatus,
+  type PendingUpgrade,
+  type UpgradeOutcome,
+} from '@tempestas/domain';
+import type { ReleaseSourceReading } from '@tempestas/release-source';
+import { catchLaterRefusal } from '../../testing/catch-refusal';
+import { FixedClock } from '../common/clock';
+import type { SiteHealthService } from '../sites/site-health.service';
+import type { OwnerTopic, SitesFeed } from '../sites/sites-feed';
+import type { SitesService } from '../sites/sites.service';
+import type { HubSystemSettings } from './hub-system-settings';
+import { HubSystemService } from './hub-system.service';
+import { UpgradePath, type HostReadiness } from './upgrade-path';
+
+const NOW = new Date('2026-12-26T16:00:00.000Z');
+
+const OFFERED: AvailableRelease = {
+  version: '0.6.0',
+  signedAt: '2026-12-26T15:00:00.000Z',
+  notes: null,
+  packages: [],
+  hubContractRange: { major: 1, oldestMinor: 1, newestMinor: 1 },
+};
+
+const SERVED: HubSiteStatus = {
+  reach: 'reachable',
+  productVersion: '0.5.0',
+  hubContract: '1.1',
+  availableRelease: null,
+  reportsRelease: true,
+  lastSeenAt: null,
+  checkedAt: null,
+};
+
+class StandInPath extends UpgradePath {
+  readonly upgrader = 'nuwa';
+  readonly requested: string[] = [];
+  available: AvailableRelease | null = OFFERED;
+  outcome: UpgradeOutcome | null = null;
+  readiness: HostReadiness = {
+    refusals: [],
+    caution: null,
+    upgradeUnit: null,
+  };
+
+  async readReleaseSource(): Promise<ReleaseSourceReading> {
+    return {
+      sourceUri: null,
+      available: this.available,
+      problem: null,
+      mirrorSync: null,
+    };
+  }
+
+  async readUpgradeOutcome(): Promise<UpgradeOutcome | null> {
+    return this.outcome;
+  }
+
+  async readPendingUpgrade(): Promise<PendingUpgrade | null> {
+    return null;
+  }
+
+  async readHostReadiness(): Promise<HostReadiness> {
+    return this.readiness;
+  }
+
+  requestUpgrade(release: string, isInstalling: boolean): PendingUpgrade {
+    if (isInstalling) {
+      throw new RequestRefusal(ApiErrorCode.UpgradeAlreadyRequested, 409, '');
+    }
+    this.requested.push(release);
+    return { request: '', release };
+  }
+
+  requestSync(): void {
+    this.requested.push('sync');
+  }
+}
+
+describe('HubSystemService', () => {
+  let path: StandInPath;
+  let site: HubSiteStatus;
+  let leaderSaysNow: HubSiteStatus;
+  let pushes: OwnerTopic[];
+  let topics: OwnerTopic[];
+  let service: HubSystemService;
+  let announceSiteChange: () => void;
+
+  beforeEach(() => {
+    path = new StandInPath();
+    site = SERVED;
+    leaderSaysNow = SERVED;
+    pushes = [];
+    topics = [];
+    service = new HubSystemService(
+      { runningVersion: '0.5.0' } as HubSystemSettings,
+      path,
+      {
+        listReports: async () => [{ displayName: 'Taldain', status: site }],
+      } as unknown as SitesService,
+      {
+        refreshAll: async () => {
+          site = leaderSaysNow;
+        },
+        onChange: (listener: () => void) => {
+          announceSiteChange = listener;
+          return () => undefined;
+        },
+      } as unknown as SiteHealthService,
+      {
+        addOwnerTopic: (topic: OwnerTopic) => topics.push(topic),
+        pushToOwners: async (topic: OwnerTopic) => {
+          pushes.push(topic);
+        },
+      } as unknown as SitesFeed,
+      new FixedClock(NOW),
+    );
+    service.onModuleInit();
+  });
+
+  afterEach(() => service.onModuleDestroy());
+
+  it('knows nothing of releases before its first read', () => {
+    expect(service.findStatus()).toEqual({
+      upgrader: 'nuwa',
+      release: null,
+      blockers: [],
+      caution: null,
+    });
+  });
+
+  it('offers a newer release with nothing in its way', async () => {
+    await service.refresh();
+
+    expect(service.findStatus()).toMatchObject({
+      release: {
+        runningVersion: '0.5.0',
+        isNewerAvailable: true,
+        available: OFFERED,
+      },
+      blockers: [],
+    });
+  });
+
+  it('tells its owner only when something changed, under the owner’s own event', async () => {
+    await service.refresh();
+    await service.refresh();
+    expect(topics.map((topic) => topic.event)).toEqual([
+      HUB_LIVE_EVENTS.system,
+    ]);
+    expect(pushes).toEqual(topics);
+    expect(topics[0].read()).toEqual(service.findStatus());
+
+    site = { ...SERVED, reach: 'unreachable' };
+    announceSiteChange();
+    await vi.waitFor(() => expect(pushes).toHaveLength(2));
+  });
+
+  it('names what holds the upgrade up: the host first, then each site', async () => {
+    path.readiness.refusals = [refuseUpgradeAsUnavailable('Not staged.')];
+    site = { ...SERVED, hubContract: '1.0' };
+    await service.refresh();
+
+    expect(service.findStatus().blockers).toEqual([
+      'Not staged.',
+      '0.6.0 drops hub contract 1.0, and Taldain still reports 1.0: upgrade Taldain first.',
+    ]);
+  });
+
+  it('says nothing is in the way of an upgrade it does not offer', async () => {
+    path.available = { ...OFFERED, version: '0.5.0' };
+    site = { ...SERVED, reach: 'unreachable' };
+    await service.refresh();
+
+    expect(service.findStatus().blockers).toEqual([]);
+  });
+
+  it('refuses to move when nothing newer is offered', async () => {
+    path.available = { ...OFFERED, version: '0.5.0' };
+    await service.refresh();
+
+    await expect(service.requestUpgrade('0.5.0')).rejects.toThrow(
+      'This hub is offered no newer release, so it cannot move to 0.5.0.',
+    );
+    expect(path.requested).toEqual([]);
+  });
+
+  describe('at the press', () => {
+    beforeEach(() => service.refresh());
+
+    it('asks for the offered release', async () => {
+      expect(await service.requestUpgrade('0.6.0')).toEqual({
+        request: '',
+        release: '0.6.0',
+        requestedAt: NOW.toISOString(),
+        unitRequest: null,
+      });
+      expect(path.requested).toEqual(['0.6.0']);
+    });
+
+    it.each([
+      ['another release', '0.7.0', 'This hub is offered 0.6.0, not 0.7.0.'],
+      ['an older one', '0.4.0', 'This hub is offered 0.6.0, not 0.4.0.'],
+    ])('refuses %s', async (_case, version, message) => {
+      const refusal = await catchLaterRefusal(service.requestUpgrade(version));
+
+      expect(refusal.code).toBe(ApiErrorCode.UpgradeNotOffered);
+      expect(refusal.message).toBe(message);
+      expect(path.requested).toEqual([]);
+    });
+
+    it.each([
+      ['dropped back to a contract it drops', { hubContract: '1.0' }],
+      ['stopped answering', { reach: 'unreachable' as const }],
+    ])(
+      'asks every site again, and refuses when one has %s since the last read',
+      async (_case, change) => {
+        leaderSaysNow = { ...SERVED, ...change };
+        expect(service.findStatus().blockers).toEqual([]);
+
+        const refusal = await catchLaterRefusal(
+          service.requestUpgrade('0.6.0'),
+        );
+        expect(refusal.code).toBe(ApiErrorCode.UpgradeBlockedBySites);
+        expect(refusal.message).toContain('Taldain');
+        expect(path.requested).toEqual([]);
+      },
+    );
+
+    it('goes ahead once a site that was behind has caught up, before the next read says so', async () => {
+      site = { ...SERVED, hubContract: '1.0' };
+      await service.refresh();
+      expect(service.findStatus().blockers).toHaveLength(1);
+
+      await service.requestUpgrade('0.6.0');
+      expect(path.requested).toEqual(['0.6.0']);
+    });
+
+    it('refuses with the host’s own reason', async () => {
+      path.readiness.refusals = [refuseUpgradeAsUnavailable('A light is on.')];
+
+      await expect(service.requestUpgrade('0.6.0')).rejects.toThrow(
+        'A light is on.',
+      );
+      expect(path.requested).toEqual([]);
+    });
+
+    it('refuses while an upgrade installs, but not for one a power cut left behind', async () => {
+      path.outcome = {
+        request: '',
+        release: '0.6.0',
+        package: null,
+        version: null,
+        state: 'installing',
+        reason: '',
+        packages: [],
+        updatedAt: NOW.toISOString(),
+      };
+      const refusal = await catchLaterRefusal(service.requestUpgrade('0.6.0'));
+      expect(refusal.code).toBe(ApiErrorCode.UpgradeAlreadyRequested);
+
+      path.outcome.updatedAt = '2026-12-26T12:00:00Z';
+      await service.requestUpgrade('0.6.0');
+      expect(path.requested).toEqual(['0.6.0']);
+    });
+  });
+
+  it('passes a Sync now on', () => {
+    expect(service.requestSyncNow()).toEqual({
+      requestedAt: NOW.toISOString(),
+    });
+    expect(path.requested).toEqual(['sync']);
+  });
+});

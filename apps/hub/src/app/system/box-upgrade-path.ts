@@ -1,0 +1,185 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import {
+  HTTP_CONFLICT,
+  RequestRefusal,
+  createDpkgStatusReader,
+  describeUpgradeUnit,
+  findInstalledVersion,
+  isPackagePresent,
+  leaveUpgradeRequest,
+  parseUpgradeOutcome,
+  readWaitingUpgrade,
+  refuseUpgradeAsUnavailable,
+  requestMirrorSync,
+  requireNoUpgradeUnderWay,
+  requireUpgradeRequestFolder,
+} from '@tempestas/box-upgrade';
+import {
+  ApiErrorCode,
+  type HubUpgrader,
+  type PendingUpgrade,
+  type UpgradeOutcome,
+  type UpgradeUnit,
+} from '@tempestas/domain';
+import {
+  readReleaseSource,
+  verifyWithGpgv,
+  type ReleaseSourceReading,
+} from '@tempestas/release-source';
+import {
+  UPGRADE_UNIT_PACKAGE,
+  buildUpgradeRequestId,
+  composeReleaseRequestLine,
+  describeLightsOn,
+  findLightsOn,
+} from '@tempestas/system-upgrade';
+import { HUB_APP } from './hub-package';
+import type { HubSystemSettings } from './hub-system-settings';
+import { readLocalDevices } from './local-controller';
+import { UpgradePath, type HostReadiness } from './upgrade-path';
+
+const SERVER_PACKAGE = 'tempestas-server';
+const AGENT_PACKAGE = 'tempestas-agent';
+
+const CONTROLLER_CAUTION =
+  'This box also runs the controller, which the upgrade restarts with the hub. Its rules stop meanwhile, and a node that waits longer than its dead-man puts its relays at their fail-safe levels. Relays on this box’s own agent go to theirs while the agent restarts.';
+const AGENT_CAUTION =
+  'This box also runs a node’s agent, which the upgrade restarts. Its relays go to their fail-safe levels while it does.';
+
+interface BoxPackages {
+  unitVersion: string | null;
+  hasController: boolean;
+  hasAgent: boolean;
+}
+
+/** The hub installed from its package: the box's apt source, installed by tempestas-upgrade. */
+export class BoxUpgradePath extends UpgradePath {
+  readonly upgrader: HubUpgrader = 'tempestas-upgrade';
+  private readonly readPackages: () => Promise<BoxPackages>;
+
+  constructor(private readonly settings: HubSystemSettings) {
+    super();
+    this.readPackages = createDpkgStatusReader(
+      settings.dpkgStatusFile,
+      findBoxPackages,
+    );
+  }
+
+  readReleaseSource(): Promise<ReleaseSourceReading> {
+    return readReleaseSource({
+      sourceFile: this.settings.aptSourceFile,
+      architecture: this.settings.architecture,
+      verifySignature: verifyWithGpgv(this.settings.archiveKeyring),
+    });
+  }
+
+  async readUpgradeOutcome(): Promise<UpgradeOutcome | null> {
+    return parseUpgradeOutcome(
+      await readFile(this.settings.upgradeStatusFile, 'utf8'),
+    );
+  }
+
+  readPendingUpgrade(): Promise<PendingUpgrade | null> {
+    return readWaitingUpgrade(this.settings.upgradeRequestFolder);
+  }
+
+  async readHostReadiness(): Promise<HostReadiness> {
+    const packages = await this.readPackages().catch(() => null);
+    if (!packages) {
+      return {
+        refusals: [
+          refuseUpgradeAsUnavailable(
+            `The hub cannot read ${this.settings.dpkgStatusFile}, so it cannot tell what else this box runs.`,
+          ),
+        ],
+        caution: null,
+        upgradeUnit: null,
+      };
+    }
+    const upgradeUnit = describeUpgradeUnit(packages.unitVersion);
+    const refusals = [
+      this.findUnitRefusal(upgradeUnit),
+      packages.hasController ? await this.findControllerRefusal() : null,
+    ];
+    return {
+      refusals: refusals.filter(
+        (refusal): refusal is RequestRefusal => refusal !== null,
+      ),
+      caution: describeCaution(packages),
+      upgradeUnit,
+    };
+  }
+
+  requestUpgrade(
+    release: string,
+    isUpgradeInstalling: boolean,
+  ): PendingUpgrade {
+    const requestFolder = this.settings.upgradeRequestFolder;
+    requireUpgradeRequestFolder(requestFolder);
+    requireNoUpgradeUnderWay(requestFolder, isUpgradeInstalling);
+    const pending = { request: buildUpgradeRequestId(randomUUID()), release };
+    leaveUpgradeRequest({
+      requestFolder,
+      request: pending.request,
+      line: composeReleaseRequestLine(pending),
+      app: HUB_APP,
+    });
+    return pending;
+  }
+
+  requestSync(): void {
+    requestMirrorSync(this.settings, HUB_APP);
+  }
+
+  private findUnitRefusal(unit: UpgradeUnit): RequestRefusal | null {
+    if (unit.version === null) {
+      return refuseUpgradeAsUnavailable(
+        'This box has no upgrade unit to install a release. Install it with sudo apt install tempestas-upgrade.',
+      );
+    }
+    if (unit.predatesReleaseRequests) {
+      return new RequestRefusal(
+        ApiErrorCode.UpgradeUnitTooOld,
+        HTTP_CONFLICT,
+        `This box’s tempestas-upgrade ${unit.version} is older than release requests. Upgrade it first with sudo apt install tempestas-upgrade.`,
+      );
+    }
+    return null;
+  }
+
+  // The upgrade moves every tempestas package on the box, so the controller's lights hold it up as they do on its own page.
+  private async findControllerRefusal(): Promise<RequestRefusal | null> {
+    const devices = await readLocalDevices(
+      this.settings.localControllerUrl,
+    ).catch(() => null);
+    if (!devices) {
+      return refuseUpgradeAsUnavailable(
+        'This box also runs the controller, which does not answer, so the hub cannot tell whether a light is on. Bring the controller back first.',
+      );
+    }
+    const lightsOn = findLightsOn(devices);
+    return lightsOn.length === 0
+      ? null
+      : new RequestRefusal(
+          ApiErrorCode.UpgradeBlockedByLights,
+          HTTP_CONFLICT,
+          describeLightsOn(lightsOn),
+        );
+  }
+}
+
+function findBoxPackages(dpkgStatus: string): BoxPackages {
+  return {
+    unitVersion: findInstalledVersion(dpkgStatus, UPGRADE_UNIT_PACKAGE),
+    hasController: isPackagePresent(dpkgStatus, SERVER_PACKAGE),
+    hasAgent: isPackagePresent(dpkgStatus, AGENT_PACKAGE),
+  };
+}
+
+function describeCaution(packages: BoxPackages): string | null {
+  if (packages.hasController) {
+    return CONTROLLER_CAUTION;
+  }
+  return packages.hasAgent ? AGENT_CAUTION : null;
+}

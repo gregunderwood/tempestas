@@ -1,3 +1,5 @@
+import type { HubContractRange } from '../hub/hub-contract';
+
 /** One package of a release, at the version apt would install from the box's source. */
 export interface ReleasePackage {
   name: string;
@@ -13,6 +15,8 @@ export interface AvailableRelease {
   /** As GitHub gave them to the mirror, unsigned; null when the mirror kept none for this release. */
   notes: string | null;
   packages: ReleasePackage[];
+  /** The hub–site contracts the release's hub serves, from its signed package record; null when it does not say. */
+  hubContractRange: HubContractRange | null;
 }
 
 export type MirrorSyncOutcome = 'synced' | 'failed' | 'refused';
@@ -27,7 +31,9 @@ export interface MirrorSync {
   lastSyncedAt: string | null;
 }
 
-export type UpgradeState = 'installing' | 'installed' | 'refused' | 'failed';
+/** Only a hub's container host says `rolled-back`: the release did not come up, so the one before it was put back. */
+export type UpgradeState =
+  'installing' | 'installed' | 'refused' | 'failed' | 'rolled-back';
 
 /** One package of a release request, as the upgrade unit's status.json lists it. */
 export interface UpgradedPackage {
@@ -42,6 +48,7 @@ export interface UpgradedPackage {
 
 /** The last upgrade the root upgrade unit ran, from its status.json. */
 export interface UpgradeOutcome {
+  /** Empty from a hub's container host, which knows a request only by its release. */
   request: string;
   /** A release request's version, such as `0.5.0`; null for a single package's. */
   release: string | null;
@@ -84,6 +91,8 @@ export interface UnitFirstUpgrade {
 export interface PendingUpgrade {
   request: string;
   release: string;
+  /** When the request was left; absent where only its words are known. */
+  requestedAt?: string;
 }
 
 /** What this box runs, what its apt source offers, and how its mirror and last upgrade went. */

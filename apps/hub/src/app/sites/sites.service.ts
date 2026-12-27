@@ -12,7 +12,7 @@ import {
 import { Repository } from 'typeorm';
 import { isUniqueViolation } from '../common/postgres-errors';
 import type { PersonEntity } from '../people/models';
-import { toHubManagedSite, toHubSite } from './hub-site';
+import { toHubManagedSite, toHubSite, toHubSiteStatus } from './hub-site';
 import { SiteEntity, SiteGrantEntity, SiteHealthEntity } from './models';
 import {
   findSiteEntryProblem,
@@ -27,6 +27,8 @@ const SITE_ENTRY_PROBLEM_MESSAGES: Record<SiteEntryProblem, string> = {
   'leader-address-not-a-host':
     "The leader's address is an IP address or host name, with no scheme or port",
 };
+
+export type SiteReport = Pick<HubSite, 'displayName' | 'status'>;
 
 @Injectable()
 export class SitesService {
@@ -91,6 +93,18 @@ export class SitesService {
         toHubSite(site, grantedSiteIds.has(site.id), healthBySite.get(site.id)),
       )
       .sort((left, right) => left.slug.localeCompare(right.slug));
+  }
+
+  /** Every site with what the hub's last read of it said, for the hub itself to judge an upgrade by. */
+  async listReports(): Promise<SiteReport[]> {
+    const [sites, healthBySite] = await Promise.all([
+      this.listAll(),
+      this.mapHealthBySite(),
+    ]);
+    return sites.map((site) => ({
+      displayName: site.displayName,
+      status: toHubSiteStatus(healthBySite.get(site.id)),
+    }));
   }
 
   private async mapHealthBySite(): Promise<Map<string, SiteHealthEntity>> {

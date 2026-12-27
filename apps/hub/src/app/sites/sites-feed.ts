@@ -18,6 +18,7 @@ import {
 } from '../common/access-revocations';
 import { HUB_CONFIG } from '../config/config.module';
 import type { HubConfig } from '../config/hub-config';
+import type { PersonEntity } from '../people/models';
 import { readCookieFromHeader } from '../proxy/site-cookie';
 import { isUnderSiteOrigin } from './site-address';
 import { SiteHealthService } from './site-health.service';
@@ -26,6 +27,12 @@ import { SitesService } from './sites.service';
 const ADDRESS_BASE = 'http://hub.invalid';
 // hub-web sends nothing up the feed, so anything larger than a ping is not hub-web.
 const MAXIMUM_MESSAGE_BYTES = 1_024;
+
+/** Something only the hub's owner is told over the feed: read at each push, for a person checked at that push. */
+export interface OwnerTopic {
+  event: string;
+  read: () => unknown;
+}
 
 interface FeedWatcher {
   socket: Socket;
@@ -53,6 +60,7 @@ export class SitesFeed implements OnModuleInit, OnModuleDestroy {
     },
   });
   private readonly sockets = new SocketServer({ serveClient: false });
+  private readonly ownerTopics: OwnerTopic[] = [];
   private readonly unsubscribes: (() => void)[] = [];
 
   constructor(
@@ -82,6 +90,18 @@ export class SitesFeed implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     this.unsubscribes.forEach((unsubscribe) => unsubscribe());
     await this.sockets.close();
+  }
+
+  addOwnerTopic(topic: OwnerTopic): void {
+    this.ownerTopics.push(topic);
+  }
+
+  async pushToOwners(topic: OwnerTopic): Promise<void> {
+    await Promise.all(
+      [...this.watchers.values()].map((watcher) =>
+        this.pushOwnerTopics(watcher, [topic]),
+      ),
+    );
   }
 
   isFeedUpgrade(request: IncomingMessage): boolean {
@@ -127,6 +147,7 @@ export class SitesFeed implements OnModuleInit, OnModuleDestroy {
     this.watchers.set(socket.id, watcher);
     socket.on('disconnect', () => this.watchers.delete(socket.id));
     await this.push(watcher);
+    await this.pushOwnerTopics(watcher, this.ownerTopics);
   }
 
   private async pushToEveryone(): Promise<void> {
@@ -135,12 +156,36 @@ export class SitesFeed implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  private async pushOwnerTopics(
+    watcher: FeedWatcher,
+    topics: readonly OwnerTopic[],
+  ): Promise<void> {
+    try {
+      const person = await this.findWatcherOrDisconnect(watcher);
+      if (!person?.isOwner) {
+        return;
+      }
+      topics.forEach((topic) => watcher.socket.emit(topic.event, topic.read()));
+    } catch (error) {
+      this.logger.warn(`Pushing to the owner failed: ${String(error)}`);
+    }
+  }
+
   // The session is checked again on every push, so one that has ended stops hearing at once.
+  private async findWatcherOrDisconnect(
+    watcher: FeedWatcher,
+  ): Promise<PersonEntity | null> {
+    const person = await this.sessions.findSignedInPerson(watcher.sessionId);
+    if (!person) {
+      watcher.socket.disconnect(true);
+    }
+    return person;
+  }
+
   private async push(watcher: FeedWatcher): Promise<void> {
     try {
-      const person = await this.sessions.findSignedInPerson(watcher.sessionId);
+      const person = await this.findWatcherOrDisconnect(watcher);
       if (!person) {
-        watcher.socket.disconnect(true);
         return;
       }
       watcher.socket.emit(
