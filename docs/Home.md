@@ -2,7 +2,7 @@
 
 Documentation for tempestas — the greenhouse control system: an Nx monorepo (Angular + NestJS) with
 a thin Python agent per node and MQTT in between, replacing the Flask/Angular-16 pair that has run
-the greenhouse for eight years.
+the greenhouse for three years.
 
 > [!info] About the name
 > _Tempestas_ is the Roman goddess of storms and weather. Aulus Atilius Calatinus dedicated a temple
