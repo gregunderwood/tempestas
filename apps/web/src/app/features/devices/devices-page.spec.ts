@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
-import type { Device } from '@tempestas/domain';
+import type { Device, SystemStatus } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
 import { createFakeRealtime, pushDevice } from '../../testing/fake-realtime';
@@ -15,6 +15,7 @@ interface RenderedDevicesPage {
   devicesRequestCount(): number;
   pressAndRender(buttonText: string): void;
   pushAndRender(pushed: Device): void;
+  showStatus(status: Partial<SystemStatus>): void;
 }
 
 function renderDevicesPage(
@@ -54,6 +55,11 @@ function renderDevicesPage(
     devicesRequestCount: () => devicesRequests,
     pressAndRender: (buttonText) => {
       findButton(page, buttonText).click();
+      TestBed.tick();
+      fixture.detectChanges();
+    },
+    showStatus: (status) => {
+      realtime.status.set(status as SystemStatus);
       TestBed.tick();
       fixture.detectChanges();
     },
@@ -119,6 +125,35 @@ describe('DevicesPage', () => {
     );
     expect(buttons).toContain('Add device');
     expect(buttons).toContain('Edit');
+  });
+
+  it('shows the devices on a follower, but offers no change and says which box to make it on', () => {
+    const { page, showStatus } = renderDevicesPage([
+      of([device({ isOn: true }), heatTape()]),
+    ]);
+    showStatus({ isLeading: false, leaderName: 'north-leader' });
+
+    expect(page.textContent).toContain('Heater');
+    expect(page.textContent).toContain('Heat tape');
+    expect(page.textContent).toContain('changes are made, on north-leader.');
+    for (const label of ['Add device', 'Turn on', 'Turn off', 'Edit']) {
+      expect(page.textContent).not.toContain(label);
+    }
+    const automationToggles = [
+      ...page.querySelectorAll<HTMLButtonElement>('mat-slide-toggle button'),
+    ];
+    expect(automationToggles.map((toggle) => toggle.disabled)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it('says nothing of following on the leader', () => {
+    const { page, showStatus } = renderDevicesPage([of([device()])]);
+    showStatus({ isLeading: true });
+
+    expect(page.textContent).not.toContain('follower');
+    expect(findButton(page, 'Turn on').disabled).toBe(false);
   });
 
   it('shows a device added from another page without a reload', () => {

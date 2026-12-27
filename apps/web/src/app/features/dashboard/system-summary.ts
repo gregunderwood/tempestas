@@ -13,7 +13,7 @@ import {
   labelRole,
   type DecisionTone,
 } from '../zones/zone-words';
-import { isFollowing } from '../../shared/leadership';
+import { isFollowing, nameLeader } from '../../shared/leadership';
 import { secondsSince } from '../../shared/time';
 
 export const UNKNOWN_VALUE = '—';
@@ -57,7 +57,7 @@ export function describeSystemState(facts: SystemFacts): SystemState {
   }
   if (isFollowing(status)) {
     return {
-      headline: 'Following: another server runs the rules',
+      headline: `Following ${nameLeader(status)}: rules run, and changes are made, there`,
       tone: 'warn',
     };
   }

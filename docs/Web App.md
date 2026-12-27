@@ -203,8 +203,9 @@ Once a zone exists, **Admit** first asks which zone the node goes in. A node alr
 starts on that one, and is not offered "No zone yet", since the server cannot take a node out of a
 zone. A node in none is offered "No zone yet", and with exactly one zone it starts on that one. With
 no zones it admits straight away. Admit waits until the zones have loaded, so an empty list on the
-way in never reads as "no zone exists". A follower admits straight into no zone, since only the
-leader puts a node in a zone.
+way in never reads as "no zone exists". A follower offers no Admit, no
+Disable and no zone, since the system changes on the leader only; see
+[On a follower](#on-a-follower).
 
 ## The sensors screen
 
@@ -359,9 +360,8 @@ whose acknowledgement does not name that zone and every role it finds
 dialog then shows the server's zone and roles, clears the tick and asks again, sending that
 acknowledgement. The sources count as current only while the socket is connected.
 
-Moving a node between zones is policy, so a follower shows no Change zone, and `PUT /api/nodes/:id`
-and admit refuse a `zoneId` change on a follower with `CONTROLLER_IS_FOLLOWER`. Its other fields,
-such as the name, location and sensor settings, still save there.
+A follower shows no Change zone, and its server refuses every change to a node, its name, location
+and sensor settings included, with `CONTROLLER_IS_FOLLOWER`.
 
 There is no combined 24-hour row, deliberately: the burner is enrichment by day and heat by night,
 so a figure spanning both describes neither. See
@@ -451,8 +451,31 @@ anything: there are no relay buttons here, and never `force-on`.
 A server that stops leading forgets its rules cycle without saying so on the socket, so the
 client drops its cycle as soon as a status says `isLeading: false`. The tiles, the warnings and
 "Rules ran" then show nothing rather than a follower's stale decisions, and the activity log treats
-the next cycle as its first. The zones page says "This controller is a follower; rules run on the
-leader" above its cards instead, so an ageing cycle never reads as stalled rules there.
+the next cycle as its first. The zones page shows the
+[follower's notice](#on-a-follower) above its cards instead, so an ageing cycle never reads as
+stalled rules there.
+
+## On a follower
+
+A follower's pages show the system without the controls that would change it. On a box that
+follows elantris the dashboard's headline says "Following elantris: rules run, and changes are made, there". The Devices, Nodes, node,
+Zones and Sensors pages each open with the shared notice `<temp-follower-notice />`
+(`shared/follower-notice.ts`): "This controller is a follower: rules run, and changes are made, on
+elantris."
+
+- **The leader's name comes from `SystemStatus.leaderName`**, which the follower's server reads from
+  the host in its `MQTT_URL`. When that is missing, an address by number or the box itself, the
+  pages say "the leader".
+- **Devices** shows no Add device and no Turn on, Turn off or Edit, and its Automation
+  switch is disabled, so it still says whether the rules drive the device.
+- **Nodes** shows no Admit or Disable. **A node's page** shows no Change zone, and its
+  configuration and update cards cannot send.
+- **Zones** shows no New zone, and **Sensors** no calibration.
+- **The server is what protects.** A page does not know its role until the first `system:status`
+  arrives, and a refused request shows the server's message. See
+  [Multi-Controller](Multi-Controller.md#a-followers-server-refuses-every-change).
+- **A page that gains a control that changes the system hides it on a follower**, with `isFollowing`
+  from `shared/leadership.ts`. The server refuses the request without being told.
 
 Every figure that can be unknown renders an **em-dash**: a tile's reading, a stat's value, its
 trend and its range bar, and the count of nodes online before the first status arrives.

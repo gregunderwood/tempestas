@@ -257,9 +257,12 @@ describe('SensorsPage', () => {
   it('offers no edits on a follower', () => {
     const rendered = renderSensorsPage({
       calibrations: [sensorCalibration()],
-      status: { isLeading: false } as SystemStatus,
+      status: { isLeading: false, leaderName: 'north-leader' } as SystemStatus,
     });
 
+    expect(rendered.page.textContent).toContain(
+      'changes are made, on north-leader.',
+    );
     expect(
       rendered.page.querySelector('button[aria-label^="Set "]'),
     ).toBeNull();

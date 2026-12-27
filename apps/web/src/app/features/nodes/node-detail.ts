@@ -62,6 +62,7 @@ import { Gauge } from '../../shared/gauge/gauge';
 import { listNodeMetrics } from '../../shared/metrics';
 import { RelayStatePipe } from '../../shared/relay-state';
 import { LONGEST_TIMEOUT_MILLISECONDS } from '../../shared/time';
+import { FollowerNotice } from '../../shared/follower-notice';
 import { isFollowing } from '../../shared/leadership';
 import { isHeldOffByInterlock } from '../devices/device-hold';
 import { NodeConfigurationCard } from './node-configuration-card';
@@ -159,6 +160,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
     MatCardModule,
     DatePipe,
     RouterLink,
+    FollowerNotice,
     Gauge,
     NodeConfigurationCard,
     NodeUpdateCard,
@@ -167,6 +169,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="crumb"><a routerLink="/nodes">← All nodes</a></nav>
+    <temp-follower-notice />
 
     <mat-card appearance="outlined">
       <mat-card-header><mat-card-title>Now</mat-card-title></mat-card-header>
@@ -226,7 +229,9 @@ function describeNodeHeading(slug: string, node: Node | null) {
               } @empty {
                 <span class="calibration__offset">No calibration offset.</span>
               }
-              <a routerLink="/sensors">Calibrate on the Sensors page</a>
+              @if (!isFollower()) {
+                <a routerLink="/sensors">Calibrate on the Sensors page</a>
+              }
             </p>
           </section>
         } @empty {

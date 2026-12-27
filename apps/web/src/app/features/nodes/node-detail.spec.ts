@@ -415,9 +415,14 @@ describe('NodeDetail zone', () => {
       zones: [zone()],
     });
 
-    realtime.status.set({ isLeading: false } as SystemStatus);
+    realtime.status.set({
+      isLeading: false,
+      leaderName: 'north-leader',
+    } as SystemStatus);
     await TestBed.inject(ApplicationRef).whenStable();
 
+    expect(page.textContent).toContain('changes are made, on north-leader.');
+    expect(page.textContent).not.toContain('Calibrate on the Sensors page');
     expect(findZoneCard(page).textContent).toContain('In Greenhouse');
     expect(findZoneCard(page).textContent).toContain(
       'Only the leader moves a node between zones.',

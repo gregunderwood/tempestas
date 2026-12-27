@@ -32,11 +32,12 @@ import {
   minutesAgo,
   pumphouseEvaluation,
 } from '../zones/zone-fixtures';
-import { FOLLOWER_NOTICE } from '../../shared/leadership';
+import { describeFollowing } from '../../shared/leadership';
 import { MINUTES_PER_DAY, MINUTES_PER_HOUR } from '../../shared/time';
 import { Dashboard } from './dashboard';
 import { PERIOD_START_RETRY_MILLISECONDS } from './period-start';
 
+const FOLLOWER_NOTICE = describeFollowing('the leader');
 const DAY_BEGAN = new Date(minutesAgo(6 * MINUTES_PER_HOUR));
 
 function reading(overrides: Partial<Reading> = {}): Reading {
@@ -342,12 +343,12 @@ describe('Dashboard hero', () => {
     );
   });
 
-  it('says when this server only follows', () => {
+  it('says when this server only follows, and where to make changes', () => {
     const { page } = renderDashboard({
-      status: statusOf({ isLeading: false }),
+      status: statusOf({ isLeading: false, leaderName: 'north-leader' }),
     });
     expect(page.querySelector('.hero__state')?.textContent).toContain(
-      'another server runs the rules',
+      'Following north-leader: rules run, and changes are made, there',
     );
   });
 

@@ -1,4 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
@@ -6,7 +11,10 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ApiService } from '../../core/api.service';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveDevices } from '../../core/live-devices';
+import { RealtimeService } from '../../core/realtime.service';
 import type { Device } from '@tempestas/domain';
+import { FollowerNotice } from '../../shared/follower-notice';
+import { isFollowing } from '../../shared/leadership';
 import { RelayStatePipe } from '../../shared/relay-state';
 import { isHeldOffByInterlock } from './device-hold';
 import {
@@ -19,6 +27,7 @@ import {
 @Component({
   selector: 'temp-devices-page',
   imports: [
+    FollowerNotice,
     MatCardModule,
     MatButtonModule,
     MatSlideToggleModule,
@@ -26,9 +35,12 @@ import {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="temp-toolbar">
-      <button mat-flat-button (click)="openForm(null)">Add device</button>
-    </div>
+    <temp-follower-notice />
+    @if (!isFollower()) {
+      <div class="temp-toolbar">
+        <button mat-flat-button (click)="openForm(null)">Add device</button>
+      </div>
+    }
     <div aria-live="polite">
       @switch (sourceState()) {
         @case ('failed') {
@@ -61,28 +73,31 @@ import {
             }
             <mat-slide-toggle
               [checked]="device.rulesEnabled"
+              [disabled]="isFollower()"
               (change)="setRulesEnabled(device, $event.checked)"
             >
               Automation
             </mat-slide-toggle>
           </mat-card-content>
-          <mat-card-actions>
-            <button
-              mat-button
-              [disabled]="device.isOn"
-              (click)="turnOn(device)"
-            >
-              Turn on
-            </button>
-            <button
-              mat-button
-              [disabled]="!device.isOn"
-              (click)="turnOff(device)"
-            >
-              Turn off
-            </button>
-            <button mat-button (click)="openForm(device)">Edit</button>
-          </mat-card-actions>
+          @if (!isFollower()) {
+            <mat-card-actions>
+              <button
+                mat-button
+                [disabled]="device.isOn"
+                (click)="turnOn(device)"
+              >
+                Turn on
+              </button>
+              <button
+                mat-button
+                [disabled]="!device.isOn"
+                (click)="turnOff(device)"
+              >
+                Turn off
+              </button>
+              <button mat-button (click)="openForm(device)">Edit</button>
+            </mat-card-actions>
+          }
         </mat-card>
       }
     </div>
@@ -113,6 +128,10 @@ export class DevicesPage {
   private readonly liveDevices = injectLiveDevices();
   protected readonly devices = this.liveDevices.devices;
   protected readonly sourceState = this.liveDevices.sourceState;
+  private readonly realtime = inject(RealtimeService);
+  protected readonly isFollower = computed(() =>
+    isFollowing(this.realtime.status()),
+  );
   protected readonly isHeldOffByInterlock = isHeldOffByInterlock;
 
   protected turnOn(device: Device): void {

@@ -15,6 +15,7 @@ import { injectLiveDevices } from '../../core/live-devices';
 import { areSourcesCurrent, hasLoadedOnce } from '../../core/live-source';
 import { injectLiveZones } from '../../core/live-zones';
 import { RealtimeService } from '../../core/realtime.service';
+import { FollowerNotice } from '../../shared/follower-notice';
 import { isFollowing } from '../../shared/leadership';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import {
@@ -40,9 +41,16 @@ const CONTRACT_STANDING_NOTES: Record<
 
 @Component({
   selector: 'temp-nodes-page',
-  imports: [MatCardModule, MatButtonModule, MatChipsModule, RouterLink],
+  imports: [
+    FollowerNotice,
+    MatCardModule,
+    MatButtonModule,
+    MatChipsModule,
+    RouterLink,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <temp-follower-notice />
     <div class="temp-cards">
       @for (node of nodes(); track node.id) {
         <mat-card appearance="outlined">
@@ -82,19 +90,21 @@ const CONTRACT_STANDING_NOTES: Record<
               </p>
             }
           </mat-card-content>
-          <mat-card-actions>
-            @if (isPending(node)) {
-              <button
-                mat-flat-button
-                [disabled]="isAdmitWaitingForZones()"
-                (click)="admit(node)"
-              >
-                Admit
-              </button>
-            } @else {
-              <button mat-button (click)="disable(node)">Disable</button>
-            }
-          </mat-card-actions>
+          @if (!isFollower()) {
+            <mat-card-actions>
+              @if (isPending(node)) {
+                <button
+                  mat-flat-button
+                  [disabled]="isAdmitWaitingForZones()"
+                  (click)="admit(node)"
+                >
+                  Admit
+                </button>
+              } @else {
+                <button mat-button (click)="disable(node)">Disable</button>
+              }
+            </mat-card-actions>
+          }
         </mat-card>
       }
     </div>
@@ -143,18 +153,13 @@ export class NodesPage {
   );
   protected readonly nodes = this.liveNodes.nodes;
 
-  private readonly isFollower = computed(() =>
+  protected readonly isFollower = computed(() =>
     isFollowing(this.realtime.status()),
   );
 
   // Before the zones arrive, an empty list would admit with no zone and never ask which.
   protected readonly isAdmitWaitingForZones = computed(
-    () => !this.isFollower() && !hasLoadedOnce(this.liveZones.sourceState()),
-  );
-
-  // Only the leader puts a node in a zone, so a follower admits it into none.
-  private readonly isZoneChoiceOffered = computed(
-    () => !this.isFollower() && this.zones().length > 0,
+    () => !hasLoadedOnce(this.liveZones.sourceState()),
   );
 
   protected readonly describeAgent = describeAgent;
@@ -170,7 +175,7 @@ export class NodesPage {
   }
 
   protected admit(node: Node): void {
-    if (!this.isZoneChoiceOffered()) {
+    if (this.zones().length === 0) {
       refreshAfterSuccess(this.api.admitNode(node.id), this.liveNodes.refresh);
       return;
     }

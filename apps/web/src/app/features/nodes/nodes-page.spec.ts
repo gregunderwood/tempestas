@@ -200,19 +200,29 @@ describe('NodesPage', () => {
     expect(findButton(page, 'Admit').disabled).toBe(true);
   });
 
-  it('admits into no zone on a follower, which may not choose one', () => {
-    const greenhouse = { id: 'z1', slug: 'greenhouse' } as Zone;
-    const rendered = renderNodesPage(
-      [node({ id: 'braize-id', status: NodeStatus.Pending })],
-      [greenhouse],
-    );
-    rendered.realtime.status.set({ isLeading: false } as SystemStatus);
-    rendered.render();
+  it('offers no change on a follower, and says which box to make it on', () => {
+    const { page, realtime, render } = renderNodesPage([
+      node({ id: 'braize-id', status: NodeStatus.Pending }),
+      node(),
+    ]);
+    realtime.status.set({
+      isLeading: false,
+      leaderName: 'north-leader',
+    } as SystemStatus);
+    render();
 
-    rendered.pressAndRender('Admit');
+    expect(cardTexts(page)).toHaveLength(2);
+    expect(page.querySelectorAll('button')).toHaveLength(0);
+    expect(page.textContent).toContain('changes are made, on north-leader.');
+  });
 
-    expect(rendered.openDialog).not.toHaveBeenCalled();
-    expect(rendered.admittedNodeIds).toEqual(['braize-id']);
+  it('says nothing of following on the leader', () => {
+    const { page, realtime, render } = renderNodesPage();
+    realtime.status.set({ isLeading: true } as SystemStatus);
+    render();
+
+    expect(page.textContent).not.toContain('follower');
+    expect(findButton(page, 'Disable').disabled).toBe(false);
   });
 
   it('disables an admitted node, then fetches the nodes again', () => {
