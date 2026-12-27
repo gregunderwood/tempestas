@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Clock } from '../common/clock';
+import { isForeignKeyViolation } from '../common/postgres-errors';
 import { HUB_CONFIG } from '../config/config.module';
 import type { HubConfig } from '../config/hub-config';
 import { type LeaderHealthReading, readLeaderHealth } from './leader-health';
@@ -23,13 +24,14 @@ const COMPARED_FIELDS = [
   'reportsRelease',
 ] as const satisfies readonly (keyof SiteHealthEntity)[];
 
-/** Reads every site's /api/health over the tailnet, keeps what each said, and says when any of it changed. */
+/** Reads every site's /api/health over the tailnet, keeps what each said, and says when any of it, or which sites there are, changed. */
 @Injectable()
 export class SiteHealthService implements OnModuleDestroy {
   private readonly logger = new Logger(SiteHealthService.name);
   private readonly listeners = new Set<ChangeListener>();
   private timer?: NodeJS.Timeout;
   private isRefreshing = false;
+  private lastReadSiteIds?: ReadonlySet<string>;
 
   constructor(
     @Inject(HUB_CONFIG) private readonly config: HubConfig,
@@ -70,9 +72,12 @@ export class SiteHealthService implements OnModuleDestroy {
     const changes = await Promise.all(
       sites.map((site) => this.refreshSite(site, healthBySite.get(site.id))),
     );
-    if (changes.some((hasChanged) => hasChanged)) {
+    const siteIds = new Set(sites.map((site) => site.id));
+    const hasSiteSetChanged = !isSameSet(siteIds, this.lastReadSiteIds);
+    if (hasSiteSetChanged || changes.some((hasChanged) => hasChanged)) {
       this.announceChange();
     }
+    this.lastReadSiteIds = siteIds;
   }
 
   private async refreshWhenIdle(): Promise<void> {
@@ -104,8 +109,21 @@ export class SiteHealthService implements OnModuleDestroy {
     const next = reading
       ? buildReachedHealth(site.id, reading, checkedAt)
       : buildUnreachedHealth(site.id, previous, checkedAt);
-    await this.health.upsert(next, ['siteId']);
-    return hasChanged(previous, next);
+    const isSiteStillEntered = await this.keepHealth(next);
+    return !isSiteStillEntered || hasChanged(previous, next);
+  }
+
+  /** False when the site was removed while its leader was being read. */
+  private async keepHealth(next: SiteHealthEntity): Promise<boolean> {
+    try {
+      await this.health.upsert(next, ['siteId']);
+      return true;
+    } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   private async mapHealthBySite(): Promise<Map<string, SiteHealthEntity>> {
@@ -155,6 +173,16 @@ function buildUnreachedHealth(
     isReachable: false,
     checkedAt,
   };
+}
+
+function isSameSet(
+  current: ReadonlySet<string>,
+  previous: ReadonlySet<string> | undefined,
+): boolean {
+  return (
+    previous?.size === current.size &&
+    [...current].every((member) => previous.has(member))
+  );
 }
 
 function hasChanged(

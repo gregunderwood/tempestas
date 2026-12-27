@@ -559,6 +559,11 @@ leader answers can set a cookie on the site.
 - **Ending access closes what is open.** A revoke, the owner ending a session, or signing out
   closes that person's WebSockets and in-flight polls on that site at once. A sweep every 30
   seconds closes anything whose access has lapsed by other means, such as the cookie's expiry.
+- **Removing a site ends everyone's access to it.** `remove-site` deletes the site, its grants and
+  its unused tickets in one transaction, and from then on the hub passes no new request to that
+  site's leader: its address answers 404 to any cookie or ticket. The command runs in its own
+  process, so a dashboard already open there is closed by the 30-second sweep, not at once.
+  Entering the same name again gives nobody their old access back.
 - **The hub's context path never reaches the leader, and names only what the person may see.**
   `GET /.hub/context` on a site's subdomain is answered by the hub itself, after the same live
   viewer check as every other request there, so signed out, revoked or with another site's cookie
@@ -569,10 +574,13 @@ leader answers can set a cookie on the site.
 - **No code path grants or proxies `operator`.** `HUB_SITE_ROLES` is `['viewer']`, and the
   database, the API and the grants service each refuse any other role.
 
-**The tailnet keeps the hub to one port on the leader.** The hub's host joins as `tag:hub`, and
+**The tailnet keeps the hub to one port on each leader.** The hub's host joins as `tag:hub`, and
 the policy in [Hub](Infrastructure/Hub.md#the-tailnet) grants `tag:hub` only `tcp:7000` on the
-leader: not the broker on 1883, not SSH, not Postgres, not the apt mirror. Nothing may reach
-`tag:hub`. The policy's own tests refuse to save a change that breaks either half.
+leader of each site it serves: not the broker on 1883, not SSH, not Postgres, not the apt mirror.
+Nothing may reach `tag:hub`. The policy's own tests refuse to save a change that breaks either half.
+The policy is changed by hand: after `remove-site`, the retired box's grant stays until the owner
+[takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves to the
+test's `deny`. Until then only the hub's own code keeps it from that box.
 
 **The hub's own health read only looks, and carries nobody.** Every few minutes the hub asks each
 leader `GET /api/health` on its own account, to show the site's version on the sites list. That
@@ -592,11 +600,13 @@ Proven by [viewer-rule.spec.ts](../apps/hub/src/app/proxy/viewer-rule.spec.ts),
 [site-proxy.spec.ts](../apps/hub/src/app/proxy/site-proxy.spec.ts), with a fake leader that
 logs every request it receives,
 [hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), which runs the whole path against
-real Postgres, [site-access.service.spec.ts](../apps/hub/src/app/proxy/site-access.service.spec.ts)
+real Postgres and removes a site from an application of its own, as the shell command is,
+[site-connections.service.spec.ts](../apps/hub/src/app/proxy/site-connections.service.spec.ts) for
+the sweep, [site-access.service.spec.ts](../apps/hub/src/app/proxy/site-access.service.spec.ts)
 for the context's sites, the [hand-off](../apps/hub/src/app/sites/site-hand-off.service.spec.ts) and
 [grants](../apps/hub/src/app/sites/grants.service.spec.ts) specs, and
 [run-locally.sh](../deploy/hub/run-locally.sh), which runs the release's own images and
-Caddyfile and checks the leader's log for the refused change.
+Caddyfile, checks the leader's log for the refused change, and removes a site.
 
 ## Only production reaches real equipment
 

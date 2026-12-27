@@ -14,7 +14,10 @@ import {
 } from '@tempestas/domain';
 import { DataSource, type EntityManager, IsNull, Repository } from 'typeorm';
 import { AccessRevocations } from '../common/access-revocations';
-import { isUniqueViolation } from '../common/postgres-errors';
+import {
+  isForeignKeyViolation,
+  isUniqueViolation,
+} from '../common/postgres-errors';
 import type { PersonEntity } from '../people/models';
 import { PeopleService } from '../people/people.service';
 import { SiteTicketEntity } from '../tickets/models';
@@ -24,6 +27,7 @@ import {
   toHubSiteGrantEvent,
 } from './hub-site';
 import { SiteEntity, SiteGrantEntity, SiteGrantEventEntity } from './models';
+import { siteNotFound } from './site-not-found';
 import { SitesService } from './sites.service';
 
 /** Who may view which site. Every grant and revoke is written with its history line in one transaction. */
@@ -58,6 +62,9 @@ export class GrantsService {
       );
       return toHubSiteGrant({ ...grant, person, grantedBy });
     } catch (error) {
+      if (isForeignKeyViolation(error)) {
+        throw siteNotFound(slug);
+      }
       throw isUniqueViolation(error)
         ? grantExists(person.email, site.slug)
         : error;
@@ -195,13 +202,6 @@ function refuseAnyRoleButViewer(role: string): void {
       message: `A site grant may only be ${HUB_SITE_ROLES.join(', ')}`,
     });
   }
-}
-
-export function siteNotFound(slug: string): NotFoundException {
-  return new NotFoundException({
-    code: ApiErrorCode.NotFound,
-    message: `No site is called ${slug}`,
-  });
 }
 
 function grantExists(email: string, slug: string): ConflictException {
