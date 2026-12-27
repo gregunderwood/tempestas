@@ -379,6 +379,8 @@ prove_no_password_leaks() {
 main() {
   local mode="${1:-}" box="${2:-$DEFAULT_BOX}"
   require_root "$@"
+  # The tempestas user's commands run from here, as sudo's own folder may be one it cannot enter.
+  cd /
   require_leader_with_watcher
   open_scratch_folder
   case "$mode" in
