@@ -16,6 +16,7 @@ readonly SETTINGS_FOLDER=/etc/tempestas
 readonly AGENT_SETTINGS_IN_HOME=tempestas/etc/agent.toml
 readonly SERVER_UNIT=tempestas-server.service
 readonly AGENT_UNIT=tempestas-agent.service
+readonly CONTROL_UNITS=("$SERVER_UNIT" "$AGENT_UNIT")
 # Every hand-deployed box purge-box.sh names has an active-low relay board, so a high pin is a relay that is off.
 readonly RELAY_OFF_LEVEL=hi
 readonly DATABASE_FOLDER=/var/lib/postgresql
@@ -60,9 +61,11 @@ purge_hand_deployed() {
   confirm_by_name "$expected_hostname"
   # A dropped connection must not cut apt short.
   trap '' HUP
+  trap give_control_back EXIT
   announce "Purging $expected_hostname"
   stop_control_with_relays_off
   stop_units
+  trap - EXIT
   delete_hand_deployed_units
   purge_packages
   run_for_each list_present_paths_with_backups_last rm -rf --
@@ -211,7 +214,7 @@ list_agent_pins() {
   local settings_file
   settings_file="$(read_login_home)/$AGENT_SETTINGS_IN_HOME"
   if [[ ! -f $settings_file ]]; then
-    [[ ! -e $UNIT_FOLDER/$AGENT_UNIT ]] || refuse "$settings_file is missing, so the relay lines the agent holds are unknown."
+    ! has_unit_file "$AGENT_UNIT" || refuse "$settings_file is missing, so the relay lines the agent holds are unknown."
     return 0
   fi
   python3 -I -c 'import sys, tomllib
@@ -275,18 +278,39 @@ confirm_by_name() {
 # The server goes first, so nothing can switch a relay on between a reading and the agent's stop.
 stop_control_with_relays_off() {
   local unit
-  for unit in "$SERVER_UNIT" "$AGENT_UNIT"; do
-    if systemctl is-active --quiet "$unit"; then systemctl stop "$unit"; fi
-    give_control_back_if_a_relay_is_on
+  for unit in "${CONTROL_UNITS[@]}"; do
+    # Whatever its state, as a unit waiting to restart is not active but comes back.
+    if has_unit_file "$unit"; then systemctl stop "$unit"; fi
+    refuse_if_a_relay_came_on
   done
 }
 
-give_control_back_if_a_relay_is_on() {
+has_unit_file() {
+  [[ -e $UNIT_FOLDER/$1 ]]
+}
+
+refuse_if_a_relay_came_on() {
   local relays_on
   relays_on="$(list_relays_that_are_on)"
-  [[ -n $relays_on ]] || return 0
-  systemctl start "$AGENT_UNIT" "$SERVER_UNIT" || true
-  refuse "a relay came on while the box was being stopped ($(paste --serial --delimiters=' ' <<<"$relays_on")), so the agent and the server were started again. Nothing was deleted."
+  [[ -z $relays_on ]] || refuse "a relay came on while the box was being stopped ($(paste --serial --delimiters=' ' <<<"$relays_on"))."
+}
+
+give_control_back() {
+  local unit running_units=() stopped_units=()
+  trap '' INT TERM
+  # Before anything is printed, as printing to a dropped terminal ends the script.
+  for unit in "${CONTROL_UNITS[@]}"; do
+    if has_unit_file "$unit"; then systemctl start --no-block "$unit" || true; fi
+  done
+  for unit in "${CONTROL_UNITS[@]}"; do
+    if ! has_unit_file "$unit"; then continue; fi
+    if systemctl start "$unit"; then running_units+=("$unit"); else stopped_units+=("$unit"); fi
+  done
+  echo "Nothing was deleted." >&2
+  if ((${#running_units[@]} > 0)); then echo "Running again: ${running_units[*]}." >&2; fi
+  if ((${#stopped_units[@]} > 0)); then
+    echo "NOT running: ${stopped_units[*]}. A relay may be on with nothing in charge of it: see to the loads, then start them with systemctl." >&2
+  fi
 }
 
 check_nothing_hand_deployed_is_left() {

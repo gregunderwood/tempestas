@@ -10,10 +10,10 @@ from pathlib import Path
 
 # lay-out-box.sh makes it; like a board's pins, it starts afresh with the box.
 PINS_FOLDER = Path("/dev/stand-in-pins")
-# Written by a rehearsal, to see the purge catch a relay that comes on as the agent stops.
-SWITCH_ON_AT_STOP_FILE = PINS_FOLDER / "switch-on-at-stop"
+# Written by a rehearsal: the level the first line is left at when the agent stops, and how long stopping takes.
+LEVEL_AT_STOP_FILE = PINS_FOLDER / "level-at-stop"
+SECONDS_TO_STOP_FILE = PINS_FOLDER / "seconds-to-stop"
 OFF_LEVEL = "hi"
-ON_LEVEL = "lo"
 WATCHDOG_BEAT_SECONDS = 10
 
 
@@ -31,8 +31,10 @@ def main() -> None:
 
 # As measured on a real board, a stopped agent leaves its lines at their last level.
 def stop(pins: list[int]) -> None:
-    if SWITCH_ON_AT_STOP_FILE.exists():
-        drive(pins[0], ON_LEVEL)
+    if SECONDS_TO_STOP_FILE.exists():
+        time.sleep(float(SECONDS_TO_STOP_FILE.read_text()))
+    if LEVEL_AT_STOP_FILE.exists():
+        drive(pins[0], LEVEL_AT_STOP_FILE.read_text().strip())
     sys.exit(0)
 
 

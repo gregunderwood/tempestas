@@ -14,6 +14,9 @@ readonly KEPT_BOX_FOLDER="$REPO_ROOT/dist/rehearsal-box"
 readonly PURGE="tools/demo-box/purge-box.sh"
 readonly PASSWORD_PROMPT="password for"
 readonly NAME_PROMPT="to purge it:"
+readonly PURGING_HEADING="==> Purging"
+readonly CTRL_C=$'\x03'
+readonly CONTROL_GIVEN_BACK="Running again: tempestas-server.service tempestas-agent.service."
 readonly DUMP_IN_S3=s3://grow-history/rehearsal-box.dump
 
 source "$REPO_ROOT/tools/lib/console.sh"
@@ -105,7 +108,11 @@ rehearse_refusals() {
   expect_refusal_when "a relay is on" "a relay is on (BCM 5)" \
     'echo lo >/dev/stand-in-pins/5' 'echo hi >/dev/stand-in-pins/5'
   expect_refusal_when "a relay comes on as the agent stops" "a relay came on while the box was being stopped (BCM 5)" \
-    'touch /dev/stand-in-pins/switch-on-at-stop' 'rm /dev/stand-in-pins/switch-on-at-stop'
+    'echo lo >/dev/stand-in-pins/level-at-stop' 'rm /dev/stand-in-pins/level-at-stop'
+  expect_refusal_when "a relay cannot be read once the agent has stopped" "gave no level for BCM 5" \
+    'echo unreadable >/dev/stand-in-pins/level-at-stop' 'rm /dev/stand-in-pins/level-at-stop'
+  TYPED_WHILE_STOPPING="$CTRL_C" expect_refusal_when "Ctrl-C is pressed as the agent stops" "$CONTROL_GIVEN_BACK" \
+    'echo 5 >/dev/stand-in-pins/seconds-to-stop' 'rm /dev/stand-in-pins/seconds-to-stop'
   TYPED_NAME=yes expect_refusal_when "the box's name is not typed" "was not typed" true true
 }
 
@@ -156,7 +163,8 @@ run_confirmed_purge() {
 
 run_purge_typing_password() {
   python3 "$REPO_ROOT/tools/lib/answer-prompts.py" "$PASSWORD_PROMPT" "$BOX_PASSWORD" \
-    "$NAME_PROMPT" "${TYPED_NAME:-$BOX_NAME}" -- "$PURGE" "$@"
+    "$NAME_PROMPT" "${TYPED_NAME:-$BOX_NAME}" \
+    "$PURGING_HEADING" "${TYPED_WHILE_STOPPING:-}" -- "$PURGE" "$@"
 }
 
 expect_refusal_when() {
@@ -174,13 +182,13 @@ expect_refusal() {
     echo "$output" >&2
     fail "the purge went ahead though $description"
   fi
-  refusal="$(tr --delete '\r' <<<"$output" | grep '^refusing to purge:')" || refusal="$output"
+  refusal="$(tr --delete '\r' <<<"$output" | grep --extended-regexp '^(refusing to purge:|Nothing was deleted|Running again:|NOT running:)')" || refusal="$output"
   [[ $refusal == *"$expected_reason"* ]] || {
     echo "$output" >&2
     fail "the purge did not say \"$expected_reason\" when $description"
   }
   [[ $before == "$(fingerprint_box_or_say_it_is_gone)" ]] || fail "the refusal changed the box when $description"
-  printf '\n%s\n  %s\n  The box is unchanged.\n' "${description^}:" "${refusal//"$REHEARSAL_FOLDER/"/}"
+  printf '\n%s\n  %s\n  The box is unchanged.\n' "${description^}:" "$(sed '2,$s/^/  /' <<<"${refusal//"$REHEARSAL_FOLDER/"/}")"
 }
 
 fingerprint_box_or_say_it_is_gone() {

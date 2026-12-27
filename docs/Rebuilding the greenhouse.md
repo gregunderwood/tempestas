@@ -233,6 +233,7 @@ has run on elantris yet. What it takes, keeps and refuses is in
 7. **Read the plain run's list:** `tools/demo-box/purge-box.sh --hand-deployed elantris`.
 8. **Purge it**, within a day of the backup:
    `tools/demo-box/purge-box.sh --hand-deployed --yes --dump elantris.dump --dump-in-s3 s3://<bucket>/<key> elantris`.
+   If the connection drops part-way, run the same command again: it finishes what is left.
 9. **Restart it** with `ssh -t elantris sudo reboot`, and check that it answers over SSH.
 
 > [!warning] Nothing drives elantris's relays from step 8 until it joins taldain
