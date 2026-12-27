@@ -1,8 +1,8 @@
 # Rebuilding the greenhouse
 
 The greenhouse is being set up again from scratch, box by box, the way a new user would, on the new
-install: packages, "start a new system" or "join", and everything after the first `apt install`, and
-the one command that brings in each further box, done from the web app. It is also the acceptance
+install: packages, "start a new system" or "join", and everything done from the web app apart from
+the first `apt install` and the one command that brings in each further box. It is also the acceptance
 test for that install. This page is its running record: the plan, where every box stands, what each
 stage did and showed, and what is left. The plan and its gaps are tracked in
 [#221](https://github.com/gregunderwood/tempestas/issues/221); the steps a new user follows are
@@ -68,8 +68,9 @@ This rebuild also has one-off migration and bench steps, which that rule does no
 
 Each stage's "done when" is in the description of
 [#221](https://github.com/gregunderwood/tempestas/issues/221), under the old numbers: its stage 2
-is elantris and its stage 3 patji. Its elantris "done when" also expects the CO₂ device to be
-moved between nodes, which is no longer needed (see 2026-12-21 under stage 1).
+is elantris and its stage 3 patji. Its elantris "Needs" line is also out of date: it lists moving the
+CO₂ device between nodes ([#223](https://github.com/gregunderwood/tempestas/issues/223)), which is
+no longer needed (see 2026-12-21 under stage 1).
 
 ## Stage 1: taldain, the first box
 
