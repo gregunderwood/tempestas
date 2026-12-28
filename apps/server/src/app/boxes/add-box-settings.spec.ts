@@ -3,7 +3,7 @@ import {
   resolveCodeLifetimeSeconds,
 } from './add-box-settings';
 
-describe('box settings', () => {
+describe('Add box settings', () => {
   it.each([
     [undefined, 900],
     ['20', 20],
