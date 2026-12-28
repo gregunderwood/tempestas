@@ -87,10 +87,10 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
   done. A bug found mid-task becomes its own issue rather than a silent detour.
 - **A branch per issue**, off `main`: `<issue#>-<short-slug>`, e.g. `12-zones-page`.
 - **The cycle comes from [ptah](https://github.com/gregunderwood/ptah)**: its plugin, declared in
-  [.claude/settings.json](.claude/settings.json), gives every session the rules and the four
+  [.claude/settings.json](.claude/settings.json), gives every session the rules and the five
   skills below, and its tools run as `ptah`, configured by [ptah.config.json](ptah.config.json).
   Both are pinned to the same ptah release, moved together. Install both once per machine:
-  `npm install -g github:gregunderwood/ptah#v0.7.1` and
+  `npm install -g github:gregunderwood/ptah#v0.8.0` and
   `claude plugin install ptah@ptah --scope project`. ptah is private and never runs in CI; its
   `ptah doctor` runs in the local gate.
   **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).
@@ -102,6 +102,7 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
 - **Reviewing one follows the `ptah:review-round` skill**: rated rounds, the evidence checked
   against the plan, until only nits remain, then a `Nits addressed` clean-up with no further review.
 - **Then the `ptah:present` skill** builds the PR's deck from its plan and evidence.
+- **Last, the `ptah:handoff` skill** writes where the work stands, so a fresh session can pick it up.
 - **Merging is the user's call.** Do not merge your own PR; do not push to `main`.
 - Deploying to elantris from a branch is fine for a bench test; say so in the PR, because the
   box is then running code `main` does not have.
