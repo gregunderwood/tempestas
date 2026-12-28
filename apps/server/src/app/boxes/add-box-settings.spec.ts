@@ -1,4 +1,7 @@
-import { buildLanBrokerUrl, resolveCodeLifetimeSeconds } from './box-settings';
+import {
+  buildLanBrokerUrl,
+  resolveCodeLifetimeSeconds,
+} from './add-box-settings';
 
 describe('box settings', () => {
   it.each([

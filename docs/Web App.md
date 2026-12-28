@@ -31,8 +31,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/sensors/calibration-flow.ts](../apps/web/src/app/features/sensors/calibration-flow.ts) — calibrating in one medium: choose, average, review, confirm
 - [../apps/web/src/app/core/live-calibrations.ts](../apps/web/src/app/core/live-calibrations.ts) — the calibrations, fetched and replaced by `calibration:changed`
 - [../apps/web/src/app/features/system/system-page.ts](../apps/web/src/app/features/system/system-page.ts) / [system-words.ts](../apps/web/src/app/features/system/system-words.ts) — what the box runs, the release its mirror offers, Upgrade and Sync now
-- [../apps/web/src/app/features/system/upgrade-tracker.ts](../apps/web/src/app/features/system/upgrade-tracker.ts) — one upgrade followed from the socket, through the server's restart
-- [../apps/web/src/app/features/system/release-notes.ts](../apps/web/src/app/features/system/release-notes.ts) / [release-notes-text.ts](../apps/web/src/app/features/system/release-notes-text.ts) — GitHub's markdown notes read into blocks and rendered as text
+- [../libs/upgrade-ui/](../libs/upgrade-ui/) — one upgrade followed from the socket through a restart, GitHub's markdown notes read into blocks and rendered as text, and the words both apps use; shared with hub-web
 - [../libs/system-upgrade/](../libs/system-upgrade/) — the release request, the lights guard and the upgrade's progress, shared with the server and the hub
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed

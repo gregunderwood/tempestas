@@ -7,7 +7,7 @@ import {
   type Target,
   waitFor,
 } from 'ptah/walkthrough';
-import { actAsOwner, grantVisitor, revokeVisitor } from '../support/hub-owner';
+import { actAsOwner, grantViewer, revokeViewer } from '../support/hub-owner';
 import { walkthrough } from '../support/walkthrough';
 
 const HUB_ADDRESS =
@@ -50,7 +50,7 @@ walkthrough({
   prepare: async ({ browser }) => {
     await actAsOwner(browser, HUB_ADDRESS, async (owner) => {
       for (const slug of GRANTED_SITES) {
-        await grantVisitor(owner, HUB_ADDRESS, slug);
+        await grantViewer(owner, HUB_ADDRESS, slug);
       }
     });
   },
@@ -58,7 +58,7 @@ walkthrough({
   cleanUp: async ({ browser }) => {
     await actAsOwner(browser, HUB_ADDRESS, async (owner) => {
       for (const slug of GRANTED_SITES) {
-        await revokeVisitor(owner, HUB_ADDRESS, slug);
+        await revokeViewer(owner, HUB_ADDRESS, slug);
       }
     });
   },

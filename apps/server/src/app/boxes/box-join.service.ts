@@ -14,7 +14,7 @@ import {
 import { assertIsLeader } from '../common/assert-is-leader';
 import { SystemClock } from '../common/clock';
 import { HardwareService } from '../hardware/hardware.service';
-import { BoxSettings } from './box-settings';
+import { AddBoxSettings } from './add-box-settings';
 import { hashJoinCode } from './join-code';
 import type { WaitingBoxEntity } from './models';
 import { WaitingBoxes } from './waiting-boxes';
@@ -30,7 +30,7 @@ export class BoxJoinService implements OnApplicationBootstrap {
     private readonly waitingBoxes: WaitingBoxes,
     private readonly brokerLogins: BrokerLoginRequestService,
     private readonly hardware: HardwareService,
-    private readonly settings: BoxSettings,
+    private readonly settings: AddBoxSettings,
     private readonly clock: SystemClock,
   ) {}
 

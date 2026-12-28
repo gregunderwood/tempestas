@@ -1,13 +1,12 @@
-// A stand-in for the root upgrade unit, for a stack with the fake driver: it runs the stack's server as its child.
-// Usage: node tools/lib/stand-in-upgrade-unit.mjs <release source address> -- <server command>...
+// A stand-in for the root upgrade unit, for a stack with the fake driver: it runs the stack's server, or its hub, as its child.
+// Usage: node tools/lib/stand-in-upgrade-unit.mjs <release source address> -- <app command>...
 // Reads TEMPESTAS_UPGRADE_REQUESTS, TEMPESTAS_UPGRADE_STATUS_FILE, TEMPESTAS_DPKG_STATUS_FILE,
-// TEMPESTAS_STAND_IN_RUNNING_RELEASE and PORT.
-// Takes a '<id> release <version>' request, writes installing, restarts the server onto a release the source
+// TEMPESTAS_STAND_IN_RUNNING_RELEASE and PORT, and STAND_IN_APP_PACKAGE, tempestas-server by default.
+// Takes a '<id> release <version>' request, writes installing, restarts the app onto a release the source
 // serves and writes installed, or refuses one it does not serve, as tempestas-upgrade.service would.
 // While the dpkg status lists v0.4.0's unit it answers as that unit did: a release request is refused as no
 // tempestas package, and '<id> tempestas-upgrade <version>' upgrades it, restarting nothing, so it takes them after.
 
-import { spawn } from 'node:child_process';
 import {
   existsSync,
   readFileSync,
@@ -28,25 +27,27 @@ import {
   writeOldUnitRefusal,
   writeOldUnitStatus,
 } from './old-upgrade-unit-status.mjs';
+import { SupervisedApp, requireSetting } from './supervised-app.mjs';
 
 const REQUEST_FILE = 'request';
 const REQUEST_POLL_MILLISECONDS = 500;
 // The server reads status.json every five seconds, so installing must outlast two reads to reach the page.
 const INSTALLING_MILLISECONDS = 12_000;
-const RESTART_GAP_MILLISECONDS = 2_000;
 // Long enough for the page to show the unit step before the release's request follows it.
 const UNIT_STEP_MILLISECONDS = 8_000;
-const SERVER_ANSWER_ATTEMPTS = 120;
-const SERVER_PACKAGE = 'tempestas-server';
+const ANSWERING_PATH_BY_PACKAGE = {
+  'tempestas-server': '/api/nodes',
+  'tempestas-hub': '/api/health',
+};
 const RELEASE_LINE = /^([A-Za-z0-9][A-Za-z0-9-]{0,63}) release (\S+)$/;
 const UNIT_STEP_LINE = new RegExp(
   `^([A-Za-z0-9][A-Za-z0-9-]{0,63}) ${UPGRADE_UNIT_PACKAGE} ([0-9][A-Za-z0-9.+~]*)$`,
 );
 
-const [releaseSource, separator, ...serverCommand] = process.argv.slice(2);
-if (!releaseSource || separator !== '--' || serverCommand.length === 0) {
+const [releaseSource, separator, ...appCommand] = process.argv.slice(2);
+if (!releaseSource || separator !== '--' || appCommand.length === 0) {
   console.error(
-    'Usage: node tools/lib/stand-in-upgrade-unit.mjs <release source address> -- <server command>...',
+    'Usage: node tools/lib/stand-in-upgrade-unit.mjs <release source address> -- <app command>...',
   );
   process.exit(2);
 }
@@ -54,59 +55,11 @@ if (!releaseSource || separator !== '--' || serverCommand.length === 0) {
 const requestFolder = requireSetting('TEMPESTAS_UPGRADE_REQUESTS');
 const statusFile = requireSetting('TEMPESTAS_UPGRADE_STATUS_FILE');
 const dpkgStatusFile = requireSetting('TEMPESTAS_DPKG_STATUS_FILE');
-const serverPort = requireSetting('PORT');
-let runningRelease = requireSetting('TEMPESTAS_STAND_IN_RUNNING_RELEASE');
-let server = startServer();
-let isStopping = false;
-
-function requireSetting(name) {
-  const value = process.env[name];
-  if (!value) {
-    console.error(`stand-in-upgrade-unit: ${name} is not set`);
-    process.exit(2);
-  }
-  return value;
-}
-
-function startServer() {
-  const child = spawn(serverCommand[0], serverCommand.slice(1), {
-    env: { ...process.env, TEMPESTAS_STAND_IN_RUNNING_RELEASE: runningRelease },
-    stdio: 'inherit',
-  });
-  child.on('exit', (code, signal) => {
-    if (child === server && !isStopping) {
-      console.error(
-        `stand-in-upgrade-unit: the server exited (${code ?? signal})`,
-      );
-      process.exit(1);
-    }
-  });
-  return child;
-}
-
-async function restartServer() {
-  const previous = server;
-  const exited = new Promise((resolve) => previous.once('exit', resolve));
-  server = null;
-  previous.kill('SIGTERM');
-  await exited;
-  await sleep(RESTART_GAP_MILLISECONDS);
-  server = startServer();
-  await waitUntilServerAnswers();
-}
-
-async function waitUntilServerAnswers() {
-  for (let attempt = 0; attempt < SERVER_ANSWER_ATTEMPTS; attempt += 1) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${serverPort}/api/nodes`);
-      if (response.ok) return;
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(REQUEST_POLL_MILLISECONDS);
-  }
-  throw new Error('the restarted server never answered');
-}
+const appPackage = process.env['STAND_IN_APP_PACKAGE'] ?? 'tempestas-server';
+const app = new SupervisedApp(
+  appCommand,
+  `http://127.0.0.1:${requireSetting('PORT')}${ANSWERING_PATH_BY_PACKAGE[appPackage]}`,
+);
 
 function writeStatus(request, state, reason, packages) {
   const partial = `${statusFile}.new`;
@@ -138,11 +91,11 @@ function writePackageStatus(request, state, previousVersion, installedVersion) {
   console.log(`stand-in-upgrade-unit: ${state} ${request.package}`);
 }
 
-function describeServerPackage(version, installedVersion) {
+function describeAppPackage(version, installedVersion) {
   return [
     {
-      package: SERVER_PACKAGE,
-      previousVersion: runningRelease,
+      package: appPackage,
+      previousVersion: app.runningRelease,
       version,
       installedVersion,
     },
@@ -171,7 +124,7 @@ function takeRequest() {
     : { id: 'unknown', release: '' };
 }
 
-// A unit upgrading itself restarts no tempestas service, so the server keeps running through it.
+// A unit upgrading itself restarts no tempestas service, so the app keeps running through it.
 async function upgradeUnit(request) {
   const previousVersion = readUnitVersion(dpkgStatusFile) ?? '';
   writePackageStatus(request, 'installing', previousVersion, previousVersion);
@@ -213,7 +166,7 @@ async function runRequest(request) {
     request,
     'installing',
     '',
-    describeServerPackage('', runningRelease),
+    describeAppPackage('', app.runningRelease),
   );
   if ((await readServedRelease()) !== request.release) {
     writeStatus(
@@ -228,15 +181,14 @@ async function runRequest(request) {
     request,
     'installing',
     '',
-    describeServerPackage(request.release, runningRelease),
+    describeAppPackage(request.release, app.runningRelease),
   );
   await sleep(INSTALLING_MILLISECONDS);
-  const previousRelease = runningRelease;
-  runningRelease = request.release;
-  await restartServer();
+  const previousRelease = app.runningRelease;
+  await app.restartOnto(request.release);
   writeStatus(request, 'installed', '', [
     {
-      package: SERVER_PACKAGE,
+      package: appPackage,
       previousVersion: previousRelease,
       version: request.release,
       installedVersion: request.release,
@@ -245,23 +197,15 @@ async function runRequest(request) {
 }
 
 async function watchForRequests() {
-  while (!isStopping) {
+  while (!app.isStopping) {
     const request = takeRequest();
     if (request) await runRequest(request);
     await sleep(REQUEST_POLL_MILLISECONDS);
   }
 }
 
-for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => {
-    isStopping = true;
-    server?.kill('SIGTERM');
-    process.exit(0);
-  });
-}
-
-watchForRequests().catch((error) => {
+watchForRequests().catch(async (error) => {
   console.error(`stand-in-upgrade-unit: ${error.message}`);
-  server?.kill('SIGTERM');
+  await app.stop();
   process.exit(1);
 });

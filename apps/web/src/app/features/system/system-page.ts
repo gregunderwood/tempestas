@@ -12,33 +12,37 @@ import { MatCardModule } from '@angular/material/card';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import type { ReleaseStatus } from '@tempestas/domain';
 import {
+  describeLastUpgrade,
   describeLightsOn,
   describeUpgradeProgress,
+  didUpgradeEndBadly,
   findLightsOn,
   isRefusedForOldUnit,
   isUpgradeFinished,
-  type UpgradeProgress,
+  LEADER_UPGRADE_SUBJECT,
 } from '@tempestas/system-upgrade';
+import {
+  CHECKOUT_BUILD_WORDS,
+  PACKAGES_ROLLBACK_ADDRESS,
+  ReleaseNotesText,
+  describeMirrorOutcome,
+  injectUpgradeTracker,
+  isSyncAwaited,
+  readNotesBody,
+} from '@tempestas/upgrade-ui';
 import { ApiService } from '../../core/api.service';
 import { HubContextService } from '../../core/hub-context.service';
 import { injectLiveDevices } from '../../core/live-devices';
 import { RealtimeService } from '../../core/realtime.service';
-import { ReleaseNotesText } from './release-notes-text';
 import {
-  CHECKOUT_BUILD_WORDS,
   FOLLOWER_RESTART_NOTICE,
   LEADER_FAIL_SAFE_WARNING,
-  PACKAGES_ROLLBACK_ADDRESS,
   THROUGH_HUB_NOTICE,
   UNIT_FIRST_NOTICE,
   UPGRADE_QUESTION,
-  describeLastUpgrade,
-  describeMirrorOutcome,
   describeReleaseHeadline,
   describeStillRuns,
-  readNotesBody,
 } from './system-words';
-import { injectUpgradeTracker } from './upgrade-tracker';
 
 @Component({
   selector: 'temp-system-page',
@@ -91,14 +95,14 @@ import { injectUpgradeTracker } from './upgrade-tracker';
             <div
               class="progress"
               role="status"
-              [class.progress--bad]="isBadOutcome(progress)"
+              [class.progress--bad]="didUpgradeEndBadly(progress)"
             >
               <p class="progress__words">
                 {{ describeUpgradeProgress(progress) }}
               </p>
               @if (!isUpgradeFinished(progress)) {
                 <mat-progress-bar mode="indeterminate" />
-              } @else if (isBadOutcome(progress)) {
+              } @else if (didUpgradeEndBadly(progress)) {
                 <p class="still-runs">
                   {{ describeStillRuns(release.runningVersion) }}
                 </p>
@@ -315,7 +319,11 @@ export class SystemPage {
   private readonly realtime = inject(RealtimeService);
   private readonly hub = inject(HubContextService);
   private readonly liveDevices = injectLiveDevices();
-  private readonly tracker = injectUpgradeTracker();
+  private readonly tracker = injectUpgradeTracker({
+    release: computed(() => this.realtime.status()?.release),
+    isConnected: this.realtime.connected,
+    subject: signal(LEADER_UPGRADE_SUBJECT),
+  });
 
   protected readonly checkoutBuildWords = CHECKOUT_BUILD_WORDS;
   protected readonly throughHubNotice = THROUGH_HUB_NOTICE;
@@ -329,6 +337,7 @@ export class SystemPage {
   protected readonly unitFirstNotice = UNIT_FIRST_NOTICE;
   protected readonly describeUpgradeProgress = describeUpgradeProgress;
   protected readonly isUpgradeFinished = isUpgradeFinished;
+  protected readonly didUpgradeEndBadly = didUpgradeEndBadly;
 
   protected readonly isConfirming = signal(false);
   protected readonly isSending = signal(false);
@@ -375,12 +384,9 @@ export class SystemPage {
       : LEADER_FAIL_SAFE_WARNING,
   );
 
-  protected readonly isSyncAwaited = computed(() => {
-    const requestedAt = this.syncRequestedAt();
-    if (requestedAt === null) return false;
-    const attemptedAt = this.release()?.mirrorSync?.attemptedAt;
-    return !attemptedAt || Date.parse(attemptedAt) < floorToSecond(requestedAt);
-  });
+  protected readonly isSyncAwaited = computed(() =>
+    isSyncAwaited(this.syncRequestedAt(), this.release()?.mirrorSync ?? null),
+  );
 
   protected upgrade(release: string): void {
     const runningVersion = this.release()?.runningVersion ?? null;
@@ -405,19 +411,4 @@ export class SystemPage {
       error: () => undefined,
     });
   }
-
-  protected isBadOutcome(progress: UpgradeProgress): boolean {
-    return BAD_OUTCOMES.includes(progress.state);
-  }
-}
-
-const BAD_OUTCOMES: readonly UpgradeProgress['state'][] = [
-  'failed',
-  'refused',
-  'held',
-];
-
-// The mirror records whole seconds, so a sync started in the second of the request counts.
-function floorToSecond(milliseconds: number): number {
-  return Math.floor(milliseconds / 1000) * 1000;
 }

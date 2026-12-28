@@ -49,6 +49,7 @@ Depends: apt (>= 2.2), passwd, $KEYRING_PACKAGE_NAME
 Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas
+X-Tempestas-Hub-Requests: release-only
 Description: tempestas upgrades asked for by the app
  A root unit that installs one version of an installed tempestas package, or
  moves every installed tempestas package to one release, from the box's apt

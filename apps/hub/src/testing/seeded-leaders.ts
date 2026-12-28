@@ -5,6 +5,8 @@ export interface SeededLeader {
   /** On this machine's loopback, one address per site, since every leader shares the hub's one leader port. */
   address: string;
   health: FakeLeaderHealth;
+  /** Answers nothing until a walkthrough starts it. */
+  startsStopped?: boolean;
 }
 
 const BEHIND_A_RELEASE: FakeLeaderHealth = {
@@ -13,7 +15,7 @@ const BEHIND_A_RELEASE: FakeLeaderHealth = {
   reportedFields: 'hub-contract-and-release',
 };
 
-/** The leaders behind tools/seed-hub-development.sh's sites; far-field's address answers nothing, on purpose. */
+/** The leaders behind tools/seed-hub-development.sh's sites. */
 export const SEEDED_LEADERS: readonly SeededLeader[] = [
   { slug: 'north-greenhouse', address: '127.0.0.1', health: BEHIND_A_RELEASE },
   { slug: 'south-greenhouse', address: '127.0.0.2', health: BEHIND_A_RELEASE },
@@ -34,6 +36,16 @@ export const SEEDED_LEADERS: readonly SeededLeader[] = [
       availableRelease: null,
       reportedFields: 'none',
     },
+  },
+  {
+    slug: 'far-field',
+    address: '127.0.0.5',
+    health: {
+      productVersion: '0.4.0',
+      availableRelease: null,
+      reportedFields: 'hub-contract-and-release',
+    },
+    startsStopped: true,
   },
   {
     slug: 'west-greenhouse',

@@ -153,6 +153,7 @@ export function buildReleaseStatus(now: Date): ReleaseStatus {
         { name: 'tempestas-agent', version: '1.6.1' },
         { name: 'tempestas-server', version: '0.5.0' },
       ],
+      hubContractRange: null,
     },
     isNewerAvailable: true,
     sourceProblem: null,

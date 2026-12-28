@@ -6,6 +6,12 @@ export interface PushedEvent {
   payload: RealtimePayloads[RealtimeEvent];
 }
 
+/** An event of any socket, as the hub's own live feed carries. */
+export interface PushedMessage {
+  event: string;
+  payload: unknown;
+}
+
 const SOCKET_IO_URLS = /\/socket\.io\//;
 const SOCKET_SESSION_ID = 'smoke-test';
 const HEARTBEAT_NEVER_DUE_MILLISECONDS = 3_600_000;
@@ -18,11 +24,19 @@ const SOCKET_EVENT = '2';
 const NAMESPACE_CONNECT_REQUEST = ENGINE_MESSAGE + SOCKET_CONNECT;
 
 // Answers the app's Socket.IO websocket itself, so no server or proxy is asked.
-export async function installFakeRealtimeServer(
+export function installFakeRealtimeServer(
   page: Page,
   eventsOnConnect: readonly PushedEvent[],
 ): Promise<void> {
-  await page.routeWebSocket(SOCKET_IO_URLS, (socket) => {
+  return installFakeSocket(page, SOCKET_IO_URLS, eventsOnConnect);
+}
+
+export async function installFakeSocket(
+  page: Page,
+  socketUrls: RegExp,
+  eventsOnConnect: readonly PushedMessage[],
+): Promise<void> {
+  await page.routeWebSocket(socketUrls, (socket) => {
     socket.onMessage((frame) => {
       if (frame === NAMESPACE_CONNECT_REQUEST) {
         acceptNamespace(socket, eventsOnConnect);
@@ -47,7 +61,7 @@ function openEngineSession(socket: WebSocketRoute): void {
 
 function acceptNamespace(
   socket: WebSocketRoute,
-  eventsOnConnect: readonly PushedEvent[],
+  eventsOnConnect: readonly PushedMessage[],
 ): void {
   socket.send(
     NAMESPACE_CONNECT_REQUEST + JSON.stringify({ sid: SOCKET_SESSION_ID }),

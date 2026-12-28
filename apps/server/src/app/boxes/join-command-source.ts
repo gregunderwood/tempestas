@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
+import { isThisBoxsAddress } from '@tempestas/box-upgrade';
 import { readMirrorRoot } from '@tempestas/release-source';
-import { isThisBoxsAddress } from '../common/this-box';
 import { SystemSettings } from '../system/system-settings';
-import { BoxSettings } from './box-settings';
+import { AddBoxSettings } from './add-box-settings';
 
 const JOIN_COMMAND_PATH = 'join';
 const MIRROR_ANSWER_MILLISECONDS = 3_000;
@@ -20,7 +20,7 @@ export type JoinCommandAvailability =
 export class JoinCommandSource {
   constructor(
     private readonly systemSettings: SystemSettings,
-    private readonly boxSettings: BoxSettings,
+    private readonly addBoxSettings: AddBoxSettings,
   ) {}
 
   async find(): Promise<JoinCommandAvailability> {
@@ -33,7 +33,7 @@ export class JoinCommandSource {
     }
     return {
       isServed: true,
-      url: buildLanJoinUrl(mirrorRoot, this.boxSettings.lanHostName),
+      url: buildLanJoinUrl(mirrorRoot, this.addBoxSettings.lanHostName),
     };
   }
 

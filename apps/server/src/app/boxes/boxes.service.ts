@@ -19,7 +19,7 @@ import { assertIsLeader } from '../common/assert-is-leader';
 import { SystemClock } from '../common/clock';
 import { HardwareService } from '../hardware/hardware.service';
 import { findUnfinishedReason, listBoxKindOffers } from './box-kinds';
-import { BoxSettings } from './box-settings';
+import { AddBoxSettings } from './add-box-settings';
 import { generateJoinCode, hashJoinCode } from './join-code';
 import { composeJoinCommand, JoinCommandSource } from './join-command-source';
 import type { WaitingBoxEntity } from './models';
@@ -36,7 +36,7 @@ export class BoxesService {
     private readonly waitingBoxes: WaitingBoxes,
     private readonly joinCommands: JoinCommandSource,
     private readonly hardware: HardwareService,
-    private readonly settings: BoxSettings,
+    private readonly settings: AddBoxSettings,
     private readonly clock: SystemClock,
   ) {}
 

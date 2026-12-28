@@ -13,7 +13,10 @@ import {
   type UpgradeOutcome,
   type UpgradeRequest,
 } from '@tempestas/domain';
-import { UNIT_PREDATES_RELEASE_REQUESTS_REASON } from '@tempestas/system-upgrade';
+import {
+  OLD_UNIT_REFUSAL_WORDS,
+  UNIT_PREDATES_RELEASE_REQUESTS_REASON,
+} from '@tempestas/system-upgrade';
 import { ApiService } from '../../core/api.service';
 import { HubContextService } from '../../core/hub-context.service';
 import { RealtimeService } from '../../core/realtime.service';
@@ -24,7 +27,6 @@ import { SystemPage } from './system-page';
 import {
   FOLLOWER_RESTART_NOTICE,
   LEADER_FAIL_SAFE_WARNING,
-  OLD_UNIT_REFUSAL_WORDS,
   THROUGH_HUB_NOTICE,
   UNIT_FIRST_NOTICE,
 } from './system-words';
@@ -55,6 +57,7 @@ function releaseOf(overrides: Partial<ReleaseStatus> = {}): ReleaseStatus {
       signedAt: NOW,
       notes: '## tempestas 0.5.0\n\nA System page.',
       packages: [{ name: 'tempestas-server', version: '0.5.0' }],
+      hubContractRange: null,
     },
     isNewerAvailable: true,
     sourceProblem: null,
@@ -80,6 +83,7 @@ function availableWithNotes(notes: string): AvailableRelease {
     signedAt: NOW,
     notes,
     packages: [{ name: 'tempestas-server', version: '0.5.0' }],
+    hubContractRange: null,
   };
 }
 

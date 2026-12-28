@@ -3,8 +3,10 @@
 // Signs each index with a throwaway key, serves the first release, moves to the next on POST /stand-in/next-release,
 // and serves a listed one on POST /stand-in/serve/<version>. POST /stand-in/old-upgrade-unit puts v0.4.0's unit back.
 // Writes the apt source, keyring, dpkg status, upgrade status and request folder and Sync now folder the server is
-// pointed at with server-settings.env. STAND_IN_JOIN_COMMAND=1 serves a /join that joins nothing, for Add box.
+// or hub is pointed at with server-settings.env. STAND_IN_JOIN_COMMAND=1 serves a /join that joins nothing, for Add box.
 // STAND_IN_UPGRADE_UNIT_VERSION sets the unit dpkg lists, the newest release's by default.
+// STAND_IN_HUB_CONTRACTS, such as 1.1-1.1, adds a tempestas-hub serving those contracts to every release, and answers
+// /releases/latest as GitHub does for a hub in a container.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -74,6 +76,18 @@ function describePackage(name, version, architecture, tag) {
   ].join('\n');
 }
 
+// Only a stack with a hub asks for one, so a controller's walkthrough lists the packages a controller has.
+function describeHubPackages(version, tag) {
+  return hubContracts
+    ? ARCHITECTURES.map((architecture) =>
+        describePackage('tempestas-hub', version, architecture, tag).replace(
+          /^Filename: /m,
+          `X-Tempestas-Hub-Contract: ${hubContracts}\nFilename: `,
+        ),
+      )
+    : [];
+}
+
 // Each release moves the server and the mirror; the agent stays at the version the first one carried.
 function composePackages(version) {
   const tag = `v${version}`;
@@ -81,6 +95,7 @@ function composePackages(version) {
     ...ARCHITECTURES.map((architecture) =>
       describePackage('tempestas-server', version, architecture, tag),
     ),
+    ...describeHubPackages(version, tag),
     describePackage('tempestas-mirror', version, 'all', tag),
     describePackage('tempestas-agent', '1.6.1', 'all', tag),
     describePackage(UPGRADE_UNIT_PACKAGE, toDebianVersion(version), 'all', tag),
@@ -119,6 +134,23 @@ function listJoinCommand() {
     : [];
 }
 
+function composeGithubRelease(version, publishedAt) {
+  const assetsAddress = `http://127.0.0.1:${portText}`;
+  return JSON.stringify({
+    tag_name: `v${version}`,
+    body: composeNotes(version),
+    published_at: publishedAt,
+    assets: [
+      ['InRelease', '/release/InRelease'],
+      ['Packages', '/release/Packages'],
+      ['hub-staged.txt', '/release/hub-staged.txt'],
+    ].map(([name, path]) => ({
+      name,
+      browser_download_url: `${assetsAddress}${path}`,
+    })),
+  });
+}
+
 function serveRelease(gnupgHome, version) {
   const packages = composePackages(version);
   const syncedAt = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
@@ -126,6 +158,7 @@ function serveRelease(gnupgHome, version) {
     ...listJoinCommand(),
     ['/release/InRelease', signIndex(gnupgHome, packages)],
     ['/release/Packages', packages],
+    ['/releases/latest', composeGithubRelease(version, syncedAt)],
     [
       '/release-notes.json',
       JSON.stringify({
@@ -196,6 +229,7 @@ function writeServerSettings(folder, port, keyring, unitVersion) {
 }
 
 const [folder, portText, ...versions] = process.argv.slice(2);
+const hubContracts = process.env['STAND_IN_HUB_CONTRACTS'];
 if (!folder || !portText || versions.length === 0) {
   console.error(
     'Usage: node tools/lib/stand-in-release-source.mjs <folder> <port> <release version>...',

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SystemSettings } from '../system/system-settings';
-import { BoxSettings } from './box-settings';
+import { AddBoxSettings } from './add-box-settings';
 import { JoinCommandSource } from './join-command-source';
 
 let folder: string;
@@ -45,7 +45,7 @@ function makeSourceReading(aptSourceFile: string): JoinCommandSource {
   });
   return new JoinCommandSource(
     new SystemSettings(config),
-    new BoxSettings(config),
+    new AddBoxSettings(config),
   );
 }
 

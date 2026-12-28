@@ -5,7 +5,7 @@ import { SystemClock } from '../common/clock';
 import { NodeEntity } from '../nodes/models';
 import { SystemSettings } from '../system/system-settings';
 import { BoxJoinService } from './box-join.service';
-import { BoxSettings } from './box-settings';
+import { AddBoxSettings } from './add-box-settings';
 import { BoxesController } from './boxes.controller';
 import { BoxesService } from './boxes.service';
 import { JoinCommandSource } from './join-command-source';
@@ -24,7 +24,7 @@ import { WaitingBoxStore } from './waiting-box-store';
   providers: [
     SystemClock,
     SystemSettings,
-    BoxSettings,
+    AddBoxSettings,
     WaitingBoxStore,
     WaitingBoxes,
     JoinCommandSource,

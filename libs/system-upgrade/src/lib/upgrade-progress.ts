@@ -5,6 +5,11 @@ import type {
   UpgradeOutcome,
 } from '@tempestas/domain';
 import { UNIT_PREDATES_RELEASE_REQUESTS_REASON } from './release-request';
+import {
+  LEADER_UPGRADE_SUBJECT,
+  capitalise,
+  type UpgradeSubject,
+} from './upgrade-subject';
 
 export type UpgradeProgressState =
   | 'upgrading-unit'
@@ -15,6 +20,7 @@ export type UpgradeProgressState =
   | 'installed'
   | 'refused'
   | 'failed'
+  | 'rolled-back'
   | 'held';
 
 /** A box whose unit predates release requests goes through the unit step before the release's. */
@@ -27,12 +33,15 @@ export interface StartedUpgrade extends PendingUpgrade {
 
 /** One release request followed from the press to its outcome, across the server's restart. */
 export interface UpgradeProgress {
+  subject: UpgradeSubject;
   state: UpgradeProgressState;
   step: UpgradeStep;
-  request: string;
+  request: string | null;
   /** The unit step's request; null when the release was asked for at once. */
   unitRequest: string | null;
   release: string;
+  /** By the box's clock; null when the request was found already taken. */
+  requestedAt: string | null;
   /** What the box ran when it was asked; null when that was not known. */
   fromVersion: string | null;
   /** What the box runs once installed; null until then. */
@@ -47,6 +56,11 @@ export interface UpgradeProgress {
   startedAt: number;
 }
 
+export type FollowedRequest = Pick<
+  UpgradeProgress,
+  'request' | 'release' | 'requestedAt'
+>;
+
 export type UpgradeEvent =
   | { kind: 'status'; release: ReleaseStatus; at: number }
   | { kind: 'connection-lost' }
@@ -54,20 +68,20 @@ export type UpgradeEvent =
 
 // The path unit starts within a second of the request; minutes without a word means nothing is watching.
 export const NEVER_TAKEN_AFTER_MILLISECONDS = 2 * 60_000;
+// Sooner than the page gives up, so the page hears that a hub took its request back.
+export const TAKEN_BACK_AFTER_MILLISECONDS = 90_000;
 // The unit's own TimeoutStartSec is 30 minutes; an installing older than that was cut off by a power loss.
 export const UPGRADE_RUN_LIMIT_MILLISECONDS = 35 * 60_000;
-
-export const NEVER_TAKEN_REASON =
-  'The upgrade unit never took the request, so nothing was installed. Check that tempestas-upgrade.path is running on this box.';
 
 export const UNIT_FIRST_LOST_REASON =
   'the server restarted before it could ask. Press Upgrade again: the unit now takes the request.';
 
-const SERVER_PACKAGE = 'tempestas-server';
+const MILLISECONDS_PER_SECOND = 1000;
 const FINISHED_STATES: readonly UpgradeProgressState[] = [
   'installed',
   'refused',
   'failed',
+  'rolled-back',
   'held',
 ];
 
@@ -75,14 +89,17 @@ export function startUpgradeProgress(
   accepted: StartedUpgrade,
   runningVersion: string | null,
   startedAt: number,
+  subject: UpgradeSubject = LEADER_UPGRADE_SUBJECT,
 ): UpgradeProgress {
   const unitRequest = accepted.unitRequest ?? null;
   return {
+    subject,
     state: unitRequest ? 'upgrading-unit' : 'requested',
     step: unitRequest ? 'unit' : 'release',
     request: accepted.request,
     unitRequest,
     release: accepted.release,
+    requestedAt: accepted.requestedAt ?? null,
     fromVersion: runningVersion,
     installedVersion: null,
     reason: '',
@@ -96,23 +113,24 @@ export function startUpgradeProgress(
 export function resumeUpgradeProgress(
   release: ReleaseStatus,
   at: number,
+  subject: UpgradeSubject = LEADER_UPGRADE_SUBJECT,
 ): UpgradeProgress | null {
   const unitFirst = release.unitFirstUpgrade ?? null;
   if (unitFirst?.isReleaseRequested) {
     return startReleaseStep(
-      startUpgradeProgress(unitFirst, release.runningVersion, at),
+      startUpgradeProgress(unitFirst, release.runningVersion, at, subject),
       at,
     );
   }
   if (unitFirst && unitFirst.heldReason === null) {
     return {
-      ...startUpgradeProgress(unitFirst, release.runningVersion, at),
+      ...startUpgradeProgress(unitFirst, release.runningVersion, at, subject),
       isTaken: release.lastUpgrade?.request === unitFirst.unitRequest,
     };
   }
   const pending = release.pendingUpgrade;
   if (pending) {
-    return startUpgradeProgress(pending, release.runningVersion, at);
+    return startUpgradeProgress(pending, release.runningVersion, at, subject);
   }
   const outcome = release.lastUpgrade;
   if (!outcome?.release || !release.isUpgradeRunning) {
@@ -120,9 +138,14 @@ export function resumeUpgradeProgress(
   }
   return {
     ...startUpgradeProgress(
-      { request: outcome.request, release: outcome.release },
-      findServerPackage(outcome)?.previousVersion ?? null,
+      {
+        request: outcome.request,
+        release: outcome.release,
+        requestedAt: outcome.updatedAt,
+      },
+      findSubjectPackage(outcome, subject)?.previousVersion ?? null,
       at,
+      subject,
     ),
     state: 'installing',
     isTaken: true,
@@ -152,6 +175,10 @@ export function isUpgradeFinished(progress: UpgradeProgress): boolean {
   return FINISHED_STATES.includes(progress.state);
 }
 
+export function didUpgradeEndBadly(progress: UpgradeProgress): boolean {
+  return isUpgradeFinished(progress) && progress.state !== 'installed';
+}
+
 /** A release request refused by a unit older than release requests, which reads `release` as a package name. */
 export function isRefusedForOldUnit(outcome: UpgradeOutcome): boolean {
   return (
@@ -174,18 +201,18 @@ export function isUpgradeRunning(
 }
 
 export function describeUpgradeProgress(progress: UpgradeProgress): string {
-  const release = progress.release;
+  const { release, subject } = progress;
   switch (progress.state) {
     case 'upgrading-unit':
       return `Upgrading the upgrade unit first, so it takes the request for ${release}`;
     case 'requested':
-      return `Asked for ${release}; waiting for the upgrade unit to take it`;
+      return `Asked for ${release}; waiting for ${subject.installer} to take it`;
     case 'installing':
       return `Installing ${release}`;
     case 'restarting':
-      return `The server is restarting onto ${release}`;
+      return `${capitalise(subject.app)} is restarting onto ${release}`;
     case 'reconnecting':
-      return 'Reconnecting to the server';
+      return `Reconnecting to ${subject.app}`;
     case 'installed':
       return describeInstalled(progress);
     case 'refused':
@@ -194,9 +221,16 @@ export function describeUpgradeProgress(progress: UpgradeProgress): string {
       return progress.step === 'unit'
         ? `The upgrade unit could not upgrade itself first, so ${release} was not asked for: ${progress.reason}`
         : `Upgrading to ${release} failed: ${progress.reason}`;
+    case 'rolled-back':
+      return describeRollback(progress);
     case 'held':
       return `The upgrade unit was upgraded, but ${release} was not asked for: ${progress.reason}`;
   }
+}
+
+function describeRollback(progress: UpgradeProgress): string {
+  const { release, fromVersion, subject, reason } = progress;
+  return `${release} did not come up, so ${subject.installer} put ${fromVersion ?? 'the release before it'} back: ${reason}`;
 }
 
 function describeRefusal(progress: UpgradeProgress): string {
@@ -206,7 +240,7 @@ function describeRefusal(progress: UpgradeProgress): string {
   }
   return progress.step === 'unit'
     ? `The upgrade unit refused to upgrade itself first, so ${release} was not asked for: ${progress.reason}`
-    : `The upgrade unit refused ${release}: ${progress.reason}`;
+    : `${capitalise(progress.subject.installer)} refused ${release}: ${progress.reason}`;
 }
 
 function readStatus(
@@ -215,7 +249,7 @@ function readStatus(
   at: number,
 ): UpgradeProgress {
   const outcome = release.lastUpgrade;
-  if (outcome?.request === progress.request) {
+  if (outcome && isOwnOutcome(outcome, progress)) {
     return readOwnOutcome(
       { ...progress, step: 'release' },
       outcome,
@@ -229,7 +263,11 @@ function readStatus(
     return { ...progress, state: 'installing' };
   }
   if (isNeverTaken(progress, at)) {
-    return { ...progress, state: 'failed', reason: NEVER_TAKEN_REASON };
+    return {
+      ...progress,
+      state: 'failed',
+      reason: progress.subject.neverTakenReason,
+    };
   }
   return { ...progress, state: 'requested' };
 }
@@ -291,7 +329,11 @@ function readWaitingUnitStep(
   }
   const taken = { ...progress, isTaken: progress.isTaken || isUnitStepNamed };
   if (isNeverTaken(taken, at)) {
-    return { ...taken, state: 'failed', reason: NEVER_TAKEN_REASON };
+    return {
+      ...taken,
+      state: 'failed',
+      reason: progress.subject.neverTakenReason,
+    };
   }
   return { ...taken, state: 'upgrading-unit' };
 }
@@ -309,7 +351,7 @@ function readOwnOutcome(
   runningVersion: string | null,
 ): UpgradeProgress {
   const taken = { ...progress, isTaken: true };
-  const serverPackage = findServerPackage(outcome);
+  const subjectPackage = findSubjectPackage(outcome, progress.subject);
   switch (outcome.state) {
     case 'installing':
       return { ...taken, state: 'installing' };
@@ -318,9 +360,11 @@ function readOwnOutcome(
         ...taken,
         state: 'installed',
         fromVersion:
-          progress.fromVersion ?? serverPackage?.previousVersion ?? null,
+          progress.fromVersion ?? subjectPackage?.previousVersion ?? null,
         installedVersion:
-          runningVersion ?? serverPackage?.installedVersion ?? progress.release,
+          runningVersion ??
+          subjectPackage?.installedVersion ??
+          progress.release,
       };
     case 'refused':
       return {
@@ -330,15 +374,39 @@ function readOwnOutcome(
         isRefusedForOldUnit: isRefusedForOldUnit(outcome),
       };
     case 'failed':
-      return { ...taken, state: 'failed', reason: outcome.reason };
+    case 'rolled-back':
+      return { ...taken, state: outcome.state, reason: outcome.reason };
   }
 }
 
-function findServerPackage(
+/** Whether an outcome is this request's; a host that keeps no request id is matched by release, from the request's second on. */
+export function isOwnOutcome(
   outcome: UpgradeOutcome,
+  asked: FollowedRequest,
+): boolean {
+  if (outcome.request !== null) {
+    return outcome.request === asked.request;
+  }
+  return (
+    outcome.release === asked.release &&
+    asked.requestedAt !== null &&
+    Date.parse(outcome.updatedAt) >= floorToSecond(asked.requestedAt)
+  );
+}
+
+function floorToSecond(moment: string): number {
+  return (
+    Math.floor(Date.parse(moment) / MILLISECONDS_PER_SECOND) *
+    MILLISECONDS_PER_SECOND
+  );
+}
+
+function findSubjectPackage(
+  outcome: UpgradeOutcome,
+  subject: UpgradeSubject,
 ): UpgradeOutcome['packages'][number] | undefined {
   return outcome.packages.find(
-    (upgraded) => upgraded.package === SERVER_PACKAGE,
+    (upgraded) => upgraded.package === subject.packageName,
   );
 }
 

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isLoopbackHost, readLanHostName } from '@tempestas/box-upgrade';
 import { MILLISECONDS_PER_SECOND } from '../common/time-units';
-import { isLoopbackHost, readLanHostName } from '../common/this-box';
 import { DEFAULT_MQTT_URL } from '../hardware/mqtt-hardware.service';
 
 const CODE_LIFETIME_SETTING = 'TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS';
@@ -9,7 +9,7 @@ const LAN_HOST_NAME_SETTING = 'TEMPESTAS_LAN_HOST_NAME';
 const LONGEST_CODE_LIFETIME_SECONDS = 15 * 60;
 
 @Injectable()
-export class BoxSettings {
+export class AddBoxSettings {
   readonly codeLifetimeMilliseconds: number;
   /** The name a new box on the LAN finds this one by. */
   readonly lanHostName: string;

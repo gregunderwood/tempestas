@@ -6,7 +6,7 @@ import { FixedClock } from '../common/clock';
 import type { HardwareService } from '../hardware/hardware.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import { BoxJoinService } from './box-join.service';
-import { BoxSettings } from './box-settings';
+import { AddBoxSettings } from './add-box-settings';
 import { BoxesService } from './boxes.service';
 import type {
   JoinCommandAvailability,
@@ -90,7 +90,7 @@ export function makeBoxesBench(): BoxesBench {
   const joinCommand: BoxesBench['joinCommand'] = {
     current: { isServed: true, url: JOIN_URL },
   };
-  const settings = new BoxSettings(
+  const settings = new AddBoxSettings(
     new ConfigService({ MQTT_URL: 'mqtt://192.0.2.10:1883' }),
   );
   const waitingBoxes = new WaitingBoxes(
