@@ -282,6 +282,13 @@ status**, in `GET /api/health` as `release` and pushed over the socket in `syste
 source's is newer by semantic version order; a build from a checkout, such as `0.4.0+3.gec887cd`,
 counts as `0.4.0`.
 
+**A problem is read again before it is reported.** `InRelease` and `Packages` are two requests, so
+a mirror that finishes a sync between them gives a pair that does not match, though both are good.
+When a problem follows a good reading, the status keeps that whole earlier reading and the source is
+read again on the next three five-second ticks. A problem that outlasts them is reported, and reads
+go back to every five minutes. With no good reading to keep, as just after a start, the problem is
+reported at once and still read again. Every read makes the same checks. The hub does the same.
+
 Reading installs and upgrades nothing. A source that cannot be read, a signature that does not
 check out or a mirror whose sync failed is reported, with the reason in `sourceProblem` or
 `mirrorSync`, and logged once until it clears. It never holds up the server's start or the rules

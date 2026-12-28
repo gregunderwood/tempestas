@@ -19,6 +19,8 @@ export const TICK_MILLISECONDS = 5_000;
 export const READ_INTERVAL_MILLISECONDS = 5 * 60_000;
 // Long enough for a sync that downloads a whole release over a slow line to finish and be read.
 export const SYNC_WAIT_MILLISECONDS = 3 * 60_000;
+// The index and its signature are two requests, so a sync between them looks like a mismatch until the next read.
+const QUICK_RETRY_LIMIT = 3;
 
 const MILLISECONDS_PER_SECOND = 1000;
 
@@ -45,6 +47,8 @@ export interface ReleaseStatusKeeperOptions<Status> {
 export class ReleaseStatusKeeper<Status> {
   private reading: ReleaseSourceReading | null = null;
   private readAt: Date | null = null;
+  private lastTriedAt: Date | null = null;
+  private problemsInARow = 0;
   private latestOutcome: UpgradeOutcome | null = null;
   private pendingUpgrade: PendingUpgrade | null = null;
   private syncRequestedAt: Date | null = null;
@@ -142,10 +146,16 @@ export class ReleaseStatusKeeper<Status> {
 
   private isSourceReadDue(now: Date): boolean {
     return (
-      this.readAt === null ||
-      now.getTime() - this.readAt.getTime() >= READ_INTERVAL_MILLISECONDS ||
-      this.isAwaitingSync(now)
+      this.lastTriedAt === null ||
+      now.getTime() - this.lastTriedAt.getTime() >=
+        READ_INTERVAL_MILLISECONDS ||
+      this.isAwaitingSync(now) ||
+      this.hasQuickRetryLeft()
     );
+  }
+
+  private hasQuickRetryLeft(): boolean {
+    return this.problemsInARow > 0 && this.problemsInARow <= QUICK_RETRY_LIMIT;
   }
 
   private isAwaitingSync(now: Date): boolean {
@@ -156,17 +166,29 @@ export class ReleaseStatusKeeper<Status> {
   }
 
   private async readSource(): Promise<void> {
-    this.reading = await this.options.readReleaseSource();
-    this.readAt = this.options.findNow();
-    if (this.hasMirrorSyncedSinceRequest()) {
+    const latest = await this.options.readReleaseSource();
+    this.lastTriedAt = this.options.findNow();
+    if (this.hasMirrorSyncedSinceRequest(latest)) {
       this.syncRequestedAt = null;
+      this.problemsInARow = 0;
     }
-    this.logProblemOnce(this.reading.problem);
+    this.problemsInARow = latest.problem ? this.problemsInARow + 1 : 0;
+    if (this.shouldKeepEarlierReading()) {
+      return;
+    }
+    this.reading = latest;
+    this.readAt = this.lastTriedAt;
+    this.logProblemOnce(latest.problem);
+  }
+
+  // Kept whole, its sync record included, so the page never pairs a finished sync with the release before it.
+  private shouldKeepEarlierReading(): boolean {
+    return this.hasQuickRetryLeft() && this.reading?.problem === null;
   }
 
   // The mirror records whole seconds, so a sync started in the second of the request counts.
-  private hasMirrorSyncedSinceRequest(): boolean {
-    const attemptedAt = this.reading?.mirrorSync?.attemptedAt;
+  private hasMirrorSyncedSinceRequest(latest: ReleaseSourceReading): boolean {
+    const attemptedAt = latest.mirrorSync?.attemptedAt;
     if (!this.syncRequestedAt || !attemptedAt) {
       return false;
     }
