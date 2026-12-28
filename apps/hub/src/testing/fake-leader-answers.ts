@@ -168,6 +168,7 @@ function buildReleaseStatus(
           signedAt: RELEASE_SIGNED_AT,
           notes: null,
           packages: [],
+          hubContractRange: null,
         }
       : null,
     isNewerAvailable: health.availableRelease !== null,

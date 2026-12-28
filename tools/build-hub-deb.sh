@@ -17,6 +17,7 @@ MAINTAINER_SCRIPTS=(postinst prerm postrm)
 
 source "$HERE/tools/lib/debian-version.sh"
 source "$HERE/tools/lib/node-runtime.sh"
+source "$HERE/tools/lib/release-files.sh"
 
 build_hub_and_hub_web() {
   (cd "$HERE" && npx nx run-many -t build -p hub hub-web --output-style=static >&2)
@@ -70,7 +71,7 @@ normalise_modes() {
     "$package_root/usr/sbin/tempestas-hub"
 }
 
-# PostgreSQL is recommended, not required, so a container image installs the hub without a database of its own.
+# PostgreSQL and the upgrade unit are recommended, not required: a container image has its own database and its own host to upgrade it.
 write_control() {
   local package_root="$1" debian_version="$2" contract_range="$3"
   local installed_kilobytes script
@@ -82,8 +83,8 @@ Version: $debian_version
 Architecture: $ARCHITECTURE
 Maintainer: tempestas <packages@tempestas.invalid>
 Installed-Size: $installed_kilobytes
-Depends: passwd
-Recommends: postgresql, tempestas-archive-keyring
+Depends: passwd, gpgv
+Recommends: postgresql, tempestas-archive-keyring, $UPGRADE_PACKAGE_NAME (>= $FIRST_UPGRADE_FOR_THE_HUB)
 Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas

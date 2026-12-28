@@ -53,6 +53,7 @@ const RELEASE: ReleaseStatus = {
     signedAt: '2026-01-10T11:00:00.000Z',
     notes: 'Heaters now say why they are on.',
     packages: [{ name: 'tempestas-server', version: '0.5.0' }],
+    hubContractRange: null,
   },
   isNewerAvailable: true,
   sourceProblem: null,

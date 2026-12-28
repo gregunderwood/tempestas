@@ -437,7 +437,7 @@ ANSWERS
   test ! -e "$UPGRADE_REQUEST_FOLDER/request" || fail "a refused upgrade left a request"
   require_upgrade_answer 0.5.0 "202 " "with nothing waiting"
   grep -qxE "system-[0-9a-f-]{36} release 0[.]5[.]0" "$UPGRADE_REQUEST_FOLDER/request" || fail "the upgrade request is not one release line"
-  test "$(stat -c "%a %U" "$UPGRADE_REQUEST_FOLDER/request")" = "600 tempestas" || fail "the upgrade request is not 0600 tempestas"
+  test "$(stat -c "%a %U" "$UPGRADE_REQUEST_FOLDER/request")" = "644 tempestas" || fail "the upgrade request is not 0644 tempestas"
   test "$(find "$UPGRADE_REQUEST_FOLDER" -mindepth 1 | wc -l)" = 1 || fail "the upgrade request left a partial file beside it"
   require_upgrade_answer 0.5.0 "409 UPGRADE_ALREADY_REQUESTED" "while a request waits"
   rm "$UPGRADE_REQUEST_FOLDER/request"

@@ -4,8 +4,11 @@ set -e
 
 SERVICE_USER=tempestas-mirror
 APP_USER=tempestas
+HUB_GROUP=tempestas-hub
+HUB_UNIT=tempestas-hub.service
 STATE_DIRECTORY=/var/lib/tempestas-mirror
 SYNC_REQUEST_DIRECTORY=/var/lib/tempestas-mirror-sync
+REQUEST_DIRECTORY=$SYNC_REQUEST_DIRECTORY/requests
 UNITS="tempestas-mirror-sync.timer tempestas-mirror-http.service"
 SYNC_REQUEST_UNIT=tempestas-mirror-sync-request.path
 PREVIOUS_VERSION="${2:-}"
@@ -39,13 +42,23 @@ enable_on_first_install() {
   fi
 }
 
+# Sticky, so neither user can take away the other's request.
+let_a_hub_leave_requests() {
+  if getent group "$HUB_GROUP" >/dev/null; then
+    chown "$APP_USER:$HUB_GROUP" "$REQUEST_DIRECTORY"
+    chmod 1770 "$REQUEST_DIRECTORY"
+  fi
+}
+
 # Turned on the first time, then left as a person leaves it. On a mirror turned off by hand, root refuses a request and
 # the server refuses Sync now, so the folder stays and turning the mirror back on with systemctl is all Sync now needs.
 enable_sync_requests_once() {
-  if [ ! -d "$SYNC_REQUEST_DIRECTORY/requests" ]; then
+  if [ ! -d "$REQUEST_DIRECTORY" ]; then
     tell_a_running_server_to_restart
-    install -d -m 0700 -o "$APP_USER" -g "$APP_USER" "$SYNC_REQUEST_DIRECTORY/requests"
+    install -d -m 0700 -o "$APP_USER" -g "$APP_USER" "$REQUEST_DIRECTORY"
+    let_a_hub_leave_requests
     systemctl enable "$SYNC_REQUEST_UNIT" >/dev/null
+    systemctl try-restart "$HUB_UNIT" 2>/dev/null || true
   fi
   if systemctl is-enabled --quiet "$SYNC_REQUEST_UNIT"; then
     systemctl restart "$SYNC_REQUEST_UNIT"

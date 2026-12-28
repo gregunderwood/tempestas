@@ -61,6 +61,10 @@ export enum ApiErrorCode {
   UpgradeUnavailable = 'UPGRADE_UNAVAILABLE',
   /** The box's upgrade unit predates release requests, and the release asked for is not the one its source offers. */
   UpgradeUnitTooOld = 'UPGRADE_UNIT_TOO_OLD',
+  /** The release asked for is not the newer one the source offers. */
+  UpgradeNotOffered = 'UPGRADE_NOT_OFFERED',
+  /** The hub release would lock out a site, or a site could not be asked; the message names each. */
+  UpgradeBlockedBySites = 'UPGRADE_BLOCKED_BY_SITES',
   /** The leader's broker-login helper refused the request; the message gives its reason, and nothing changed. */
   BrokerLoginRefused = 'BROKER_LOGIN_REFUSED',
   /** This box has no broker-login helper to ask, or it did not answer or failed; the message says which. */

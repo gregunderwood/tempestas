@@ -48,6 +48,20 @@ describe('the hub routes', () => {
     expect(router.url).toBe('/sites');
   });
 
+  it('let only the owner onto the system page', async () => {
+    const asViewer = routerSignedInAs(VERA);
+    await asViewer.navigateByUrl('/system');
+    expect(asViewer.url).toBe('/sites');
+    TestBed.resetTestingModule();
+    const asOwner = routerSignedInAs(OWEN);
+    await asOwner.navigateByUrl('/system');
+    expect(asOwner.url).toBe('/system');
+    TestBed.resetTestingModule();
+    const signedOut = routerSignedInAs(null);
+    await signedOut.navigateByUrl('/system');
+    expect(signedOut.url).toBe('/sign-in');
+  });
+
   it('let only the owner onto the access page', async () => {
     const asViewer = routerSignedInAs(VERA);
     await asViewer.navigateByUrl('/access');

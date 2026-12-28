@@ -640,8 +640,8 @@ test's `deny`. Until then only the hub's own code keeps it from that box.
 **The hub's own health read only looks, and carries nobody.** Every few minutes the hub asks each
 leader `GET /api/health` on its own account, to show the site's version on the sites list. That
 request carries only `Host` and `Accept`: no person's cookie, no `Authorization`, no role or person
-header, no body. It is the only request the hub makes of a leader that no viewer asked for, and
-nothing in it can start an upgrade, a Sync now or any other change. An answer the hub cannot read
+header, no body. It is the only request the hub makes of a site's leader that no viewer asked for,
+and nothing in it can start an upgrade, a Sync now or any other change. An answer the hub cannot read
 as a health report counts as not reaching the site. Proven by
 [site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts), against the
 fake leader's request log.
@@ -662,6 +662,30 @@ for the context's sites, the [hand-off](../apps/hub/src/app/sites/site-hand-off.
 [grants](../apps/hub/src/app/sites/grants.service.spec.ts) specs, and
 [run-locally.sh](../deploy/hub/run-locally.sh), which runs the release's own images and
 Caddyfile, checks the leader's log for the refused change, and removes a site.
+
+### An upgrade asked for by the hub
+
+The hub's owner can upgrade it from [its System page](Infrastructure/Hub.md#the-system-page). On
+tempestas.app that reaches no greenhouse. On a box that also runs a controller, the release moves
+every tempestas package there, so the server and this box's agent restart, and relays go to their
+fail-safe levels as for any upgrade. The hub gains no way to switch anything:
+
+- **The controller's guard holds.** The hub reads `GET /api/devices` from the controller on its own
+  box, at `127.0.0.1`, and refuses while a `lights` device is on. A controller that is installed but
+  does not answer refuses too, since a light might be on. It sends that controller nothing else.
+- **It leaves a request, and starts nothing.** Its user may write the request folders of the upgrade
+  unit and the mirror and nothing else of theirs. The folders are sticky, so it cannot replace or
+  remove a request the server left. The unit takes only a whole release from the hub's user, never
+  one package, and the hub's package leaves the folder of an older unit, which has no such rule,
+  shut to it. Its own refusals are unchanged: it takes no server back to an older version.
+- **It asks for no release that would lock a site out**, checked again on every press. A request
+  nobody takes within 90 seconds is taken back, so none installs later on an old check.
+
+Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),
+[upgrade-guard.spec.ts](../apps/hub/src/app/system/upgrade-guard.spec.ts) and
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), and on a box under systemd by
+[check-hub-deb.sh](../tools/check-hub-deb.sh), beside a running server, and
+[check-upgrade-deb.sh](../tools/check-upgrade-deb.sh).
 
 ## Only production reaches real equipment
 

@@ -5,6 +5,7 @@ import { OpenSitePage } from './features/open-site/open-site.page';
 import { RefusedPage } from './features/refused/refused.page';
 import { SignInPage } from './features/sign-in/sign-in.page';
 import { SitesPage } from './features/sites/sites.page';
+import { SystemPage } from './features/system/system.page';
 
 export const appRoutes: Route[] = [
   { path: '', pathMatch: 'full', redirectTo: 'sites' },
@@ -25,6 +26,12 @@ export const appRoutes: Route[] = [
     component: AccessPage,
     canActivate: [ownerOnly],
     title: 'Who may view each site · tempestas hub',
+  },
+  {
+    path: 'system',
+    component: SystemPage,
+    canActivate: [ownerOnly],
+    title: 'System · tempestas hub',
   },
   {
     path: 'sign-in',
