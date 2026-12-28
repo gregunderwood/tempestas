@@ -386,6 +386,43 @@ describe('SystemStatusService', () => {
     expect(service.findReleaseStatus()?.available?.version).toBe('0.5.0');
   });
 
+  it('never shows a mismatch met while the mirror swaps its index, and offers the synced release on the next read', async () => {
+    const synced = { ...SYNCED, attemptedAt: '2026-12-22T16:00:10Z' };
+    const { service, clock, publishReleaseStatus } = makeService({
+      readings: [
+        readingOf(release('0.4.0')),
+        readingOf(null, {
+          problem:
+            'Packages does not match the hash the signed Release gives for it.',
+          mirrorSync: synced,
+        }),
+        readingOf(release('0.5.0'), { mirrorSync: synced }),
+      ],
+    });
+    await service.refresh();
+    service.noteSyncRequested(clock.now());
+
+    advance(clock, TICK_MILLISECONDS);
+    await service.refresh();
+    expect(service.findReleaseStatus()).toMatchObject({
+      available: { version: '0.4.0' },
+      sourceProblem: null,
+      mirrorSync: SYNCED,
+    });
+
+    advance(clock, TICK_MILLISECONDS);
+    await service.refresh();
+    expect(
+      publishReleaseStatus.mock.calls.map(([status]) => [
+        (status as ReleaseStatus).available?.version,
+        (status as ReleaseStatus).sourceProblem,
+      ]),
+    ).toEqual([
+      ['0.4.0', null],
+      ['0.5.0', null],
+    ]);
+  });
+
   it('stops reading every tick when the mirror never answers a Sync now', async () => {
     const { service, clock, readReleaseSource } = makeService();
     await service.refresh();

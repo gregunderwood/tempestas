@@ -1,6 +1,7 @@
 import {
   READ_INTERVAL_MILLISECONDS,
   RequestRefusal,
+  TICK_MILLISECONDS,
   refuseUpgradeAsUnavailable,
 } from '@tempestas/box-upgrade';
 import {
@@ -61,6 +62,7 @@ class StandInPath extends UpgradePath {
   readonly takenBackReason = 'Nobody took it.';
   readonly requested: string[] = [];
   available: AvailableRelease | null = OFFERED;
+  problem: string | null = null;
   outcome: UpgradeOutcome | null = null;
   waiting: PendingUpgrade | null = null;
   readiness: HostReadiness = {
@@ -72,8 +74,8 @@ class StandInPath extends UpgradePath {
   async readReleaseSource(): Promise<ReleaseSourceReading> {
     return {
       sourceUri: null,
-      available: this.available,
-      problem: null,
+      available: this.problem ? null : this.available,
+      problem: this.problem,
       mirrorSync: null,
     };
   }
@@ -206,6 +208,28 @@ describe('HubSystemService', () => {
     site = { ...SERVED, reach: 'unreachable' };
     announceSiteChange();
     await vi.waitFor(() => expect(pushes).toHaveLength(2));
+  });
+
+  it('never shows its owner a mismatch that is gone on the next read', async () => {
+    await service.refresh();
+    path.problem =
+      'Packages does not match the hash the signed Release gives for it.';
+    clock.advanceMilliseconds(READ_INTERVAL_MILLISECONDS);
+    await service.refresh();
+    expect(service.findStatus().release).toMatchObject({
+      available: OFFERED,
+      sourceProblem: null,
+    });
+
+    path.problem = null;
+    path.available = { ...OFFERED, version: '0.7.0' };
+    clock.advanceMilliseconds(TICK_MILLISECONDS);
+    await service.refresh();
+    expect(service.findStatus().release).toMatchObject({
+      available: { version: '0.7.0' },
+      sourceProblem: null,
+    });
+    expect(pushes).toHaveLength(2);
   });
 
   it('names what holds the upgrade up: the host, the release, then each site', async () => {
