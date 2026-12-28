@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app/app.module';
 import { API_PREFIX } from './app/common/api-prefix';
 import { LAN_ORIGINS } from './app/common/lan-origins';
+import { exitWhenStopOverruns } from './app/common/stop-deadline';
 import { runMigrationCommand } from './migrate';
 
 // The old Flask app used 5000, so both can run side by side during the transition.
@@ -14,8 +15,9 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix(API_PREFIX);
   enforceDtoValidation(app);
-  // On SIGTERM the server publishes its offline status and disconnects, so every node's dead-man fires at once.
+  // On SIGTERM the server publishes its offline status, which each node logs while its dead-man counts on.
   app.enableShutdownHooks();
+  exitWhenStopOverruns();
   app.enableCors({ origin: LAN_ORIGINS, credentials: true });
 
   const port = process.env.PORT || DEFAULT_PORT;

@@ -3,7 +3,8 @@
 
 DEFAULT_ENVIRONMENT_NAME=sandbox
 ENVIRONMENT_NAME_PATTERN='^[a-z][a-z0-9-]{0,31}$'
-RUNS="${TEMPESTAS_SANDBOX_RUNS:-$HERE/run}"
+# Absolute, because down.sh finds an environment's processes by this path in their command lines.
+RUNS="$(realpath -ms -- "${TEMPESTAS_SANDBOX_RUNS:-$HERE/run}")"
 STATE_FILE_NAME=environment.state
 # Machine-wide like the ports it guards, so two checkouts starting at once never take the same slot.
 SLOT_LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/tempestas-sandbox-slots.lock"

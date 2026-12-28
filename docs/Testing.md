@@ -147,6 +147,26 @@ against Postgres, the world and agent configs planned from a snapshot
 ([../apps/sim/tests/test_environment_from_snapshot.py](../apps/sim/tests/test_environment_from_snapshot.py)),
 and the agent reading its sensors from the world.
 
+### Stopping a server whose broker or database is gone
+
+`tools/server-stop-check.sh` builds the merge-base's server and this checkout's, and sends each a
+SIGTERM six times: with everything up, the broker away, the database away, both away, the broker
+connected but silent, and the database silent under a waiting web request. Each row says how long the
+server took to exit, which wait held it longest, and the status it left retained on the broker. It
+gives up on a hung server after 20 s. It fails if this checkout's server hangs, or leaves a broker
+that was up with anything but `offline`. Run it when a change touches how the server stops:
+
+```bash
+tools/server-stop-check.sh                      # merge-base, then this checkout, about 5 minutes
+tools/server-stop-check.sh head                 # this checkout alone
+```
+
+It brings its own broker (`:1896`), database (`:5466`) and server (`:7065`), and removes only those.
+It needs Docker, Mosquitto and ptah, and is not in the gate; the specs that are:
+[mqtt-hardware-stop.spec.ts](../apps/server/src/app/hardware/mqtt-hardware-stop.spec.ts), against a
+small MQTT broker of its own, and
+[stop-with-database-away.postgres.ts](../apps/server/src/app/common/stop-with-database-away.postgres.ts).
+
 ### Scenarios: the failures and edges docs/Safety.md promises
 
 `tools/sandbox/scenario.sh <scenario>` plays a scenario file from
