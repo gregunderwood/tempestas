@@ -5,7 +5,7 @@ import { Injectable } from '@nestjs/common';
 export class RulesTurn {
   private lastTurn: Promise<unknown> = Promise.resolve();
 
-  run<T>(task: () => Promise<T>): Promise<T> {
+  run<Result>(task: () => Promise<Result>): Promise<Result> {
     const result = this.lastTurn.then(task);
     this.lastTurn = result.catch(() => undefined);
     return result;
