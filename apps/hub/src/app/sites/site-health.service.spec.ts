@@ -419,6 +419,32 @@ describe('SiteHealthService, reading leaders over the tailnet', () => {
       expect(leader.requests).toHaveLength(2);
     });
 
+    it('starts its own check straight after joining a round it did not start', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      const startedByTheTimer = health.refreshAll();
+      expect(await health.checkAgain()).toBe(true);
+      await startedByTheTimer;
+      expect(leader.requests).toHaveLength(1);
+
+      expect(await health.checkAgain()).toBe(true);
+      expect(await health.checkAgain()).toBe(false);
+      expect(leader.requests).toHaveLength(2);
+    });
+
+    it('fails again, asking no site, within a few seconds of a check that failed', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      vi.spyOn(tables.siteHealth, 'upsert').mockRejectedValueOnce(
+        new Error('the database is away'),
+      );
+      await expect(health.checkAgain()).rejects.toThrow('the database is away');
+      await expect(health.checkAgain()).rejects.toThrow('the database is away');
+      expect(leader.requests).toHaveLength(1);
+
+      tables.clock.advanceMilliseconds(A_FEW_SECONDS_MS);
+      expect(await health.checkAgain()).toBe(true);
+      expect(leader.requests).toHaveLength(2);
+    });
+
     it('checks when the clock was set back since the last one', async () => {
       const leader = await startLeader(BEHIND_A_RELEASE);
       await health.checkAgain();

@@ -670,7 +670,8 @@ test's `deny`. Until then only the hub's own code keeps it from that box.
 presses Check again, and before it takes an upgrade, the hub asks each leader `GET /api/health` on
 its own account, to show the site's version and to judge whether an upgrade would lock it out. It
 asks once more when an answer is lost. Only the owner can press Check again, from the hub's own
-pages, and presses close together ask a site once. The request carries only `Host` and `Accept`: no
+pages: a press during a round of reads joins it, and once a press has started a check, no other
+press starts one until three seconds after it ends. The request carries only `Host` and `Accept`: no
 person's cookie, no `Authorization`, no role or person header, no body. It is the only request the
 hub makes of a site's leader that no viewer asked for, and nothing in it can start an upgrade, a
 Sync now or any other change. An answer the hub cannot read as a health report counts as not

@@ -14,10 +14,10 @@ this monorepo:
   access page and the refusal page.
 
 It reaches a site's leader only to look: through its proxy, `GET` and `HEAD` and the dashboard's
-socket, and on its own account, `GET /api/health` every few minutes for the sites list. It never
-talks to a node or the broker. The proxy is the system's first route
-from the internet, and [Safety](../Safety.md#the-hubs-way-in-from-the-internet) says what it
-allows and refuses.
+socket, and on its own account, `GET /api/health`: every few minutes for the sites list, when the
+owner presses Check again, and before it takes an upgrade. It never talks to a node or the broker.
+The proxy is the system's first route from the internet, and
+[Safety](../Safety.md#the-hubs-way-in-from-the-internet) says what it allows and refuses.
 
 ## Key files
 
@@ -378,8 +378,11 @@ signature-checked index. The button is off, and the page names every reason, whi
 **Check again** stands beside those reasons while one of them is about a site, with the time that
 site was last checked, or the longest ago when several are in the way. It reads every site at once
 and pushes what it found to the owner, so a site that is back stops holding the upgrade up without
-waiting for the next round. It cannot flood a site: a press during a round joins it, and a press
-within three seconds of the last check asks no site, whichever of the owner's tabs it comes from.
+waiting for the next round. It cannot flood a site: a press during a round joins it, and for
+three seconds after a check that a press started, another press asks no site, whichever of the
+owner's tabs it comes from. If that check failed, the press fails the same way. Joining a round the
+hub started itself does not begin those three seconds, because that round may have asked a site just
+before it came back.
 
 The press on Upgrade checks for itself, whatever Check again last found: the hub reads every site's
 health afresh before it leaves the request, and answers 409 `UPGRADE_BLOCKED_BY_SITES` with the same

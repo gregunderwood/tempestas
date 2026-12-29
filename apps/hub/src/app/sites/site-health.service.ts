@@ -39,6 +39,7 @@ export class SiteHealthService implements OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private roundUnderWay: Promise<void> | null = null;
   private nextRound: Promise<void> | null = null;
+  private lastCheck: Promise<void> | null = null;
   private lastCheckEndedAt: Date | null = null;
   private readonly lastFailures = new Map<string, string>();
   private lastReadSiteIds?: ReadonlySet<string>;
@@ -80,7 +81,7 @@ export class SiteHealthService implements OnModuleDestroy {
     return this.nextRound;
   }
 
-  /** For the owner's own check: joins a round under way, and asks no site when the last check has only just ended. False when nothing was read. */
+  /** For the owner's own check: joins a round under way, and asks no site when the last check it started has only just ended, failing again if that one failed. False when nothing was read. */
   async checkAgain(): Promise<boolean> {
     const round = this.roundUnderWay ?? this.nextRound;
     if (round) {
@@ -88,10 +89,12 @@ export class SiteHealthService implements OnModuleDestroy {
       return true;
     }
     if (this.hasJustChecked()) {
+      await this.lastCheck;
       return false;
     }
     try {
-      await this.refreshAll();
+      this.lastCheck = this.refreshAll();
+      await this.lastCheck;
     } finally {
       this.lastCheckEndedAt = this.clock.now();
     }
