@@ -1,18 +1,11 @@
-import type { WaitingBox } from '@tempestas/domain';
 import {
   buildAddABoxScenes,
   buildCancelTheBoxScene,
+  cancelWaitingBoxes,
 } from '../support/add-a-box';
-import type { StackApi } from '../support/stack';
 import { walkthrough } from '../support/walkthrough';
 
 const BOX_NAME = 'bench-box';
-
-async function cancelWaitingBoxes(stackApi: StackApi): Promise<void> {
-  for (const box of await stackApi.get<WaitingBox[]>('/api/boxes')) {
-    await stackApi.delete(`/api/boxes/${box.id}`);
-  }
-}
 
 walkthrough({
   name: 'add-a-box-on-the-stack',

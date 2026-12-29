@@ -124,7 +124,8 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
   `/join`** let Add box make and exchange codes. No broker is behind them.
   [../tools/check-join-code.sh](../tools/check-join-code.sh) uses the same two with a throwaway
   Mosquitto, to exchange codes by direct calls and search the log, database, reads and socket for
-  anything secret.
+  anything secret. [../tools/check-join-command.sh](../tools/check-join-command.sh) uses none of
+  them: it installs a leader from the packages and pastes the real command on clean Debian boxes.
 - **The specs share one server**, so they run one at a time, in order, and leave it as they found
   it: the update spec rolls the Pi back to 1.2.0. Each spec is `serial`, so a failing test skips
   the tests after it, which build on it. Each test still gets a fresh browser context.

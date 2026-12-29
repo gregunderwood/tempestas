@@ -80,7 +80,7 @@ def refuse_with(message: str) -> bytes:
 
 
 def test_writes_only_the_login_for_root_alone_and_starts_the_agent(box, capsys):
-    with leader_answering(201, json.dumps(LOGIN).encode()) as (leader_url, received):
+    with leader_answering(200, json.dumps(LOGIN).encode()) as (leader_url, received):
         assert join.main([leader_url]) == join.EXIT_JOINED
 
     assert received == [("/api/boxes/join", {"code": CODE})]
@@ -147,7 +147,7 @@ def test_a_leader_out_of_reach_has_not_used_the_code(box, capsys):
 
 def test_an_answer_cut_short_never_shows_what_arrived(box, capsys):
     body = json.dumps(LOGIN).encode()
-    with leader_answering(201, body[:-10], announced_length=len(body)) as (leader_url, _received):
+    with leader_answering(200, body[:-10], announced_length=len(body)) as (leader_url, _received):
         assert join.main([leader_url]) == join.EXIT_NOT_JOINED
 
     assert_says_no_secret(capsys)
@@ -165,7 +165,7 @@ def test_an_answer_cut_short_never_shows_what_arrived(box, capsys):
     ],
 )
 def test_an_answer_it_cannot_write_plainly_is_refused_without_repeating_it(box, capsys, changed):
-    with leader_answering(201, json.dumps({**LOGIN, **changed}).encode()) as (leader_url, _):
+    with leader_answering(200, json.dumps({**LOGIN, **changed}).encode()) as (leader_url, _):
         assert join.main([leader_url]) == join.EXIT_NOT_JOINED
 
     assert_says_no_secret(capsys)
@@ -174,7 +174,7 @@ def test_an_answer_it_cannot_write_plainly_is_refused_without_repeating_it(box, 
 
 def test_a_folder_it_cannot_write_costs_no_code(box, monkeypatch, capsys):
     monkeypatch.setattr(join, "AGENT_SETTINGS_FILE", box.settings_file.parent / "gone" / "file")
-    with leader_answering(201, json.dumps(LOGIN).encode()) as (leader_url, received):
+    with leader_answering(200, json.dumps(LOGIN).encode()) as (leader_url, received):
         assert join.main([leader_url]) == join.EXIT_NOT_JOINED
 
     assert received == []
@@ -183,7 +183,7 @@ def test_a_folder_it_cannot_write_costs_no_code(box, monkeypatch, capsys):
 
 def test_a_broker_out_of_reach_still_starts_the_agent_and_says_how_long_it_has(box, capsys):
     box.is_login_taken = False
-    with leader_answering(201, json.dumps(LOGIN).encode()) as (leader_url, _received):
+    with leader_answering(200, json.dumps(LOGIN).encode()) as (leader_url, _received):
         assert join.main([leader_url]) == join.EXIT_JOINED
 
     assert "within 15 minutes" in capsys.readouterr().err
@@ -192,7 +192,7 @@ def test_a_broker_out_of_reach_still_starts_the_agent_and_says_how_long_it_has(b
 
 def test_an_agent_that_does_not_start_keeps_its_login_and_says_how_to_start_it(box, capsys):
     box.systemctl_status = 1
-    with leader_answering(201, json.dumps(LOGIN).encode()) as (leader_url, _received):
+    with leader_answering(200, json.dumps(LOGIN).encode()) as (leader_url, _received):
         assert join.main([leader_url]) == join.EXIT_NOT_JOINED
 
     assert "systemctl restart tempestas-agent" in capsys.readouterr().err

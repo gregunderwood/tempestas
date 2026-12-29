@@ -18,6 +18,9 @@ package. The leader is where it will run by default; until then it runs on talda
 
 - [../../apps/apt-mirror/src/tempestas_mirror/](../../apps/apt-mirror/src/tempestas_mirror/) — the mirror: the sync, the index it reads and writes, the bench builds
 - [../../apps/apt-mirror/packaging/](../../apps/apt-mirror/packaging/) — its units, settings and install scripts
+- [../../apps/apt-mirror/packaging/write-join-command](../../apps/apt-mirror/packaging/write-join-command) — what root runs before the mirror serves or syncs: reads the leader's name and port, and has the mirror write `/join`
+- [../../apps/apt-mirror/src/tempestas_mirror/join-command.sh](../../apps/apt-mirror/src/tempestas_mirror/join-command.sh) — what `/join` does on a new box
+- [../../tools/check-join-command.sh](../../tools/check-join-command.sh) — proves in Docker that the one command joins a clean box to a leader installed from the packages
 - [../../tools/build-mirror-deb.sh](../../tools/build-mirror-deb.sh) — builds `tempestas-mirror_<version>_all.deb`
 - [../../tools/check-mirror-deb.sh](../../tools/check-mirror-deb.sh) — proves it in Docker: boxes with no route out install, upgrade and go back, and every tampering is refused
 - [../../tools/check-lan-mirror.sh](../../tools/check-lan-mirror.sh) — proves a real mirror: boxes whose only way out is its port install, upgrade and go back
@@ -113,6 +116,24 @@ failures, and null until one has, so a mirror stuck on an old release never look
 `release-notes.json` holds the served release's `tag`, its `notes` as GitHub gives them, cut at
 64 KiB, and `publishedAt`. They are not signed: a box shows them as text, only when their tag is the
 release its signed index offers, and installs nothing on their word.
+
+### The join command
+
+`http://<leader>.local:8642/join` is the script behind the one line
+[Add box](../Web%20App.md#adding-a-box) shows. It names this leader's web address, this mirror and
+the SHA-256 of the release key this mirror trusts, which is served beside it as
+`tempestas-archive-keyring.gpg`. [Joining with one command](Packages.md#joining-with-one-command)
+says what it does on the new box.
+
+It is written before the HTTP unit starts and before every sync, so it is there from the first
+install and after an upgrade. The leader's name is `TEMPESTAS_LAN_HOST_NAME` from `server.env`, else
+`<host name>.local`, as Add box works it out, and its port is `PORT`. A change to either is picked up
+by the next sync, or at once with `sudo systemctl restart tempestas-mirror-http`.
+
+Only root can read `server.env`, so
+[write-join-command](../../apps/apt-mirror/packaging/write-join-command) runs as root, takes those
+two settings from it and nothing else, and has the mirror's own user write the file. A mirror that
+cannot write it still serves releases, and Add box then says that `/join` is not served.
 
 ### Sync now
 
@@ -249,7 +270,8 @@ and its `sync-status.json` says `refused` and keeps when it last synced. Sync no
 from a request the `tempestas` user leaves, and root refuses, starting nothing, a request that is a
 link, a second name of a file, a folder, too long, more than one line, not printable or not an id,
 and any request on a mirror turned off; the `tempestas` user cannot start, stop or restart any of
-the mirror's units.
+the mirror's units. `/join` answers from the first install, is written again by an upgrade, and
+follows a leader's changed name and port at the next sync.
 Last, a mirror turned off by hand stays off through a reinstall, keeping the watcher and
 `requests/`, and takes Sync now again once turned back on with `systemctl` alone, as does one
 turned off before the watcher came. A watcher turned off by hand stays off through a reinstall. A

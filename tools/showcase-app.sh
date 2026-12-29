@@ -38,6 +38,7 @@ readonly CALIBRATED_NODE="sim-pi"
 readonly CALIBRATED_SENSOR="scd4x-0"
 readonly CALIBRATED_TEMPERATURE_OFFSET="-0.3"
 readonly WAITING_BOX="bench-box"
+readonly REPLACED_NODE="sim-pi"
 
 # The history seeders accept only a screenshot database's name, and only the screenshots ask for history.
 name_database() {
@@ -97,7 +98,7 @@ serve_app() {
   start_server "$SIDE-serving"
   wait_for_readings_and_rules_cycle
   switch_lights_on_when_asked
-  leave_one_box_waiting
+  leave_boxes_waiting
   start_web "$SIDE"
   wait
 }
@@ -126,12 +127,23 @@ is_without_mirror() {
   [[ "${SHOWCASE_WITHOUT_MIRROR:-0}" == 1 ]]
 }
 
-# So the Nodes page lists a box waiting to join; a side whose app predates Add box is left as it is. The answer holds the code, so it is not kept.
-leave_one_box_waiting() {
+# So the Nodes page lists boxes waiting to join; a side whose app predates Add box is left as it is. The answer holds the code, so it is not kept.
+leave_boxes_waiting() {
   ! is_without_mirror && fetch_api boxes >/dev/null || return 0
   say "Leaving $WAITING_BOX waiting to join"
-  curl -sf -o /dev/null -X POST "http://127.0.0.1:$SERVER_PORT/api/boxes" -H 'Content-Type: application/json' \
-    -d "{\"name\":\"$WAITING_BOX\",\"kind\":\"agent\"}" || fail "could not add $WAITING_BOX"
+  add_box "{\"name\":\"$WAITING_BOX\",\"kind\":\"agent\"}" || fail "could not add $WAITING_BOX"
+  leave_a_replacement_waiting
+}
+
+# A side whose app cannot replace a node refuses the field, and is left with the one box.
+leave_a_replacement_waiting() {
+  say "Leaving a box waiting to replace $REPLACED_NODE"
+  add_box "{\"name\":\"$REPLACED_NODE\",\"kind\":\"agent\",\"replacesNode\":true}" ||
+    say "This side cannot replace a node, so none is left waiting"
+}
+
+add_box() {
+  curl -sf -o /dev/null -X POST "http://127.0.0.1:$SERVER_PORT/api/boxes" -H 'Content-Type: application/json' -d "$1"
 }
 
 # SHOWCASE_OLD_UNIT_REFUSED=1 leaves v0.4.0's unit's refusal of a release request in status.json, on a box whose dpkg status names no unit.
