@@ -304,7 +304,8 @@ TEMPESTAS_DEMO_HPS_CUT_OFF=<On|Off> TEMPESTAS_DEMO_MH_CUT_OFF=<On|Off> TEMPESTAS
 
 Its scenes are shared with the stack walkthrough `claim-the-relay-lines-on-the-stack`, in
 [../apps/web-e2e/src/support/claim-the-relay-lines.ts](../apps/web-e2e/src/support/claim-the-relay-lines.ts),
-so the stack exercises every step the box's clip records. Disconnect every load before recording
+so the stack exercises every step the box's clip records. A chapter that repeats a step plays the
+repeats fast, each with one caption saying what differs from the first. Disconnect every load before recording
 it: it switches each line on and off once.
 
 Chapter 8 opens with `set-the-dead-man`, which claims the pumphouse's heater and heat tape, on while
