@@ -8,7 +8,8 @@ import {
   waitFor,
   type Scene,
 } from 'ptah/walkthrough';
-import { findDialog, findField } from './dialog';
+import { findDialog } from './dialog';
+import { dialogButton, dialogInput } from './page-targets';
 
 export function buildAddABoxScenes(boxName: string): Scene[] {
   return [buildNameTheBoxScene(boxName), buildGetTheCommandScene(boxName)];
@@ -20,7 +21,7 @@ function buildNameTheBoxScene(boxName: string): Scene {
     'Add box is on the leader’s Nodes page: a name, and what the box is.',
     [
       click(addBoxButton),
-      type(nameInput, boxName),
+      type(dialogInput('Name'), boxName),
       caption(
         'Each kind that cannot be added yet says why, so no command is ever made that would not work.',
       ),
@@ -67,19 +68,10 @@ function addBoxButton(page: Page): Locator {
   return addBoxPanel(page).locator('button').filter({ hasText: 'Add box' });
 }
 
-function nameInput(page: Page): Locator {
-  return findField(page, 'Name').locator('input');
-}
-
 function kinds(page: Page): Locator {
   return findDialog(page).locator('mat-radio-group');
 }
 
 function command(page: Page): Locator {
   return findDialog(page).locator('.temp-command');
-}
-
-function dialogButton(label: string): (page: Page) => Locator {
-  return (page) =>
-    findDialog(page).locator('button').filter({ hasText: label });
 }
