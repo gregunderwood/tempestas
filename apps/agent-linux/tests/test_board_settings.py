@@ -558,7 +558,7 @@ class TestAWriteThatFails:
         assert bench.paths.boot_file.read_bytes() == ZERO_W_BOOT_FILE
         assert helper.NEW_VERSION_NAME not in bench.read_boot_folder()
 
-    def test_a_card_that_reads_back_wrong_never_replaces_it(self, bench, monkeypatch):
+    def test_a_new_file_that_reads_back_wrong_never_takes_its_place(self, bench, monkeypatch):
         real_read_bytes = Path.read_bytes
         monkeypatch.setattr(
             Path,
@@ -567,6 +567,27 @@ class TestAWriteThatFails:
         )
         assert bench.write().state == HelperState.FAILED
         assert bench.paths.boot_file.read_bytes() == ZERO_W_BOOT_FILE
+
+    def test_the_kernel_is_asked_to_forget_the_new_file_before_it_is_read_back(
+        self, bench, monkeypatch
+    ):
+        calls: list[str] = []
+        real_fsync, real_read_bytes = os.fsync, Path.read_bytes
+        monkeypatch.setattr(
+            helper.os,
+            "fsync",
+            lambda descriptor: (calls.append("sync"), real_fsync(descriptor))[1],
+        )
+        monkeypatch.setattr(
+            helper.os,
+            "posix_fadvise",
+            lambda _descriptor, _start, _length, advice: calls.append(f"advice {advice}"),
+        )
+        monkeypatch.setattr(
+            Path, "read_bytes", lambda path: (calls.append("read"), real_read_bytes(path))[1]
+        )
+        helper.write_and_sync(bench.paths.boot_file.with_name("new"), b"whole")
+        assert calls == ["sync", f"advice {os.POSIX_FADV_DONTNEED}", "read"]
 
     def test_no_backup_means_no_write(self, bench, monkeypatch):
         def fail(*_arguments):

@@ -275,7 +275,7 @@ def replace_boot_file(boot_file: Path, content: bytes) -> None:
 
 
 def replace_file(target: Path, content: bytes, new_file: Path | None = None) -> None:
-    """Whole or not at all: the new file is on the card before it takes the old one's name."""
+    """The new file is whole and synced before it takes the old one's name."""
     new_file = new_file or target.with_name(f"{target.name}.new")
     new_file.unlink(missing_ok=True)
     try:
@@ -296,6 +296,8 @@ def write_and_sync(path: Path, content: bytes) -> None:
         opened_file.write(content)
         opened_file.flush()
         os.fsync(opened_file.fileno())
+        # Asks the kernel to forget its copy, so the comparison reads the card where it can.
+        os.posix_fadvise(opened_file.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
     if path.read_bytes() != content:
         raise OSError(f"{path} does not read back as it was written")
 

@@ -544,18 +544,21 @@ in the same shape as the upgrade unit:
   a filter such as `[cm5]`. Lines outside it are never changed or repeated: a bus or level already
   set by hand is reported as such, and one that disagrees is a refusal naming the line. A file with
   an `include` line is refused too.
-- **A write is whole or not at all.** It writes a new file beside the old one, syncs it, reads it
-  back, renames it over and syncs the folder. The boot partition is FAT, which keeps no journal, so
-  two backups sit beside it as well:
+- **The new file is finished before it takes the old one's name.** The helper writes it beside the
+  old one, syncs it, asks the kernel to forget its copy and reads the file back, then renames it over
+  and syncs the folder. A program that reads `config.txt` meanwhile sees the old file or the new one.
+  A power cut can still damage it: FAT keeps no journal, so the rename is not one step on the card.
+  The kernel may also keep its copy, so the read-back does not prove what the card holds. That is why
+  two backups, each synced before `config.txt` is touched, sit beside it:
   - `config.txt.before-tempestas`, the file before the first write, never overwritten;
   - `config.txt.tempestas-previous`, the file before the last write.
-- **Settings already in the file write nothing.** Every configuration asks for a write, so the helper
-  compares first and answers `unchanged`: the file, both backups and "reboot needed" stay as they are.
-- **An older agent leaves the block alone.** Rolled back to before contract 1.8, the agent skips
 - **A level set by hand counts only when it is sure.** The line must make the pin an output at one
   level, with nothing beside that but a pull, and no other line by hand may set the pin to anything
   else. Otherwise the helper refuses the write, and the report leaves the level out. The lines are
   read as they are now, so one edited since the boot is reported as if this boot had started with it.
+- **Settings already in the file write nothing.** Every configuration asks for a write, so the helper
+  compares first and answers `unchanged`: the file, both backups and "reboot needed" stay as they are.
+- **An older agent leaves the block alone.** Rolled back to before contract 1.8, the agent skips
   `board_settings` in its saved file and asks for no write, so the block stays as last written.
 - **To put a box right**, copy `config.txt.before-tempestas` over `config.txt` and restart. If the Pi
   does not start, put its card in another computer: the boot partition is the one any of them can
