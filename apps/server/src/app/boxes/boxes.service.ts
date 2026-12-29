@@ -23,7 +23,7 @@ import { AddBoxSettings } from './add-box-settings';
 import { generateJoinCode, hashJoinCode } from './join-code';
 import { composeJoinCommand, JoinCommandSource } from './join-command-source';
 import type { WaitingBoxEntity } from './models';
-import { hasExpiredUnused, toWaitingBox, WaitingBoxes } from './waiting-boxes';
+import { hasExpiredUnused, WaitingBoxes } from './waiting-boxes';
 import { WaitingBoxStore } from './waiting-box-store';
 
 /** Adds a box on the leader: a name, a kind and a one-time code, until the box joins or is cancelled. */
@@ -48,21 +48,27 @@ export class BoxesService {
     return listBoxKindOffers(await this.joinCommands.find());
   }
 
-  async add({ name, kind }: AddBoxPayload): Promise<AddedBox> {
+  async add({
+    name,
+    kind,
+    replacesNode = false,
+  }: AddBoxPayload): Promise<AddedBox> {
     assertIsLeader(this.hardware.isLeader, 'adds boxes');
     requireUsableName(name);
     requireFinishedKind(kind);
     const joinUrl = await this.requireJoinCommand();
-    await this.requireFreeName(name);
+    this.requireNotThisBox(name);
+    await this.requireNodeAsConfirmed(name, replacesNode);
+    await this.discardExpired(name);
 
     const code = generateJoinCode();
-    const box = await this.saveWaiting(name, kind, code);
+    const box = await this.saveWaiting({ name, kind, replacesNode }, code);
     await this.waitingBoxes.publish();
     this.logger.log(
-      `Box ${name} added as ${kind}; its join code works until ${box.expiresAt.toISOString()}.`,
+      `Box ${name} added as ${kind}${replacesNode ? ', to replace the node of that name' : ''}; its join code works until ${box.expiresAt.toISOString()}.`,
     );
     return {
-      box: toWaitingBox(box),
+      box: this.waitingBoxes.describe(box),
       code,
       command: composeJoinCommand(joinUrl, code),
     };
@@ -92,13 +98,34 @@ export class BoxesService {
     });
   }
 
-  private async requireFreeName(name: string): Promise<void> {
-    if (await this.store.hasNodeNamed(name)) {
+  private requireNotThisBox(name: string): void {
+    if (name !== this.settings.ownNodeName) return;
+    throw new ConflictException({
+      code: ApiErrorCode.LeadersOwnBox,
+      message: `${name} is this leader’s own box, which cannot be replaced. Pick another name.`,
+    });
+  }
+
+  private async requireNodeAsConfirmed(
+    name: string,
+    replacesNode: boolean,
+  ): Promise<void> {
+    const hasNode = await this.store.hasNodeNamed(name);
+    if (hasNode && !replacesNode) {
       throw new ConflictException({
         code: ApiErrorCode.BoxNameTaken,
-        message: `A node is already named ${name}. Pick another name.`,
+        message: `A node is already named ${name}. Pick another name, or confirm that this box replaces it.`,
       });
     }
+    if (!hasNode && replacesNode) {
+      throw new ConflictException({
+        code: ApiErrorCode.NoNodeToReplace,
+        message: `No node is named ${name}, so there is none to replace. Add it as a new box.`,
+      });
+    }
+  }
+
+  private async discardExpired(name: string): Promise<void> {
     const waiting = await this.store.findByName(name);
     if (waiting !== null && hasExpiredUnused(waiting, this.clock.now())) {
       await this.waitingBoxes.discard(waiting);
@@ -106,24 +133,22 @@ export class BoxesService {
   }
 
   private async saveWaiting(
-    name: string,
-    kind: BoxKind,
+    box: Required<AddBoxPayload>,
     code: string,
   ): Promise<WaitingBoxEntity> {
     const createdAt = this.clock.now();
-    const box = await this.store.insert({
-      name,
-      kind,
+    const saved = await this.store.insert({
+      ...box,
       codeHash: hashJoinCode(code),
       createdAt,
       expiresAt: new Date(
         createdAt.getTime() + this.settings.codeLifetimeMilliseconds,
       ),
     });
-    if (box !== null) return box;
+    if (saved !== null) return saved;
     throw new ConflictException({
       code: ApiErrorCode.BoxAlreadyWaiting,
-      message: `${name} is already waiting to join. Cancel it to make a new code.`,
+      message: `${box.name} is already waiting to join. Cancel it to make a new code.`,
     });
   }
 }

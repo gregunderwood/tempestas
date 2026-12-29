@@ -182,6 +182,33 @@ jobs:
       - name: Build the server .deb for arm64
         run: tools/build-server-deb.sh arm64
 
+  join-command:
+    name: join-command (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [join, refusals, rejoin, unused-login]
+    steps:
+      # Full history: the packages carry the product version, which reads tags.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: astral-sh/setup-uv@v7
+
+      - run: npm ci
+
+      - name: Build the packages, install a leader from them, then paste the join command on clean trixie boxes
+        run: tools/check-join-command.sh ${{ matrix.part }}
+
   hub-package:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

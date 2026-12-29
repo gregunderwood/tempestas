@@ -47,8 +47,26 @@ moves status**.
 **One kind of new node skips `pending`**: a box added with
 [Add box](../Web%20App.md#adding-a-box), whose one-time code this leader exchanged for its broker
 login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone
-and no devices. Every other unknown slug still arrives pending. See
+and no devices. Every other unknown slug still arrives pending. A box that
+[takes a node's place](#replacing-a-box) is admitted by its first hello too, unless that node is
+disabled. See
 [Add box's join codes](../Safety.md#add-boxs-join-codes).
+
+## Replacing a box
+
+A box whose card was reflashed comes back blank. [Add box](../Web%20App.md#adding-a-box) under its
+old name, confirmed, gives it the same node back:
+
+| What                                                               | What happens to it                                                          |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| The old box                                                        | Cut off from the broker when the code is used, before the new one is let in |
+| `id`, zone, devices, readings, calibration, settings on the leader | Kept                                                                        |
+| Relay lines                                                        | None until a person sends the configuration from the node's page            |
+| `status`                                                           | `admitted` at the new box's hello; a `disabled` node stays disabled         |
+
+Until the code is used the old box works as before, and cancelling leaves it as it was. Only a hello
+that arrives after the new login was made finishes it, so one the old box sent just before it was cut
+off does not. The leader's own node cannot be replaced this way.
 
 ## Who owns what
 

@@ -11,6 +11,7 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import {
   MAT_DIALOG_DATA,
   MatDialogModule,
@@ -34,6 +35,7 @@ import {
   readCommandBeforeCode,
   type JoinProgress,
 } from './add-box-view';
+import { ReplaceNodeNotice } from './replace-node-notice';
 
 export const ADD_BOX_DIALOG_SIZE = {
   width: '38rem',
@@ -52,9 +54,11 @@ export interface AddBoxDialogData {
     ReactiveFormsModule,
     MatDialogModule,
     MatButtonModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
     MatRadioModule,
+    ReplaceNodeNotice,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -83,6 +87,9 @@ export interface AddBoxDialogData {
             <p>
               {{ addedBox.box.name }} used its code and has its broker login.
               Waiting for its first hello.
+              @if (addedBox.box.replacesNode) {
+                The box it replaces is cut off.
+              }
             </p>
             <p>
               If you have not run the command yet, someone else used its code:
@@ -90,10 +97,18 @@ export interface AddBoxDialogData {
             </p>
           }
           @case ('joined') {
-            <p>
-              {{ addedBox.box.name }} joined. It is admitted, with no zone and
-              no relay lines: choose those on its page.
-            </p>
+            @if (addedBox.box.replacesNode) {
+              <p>
+                {{ addedBox.box.name }} joined in place of the old box, with its
+                zone, devices and settings. It holds no relay lines: send its
+                configuration from its page.
+              </p>
+            } @else {
+              <p>
+                {{ addedBox.box.name }} joined. It is admitted, with no zone and
+                no relay lines: choose those on its page.
+              </p>
+            }
           }
           @case ('name-taken') {
             <p>
@@ -103,8 +118,8 @@ export interface AddBoxDialogData {
           }
           @case ('ended') {
             <p>
-              This code no longer works: it expired or was cancelled. Add the
-              box again for a new one.
+              This code no longer works: it expired, was cancelled, or was used
+              by a box that never connected. Add the box again for a new one.
             </p>
           }
         }
@@ -128,6 +143,16 @@ export interface AddBoxDialogData {
               >Lower-case letters, digits and -, such as bench-box.</mat-hint
             >
           </mat-form-field>
+          @if (replacedNode(); as node) {
+            <section class="temp-replace" aria-live="polite">
+              <temp-replace-node-notice [node]="node" />
+              <mat-checkbox
+                [checked]="isReplacementConfirmed()"
+                (change)="confirmReplacing($event.checked ? node.slug : null)"
+                >Replace {{ node.slug }} with this box</mat-checkbox
+              >
+            </section>
+          }
           <mat-radio-group formControlName="kind" aria-label="Kind of box">
             @for (offer of data.offers(); track offer.kind) {
               <div class="temp-kind">
@@ -145,11 +170,7 @@ export interface AddBoxDialogData {
         </mat-dialog-content>
         <mat-dialog-actions align="end">
           <button mat-button type="button" mat-dialog-close>Close</button>
-          <button
-            mat-flat-button
-            type="submit"
-            [disabled]="isBusy() || !isNamed()"
-          >
+          <button mat-flat-button type="submit" [disabled]="!canAdd()">
             Make its command
           </button>
         </mat-dialog-actions>
@@ -160,6 +181,12 @@ export interface AddBoxDialogData {
     mat-form-field {
       width: 100%;
       margin-bottom: 1rem;
+    }
+    .temp-replace {
+      margin-bottom: 1rem;
+      padding: 0.75rem;
+      border: 1px solid var(--mat-sys-outline);
+      border-radius: 4px;
     }
     .temp-kind-reason {
       margin: 0 0 0.5rem 2.5rem;
@@ -191,17 +218,28 @@ export class AddBoxDialog {
     name: new FormControl('', { nonNullable: true }),
     kind: new FormControl(BoxKind.Agent, { nonNullable: true }),
   });
-  protected readonly isNamed = toSignal(
-    this.form.controls.name.valueChanges.pipe(
-      map((name) => name.trim() !== ''),
-    ),
-    { initialValue: false },
+  private readonly name = toSignal(
+    this.form.controls.name.valueChanges.pipe(map((name) => name.trim())),
+    { initialValue: '' },
+  );
+  protected readonly replacedNode = computed(() =>
+    this.data.nodes().find((node) => node.slug === this.name()),
+  );
+  private readonly nameConfirmedToReplace = signal<string | null>(null);
+  protected readonly isReplacementConfirmed = computed(
+    () => this.nameConfirmedToReplace() === this.name(),
+  );
+  protected readonly canAdd = computed(
+    () =>
+      !this.isBusy() &&
+      this.name() !== '' &&
+      (this.replacedNode() === undefined || this.isReplacementConfirmed()),
   );
   protected readonly isBusy = signal(false);
   protected readonly isCopied = signal(false);
   protected readonly added = signal<AddedBox | null>(null);
   protected readonly readCommandBeforeCode = readCommandBeforeCode;
-  private readonly hasBeenListed = signal(false);
+  private readonly lastListed = signal<WaitingBox | null>(null);
 
   protected readonly progress = computed<JoinProgress | null>(() => {
     const added = this.added();
@@ -211,7 +249,7 @@ export class AddBoxDialog {
         added,
         waitingBoxes: this.data.waitingBoxes(),
         nodes: this.data.nodes(),
-        hasBeenListed: this.hasBeenListed(),
+        lastListed: this.lastListed(),
       })
     );
   });
@@ -224,9 +262,8 @@ export class AddBoxDialog {
   constructor() {
     effect(() => {
       const addedId = this.added()?.box.id;
-      if (this.data.waitingBoxes().some((box) => box.id === addedId)) {
-        this.hasBeenListed.set(true);
-      }
+      const listed = this.data.waitingBoxes().find(({ id }) => id === addedId);
+      if (listed !== undefined) this.lastListed.set(listed);
     });
   }
 
@@ -238,11 +275,16 @@ export class AddBoxDialog {
     this.isCopied.set(this.clipboard.copy(command));
   }
 
+  protected confirmReplacing(nodeName: string | null): void {
+    this.nameConfirmedToReplace.set(nodeName);
+  }
+
   protected add(): void {
-    if (this.isBusy() || !this.isNamed()) return;
+    if (!this.canAdd()) return;
     this.isBusy.set(true);
-    const { name, kind } = this.form.getRawValue();
-    this.api.addBox({ name: name.trim(), kind }).subscribe({
+    const { kind } = this.form.getRawValue();
+    const replacesNode = this.replacedNode() !== undefined;
+    this.api.addBox({ name: this.name(), kind, replacesNode }).subscribe({
       next: (added) => this.showCommand(added),
       error: () => this.isBusy.set(false),
     });

@@ -612,29 +612,64 @@ that box, so:
 - **The login is made at the exchange, never when the code is made.** An unused, expired or
   cancelled code leaves the broker as it was. Cancelling a box that used its code but never said
   hello removes its login.
+- **A login no box connects with is removed.** A box has 15 minutes from using its code to say
+  hello; then the leader removes the login and the box needs a new code. The leader looks again
+  after a restart, and first gives every box 90 s to say hello.
+  `TEMPESTAS_UNUSED_LOGIN_LIFETIME_SECONDS` can shorten the 15 minutes for a test, never lengthen
+  them.
 - **An exchange takes over a login left under a name no node holds**, such as one whose pending
   node was deleted: its password is replaced, so whoever held the old one is disconnected. From
   then on the login is the added box's. If the helper took the request and never said how it went,
   or the server restarted meanwhile, the login under that name is replaced at the next try, and
-  removed on cancel or at expiry, even if it was there before. **The login of a name a node holds
-  is never touched**, nor one the helper refuses to replace.
+  removed on cancel or at expiry, even if it was there before.
+- **The login of a name a node holds is replaced only when the owner confirmed it**, as for a box
+  whose card was reflashed. Without that, the name is refused with `409 BOX_NAME_TAKEN`. With it,
+  nothing happens to the node until the code is used. Then one call to the helper replaces that one
+  login, which disconnects the old box before the new one has a password, so the two are never both
+  let in; no other box's login is touched. The new box says the old one is offline and clears the
+  relay levels it last reported, since a box cut off this way leaves no last word. **The leader's
+  own node can never be replaced** (`409 LEADERS_OWN_BOX`), and the helper refuses the system's own
+  logins too.
 - **The code is shown once and the password is handed out once.** The database keeps the code's
   SHA-256 digest, until it is used; the password is kept nowhere on the leader. Neither is in a log
   line, a socket event or any `GET`, all of which a hub viewer could otherwise read.
 - **Only a box whose code was exchanged is admitted at its first hello**, with no zone. Any other
-  new node still arrives pending, and an existing node's status never changes.
-- **Joining moves no relay.** It claims no line, creates no device and sends no configuration.
+  new node still arrives pending, and an existing node's status never changes, but for a node the
+  added box replaces: its next hello admits it, unless it is disabled, which it then stays.
+- **Joining moves no relay.** It claims no line, creates no device and sends no configuration. A box
+  that replaces a node keeps the node's zone, devices, readings and calibration on the leader, and
+  holds none of its lines until a person sends the configuration.
 
 [../tools/check-join-code.sh](../tools/check-join-code.sh) shows all of this by direct calls, and
 [../tools/check-server-deb.sh](../tools/check-server-deb.sh) shows it with the real helper and
-Mosquitto.
+Mosquitto. [../tools/check-join-command.sh](../tools/check-join-command.sh) shows it from the new
+box's side, with a leader installed from the packages.
+
+**What the join command does to a box**, in [this order](Infrastructure/Packages.md#joining-with-one-command):
+
+- **It changes nothing on a box that leads, that has an `agent.toml`, or that already runs with a
+  leader's configuration.** Taking such a box over would leave two leaders, or relays nobody
+  supervises.
+- **It trusts the release key only when it is the one the script names**, and installs only what
+  that key signed. A key already on the box that differs stops it.
+- **The code is spent last**, once the agent is installed and its settings file can be written, so
+  a failure before that costs nothing but pasting the command again.
+- **The box writes only `agent.env`**, mode 0600 and root's, in one rename. The password is never an
+  argument, printed or logged. The code is an argument of the one line a person pastes, so it stays
+  in the shell's history and in `sudo`'s log. While the command runs, any user of that box can also
+  read it in the process list. It works until the exchange at the end spends it, or it expires.
 
 ⚠ **The code and the broker password cross the LAN in clear**, the code in the join command's
 request and the password in its answer, as every MQTT login on the plain listener already does.
 Someone watching the LAN could take either. That is the posture of
 [Authentication is an interlock](#authentication-is-an-interlock-not-security): a home LAN, not
-security against someone already on it. What a box installs stays protected by the signed apt
-index.
+security against someone already on it.
+
+⚠ **The join command itself comes over the same plain HTTP as the release key it checks.** So the
+check catches a wrong or damaged key, not someone who can change both on the way. After that, what
+a box installs is protected by the signed apt index. On a LAN you do not trust, install the
+[keyring package by hand](Infrastructure/Packages.md#installing-it-on-a-box) first: the command then
+stops if its key is not that one.
 
 ## The hub's way in from the internet
 

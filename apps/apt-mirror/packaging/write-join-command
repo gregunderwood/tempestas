@@ -1,0 +1,25 @@
+#!/bin/sh
+# Run by root before the mirror serves or syncs, as only root may read the server's settings; only the leader's name
+# and port are handed on, to the mirror's own user.
+set -eu
+. /usr/lib/tempestas/mirror/apt-source.sh
+
+SERVICE_USER=tempestas-mirror
+DEFAULT_SERVER_PORT=7000
+
+read_server_port() {
+  server_port="$(read_setting_from "$SERVER_SETTINGS_FILE" PORT)"
+  echo "${server_port:-$DEFAULT_SERVER_PORT}"
+}
+
+# The name Add box shows, which the server works out the same way.
+read_lan_host_name() {
+  lan_host_name="$(read_setting_from "$SERVER_SETTINGS_FILE" TEMPESTAS_LAN_HOST_NAME)"
+  echo "${lan_host_name:-$(uname -n | cut -d . -f 1 | tr '[:upper:]' '[:lower:]').local}"
+}
+
+leader_host="$(read_lan_host_name)"
+exec setpriv --reuid="$SERVICE_USER" --regid="$SERVICE_USER" --clear-groups \
+  /usr/bin/tempestas-mirror write-join-command \
+  "http://$leader_host:$(read_server_port)" "http://$leader_host:$(read_mirror_port)" \
+  /usr/lib/tempestas/mirror/apt-source.sh

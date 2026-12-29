@@ -25,6 +25,7 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-agent-deb.sh](../../tools/check-agent-deb.sh) — installs it in clean bookworm and trixie containers, then removes it
 - [../../tools/build-server-deb.sh](../../tools/build-server-deb.sh) — builds `tempestas-server_<version>_<arm64|amd64>.deb`
 - [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — boots trixie with systemd in Docker and takes the amd64 build through install, reconfigure, update, refusals and removal
+- [../../tools/check-join-command.sh](../../tools/check-join-command.sh) — installs a leader from the packages and joins clean boxes to it with nothing but the command Add box shows
 - [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — installs a new system with its mirror, and a box that joins it, and checks where apt reads releases from
 - [../../tools/build-hub-deb.sh](../../tools/build-hub-deb.sh) — builds `tempestas-hub_<version>_<arm64|amd64>.deb`, stamped with the hub–site contract range it serves
 - [../../tools/check-hub-deb.sh](../../tools/check-hub-deb.sh) — boots bookworm and trixie with systemd and takes the amd64 build through install, start, update across a migration, revert, an upgrade its owner presses for, removal and purge, beside a running server on trixie
@@ -121,10 +122,9 @@ sudo systemctl restart tempestas-agent
 ```
 
 On a broker set up by hand, the broker account and its ACL are made on the leader, as
-[Provisioning](Provisioning.md) describes. A new system's broker reads no password or ACL file, so
-on it, until a box can run the join command that [Add box](../Web%20App.md#adding-a-box) shows
-([#187](https://github.com/gregunderwood/tempestas/issues/187)), make the node's login on the
-leader with its own role, granting what the install grants this box's agent:
+[Provisioning](Provisioning.md) describes. A new system's broker reads no password or ACL file. On
+it, [join the box with one command](#joining-with-one-command); for a box that cannot, make the
+node's login on the leader with its own role, granting what the install grants this box's agent:
 
 ```bash
 admin='-o /etc/tempestas/broker-admin.options dynsec'
@@ -143,6 +143,53 @@ sudo mosquitto_ctrl $admin addClientRole $node tempestas-node-$node
 On a box started as a new system, `agent.env` already holds the agent's login, made by the
 server's install, so the agent runs bare with no further step. Its `TEMPESTAS_NODE_ID` wins over
 `agent.toml`'s `node_id`: write `agent.toml` there only to name the sensor or claim lines.
+
+#### Joining with one command
+
+[Add box](../Web%20App.md#adding-a-box) on the leader makes one line to paste on a new box that runs
+Raspberry Pi OS Lite or Debian and is on the leader's LAN:
+
+```bash
+curl -fsS http://<leader>.local:8642/join | sudo sh -s -- <code>
+```
+
+The box needs a route to Debian's own archive for the packages the agent depends on. The script, in
+this order:
+
+1. checks it runs as root and that the code could be one, and refuses a box that leads a system, has
+   an `agent.toml`, or already runs with a leader's configuration;
+2. fetches the release key from the leader's mirror and checks its SHA-256 against the one the
+   script names, then puts it in `/usr/share/keyrings/`; a different key already there stops it;
+3. writes `/etc/apt/sources.list.d/tempestas.sources` for the leader's mirror, unless the box has a
+   tempestas source, which stays as it is;
+4. reads the leader's signed package list, then installs `tempestas-agent`, and stops if the version
+   it got is too old to join with a code;
+5. runs `tempestas_agent join`, which exchanges the code, writes `agent.env` and starts the agent.
+
+The shell reads the whole script before it runs any of it, so a download cut short does nothing.
+**Every failure says what happened, what state the box is in, and whether to paste the same command
+again or make a new code.** The code is spent only at step 5, so anything before that is put right
+and the same line pasted again. After it, the box has 15 minutes to say hello before the leader
+[removes its login](../Safety.md#add-boxs-join-codes).
+
+#### Start a box over
+
+The command refuses a box that already has a place in a system. On a box that is **only a node**,
+stop it and take its settings away, then paste the command again. Its relays go to their failsafe
+levels when the agent stops:
+
+```bash
+sudo apt-get purge tempestas-agent
+sudo rm -f /etc/tempestas/agent.env /etc/tempestas/agent.toml
+```
+
+If the leader still has a node of that name, Add box asks to confirm that this box
+[replaces it](Nodes.md#replacing-a-box).
+
+**A leader** holds the whole system's database and history, so give it up only on purpose. Reflashing
+its card is the surest way; on a dev box,
+[../../tools/demo-box/purge-box.sh](../../tools/demo-box/purge-box.sh) lists what it would take away
+and purges it with `--yes`.
 
 ### The server
 

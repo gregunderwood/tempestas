@@ -31,6 +31,10 @@ function listThisBoxsAddresses(): string[] {
 
 /** The name another box on the LAN finds this one by, with no DNS set up. */
 export function readLanHostName(ownHostName = hostname()): string {
-  const [shortName] = ownHostName.toLowerCase().split('.');
-  return `${shortName}${MULTICAST_DNS_SUFFIX}`;
+  return `${readShortHostName(ownHostName)}${MULTICAST_DNS_SUFFIX}`;
+}
+
+/** What the install names this box's own node. */
+export function readShortHostName(ownHostName = hostname()): string {
+  return ownHostName.toLowerCase().split('.')[0];
 }

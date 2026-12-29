@@ -4,16 +4,27 @@ import { WaitingBoxState, type WaitingBox } from '@tempestas/domain';
 import { BrokerLoginRequestService } from '../broker-logins/broker-login-request.service';
 import { SystemClock } from '../common/clock';
 import { describeError } from '../common/describe-error';
+import { HELLO_WAIT_BEFORE_ASKING_AGAIN_MS } from '../hardware/mqtt-hardware.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { mayHaveLogin, type WaitingBoxEntity } from './models';
+import { AddBoxSettings } from './add-box-settings';
+import {
+  hasTakenOverNode,
+  mayHaveLogin,
+  type WaitingBoxEntity,
+} from './models';
 import { WaitingBoxStore } from './waiting-box-store';
 
 const SWEEP_INTERVAL_MILLISECONDS = 5_000;
+const HELLO_MARGIN_MILLISECONDS = 30_000;
+// Long enough for a box whose first hello after the start is lost to answer when it is asked again.
+export const HELLO_WAIT_AFTER_START_MILLISECONDS =
+  HELLO_WAIT_BEFORE_ASKING_AGAIN_MS + HELLO_MARGIN_MILLISECONDS;
 
 /** The boxes added and not joined yet, and how each one leaves the list without leaving a login behind. */
 @Injectable()
 export class WaitingBoxes {
   private readonly logger = new Logger(WaitingBoxes.name);
+  private readonly startedAt: Date;
   private isSweeping = false;
   private readonly boxIdsNotDiscarded = new Set<string>();
 
@@ -21,12 +32,31 @@ export class WaitingBoxes {
     private readonly store: WaitingBoxStore,
     private readonly brokerLogins: BrokerLoginRequestService,
     private readonly realtime: RealtimeGateway,
+    private readonly settings: AddBoxSettings,
     private readonly clock: SystemClock,
-  ) {}
+  ) {
+    this.startedAt = clock.now();
+  }
 
   async list(): Promise<WaitingBox[]> {
     const boxes = await this.store.listWaiting(this.clock.now());
-    return boxes.map(toWaitingBox);
+    return boxes.map((box) => this.describe(box));
+  }
+
+  describe(box: WaitingBoxEntity): WaitingBox {
+    return {
+      id: box.id,
+      name: box.name,
+      kind: box.kind,
+      state:
+        box.codeUsedAt === null
+          ? WaitingBoxState.AwaitingCommand
+          : WaitingBoxState.AwaitingHello,
+      replacesNode: box.replacesNode,
+      createdAt: box.createdAt.toISOString(),
+      expiresAt: this.findExpiry(box).toISOString(),
+      codeUsedAt: box.codeUsedAt?.toISOString() ?? null,
+    };
   }
 
   async publish(): Promise<void> {
@@ -100,35 +130,42 @@ export class WaitingBoxes {
     const now = this.clock.now();
     const finished: WaitingBoxEntity[] = [];
     for (const box of await this.store.listAll()) {
-      if (hasExpiredUnused(box, now) || (await this.hasSaidHello(box))) {
-        finished.push(box);
-      }
+      const isFinished =
+        hasExpiredUnused(box, now) ||
+        this.hasNeverConnected(box, now) ||
+        (await this.hasSaidHello(box));
+      if (isFinished) finished.push(box);
     }
     return finished;
   }
 
-  // A node of that name is running on its login, so only the record goes.
+  private hasNeverConnected(box: WaitingBoxEntity, now: Date): boolean {
+    const heardSince =
+      this.startedAt.getTime() + HELLO_WAIT_AFTER_START_MILLISECONDS;
+    return (
+      box.loginMadeAt !== null &&
+      this.findExpiry(box) <= now &&
+      heardSince <= now.getTime()
+    );
+  }
+
+  private findExpiry(box: WaitingBoxEntity): Date {
+    if (box.codeUsedAt === null) return box.expiresAt;
+    return new Date(
+      box.codeUsedAt.getTime() + this.settings.unusedLoginLifetimeMilliseconds,
+    );
+  }
+
+  // A node still running on a login of that name keeps it, so only the record goes.
   private async isLoginToRemove(box: WaitingBoxEntity): Promise<boolean> {
-    return mayHaveLogin(box) && !(await this.store.hasNodeNamed(box.name));
+    if (!mayHaveLogin(box)) return false;
+    return hasTakenOverNode(box) || !(await this.store.hasNodeNamed(box.name));
   }
 
-  private hasSaidHello(box: WaitingBoxEntity): Promise<boolean> {
-    return this.store.hasNodeNamed(box.name);
+  // A replaced node was there before its box, so only its hello, which removes the record, says it joined.
+  private async hasSaidHello(box: WaitingBoxEntity): Promise<boolean> {
+    return !box.replacesNode && (await this.store.hasNodeNamed(box.name));
   }
-}
-
-export function toWaitingBox(box: WaitingBoxEntity): WaitingBox {
-  return {
-    id: box.id,
-    name: box.name,
-    kind: box.kind,
-    state:
-      box.codeUsedAt === null
-        ? WaitingBoxState.AwaitingCommand
-        : WaitingBoxState.AwaitingHello,
-    createdAt: box.createdAt.toISOString(),
-    expiresAt: box.expiresAt.toISOString(),
-  };
 }
 
 export function hasExpiredUnused(box: WaitingBoxEntity, now: Date): boolean {

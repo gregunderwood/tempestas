@@ -14,6 +14,10 @@ export class WaitingBoxEntity {
   @Column({ type: 'text' })
   kind!: BoxKind;
 
+  /** The owner confirmed that it takes the place of the node of this name. */
+  @Column({ type: 'boolean', name: 'replaces_node', default: false })
+  replacesNode!: boolean;
+
   /** Null once the code has been exchanged, so nothing of a used code is kept. */
   @Column({ type: 'text', name: 'code_hash', nullable: true })
   codeHash!: string | null;
@@ -38,4 +42,9 @@ export class WaitingBoxEntity {
 
 export function mayHaveLogin(box: WaitingBoxEntity): boolean {
   return box.codeUsedAt !== null || box.isLoginUnsettled;
+}
+
+/** The node's old box is cut off, and the box replacing it has not said hello. */
+export function hasTakenOverNode(box: WaitingBoxEntity): boolean {
+  return box.replacesNode && box.loginMadeAt !== null;
 }

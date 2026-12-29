@@ -178,7 +178,7 @@ readings retention job: a change happened once.
 ### `waiting_boxes`
 
 A box added on the leader and not joined yet: `name`, `kind`, `created_at`, `expires_at`. Its row
-goes when its node first says hello, its code expires unused or it is cancelled, so the table is
+goes when its node first says hello, its code expires unused, its login goes 15 minutes without a hello or it is cancelled, so the table is
 usually empty and has no link to `nodes`.
 
 - `code_hash` is the SHA-256 of the one-time code, and null once the code is used. The code itself
@@ -186,6 +186,8 @@ usually empty and has no link to `nodes`.
   [Add box's join codes](../Safety.md#add-boxs-join-codes).
 - `code_used_at` claims the code, `login_made_at` records that the box has its broker login, and
   `is_login_unsettled` that an exchange failed without saying whether a login was made.
+
+- `replaces_node` is the owner's confirmation that the box takes the place of the node with its name.
 
 ## Patterns to follow
 

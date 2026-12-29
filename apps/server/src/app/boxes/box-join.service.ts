@@ -62,12 +62,12 @@ export class BoxJoinService implements OnApplicationBootstrap {
     return box;
   }
 
-  // No node holds the name, so a login left under it is this box's to take over.
+  // Making the login cuts off whoever held it: a leftover nobody uses, or the node the owner confirmed.
   private async takeLoginOrRelease(
     box: WaitingBoxEntity,
   ): Promise<HandedOverLogin> {
     try {
-      await this.requireFreeName(box.name);
+      if (!box.replacesNode) await this.requireFreeName(box.name);
       return await this.brokerLogins.makeOrReplaceLogin('node', box.name);
     } catch (error: unknown) {
       await this.store.releaseCode(
