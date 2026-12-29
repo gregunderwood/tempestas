@@ -359,6 +359,8 @@ A reboot opens that window on purpose, so ordering one is guarded like a command
   is being installed, and while its boot file is still to be written.
 - **Only the leader, for a node that can.** The server orders one for an admitted, online node whose
   hello says `takesReboot`, once at a time, and only the leader server's broker role may publish it.
+- **Only for the boot the person saw.** The order names the boot id the page showed. The server
+  refuses one for an earlier boot, so a page left open cannot restart a board that is back already.
 - **Lines are left as they are.** Nothing is freed first, as freeing a line can energise its relay.
 - **The dead-man does not cover it.** A node's dead-man runs in its agent, which stops with the
   board. However long it is, that node's own lines go from their boot level, if one is in place, to

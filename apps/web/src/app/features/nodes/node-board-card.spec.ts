@@ -5,6 +5,7 @@ import {
   NodeRebootOutcome,
   type BoardReport,
   type Node,
+  type NodeRebootRequest,
   type OrderedReboot,
 } from '@tempestas/domain';
 import { NodeBoardCard } from './node-board-card';
@@ -46,8 +47,10 @@ function renderCard(shown: Node) {
   });
   const fixture = TestBed.createComponent(NodeBoardCard);
   fixture.componentRef.setInput('node', shown);
-  let rebootCount = 0;
-  fixture.componentInstance.rebootConfirmed.subscribe(() => (rebootCount += 1));
+  const reboots: NodeRebootRequest[] = [];
+  fixture.componentInstance.rebootConfirmed.subscribe((shown) =>
+    reboots.push(shown),
+  );
   fixture.detectChanges();
   const card = fixture.nativeElement as HTMLElement;
   const findButton = (label: string) =>
@@ -57,7 +60,7 @@ function renderCard(shown: Node) {
   return {
     card,
     findButton,
-    countReboots: () => rebootCount,
+    reboots,
     click(label: string) {
       findButton(label)?.click();
       fixture.detectChanges();
@@ -94,13 +97,13 @@ describe('NodeBoardCard', () => {
   });
 
   it('asks before it reboots, and says the relays are unsupervised', () => {
-    const { card, click, countReboots } = renderCard(
+    const { card, click, reboots } = renderCard(
       nodeWith({ isRebootNeeded: true }),
     );
     expect(card.textContent).toContain('Reboot needed');
 
     click('Reboot');
-    expect(countReboots()).toBe(0);
+    expect(reboots).toEqual([]);
     expect(card.textContent).toContain('relays are unsupervised');
     expect(card.textContent).toContain('Its hold time does not cover a reboot');
     expect(card.textContent).toContain('Exhaust Fan (BCM 20)');
@@ -110,19 +113,25 @@ describe('NodeBoardCard', () => {
     );
 
     click('Reboot now');
-    expect(countReboots()).toBe(1);
+    expect(reboots).toEqual([{ hostBootId: 'host-boot-1' }]);
   });
 
-  it('drops the question when the node goes offline, and does not bring it back', () => {
-    const { card, click, setInput, countReboots } = renderCard(nodeWith({}));
-    click('Reboot');
+  it.each([
+    ['goes offline', nodeWith({}, { online: false })],
+    ['has started again', nodeWith({ hostBootId: 'host-boot-2' })],
+  ])(
+    'drops the question when the node %s, and does not bring it back',
+    (_case, changed) => {
+      const { card, click, setInput, reboots } = renderCard(nodeWith({}));
+      click('Reboot');
 
-    setInput('node', nodeWith({}, { online: false }));
-    setInput('node', nodeWith({}));
+      setInput('node', changed);
+      setInput('node', nodeWith({}));
 
-    expect(card.textContent).not.toContain('Reboot now');
-    expect(countReboots()).toBe(0);
-  });
+      expect(card.textContent).not.toContain('Reboot now');
+      expect(reboots).toEqual([]);
+    },
+  );
 
   it('shows why its helper refused, and does not ask for a reboot as if it had worked', () => {
     const { card } = renderCard(

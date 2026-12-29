@@ -15,6 +15,7 @@ import {
   MAX_DEAD_MAN_S,
   NodeRebootOutcome,
   type Node,
+  type NodeRebootRequest,
 } from '@tempestas/domain';
 import { formatHoldTime } from './hold-time-words';
 import {
@@ -29,6 +30,10 @@ import {
   listBootLevels,
   listProbes,
 } from './node-board-view';
+
+interface PendingReboot extends NodeRebootRequest {
+  nodeId: string;
+}
 
 @Component({
   selector: 'temp-node-board-card',
@@ -164,7 +169,7 @@ import {
               </p>
               <div class="actions">
                 <button mat-flat-button (click)="confirm()">Reboot now</button>
-                <button mat-button (click)="confirmingNodeId.set(null)">
+                <button mat-button (click)="confirmation.set(null)">
                   Cancel
                 </button>
               </div>
@@ -311,10 +316,9 @@ export class NodeBoardCard {
   readonly isFollower = input(false);
   readonly isSendingReboot = input(false);
   readonly settingsEditRequested = output<void>();
-  readonly rebootConfirmed = output<void>();
+  readonly rebootConfirmed = output<NodeRebootRequest>();
 
-  // Keyed by node, so a question about one node is never answered for the next.
-  protected readonly confirmingNodeId = signal<string | null>(null);
+  protected readonly confirmation = signal<PendingReboot | null>(null);
 
   private readonly board = computed(() => this.node().board);
   private readonly summary = computed(() => this.node().configuration);
@@ -363,9 +367,10 @@ export class NodeBoardCard {
       !this.isFollower() &&
       !this.isRebooting(),
   );
-  protected readonly shownConfirmation = computed(
-    () => this.canReboot() && this.confirmingNodeId() === this.node().id,
-  );
+  protected readonly shownConfirmation = computed(() => {
+    const pending = this.confirmation();
+    return pending && this.isStillWhatWasAsked(pending) ? pending : null;
+  });
   protected readonly finishedReboot = computed(() =>
     this.isRebooting() ? null : this.node().lastReboot,
   );
@@ -382,19 +387,31 @@ export class NodeBoardCard {
   }
 
   protected ask(): void {
-    this.confirmingNodeId.set(this.node().id);
+    this.confirmation.set({
+      nodeId: this.node().id,
+      hostBootId: this.board()?.hostBootId ?? null,
+    });
   }
 
   protected confirm(): void {
-    const isStillAsked = this.shownConfirmation();
-    this.confirmingNodeId.set(null);
-    if (isStillAsked) this.rebootConfirmed.emit();
+    const pending = this.shownConfirmation();
+    this.confirmation.set(null);
+    if (pending) this.rebootConfirmed.emit({ hostBootId: pending.hostBootId });
   }
 
   // Dropped, not just hidden, so it does not come back unasked once the node is back.
   private dropStaleConfirmation(): void {
-    if (this.confirmingNodeId() !== null && !this.shownConfirmation()) {
-      this.confirmingNodeId.set(null);
+    if (this.confirmation() && !this.shownConfirmation()) {
+      this.confirmation.set(null);
     }
+  }
+
+  // A board that has started again since may need no reboot, and another node was never asked about.
+  private isStillWhatWasAsked(pending: PendingReboot): boolean {
+    return (
+      this.canReboot() &&
+      pending.nodeId === this.node().id &&
+      pending.hostBootId === (this.board()?.hostBootId ?? null)
+    );
   }
 }

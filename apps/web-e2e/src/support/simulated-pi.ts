@@ -21,6 +21,7 @@ interface NodeSummary {
   id: string;
   slug: string;
   capabilities: { gpio?: { pins: number[] } };
+  board: { hostBootId: string | null } | null;
   configuration: {
     sensor: SensorSettings;
     lines: { pin: number; failsafe: number | null }[];
@@ -162,8 +163,10 @@ export async function rebootSimulatedPi(
   browser: Browser,
   baseURL: string | undefined,
 ): Promise<void> {
-  const { id } = await findSimulatedPi(stackApi);
-  await stackApi.post(`/api/nodes/${id}/reboot`, {});
+  const { id, board } = await findSimulatedPi(stackApi);
+  await stackApi.post(`/api/nodes/${id}/reboot`, {
+    hostBootId: board?.hostBootId ?? null,
+  });
   await withSimulatedPiPage(browser, baseURL, async (page) => {
     await expect(findBoardCard(page)).toContainText(REBOOT_DONE_WORDS, {
       timeout: REBOOTED_WITHIN_MILLISECONDS,

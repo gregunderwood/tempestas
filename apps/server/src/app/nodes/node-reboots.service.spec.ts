@@ -17,6 +17,7 @@ import {
 
 const NOW = new Date('2026-12-26T12:00:00Z');
 const NODE_ID = 'taldain-uuid';
+const SHOWN_BOOT_ID = 'host-boot-1';
 const ANSWER_TIMEOUT_SECONDS = REBOOT_ANSWER_TIMEOUT_MS / 1000;
 
 function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
@@ -81,7 +82,7 @@ describe('NodeRebootsService.order', () => {
   it('records the order, then sends it under the same id', async () => {
     const { service, rows, sendReboot, readLastReboot } = makeService();
 
-    await service.order(NODE_ID);
+    await service.order(NODE_ID, SHOWN_BOOT_ID);
 
     expect(rows).toHaveLength(1);
     expect(sendReboot).toHaveBeenCalledWith('taldain', rows[0].id);
@@ -120,7 +121,7 @@ describe('NodeRebootsService.order', () => {
   ])('sends nothing %s', async (_case, node, isLeader, code) => {
     const { service, sendReboot, rows } = makeService(node, isLeader);
 
-    await expect(service.order(NODE_ID)).rejects.toMatchObject({
+    await expect(service.order(NODE_ID, SHOWN_BOOT_ID)).rejects.toMatchObject({
       response: { code },
     });
     expect(sendReboot).not.toHaveBeenCalled();
@@ -129,17 +130,45 @@ describe('NodeRebootsService.order', () => {
 
   it('answers 404 for a node it does not know', async () => {
     const { service } = makeService();
-    await expect(service.order('nobody')).rejects.toMatchObject({
+    await expect(service.order('nobody', SHOWN_BOOT_ID)).rejects.toMatchObject({
       response: { code: ApiErrorCode.NotFound },
     });
+  });
+
+  it.each([['host-boot-0'], [null]])(
+    'refuses a page that showed boot %s of a board that has started again since',
+    async (shownHostBootId) => {
+      const { service, sendReboot, rows } = makeService();
+
+      await expect(
+        service.order(NODE_ID, shownHostBootId),
+      ).rejects.toMatchObject({
+        response: {
+          code: ApiErrorCode.NodeNotRebootable,
+          message: expect.stringContaining('has started again since'),
+        },
+      });
+      expect(sendReboot).not.toHaveBeenCalled();
+      expect(rows).toEqual([]);
+    },
+  );
+
+  it('orders one for a board that names no boot, when the page showed none', async () => {
+    const { service, sendReboot } = makeService(
+      taldain({ board: buildBoardReport({ hostBootId: null }) }),
+    );
+
+    await service.order(NODE_ID, null);
+
+    expect(sendReboot).toHaveBeenCalledTimes(1);
   });
 
   it('orders one reboot however many times it is pressed', async () => {
     const { service, sendReboot } = makeService();
 
     const presses = await Promise.allSettled([
-      service.order(NODE_ID),
-      service.order(NODE_ID),
+      service.order(NODE_ID, SHOWN_BOOT_ID),
+      service.order(NODE_ID, SHOWN_BOOT_ID),
     ]);
 
     expect(presses.map((press) => press.status)).toEqual([
@@ -159,7 +188,7 @@ describe('NodeRebootsService.order', () => {
       ),
     );
 
-    await expect(service.order(NODE_ID)).rejects.toMatchObject({
+    await expect(service.order(NODE_ID, SHOWN_BOOT_ID)).rejects.toMatchObject({
       response: { code: ApiErrorCode.HardwareUnreachable },
     });
     expect(rows).toHaveLength(1);
@@ -182,7 +211,7 @@ describe('NodeRebootsService.order', () => {
       ),
     );
 
-    await expect(service.order(NODE_ID)).rejects.toMatchObject({
+    await expect(service.order(NODE_ID, SHOWN_BOOT_ID)).rejects.toMatchObject({
       response: { code: ApiErrorCode.HardwareUnreachable },
     });
     expect(rows).toEqual([]);
@@ -194,7 +223,7 @@ describe('NodeRebootsService.order', () => {
     expect(changes).toHaveBeenCalledTimes(1);
 
     clock.advanceSeconds(-ANSWER_TIMEOUT_SECONDS);
-    await service.order(NODE_ID);
+    await service.order(NODE_ID, SHOWN_BOOT_ID);
     expect(sendReboot).toHaveBeenCalledTimes(2);
   });
 });
@@ -202,7 +231,7 @@ describe('NodeRebootsService.order', () => {
 describe('NodeRebootsService after a server restart', () => {
   it('still tells the page when an order from before it goes unanswered', async () => {
     const beforeRestart = makeService();
-    await beforeRestart.service.order(NODE_ID);
+    await beforeRestart.service.order(NODE_ID, SHOWN_BOOT_ID);
     const { service, clock, changes } = makeService(
       beforeRestart.node,
       true,
@@ -222,7 +251,7 @@ describe('NodeRebootsService after a server restart', () => {
 describe('NodeRebootsService.summarize', () => {
   it('says it rebooted once the board reports another boot', async () => {
     const { service, node, readLastReboot } = makeService();
-    await service.order(NODE_ID);
+    await service.order(NODE_ID, SHOWN_BOOT_ID);
 
     node.board = buildBoardReport({ hostBootId: 'host-boot-2' });
 
@@ -234,7 +263,7 @@ describe('NodeRebootsService.summarize', () => {
 
   it("says why the node refused, for this order's own answer only", async () => {
     const { service, node, rows, readLastReboot } = makeService();
-    await service.order(NODE_ID);
+    await service.order(NODE_ID, SHOWN_BOOT_ID);
     const refuse = (id: string) =>
       buildBoardReport({
         rebootAnswer: { id, accepted: false, reason: 'it started 40 s ago' },
@@ -254,7 +283,7 @@ describe('NodeRebootsService.summarize', () => {
     const { service, clock, changes, readLastReboot, sendReboot } = makeService(
       taldain({ lastSeenAt: new Date('2026-12-26T13:00:00Z') }),
     );
-    await service.order(NODE_ID);
+    await service.order(NODE_ID, SHOWN_BOOT_ID);
     changes.mockClear();
 
     service.announceUnansweredReboots();
@@ -266,7 +295,7 @@ describe('NodeRebootsService.summarize', () => {
 
     expect(changes).toHaveBeenCalledTimes(1);
     expect((await readLastReboot())?.outcome).toBe(NodeRebootOutcome.NoAnswer);
-    await service.order(NODE_ID);
+    await service.order(NODE_ID, SHOWN_BOOT_ID);
     expect(sendReboot).toHaveBeenCalledTimes(2);
   });
 });

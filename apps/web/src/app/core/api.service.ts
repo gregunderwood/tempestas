@@ -24,6 +24,7 @@ import type {
   NodeConfigurationSend,
   NodeHealthQuery,
   NodeHealthReport,
+  NodeRebootRequest,
   NodeUpdateRequest,
   NewZoneDefaults,
   Reading,
@@ -78,8 +79,8 @@ export class ApiService {
     return this.postToApi<Node>(`/nodes/${id}/roll-back`, request);
   }
 
-  rebootNode(id: string): Observable<Node> {
-    return this.postToApi<Node>(`/nodes/${id}/reboot`);
+  rebootNode(id: string, shown: NodeRebootRequest): Observable<Node> {
+    return this.postToApi<Node>(`/nodes/${id}/reboot`, shown);
   }
 
   editNode(id: string, payload: UpdateNodePayload): Observable<Node> {

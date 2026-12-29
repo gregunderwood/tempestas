@@ -43,6 +43,11 @@ export interface RebootAnswer {
   reason?: string;
 }
 
+/** The boot the page showed, so a stale page never restarts a board that has already come back. */
+export interface NodeRebootRequest {
+  hostBootId: string | null;
+}
+
 /** Added in contract 1.8: what a Linux node's board is and has on, reported in its hello. */
 export interface BoardReport {
   model: string | null;

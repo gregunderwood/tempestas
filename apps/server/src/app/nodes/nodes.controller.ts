@@ -18,6 +18,7 @@ import { NodeConfigurationRequestDto } from './dto/node-configuration-request.dt
 import { AdmitNodeDto } from './dto/admit-node.dto';
 import { UpdateNodeDto } from './dto/update-node.dto';
 import { NodeUpdateRequestDto } from './dto/node-update-request.dto';
+import { NodeRebootRequestDto } from './dto/node-reboot-request.dto';
 
 // No POST: a node exists by announcing itself on MQTT, and the only thing a human does is admit it.
 @Controller('nodes')
@@ -94,8 +95,11 @@ export class NodesController {
 
   @Post(':id/reboot')
   @HttpCode(202)
-  async reboot(@Param('id', ParseUUIDPipe) id: string): Promise<Node> {
-    await this.nodeReboots.order(id);
+  async reboot(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() shown: NodeRebootRequestDto,
+  ): Promise<Node> {
+    await this.nodeReboots.order(id, shown.hostBootId);
     return this.nodes.findOne(id);
   }
 

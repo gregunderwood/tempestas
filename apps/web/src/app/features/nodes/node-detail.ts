@@ -35,6 +35,7 @@ import {
   type Device,
   type Node,
   type NodeConfigurationRequest,
+  type NodeRebootRequest,
   type NodeConfigurationSend,
   type Reading,
   type SegmentStats,
@@ -310,7 +311,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
         [isFollower]="isFollower()"
         [isSendingReboot]="isSendingReboot(shownNode)"
         (settingsEditRequested)="editBoard(shownNode)"
-        (rebootConfirmed)="sendReboot(shownNode)"
+        (rebootConfirmed)="sendReboot(shownNode, $event)"
       />
     }
 
@@ -851,14 +852,14 @@ export class NodeDetail {
       });
   }
 
-  protected sendReboot(node: Node): void {
+  protected sendReboot(node: Node, shown: NodeRebootRequest): void {
     this.sentReboot.set({
       nodeId: node.id,
       lastRebootIdBefore: node.lastReboot?.id ?? null,
     });
     refreshAfterSuccess(
       this.api
-        .rebootNode(node.id)
+        .rebootNode(node.id, shown)
         .pipe(tap({ error: () => this.sentReboot.set(null) })),
       this.liveNodes.refresh,
     );

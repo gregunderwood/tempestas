@@ -20,6 +20,7 @@ import type {
   Node,
   QuietSensor,
   NodeConfigurationRequest,
+  NodeRebootRequest,
   NodeConfigurationSend,
   Reading,
   SystemStatus,
@@ -209,7 +210,7 @@ function renderNodeDetail(
       id: string,
     ) => Observable<NodeConfigurationSend[]>;
     calibrations?: SensorCalibration[];
-    rebootNode?: (id: string) => Observable<Node>;
+    rebootNode?: (id: string, shown: NodeRebootRequest) => Observable<Node>;
   } = {},
 ): HTMLElement {
   statsRequestCount = 0;
@@ -488,9 +489,9 @@ describe('NodeDetail', () => {
   });
 
   it('orders one reboot, and waits for the node to show it', async () => {
-    const rebootNode = vi.fn<(id: string) => Observable<Node>>(
-      () => new Subject(),
-    );
+    const rebootNode = vi.fn<
+      (id: string, shown: NodeRebootRequest) => Observable<Node>
+    >(() => new Subject());
     const page = renderNodeDetail({
       node: node({ board: boardReport() }),
       rebootNode,
@@ -503,7 +504,9 @@ describe('NodeDetail', () => {
     clickButton(page, 'Reboot now');
     await TestBed.inject(ApplicationRef).whenStable();
 
-    expect(rebootNode).toHaveBeenCalledExactlyOnceWith('n1');
+    expect(rebootNode).toHaveBeenCalledExactlyOnceWith('n1', {
+      hostBootId: 'host-boot-1',
+    });
     expect(page.textContent).toContain('elantris is rebooting');
   });
 

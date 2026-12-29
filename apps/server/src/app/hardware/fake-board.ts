@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   HIGHEST_HEADER_PIN,
   LOWEST_HEADER_PIN,
@@ -30,7 +29,7 @@ interface BootSettings {
 
 /** A simulated Pi's boot file and boots: what is written comes into force only at the next one. */
 export class FakeBoard {
-  private hostBootId = randomUUID();
+  private bootCount = 1;
   private written: BootSettings = { buses: NO_BOARD_SETTINGS, levels: [] };
   private running: BootSettings = this.written;
   private lastOrderId: string | null = null;
@@ -51,7 +50,7 @@ export class FakeBoard {
   }
 
   startUp(): void {
-    this.hostBootId = randomUUID();
+    this.bootCount += 1;
     this.running = this.written;
   }
 
@@ -62,7 +61,7 @@ export class FakeBoard {
       headerPins: HEADER_PINS,
       takesSettings: true,
       takesReboot: true,
-      hostBootId: this.hostBootId,
+      hostBootId: `fake-boot-${this.bootCount}`,
       // Its simulated SCD4x was wired up before the web app could turn a bus on.
       isI2cOn: true,
       isI2cSetByHand: true,

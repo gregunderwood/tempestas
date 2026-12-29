@@ -281,7 +281,9 @@ settings for it and can be rebooted.
 - **On an agent rolled back to before contract 1.8** the choice is kept but left out of every send,
   as a dead-man is before 1.7, and does not make the node out of date. The boot file keeps the last
   block written, so see [Safety](../Safety.md#rebooting-a-node-from-the-web) before changing its lines.
-- **`POST /api/nodes/:id/reboot` answers `202`** once the order is on its way. It is refused with
+- **`POST /api/nodes/:id/reboot` answers `202`** once the order is on its way. Its body is the
+  `hostBootId` the page showed, `null` when the board named none; without one it answers `400`, and
+  one from an earlier boot is refused with `NODE_NOT_REBOOTABLE`. It is refused too with
   `CONTROLLER_IS_FOLLOWER`, `NODE_NOT_ADMITTED`, `NODE_OFFLINE`, or `NODE_NOT_REBOOTABLE` for a node
   whose agent takes no reboot or that has not come back from the last. Each order is a row in
   `node_reboots`, and `node.lastReboot` says how it went: `ordered`, then `rebooted` once a hello

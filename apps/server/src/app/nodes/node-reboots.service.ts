@@ -65,10 +65,12 @@ export class NodeRebootsService implements OnModuleInit {
     }
   }
 
-  order(nodeId: string): Promise<void> {
+  order(nodeId: string, shownHostBootId: string | null): Promise<void> {
     return this.runSerially(async () => {
       const node = await this.findNode(nodeId);
       await this.refuseUnlessRebootable(node);
+      refuseStalePage(node, shownHostBootId);
+      await this.refuseWhileRebooting(node);
       const reboot = await this.recordOrder(node);
       this.awaitedOrders.set(node.id, reboot);
       await this.publish(node, reboot);
@@ -130,7 +132,6 @@ export class NodeRebootsService implements OnModuleInit {
         `"${node.slug}" is offline.`,
       );
     }
-    await this.refuseWhileRebooting(node);
   }
 
   private async refuseWhileRebooting(node: NodeEntity): Promise<void> {
@@ -218,6 +219,17 @@ export function describeReboot(
         reason: `it has not come back within ${REBOOT_ANSWER_TIMEOUT_MS / 60_000} minutes`,
       }
     : { ...described, outcome: NodeRebootOutcome.Ordered };
+}
+
+function refuseStalePage(
+  node: NodeEntity,
+  shownHostBootId: string | null,
+): void {
+  if ((node.board?.hostBootId ?? null) === shownHostBootId) return;
+  throw buildRefusal(
+    ApiErrorCode.NodeNotRebootable,
+    `"${node.slug}" has started again since the page showed it. Check the page and confirm again.`,
+  );
 }
 
 function wasNeverSent(error: unknown): boolean {
