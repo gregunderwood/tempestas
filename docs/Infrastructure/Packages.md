@@ -159,10 +159,11 @@ this order:
 1. checks it runs as root and that the code could be one, and refuses a box that leads a system, has
    an `agent.toml`, or already runs with a leader's configuration;
 2. fetches the release key from the leader's mirror and checks its SHA-256 against the one the
-   script names, then puts it in `/usr/share/keyrings/`;
+   script names, then puts it in `/usr/share/keyrings/`; a different key already there stops it;
 3. writes `/etc/apt/sources.list.d/tempestas.sources` for the leader's mirror, unless the box has a
    tempestas source, which stays as it is;
-4. reads the leader's signed package list, then installs `tempestas-agent`;
+4. reads the leader's signed package list, then installs `tempestas-agent`, and stops if the version
+   it got is too old to join with a code;
 5. runs `tempestas_agent join`, which exchanges the code, writes `agent.env` and starts the agent.
 
 The shell reads the whole script before it runs any of it, so a download cut short does nothing.

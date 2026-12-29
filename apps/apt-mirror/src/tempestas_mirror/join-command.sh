@@ -10,6 +10,8 @@ DOWNLOAD_SECONDS=30
 APT_LOCK_SECONDS=180
 CODE_NOT_USED="The code was not used."
 PASTE_AGAIN="Then paste the same command again."
+RENEW_SERVED_KEY="Press Sync now on the leader's System page, which writes both afresh."
+REPLACE_OLD_KEY="If you put that key there to check this leader, do not join it. If an older install left it, upgrade or remove tempestas-archive-keyring."
 
 join_this_box() {
   require_root
@@ -20,6 +22,7 @@ join_this_box() {
   add_release_source
   read_package_lists
   install_agent
+  require_agent_can_join
   exchange_code
 }
 
@@ -75,9 +78,9 @@ trust_archive_key() {
   downloaded_key="$work_folder/keyring.gpg"
   curl -fsS --max-time "$DOWNLOAD_SECONDS" -o "$downloaded_key" "$ARCHIVE_KEY_URL" ||
     stop "the leader's mirror did not hand over its release key from $ARCHIVE_KEY_URL. Nothing was changed. $CODE_NOT_USED Check that the leader is on. $PASTE_AGAIN"
-  require_known_key "$downloaded_key" "the key the leader's mirror serves"
+  require_known_key "$downloaded_key" "the key the leader's mirror serves" "$RENEW_SERVED_KEY"
   if [ -e "$TEMPESTAS_ARCHIVE_KEYRING" ]; then
-    require_known_key "$TEMPESTAS_ARCHIVE_KEYRING" "the key already on this box, in $TEMPESTAS_ARCHIVE_KEYRING,"
+    require_known_key "$TEMPESTAS_ARCHIVE_KEYRING" "the key already on this box, in $TEMPESTAS_ARCHIVE_KEYRING," "$REPLACE_OLD_KEY"
     return
   fi
   install -D -m 0644 "$downloaded_key" "$TEMPESTAS_ARCHIVE_KEYRING" ||
@@ -87,7 +90,7 @@ trust_archive_key() {
 require_known_key() {
   found_sha256="$(sha256sum <"$1" | cut -d ' ' -f 1)"
   [ "$found_sha256" = "$ARCHIVE_KEY_SHA256" ] ||
-    stop "$2 is not the one this command expects, so nothing from it can be trusted. Nothing was changed. $CODE_NOT_USED Expected SHA-256 $ARCHIVE_KEY_SHA256, found $found_sha256."
+    stop "$2 is not the one this command expects, so nothing from it can be trusted. Nothing was changed. $CODE_NOT_USED Expected SHA-256 $ARCHIVE_KEY_SHA256, found $found_sha256. $3 $PASTE_AGAIN"
 }
 
 add_release_source() {
@@ -127,7 +130,13 @@ run_apt() {
   DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_SECONDS" "$@" </dev/null
 }
 
-# On stdin, not as an argument, which any user of the box could read.
+# An apt source this box already had can offer an agent from before the join command.
+require_agent_can_join() {
+  [ -e "$AGENT_INSTALL_FOLDER/tempestas_agent/join.py" ] ||
+    stop "the agent this box's apt source offers is too old to join with a code. This box has the agent installed, but this command gave it no login. $CODE_NOT_USED Point its tempestas apt source at a newer release. $PASTE_AGAIN"
+}
+
+# On stdin: as an argument the process list would show the code a second time.
 exchange_code() {
   say "Giving the leader the code"
   printf '%s\n' "$join_code" |

@@ -14,6 +14,9 @@ APT_SOURCE_SCRIPT = Path(__file__).parents[3] / "packaging" / "apt-source" / "ap
 LEADER_URL = "http://leader.local:7000"
 MIRROR_URL = "http://leader.local:8642"
 CODE = "7K3M-9QWX-2PRT"
+SAVED_NODE_SETTINGS = "var/lib/tempestas/agent/node-config.json"
+ARCHIVE_KEYRING = "usr/share/keyrings/tempestas-archive-keyring.gpg"
+RELEASE_SOURCE = "etc/apt/sources.list.d/tempestas.sources"
 
 
 def serve_join_command(settings, leader_url=LEADER_URL, mirror_url=MIRROR_URL) -> Path:
@@ -122,3 +125,90 @@ def test_a_code_typed_any_way_is_taken_and_a_silent_mirror_keeps_it(settings, co
     assert "did not hand over its release key" in completed.stderr
     assert "The code was not used." in completed.stderr
     assert code not in completed.stderr + completed.stdout
+
+
+def run_on_box(script: str, box: Path, served_folder: Path) -> subprocess.CompletedProcess:
+    """Runs it with a folder as the box's root; curl answers with the mirror's key."""
+    (box / RELEASE_SOURCE).parent.mkdir(parents=True, exist_ok=True)
+    for folder in ("/etc/", "/usr/share/keyrings/", "/usr/lib/tempestas/", "/var/lib/tempestas/"):
+        script = script.replace(folder, f"{box}{folder}")
+    served_key = served_folder / "tempestas-archive-keyring.gpg"
+    put_on_box(box, "stubs/id", "#!/bin/sh\necho 0\n")
+    put_on_box(box, "stubs/curl", f"#!/bin/sh\ncp '{served_key}' \"$5\"\n")
+    put_on_box(box, "stubs/apt-get", "#!/bin/sh\necho apt-get ran\n")
+    put_on_box(box, "stubs/python3", "#!/bin/sh\necho the code was exchanged\n")
+    for stub in (box / "stubs").iterdir():
+        stub.chmod(0o755)
+    return subprocess.run(
+        ["dash", "-s", "--", CODE],
+        input=script,
+        capture_output=True,
+        text=True,
+        env={"PATH": f"{box / 'stubs'}:{os.environ['PATH']}"},
+    )
+
+
+def put_on_box(box: Path, name: str, content: str = "") -> Path:
+    file = box / name
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(content)
+    return file
+
+
+@pytest.mark.parametrize(
+    ("held_file", "content", "reason"),
+    [
+        ("etc/tempestas/server.env", "CONTROLLER_ROLE=leader\n", "it leads a tempestas system"),
+        ("etc/tempestas/agent.toml", "", "its agent is set up by hand"),
+        (SAVED_NODE_SETTINGS, "{}", "it already runs as a node"),
+    ],
+)
+def test_a_box_with_a_place_in_a_system_is_refused_before_anything(
+    settings, tmp_path, held_file, content, reason
+):
+    served_folder = serve_join_command(settings)
+    box = tmp_path / "box"
+    put_on_box(box, held_file, content)
+
+    completed = run_on_box((served_folder / "join").read_text(), box, served_folder)
+
+    assert completed.returncode == 1
+    assert reason in completed.stderr
+    assert "Nothing was changed. The code was not used." in completed.stderr
+    assert completed.stdout == ""
+    assert not (box / ARCHIVE_KEYRING).exists()
+
+
+def test_a_box_that_trusts_another_key_keeps_it_and_stops(settings, tmp_path):
+    served_folder = serve_join_command(settings)
+    box = tmp_path / "box"
+    other_key = put_on_box(box, ARCHIVE_KEYRING, "another key")
+
+    completed = run_on_box((served_folder / "join").read_text(), box, served_folder)
+
+    assert completed.returncode == 1
+    assert "the key already on this box" in completed.stderr
+    assert "The code was not used." in completed.stderr
+    assert "upgrade or remove tempestas-archive-keyring" in completed.stderr
+    assert "ran" not in completed.stdout
+    assert other_key.read_text() == "another key"
+    assert not (box / RELEASE_SOURCE).exists()
+
+
+def test_an_agent_too_old_to_join_is_named_and_keeps_the_code(settings, tmp_path):
+    served_folder = serve_join_command(settings)
+    script = (served_folder / "join").read_text()
+    box = tmp_path / "box"
+
+    too_old = run_on_box(script, box, served_folder)
+
+    assert too_old.returncode == 1
+    assert "NOT JOINED: the agent this box's apt source offers is too old" in too_old.stderr
+    assert "The code was not used." in too_old.stderr
+    assert "exchanged" not in too_old.stdout
+
+    put_on_box(box, "usr/lib/tempestas/agent/tempestas_agent/join.py")
+    joined = run_on_box(script, box, served_folder)
+
+    assert joined.returncode == 0, joined.stderr
+    assert "the code was exchanged" in joined.stdout

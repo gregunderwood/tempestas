@@ -29,14 +29,15 @@ JOIN_URL=http://leader.local:8642/join
 SERVED_FOLDER=/var/lib/tempestas-mirror/www
 SERVED_KEYRING=$SERVED_FOLDER/tempestas-archive-keyring.gpg
 AGENT_SETTINGS=/etc/tempestas/agent.env
+SAVED_CONFIGURATION=/var/lib/tempestas/agent/node-config.json
 SERVER_SETTINGS=/etc/tempestas/server.env
 BROKER_LOGINS=/var/lib/mosquitto/dynamic-security.json
 BROKER_LOG=/var/log/mosquitto/mosquitto.log
 KEYRING_FILE=/usr/share/keyrings/tempestas-archive-keyring.gpg
-WAIT_SECONDS=90
+WAIT_SECONDS=120
 SHORT_LIFETIME_SECONDS=20
-# The server gives every box this long to reconnect after it starts, before it removes a login.
-RESTART_GRACE_SECONDS=60
+# The server gives every box this long to say hello after it starts, before it removes a login.
+RESTART_GRACE_SECONDS=90
 FIRST_RELAY_PIN=17
 SECOND_RELAY_PIN=27
 TEMPERATURE_OFFSET=-0.4
@@ -334,7 +335,7 @@ check_what_the_box_holds() {
   say "What the box now holds"
   on_box "$NEW_BOX" "stat -c '%a %U:%G %n' $AGENT_SETTINGS && sed 's/PASSWORD=.*/PASSWORD=$MASK/' $AGENT_SETTINGS && cat /etc/apt/sources.list.d/tempestas.sources" | indent
   [ "$(on_box "$NEW_BOX" "stat -c '%a %U' $AGENT_SETTINGS")" = "600 root" ] || fail "$AGENT_SETTINGS is not root's alone"
-  on_box "$NEW_BOX" "! test -e /etc/tempestas/agent.toml && ! test -e /var/lib/tempestas/agent/node-config.json" ||
+  on_box "$NEW_BOX" "! test -e /etc/tempestas/agent.toml && ! test -e $SAVED_CONFIGURATION" ||
     fail "joining gave the box an agent.toml or a configuration"
   is_node greenhouse .zoneId null || fail "joining put greenhouse in a zone"
   is_node greenhouse .deviceCount 0 || fail "joining gave greenhouse a device"
@@ -357,6 +358,8 @@ check_refusals() {
   expect_paste_stops "$NEW_BOX" "$good_command" "is not the one this command expects"
   on_box "$NEW_BOX" "! test -e $KEYRING_FILE" || fail "the box trusts a key it refused"
   on_box "$LEADER" "cat /root/kept-keyring.gpg >$SERVED_KEYRING"
+
+  check_other_key_on_the_box "$good_command"
 
   say "A package list changed after it was signed"
   on_box "$LEADER" "cp -p $SERVED_FOLDER/release/Packages /root/kept-Packages && sed -i '0,/^Version: /s//Version: 9/' $SERVED_FOLDER/release/Packages"
@@ -413,6 +416,17 @@ check_leader_out_of_reach_of_curl() {
   on_box "$LEADER" "systemctl start tempestas-mirror-http.service"
   wait_until "Add box being on again" is_leading
   echo "  curl says so itself, and there is nothing for sudo to run"
+}
+
+check_other_key_on_the_box() {
+  local good_command="$1"
+  say "A box that already trusts another key"
+  on_box "$NEW_BOX" "install -D -m 0644 $CHECK_FOLDER/other-keyring.gpg $KEYRING_FILE"
+  expect_paste_stops "$NEW_BOX" "$good_command" "the key already on this box"
+  on_box "$NEW_BOX" "cmp -s $CHECK_FOLDER/other-keyring.gpg $KEYRING_FILE" || fail "the command replaced the key the box had"
+  on_box "$NEW_BOX" "! test -e /etc/apt/sources.list.d/tempestas.sources" || fail "the box reads releases it cannot check"
+  [ "$(count_waiting_boxes)" = 1 ] || fail "a box with another key spent the code"
+  on_box "$NEW_BOX" "rm $KEYRING_FILE"
 }
 
 check_cancelled_and_expired_codes() {
@@ -481,6 +495,21 @@ check_rejoin() {
   is_node pumphouse .online true || fail "pumphouse is offline"
   on_box "$bystander_box" "systemctl is-active --quiet tempestas-agent"
   echo "  pumphouse kept its one broker connection through all of it"
+  check_configured_box_may_not_join
+}
+
+check_configured_box_may_not_join() {
+  local settings_checksum
+  say "Pasting another box's command on greenhouse, now that it runs its leader's configuration"
+  settings_checksum="$(on_box "$NEW_BOX" "sha256sum $AGENT_SETTINGS $SAVED_CONFIGURATION")"
+  add_box attic
+  expect_paste_stops "$NEW_BOX" "$JOIN_COMMAND" "it already runs as a node"
+  [ "$(on_box "$NEW_BOX" "sha256sum $AGENT_SETTINGS $SAVED_CONFIGURATION")" = "$settings_checksum" ] || fail "a refused command changed greenhouse"
+  is_node greenhouse .online true || fail "a refused command disturbed greenhouse"
+  read_leader boxes '.[] | "  waiting on the leader: \(.name), \(.state)"'
+  [ "$(read_leader boxes '.[0].state')" = awaiting-command ] || fail "a box that may not join spent the code"
+  expect_leader_answers 204 DELETE "boxes/$ADDED_BOX_ID"
+  echo "  The code was not spent, attic has no login, and greenhouse is as it was"
 }
 
 # Its own subshell, so what it prints goes to the terminal and only the container's name is answered.
@@ -602,7 +631,7 @@ check_node_kept_what_it_had() {
 check_new_box_holds_no_line_until_sent() {
   say "The new box's relays"
   is_node greenhouse .configuration.runningRevision null || fail "the new box runs a configuration nobody sent it"
-  on_box "$NEW_BOX" "! test -e /var/lib/tempestas/agent/node-config.json
+  on_box "$NEW_BOX" "! test -e $SAVED_CONFIGURATION
     journalctl -u tempestas-agent --no-pager -o cat | grep 'no GPIO lines configured' | tail -n 1" | indent
   sleep 5
   is_node greenhouse .configuration.runningRevision null || fail "the leader sent a configuration by itself"
