@@ -3,7 +3,7 @@ import {
   listGreenhouseBoardLoads,
 } from '../support/claim-the-relay-lines';
 import {
-  NO_STARTING_STATE,
+  EMPTY_STARTING_STATE,
   SIMULATED_PI,
   readStartingState,
   sendStartingStateBack,
@@ -21,7 +21,7 @@ const LOADS = listGreenhouseBoardLoads({
 });
 const RESTORED_DEVICE_PREFIX = 'Walkthrough';
 
-let startingState: StartingState = NO_STARTING_STATE;
+let startingState: StartingState = EMPTY_STARTING_STATE;
 
 async function removeLoads(stackApi: StackApi): Promise<void> {
   for (const load of LOADS) {

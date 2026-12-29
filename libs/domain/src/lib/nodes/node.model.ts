@@ -114,6 +114,8 @@ interface HumanOwnedNodeFields {
   location?: string | null;
   /** What the node reads, sent with its lines when its configuration is next sent. */
   sensorSettings?: NodeConfigSensor | null;
+  /** Whole seconds the node holds its relays with no controller, sent as above; null clears it to the agent's default. */
+  deadManS?: number | null;
   /** I2C and 1-wire, sent with the configuration and in force after a reboot. */
   boardSettings?: BoardSettings;
 }

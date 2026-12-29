@@ -13,6 +13,11 @@ import type {
 export const LOWEST_HEADER_PIN = 2;
 export const HIGHEST_HEADER_PIN = 27;
 
+/** The agent's own dead-man when nobody has chosen one, and the shortest anyone may choose. */
+export const DEFAULT_DEAD_MAN_S = 30;
+export const MIN_DEAD_MAN_S = DEFAULT_DEAD_MAN_S;
+export const MAX_DEAD_MAN_S = 900;
+
 export const NO_SENSOR: NodeConfigSensor = { kind: 'none' };
 
 export enum NodeConfigurationOutcome {
@@ -39,6 +44,8 @@ export interface NodeConfigurationSend {
   revision: number;
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
+  /** Null when it carried none, which leaves the node on its default. */
+  deadManS: number | null;
   /** Null for a send to a node that takes no board settings. */
   boardSettings: BoardSettings | null;
   outcome: NodeConfigurationOutcome;
@@ -46,6 +53,16 @@ export interface NodeConfigurationSend {
   refusedPins: RefusedPin[];
   sentAt: string;
   answeredAt: string | null;
+}
+
+/** How long the node holds its relays with no controller, before each goes to its cut-off level. */
+export interface NodeDeadMan {
+  /** What a person chose here, sent or not; null for the agent's default. */
+  chosenS: number | null;
+  /** What the node's hello last reported it runs; null from an agent older than contract 1.7. */
+  runningS: number | null;
+  /** False for a node that takes no settings from the leader, or is older than contract 1.7. */
+  isSettable: boolean;
 }
 
 export interface NodeConfigurationSummary {
@@ -57,6 +74,7 @@ export interface NodeConfigurationSummary {
   settingsProblem: string | null;
   sensor: NodeConfigSensor;
   lines: NodeConfigurationLine[];
+  deadMan: NodeDeadMan;
   /** Null for a node that takes no board settings. */
   boardSettings: BoardSettings | null;
   /** Why the configuration cannot be sent now; null when it can. */
@@ -72,6 +90,8 @@ export interface NodeConfigurationSummary {
 export interface NodeConfigurationRequest {
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
+  /** Null, or absent from a page older than the dead-man, sends none. */
+  deadManS?: number | null;
   boardSettings?: BoardSettings | null;
 }
 
@@ -81,6 +101,7 @@ export const NO_CONFIGURATION_SUMMARY: NodeConfigurationSummary = {
   settingsProblem: null,
   sensor: NO_SENSOR,
   lines: [],
+  deadMan: { chosenS: null, runningS: null, isSettable: false },
   boardSettings: null,
   cannotSendBecause: null,
   lastSend: null,
@@ -114,8 +135,24 @@ export function isSameConfiguration(
   return (
     isSameSensorSettings(first.sensor, second.sensor) &&
     describeLines(first.lines) === describeLines(second.lines) &&
+    (first.deadManS ?? null) === (second.deadManS ?? null) &&
     isSameBoardSettings(first.boardSettings, second.boardSettings)
   );
+}
+
+/** One saved for a node that has since gone back to an older agent is left out. */
+export function findSendableDeadMan(deadMan: NodeDeadMan): number | null {
+  return deadMan.isSettable ? deadMan.chosenS : null;
+}
+
+/** Takes an unknown value, since it arrives as JSON. */
+export function describeDeadManProblem(deadManS: unknown): string | null {
+  const isAllowed =
+    typeof deadManS === 'number' &&
+    Number.isInteger(deadManS) &&
+    isBetween(deadManS, MIN_DEAD_MAN_S, MAX_DEAD_MAN_S);
+  if (isAllowed) return null;
+  return `deadManS must be a whole number of seconds from ${MIN_DEAD_MAN_S} to ${MAX_DEAD_MAN_S}`;
 }
 
 export function isSameSensorSettings(

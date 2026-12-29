@@ -1,4 +1,5 @@
 import {
+  DEFAULT_DEAD_MAN_S,
   HIGHEST_HEADER_PIN,
   LOWEST_HEADER_PIN,
   NodeConfigurationOutcome,
@@ -43,6 +44,7 @@ function buildAcceptedSend(now: Date): NodeConfigurationSend {
     revision: 4,
     sensor: { kind: 'none' },
     lines: LINES.map(({ pin }) => ({ pin, failsafe: 1 })),
+    deadManS: null,
     boardSettings: BOARD_SETTINGS,
     outcome: NodeConfigurationOutcome.Accepted,
     reason: null,
@@ -60,6 +62,7 @@ function buildSentConfiguration(now: Date): NodeConfigurationSummary {
     settingsProblem: null,
     sensor: send.sensor,
     lines: LINES,
+    deadMan: { chosenS: null, runningS: DEFAULT_DEAD_MAN_S, isSettable: true },
     boardSettings: BOARD_SETTINGS,
     cannotSendBecause: null,
     lastSend: send,

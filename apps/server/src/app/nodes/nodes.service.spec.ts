@@ -99,6 +99,7 @@ function hello(overrides: Partial<NodeHello> = {}): NodeHello {
     configId: null,
     takesConfig: false,
     updatesThrough: null,
+    deadManS: null,
     board: null,
     receivedAt: AT,
     ...overrides,
@@ -584,6 +585,106 @@ describe('NodesService sensor settings', () => {
     await service.update('node-uuid', { sensorSettings: null });
 
     expect(rows[0].sensorSettings).toBeNull();
+  });
+});
+
+describe('NodesService dead-man', () => {
+  const ON_DEAD_MAN_CONTRACT = { ...CAPABILITIES, contractMinor: 7 };
+
+  function configurable(overrides: Partial<NodeEntity> = {}): NodeEntity {
+    return node({
+      takesConfig: true,
+      capabilities: ON_DEAD_MAN_CONTRACT,
+      deadManS: null,
+      ...overrides,
+    });
+  }
+
+  it.each([30, 600, 900])('stores %s s', async (deadManS) => {
+    const { service, rows } = makeService([configurable()]);
+
+    await service.update('node-uuid', { deadManS });
+
+    expect(rows[0].deadManS).toBe(deadManS);
+  });
+
+  it.each([10, 86_400, 60.5, '600'])(
+    'refuses %j before it is saved, naming the bounds',
+    async (deadManS) => {
+      const { service, rows } = makeService([configurable()]);
+
+      await expect(
+        service.update('node-uuid', { deadManS: deadManS as number }),
+      ).rejects.toMatchObject({
+        response: {
+          code: ApiErrorCode.ValidationFailed,
+          message: expect.stringMatching(/from 30 to 900/),
+        },
+      });
+      expect(rows[0].deadManS).toBeNull();
+    },
+  );
+
+  it.each([
+    ['takes no settings from the leader', { takesConfig: false }],
+    [
+      'predates the dead-man',
+      { capabilities: { ...CAPABILITIES, contractMinor: 6 } },
+    ],
+  ])('refuses one for a node that %s', async (_reason, overrides) => {
+    const { service, rows } = makeService([configurable(overrides)]);
+
+    await expect(
+      service.update('node-uuid', { deadManS: 600 }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: ApiErrorCode.ConfigurationNotSendable },
+    });
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('refuses to change one on a follower', async () => {
+    const { service, rows } = makeService([configurable()], [], {
+      isLeader: false,
+    });
+
+    await expect(
+      service.update('node-uuid', { deadManS: 600 }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.ControllerIsFollower },
+    });
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('clears one saved before the node was rolled back', async () => {
+    const { service, rows } = makeService([
+      configurable({
+        capabilities: { ...CAPABILITIES, contractMinor: 6 },
+        deadManS: 600,
+      }),
+    ]);
+
+    await service.update('node-uuid', { deadManS: null });
+
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('stores the one a node reports it runs, apart from the one chosen', async () => {
+    const { service, rows } = makeService([configurable({ deadManS: 600 })]);
+
+    await service.handleHello(hello({ deadManS: 30 }));
+
+    expect(rows[0]).toMatchObject({ deadManS: 600, runningDeadManS: 30 });
+  });
+
+  it('forgets the reported one once the node is rolled back to an agent that says none', async () => {
+    const { service, rows } = makeService([
+      configurable({ runningDeadManS: 600 }),
+    ]);
+
+    await service.handleHello(hello({ deadManS: null }));
+
+    expect(rows[0].runningDeadManS).toBeNull();
   });
 });
 

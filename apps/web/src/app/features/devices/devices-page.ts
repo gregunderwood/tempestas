@@ -6,14 +6,18 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ApiService } from '../../core/api.service';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { injectLiveDevices } from '../../core/live-devices';
+import { injectServerNow } from '../../core/server-now';
 import type { Device } from '@tempestas/domain';
 import { RelayStatePipe } from '../../shared/relay-state';
-import { isHeldOffByInterlock } from './device-hold';
+import { formatDuration } from '../zones/zone-words';
+import { secondsUntilRestart } from './device-hold';
 import {
   DEVICE_FORM_DIALOG_SIZE,
   DeviceFormDialog,
   type DeviceFormDialogData,
 } from './device-form-dialog';
+
+const CLOCK_TICK_MILLISECONDS = 1_000;
 
 // No force-on here: it bypasses the burner's anti-short-cycle interlock.
 @Component({
@@ -54,9 +58,9 @@ import {
             <p>
               <strong>{{ device.isOn | relayState }}</strong>
             </p>
-            @if (isHeldOffByInterlock(device)) {
+            @if (secondsUntilRestart(device, now()); as seconds) {
               <p class="temp-muted">
-                Cooling down until {{ device.canTurnOnAt }}
+                can restart in {{ formatDuration(seconds) }}
               </p>
             }
             <mat-slide-toggle
@@ -94,8 +98,8 @@ import {
       margin-bottom: 1rem;
     }
     .temp-cards {
-      display: flex;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
       gap: 1rem;
     }
     .temp-alert {
@@ -113,7 +117,9 @@ export class DevicesPage {
   private readonly liveDevices = injectLiveDevices();
   protected readonly devices = this.liveDevices.devices;
   protected readonly sourceState = this.liveDevices.sourceState;
-  protected readonly isHeldOffByInterlock = isHeldOffByInterlock;
+  protected readonly now = injectServerNow(CLOCK_TICK_MILLISECONDS);
+  protected readonly formatDuration = formatDuration;
+  protected readonly secondsUntilRestart = secondsUntilRestart;
 
   protected turnOn(device: Device): void {
     refreshAfterSuccess(this.api.turnOn(device.id), () => this.refresh());

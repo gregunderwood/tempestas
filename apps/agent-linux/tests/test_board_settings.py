@@ -377,6 +377,22 @@ class TestWriting:
         assert bench.write().state == HelperState.UNCHANGED
         assert bench.read_boot_folder() == before
 
+    def test_another_hold_time_alone_writes_nothing_and_needs_no_reboot(self, bench):
+        bench.write()
+        before = bench.read_boot_folder()
+        block_at_boot = parse_boot_file(before["config.txt"]).block
+        bench.paths.folder.boot_record_file.write_text(
+            json.dumps({"bootId": BOOT_ID, "block": block_at_boot})
+        )
+        written_at = bench.paths.boot_file.stat().st_mtime_ns
+
+        bench.save(build_saved_settings(config_id="config-2", leader_deadman_s=900))
+
+        assert bench.write("config-2").state == HelperState.UNCHANGED
+        assert bench.read_boot_folder() == before
+        assert bench.paths.boot_file.stat().st_mtime_ns == written_at
+        assert read_block_at_boot(bench.paths.folder, BOOT_ID, None) == block_at_boot
+
     def test_the_request_is_taken_whatever_the_answer(self, bench):
         bench.write()
         assert not bench.paths.folder.request_file(RequestedAction.WRITE).exists()

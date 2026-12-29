@@ -334,6 +334,51 @@ describe('decodeHello', () => {
   });
 
   it.each([
+    [{ deadManS: 600 }, 600],
+    [{ deadManS: 45.5 }, 45.5],
+    // Before contract 1.7 a hello says nothing, and an unreadable one is not guessed at.
+    [{}, null],
+    [{ deadManS: null }, null],
+    [{ deadManS: '600' }, null],
+    [{ deadManS: -1 }, null],
+  ])('reads from %j the dead-man the node runs', (fields, deadManS) => {
+    expect(decodeHello(helloPayload(fields), 'elantris', NOW)).toMatchObject({
+      value: { deadManS },
+    });
+  });
+
+  it.each([
+    [undefined, false],
+    [7, false],
+    [8, true],
+    [9, true],
+  ])(
+    'with a board in a hello on contract minor %s, believes it: %s',
+    (contractMinor, isBelieved) => {
+      const decoded = decodeHello(
+        helloPayload({
+          capabilities: {
+            contractVersion: 1,
+            contractMinor,
+            sensors: [],
+            hasRtc: true,
+          },
+          board: { takesSettings: true, takesReboot: true },
+        }),
+        'elantris',
+        NOW,
+      );
+
+      expect(decoded).toMatchObject({
+        ok: true,
+        value: {
+          board: isBelieved ? { takesSettings: true, takesReboot: true } : null,
+        },
+      });
+    },
+  );
+
+  it.each([
     [{ updatesThrough: 'apt' }, 'apt'],
     [{ updatesThrough: 'bundle' }, 'bundle'],
     [{}, null],
@@ -641,6 +686,8 @@ describe('builders', () => {
         revision: 4,
         sensor: { kind: 'scd4x', sampleIntervalS: 10 },
         lines: [{ pin: 20, failsafe: 1 }],
+        deadManS: 600,
+        boardSettings: { isI2cOn: false, oneWirePin: 17 },
       },
       30_000,
     );
@@ -654,7 +701,27 @@ describe('builders', () => {
       revision: 4,
       sensor: { kind: 'scd4x', sampleIntervalS: 10 },
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: 600,
+      boardSettings: { isI2cOn: false, oneWirePin: 17 },
     });
+  });
+
+  it('leaves the dead-man and the board settings out when none are to be sent', () => {
+    const payload = buildNodeConfig(
+      { nodeId: 'taldain', now: NOW },
+      'nestjs-1',
+      {
+        id: 'config-1',
+        revision: 4,
+        sensor: { kind: 'none' },
+        lines: [],
+        deadManS: null,
+        boardSettings: null,
+      },
+      30_000,
+    );
+    expect(payload).not.toHaveProperty('deadManS');
+    expect(payload).not.toHaveProperty('boardSettings');
   });
 
   it('builds a reboot order that expires, names its issuer and carries nothing else', () => {
@@ -674,26 +741,6 @@ describe('builders', () => {
       expiresAt: '2026-01-10T12:00:30.000Z',
     });
     expect(mqttQos.reboot).toEqual({ qos: 1, retain: false });
-  });
-
-  it('names board settings only when the order has them', () => {
-    const order = {
-      id: 'config-1',
-      revision: 4,
-      sensor: { kind: 'none' as const },
-      lines: [],
-    };
-    const build = (settings: object) =>
-      buildNodeConfig(
-        { nodeId: 'taldain', now: NOW },
-        'nestjs-1',
-        { ...order, ...settings },
-        30_000,
-      );
-    const boardSettings = { isI2cOn: false, oneWirePin: 17 };
-
-    expect(build({})).not.toHaveProperty('boardSettings');
-    expect(build({ boardSettings })).toMatchObject({ boardSettings });
   });
 
   it('builds the server status the LWT uses', () => {

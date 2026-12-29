@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tempestas_agent import contract
+from tempestas_agent import config, contract
 
 TYPESCRIPT_CONTRACT = (
     Path(__file__).resolve().parents[3] / "libs/domain/src/lib/hardware/mqtt-contract.ts"
@@ -136,6 +136,32 @@ def test_hello_names_the_update_path_in_the_same_field(source: str):
     block = re.search(r"interface HelloPayload extends MqttEnvelope \{(.*?)\n\}", source, re.S)
     assert block, "HelloPayload not found in the TypeScript contract"
     assert "updatesThrough" in re.findall(r"^\s*(\w+)\??:", block.group(1), re.M)
+
+
+@pytest.mark.parametrize("payload_name", ["HelloPayload", "NodeConfigPayload"])
+def test_the_deadman_is_in_the_same_field(source: str, payload_name: str):
+    block = re.search(rf"interface {payload_name} extends MqttEnvelope \{{(.*?)\n\}}", source, re.S)
+    assert block, f"{payload_name} not found in the TypeScript contract"
+    assert contract.DEADMAN_FIELD in re.findall(r"^\s*(\w+)\??:", block.group(1), re.M)
+
+
+def test_the_agent_is_on_the_minor_that_sends_a_deadman(source: str):
+    minor = re.search(r"DEAD_MAN_CONTRACT = \{ major: 1, minor: (\d+) \}", source)
+    assert minor, "DEAD_MAN_CONTRACT not found in the TypeScript contract"
+    assert int(minor.group(1)) <= contract.MQTT_CONTRACT_MINOR
+
+
+NODE_CONFIGURATION_MODEL = TYPESCRIPT_CONTRACT.parent.parent / "nodes/node-configuration.model.ts"
+
+
+def test_the_deadman_bounds_and_default_match():
+    model = NODE_CONFIGURATION_MODEL.read_text()
+    default = re.search(r"DEFAULT_DEAD_MAN_S = (\d+);", model)
+    longest = re.search(r"MAX_DEAD_MAN_S = (\d+);", model)
+    assert default and int(default.group(1)) == config.DEFAULT_DEADMAN_S
+    assert "MIN_DEAD_MAN_S = DEFAULT_DEAD_MAN_S;" in model
+    assert config.DEFAULT_DEADMAN_S == config.MIN_LEADER_DEADMAN_S
+    assert longest and int(longest.group(1)) == config.MAX_LEADER_DEADMAN_S
 
 
 def test_commands_are_never_retained():

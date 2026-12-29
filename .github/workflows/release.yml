@@ -205,3 +205,21 @@ jobs:
       environment: hub-production
       environment-url: https://tempestas.app
       package-dir: infra/hub
+
+  # The hub reads this from the GitHub Release, and offers its owner a release only once the host can install it.
+  hub-staged-marker:
+    name: mark the hub release as staged
+    needs: hub-stage
+    if: ${{ !failure() && !cancelled() && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/mark-hub-staged.sh "$GITHUB_REF_NAME"

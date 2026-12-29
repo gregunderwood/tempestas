@@ -44,6 +44,8 @@ describe('the request a configuration card sends', () => {
     expect(buildConfigurationRequest(summary)).toEqual({
       sensor: { kind: 'scd4x' },
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: null,
+      boardSettings: null,
     });
   });
 });
@@ -190,9 +192,10 @@ describe('the words on a configuration card', () => {
       buildConfigurationRequest(configurationSummary({ boardSettings }))
         .boardSettings,
     ).toEqual(boardSettings);
-    expect(
-      buildConfigurationRequest(configurationSummary()),
-    ).not.toHaveProperty('boardSettings');
+    expect(buildConfigurationRequest(configurationSummary())).toHaveProperty(
+      'boardSettings',
+      null,
+    );
   });
 
   it('says how a load runs while unclaimed, and who stays at failsafe with rules off', () => {

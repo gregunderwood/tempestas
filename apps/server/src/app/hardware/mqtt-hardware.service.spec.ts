@@ -366,6 +366,8 @@ const CONFIG_ORDER: NodeConfigOrder = {
   revision: 2,
   sensor: { kind: 'scd4x', sampleIntervalS: 10 },
   lines: [{ pin: 20, failsafe: 1 }],
+  deadManS: 600,
+  boardSettings: { isI2cOn: true, oneWirePin: 17 },
 };
 
 describe('MqttHardwareService node configuration', () => {
@@ -406,7 +408,40 @@ describe('MqttHardwareService node configuration', () => {
       id: CONFIG_ORDER.id,
       revision: 2,
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: 600,
+      boardSettings: { isI2cOn: true, oneWirePin: 17 },
     });
+    await service.onModuleDestroy();
+  });
+
+  // Exactly what a node on contract 1.5 or 1.6 was sent before the dead-man and the board settings existed.
+  it('publishes neither field for an order that carries neither', async () => {
+    const service = startService('leader');
+    brokerClient.connected = true;
+    brokerClient.deliver(
+      mqttTopics.hello('taldain'),
+      buildHelloPayload({ node: 'taldain' }),
+    );
+
+    await service.sendNodeConfig('taldain', {
+      ...CONFIG_ORDER,
+      deadManS: null,
+      boardSettings: null,
+    });
+
+    const [, body] = brokerClient.publishAsync.mock
+      .calls[0] as unknown as string[];
+    expect(Object.keys(JSON.parse(body)).sort()).toEqual([
+      'expiresAt',
+      'id',
+      'issuedBy',
+      'lines',
+      'node',
+      'revision',
+      'schema',
+      'sensor',
+      'ts',
+    ]);
     await service.onModuleDestroy();
   });
 

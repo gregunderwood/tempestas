@@ -236,10 +236,11 @@ test('on a box whose upgrade unit predates release requests, the page upgrades t
     ].some((named) => entry.detail.includes(named)),
   );
   expect(unitInstalled, 'the unit step installs').not.toBe(-1);
+  // One frame can carry both, as the server leaves the request in the same tick that it reads the unit installed.
   expect(
     releaseRequested,
-    'the server leaves the release request after the unit step',
-  ).toBeGreaterThan(unitInstalled);
+    'the server never shows the release request before the unit step installs',
+  ).toBeGreaterThanOrEqual(unitInstalled);
   await expect(page.locator('temp-system-page')).not.toContainText(
     OLD_UNIT_REFUSAL,
   );

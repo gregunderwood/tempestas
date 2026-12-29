@@ -87,8 +87,9 @@ node whose minor differs from the server's as behind or ahead; it does not degra
 An agent's minor says what it accepts, not what its mirror knows. It raises its minor only once it
 handles that minor's commands, so it may sit behind `MQTT_CONTRACT_MINOR` but never ahead, and the
 contract-match tests allow exactly that. A node on minor 1 or later takes `update`, and one on
-minor 5 or later takes `config`. `boardSettings` and `reboot` came with minor 8, but a node's minor
-is not enough for those: the server sends them only when its hello's `board` says it takes them.
+minor 5 or later takes `config`. One on minor 7 or later takes a dead-man in it. `boardSettings` and
+`reboot` came with minor 8, but the minor is not enough for those: the server believes a hello's
+`board` only from minor 8, and sends them only when that `board` says the node takes them.
 
 The patch counts that agent's commits since the contract version last changed, including its list
 of files to ship, `agent-files.sh`, so every change to what an agent runs raises it, in order,
@@ -133,12 +134,15 @@ interface MqttEnvelope {
   settings from the leader, so the leader offers its pins only to a node that will claim them.
   See [Nodes](Nodes.md). From 1.6 it carries `updatesThrough`: `apt` for an agent installed from
   the package, `bundle` for one on a release layout, `hand` for neither. An agent before 1.6 says
-  nothing, and is offered bundles as before. From 1.8 a Linux node's hello carries `board`: its
+  nothing, and is offered bundles as before. From 1.7 it carries `deadManS`, the seconds without a
+  controller heartbeat after which the node fails its lines safe, `null` when it runs none that ends.
+  From 1.8 a Linux node's hello carries `board`: its
   model and header pins, whether it takes settings and a reboot (`takesSettings`, `takesReboot`),
-  the kernel's boot id, which buses are on and which were set by hand, the boot levels in force and
-  those for the next boot, whether a reboot is needed, why its boot file was not written, the
-  1-wire probes it found with their temperatures, and its answer to the last `reboot`. All of it is
-  optional, and it says hello again when any of it changes, a probe by half a degree.
+  the kernel's boot id, which buses are on and which were set by hand, the boot levels in force,
+  those for the next boot and the pins of those set by hand (`bootLevelPinsSetByHand`), whether a
+  reboot is needed, why its boot file was not written, the 1-wire probes it found with their
+  temperatures, and its answer to the last `reboot`. All of it is optional, and it says hello again
+  when any of it changes, a probe by half a degree.
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
   reports `valid: false, value: null` and **never** substitutes a last-known-good value.
 - **`gpio/set`** — `id`, `issuedBy`, `expiresAt`, and `lines: [{ pin, level, label? }]`.
@@ -170,7 +174,8 @@ interface MqttEnvelope {
 - **`update/status`** (1.1) — the command's `id`, a `state` and an optional `reason`. Not retained:
   the server keeps the history, and a retained `healthy` would describe an update long gone.
 - **`config`** (1.5) — `id`, `issuedBy`, `expiresAt`, the leader's `revision`, a `sensor` and the
-  `lines` with their failsafe levels. The node's whole configuration, replacing the last. See
+  `lines` with their failsafe levels, from 1.7 an optional `deadManS` and from 1.8 an optional
+  `boardSettings`. The node's whole configuration, replacing the last. See
   [the config command](#the-config-command).
 - **`reboot`** (1.8) — `id`, `issuedBy`, `expiresAt`. Restarts the node's board, once per `id`. See
   [the reboot command](#the-reboot-command).
@@ -293,6 +298,7 @@ interface NodeConfigPayload extends MqttEnvelope {
   revision: number; // the leader's count, reported back in hello with this id; the node does not order by it
   sensor: { kind: 'none' | 'scd4x' | 'ds18b20' | 'simulated'; sensorId?; sampleIntervalS?; temperatureOffsetC?; altitudeM?; probes? };
   lines: { pin: number; failsafe: 0 | 1 }[]; // no default level: the person chooses it
+  deadManS?: number; // 1.7: 30 to 900 whole seconds; absent for the agent's default
   boardSettings?: { isI2cOn: boolean; oneWirePin: number | null }; // 1.8, only to a node that takes it
 }
 ```
@@ -304,12 +310,20 @@ interface NodeConfigPayload extends MqttEnvelope {
 | one before any controller is bound                                                                                                                       | nothing: it waits, like `update`                               |
 | one while `agent.toml` configures it                                                                                                                     | `config/result` refused: `agent.toml` wins                     |
 | a pin off the header (BCM 2–27), BCM 2 or 3 while I2C is on or for an SCD4x, the 1-wire pin while 1-wire is on or for a DS18B20, a pin twice             | `config/result` refused, naming each pin                       |
-| a line with no failsafe level, an unknown field, a value `agent.toml` would refuse                                                                       | `config/result` refused, with a reason                         |
+| a line with no failsafe level, an unknown field in the sensor, a probe or a line, a value `agent.toml` would refuse                                      | `config/result` refused, with a reason                         |
 | `boardSettings` on a node with no helper, with an unknown field, or a 1-wire pin off the header, on I2C's pins or on a claimed line                      | `config/result` refused, with a reason                         |
 | one it accepts                                                                                                                                           | saves it, `config/result` accepted, restarts                   |
 | settings it already runs, whatever their revision                                                                                                        | `config/result` accepted, revision and id recorded, no restart |
 | a change within 75 s of its last restart into the leader's settings                                                                                      | `config/result` refused: send it again later                   |
+| a `deadManS` that is not a whole number from 30 to 900                                                                                                   | `config/result` refused, with a reason                         |
 | a sample interval outside 5–15 s, an offset or altitude out of bounds, a `sensorId` that is not a topic segment, a simulated sensor on a production node | `config/result` refused, with a reason                         |
+
+⚠ **An unknown field at the top level is ignored, not refused.** Only the fields inside the sensor, its
+probes, each line and `boardSettings` are checked for ones the agent does not know. So an agent on 1.5 or 1.6 sent a
+`deadManS` answers `accepted` and goes on failing safe after 30 s. Nothing it sends would show that,
+so the leader sends the field only to a node whose `contractMinor` is 7 or more, and any later
+addition at the top level needs the same gate. `boardSettings` has it: one on 1.7 would answer
+`accepted` and write no boot file.
 
 The Linux agent saves an accepted configuration in `/var/lib/tempestas/agent/node-config.json`,
 whole or not at all, and restarts to apply it. At every start it reads `agent.toml` if there is
@@ -319,7 +333,8 @@ refuses the leader's configuration outright.
 
 With `boardSettings` in it, an accepted configuration also has the node's root helper write the
 buses and each line's failsafe level into the boot file, even when the node already runs those
-settings. Accepted means saved: whether the boot file was written comes in the hello's `board`.
+settings. When the file already says all of it, as when only the dead-man changed, the helper writes
+nothing and no reboot is needed. Accepted means saved: whether the boot file was written comes in the hello's `board`.
 Without the field, as from an older leader, the boot file is left alone.
 
 ## The reboot command

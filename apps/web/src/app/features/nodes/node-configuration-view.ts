@@ -1,5 +1,6 @@
 import {
   NodeConfigurationOutcome,
+  findSendableDeadMan,
   isSameSensorSettings,
   type BoardReport,
   type Device,
@@ -66,7 +67,8 @@ export function buildConfigurationRequest(
         ? []
         : [{ pin: line.pin, failsafe: line.failsafe }],
     ),
-    ...(summary.boardSettings ? { boardSettings: summary.boardSettings } : {}),
+    deadManS: findSendableDeadMan(summary.deadMan),
+    boardSettings: summary.boardSettings,
   };
 }
 

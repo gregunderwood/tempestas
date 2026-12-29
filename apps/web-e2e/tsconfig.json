@@ -22,8 +22,11 @@
     "src/hub-walkthroughs",
     "src/demos",
     "src/support/walkthrough.ts",
+    "src/support/hub-story.ts",
+    "src/support/hub-system-targets.ts",
     "src/support/claim-the-relay-lines.ts",
     "src/support/turn-on-one-wire.ts",
+    "src/support/set-the-dead-man.ts",
     "src/support/demo.ts",
     "src/support/off-page-change.ts"
   ]

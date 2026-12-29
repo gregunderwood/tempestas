@@ -6,8 +6,8 @@ import {
   typeInto,
 } from '../support/dialog';
 import {
+  EMPTY_STARTING_STATE,
   ANSWERED_WITHIN_MILLISECONDS,
-  NO_STARTING_STATE,
   SIMULATED_PI,
   addLoadWithoutCutOffChoice,
   findConfigurationCard,
@@ -22,7 +22,7 @@ const DEVICE_NAME_PREFIX = 'E2E configured';
 const FAN = `${DEVICE_NAME_PREFIX} fan`;
 const FAN_PIN = 17;
 
-let startingState: StartingState = NO_STARTING_STATE;
+let startingState: StartingState = EMPTY_STARTING_STATE;
 
 async function pressInConfigurationCard(
   page: Page,

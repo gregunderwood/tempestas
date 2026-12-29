@@ -1,8 +1,10 @@
 import {
+  BOARD_SETTINGS_CONTRACT,
   MQTT_CONTRACT_MAJOR,
   MQTT_ROOT,
   MQTT_SCHEMAS,
   PRODUCTION_ENVIRONMENT,
+  isOnContract,
   readSchemaMajor,
   isUpdateStatusPayload,
   type AlarmPayload,
@@ -246,7 +248,11 @@ export function decodeHello(
       updatesThrough: isUpdatesThrough(payload.updatesThrough)
         ? payload.updatesThrough
         : null,
-      board: decodeBoardReport(payload.board),
+      deadManS: readDeadMan(payload.deadManS),
+      // Believed only from the contract that added it, so an older node is never sent board settings or a reboot.
+      board: isOnContract(payload.capabilities, BOARD_SETTINGS_CONTRACT)
+        ? decodeBoardReport(payload.board)
+        : null,
       receivedAt,
     },
   };
@@ -254,6 +260,12 @@ export function decodeHello(
 
 function readConfigRevision(revision: unknown): number | null {
   return isPositiveWholeNumber(revision) ? revision : null;
+}
+
+function readDeadMan(deadManS: unknown): number | null {
+  const isDuration =
+    typeof deadManS === 'number' && Number.isFinite(deadManS) && deadManS >= 0;
+  return isDuration ? deadManS : null;
 }
 
 function readConfigId(configId: unknown): string | null {
@@ -546,6 +558,7 @@ export function buildNodeConfig(
     revision: order.revision,
     sensor: order.sensor,
     lines: order.lines,
+    ...(order.deadManS === null ? {} : { deadManS: order.deadManS }),
     ...(order.boardSettings ? { boardSettings: order.boardSettings } : {}),
   };
 }

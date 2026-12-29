@@ -20,6 +20,7 @@ export interface HelloFacts {
   configId: string | null;
   takesConfig: boolean;
   updatesThrough: UpdatesThrough | null;
+  runningDeadManS: number | null;
   board: BoardReport | null;
   receivedAt: Date;
 }
@@ -47,6 +48,7 @@ export interface NewNodeFields {
   configId: string | null;
   takesConfig: boolean;
   updatesThrough: UpdatesThrough | null;
+  runningDeadManS: number | null;
   board: BoardReport | null;
   online: boolean;
   lastSeenAt: Date;
@@ -63,6 +65,7 @@ export interface HelloPatch {
   configId: string | null;
   takesConfig: boolean;
   updatesThrough: UpdatesThrough | null;
+  runningDeadManS: number | null;
   board: BoardReport | null;
   /** Cleared by a hello naming a revision or from a restarted agent: a node still on its fallback says hello with none. */
   settingsProblem?: null;
@@ -120,6 +123,7 @@ export function newNodeFromHello(hello: HelloFacts): NewNodeFields {
     configId: hello.configId,
     takesConfig: hello.takesConfig,
     updatesThrough: hello.updatesThrough,
+    runningDeadManS: hello.runningDeadManS,
     board: hello.board,
     online: true,
     lastSeenAt: hello.receivedAt,
@@ -141,6 +145,7 @@ export function patchFromHello(
       configId: hello.configId,
       takesConfig: hello.takesConfig,
       updatesThrough: hello.updatesThrough,
+      runningDeadManS: hello.runningDeadManS,
       board: hello.board,
       ...(shouldClearSettingsProblem(existing, hello)
         ? { settingsProblem: null }

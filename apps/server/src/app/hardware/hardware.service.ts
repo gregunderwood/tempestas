@@ -69,6 +69,8 @@ export interface NodeHello {
   takesConfig: boolean;
   /** How the agent installs an update; null for one older than contract 1.6, which takes bundles. */
   updatesThrough: UpdatesThrough | null;
+  /** The dead-man the node runs, in seconds; null for an agent older than contract 1.7. */
+  deadManS: number | null;
   /** The board's own report; null for an agent older than contract 1.8, or with no real board. */
   board: BoardReport | null;
   receivedAt: Date;
@@ -121,8 +123,10 @@ export interface NodeConfigOrder {
   revision: number;
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
-  /** Absent for a node that takes none, whose boot file is then left alone. */
-  boardSettings?: BoardSettings;
+  /** Null sends none. The caller leaves it out for a node older than contract 1.7. */
+  deadManS: number | null;
+  /** Null sends none, and the node's boot file is then left alone. The caller leaves it out for a node that takes none. */
+  boardSettings: BoardSettings | null;
 }
 
 export interface NodeConfigResultReport {

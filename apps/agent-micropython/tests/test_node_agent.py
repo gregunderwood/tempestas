@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import settings
 from agent_version import read_agent_version
 from contract import HELLO_REQUEST_TOPIC, SERVER_STATUS_TOPIC, AlarmCode
 from ds18b20_probes import Ds18b20Probes
@@ -246,6 +247,15 @@ def test_trips_once_and_clears_when_heartbeats_resume():
     assert node.agent.check_deadman() is False
     node.heartbeat()
     assert node.alarm_codes() == [AlarmCode.DEADMAN_TRIPPED, AlarmCode.DEADMAN_CLEARED]
+
+
+def test_takes_no_deadman_from_the_leader_and_ships_with_600_seconds():
+    node = AgentUnderTest()
+    assert not any(topic.endswith("/config") for topic, _ in node.agent.list_subscriptions())
+    hello = node.agent.build_hello_payload()
+    assert "takesConfig" not in hello
+    assert "deadManS" not in hello
+    assert settings.DEADMAN_SECONDS == 600
 
 
 def test_has_no_deadman_before_the_first_heartbeat():

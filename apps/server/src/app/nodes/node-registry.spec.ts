@@ -50,6 +50,7 @@ function hello(overrides: Partial<HelloFacts> = {}): HelloFacts {
     configId: null,
     takesConfig: false,
     updatesThrough: null,
+    runningDeadManS: null,
     board: null,
     receivedAt: AT,
     ...overrides,

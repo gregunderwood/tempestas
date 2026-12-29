@@ -21,6 +21,7 @@ import {
   MINUTES_PER_DAY,
   secondsSince,
 } from '../../shared/time';
+import { secondsUntilRestart } from '../devices/device-hold';
 import {
   FULL_SCALE_PERCENT,
   buildRuleBars,
@@ -436,14 +437,6 @@ export function buildDeviceLine(
     outcome: describeDispatch(dispatch),
     hasFailed: dispatch?.outcome === 'failed',
   };
-}
-
-function secondsUntilRestart(device: Device, now: number): number | null {
-  if (device.isOn || !device.canTurnOnAt) return null;
-  const restartAt = Date.parse(device.canTurnOnAt);
-  return restartAt > now
-    ? Math.ceil((restartAt - now) / MILLISECONDS_PER_SECOND)
-    : null;
 }
 
 function buildProbeLines(

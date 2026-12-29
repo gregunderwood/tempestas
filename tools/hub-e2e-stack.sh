@@ -33,6 +33,7 @@ main() {
   WORK_DIR="$(mktemp -d -t hub-e2e-stack.XXXXXX)"
   trap tear_down_hub_stack EXIT
 
+  run_hub_on_stand_in_host
   start_hub_stack stack
   local dashboard_dir
   dashboard_dir="$(build_checkout_dashboard stack)"

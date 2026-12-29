@@ -19,6 +19,11 @@ export const FIRST_UNIT_WITH_RELEASE_REQUESTS = '0.5.0~rc.1';
 export const UNIT_PREDATES_RELEASE_REQUESTS_REASON =
   'Only a tempestas package can be upgraded.';
 
+/** A release request the upgrade unit takes, which always carries an id. */
+export interface ReleaseRequest extends PendingUpgrade {
+  request: string;
+}
+
 /** The one-package request that upgrades the unit before a release request it would refuse. */
 export interface UnitStepRequest {
   request: string;
@@ -57,7 +62,7 @@ export function composeUnitStepRequestLine(step: UnitStepRequest): string {
 }
 
 /** The one line the upgrade unit reads: `<request id> release <release>`. */
-export function composeReleaseRequestLine(request: PendingUpgrade): string {
+export function composeReleaseRequestLine(request: ReleaseRequest): string {
   if (
     !REQUEST_ID_PATTERN.test(request.request) ||
     !isRequestableRelease(request.release)
@@ -70,7 +75,7 @@ export function composeReleaseRequestLine(request: PendingUpgrade): string {
 }
 
 /** A release request left in the unit's folder; null for a package request or anything else. */
-export function readReleaseRequestLine(text: string): PendingUpgrade | null {
+export function readReleaseRequestLine(text: string): ReleaseRequest | null {
   const words = text.trim().split(' ');
   if (words.length !== 3 || words[1] !== RELEASE_WORD) {
     return null;

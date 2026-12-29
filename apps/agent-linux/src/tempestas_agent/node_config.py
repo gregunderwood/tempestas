@@ -11,14 +11,17 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
+from . import contract
 from .board import HEADER_PINS, I2C_PINS, BusSettings, explain_pin_refusal
 from .board_requests import BOARD_SETTINGS_KEY, is_request_id
 from .config import (
     REMOVED_LINES_KEY,
+    SAVED_DEADMAN_KEY,
     AgentConfig,
     ConfigError,
     GpioConfig,
     SensorConfig,
+    read_leader_deadman,
     read_node_settings,
     refuse_real_hardware_in_a_virtual_environment,
 )
@@ -62,6 +65,7 @@ class NodeConfigVerdict:
     sensor: SensorConfig | None = None
     gpio: GpioConfig | None = None
     bus_settings: BusSettings | None = None
+    deadman_s: float | None = None
 
 
 def judge_node_config(
@@ -99,9 +103,17 @@ def judge_node_config(
         return replace(refusal, refused_pins=refused_pins)
     try:
         sensor, gpio = check_settings_would_start(document, current_config, is_simulated)
+        deadman_s = read_leader_deadman(document)
     except ConfigError as error:
         return build_refusal(delivery, str(error))
-    return replace(delivery, document=document, sensor=sensor, gpio=gpio, bus_settings=bus_settings)
+    return replace(
+        delivery,
+        document=document,
+        sensor=sensor,
+        gpio=gpio,
+        bus_settings=bus_settings,
+        deadman_s=deadman_s,
+    )
 
 
 def judge_delivery(
@@ -186,11 +198,18 @@ def build_settings_document(
         "config_id": delivery.command_id,
         "sensor": build_sensor_section(body.get("sensor")),
         "gpio": gpio_section,
+        **build_deadman_entry(body),
     }
     if bus_settings is None:
         return document
     # A key of its own at the top: an older agent, after a rollback, skips one it does not know.
     return {**document, BOARD_SETTINGS_KEY: asdict(bus_settings)}
+
+
+def build_deadman_entry(body: dict) -> dict:
+    if contract.DEADMAN_FIELD not in body:
+        return {}
+    return {SAVED_DEADMAN_KEY: body[contract.DEADMAN_FIELD]}
 
 
 def require_header_chip_label(header_chip_label: str | None) -> str:

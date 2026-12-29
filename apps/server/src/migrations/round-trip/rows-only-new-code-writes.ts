@@ -3,6 +3,7 @@ import {
   AddCo2DeadBand1789087500000,
   AddDeviceInputBtuPerHour1795488489699,
   AddNodeConfigurations1796083200000,
+  AddNodeDeadMan1798344765354,
   AddNodeUpdates1795546658688,
   AddNodeUpdatesThrough1796767269567,
   AddHeatingRoles1794976900000,
@@ -325,6 +326,22 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               2,
               '2026-12-21T13:00:10Z',
             ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddNodeDeadMan1798344765354.name,
+      {
+        statements: [
+          {
+            sql: `UPDATE nodes SET dead_man_s = $1, running_dead_man_s = $2 WHERE id = $3`,
+            parameters: [600, 45.5, NODE_ID],
+          },
+          {
+            sql: `UPDATE node_configurations SET dead_man_s = $1 WHERE id = $2`,
+            parameters: [600, NODE_CONFIGURATION_ID],
           },
         ],
         revert: REVERTS,

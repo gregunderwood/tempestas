@@ -35,6 +35,10 @@ export class NodeConfigurationRequestDto implements NodeConfigurationRequest {
   lines!: NodeConfigLineDto[];
 
   @IsOptional()
+  @IsInt()
+  deadManS?: number | null;
+
+  @IsOptional()
   @IsObject()
   boardSettings?: BoardSettings | null;
 }

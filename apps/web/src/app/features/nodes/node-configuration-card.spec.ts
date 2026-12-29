@@ -13,6 +13,7 @@ import {
   SHOWN_SEND_COUNT,
 } from './node-configuration-card';
 import {
+  boardReport,
   configurableNode,
   configurationLine,
   configurationSend,
@@ -30,11 +31,15 @@ function renderCard(shown: Node) {
   fixture.componentRef.setInput('node', shown);
   const confirmed: NodeConfigurationRequest[] = [];
   let sensorEdits = 0;
+  let holdTimeEdits = 0;
   fixture.componentInstance.confirmed.subscribe((request) =>
     confirmed.push(request),
   );
   fixture.componentInstance.sensorEditRequested.subscribe(
     () => (sensorEdits += 1),
+  );
+  fixture.componentInstance.holdTimeEditRequested.subscribe(
+    () => (holdTimeEdits += 1),
   );
   fixture.detectChanges();
   const card = fixture.nativeElement as HTMLElement;
@@ -42,6 +47,7 @@ function renderCard(shown: Node) {
     card,
     confirmed,
     countSensorEdits: () => sensorEdits,
+    countHoldTimeEdits: () => holdTimeEdits,
     findButton(label: string): HTMLButtonElement | undefined {
       return [...card.querySelectorAll('button')].find(
         (button) => button.textContent?.trim() === label,
@@ -81,7 +87,12 @@ describe('NodeConfigurationCard', () => {
     render();
 
     expect(confirmed).toEqual([
-      { sensor: { kind: 'scd4x' }, lines: [{ pin: 20, failsafe: 1 }] },
+      {
+        sensor: { kind: 'scd4x' },
+        lines: [{ pin: 20, failsafe: 1 }],
+        deadManS: null,
+        boardSettings: null,
+      },
     ]);
   });
 
@@ -327,6 +338,181 @@ describe('NodeConfigurationCard', () => {
     expect(card.querySelectorAll('.send')).toHaveLength(SHOWN_SEND_COUNT);
     expect(card.textContent).toContain('Revision 10: accepted');
     expect(card.textContent).toContain('And 2 earlier.');
+  });
+
+  describe('hold time', () => {
+    const HEATER = configurationLine({
+      deviceId: 'heater-id',
+      deviceName: 'Heater',
+      pin: 5,
+      onLevel: 1,
+      isOnWhenCutOff: true,
+      failsafe: 1,
+    });
+
+    it('says the default is in force when nobody has chosen', () => {
+      const { card, findButton } = renderCard(configurableNode());
+
+      expect(card.textContent).toContain('holds each relay as it is for 30 s');
+      expect(card.textContent).toContain('Nobody has chosen a time');
+      expect(findButton('Set hold time')).toBeDefined();
+    });
+
+    it('asks the page to set it', () => {
+      const { countHoldTimeEdits, findButton } = renderCard(configurableNode());
+
+      findButton('Set hold time')?.click();
+
+      expect(countHoldTimeEdits()).toBe(1);
+    });
+
+    it('never shows a chosen time as in force before the node reports it', () => {
+      const { card } = renderCard(
+        configurableNode({
+          deadMan: { chosenS: 600, runningS: 30, isSettable: true },
+        }),
+      );
+
+      expect(card.textContent).toContain('holds each relay as it is for 30 s');
+      expect(card.textContent).not.toContain('as it is for 10 min');
+      expect(card.textContent).toContain(
+        '10 min is chosen here but not sent, so it is not in force.',
+      );
+    });
+
+    it('confirms the old and new times and what each load then does, and sends it', () => {
+      const { card, confirmed, findButton, render } = renderCard(
+        configurableNode({
+          lines: [HEATER, configurationLine()],
+          deadMan: { chosenS: 600, runningS: 30, isSettable: true },
+        }),
+      );
+
+      findButton('Send to node')?.click();
+      render();
+
+      expect(card.querySelector('.confirm')?.textContent).toContain(
+        'Holds each load as it is for 10 min after losing the server, instead of 30 s. Then Heater goes on, and Exhaust Fan goes off.',
+      );
+      expect(card.textContent).toContain(
+        'every claimed line goes to its cut-off state for a few seconds',
+      );
+
+      findButton('Send')?.click();
+      expect(confirmed[0].deadManS).toBe(600);
+    });
+
+    it('names only the time when the board already has its settings, and still sends both', () => {
+      const boardSettings = { isI2cOn: true, oneWirePin: 17 };
+      const { card, confirmed, findButton, render } = renderCard(
+        configurableNode(
+          {
+            boardSettings,
+            runningSend: configurationSend({ boardSettings }),
+            deadMan: { chosenS: 600, runningS: 30, isSettable: true },
+          },
+          {
+            board: boardReport({
+              nextBootLevels: [{ pin: 20, level: 1 }],
+              bootLevels: [{ pin: 20, level: 1 }],
+            }),
+          },
+        ),
+      );
+
+      findButton('Send to node')?.click();
+      render();
+
+      const question = card.querySelector('.confirm')?.textContent;
+      expect(question).toContain('for 10 min after losing the server');
+      expect(question).not.toContain('next reboot');
+      expect(question).not.toContain('boot settings');
+
+      findButton('Send')?.click();
+      expect(confirmed[0]).toMatchObject({ deadManS: 600, boardSettings });
+    });
+
+    it('drops the question when the time changes under it', () => {
+      const { findButton, render, setInput } = renderCard(configurableNode());
+      findButton('Send to node')?.click();
+      render();
+
+      setInput(
+        'node',
+        configurableNode({
+          deadMan: { chosenS: 600, runningS: 30, isSettable: true },
+        }),
+      );
+
+      expect(findButton('Send')).toBeUndefined();
+    });
+
+    it('says what an older agent will really do, and sends it no time', () => {
+      const { card, confirmed, findButton, render } = renderCard(
+        configurableNode({
+          deadMan: { chosenS: 600, runningS: null, isSettable: false },
+        }),
+      );
+
+      expect(card.textContent).toContain('holds each relay as it is for 30 s');
+      expect(card.textContent).toContain('too old to take another time');
+      expect(card.textContent).toContain('Update the agent');
+      expect(card.textContent).toContain('10 min saved here is not used');
+      expect(findButton('Set hold time')).toBeUndefined();
+
+      findButton('Send to node')?.click();
+      render();
+      expect(card.querySelector('.confirm')?.textContent).toContain(
+        'The 10 min saved here is not used',
+      );
+      findButton('Send')?.click();
+      expect(confirmed[0].deadManS).toBeNull();
+    });
+
+    it('cannot be set on a follower', () => {
+      const { card, findButton, setInput } = renderCard(configurableNode());
+      setInput('isFollower', true);
+
+      expect(findButton('Set hold time')).toBeUndefined();
+      expect(card.textContent).toContain('holds each relay as it is for 30 s');
+    });
+
+    it('lists the time each send carried', () => {
+      const { card, setInput } = renderCard(configurableNode());
+      setInput('sends', [
+        configurationSend({ id: 'send-2', revision: 2, deadManS: 600 }),
+        configurationSend(),
+      ]);
+
+      const [newest, oldest] = card.querySelectorAll('.send');
+      expect(newest.textContent).toContain('hold time 10 min');
+      expect(oldest.textContent).toContain('hold time 30 s, the default');
+    });
+
+    it('shows what a node set by hand reports, and offers nothing to set', () => {
+      const { card, findButton } = renderCard(
+        configurableNode({
+          takesConfig: false,
+          deadMan: { chosenS: null, runningS: 600, isSettable: false },
+        }),
+      );
+
+      expect(card.textContent).toContain(
+        'holds each relay as it is for 10 min',
+      );
+      expect(findButton('Set hold time')).toBeUndefined();
+    });
+
+    it('claims no time for a node that reports none and is set on the node itself', () => {
+      const { card } = renderCard(
+        configurableNode({
+          takesConfig: false,
+          deadMan: { chosenS: null, runningS: null, isSettable: false },
+        }),
+      );
+
+      expect(card.textContent).not.toContain('holds each relay');
+    });
   });
 
   it('says a node configured on the node itself takes nothing from here', () => {

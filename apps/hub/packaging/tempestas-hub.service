@@ -31,6 +31,8 @@ StandardError=journal
 
 PrivateTmp=yes
 ProtectSystem=strict
+# Where the hub asks for a Sync now and an upgrade; the dash, as the mirror and the upgrade unit may be absent.
+ReadWritePaths=-/var/lib/tempestas-mirror-sync/requests -/var/lib/tempestas-upgrade/requests
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes

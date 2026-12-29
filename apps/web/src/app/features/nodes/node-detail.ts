@@ -70,6 +70,11 @@ import {
   BoardSettingsDialog,
   type BoardSettingsDialogData,
 } from './board-settings-dialog';
+import {
+  HOLD_TIME_DIALOG_SIZE,
+  HoldTimeDialog,
+  type HoldTimeDialogData,
+} from './hold-time-dialog';
 import { NodeConfigurationCard } from './node-configuration-card';
 import { NodeUpdateCard, type UpdateConfirmation } from './node-update-card';
 import { buildNodeSensors, countQuietSensors } from './node-sensors';
@@ -298,6 +303,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
         [isSending]="isSendingConfiguration(shownNode)"
         (confirmed)="sendConfiguration(shownNode, $event)"
         (sensorEditRequested)="editSensor(shownNode)"
+        (holdTimeEditRequested)="editHoldTime(shownNode)"
       />
       <temp-node-board-card
         [node]="shownNode"
@@ -827,6 +833,18 @@ export class NodeDetail {
           data: { node, board: node.board, devices: this.devices() },
         },
       )
+      .afterClosed()
+      .subscribe((saved) => {
+        if (saved) this.liveNodes.refresh();
+      });
+  }
+
+  protected editHoldTime(node: Node): void {
+    this.dialog
+      .open<HoldTimeDialog, HoldTimeDialogData, Node>(HoldTimeDialog, {
+        ...HOLD_TIME_DIALOG_SIZE,
+        data: { node },
+      })
       .afterClosed()
       .subscribe((saved) => {
         if (saved) this.liveNodes.refresh();

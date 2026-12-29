@@ -45,6 +45,7 @@ import {
   markUnconfirmed,
   nextRevision,
   readBoardSettings,
+  readDeadMan,
   readSensorSettings,
   toNodeConfigurationSend,
 } from './node-configuration-rules';
@@ -112,16 +113,12 @@ export class NodeConfigurationsService
           await this.findLastRevision(node),
           node.configRevision,
         ),
-        sensor: intended.sensor,
-        lines: intended.lines,
-        ...(intended.boardSettings
-          ? { boardSettings: intended.boardSettings }
-          : {}),
+        ...intended,
       };
       const send = await this.recordSent(node, order);
       await this.publishOrMarkUnanswered(node, order, send);
       this.logger.warn(
-        `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind}, ${describeBoardSettings(order.boardSettings)} (${order.id})`,
+        `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind}, dead-man ${describeOrderedDeadMan(order)}, ${describeBoardSettings(order.boardSettings)} (${order.id})`,
       );
       this.changes.next(node.id);
     });
@@ -156,6 +153,7 @@ export class NodeConfigurationsService
           settingsProblem: node.settingsProblem,
           sensor: readSensorSettings(node),
           lines,
+          deadMan: readDeadMan(node),
           boardSettings: readBoardSettings(node),
           cannotSendBecause:
             findSendRefusal(node, lines, {
@@ -184,7 +182,7 @@ export class NodeConfigurationsService
 
   private async buildSendable(
     node: NodeEntity,
-  ): Promise<NodeConfigurationRequest> {
+  ): Promise<Required<NodeConfigurationRequest>> {
     const lines = buildConfigurationLines(
       await this.devices.find({ where: { nodeId: node.id } }),
     );
@@ -208,7 +206,8 @@ export class NodeConfigurationsService
         revision: order.revision,
         sensor: order.sensor,
         lines: order.lines,
-        boardSettings: order.boardSettings ?? null,
+        deadManS: order.deadManS,
+        boardSettings: order.boardSettings,
         outcome: NodeConfigurationOutcome.Sent,
         reason: null,
         refusedPins: [],
@@ -362,8 +361,12 @@ export class NodeConfigurationsService
   }
 }
 
+function describeOrderedDeadMan({ deadManS }: NodeConfigOrder): string {
+  return deadManS === null ? "the agent's default" : `${deadManS} s`;
+}
+
 // Its lines decide the levels written into the boot file, so the log names both.
-function describeBoardSettings(settings: BoardSettings | undefined): string {
+function describeBoardSettings(settings: BoardSettings | null): string {
   if (!settings) return 'no board settings';
   const oneWire =
     settings.oneWirePin === null ? 'off' : `on BCM ${settings.oneWirePin}`;

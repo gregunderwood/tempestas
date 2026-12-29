@@ -499,6 +499,19 @@ Enforced locally, counting server heartbeats, with no server involvement — it 
 the brain is gone entirely, which is the one case where nobody else can help. On expiry it
 drives every managed line to its **declared** safe level and alarms `DEADMAN_TRIPPED`.
 
+How long it waits is `deadman_s` in `agent.toml`, or `deadManS` in the leader's configuration, 30 s
+when neither says. The agent looks once per sample interval, so the lines move up to that much late.
+Its `hello` reports the time it runs as `deadManS`. The leader's is a whole number of seconds from
+30 to 900, and is saved as `leader_deadman_s`, not `deadman_s`: an agent from before contract 1.7
+knows only the second, so rolled back it runs its default, which is what the leader then says of it.
+A saved file without it, from an older agent, runs the default too.
+
+`tools/dead-man-bench.sh` shows it on simulated GPIO against a throwaway broker: it sends a 60 s
+dead-man, stops the heartbeats, and prints each line's level past the old 30 s, just before 60 s and
+after it, then the same again after a restart from the saved settings. `--full` holds for the
+pumphouse's 600 s and takes about 25 minutes. A simulated line reads unknown until it is driven, so a restart's
+own claim at the cut-off level is held by the GPIO tests, not shown there.
+
 The config **refuses to start** if any managed line has no declared safe level. A line nobody
 has decided about is not acceptable on a board where one of them is a propane burner.
 
@@ -536,6 +549,10 @@ in the same shape as the upgrade unit:
   two backups sit beside it as well:
   - `config.txt.before-tempestas`, the file before the first write, never overwritten;
   - `config.txt.tempestas-previous`, the file before the last write.
+- **Settings already in the file write nothing.** Every configuration asks for a write, so the helper
+  compares first and answers `unchanged`: the file, both backups and "reboot needed" stay as they are.
+- **An older agent leaves the block alone.** Rolled back to before contract 1.8, the agent skips
+  `board_settings` in its saved file and asks for no write, so the block stays as last written.
 - **To put a box right**, copy `config.txt.before-tempestas` over `config.txt` and restart. If the Pi
   does not start, put its card in another computer: the boot partition is the one any of them can
   read. That undoes everything tempestas wrote; to undo only the last write, copy
@@ -549,7 +566,7 @@ in the same shape as the upgrade unit:
 
 `tools/board-settings-bench.sh` runs the built package under systemd in a container, with a FAT
 image for a boot partition and a stand-in for the reboot, and prints the file's difference at each
-step.
+step. It also sends a new dead-man alone, and checks that nothing in the boot partition changed.
 
 ## The sensor
 

@@ -1,5 +1,5 @@
 import {
-  NO_STARTING_STATE,
+  EMPTY_STARTING_STATE,
   SIMULATED_PI,
   addLoads,
   readStartingState,
@@ -15,7 +15,7 @@ const RESTORED_DEVICE_PREFIX = 'Walkthrough';
 const LOAD_NAMES = ['Heat tape', 'Heater', 'Exhaust fan'];
 const ONE_WIRE_PIN = 17;
 
-let startingState: StartingState = NO_STARTING_STATE;
+let startingState: StartingState = EMPTY_STARTING_STATE;
 
 walkthrough({
   name: 'turn-on-one-wire-on-the-stack',

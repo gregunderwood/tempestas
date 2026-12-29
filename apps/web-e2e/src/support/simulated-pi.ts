@@ -24,6 +24,7 @@ interface NodeSummary {
   configuration: {
     sensor: SensorSettings;
     lines: { pin: number; failsafe: number | null }[];
+    deadMan: { chosenS: number | null };
     boardSettings: BoardSettings | null;
   };
 }
@@ -31,12 +32,14 @@ interface NodeSummary {
 export interface StartingState {
   pins: number[];
   sensor: SensorSettings;
+  chosenDeadManS: number | null;
   boardSettings: BoardSettings | null;
 }
 
-export const NO_STARTING_STATE: StartingState = {
+export const EMPTY_STARTING_STATE: StartingState = {
   pins: [],
   sensor: { kind: 'none' },
+  chosenDeadManS: null,
   boardSettings: null,
 };
 
@@ -67,6 +70,7 @@ export async function readStartingState(
   return {
     pins: capabilities.gpio?.pins ?? [],
     sensor: configuration.sensor,
+    chosenDeadManS: configuration.deadMan.chosenS,
     boardSettings: configuration.boardSettings,
   };
 }
@@ -85,7 +89,7 @@ export async function addLoadWithoutCutOffChoice(
   });
 }
 
-// A node claims only what it was last sent, so sim-pi is sent its starting pins and sensor back.
+// A node claims only what it was last sent, so sim-pi is sent its starting pins, sensor, dead-man and buses back.
 export async function sendStartingStateBack(
   stackApi: StackApi,
   browser: Browser,
@@ -131,12 +135,13 @@ export async function addLoads(
 
 async function restoreSettings(
   stackApi: StackApi,
-  { sensor, boardSettings }: StartingState,
+  { sensor, chosenDeadManS, boardSettings }: StartingState,
 ): Promise<void> {
   const { id } = await findSimulatedPi(stackApi);
   const hadNoSensor = sensor.kind === 'none';
   await stackApi.put(`/api/nodes/${id}`, {
     sensorSettings: hadNoSensor ? null : sensor,
+    deadManS: chosenDeadManS,
     ...(boardSettings ? { boardSettings } : {}),
   });
 }
@@ -146,9 +151,8 @@ async function sendConfiguration(stackApi: StackApi): Promise<void> {
   await stackApi.post(`/api/nodes/${id}/configuration`, {
     sensor: configuration.sensor,
     lines: configuration.lines.map(({ pin, failsafe }) => ({ pin, failsafe })),
-    ...(configuration.boardSettings
-      ? { boardSettings: configuration.boardSettings }
-      : {}),
+    deadManS: configuration.deadMan.chosenS,
+    boardSettings: configuration.boardSettings,
   });
 }
 
