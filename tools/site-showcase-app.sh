@@ -14,4 +14,5 @@ readonly CHECKOUT="${PTAH_CHECKOUT:?$USAGE}"
 cd "$CHECKOUT"
 NX_WORKSPACE_ROOT_PATH="$CHECKOUT" NX_DAEMON=false npx nx build site
 cd apps/site
-exec npx astro preview --port "$WEB_PORT"
+# Without --ignore-lock, Astro detaches the server when an AI agent runs it, and ptah cannot stop it.
+exec npx astro preview --port "$WEB_PORT" --ignore-lock
