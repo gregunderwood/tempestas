@@ -5,7 +5,7 @@ import {
   AddPinTransitions1789170000000,
   AddSensorCalibrations1797909521564,
   AddStaleSensorPeriods1795905221325,
-  AddZoneRuleChanges1798337772942,
+  AddZoneRuleChanges1798600000000,
   InitialSchema1788917132521,
 } from '..';
 
@@ -213,7 +213,7 @@ export const ROWS_ADDED_AFTER = new Map<string, Statement[]>([
     ],
   ],
   [
-    AddZoneRuleChanges1798337772942.name,
+    AddZoneRuleChanges1798600000000.name,
     [
       {
         sql: `INSERT INTO zone_rule_changes (id, zone_id, template, rules_config_before, rules_config_after, changed_from, changed_at)

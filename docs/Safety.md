@@ -202,7 +202,9 @@ applied to a greenhouse whose burner is on leaves the burner on with no rule. Te
 a zone is written with, never how a written zone runs: the engine and its stale handling are not
 changed by them. A role a template owns that has no sensor is decided by its `onStale` as any
 owned role is (see [Layer 1](#layer-1--server-side-stale-sensor)), so Frost protection
-applied before its probe exists runs both loads. See [Rules and Climate](Rules%20and%20Climate.md#rule-templates).
+applied before its probe exists runs both loads. A template does not set how long a node holds its
+lines when the leader goes quiet: that is 30 s until it is set and sent from the node's own page (see
+[Layer 2](#layer-2--node-side-dead-man)). See [Rules and Climate](Rules%20and%20Climate.md#rule-templates).
 
 ## The admission gate
 

@@ -12,7 +12,7 @@ import {
   AddPinTransitions1789170000000,
   AddSensorCalibrations1797909521564,
   AddStaleSensorPeriods1795905221325,
-  AddZoneRuleChanges1798337772942,
+  AddZoneRuleChanges1798600000000,
   HumidityIsOptional1794977000000,
   InitialSchema1788917132521,
   RuleKindsPerRole1794975900000,
@@ -332,7 +332,7 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
       },
     ],
     [
-      AddZoneRuleChanges1798337772942.name,
+      AddZoneRuleChanges1798600000000.name,
       {
         statements: [
           {

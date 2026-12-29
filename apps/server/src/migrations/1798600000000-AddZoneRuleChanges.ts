@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * config it replaced and the address it came from. Reverting drops the log; the zones keep the
  * rules last applied.
  */
-export class AddZoneRuleChanges1798337772942 implements MigrationInterface {
-  name = 'AddZoneRuleChanges1798337772942';
+export class AddZoneRuleChanges1798600000000 implements MigrationInterface {
+  name = 'AddZoneRuleChanges1798600000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
