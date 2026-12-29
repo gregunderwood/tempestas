@@ -27,22 +27,22 @@ const FAILURES = [
   {
     happens: 'A box loses its controller',
     response:
-      'Its relays go to the safe position you chose for each one. For a frost heater, that can be on.',
+      'Its relays stay as they are for a set time, from 30 seconds to 15 minutes. Then each goes to the safe position you chose for it. For a frost heater, that can be on.',
   },
   {
     happens: 'A box drops off the network',
     response:
-      'Its equipment shows as unknown, not off. Nobody is told a burner is idle on a guess.',
+      'You see that it is offline, and its history marks that time as unknown, not off. Its devices still show the last state it reported.',
   },
   {
     happens: 'A box comes back',
     response:
-      'It is never handed an old command. Its rules decide again from fresh readings.',
+      'It is never handed an old command. Rules decide again from fresh readings. A device you run by hand stays in its safe position, if it went there, until you switch it.',
   },
   {
-    happens: 'The CO₂ sensor dies',
+    happens: 'A CO₂ reading is missing',
     response:
-      'No reading is never treated as zero, so the generator does not run all day chasing it.',
+      'It is never treated as zero, so it cannot start the generator by day. If the whole sensor goes quiet, the first line here applies.',
   },
   {
     happens: 'A strange box appears',
@@ -92,17 +92,18 @@ const FAILURES = [
 
     <main id="main">
       <section class="section band">
-        <h2>See what it sees, and why it acted</h2>
+        <h2>See what it sees, and what it did</h2>
         <p>
-          The dashboard runs in a browser on your own network. Every rule shows what it decided and the reading behind it.
+          The dashboard runs in a browser on your own network. Each zone shows its readings and what its rules decided.
         </p>
         <Image
           class="screen"
           src={dashboard}
-          alt="The dashboard: all zones running normally, each rule’s reading and decision, and two boxes with live temperature, humidity and CO₂."
+          alt="The dashboard: the CO₂ generator is on because CO₂ is below its threshold, the heaters are off, and two boxes show live temperature, humidity and CO₂."
           widths={[640, 1200, 2000]}
           sizes="(min-width: 76rem) 72rem, 92vw"
           loading="eager"
+          decoding="sync"
         />
         <p class="note">Shown on the built-in simulator, not a real greenhouse.</p>
       </section>
@@ -156,6 +157,7 @@ const FAILURES = [
           widths={[480, 900, 1600]}
           sizes="(min-width: 60rem) 40rem, 92vw"
           loading="eager"
+          decoding="sync"
         />
       </section>
 
@@ -177,7 +179,11 @@ const FAILURES = [
           <div>
             <h3>Still being built</h3>
             <ul>
-              <li>Choosing a zone’s rules in the web app</li>
+              <li>
+                Turning on a zone’s rules in the web app. Until then a new zone
+                takes readings and you switch its devices yourself: rules change
+                only in the database.
+              </li>
               <li>Alerts on your phone</li>
               <li>A second controller that takes over from the first</li>
               <li>A step-by-step install guide</li>
@@ -194,8 +200,7 @@ const FAILURES = [
         <p>
           The source is public. You can read it, change it and run your own
           greenhouses on it at no charge, including a business’s. It is source
-          available, not open source: selling tempestas itself, as a service or
-          with hardware, can need a{' '}
+          available, not open source: making money from tempestas itself, by hosting it for others, selling hardware with it, or selling installation and support, can need a{' '}
           <a href={COMMERCIAL_LICENCE_URL}>commercial licence</a>. The{' '}
           <a href={LICENCE_URL}>Business Source License 1.1</a> is what counts.
         </p>
@@ -213,6 +218,7 @@ const FAILURES = [
 
 <style>
   .hero {
+    --focus-ring: var(--ember);
     padding-block: 1.5rem clamp(2.5rem, 6vw, 4.5rem);
     background: linear-gradient(165deg, var(--night-deep), var(--night) 55%, var(--dusk));
     color: #fff;

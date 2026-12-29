@@ -3,10 +3,14 @@ import { join, relative } from 'node:path';
 
 const LINK_PATTERN = /\s(?:href|src)="([^"]*)"/g;
 const ID_PATTERN = /\sid="([^"]*)"/g;
-const PLACEHOLDER_ORIGIN = 'https://built-site.invalid';
+const SOURCE_SET_PATTERN = /\ssrcset="([^"]*)"/g;
+const CANONICAL_TAG_PATTERN = /<link rel="canonical"[^>]*>/g;
+const SITE_ORIGIN = 'https://tempestas.ca';
 
 export function findBrokenLinks(siteFolder) {
-  return listPages(siteFolder).flatMap((page) =>
+  const pages = listPages(siteFolder);
+  if (pages.length === 0) throw new Error(`${siteFolder} holds no pages.`);
+  return pages.flatMap((page) =>
     listInternalLinks(siteFolder, page)
       .filter((link) => !doesLinkResolve(siteFolder, link.address))
       .map((link) => ({ page: relative(siteFolder, page), link: link.text })),
@@ -22,11 +26,21 @@ function listPages(siteFolder) {
 function listInternalLinks(siteFolder, page) {
   const pageAddress = new URL(
     relative(siteFolder, page).replace(/index\.html$/, ''),
-    `${PLACEHOLDER_ORIGIN}/`,
+    `${SITE_ORIGIN}/`,
   );
-  return [...readFileSync(page, 'utf8').matchAll(LINK_PATTERN)]
-    .map(([, text]) => ({ text, address: new URL(text, pageAddress) }))
-    .filter((link) => link.address.origin === PLACEHOLDER_ORIGIN);
+  return listLinkTexts(
+    readFileSync(page, 'utf8').replaceAll(CANONICAL_TAG_PATTERN, ''),
+  )
+    .map((text) => ({ text, address: new URL(text, pageAddress) }))
+    .filter((link) => link.address.origin === SITE_ORIGIN);
+}
+
+function listLinkTexts(html) {
+  const links = [...html.matchAll(LINK_PATTERN)].map(([, text]) => text);
+  const imageCandidates = [...html.matchAll(SOURCE_SET_PATTERN)]
+    .flatMap(([, sourceSet]) => sourceSet.split(','))
+    .map((candidate) => candidate.trim().split(/\s+/)[0]);
+  return [...links, ...imageCandidates];
 }
 
 function doesLinkResolve(siteFolder, address) {

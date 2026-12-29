@@ -3,8 +3,8 @@ title: Try it with no hardware
 description: Run tempestas on your own computer with two simulated boxes, and switch a simulated relay.
 ---
 
-Tempestas has a simulator built in. It stands in for two boxes with sensors and relays, so you can
-see the whole system work before you buy anything. The simulator cannot reach real hardware.
+Tempestas has a simulator built in. It stands in for two boxes with sensors, one of them
+with relays, so you can see the whole system work before you buy anything. The simulator cannot reach real hardware.
 
 This way of running it is for trying it out and for working on the code. It is not how you install
 it on a Raspberry Pi.
@@ -72,7 +72,7 @@ Within about ten seconds, **Dashboard** shows the box's temperature, humidity an
    | **Name**                                      | `Fan`                     |
    | **Node**                                      | `sim-pi`                  |
    | **Role**                                      | Exhaust fan               |
-   | **GPIO pin**                                  | `5`                       |
+   | **GPIO pin**                                  | `6`                       |
    | **On level**                                  | Low (0): active-low relay |
    | **While the node is cut off from the server** | Off                       |
 

@@ -55,7 +55,7 @@ function nameClockHour(hour: number): string {
   <svg
     viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
     role="img"
-    aria-label={`A simulated winter night. Outside falls to minus 11 degrees. The heater comes on below ${PUMPHOUSE_HEATER_RULE.onBelowCelsius} degrees and goes off above ${PUMPHOUSE_HEATER_RULE.offAboveCelsius}, ${heaterRuns.length} times, and inside stays above freezing.`}
+    aria-label={`A simulated winter night. Outside falls to minus 11 degrees. The heater comes on below ${PUMPHOUSE_HEATER_RULE.onBelowCelsius} degrees and goes off above ${PUMPHOUSE_HEATER_RULE.offAboveCelsius} degrees. It runs ${heaterRuns.length} times, and inside stays above freezing.`}
   >
     {
       heaterRuns.map((run) => (
