@@ -28,13 +28,13 @@ page parts, the demos, and the scenario comparison.
 
 - **The plugin** is declared in [../.claude/settings.json](../.claude/settings.json), so a session
   in any checkout or worktree is offered it once the folder is trusted. Install it once per
-  machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the private
-  `gregunderwood/ptah` repo, fetched with your own git credentials.
+  machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the
+  `gregunderwood/ptah` repo.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.8.0`, which puts `ptah` on your `PATH`. ptah is
-  private and stays out of CI, so no workflow needs a token for it. Run it as `ptah`, not
-  `npx ptah`: without the global install, `npx` fetches an unrelated public package of that name.
-- **Both are pinned to the same ptah release**, `v0.8.0`: the tools by the tag you install, and the
+  `npm install -g github:gregunderwood/ptah#v0.8.1`, which puts `ptah` on your `PATH`. ptah
+  stays out of CI, so no workflow installs or runs it. Run it as `ptah`, not `npx ptah`: without
+  the global install, `npx` fetches an unrelated package of that name.
+- **Both are pinned to the same ptah release**, `v0.8.1`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
   the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
   in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
@@ -317,6 +317,18 @@ with a live code on screen, so publish it only once that code has been used or h
 ```bash
 TEMPESTAS_DEMO_JOINING_BOX=<name> ptah walkthrough --local --box http://taldain:7000 add-a-box
 ```
+
+Chapter 8 opens with `set-the-dead-man`, which claims the pumphouse's heater and heat tape, on while
+cut off, and sets their node to hold for 10 minutes. That node is another box joined to the dev box's
+server, so the address does not name it; `TEMPESTAS_DEMO_NODE` does, and the demo refuses to start
+without it:
+
+```bash
+TEMPESTAS_DEMO_NODE=<node slug> ptah walkthrough --local --box http://taldain:7000 set-the-dead-man
+```
+
+Its scenes are shared with the stack walkthrough `set-the-dead-man-on-the-stack`, in
+[../apps/web-e2e/src/support/set-the-dead-man.ts](../apps/web-e2e/src/support/set-the-dead-man.ts).
 
 ## Comparing scenarios
 

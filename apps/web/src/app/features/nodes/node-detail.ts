@@ -64,6 +64,11 @@ import { RelayStatePipe } from '../../shared/relay-state';
 import { LONGEST_TIMEOUT_MILLISECONDS } from '../../shared/time';
 import { isFollowing } from '../../shared/leadership';
 import { isHeldOffByInterlock } from '../devices/device-hold';
+import {
+  HOLD_TIME_DIALOG_SIZE,
+  HoldTimeDialog,
+  type HoldTimeDialogData,
+} from './hold-time-dialog';
 import { NodeConfigurationCard } from './node-configuration-card';
 import { NodeUpdateCard, type UpdateConfirmation } from './node-update-card';
 import { buildNodeSensors, countQuietSensors } from './node-sensors';
@@ -286,6 +291,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
         [isSending]="isSendingConfiguration(shownNode)"
         (confirmed)="sendConfiguration(shownNode, $event)"
         (sensorEditRequested)="editSensor(shownNode)"
+        (holdTimeEditRequested)="editHoldTime(shownNode)"
       />
     }
 
@@ -788,6 +794,18 @@ export class NodeDetail {
         SensorSettingsDialog,
         { ...SENSOR_SETTINGS_DIALOG_SIZE, data: { node } },
       )
+      .afterClosed()
+      .subscribe((saved) => {
+        if (saved) this.liveNodes.refresh();
+      });
+  }
+
+  protected editHoldTime(node: Node): void {
+    this.dialog
+      .open<HoldTimeDialog, HoldTimeDialogData, Node>(HoldTimeDialog, {
+        ...HOLD_TIME_DIALOG_SIZE,
+        data: { node },
+      })
       .afterClosed()
       .subscribe((saved) => {
         if (saved) this.liveNodes.refresh();

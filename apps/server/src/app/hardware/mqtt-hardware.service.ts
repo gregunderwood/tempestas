@@ -92,6 +92,8 @@ const WARN_THROTTLE_MS = 5 * 60 * 1000;
 const CONFLICT_ALARM_WINDOW_MS = 10_000;
 const RECONNECT_PERIOD_MS = 2_000;
 const CONNECT_TIMEOUT_MS = 10_000;
+// Outlasts one reconnect, so a broker that is only restarting still hears the server go.
+export const GOODBYE_DEADLINE_MS = RECONNECT_PERIOD_MS + 1_000;
 export const DEFAULT_MQTT_URL = 'mqtt://127.0.0.1:1883';
 const SUBSCRIBE_OPTIONS = { qos: 1 } as const;
 const CLEAR_RETAINED_OPTIONS = { qos: 1, retain: true } as const;
@@ -201,9 +203,7 @@ export class MqttHardwareService
     this.client = null;
     if (!client) return;
 
-    // Explicit, because a graceful disconnect fires no will.
-    await this.announceServerStatus(client, 'offline');
-    await client.endAsync();
+    await this.sayGoodbye(client);
   }
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
@@ -309,6 +309,7 @@ export class MqttHardwareService
   ): void {
     client.on('connect', () => {
       this.logger.log(`Connected to ${url} as ${clientId}`);
+      if (this.isStopping(client)) return;
       this.restartHelloWaits();
       void this.subscribeThenAskForHellos(client);
       this.startHeartbeat();
@@ -331,6 +332,7 @@ export class MqttHardwareService
     await this.subscribeToAllNodes(client);
     // Queued while disconnected, it would replay ahead of the next connect's subscribe.
     if (!this.isStillConnectedAs(client, connectNumber)) return;
+    if (this.isStopping(client)) return;
     await this.askEveryNodeForHello(client);
   }
 
@@ -338,7 +340,7 @@ export class MqttHardwareService
   private async askEveryNodeForHello(client: MqttClient): Promise<void> {
     if (this.isLeader) {
       // Even after a refused subscribe: the server is connected and heartbeating, and a retained `offline` says not.
-      await this.announceServerStatus(client, 'online');
+      await this.announceOnline(client);
       return;
     }
     await this.requestHellos(client);
@@ -366,6 +368,11 @@ export class MqttHardwareService
     return client.connected && connectNumber === this.connectCount;
   }
 
+  // A broker that comes back during the goodbye must not hear `online` after `offline`.
+  private isStopping(client: MqttClient): boolean {
+    return client !== this.client;
+  }
+
   private async subscribeToAllNodes(client: MqttClient): Promise<void> {
     try {
       await client.subscribeAsync(mqttTopics.allNodes, SUBSCRIBE_OPTIONS);
@@ -375,6 +382,28 @@ export class MqttHardwareService
         `Failed to subscribe to ${mqttTopics.allNodes}, so no hello or reading will arrive: ${describeError(error)}`,
       );
     }
+  }
+
+  private async sayGoodbye(client: MqttClient): Promise<void> {
+    try {
+      await rejectAfter(
+        this.goOfflineThenDisconnect(client),
+        GOODBYE_DEADLINE_MS,
+        `the broker did not answer within ${GOODBYE_DEADLINE_MS}ms`,
+      );
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not say goodbye to the broker, so it is left to publish the will: ${describeError(error)}`,
+      );
+      // Forced, because a graceful disconnect fires no will.
+      client.end(true);
+    }
+  }
+
+  // Explicit, because a graceful disconnect fires no will.
+  private async goOfflineThenDisconnect(client: MqttClient): Promise<void> {
+    if (this.isLeader) await this.publishServerStatus(client, 'offline');
+    await client.endAsync();
   }
 
   private stopHeartbeat(): void {
@@ -882,22 +911,26 @@ export class MqttHardwareService
   }
 
   // Leader only, like the will: a follower's retained status would speak for the server nodes obey.
-  private async announceServerStatus(
+  private async announceOnline(client: MqttClient): Promise<void> {
+    if (!this.isLeader) return;
+    try {
+      await this.publishServerStatus(client, 'online');
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not announce the server as online: ${describeError(error)}`,
+      );
+    }
+  }
+
+  private async publishServerStatus(
     client: MqttClient,
     state: 'online' | 'offline',
   ): Promise<void> {
-    if (!this.isLeader) return;
-    try {
-      await client.publishAsync(
-        mqttTopics.serverStatus,
-        JSON.stringify(buildStatus('server', state, this.clock.now())),
-        mqttQos.serverStatus,
-      );
-    } catch (error: unknown) {
-      this.logger.warn(
-        `Could not announce the server as ${state}: ${describeError(error)}`,
-      );
-    }
+    await client.publishAsync(
+      mqttTopics.serverStatus,
+      JSON.stringify(buildStatus('server', state, this.clock.now())),
+      mqttQos.serverStatus,
+    );
   }
 
   private startHeartbeat(): void {
@@ -949,7 +982,7 @@ export class MqttHardwareService
     this.logger.warn(
       `No hello from ${overdueNodes.join(', ')} for ${HELLO_WAIT_BEFORE_ASKING_AGAIN_MS / 1000}s, and commands wait for one; announcing the server online again to draw it`,
     );
-    void this.announceServerStatus(client, 'online');
+    void this.announceOnline(client);
   }
 
   private isHelloOverdue(nodeId: NodeId, heartbeats: number): boolean {

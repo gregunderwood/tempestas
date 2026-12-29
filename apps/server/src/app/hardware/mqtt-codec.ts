@@ -240,6 +240,7 @@ export function decodeHello(
       updatesThrough: isUpdatesThrough(payload.updatesThrough)
         ? payload.updatesThrough
         : null,
+      deadManS: readDeadMan(payload.deadManS),
       receivedAt,
     },
   };
@@ -247,6 +248,12 @@ export function decodeHello(
 
 function readConfigRevision(revision: unknown): number | null {
   return isPositiveWholeNumber(revision) ? revision : null;
+}
+
+function readDeadMan(deadManS: unknown): number | null {
+  const isDuration =
+    typeof deadManS === 'number' && Number.isFinite(deadManS) && deadManS >= 0;
+  return isDuration ? deadManS : null;
 }
 
 function readConfigId(configId: unknown): string | null {
@@ -539,6 +546,7 @@ export function buildNodeConfig(
     revision: order.revision,
     sensor: order.sensor,
     lines: order.lines,
+    ...(order.deadManS === null ? {} : { deadManS: order.deadManS }),
   };
 }
 

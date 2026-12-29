@@ -89,6 +89,7 @@ play_scenario() {
     "$checkout/tools/sandbox/scenario.sh" "$HEAD_SCENARIOS_DIR/$scenario.toml" --name "$environment_name" \
     2>&1 | tee "$log_file" || exit_code=${PIPESTATUS[0]}
   local seconds=$(( $(date +%s) - started_at ))
+  take_down_environment "$checkout" "$label"
   local report_dir
   report_dir="$(find_new_report_dir "$checkout" "$environment_name" "$scenario" "$started_marker")"
   echo "$TOOL_NAME: $scenario on the $(describe_side "$label") took ${seconds} s and exited $exit_code" >&2
@@ -106,10 +107,11 @@ describe_side() {
 # Only a report written since this side started, so an earlier run's report is never mistaken for this one.
 find_new_report_dir() {
   local checkout=$1 environment_name=$2 scenario=$3 started_marker=$4
-  local runs_dir="${TEMPESTAS_SANDBOX_RUNS:-$checkout/tools/sandbox/run}"
-  find "$runs_dir/$environment_name/scenarios" -mindepth 1 -maxdepth 1 -type d \
+  find "$(runs_dir_of "$checkout")/$environment_name/scenarios" -mindepth 1 -maxdepth 1 -type d \
     -name "$scenario-*" -newer "$started_marker" 2>/dev/null | sort | tail -n 1
 }
+
+runs_dir_of() { echo "${TEMPESTAS_SANDBOX_RUNS:-$1/tools/sandbox/run}"; }
 
 stage_side_files() {
   local report_dir=$1 scenario=$2 label=$3
@@ -173,16 +175,17 @@ exit_with_head_verdict() {
   fi
 }
 
-# scenario.sh takes its environment down as it exits; this covers a run stopped part-way through.
 take_down_environments() {
   take_down_environment "$BASE_CHECKOUT" base
   take_down_environment "$REPO_ROOT" head
 }
 
+# Always this checkout's down.sh, on that side's runs: a base's own may leave a hung server holding its slot.
 take_down_environment() {
   local checkout=$1 label=$2
-  [[ -n "$checkout" && -x "$checkout/tools/sandbox/down.sh" ]] || return 0
-  "$checkout/tools/sandbox/down.sh" --name "$ENVIRONMENT_PREFIX-$label" >/dev/null 2>&1 || true
+  [[ -n "$checkout" ]] || return 0
+  TEMPESTAS_SANDBOX_RUNS="$(runs_dir_of "$checkout")" \
+    "$REPO_ROOT/tools/sandbox/down.sh" --name "$ENVIRONMENT_PREFIX-$label" >&2 || true
 }
 
 # Before the stack is held, the environments may be another run's in this checkout, so only the work dir goes.

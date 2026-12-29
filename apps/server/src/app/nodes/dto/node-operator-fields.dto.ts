@@ -48,4 +48,8 @@ export abstract class NodeOperatorFieldsDto {
   @IsOptional()
   @IsObject()
   sensorSettings?: NodeConfigSensor | null;
+
+  // Its bounds and type are checked by the service, against the ones the agent mirrors.
+  @IsOptional()
+  deadManS?: number | null;
 }
