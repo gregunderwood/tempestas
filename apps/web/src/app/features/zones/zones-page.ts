@@ -35,8 +35,8 @@ import {
   APPLY_TEMPLATE_DIALOG_SIZE,
   ApplyTemplateDialog,
   type ApplyTemplateDialogData,
-  type RelaysByRole,
 } from './apply-template-dialog';
+import type { RelaysByRole } from './dropped-device-words';
 import { ZoneRuleChanges } from './zone-rule-changes';
 import type {
   AppliedRuleTemplate,

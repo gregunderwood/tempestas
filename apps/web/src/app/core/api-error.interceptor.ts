@@ -16,6 +16,7 @@ const UNREACHABLE_MESSAGE =
 const EXPECTED_REFUSAL_CODES: ReadonlySet<ApiErrorCode> = new Set([
   ApiErrorCode.DeviceAlreadyOn,
   ApiErrorCode.DeviceAlreadyOff,
+  ApiErrorCode.HeatNotConfirmedOn,
   ApiErrorCode.DeviceCooldown,
   ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor,
 ]);
