@@ -552,6 +552,10 @@ in the same shape as the upgrade unit:
 - **Settings already in the file write nothing.** Every configuration asks for a write, so the helper
   compares first and answers `unchanged`: the file, both backups and "reboot needed" stay as they are.
 - **An older agent leaves the block alone.** Rolled back to before contract 1.8, the agent skips
+- **A level set by hand counts only when it is sure.** The line must make the pin an output at one
+  level, with nothing beside that but a pull, and no other line by hand may set the pin to anything
+  else. Otherwise the helper refuses the write, and the report leaves the level out. The lines are
+  read as they are now, so one edited since the boot is reported as if this boot had started with it.
   `board_settings` in its saved file and asks for no write, so the block stays as last written.
 - **To put a box right**, copy `config.txt.before-tempestas` over `config.txt` and restart. If the Pi
   does not start, put its card in another computer: the boot partition is the one any of them can

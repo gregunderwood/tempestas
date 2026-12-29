@@ -31,6 +31,7 @@ GPIO_LINE_START = re.compile(r"^gpio\s*=")
 GPIO_LINE = re.compile(r"^gpio\s*=\s*(?P<pins>[\d,\s-]+?)\s*=\s*(?P<options>[a-z0-9,\s]+)$")
 PIN_RANGE = re.compile(r"^(?P<first>\d{1,2})(?:-(?P<last>\d{1,2}))?$")
 OUTPUT_OPTION = "op"
+PULL_OPTIONS = frozenset({"pu", "pd", "pn"})
 LEVEL_OPTIONS = {"dl": 0, "dh": 1}
 OPTION_OF_LEVEL = {level: option for option, level in LEVEL_OPTIONS.items()}
 LEVEL_NAMES = {0: "low", 1: "high"}
@@ -90,6 +91,7 @@ class HandSetPins:
     line: HandSetLine
     pins: tuple[int, ...]
     is_output: bool
+    # None unless the line is sure to hold one: an option such as a later "ip" may undo it.
     level: int | None
 
 
@@ -115,14 +117,30 @@ class HandSetBoard:
 
     @property
     def boot_levels(self) -> dict[int, int]:
-        return {
+        named_levels = {
             pin: hand_set.level
             for hand_set in self.pins
-            if hand_set.line.applies_to_every_board
-            and hand_set.is_output
-            and hand_set.level is not None
+            if hand_set.line.applies_to_every_board and hand_set.level is not None
             for pin in hand_set.pins
         }
+        return self.keep_undisputed_levels(named_levels)
+
+    def keep_undisputed_levels(self, levels: dict[int, int]) -> dict[int, int]:
+        """Without those another line by hand, filtered or not, sets to anything else."""
+        return {
+            pin: level
+            for pin, level in levels.items()
+            if all(hand_set.level == level for hand_set in self.pins if pin in hand_set.pins)
+        }
+
+    def find_sure_levels(self, written_levels: dict[int, int]) -> dict[int, int]:
+        """The levels these lines and tempestas's block are sure to hold between them."""
+        hand_set_levels = {
+            pin: level
+            for pin, level in self.boot_levels.items()
+            if written_levels.get(pin, level) == level
+        }
+        return {**hand_set_levels, **self.keep_undisputed_levels(written_levels)}
 
 
 def render_boot_file(original: bytes, settings: BoardSettings) -> bytes:
@@ -319,13 +337,23 @@ def read_hand_set_pins(line: HandSetLine) -> HandSetPins:
     match = GPIO_LINE.match(text)
     if match is None:
         raise build_unreadable_gpio_refusal(line)
-    options = [option.strip() for option in match["options"].split(",")]
-    levels = [LEVEL_OPTIONS[option] for option in options if option in LEVEL_OPTIONS]
+    options = frozenset(option.strip() for option in match["options"].split(","))
     return HandSetPins(
         line=line,
         pins=read_pin_list(match["pins"], line),
         is_output=OUTPUT_OPTION in options,
-        level=levels[-1] if levels else None,
+        level=read_sure_level(options),
+    )
+
+
+def read_sure_level(options: frozenset[str]) -> int | None:
+    return next(
+        (
+            level
+            for option, level in LEVEL_OPTIONS.items()
+            if options - PULL_OPTIONS == {OUTPUT_OPTION, option}
+        ),
+        None,
     )
 
 
@@ -428,7 +456,7 @@ def refuse_disagreeing_levels(settings: BoardSettings, hand_set: HandSetBoard) -
             level = settings.boot_levels.get(pin)
             if level is None:
                 continue
-            if not hand_set_pins.is_output or hand_set_pins.level != level:
+            if hand_set_pins.level != level:
                 raise build_hand_set_refusal(
                     hand_set_pins.line, describe_disagreeing_level(hand_set_pins, pin, level)
                 )
@@ -436,8 +464,8 @@ def refuse_disagreeing_levels(settings: BoardSettings, hand_set: HandSetBoard) -
 
 def describe_disagreeing_level(hand_set_pins: HandSetPins, pin: int, cut_off_level: int) -> str:
     cut_off_name = LEVEL_NAMES[cut_off_level]
-    if not hand_set_pins.is_output or hand_set_pins.level is None:
-        return f"it does not hold BCM {pin} {cut_off_name}, its cut-off level, while the Pi boots"
+    if hand_set_pins.level is None:
+        return f"it may not hold BCM {pin} {cut_off_name}, its cut-off level, while the Pi boots"
     return (
         f"it holds BCM {pin} {LEVEL_NAMES[hand_set_pins.level]} while the Pi boots, "
         f"and its cut-off level is {cut_off_name}"

@@ -250,8 +250,8 @@ the leader's login can do, so the node holds these lines itself:
   `dtparam=i2c_arm=on`, `dtoverlay=w1-gpio,gpiopin=<pin>` and `gpio=<pin>=op,dh` or `op,dl`, between
   its own markers at the end of the file, and keeps every other byte. It refuses, changing nothing,
   a pin off the header, a bus on a claimed line, a line with no level, damaged or repeated markers,
-  and any line set by hand that disagrees, which it names. A bus set by hand under a filter such as
-  `[pi4]` counts as on, since the filter may match this board. See
+  and any line set by hand that disagrees or may not hold its level, which it names. A bus set by
+  hand under a filter such as `[pi4]` counts as on, since the filter may match this board. See
   [the board helper](Infrastructure/Linux%20Agent.md#the-board-helper).
 - **Only a confirmed configuration writes it.** An install, an upgrade and an agent start never do,
   so a node whose lines were claimed before this release gets its boot levels from one more send. A

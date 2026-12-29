@@ -77,6 +77,9 @@ class BootFacts:
     hand_set_i2c: bool = False
     hand_set_one_wire_pin: int | None = None
     hand_set_levels: dict[int, int] = field(default_factory=dict)
+    # Empty while the lines set by hand cannot be read, as any of them may undo a level.
+    levels_at_boot: dict[int, int] = field(default_factory=dict)
+    next_levels: dict[int, int] = field(default_factory=dict)
     written: BoardSettings = BoardSettings()
     at_boot: BoardSettings = BoardSettings()
 
@@ -163,10 +166,8 @@ class Board:
             "oneWirePin": self.read_running_one_wire_pin(facts),
             "isI2cSetByHand": facts.hand_set_i2c,
             "oneWirePinSetByHand": facts.hand_set_one_wire_pin,
-            "bootLevels": describe_levels({**facts.hand_set_levels, **facts.at_boot.boot_levels}),
-            "nextBootLevels": describe_levels(
-                {**facts.hand_set_levels, **facts.written.boot_levels}
-            ),
+            "bootLevels": describe_levels(facts.levels_at_boot),
+            "nextBootLevels": describe_levels(facts.next_levels),
             "bootLevelPinsSetByHand": sorted(facts.hand_set_levels),
             "isRebootNeeded": facts.is_reboot_needed,
             "missingBuses": self._list_missing_buses(facts),
@@ -233,6 +234,8 @@ class Board:
             hand_set_i2c=hand_set.is_i2c_on,
             hand_set_one_wire_pin=hand_set.one_wire_pin,
             hand_set_levels=hand_set.boot_levels,
+            levels_at_boot=hand_set.find_sure_levels(facts.at_boot.boot_levels),
+            next_levels=hand_set.find_sure_levels(facts.written.boot_levels),
         ), None
 
     def _read_block_facts(self, boot_file: BootFile) -> BootFacts:

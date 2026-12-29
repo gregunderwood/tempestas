@@ -139,6 +139,32 @@ class TestRebootNeeded:
         assert report["nextBootLevels"] == [{"pin": 5, "level": 1}, {"pin": 12, "level": 1}]
         assert report["bootLevelPinsSetByHand"] == [12]
 
+    @pytest.mark.parametrize(
+        "hand_set",
+        [
+            b"gpio=5=op,dh,ip\n",
+            b"gpio=5=ip\n",
+            b"gpio=5=op,dl\n",
+            b"[pi4]\ngpio=5=op,dl\n[all]\n",
+            b"gpio=5=op,dh\ngpio=5=ip\n",
+            b"include relays.txt\n",
+            b"gpio=five=op,dh\n",
+        ],
+    )
+    def test_a_level_another_line_may_undo_is_never_reported_as_held(self, bench, hand_set):
+        bench.write_block(BoardSettings(boot_levels={5: 1}))
+        bench.boot_file.write_bytes(bench.boot_file.read_bytes() + hand_set)
+        report = bench.report()
+        assert (report["bootLevels"], report["nextBootLevels"]) == ([], [])
+
+    @pytest.mark.parametrize(
+        "hand_set", [b"gpio=12=op,dh,ip\n", b"gpio=12=op,dh\ngpio=12=op,dl\n", b"gpio=12=dh\n"]
+    )
+    def test_a_hand_set_line_that_may_not_hold_its_pin_is_not_a_level(self, bench, hand_set):
+        bench.boot_file.write_bytes(hand_set)
+        report = bench.report()
+        assert (report["bootLevels"], report["bootLevelPinsSetByHand"]) == ([], [])
+
 
 class TestBuses:
     def test_a_bus_still_missing_after_the_reboot_is_reported(self, bench):

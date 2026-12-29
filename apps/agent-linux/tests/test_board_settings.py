@@ -121,6 +121,11 @@ class TestRendering:
         rendered = render_boot_file(original, BoardSettings(boot_levels={20: 1, 5: 0}))
         assert rendered == original + build_block("gpio=5=op,dl")
 
+    def test_a_pull_beside_a_hand_set_level_does_not_undo_it(self):
+        hand_set = ZERO_W_BOOT_FILE + b"gpio=20=pu,op,dh\n"
+        rendered = render_boot_file(hand_set, BoardSettings(boot_levels={20: 1, 5: 0}))
+        assert rendered == hand_set + build_block("gpio=5=op,dl")
+
     def test_a_level_that_agrees_only_on_another_model_is_written_for_this_one(self):
         original = b"[pi5]\ngpio=20=op,dh\n"
         rendered = render_boot_file(original, BoardSettings(boot_levels={20: 1}))
@@ -159,7 +164,11 @@ class TestRefusalsOfTheBootFile:
             (b"gpio=20=op,dl\n", SETTINGS, '"gpio=20=op,dl"'),
             (b"gpio=18-21=ip,pu\n", SETTINGS, '"gpio=18-21=ip,pu"'),
             (b"[pi4]\ngpio=20=op,dl\n", SETTINGS, '"gpio=20=op,dl"'),
+            (b"gpio=20=op,dh,ip\n", SETTINGS, '"gpio=20=op,dh,ip"'),
+            (b"gpio=20=op,dl,dh\n", SETTINGS, '"gpio=20=op,dl,dh"'),
+            (b"gpio=20=op,dh\ngpio=20=a0\n", SETTINGS, '"gpio=20=a0"'),
             (b"gpio=17=op,dh\n", SETTINGS, "carries 1-wire"),
+            (b"gpio=17=op,dh,ip\n", SETTINGS, "carries 1-wire"),
             (b"gpio=2=op,dh\n", SETTINGS, "carries I2C"),
             (b"gpio=twenty=op,dh\n", SETTINGS, "could not be read"),
             (b"include relays.txt\n", SETTINGS, "include relays.txt"),
@@ -201,7 +210,7 @@ class TestRefusalsOfTheBootFile:
             ),
             (
                 b"gpio=20=ip,pu\n",
-                "it does not hold BCM 20 high, its cut-off level, while the Pi boots",
+                "it may not hold BCM 20 high, its cut-off level, while the Pi boots",
             ),
         ],
     )
