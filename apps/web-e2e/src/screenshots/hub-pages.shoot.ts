@@ -10,11 +10,15 @@ import {
   buildHubSites,
   buildHubSystemStatus,
   buildRolledBackHubStatus,
+  buildSiteBlockedHubStatus,
   buildTakenBackHubStatus,
+  HOST_BLOCKER,
   HUB_OWNER,
   HUB_VIEWER,
   OFFERED_HUB_RELEASE,
+  OLD_CONTRACT_BLOCKER,
   ROLLED_BACK_REASON,
+  SILENT_SITE_BLOCKER,
   TAKEN_BACK_REASON,
 } from '../fixtures/hub';
 import { installFakeSocket } from '../support/fake-realtime-server';
@@ -31,6 +35,8 @@ const SITES_FOLDER = 'dist/showcase/hub-sites-system-link';
 interface SystemPageState {
   status: HubSystemStatus;
   shows: string;
+  /** Pressed once the page shows it, and never answered. */
+  pressed?: string;
 }
 
 const NOW = new Date();
@@ -48,22 +54,21 @@ const SYSTEM_STATES: Readonly<Record<string, SystemPageState>> = {
     shows: `${OFFERED_HUB_RELEASE} is available`,
   },
   'blocked-by-old-site': {
-    status: {
-      ...buildHubSystemStatus(NOW),
-      blockers: [
-        '0.6.0 drops hub contract 1.0, and Old barn still reports 1.0: upgrade Old barn first.',
-      ],
-    },
-    shows: 'upgrade Old barn first',
+    status: buildSiteBlockedHubStatus(NOW, OLD_CONTRACT_BLOCKER),
+    shows: OLD_CONTRACT_BLOCKER,
   },
   'blocked-by-silent-site': {
-    status: {
-      ...buildHubSystemStatus(NOW),
-      blockers: [
-        'The hub cannot reach Far field, so it cannot tell whether 0.6.0 still serves it: bring Far field back first.',
-      ],
-    },
-    shows: 'bring Far field back first',
+    status: buildSiteBlockedHubStatus(NOW, SILENT_SITE_BLOCKER),
+    shows: SILENT_SITE_BLOCKER,
+  },
+  'checking-sites': {
+    status: buildSiteBlockedHubStatus(NOW, SILENT_SITE_BLOCKER),
+    shows: SILENT_SITE_BLOCKER,
+    pressed: 'Check again',
+  },
+  'blocked-by-host': {
+    status: { ...buildHubSystemStatus(NOW), blockers: [HOST_BLOCKER] },
+    shows: HOST_BLOCKER,
   },
   'rolled-back': {
     status: buildRolledBackHubStatus(NOW),
@@ -86,7 +91,7 @@ async function signInAs(page: Page, person: HubPerson): Promise<void> {
 
 async function openSystemPage(
   page: Page,
-  { status, shows }: SystemPageState,
+  { status, shows, pressed }: SystemPageState,
 ): Promise<void> {
   await signInAs(page, HUB_OWNER);
   await installFakeSocket(page, HUB_SOCKET_URLS, [
@@ -94,6 +99,10 @@ async function openSystemPage(
   ]);
   await page.goto(HUB_PAGE_PATHS.system);
   await expect(page.locator('hub-system-page')).toContainText(shows);
+  if (pressed) {
+    await page.route('**/api/system/check-sites', () => undefined);
+    await page.getByRole('button', { name: pressed }).click();
+  }
 }
 
 async function openSitesPage(page: Page, person: HubPerson): Promise<void> {

@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+import { createServer as createHttpServer } from 'node:http';
 import {
   type AddressInfo,
   createServer,
@@ -14,9 +16,11 @@ import {
   buildSite,
   createHubRepositories,
   type HubRepositories,
+  SIGN_IN_INSTANT,
 } from '../../testing/hub.fixtures';
 import type { HubConfig } from '../config/hub-config';
 import { QueryFailedError } from 'typeorm';
+import type { SiteHealthEntity } from './models';
 import { SiteHealthService } from './site-health.service';
 
 const LEADER_ADDRESS = '127.0.0.1';
@@ -37,6 +41,18 @@ const CONTRACT_WITHOUT_RELEASE: FakeLeaderHealth = {
   productVersion: '0.4.0',
   availableRelease: null,
   reportedFields: 'hub-contract',
+};
+
+const A_FEW_SECONDS_MS = 3_000;
+const UNREACHABLE_BEFORE: SiteHealthEntity = {
+  siteId: 'site-taldain',
+  isReachable: false,
+  checkedAt: SIGN_IN_INSTANT,
+  lastSeenAt: null,
+  productVersion: null,
+  hubContract: null,
+  availableRelease: null,
+  reportsRelease: false,
 };
 
 const SITE_IS_GONE = new QueryFailedError(
@@ -60,6 +76,7 @@ describe('SiteHealthService, reading leaders over the tailnet', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     health?.onModuleDestroy();
     await Promise.all(leaders.splice(0).map((leader) => leader.stop()));
     await Promise.all(
@@ -82,6 +99,41 @@ describe('SiteHealthService, reading leaders over the tailnet', () => {
     leaders.push(leader);
     useLeaderPort(leader.port);
     return leader;
+  }
+
+  async function startLeaderOn(port: number): Promise<RunningFakeLeader> {
+    const leader = await startFakeLeader({
+      host: LEADER_ADDRESS,
+      port,
+      health: BEHIND_A_RELEASE,
+    });
+    leaders.push(leader);
+    return leader;
+  }
+
+  async function stopLeader(leader: RunningFakeLeader): Promise<void> {
+    leaders.splice(leaders.indexOf(leader), 1);
+    await leader.stop();
+  }
+
+  function watchTheLog() {
+    return vi.spyOn(Logger.prototype, 'warn').mockReturnValue(undefined);
+  }
+
+  /** Holds a round between a leader's answer and keeping it. */
+  function holdStoredReads(): { held: unknown[]; release: () => void } {
+    const held: unknown[] = [];
+    let release: () => void = () => undefined;
+    const isReleased = new Promise<void>((resolve) => (release = resolve));
+    const keepHealth = tables.siteHealth.upsert.bind(tables.siteHealth);
+    vi.spyOn(tables.siteHealth, 'upsert').mockImplementation(
+      async (record, conflictColumns) => {
+        held.push(record);
+        await isReleased;
+        await keepHealth(record, conflictColumns);
+      },
+    );
+    return { held, release: () => release() };
   }
 
   function useLeaderPort(port: number): void {
@@ -211,6 +263,169 @@ describe('SiteHealthService, reading leaders over the tailnet', () => {
     expect(Date.now() - startedAt).toBeLessThan(SHORT_TIMEOUT_MS * 10);
     expect(storedHealth()).toMatchObject({ isReachable: false });
     heldConnections.forEach((connection) => connection.destroy());
+  });
+
+  it('never shows a site unreachable for one lost answer followed by a good one', async () => {
+    let requestCount = 0;
+    const leaderLosingItsSecondAnswer = createHttpServer(
+      (request, response) => {
+        requestCount += 1;
+        if (requestCount === 2) {
+          request.socket.destroy();
+          return;
+        }
+        response.end(
+          JSON.stringify({ productVersion: '0.4.0', hubContract: '1.1' }),
+        );
+      },
+    );
+    silentServers.push(leaderLosingItsSecondAnswer);
+    await new Promise<void>((resolve) =>
+      leaderLosingItsSecondAnswer.listen(0, LEADER_ADDRESS, () => resolve()),
+    );
+    useLeaderPort((leaderLosingItsSecondAnswer.address() as AddressInfo).port);
+    await health.refreshAll();
+    const announced = vi.fn();
+    health.onChange(announced);
+
+    await health.refreshAll();
+    expect(storedHealth()).toMatchObject({
+      isReachable: true,
+      productVersion: '0.4.0',
+    });
+    expect(announced).not.toHaveBeenCalled();
+  });
+
+  describe('when a leader does not answer', () => {
+    it('tries once more before it stores or announces anything, and no more than once', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      await health.refreshAll();
+      leader.changeHealth({ reportedFields: 'none' });
+      leader.dropNextHealthRead();
+      const stored = vi.spyOn(tables.siteHealth, 'upsert');
+      const logged = watchTheLog();
+
+      await health.refreshAll();
+      expect(leader.requests).toHaveLength(3);
+      expect(stored).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ isReachable: true, hubContract: '1.0' }),
+        ['siteId'],
+      );
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('does not try a site again that is already known to be unreachable', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      tables.siteHealth.rows.push(UNREACHABLE_BEFORE);
+      leader.dropNextHealthRead();
+
+      await health.refreshAll();
+      expect(leader.requests).toHaveLength(1);
+      expect(storedHealth()).toMatchObject({ isReachable: false });
+    });
+
+    it('logs the site’s slug and the reason once, until the reason changes or the site answers', async () => {
+      const logged = watchTheLog();
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      const { port } = leader;
+      await stopLeader(leader);
+      await health.refreshAll();
+      await health.refreshAll();
+      const refused = 'Cannot reach taldain: refused the connection';
+      expect(logged.mock.calls).toEqual([[refused]]);
+
+      const back = await startLeaderOn(port);
+      back.dropNextHealthRead();
+      await health.refreshAll();
+      expect(logged.mock.calls).toEqual([
+        [refused],
+        ['Cannot reach taldain: the connection failed (ECONNRESET)'],
+      ]);
+
+      await health.refreshAll();
+      expect(storedHealth()).toMatchObject({ isReachable: true });
+      await stopLeader(back);
+      await health.refreshAll();
+      expect(logged).toHaveBeenCalledTimes(3);
+      expect(logged).toHaveBeenLastCalledWith(refused);
+    });
+  });
+
+  describe('when reads overlap', () => {
+    it('begins a fresh round after the one under way, whose older answer never lands on the newer', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      const answers = holdStoredReads();
+      const older = health.refreshAll();
+      await vi.waitFor(() => expect(answers.held).toHaveLength(1));
+
+      leader.changeHealth({ reportedFields: 'none' });
+      const atThePress = health.refreshAll();
+      expect(leader.requests).toHaveLength(1);
+      answers.release();
+      await Promise.all([older, atThePress]);
+      expect(leader.requests).toHaveLength(2);
+      expect(storedHealth()).toMatchObject({ hubContract: '1.0' });
+    });
+
+    it('still begins the fresh round when the one under way fails', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      vi.spyOn(tables.siteHealth, 'upsert').mockRejectedValueOnce(
+        new Error('the database is away'),
+      );
+      const older = health.refreshAll();
+      const failed = expect(older).rejects.toThrow('the database is away');
+      await vi.waitFor(() => expect(leader.requests).toHaveLength(1));
+
+      await health.refreshAll();
+      await failed;
+      expect(storedHealth()).toMatchObject({ isReachable: true });
+    });
+
+    it('asks each site once for all the presses waiting on the same fresh round', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      await Promise.all([
+        health.refreshAll(),
+        health.refreshAll(),
+        health.refreshAll(),
+      ]);
+      expect(leader.requests).toHaveLength(1);
+    });
+  });
+
+  describe('checking again for the owner', () => {
+    it('joins a round under way', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      const answers = holdStoredReads();
+      const underWay = health.refreshAll();
+      await vi.waitFor(() => expect(answers.held).toHaveLength(1));
+      const checks = [health.checkAgain(), health.checkAgain()];
+      answers.release();
+
+      expect(await Promise.all(checks)).toEqual([true, true]);
+      await underWay;
+      expect(leader.requests).toHaveLength(1);
+    });
+
+    it('asks no site again within a few seconds of the last check, then does', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      expect(await health.checkAgain()).toBe(true);
+      expect(await health.checkAgain()).toBe(false);
+      tables.clock.advanceMilliseconds(A_FEW_SECONDS_MS - 1);
+      expect(await health.checkAgain()).toBe(false);
+      expect(leader.requests).toHaveLength(1);
+
+      tables.clock.advanceMilliseconds(1);
+      expect(await health.checkAgain()).toBe(true);
+      expect(leader.requests).toHaveLength(2);
+    });
+
+    it('checks when the clock was set back since the last one', async () => {
+      const leader = await startLeader(BEHIND_A_RELEASE);
+      await health.checkAgain();
+      tables.clock.advanceMilliseconds(-60_000);
+      expect(await health.checkAgain()).toBe(true);
+      expect(leader.requests).toHaveLength(2);
+    });
   });
 
   it('says it changed only when what a site reports changes, not each time it is seen again', async () => {

@@ -172,6 +172,15 @@ per site in `site_health`: whether the last read answered, when it was checked, 
 last seen, and from the report the `productVersion`, the `hubContract` (1.0 when the leader names
 none) and, from `release`, the newer release its apt source offers. A shell command never reads.
 
+- **One lost answer does not make a site unreachable.** A failed read is tried once more, half a
+  second later, and nothing is kept or announced until that second read ends. A site already known to
+  be unreachable is asked only once a round.
+- **The hub logs why it cannot reach a site**, as `Cannot reach old-barn: timed out`: timed out,
+  refused the connection, the connection failed with its error code, answered with a status, the
+  answer was too large, or it was not a health report. It logs that once, when the site becomes
+  unreachable or the reason changes, and never an address, a cookie or the answer itself.
+- **Rounds never overlap**, so a slow older read cannot land on a newer one. An upgrade's own read
+  waits for a round under way and then starts a fresh one.
 - **Each site on the sites list carries a `status`**: `reachable`, `unreachable` or `unchecked`,
   with what the leader last said. hub-web shows "0.3.0 · 0.4.0 available", "0.4.0 · up to date",
   "0.2.0 · release unknown" for a leader too old to say, "0.4.0 · release unknown" for a v0.4.0
@@ -347,15 +356,15 @@ acts, the upgrade's progress and how the last one ended. The hub pushes all of i
 socket, and only to the owner's connections; the page follows an upgrade through the hub's restart
 and through a session it has to renew.
 
-**Only the owner.** Every endpoint answers 401 signed out and 403 to an invited person, and the two
-that change something also answer 403 to a page that is not the hub's own, a site's subdomain
-included:
+**Only the owner.** Every endpoint answers 401 signed out and 403 to an invited person, and the
+three that act also answer 403 to a page that is not the hub's own, a site's subdomain included:
 
-| Endpoint                    | Answers                                                                        |
-| --------------------------- | ------------------------------------------------------------------------------ |
-| `GET /api/system/release`   | what the page shows: `upgrader`, `release`, `blockers` and `caution`           |
-| `POST /api/system/upgrade`  | 202 once a request for `{ "release": "0.6.0" }` is left, or why it was not     |
-| `POST /api/system/sync-now` | 202 once the box's mirror is asked to sync; 503 in a container, which has none |
+| Endpoint                       | Answers                                                                           |
+| ------------------------------ | --------------------------------------------------------------------------------- |
+| `GET /api/system/release`      | what the page shows: `upgrader`, `release`, `blockers`, `siteCheck` and `caution` |
+| `POST /api/system/upgrade`     | 202 once a request for `{ "release": "0.6.0" }` is left, or why it was not        |
+| `POST /api/system/check-sites` | 202 once every site has been read again, or at once when they only just were      |
+| `POST /api/system/sync-now`    | 202 once the box's mirror is asked to sync; 503 in a container, which has none    |
 
 **An upgrade never locks a site out.** A release says which contracts its hub serves
 ([above](#the-hubsite-contract)), and the hub reads that range only from the release's
@@ -366,10 +375,16 @@ signature-checked index. The button is off, and the page names every reason, whi
 - the hub cannot reach a site, or has not read it yet, so nobody can tell;
 - the release does not say which contracts it serves, and the hub has a site.
 
-The press checks again: the hub reads every site's health afresh before it leaves the request, and
-answers 409 `UPGRADE_BLOCKED_BY_SITES` with the same words. It takes only the release on offer, so
-going back is done from a shell. A site that is gone for good holds every upgrade up until it is
-removed with `remove-site` ([below](#owner-commands)).
+**Check again** stands beside those reasons while one of them is about a site, with the time that
+site was last checked, or the longest ago when several are in the way. It reads every site at once
+and pushes what it found to the owner, so a site that is back stops holding the upgrade up without
+waiting for the next round. It cannot flood a site: a press during a round joins it, and a press
+within three seconds of the last check asks no site, whichever of the owner's tabs it comes from.
+
+The press on Upgrade checks for itself, whatever Check again last found: the hub reads every site's
+health afresh before it leaves the request, and answers 409 `UPGRADE_BLOCKED_BY_SITES` with the same
+words. It takes only the release on offer, so going back is done from a shell. A site that is gone
+for good holds every upgrade up until it is removed with `remove-site` ([below](#owner-commands)).
 
 **A leader's own System page does not make this check.** On a box that has both, pressing Upgrade
 there moves the hub too, whatever its sites report, so upgrade such a box from the hub's page.
@@ -496,7 +511,8 @@ read their health every two seconds; the walkthrough stack also builds the dashb
 serve, serves each site at `http://<slug>.localhost:<hub port>`, so a walkthrough can open a site
 through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`
 and the hub's shell commands as `HUB_COMMAND_FILE`. Its hub runs release 0.5.0 on a stand-in host, `tools/lib/stand-in-hub-host.mjs`, which starts as
-tempestas.app's and becomes a box when a walkthrough asks; a stand-in source offers 0.6.0, signed
+tempestas.app's and becomes a box, or starts again with a longer health interval, when a walkthrough
+asks; a stand-in source offers 0.6.0, signed
 with a throwaway key and no longer serving contract 1.0. The walkthroughs live in
 `apps/web-e2e/src/hub-walkthroughs/`, apart from the controller's, since they record on that
 stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is

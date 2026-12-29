@@ -25,7 +25,25 @@ export function offerHubRelease(release: string): Promise<void> {
   );
 }
 
+export interface HubStartOptions {
+  /** How often the hub reads its sites' health; left out, the stack's two seconds. */
+  siteHealthIntervalSeconds?: number;
+}
+
 /** Starts the hub afresh on the host, on the release it first ran, with nothing asked and nothing installed. */
-export function startHubOn(host: HubHost): Promise<void> {
-  return post(`${readAddress('HUB_HOST_CONTROL_URL')}/hosts/${host}`);
+export function startHubOn(
+  host: HubHost,
+  { siteHealthIntervalSeconds }: HubStartOptions = {},
+): Promise<void> {
+  const address = new URL(
+    `/hosts/${host}`,
+    readAddress('HUB_HOST_CONTROL_URL'),
+  );
+  if (siteHealthIntervalSeconds) {
+    address.searchParams.set(
+      'siteHealthIntervalSeconds',
+      String(siteHealthIntervalSeconds),
+    );
+  }
+  return post(address.href);
 }

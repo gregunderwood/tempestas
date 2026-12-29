@@ -22,7 +22,7 @@ export interface HubConfig {
   leaderPort: number;
   /** How often the hub reads every site's health; the e2e stack shortens it to see a change within seconds. */
   siteHealthIntervalMs: number;
-  /** How long one health read may take before the site counts as unreachable. */
+  /** How long one health read may take before it counts as failed. */
   siteHealthTimeoutMs: number;
   callbackUrl: URL;
   ownerEmail: string;

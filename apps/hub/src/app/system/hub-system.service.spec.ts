@@ -122,12 +122,14 @@ describe('HubSystemService', () => {
   let topics: OwnerTopic[];
   let service: HubSystemService;
   let announceSiteChange: () => void;
+  let isCheckTooSoon: boolean;
 
   beforeEach(() => {
     path = new StandInPath();
     clock = new FixedClock(NOW);
     site = SERVED;
     leaderSaysNow = SERVED;
+    isCheckTooSoon = false;
     pushes = [];
     topics = [];
     service = new HubSystemService(
@@ -139,6 +141,13 @@ describe('HubSystemService', () => {
       {
         refreshAll: async () => {
           site = leaderSaysNow;
+        },
+        checkAgain: async () => {
+          if (isCheckTooSoon) {
+            return false;
+          }
+          site = leaderSaysNow;
+          return true;
         },
         onChange: (listener: () => void) => {
           announceSiteChange = listener;
@@ -163,6 +172,7 @@ describe('HubSystemService', () => {
       upgrader: 'nuwa',
       release: null,
       blockers: [],
+      siteCheck: null,
       caution: null,
     });
   });
@@ -208,6 +218,67 @@ describe('HubSystemService', () => {
     site = { ...SERVED, reach: 'unreachable' };
     announceSiteChange();
     await vi.waitFor(() => expect(pushes).toHaveLength(2));
+  });
+
+  describe('when the owner checks the sites again', () => {
+    const FIRST_CHECK = '2026-12-26T15:57:00.000Z';
+    const SECOND_CHECK = '2026-12-26T16:00:00.000Z';
+
+    beforeEach(async () => {
+      site = { ...SERVED, reach: 'unreachable', checkedAt: FIRST_CHECK };
+      await service.refresh();
+    });
+
+    it('clears a site that is back from what holds the upgrade up, and tells the owner', async () => {
+      expect(service.findStatus().siteCheck).toEqual({
+        checkedAt: FIRST_CHECK,
+      });
+      await service.checkSites();
+
+      expect(service.findStatus()).toMatchObject({
+        blockers: [],
+        siteCheck: null,
+      });
+      expect(pushes).toHaveLength(2);
+    });
+
+    it('tells the owner of the new check though the site is still down', async () => {
+      leaderSaysNow = { ...site, checkedAt: SECOND_CHECK };
+      await service.checkSites();
+
+      expect(service.findStatus().blockers).toHaveLength(1);
+      expect(service.findStatus().siteCheck).toEqual({
+        checkedAt: SECOND_CHECK,
+      });
+      expect(pushes).toHaveLength(2);
+    });
+
+    it('looks again after a refresh that read the sites before the check', async () => {
+      let finishHostRead: () => void = () => undefined;
+      vi.spyOn(path, 'readHostReadiness').mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishHostRead = () => resolve(path.readiness);
+        }),
+      );
+      const refreshUnderWay = service.refresh();
+      const checked = service.checkSites();
+      finishHostRead();
+      await Promise.all([refreshUnderWay, checked]);
+
+      expect(service.findStatus().blockers).toEqual([]);
+      expect(path.readHostReadiness).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads nothing on the box either when the check came too soon', async () => {
+      isCheckTooSoon = true;
+      const readHost = vi.spyOn(path, 'readHostReadiness');
+      await service.checkSites();
+
+      expect(readHost).not.toHaveBeenCalled();
+      expect(service.findStatus().siteCheck).toEqual({
+        checkedAt: FIRST_CHECK,
+      });
+    });
   });
 
   it('never shows its owner a mismatch that is gone on the next read', async () => {

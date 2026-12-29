@@ -58,6 +58,7 @@ describe('the hub’s System page', () => {
     watchStatus: vi.fn(),
     requestUpgrade: vi.fn(),
     requestSyncNow: vi.fn(),
+    requestSiteCheck: vi.fn(),
   };
 
   beforeEach(async () => {
@@ -72,6 +73,7 @@ describe('the hub’s System page', () => {
     system.requestSyncNow
       .mockReset()
       .mockResolvedValue({ requestedAt: PRESSED_AT });
+    system.requestSiteCheck.mockReset().mockResolvedValue(undefined);
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
@@ -94,6 +96,7 @@ describe('the hub’s System page', () => {
         upgrader: 'nuwa',
         release: { ...RELEASE, ...release },
         blockers: [],
+        siteCheck: null,
         caution: null,
         ...status,
       },
@@ -179,6 +182,75 @@ describe('the hub’s System page', () => {
 
     await push();
     expect(findButton('Upgrade to 0.6.0')?.disabled).toBe(false);
+  });
+
+  describe('while a site holds it up', () => {
+    const CHECKED_AT = new Date(2026, 11, 26, 9, 5, 7).toISOString();
+    const blockers = ['The hub cannot reach Far field.'];
+
+    it('says when the site was last checked, and looks again at a press, once at a time', async () => {
+      let finishCheck: () => void = () => undefined;
+      system.requestSiteCheck.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishCheck = resolve;
+        }),
+      );
+      await push({}, { blockers, siteCheck: { checkedAt: CHECKED_AT } });
+      expect(text()).toContain('Last checked Dec 26, 09:05:07');
+
+      await press('Check again');
+      await press('Checking…');
+      expect(findButton('Checking…')?.disabled).toBe(true);
+      expect(system.requestSiteCheck).toHaveBeenCalledTimes(1);
+
+      finishCheck();
+      await fixture.whenStable();
+      expect(findButton('Check again')?.disabled).toBe(false);
+
+      await push();
+      expect(findButton('Check again')).toBeUndefined();
+      expect(findButton('Upgrade to 0.6.0')?.disabled).toBe(false);
+    });
+
+    it('names no time for a site the hub has never read', async () => {
+      await push({}, { blockers, siteCheck: { checkedAt: null } });
+
+      expect(findButton('Check again')).toBeDefined();
+      expect(text()).not.toContain('Last checked');
+    });
+
+    it('says why a check failed, and lets the owner press again', async () => {
+      system.requestSiteCheck.mockRejectedValue(
+        new HttpErrorResponse({ status: 500, error: { message: 'No.' } }),
+      );
+      await push({}, { blockers, siteCheck: { checkedAt: CHECKED_AT } });
+      await press('Check again');
+
+      expect(page.querySelector('[role="alert"]')).not.toBeNull();
+      expect(findButton('Check again')?.disabled).toBe(false);
+    });
+
+    it('offers no press while the hub cannot be reached', async () => {
+      await push({}, { blockers, siteCheck: { checkedAt: CHECKED_AT } });
+      feed.next({ kind: 'interrupted' });
+      await fixture.whenStable();
+
+      expect(findButton('Check again')?.disabled).toBe(true);
+    });
+  });
+
+  it('offers no check for a reason that is not about a site', async () => {
+    await push({}, { blockers: ['A light is on.'] });
+
+    expect(text()).toContain('A light is on.');
+    expect(findButton('Check again')).toBeUndefined();
+  });
+
+  it('offers no check on the word of an older hub, which says nothing of one', async () => {
+    await push({}, { blockers: ['Old barn first.'], siteCheck: undefined });
+
+    expect(text()).toContain('Old barn first.');
+    expect(findButton('Check again')).toBeUndefined();
   });
 
   it('shows the hub’s own refusal, and lets the owner try again', async () => {

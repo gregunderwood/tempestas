@@ -1213,6 +1213,17 @@ describe('the hub API, signed in through the fake issuer', () => {
       });
     }
 
+    function pressCheckAgain(
+      jar: CookieJar,
+      init: RequestInit = {},
+    ): Promise<Response> {
+      return request('/api/system/check-sites', jar, {
+        method: 'POST',
+        body: '{}',
+        ...init,
+      });
+    }
+
     async function letRequestGoUntaken(): Promise<void> {
       const longAgo = new Date(Date.now() - 2 * TAKEN_BACK_AFTER_MILLISECONDS);
       utimesSync(requestFile(), longAgo, longAgo);
@@ -1238,6 +1249,7 @@ describe('the hub API, signed in through the fake issuer', () => {
     }
 
     it('answers nobody but the owner, on any of its paths, and leaves no request', async () => {
+      const readsBefore = leader.requests.length;
       for (const [jar, status] of [
         [new Map(), 401],
         [looker, 403],
@@ -1246,26 +1258,32 @@ describe('the hub API, signed in through the fake issuer', () => {
           request('/api/system/release', jar),
           pressUpgrade(jar),
           request('/api/system/sync-now', jar, { method: 'POST', body: '{}' }),
+          pressCheckAgain(jar),
         ]);
         expect(answers.map((answer) => answer.status)).toEqual([
+          status,
           status,
           status,
           status,
         ]);
       }
       expect(existsSync(requestFile())).toBe(false);
+      expect(leader.requests).toHaveLength(readsBefore);
     });
 
     it.each([
       ['another site', { origin: 'https://example.com' }],
       ['a site’s subdomain', { origin: `http://${NORTH_HOST}` }],
     ])('refuses the owner’s own press from %s', async (_case, headers) => {
-      const refused = await pressUpgrade(owner, { headers });
-
-      expect(refused.status).toBe(403);
-      expect(await refused.json()).toMatchObject({
-        code: ApiErrorCode.ForeignOrigin,
-      });
+      const readsBefore = leader.requests.length;
+      for (const press of [pressUpgrade, pressCheckAgain]) {
+        const refused = await press(owner, { headers });
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toMatchObject({
+          code: ApiErrorCode.ForeignOrigin,
+        });
+      }
+      expect(leader.requests).toHaveLength(readsBefore);
       expect(existsSync(requestFile())).toBe(false);
     });
 
@@ -1306,6 +1324,64 @@ describe('the hub API, signed in through the fake issuer', () => {
           '0.6.0 drops hub contract 1.0, and North greenhouse still reports 1.0: upgrade North greenhouse first.',
       });
       expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it('refuses while a site is down at the press, and goes ahead when only one answer was lost', async () => {
+      const { port: leaderPort } = leader;
+      await leader.stop();
+      const refused = await pressUpgrade(owner);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({
+        code: ApiErrorCode.UpgradeBlockedBySites,
+        message:
+          'The hub cannot reach North greenhouse, so it cannot tell whether 0.6.0 still serves it: bring North greenhouse back first.',
+      });
+      expect(existsSync(requestFile())).toBe(false);
+
+      leader = await startFakeLeader({
+        port: leaderPort,
+        readingIntervalMs: READING_INTERVAL_MS,
+      });
+      await app.get(SiteHealthService).refreshAll();
+      leader.dropNextHealthRead();
+      expect((await pressUpgrade(owner)).status).toBe(202);
+      expect(existsSync(requestFile())).toBe(true);
+      await letRequestGoUntaken();
+    });
+
+    it('checks the sites again for the owner, however often they press, asking each site once', async () => {
+      leader.changeHealth({ reportedFields: 'none' });
+      await app.get(SiteHealthService).refreshAll();
+      await app.get(HubSystemService).refresh();
+      const readStatus = async (): Promise<HubSystemStatus> =>
+        (await (
+          await request('/api/system/release', owner)
+        ).json()) as HubSystemStatus;
+      const before = await readStatus();
+      expect(before.blockers).toHaveLength(1);
+      expect(before.siteCheck?.checkedAt).toEqual(expect.any(String));
+
+      leader.changeHealth({ reportedFields: 'hub-contract-and-release' });
+      const readsBefore = leader.requests.length;
+      const burst = await Promise.all(
+        Array.from({ length: 5 }, () => pressCheckAgain(owner)),
+      );
+      const after = await readStatus();
+      const tooSoon = await pressCheckAgain(owner);
+
+      expect([...burst, tooSoon].map((answer) => answer.status)).toEqual(
+        Array.from({ length: 6 }, () => 202),
+      );
+      expect(after).toMatchObject({ blockers: [], siteCheck: null });
+      const reads = leader.requests.slice(readsBefore);
+      expect(reads.map(({ method, path }) => `${method} ${path}`)).toEqual([
+        'GET /api/health',
+      ]);
+      expect(Object.keys(reads[0].headers).sort()).toEqual([
+        'accept',
+        'connection',
+        'host',
+      ]);
     });
 
     it('takes only the release it offers', async () => {
