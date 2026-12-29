@@ -49,10 +49,10 @@ npx nx serve web              # http://localhost:4200
 ```
 
 The development cycle's tools come from [ptah](https://github.com/gregunderwood/ptah), which is
-private and is installed once per machine rather than by `npm ci`:
+installed once per machine rather than by `npm ci`:
 
 ```bash
-npm install -g github:gregunderwood/ptah#v0.8.0     # the tag .claude/settings.json pins
+npm install -g github:gregunderwood/ptah#v0.8.1     # the tag .claude/settings.json pins
 claude plugin install ptah@ptah --scope project      # after trusting the folder in Claude Code
 ```
 
