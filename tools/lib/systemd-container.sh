@@ -1,5 +1,5 @@
-# Sourced by the package checks that boot Debian under systemd in Docker; the image is shared by tag with the agent and
-# server checks, so its Dockerfile must stay the same as theirs.
+# Sourced by the package checks that boot Debian under systemd in Docker; the image is shared by tag with the server check,
+# so its Dockerfile must stay the same as that check's.
 
 SYSTEMD_BOOT_WAIT_SECONDS=90
 

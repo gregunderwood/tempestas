@@ -20,6 +20,8 @@ export interface InMemoryRepositoryOptions<Entity> {
   /** Column defaults the database would fill in, such as timestamps. */
   defaults?: () => Partial<Entity>;
   relations?: Record<string, RelationResolver>;
+  /** What the database's ON DELETE CASCADE would remove with a row. */
+  onDelete?(row: Entity): Promise<unknown>;
 }
 
 /** Enough of TypeORM's Repository for service specs, with the FindOperators the hub uses. */
@@ -100,6 +102,9 @@ export class InMemoryRepository<Entity extends object> {
     const matched = new Set(this.matching(criteria));
     const kept = this.rows.filter((row) => !matched.has(row));
     this.rows.splice(0, this.rows.length, ...kept);
+    for (const row of matched) {
+      await this.options.onDelete?.(row);
+    }
     return { affected: matched.size, raw: [] };
   }
 

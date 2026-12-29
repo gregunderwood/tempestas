@@ -51,6 +51,9 @@ docker exec "$CONTAINER" bash -euo pipefail -c '
   BOOT_WAIT_SECONDS=90
   SYNC_REQUEST_FOLDER=/var/lib/tempestas-mirror-sync/requests
   UPGRADE_REQUEST_FOLDER=/var/lib/tempestas-upgrade/requests
+  BROKER_LOGIN_FOLDER=/var/lib/tempestas-broker-logins
+  BROKER_LOGIN_BENCH=/usr/lib/tempestas/broker-logins/bench
+  BROKER_LOGIN_WATCHER=tempestas-broker-login.path
   UPGRADE_WATCHER=tempestas-upgrade.path
   OLD_UNIT_VERSION=0.4.0
   FIRST_UNIT_WITH_RELEASE_REQUESTS=0.5.0~rc.1
@@ -161,11 +164,10 @@ ANSWERS
     ! systemctl is-active --quiet mosquitto || fail "$1 left the broker running"
     ! systemctl is-enabled --quiet mosquitto || fail "$1 left the broker enabled"
   }
-  # Read with the server login, which subscribes to every node.
+  # Read with the server login, which subscribes to every node. The login is this box'"'"'s own agent'"'"'s unless one is given.
   require_node_kept_to_its_own_topics() {
-    local node_id node_password seen=/tmp/seen-by-the-server listener
-    node_id="$(read_agent_setting MQTT_USERNAME)"
-    node_password="$(read_agent_setting MQTT_PASSWORD)"
+    local node_id="${1:-$(read_agent_setting MQTT_USERNAME)}" node_password="${2:-$(read_agent_setting MQTT_PASSWORD)}"
+    local seen=/tmp/seen-by-the-server listener
     ! mosquitto_pub -h 127.0.0.1 -t "tempestas/v1/node/$node_id/hello" -m anonymous 2>/dev/null || fail "the broker let an anonymous client in"
     mosquitto_sub -h 127.0.0.1 -u tempestas-server -P "$(read_setting MQTT_PASSWORD)" -t "tempestas/v1/node/+/#" -v -W 4 >"$seen" 2>/dev/null &
     listener=$!
@@ -223,6 +225,57 @@ ANSWERS
     answer="$(post_upgrade "$release")"
     [ "$answer" = "$expected_answer" ] || fail "an upgrade to $release answered $answer, not $expected_answer, $when"
   }
+  # Prints the status, then the answer'"'"'s fields named after the body, or its error code for a refusal.
+  call_boxes() {
+    "$NODE" -e "
+      const [method, path, body, ...fields] = process.argv.slice(1);
+      const readField = (answer, field) => field.split(\".\").reduce((part, name) => part?.[name], answer);
+      fetch(\"http://127.0.0.1:7000/api/\" + path, { method, headers: { \"Content-Type\": \"application/json\" }, body: body || undefined }).then(async (response) => {
+        const answer = JSON.parse((await response.text()) || \"{}\");
+        console.log(response.status, ...(response.ok ? fields.map((field) => readField(answer, field)) : [answer.code]));
+      });
+    " -- "$@"
+  }
+  add_box() { call_boxes POST boxes "{\"name\":\"$1\",\"kind\":\"agent\"}" box.id code; }
+  exchange_join_code() { call_boxes POST boxes/join "{\"code\":\"$1\"}" nodeId mqttUrl nodeLogin.username nodeLogin.password; }
+  require_join_code_refused() {
+    local answer
+    answer="$(exchange_join_code "$1")"
+    [ "$answer" = "403 JOIN_CODE_REFUSED" ] || fail "$2 answered ${answer%% *}, not 403 JOIN_CODE_REFUSED"
+  }
+  hold_connection_as() {
+    mosquitto_sub -h 127.0.0.1 -u "$1" -P "$2" -t "tempestas/v1/node/$1/gpio/set" >>"$STEP_LOG" 2>&1 &
+    HELD_CONNECTION_PROCESS=$!
+    sleep 1
+    is_connection_held || fail "the broker did not keep a connection open for $1"
+  }
+  is_connection_held() { kill -0 "$HELD_CONNECTION_PROCESS" 2>/dev/null; }
+  require_held_connection_cut_off() {
+    for _ in $(seq 10); do
+      is_connection_held || return 0
+      sleep 1
+    done
+    fail "$1 left the connection on the old password open"
+  }
+  read_node_status() {
+    "$NODE" -e "fetch(\"http://127.0.0.1:7000/api/nodes\").then(async (response) => console.log((await response.json()).find((node) => node.slug === process.argv[1])?.status ?? \"unknown\"))" "$1"
+  }
+  serve_stand_in_join_command() {
+    "$NODE" -e "require(\"node:http\").createServer((request, response) => { response.statusCode = request.url === \"/join\" ? 200 : 404; response.end(); }).listen(8642, \"127.0.0.1\")" &
+    JOIN_COMMAND_PROCESS=$!
+    write_release_source_for http://127.0.0.1:8642
+  }
+  stop_stand_in_join_command() {
+    kill "$JOIN_COMMAND_PROCESS"
+    rm "$TEMPESTAS_SOURCE_FILE"
+  }
+  restart_with_join_codes_lasting() {
+    sed -i "/^TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS=/d" "$ENVIRONMENT_FILE"
+    [ -z "$1" ] || echo "TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS=$1" >>"$ENVIRONMENT_FILE"
+    systemctl restart tempestas-server
+    require_healthy
+    require_server_subscribed
+  }
   enable_mirror_unit_link() {
     mkdir -p "$(dirname "$1")"
     ln -sf "/lib/systemd/system/$(basename "$1")" "$1"
@@ -232,6 +285,37 @@ ANSWERS
   }
   delete_node_login() {
     mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient "$(read_agent_setting MQTT_USERNAME)" >/dev/null 2>&1
+  }
+  run_broker_login_bench() {
+    "$BROKER_LOGIN_BENCH" "$1" | tee -a "$STEP_LOG" | sed "s/^/    /" || fail "the broker-login bench failed its $1 run"
+  }
+  as_tempestas() {
+    runuser -u tempestas -- "$@"
+  }
+  ask_broker_login_helper() {
+    local status_before
+    status_before="$(stat -c "%i %.9Y" "$BROKER_LOGIN_FOLDER/status.json" 2>/dev/null || true)"
+    as_tempestas sh -c "printf \"%s\\n\" \"\$1\" >$BROKER_LOGIN_FOLDER/requests/.request && mv $BROKER_LOGIN_FOLDER/requests/.request $BROKER_LOGIN_FOLDER/requests/request" ask "check-$RANDOM $1"
+    for _ in $(seq 30); do
+      if [ ! -e "$BROKER_LOGIN_FOLDER/requests/request" ] && [ "$(stat -c "%i %.9Y" "$BROKER_LOGIN_FOLDER/status.json" 2>/dev/null || true)" != "$status_before" ]; then
+        sed -n "s/^  \"state\": \"\(.*\)\",$/\1/p" "$BROKER_LOGIN_FOLDER/status.json"
+        return
+      fi
+      sleep 1
+    done
+    fail "the broker-login helper did not answer $1"
+  }
+  broker_dynsec() {
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec "$@" 2>&1
+  }
+  define_node_role_as_the_helper_does() (
+    source /usr/lib/tempestas/broker-logins/broker-roles.sh
+    fail_broker_step() { fail "$1"; }
+    define_role "tempestas-node-$1" < <(list_node_permissions "$1")
+  )
+  read_broker_clients_and_roles() {
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec listClients 2>&1
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec listRoles 2>&1
   }
   # The settings file stays the same, so only a check of the running broker notices.
   reset_broker_to_its_defaults() {
@@ -312,9 +396,66 @@ ANSWERS
   require_node_kept_to_its_own_topics
   require_node_receives_its_commands
 
-  announce "Sandboxing the server, which may write outside its state only to the mirror'"'"'s Sync now requests and the upgrade unit'"'"'s requests"
-  test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "-$SYNC_REQUEST_FOLDER -$UPGRADE_REQUEST_FOLDER" ||
-    fail "the server unit may write somewhere other than its state, $SYNC_REQUEST_FOLDER and $UPGRADE_REQUEST_FOLDER"
+  announce "Making, replacing and removing box logins through the broker-login helper, as the tempestas user asks"
+  systemctl is-enabled --quiet "$BROKER_LOGIN_WATCHER" || fail "the first install did not turn the broker-login watcher on"
+  test "$(stat -c "%a %U" "$BROKER_LOGIN_FOLDER")" = "755 root" || fail "the broker-login folder is not 0755 root"
+  test "$(stat -c "%a %U" "$BROKER_LOGIN_FOLDER/requests")" = "700 tempestas" || fail "the broker-login requests are not 0700 tempestas"
+  test "$(stat -c "%a %U" "$BROKER_LOGIN_FOLDER/passwords")" = "700 tempestas" || fail "the handed-over passwords are not 0700 tempestas"
+  run_broker_login_bench make-replace-remove
+  run_broker_login_bench refusals
+  run_broker_login_bench leak-check
+  test "$(ask_broker_login_helper "make node patji")" = made || fail "the helper did not make a login for patji"
+  as_tempestas find "$BROKER_LOGIN_FOLDER/passwords" -mindepth 1 -delete
+  ! "$BROKER_LOGIN_BENCH" make-replace-remove patji >>"$STEP_LOG" 2>&1 || fail "the bench ran for patji, whose name does not begin bench-"
+  broker_dynsec getClient patji | grep -q "^Username: patji" || fail "the bench removed patji'"'"'s login"
+  test "$(ask_broker_login_helper "remove node patji")" = removed || fail "the helper did not remove patji'"'"'s login"
+  echo "    bench for patji, whose name does not begin bench-: refused, and patji'"'"'s login kept"
+
+  announce "Refusing to hand over or remove a login made by hand with other roles, which stays as it was"
+  printf "%s\n%s\n" hand-made-password hand-made-password |
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createClient hand-made-box >>"$STEP_LOG" 2>&1
+  mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec addClientRole hand-made-box tempestas-leader-server >>"$STEP_LOG" 2>&1
+  broker_before="$(read_broker_clients_and_roles)"
+  test "$(ask_broker_login_helper "replace node hand-made-box")" = refused || fail "the helper replaced a login that holds the leader'"'"'s role"
+  test "$(ask_broker_login_helper "remove node hand-made-box")" = refused || fail "the helper removed a login that holds the leader'"'"'s role"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a refused request changed the broker'"'"'s clients or roles"
+  test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "a refused request handed over a password"
+  mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient hand-made-box >>"$STEP_LOG" 2>&1
+  echo "    replace and remove of hand-made-box, which holds tempestas-leader-server: refused, broker unchanged"
+
+  announce "Refusing to give a node role widened by hand to a new login, or to share or delete one another client holds"
+  broker_dynsec createRole tempestas-node-widened-box >>"$STEP_LOG" 2>&1
+  broker_dynsec addRoleACL tempestas-node-widened-box publishClientSend tempestas/v1/node/+/gpio/set allow >>"$STEP_LOG" 2>&1
+  printf "%s\n%s\n" other-holder-password other-holder-password | broker_dynsec createClient other-holder >>"$STEP_LOG" 2>&1
+  define_node_role_as_the_helper_does shared-box >>"$STEP_LOG" 2>&1
+  broker_dynsec addClientRole other-holder tempestas-node-shared-box >>"$STEP_LOG" 2>&1
+  broker_before="$(read_broker_clients_and_roles)"
+  test "$(ask_broker_login_helper "make node widened-box")" = refused || fail "the helper gave a role widened by hand to a new login"
+  test "$(ask_broker_login_helper "make node shared-box")" = refused || fail "the helper gave a new login a role another client holds"
+  test "$(ask_broker_login_helper "remove node shared-box")" = refused || fail "the helper deleted a role another client holds"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a refused request changed the broker'"'"'s clients or roles"
+  test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "a refused request handed over a password"
+  broker_dynsec deleteClient other-holder >>"$STEP_LOG" 2>&1
+  broker_dynsec deleteRole tempestas-node-shared-box >>"$STEP_LOG" 2>&1
+  broker_dynsec deleteRole tempestas-node-widened-box >>"$STEP_LOG" 2>&1
+  echo "    make for widened-box, and make and remove for shared-box, whose role other-holder holds: refused, broker unchanged"
+
+  announce "Making a login for a box whose node role an older release made with fewer permissions, which fills them in"
+  broker_dynsec createRole tempestas-node-older-box >>"$STEP_LOG" 2>&1
+  test "$(ask_broker_login_helper "make node older-box")" = made || fail "the helper refused a node role holding fewer permissions than a node'"'"'s"
+  as_tempestas find "$BROKER_LOGIN_FOLDER/passwords" -mindepth 1 -delete
+  filled_in_role="$(broker_dynsec getRole tempestas-node-older-box | grep "(priority" | sort)"
+  test "$(ask_broker_login_helper "remove node older-box")" = removed || fail "the helper did not remove older-box'"'"'s login"
+  define_node_role_as_the_helper_does older-box >>"$STEP_LOG" 2>&1
+  test "$filled_in_role" = "$(broker_dynsec getRole tempestas-node-older-box | grep "(priority" | sort)" ||
+    fail "the helper did not give an older node role every permission a node'"'"'s has"
+  broker_dynsec deleteRole tempestas-node-older-box >>"$STEP_LOG" 2>&1
+  echo "    make for older-box, whose role held no permissions: made, with every permission a node'"'"'s role has"
+
+  announce "Sandboxing the server, which may write outside its state only to the request folders of Sync now, the upgrade unit and the broker-login helper, and the helper'"'"'s passwords"
+  expected_writable="-$SYNC_REQUEST_FOLDER -$UPGRADE_REQUEST_FOLDER -$BROKER_LOGIN_FOLDER/requests -$BROKER_LOGIN_FOLDER/passwords"
+  test "$(systemctl show --property=ReadWritePaths --value tempestas-server)" = "$expected_writable" ||
+    fail "the server unit may write somewhere other than its state and $expected_writable"
   test "$(systemctl show --property=ProtectSystem --value tempestas-server)" = strict || fail "the server unit no longer protects the system"
   write_release_source_for http://127.0.0.1:8642
   require_sync_now_answer 503 "on a box with no mirror, though apt reads one on this box" "This box runs no apt mirror"
@@ -340,13 +481,67 @@ ANSWERS
   systemctl restart tempestas-server
   require_healthy
 
+  announce "Exchanging an Add box code for a login through the sandboxed server, the real helper and this broker"
+  answer="$(add_box joined-box)"
+  [ "$answer" = "503 JOIN_COMMAND_NOT_SERVED" ] || fail "Add box answered ${answer%% *} with no join command to paste"
+  serve_stand_in_join_command
+  broker_before="$(read_broker_clients_and_roles)"
+  read -r status cancelled_box cancelled_code < <(add_box cancelled-box)
+  test "$status" = 201 || fail "Add box answered $status, not 201"
+  test "$(call_boxes DELETE "boxes/$cancelled_box" "")" = 204 || fail "cancelling a box was refused"
+  require_join_code_refused "$cancelled_code" "a cancelled code"
+  restart_with_join_codes_lasting 2
+  read -r status _ expired_code < <(add_box expired-box)
+  test "$status" = 201 || fail "Add box answered $status, not 201"
+  sleep 3
+  require_join_code_refused "$expired_code" "an expired code"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a cancelled or expired code changed the broker'"'"'s clients or roles"
+  echo "    a cancelled and an expired code: 403, broker unchanged"
+  restart_with_join_codes_lasting ""
+  read -r status _ join_code < <(add_box joined-box)
+  read -r status joined_node joined_url joined_login joined_password < <(exchange_join_code "$join_code")
+  test "$status $joined_node $joined_login" = "200 joined-box joined-box" || fail "the exchange answered $status for $joined_node"
+  test "$joined_url" = "mqtt://$(hostname -s).local:1883" || fail "the exchange named the broker $joined_url"
+  require_join_code_refused "$join_code" "a second use"
+  require_node_kept_to_its_own_topics "$joined_login" "$joined_password"
+  mosquitto_pub -h 127.0.0.1 -u "$joined_login" -P "$joined_password" -q 1 -t tempestas/v1/node/joined-box/hello \
+    -m "{\"schema\":\"hello/1\",\"node\":\"joined-box\",\"ts\":\"$(date -u +%FT%TZ)\",\"kind\":\"rpi\",\"agentName\":\"agent-linux\",\"agentVersion\":\"1.6.1\",\"bootId\":\"check\",\"capabilities\":{\"contractVersion\":1,\"contractMinor\":2}}"
+  for _ in $(seq 30); do
+    [ "$(read_node_status joined-box)" = unknown ] || break
+    sleep 1
+  done
+  test "$(read_node_status joined-box)" = admitted || fail "the joined box is $(read_node_status joined-box) after its first hello"
+  ! journalctl --no-pager -u tempestas-server | grep -qF -e "$joined_password" -e "$join_code" || fail "the server logged a code or a password"
+  test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "the exchange left a password behind"
+  echo "    joined-box: its code worked once, its login reaches its own topics only, and its first hello admitted it"
+  read -r status silent_box silent_code < <(add_box silent-box)
+  broker_before="$(read_broker_clients_and_roles)"
+  test "$(exchange_join_code "$silent_code" | cut -d" " -f1)" = 200 || fail "the second box'"'"'s code was refused"
+  test "$(call_boxes DELETE "boxes/$silent_box" "")" = 204 || fail "cancelling a box that used its code was refused"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "cancelling a box that never said hello left its login"
+  test "$(ask_broker_login_helper "remove node joined-box")" = removed || fail "the helper did not remove joined-box'"'"'s login"
+  echo "    silent-box, cancelled after its code was used and before any hello: its login removed"
+  test "$(ask_broker_login_helper "make node used-box")" = made || fail "the helper did not make used-box'"'"'s first login"
+  left_password="$(cat "$BROKER_LOGIN_FOLDER"/passwords/*)"
+  hold_connection_as used-box "$left_password"
+  read -r status used_box used_code < <(add_box used-box)
+  is_connection_held || fail "Add box cut off used-box before its code was used"
+  read -r status _ _ used_login used_password < <(exchange_join_code "$used_code")
+  test "$status $used_login" = "200 used-box" || fail "a name with a login left on the broker answered $status"
+  require_held_connection_cut_off "taking over used-box"
+  require_node_kept_to_its_own_topics "$used_login" "$used_password"
+  ! mosquitto_pub -h 127.0.0.1 -u used-box -P "$left_password" -t tempestas/v1/node/used-box/status -m old 2>/dev/null || fail "the login left on the broker still works"
+  test "$(call_boxes DELETE "boxes/$used_box" "")" = 204 || fail "cancelling used-box was refused"
+  echo "    used-box, with a login left on the broker and no node: it was taken over, whoever was connected on the old password was cut off, and that password stopped working"
+  stop_stand_in_join_command
+
   announce "Leaving one release request for the upgrade unit from inside the sandbox, with the unit'"'"'s watcher stopped"
   systemctl stop "$UPGRADE_WATCHER"
   require_upgrade_answer "0.5.0; rm -rf /" "400 " "for no release version"
   test ! -e "$UPGRADE_REQUEST_FOLDER/request" || fail "a refused upgrade left a request"
   require_upgrade_answer 0.5.0 "202 " "with nothing waiting"
   grep -qxE "system-[0-9a-f-]{36} release 0[.]5[.]0" "$UPGRADE_REQUEST_FOLDER/request" || fail "the upgrade request is not one release line"
-  test "$(stat -c "%a %U" "$UPGRADE_REQUEST_FOLDER/request")" = "600 tempestas" || fail "the upgrade request is not 0600 tempestas"
+  test "$(stat -c "%a %U" "$UPGRADE_REQUEST_FOLDER/request")" = "644 tempestas" || fail "the upgrade request is not 0644 tempestas"
   test "$(find "$UPGRADE_REQUEST_FOLDER" -mindepth 1 | wc -l)" = 1 || fail "the upgrade request left a partial file beside it"
   require_upgrade_answer 0.5.0 "409 UPGRADE_ALREADY_REQUESTED" "while a request waits"
   rm "$UPGRADE_REQUEST_FOLDER/request"
@@ -424,6 +619,8 @@ ANSWERS
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the running server still leads"
   test "$(read_setting MQTT_PASSWORD)" = follower-password || fail "the password was not asked again"
   require_broker_off "joining a leader to another system"
+  test "$(ask_broker_login_helper "make node follower-made-box")" = refused || fail "a follower'"'"'s helper made a login"
+  echo "    a follower'"'"'s helper refuses to make a login"
 
   announce "Joining again with no new password, which keeps the old one"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "joining again failed"
@@ -557,6 +754,8 @@ ANSWERS
   test ! -e "$BROKER_LOGINS_FILE" || fail "purging kept the broker logins"
   test ! -e /etc/mosquitto/conf.d/tempestas.conf || fail "purging kept the broker settings"
   test ! -e "$AGENT_ENVIRONMENT_FILE" || fail "purging kept an agent login the broker no longer has"
+  test ! -e "$BROKER_LOGIN_FOLDER" || fail "purging kept the broker-login helper'"'"'s folder"
+  ! systemctl is-enabled --quiet "$BROKER_LOGIN_WATCHER" 2>/dev/null || fail "purging left the broker-login watcher on"
   require_broker_off "purging"
   runuser -u postgres -- psql --quiet --no-psqlrc --tuples-only --command="SELECT 1 FROM pg_database WHERE datname = '\''tempestas'\''" | grep -q 1 ||
     fail "purging dropped the database"

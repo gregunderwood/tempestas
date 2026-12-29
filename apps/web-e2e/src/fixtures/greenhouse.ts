@@ -1,7 +1,9 @@
 import {
+  BoxKind,
   DeviceRole,
   NodeKind,
   NodeStatus,
+  type BoxKindOffer,
   type DayNightStats,
   type HubSiteContext,
   type Node,
@@ -75,6 +77,42 @@ export function buildNode(): Node {
   };
 }
 
+/** Takes the leader's settings, but its agent predates a dead-man set from the web. */
+export function buildNodeOnOlderAgent(chosenDeadManS: number | null): Node {
+  const node = buildNode();
+  return {
+    ...node,
+    agentVersion: '1.6.1',
+    availableUpdate: '1.7.0',
+    contractStanding: 'behind',
+    capabilities: { ...node.capabilities, contractMinor: 6 },
+    configuration: {
+      ...NO_CONFIGURATION_SUMMARY,
+      takesConfig: true,
+      sensor: { kind: 'scd4x' },
+      lines: [
+        {
+          deviceId: 'device-heater',
+          deviceName: 'Heater',
+          pin: 5,
+          onLevel: 1,
+          isOnWhenCutOff: true,
+          failsafe: 1,
+        },
+        {
+          deviceId: 'device-heat-tape',
+          deviceName: 'Heat tape',
+          pin: 6,
+          onLevel: 1,
+          isOnWhenCutOff: true,
+          failsafe: 1,
+        },
+      ],
+      deadMan: { chosenS: chosenDeadManS, runningS: null, isSettable: false },
+    },
+  };
+}
+
 export function buildReading(now: Date): Reading {
   return {
     id: 'reading-1',
@@ -104,11 +142,16 @@ function probeLastReadAt(now: Date): string {
   return new Date(now.getTime() - PROBE_QUIET_FOR_MILLISECONDS).toISOString();
 }
 
+export function buildBoxKindOffers(): BoxKindOffer[] {
+  return [{ kind: BoxKind.Agent, label: 'Agent', unavailableReason: null }];
+}
+
 export function buildSystemStatus(now: Date): SystemStatus {
   return {
     at: now.toISOString(),
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [
       {
         nodeId: NODE_SLUG,
@@ -146,6 +189,7 @@ export function buildReleaseStatus(now: Date): ReleaseStatus {
         { name: 'tempestas-agent', version: '1.6.1' },
         { name: 'tempestas-server', version: '0.5.0' },
       ],
+      hubContractRange: null,
     },
     isNewerAvailable: true,
     sourceProblem: null,

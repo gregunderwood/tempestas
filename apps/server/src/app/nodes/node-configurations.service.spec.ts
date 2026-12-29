@@ -5,6 +5,7 @@ import {
   ApiErrorCode,
   NodeConfigurationOutcome,
   NodeStatus,
+  type NodeCapabilities,
   type NodeConfigurationRequest,
 } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
@@ -22,6 +23,10 @@ import { NodeConfigurationsService } from './node-configurations.service';
 const NOW = new Date('2026-12-01T12:00:00Z');
 const SENSOR = { kind: 'scd4x' as const, sampleIntervalS: 10 };
 
+function capabilitiesOnMinor(contractMinor: number): NodeCapabilities {
+  return { contractVersion: 1, contractMinor, sensors: [], hasRtc: true };
+}
+
 function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
   return {
     id: 'taldain-uuid',
@@ -34,6 +39,9 @@ function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
     configId: null,
     settingsProblem: null,
     sensorSettings: SENSOR,
+    capabilities: capabilitiesOnMinor(7),
+    deadManS: null,
+    runningDeadManS: 30,
     ...overrides,
   } as NodeEntity;
 }
@@ -218,6 +226,7 @@ describe('NodeConfigurationsService.send', () => {
       revision: 1,
       sensor: SENSOR,
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: null,
     });
     expect(sendRows[0]).toMatchObject({
       nodeId: 'taldain-uuid',
@@ -404,6 +413,119 @@ describe('NodeConfigurationsService.send', () => {
       expect.objectContaining({ lines: [{ pin: 5, failsafe: 1 }] }),
     );
   });
+});
+
+describe("NodeConfigurationsService and a node's dead-man", () => {
+  const CONFIRMED_WITH_DEAD_MAN = { ...CONFIRMED, deadManS: 600 };
+
+  it('sends the dead-man chosen and confirmed, and records it with the send', async () => {
+    const { service, sendRows, sendNodeConfig } = makeService({
+      nodes: [taldain({ deadManS: 600 })],
+    });
+
+    await service.send('taldain-uuid', CONFIRMED_WITH_DEAD_MAN);
+
+    expect(sendNodeConfig).toHaveBeenCalledWith(
+      'taldain',
+      expect.objectContaining({ deadManS: 600 }),
+    );
+    expect(sendRows[0].deadManS).toBe(600);
+  });
+
+  it.each([
+    ['another time', { ...CONFIRMED, deadManS: 120 }],
+    ['none', { ...CONFIRMED, deadManS: null }],
+    ['a page older than the dead-man', CONFIRMED],
+  ])(
+    'sends nothing when the confirmation named %s',
+    async (_name, confirmed) => {
+      const { service, sendNodeConfig } = makeService({
+        nodes: [taldain({ deadManS: 600 })],
+      });
+
+      await expectConflict(
+        service.send('taldain-uuid', confirmed),
+        ApiErrorCode.ConfigurationChanged,
+      );
+      expect(sendNodeConfig).not.toHaveBeenCalled();
+    },
+  );
+
+  // Those agents ignore the field and answer accepted, still running 30 s.
+  it.each([5, 6])(
+    'still sends a node on contract 1.%s its sensor and lines, without a dead-man saved before a rollback',
+    async (contractMinor) => {
+      const { service, sendRows, sendNodeConfig, nodes } = makeService({
+        nodes: [
+          taldain({
+            capabilities: capabilitiesOnMinor(contractMinor),
+            deadManS: 600,
+            runningDeadManS: null,
+          }),
+        ],
+      });
+
+      await service.send('taldain-uuid', CONFIRMED);
+
+      expect(sendNodeConfig).toHaveBeenCalledWith(
+        'taldain',
+        expect.objectContaining({
+          sensor: SENSOR,
+          lines: CONFIRMED.lines,
+          deadManS: null,
+        }),
+      );
+      expect(sendRows[0].deadManS).toBeNull();
+      const summary = (
+        await service.summarize([{ node: nodes[0], isOnline: true }])
+      ).get('taldain-uuid');
+      expect(summary?.deadMan).toEqual({
+        chosenS: 600,
+        runningS: null,
+        isSettable: false,
+      });
+    },
+  );
+
+  it('is not up to date while the node runs another dead-man than the one chosen', async () => {
+    const { service, answer, nodes, reportRunningFirstSend } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer();
+    reportRunningFirstSend();
+    nodes[0].deadManS = 600;
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary?.isUpToDate).toBe(false);
+    expect(summary?.deadMan).toEqual({
+      chosenS: 600,
+      runningS: 30,
+      isSettable: true,
+    });
+  });
+
+  it.each([
+    [30, false],
+    [600, true],
+  ])(
+    'with 600 s sent and the node reporting %s s, up to date is %s',
+    async (runningDeadManS, isUpToDate) => {
+      const { service, answer, nodes, reportRunningFirstSend } = makeService({
+        nodes: [taldain({ deadManS: 600, runningDeadManS })],
+      });
+      await service.send('taldain-uuid', CONFIRMED_WITH_DEAD_MAN);
+      await answer();
+      reportRunningFirstSend();
+
+      const summary = (
+        await service.summarize([{ node: nodes[0], isOnline: true }])
+      ).get('taldain-uuid');
+
+      expect(summary?.isUpToDate).toBe(isUpToDate);
+    },
+  );
 });
 
 describe('NodeConfigurationsService results', () => {

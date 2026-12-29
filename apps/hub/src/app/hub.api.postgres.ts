@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { NestFactory } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import {
   ApiErrorCode,
@@ -9,10 +10,22 @@ import {
   type HubSite,
   type HubSiteAccess,
   type HubSiteTicket,
+  type HubSystemStatus,
 } from '@tempestas/domain';
 import { REALTIME_EVENTS } from '@tempestas/domain';
+import { TAKEN_BACK_AFTER_MILLISECONDS } from '@tempestas/system-upgrade';
 import { DataSource } from 'typeorm';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { io, type Socket } from 'socket.io-client';
 import {
   type RunningFakeLeader,
@@ -25,6 +38,7 @@ import {
   type SiteAnswer,
 } from '../testing/site-client';
 import { hashSecretToken } from './common/secret-tokens';
+import { SiteConnectionsService } from './proxy/site-connections.service';
 import { SITE_COOKIE } from './proxy/site-cookie';
 import {
   type RunningFakeIssuer,
@@ -40,7 +54,11 @@ import { configureHubApp, HUB_APP_OPTIONS } from './hub-app';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './auth/session-cookies';
 import { PeopleService } from './people/people.service';
 import { SiteHealthService } from './sites/site-health.service';
-import { SitesService } from './sites/sites.service';
+import { type RemovedSite, SitesService } from './sites/sites.service';
+import { HubSystemService } from './system/hub-system.service';
+import { HubSystemSettings } from './system/hub-system-settings';
+import { NUWA_REQUEST_FILE, NuwaUpgradePath } from './system/nuwa-upgrade-path';
+import { UpgradePath } from './system/upgrade-path';
 
 const DATABASE = 'hub_api';
 const CLIENT_ID = 'hub-api-specs';
@@ -51,10 +69,32 @@ const STRANGER = 'stranger@example.com';
 const HTTP_NO_CONTENT = 204;
 const HTTP_FOUND = 302;
 const REVOKE_IN_FLIGHT_MS = 300;
+const GRANT_IN_FLIGHT_MS = 300;
 const READING_INTERVAL_MS = 100;
 const SOCKET_EVENT_TIMEOUT_MS = 5_000;
 const NORTH_HOST = 'north-greenhouse.localhost';
 const SOUTH_HOST = 'south-greenhouse.localhost';
+const RETIRED_HOST = 'retired-greenhouse.localhost';
+const RUNNING_RELEASE = '0.5.0';
+const OFFERED_RELEASE = '0.6.0';
+
+/** nuwa's real request folder and status, with a release on offer that drops contract 1.0. */
+class OfferingUpgradePath extends NuwaUpgradePath {
+  override async readReleaseSource() {
+    return {
+      sourceUri: null,
+      available: {
+        version: OFFERED_RELEASE,
+        signedAt: '2026-12-26T15:00:00.000Z',
+        notes: null,
+        packages: [],
+        hubContractRange: { major: 1, oldestMinor: 1, newestMinor: 2 },
+      },
+      problem: null,
+      mirrorSync: null,
+    };
+  }
+}
 
 type CookieJar = Map<string, string>;
 
@@ -64,6 +104,7 @@ describe('the hub API, signed in through the fake issuer', () => {
   let leader: RunningFakeLeader;
   let origin: URL;
   let port: number;
+  let nuwaFolder: string;
 
   beforeAll(async () => {
     const readSetting = createHubDatabase(DATABASE);
@@ -72,6 +113,7 @@ describe('the hub API, signed in through the fake issuer', () => {
     await migrations.runMigrations();
     await migrations.destroy();
 
+    nuwaFolder = mkdtempSync(join(tmpdir(), 'hub-api-nuwa-'));
     port = await findFreePort();
     origin = new URL(`http://127.0.0.1:${port}`);
     leader = await startFakeLeader({ readingIntervalMs: READING_INTERVAL_MS });
@@ -96,10 +138,21 @@ describe('the hub API, signed in through the fake issuer', () => {
       OIDC_ISSUER_URL: issuer.issuerUrl.href,
       OIDC_CLIENT_ID: CLIENT_ID,
       OIDC_CLIENT_SECRET: CLIENT_SECRET,
+      HUB_UPGRADER: 'nuwa',
+      HUB_RELEASE_REQUESTS: nuwaFolder,
+      HUB_RELEASE_STATUS_FILE: join(nuwaFolder, 'status.json'),
+      TEMPESTAS_STAND_IN_RUNNING_RELEASE: RUNNING_RELEASE,
     });
     const testingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(UpgradePath)
+      .useFactory({
+        inject: [HubSystemSettings],
+        factory: (settings: HubSystemSettings) =>
+          new OfferingUpgradePath(settings),
+      })
+      .compile();
     app =
       testingModule.createNestApplication<NestExpressApplication>(
         HUB_APP_OPTIONS,
@@ -112,6 +165,7 @@ describe('the hub API, signed in through the fake issuer', () => {
     await app?.close();
     await issuer?.stop();
     await leader?.stop();
+    rmSync(nuwaFolder, { recursive: true, force: true });
   });
 
   function request(
@@ -895,6 +949,204 @@ describe('the hub API, signed in through the fake issuer', () => {
       );
     });
 
+    describe('when the site is removed from a shell', () => {
+      const RETIRED = 'retired-greenhouse';
+
+      beforeEach(async () => {
+        await enterRetired();
+        await grantWatcher(RETIRED);
+      });
+
+      afterEach(async () => {
+        await app
+          .get(DataSource)
+          .query('DELETE FROM sites WHERE slug = $1', [RETIRED]);
+      });
+
+      function enterRetired(): Promise<unknown> {
+        return app.get(SitesService).enter({
+          slug: RETIRED,
+          displayName: 'Retired greenhouse',
+          leaderAddress: '127.0.0.1',
+        });
+      }
+
+      // Its own application, as the shell command's process has, so nothing it announces reaches the serving hub.
+      async function removeFromShell(slug: string): Promise<RemovedSite> {
+        const shell = await NestFactory.createApplicationContext(AppModule, {
+          logger: false,
+        });
+        try {
+          return await shell.get(SitesService).remove(slug);
+        } finally {
+          await shell.close();
+        }
+      }
+
+      async function openSite(slug: string, host: string): Promise<string> {
+        const { ticket } = await issueTicket(slug);
+        const cookie = readSiteCookie(await enter(host, ticket));
+        if (!cookie) {
+          throw new Error(`No site cookie was set for ${slug}`);
+        }
+        return cookie;
+      }
+
+      function readNodes(host: string, cookie: string): Promise<SiteAnswer> {
+        return requestSite(port, host, {
+          path: '/api/nodes',
+          headers: { cookie },
+        });
+      }
+
+      async function countRowsAbout(table: string): Promise<number> {
+        const [{ count }] = (await app.get(DataSource).query(
+          `SELECT count(*)::int AS count FROM ${table}
+             WHERE site_id NOT IN (SELECT id FROM sites)`,
+        )) as { count: number }[];
+        return count;
+      }
+
+      async function listOwnerSites(): Promise<HubSite[]> {
+        return (await (await request('/api/sites', owner)).json()) as HubSite[];
+      }
+
+      it('lets nobody reach its leader: not with an old cookie, an unused ticket or a new one', async () => {
+        const oldCookie = await openSite(RETIRED, RETIRED_HOST);
+        const unused = await issueTicket(RETIRED);
+        expect((await readNodes(RETIRED_HOST, oldCookie)).status).toBe(200);
+        leader.requests.length = 0;
+
+        expect(await removeFromShell(RETIRED)).toEqual({
+          site: {
+            slug: RETIRED,
+            displayName: 'Retired greenhouse',
+            leaderAddress: '127.0.0.1',
+          },
+          formerViewerEmails: [WATCHER],
+        });
+
+        const refused = await readNodes(RETIRED_HOST, oldCookie);
+        expect(refused.status).toBe(404);
+        expect(JSON.parse(refused.body)).toMatchObject({
+          code: ApiErrorCode.NotFound,
+        });
+        expect((await enter(RETIRED_HOST, unused.ticket)).status).toBe(404);
+        const asked = await request(`/api/sites/${RETIRED}/ticket`, watcher, {
+          method: 'POST',
+        });
+        expect(asked.status).toBe(404);
+        const certificate = await request(
+          `/internal/tls-allowed?domain=${RETIRED_HOST}`,
+        );
+        expect(certificate.status).toBe(404);
+        expect(leader.requests).toEqual([]);
+      });
+
+      it('closes a dashboard left open on it at the next sweep, and leaves another site open', async () => {
+        const retiredSocket = connectWebSocket(
+          RETIRED_HOST,
+          await openSite(RETIRED, RETIRED_HOST),
+        );
+        const northSocket = connectWebSocket(NORTH_HOST, await enterNorth());
+        await waitForEvent(retiredSocket, REALTIME_EVENTS.readingLatest);
+        await waitForEvent(northSocket, REALTIME_EVENTS.readingLatest);
+        await removeFromShell(RETIRED);
+        const disconnected = waitForEvent(retiredSocket, 'disconnect');
+        await app.get(SiteConnectionsService).sweep();
+        await disconnected;
+        await waitForEvent(northSocket, REALTIME_EVENTS.readingLatest);
+        expect(northSocket.connected).toBe(true);
+      });
+
+      it('leaves no grant, history, ticket or health behind, and its contract is no longer listed', async () => {
+        await issueTicket(RETIRED);
+        await app.get(SiteHealthService).refreshAll();
+        const before = await listOwnerSites();
+        expect(
+          before.find((site) => site.slug === RETIRED)?.status.hubContract,
+        ).toBe('1.1');
+        await removeFromShell(RETIRED);
+        for (const table of [
+          'site_grants',
+          'site_grant_events',
+          'site_health',
+        ]) {
+          expect(await countRowsAbout(table)).toBe(0);
+        }
+        const tickets: unknown[] = await app
+          .get(DataSource)
+          .query('SELECT id FROM site_tickets WHERE site_slug = $1', [RETIRED]);
+        expect(tickets).toEqual([]);
+        expect(await listOwnerSites()).toEqual(
+          before.filter((site) => site.slug !== RETIRED),
+        );
+        leader.requests.length = 0;
+        await app.get(SiteHealthService).refreshAll();
+        expect(leader.requests).toHaveLength(2);
+      });
+
+      it('brings no old access back when the same name is entered again', async () => {
+        const oldCookie = await openSite(RETIRED, RETIRED_HOST);
+        const { ticket } = await issueTicket(RETIRED);
+        await removeFromShell(RETIRED);
+        await enterRetired();
+        leader.requests.length = 0;
+        expect((await readNodes(RETIRED_HOST, oldCookie)).status).toBe(403);
+        expectRefusedHandOff(await enter(RETIRED_HOST, ticket));
+        const asked = await request(`/api/sites/${RETIRED}/ticket`, watcher, {
+          method: 'POST',
+        });
+        expect(asked.status).toBe(403);
+        expect(leader.requests).toEqual([]);
+      });
+
+      it('says no site has that name when asked again, and changes nothing', async () => {
+        await removeFromShell(RETIRED);
+        const before = await listOwnerSites();
+        for (const slug of [RETIRED, 'nowhere']) {
+          await expect(removeFromShell(slug)).rejects.toThrow(
+            `No site is called ${slug}`,
+          );
+        }
+        expect(await listOwnerSites()).toEqual(before);
+      });
+
+      it('waits for a grant in flight, then ends that one too', async () => {
+        await revokeWatcher(RETIRED);
+        const grantInFlight = app.get(DataSource).createQueryRunner();
+        await grantInFlight.startTransaction();
+        await grantInFlight.query(
+          `INSERT INTO site_grants (site_id, person_id, role)
+             SELECT id, $1, 'viewer' FROM sites WHERE slug = $2`,
+          [watcherId, RETIRED],
+        );
+        const removal = removeFromShell(RETIRED);
+        await new Promise((resolve) => setTimeout(resolve, GRANT_IN_FLIGHT_MS));
+        await grantInFlight.commitTransaction();
+        await grantInFlight.release();
+        expect((await removal).formerViewerEmails).toEqual([WATCHER]);
+        expect(await countRowsAbout('site_grants')).toBe(0);
+      });
+
+      it('answers a grant that waited for the removal with 404', async () => {
+        const removalInFlight = app.get(DataSource).createQueryRunner();
+        await revokeWatcher(RETIRED);
+        await removalInFlight.startTransaction();
+        await removalInFlight.query('DELETE FROM sites WHERE slug = $1', [
+          RETIRED,
+        ]);
+        const granting = request(`/api/sites/${RETIRED}/grants`, owner, {
+          method: 'POST',
+          body: JSON.stringify({ email: WATCHER, role: 'viewer' }),
+        });
+        await new Promise((resolve) => setTimeout(resolve, GRANT_IN_FLIGHT_MS));
+        await removalInFlight.commitTransaction();
+        await removalInFlight.release();
+        expect((await granting).status).toBe(404);
+      });
+    });
+
     it('pushes the signed-in watcher their sites over the sites feed, and only from the hub’s own pages', async () => {
       const feedSocket = (originHeader: string): Socket => {
         const socket = io(origin.origin, {
@@ -919,6 +1171,280 @@ describe('the hub API, signed in through the fake issuer', () => {
       await expect(
         waitForEvent(fromSite, 'connect_error'),
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe('upgrading the hub itself', () => {
+    const LOOKER = 'looker@example.com';
+    const owner: CookieJar = new Map();
+    const looker: CookieJar = new Map();
+    const openSockets: Socket[] = [];
+
+    beforeAll(async () => {
+      await app
+        .get(DataSource)
+        .query("DELETE FROM sites WHERE slug <> 'north-greenhouse'");
+      await app.get(PeopleService).invite(LOOKER, null);
+      await signIn(OWNER, owner);
+      await signIn(LOOKER, looker);
+    });
+
+    beforeEach(async () => {
+      leader.changeHealth({ reportedFields: 'hub-contract-and-release' });
+      await app.get(SiteHealthService).refreshAll();
+      await app.get(HubSystemService).refresh();
+    });
+
+    afterEach(() => {
+      rmSync(requestFile(), { force: true });
+      openSockets.splice(0).forEach((socket) => socket.disconnect());
+    });
+
+    const requestFile = (): string => join(nuwaFolder, NUWA_REQUEST_FILE);
+
+    function pressUpgrade(
+      jar: CookieJar,
+      init: RequestInit = {},
+    ): Promise<Response> {
+      return request('/api/system/upgrade', jar, {
+        method: 'POST',
+        body: JSON.stringify({ release: OFFERED_RELEASE }),
+        ...init,
+      });
+    }
+
+    function pressCheckAgain(
+      jar: CookieJar,
+      init: RequestInit = {},
+    ): Promise<Response> {
+      return request('/api/system/check-sites', jar, {
+        method: 'POST',
+        body: '{}',
+        ...init,
+      });
+    }
+
+    async function letRequestGoUntaken(): Promise<void> {
+      const longAgo = new Date(Date.now() - 2 * TAKEN_BACK_AFTER_MILLISECONDS);
+      utimesSync(requestFile(), longAgo, longAgo);
+      await vi.waitFor(async () => {
+        await app.get(HubSystemService).refresh();
+        expect(existsSync(requestFile())).toBe(false);
+      });
+    }
+
+    function openFeed(jar: CookieJar): Socket {
+      const socket = io(origin.origin, {
+        path: HUB_LIVE_SOCKET_PATH,
+        transports: ['websocket'],
+        extraHeaders: {
+          origin: origin.origin,
+          cookie: `${ACCESS_COOKIE}=${jar.get(ACCESS_COOKIE) ?? ''}`,
+        },
+        reconnection: false,
+        forceNew: true,
+      });
+      openSockets.push(socket);
+      return socket;
+    }
+
+    it('answers nobody but the owner, on any of its paths, and leaves no request', async () => {
+      const readsBefore = leader.requests.length;
+      for (const [jar, status] of [
+        [new Map(), 401],
+        [looker, 403],
+      ] as [CookieJar, number][]) {
+        const answers = await Promise.all([
+          request('/api/system/release', jar),
+          pressUpgrade(jar),
+          request('/api/system/sync-now', jar, { method: 'POST', body: '{}' }),
+          pressCheckAgain(jar),
+        ]);
+        expect(answers.map((answer) => answer.status)).toEqual([
+          status,
+          status,
+          status,
+          status,
+        ]);
+      }
+      expect(existsSync(requestFile())).toBe(false);
+      expect(leader.requests).toHaveLength(readsBefore);
+    });
+
+    it.each([
+      ['another site', { origin: 'https://example.com' }],
+      ['a site’s subdomain', { origin: `http://${NORTH_HOST}` }],
+    ])('refuses the owner’s own press from %s', async (_case, headers) => {
+      const readsBefore = leader.requests.length;
+      for (const press of [pressUpgrade, pressCheckAgain]) {
+        const refused = await press(owner, { headers });
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toMatchObject({
+          code: ApiErrorCode.ForeignOrigin,
+        });
+      }
+      expect(leader.requests).toHaveLength(readsBefore);
+      expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it('tells the owner what is offered, live and on request, and a viewer nothing', async () => {
+      const lookerFeed = openFeed(looker);
+      const heard: string[] = [];
+      lookerFeed.onAny((event: string) => heard.push(event));
+      await waitForEvent(lookerFeed, HUB_LIVE_EVENTS.sites);
+
+      const pushed = await waitForEvent(
+        openFeed(owner),
+        HUB_LIVE_EVENTS.system,
+      );
+      const asked = (await (
+        await request('/api/system/release', owner)
+      ).json()) as HubSystemStatus;
+      expect(pushed).toEqual(asked);
+      expect(asked).toMatchObject({
+        upgrader: 'nuwa',
+        blockers: [],
+        release: {
+          runningVersion: RUNNING_RELEASE,
+          available: { version: OFFERED_RELEASE },
+          isNewerAvailable: true,
+        },
+      });
+      expect(heard).toEqual([HUB_LIVE_EVENTS.sites]);
+    });
+
+    it('asks each site again at the press, and refuses one that moved back since the last read', async () => {
+      leader.changeHealth({ reportedFields: 'none' });
+      const refused = await pressUpgrade(owner);
+
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({
+        code: ApiErrorCode.UpgradeBlockedBySites,
+        message:
+          '0.6.0 drops hub contract 1.0, and North greenhouse still reports 1.0: upgrade North greenhouse first.',
+      });
+      expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it('refuses while a site is down at the press, and goes ahead when only one answer was lost', async () => {
+      const { port: leaderPort } = leader;
+      await leader.stop();
+      const refused = await pressUpgrade(owner);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({
+        code: ApiErrorCode.UpgradeBlockedBySites,
+        message:
+          'The hub cannot reach North greenhouse, so it cannot tell whether 0.6.0 still serves it: bring North greenhouse back first.',
+      });
+      expect(existsSync(requestFile())).toBe(false);
+
+      leader = await startFakeLeader({
+        port: leaderPort,
+        readingIntervalMs: READING_INTERVAL_MS,
+      });
+      await app.get(SiteHealthService).refreshAll();
+      leader.dropNextHealthRead();
+      expect((await pressUpgrade(owner)).status).toBe(202);
+      expect(existsSync(requestFile())).toBe(true);
+      await letRequestGoUntaken();
+    });
+
+    it('checks the sites again for the owner, however often they press, asking each site once', async () => {
+      leader.changeHealth({ reportedFields: 'none' });
+      await app.get(SiteHealthService).refreshAll();
+      await app.get(HubSystemService).refresh();
+      const readStatus = async (): Promise<HubSystemStatus> =>
+        (await (
+          await request('/api/system/release', owner)
+        ).json()) as HubSystemStatus;
+      const before = await readStatus();
+      expect(before.blockers).toHaveLength(1);
+      expect(before.siteCheck?.checkedAt).toEqual(expect.any(String));
+
+      leader.changeHealth({ reportedFields: 'hub-contract-and-release' });
+      const readsBefore = leader.requests.length;
+      const burst = await Promise.all(
+        Array.from({ length: 5 }, () => pressCheckAgain(owner)),
+      );
+      const after = await readStatus();
+      const tooSoon = await pressCheckAgain(owner);
+
+      expect([...burst, tooSoon].map((answer) => answer.status)).toEqual(
+        Array.from({ length: 6 }, () => 202),
+      );
+      expect(after).toMatchObject({ blockers: [], siteCheck: null });
+      const reads = leader.requests.slice(readsBefore);
+      expect(reads.map(({ method, path }) => `${method} ${path}`)).toEqual([
+        'GET /api/health',
+      ]);
+      expect(Object.keys(reads[0].headers).sort()).toEqual([
+        'accept',
+        'connection',
+        'host',
+      ]);
+    });
+
+    it('takes only the release it offers', async () => {
+      const other = await pressUpgrade(owner, {
+        body: JSON.stringify({ release: '0.7.0' }),
+      });
+      const forged = await pressUpgrade(owner, {
+        body: JSON.stringify({ release: '0.6.0\nv0.1.0' }),
+      });
+
+      expect(other.status).toBe(409);
+      expect(await other.json()).toMatchObject({
+        code: ApiErrorCode.UpgradeNotOffered,
+      });
+      expect(forged.status).toBe(400);
+      expect(existsSync(requestFile())).toBe(false);
+    });
+
+    it('takes a request the host never took back, tells the owner, and takes the next press', async () => {
+      expect((await pressUpgrade(owner)).status).toBe(202);
+      await letRequestGoUntaken();
+      const status = await request('/api/system/release', owner);
+      expect(await status.json()).toMatchObject({
+        release: {
+          pendingUpgrade: null,
+          lastUpgrade: {
+            state: 'failed',
+            release: OFFERED_RELEASE,
+            reason: expect.stringContaining('the hub took it back'),
+          },
+        },
+      });
+      expect((await pressUpgrade(owner)).status).toBe(202);
+      expect(readFileSync(requestFile(), 'utf8')).toBe('v0.6.0\n');
+      await letRequestGoUntaken();
+    });
+
+    it('leaves the offered release’s tag for the host, once, and reports how it went', async () => {
+      const [first, second] = await Promise.all([
+        pressUpgrade(owner),
+        pressUpgrade(owner),
+      ]);
+      expect([first.status, second.status].sort()).toEqual([202, 409]);
+      expect(readFileSync(requestFile(), 'utf8')).toBe('v0.6.0\n');
+
+      rmSync(requestFile());
+      writeFileSync(
+        join(nuwaFolder, 'status.json'),
+        JSON.stringify({
+          requested: 'v0.6.0',
+          previous: 'v0.5.0',
+          state: 'rolled-back',
+          reason: 'The release never became healthy. v0.5.0 is serving again.',
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+      const feed = openFeed(owner);
+      await waitForEvent(feed, HUB_LIVE_EVENTS.system);
+      const pushed = waitForEvent(feed, HUB_LIVE_EVENTS.system);
+      await app.get(HubSystemService).refresh();
+      expect(await pushed).toMatchObject({
+        release: { lastUpgrade: { state: 'rolled-back', release: '0.6.0' } },
+      });
     });
   });
 });

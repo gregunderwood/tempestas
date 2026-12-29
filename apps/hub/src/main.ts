@@ -18,6 +18,7 @@ import { PeopleService } from './app/people/people.service';
 import { GrantsService } from './app/sites/grants.service';
 import { SiteHealthService } from './app/sites/site-health.service';
 import { SitesService } from './app/sites/sites.service';
+import { HubSystemService } from './app/system/hub-system.service';
 import { runMigrationCommand } from './migrate';
 
 const MIGRATION_COMMAND_PREFIX = 'migrate:';
@@ -50,6 +51,10 @@ const SHELL_COMMANDS = new Map<string, ShellCommandEntry>([
     },
   ],
   [
+    'remove-site',
+    { usage: 'remove-site <slug>', minimumArguments: 1, run: removeSite },
+  ],
+  [
     'grant-viewer',
     {
       usage: 'grant-viewer <slug> <email>',
@@ -69,6 +74,7 @@ async function serveHub(): Promise<void> {
   app.enableShutdownHooks();
   await app.listen(port);
   app.get(SiteHealthService).startReading();
+  app.get(HubSystemService).startReading();
   Logger.log(
     `tempestas hub listening on http://localhost:${port}/${API_PREFIX}`,
   );
@@ -90,6 +96,25 @@ async function enterSite(
     .get(SitesService)
     .enter({ slug, leaderAddress, displayName: displayNameWords.join(' ') });
   return `Entered ${site.slug} (${site.displayName}) at ${site.leaderAddress}`;
+}
+
+async function removeSite(
+  application: INestApplicationContext,
+  [slug]: string[],
+): Promise<string> {
+  const { site, formerViewerEmails } = await application
+    .get(SitesService)
+    .remove(slug);
+  return [
+    `Removed ${site.slug} (${site.displayName}) at ${site.leaderAddress}`,
+    describeEndedAccess(formerViewerEmails),
+  ].join('\n');
+}
+
+function describeEndedAccess(formerViewerEmails: string[]): string {
+  return formerViewerEmails.length === 0
+    ? 'Nobody had access to it'
+    : `Access ended for ${formerViewerEmails.join(', ')}`;
 }
 
 async function grantViewerAsOwner(

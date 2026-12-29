@@ -1,14 +1,18 @@
 import {
   ApiErrorCode,
+  DEAD_MAN_CONTRACT,
   NO_SENSOR,
   NodeConfigurationOutcome,
   NodeStatus,
   findFailsafeLevel,
+  findSendableDeadMan,
+  isOnContract,
   isSameConfiguration,
   type NodeConfigSensor,
   type NodeConfigurationLine,
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
+  type NodeDeadMan,
 } from '@tempestas/domain';
 import { describeError } from '../common/describe-error';
 import type { DeviceEntity } from '../devices/models';
@@ -47,11 +51,30 @@ export function readSensorSettings(node: NodeEntity): NodeConfigSensor {
   return node.sensorSettings ?? NO_SENSOR;
 }
 
+export function readDeadMan(node: NodeEntity): NodeDeadMan {
+  return {
+    chosenS: node.deadManS ?? null,
+    runningS: node.runningDeadManS ?? null,
+    isSettable: describeWhyNoDeadMan(node) === null,
+  };
+}
+
+// An agent from before the dead-man would ignore the field and answer accepted, still running its default.
+export function describeWhyNoDeadMan(node: NodeEntity): string | null {
+  if (!node.takesConfig) {
+    return `"${node.slug}" takes no settings from the leader, so its dead-man is set on the node itself.`;
+  }
+  if (!isOnContract(node.capabilities, DEAD_MAN_CONTRACT)) {
+    return `"${node.slug}" runs an agent from before contract ${DEAD_MAN_CONTRACT.major}.${DEAD_MAN_CONTRACT.minor}, which cannot take a dead-man. Update the agent first.`;
+  }
+  return null;
+}
+
 /** What the server would send now; lines with no chosen failsafe level are left for the refusal to name. */
 export function buildIntendedConfiguration(
   node: NodeEntity,
   lines: NodeConfigurationLine[],
-): NodeConfigurationRequest {
+): Required<NodeConfigurationRequest> {
   return {
     sensor: readSensorSettings(node),
     lines: lines.flatMap((line) =>
@@ -59,6 +82,7 @@ export function buildIntendedConfiguration(
         ? []
         : [{ pin: line.pin, failsafe: line.failsafe }],
     ),
+    deadManS: findSendableDeadMan(readDeadMan(node)),
   };
 }
 
@@ -177,10 +201,16 @@ export function isUpToDate(
 ): boolean {
   if (!runningSend) return false;
   if (lines.some((line) => line.failsafe === null)) return false;
-  return isSameConfiguration(
-    buildIntendedConfiguration(node, lines),
-    runningSend,
+  const intended = buildIntendedConfiguration(node, lines);
+  return (
+    isSameConfiguration(intended, runningSend) &&
+    reportsDeadMan(node, intended.deadManS)
   );
+}
+
+// The node's own word, so the page never calls a dead-man up to date that the node is not running.
+function reportsDeadMan(node: NodeEntity, deadManS: number | null): boolean {
+  return deadManS === null || node.runningDeadManS === deadManS;
 }
 
 export function toNodeConfigurationSend(
@@ -191,6 +221,7 @@ export function toNodeConfigurationSend(
     revision: send.revision,
     sensor: send.sensor,
     lines: send.lines,
+    deadManS: send.deadManS,
     outcome: send.outcome,
     reason: send.reason,
     refusedPins: send.refusedPins,

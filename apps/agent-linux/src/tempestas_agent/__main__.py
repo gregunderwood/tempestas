@@ -25,6 +25,7 @@ from .apt_installer import (
 )
 from .apt_release_store import AptReleaseStore
 from .config import (
+    DEFAULT_DEADMAN_S,
     AgentConfig,
     ConfigError,
     GpioConfig,
@@ -238,7 +239,12 @@ def claim_lines_or_start_bare(
         problem = f"could not claim the saved settings' lines, so it started bare: {error}"
     log.error(problem)
     bare_config = replace(
-        config, sensor=SensorConfig(), gpio=GpioConfig(), config_revision=None, config_id=None
+        config,
+        sensor=SensorConfig(),
+        gpio=GpioConfig(),
+        deadman_s=DEFAULT_DEADMAN_S,
+        config_revision=None,
+        config_id=None,
     )
     sensor, gpio = build_backends(bare_config, is_simulated=is_simulated)
     return StartedBackends(bare_config, sensor, gpio, problem)
@@ -356,6 +362,7 @@ def announce(agent: Agent) -> None:
     agent.say_hello()
     # Retained, so a restarting controller would otherwise read the level from before our restart.
     agent.publish_gpio_state(agent.config.gpio.lines)
+    agent.clear_removed_lines_state()
     agent.report_settled_update()
 
 

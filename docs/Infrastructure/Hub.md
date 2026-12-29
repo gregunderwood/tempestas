@@ -14,10 +14,10 @@ this monorepo:
   access page and the refusal page.
 
 It reaches a site's leader only to look: through its proxy, `GET` and `HEAD` and the dashboard's
-socket, and on its own account, `GET /api/health` every few minutes for the sites list. It never
-talks to a node or the broker. The proxy is the system's first route
-from the internet, and [Safety](../Safety.md#the-hubs-way-in-from-the-internet) says what it
-allows and refuses.
+socket, and on its own account, `GET /api/health`: every few minutes for the sites list, when the
+owner presses Check again, and before it takes an upgrade. It never talks to a node or the broker.
+The proxy is the system's first route from the internet, and
+[Safety](../Safety.md#the-hubs-way-in-from-the-internet) says what it allows and refuses.
 
 ## Key files
 
@@ -31,6 +31,10 @@ allows and refuses.
 - [../../apps/hub/src/app/sites/site-hand-off.service.ts](../../apps/hub/src/app/sites/site-hand-off.service.ts): the only way to and through a site's ticket
 - [../../apps/hub/src/app/sites/site-health.service.ts](../../apps/hub/src/app/sites/site-health.service.ts): the hub's health read of every leader, and what it keeps
 - [../../apps/hub/src/app/sites/sites-feed.ts](../../apps/hub/src/app/sites/sites-feed.ts): the hub's own socket, which pushes each person their sites list
+- [../../apps/hub/src/app/system/hub-system.service.ts](../../apps/hub/src/app/system/hub-system.service.ts): what the hub runs and can move to, and the one place an upgrade is asked for
+- [../../apps/hub/src/app/system/upgrade-guard.ts](../../apps/hub/src/app/system/upgrade-guard.ts): which sites hold an upgrade up, and why
+- [../../apps/hub/src/app/system/upgrade-path.ts](../../apps/hub/src/app/system/upgrade-path.ts): where releases come from and who installs them, as [a box](../../apps/hub/src/app/system/box-upgrade-path.ts) or [a container](../../apps/hub/src/app/system/nuwa-upgrade-path.ts) does it
+- [../../tools/mark-hub-staged.sh](../../tools/mark-hub-staged.sh): tells every hub in a container that a release is ready to install
 - [../../apps/hub/src/app/proxy/viewer-rule.ts](../../apps/hub/src/app/proxy/viewer-rule.ts): the only requests a viewer may send a leader
 - [../../apps/hub/src/app/proxy/site-request-handler.ts](../../apps/hub/src/app/proxy/site-request-handler.ts): everything on a site's subdomain, in order
 - [../../apps/hub/src/app/proxy/site-access.service.ts](../../apps/hub/src/app/proxy/site-access.service.ts): who may look at a site, checked on every request
@@ -118,6 +122,48 @@ can change anything at a site through the hub; the owner does that over Tailscal
   holds the grant row `FOR SHARE`, so a revoke at the same moment waits and then deletes the
   ticket.
 
+### Removing a site
+
+For a box that is retired, or about to be purged and installed as something else. `remove-site`
+runs where `add-site` does, and in this order, so the hub stops asking for the leader before its
+path there closes:
+
+1. **Remove the site from the hub.**
+
+   ```bash
+   sudo tempestas-hub remove-site <slug>                                  # a box's own hub
+   sudo docker exec tempestas-hub-hub-1 node main.js remove-site <slug>   # tempestas.app's host
+   ```
+
+   It prints the site and the email of everyone whose access ended. **Keep that output if you may
+   need it:** the site's grant history is deleted with it, so nothing in the hub can say afterwards
+   who could see the site.
+
+2. **Take its path out of the tailnet policy**, for a hub on the tailnet, as
+   [below](#taking-a-site-out-of-the-policy). Until then the hub's host could still reach the box,
+   though the hub no longer asks for it.
+
+In one transaction it deletes the site, every grant on it, their history, its unused tickets and its
+last health report. Then:
+
+- **`<slug>.tempestas.app` answers 404**, as a subdomain that was never a site does, whatever cookie
+  or ticket the browser still holds. Caddy gets no new certificate for it.
+- **A dashboard already open on it closes within 30 seconds.** The command runs in its own process
+  and cannot tell the serving hub, so the hub's 30-second sweep closes the connection. No new
+  request gets through in the meantime.
+- **It leaves a sites list already open at the next health read**, about three minutes at most. A
+  page loaded after the removal never shows it.
+- **Its last `hubContract` goes too**, so a retired site never holds back
+  [the range the hub serves](#the-hubsite-contract).
+- **Entering the same name again starts afresh.** Nobody has access until it is granted again.
+
+A name that is not a site, or was already removed, gets `No site is called <slug>` and a failing
+exit status, and nothing changes.
+
+If it fails with `deadlock detected`, nothing was removed: run it again. That can happen only when
+someone's access to the site is revoked, or a ticket to it is used, at the same moment. Postgres may
+fail that request instead, and the removal then goes through and ends the access anyway.
+
 ### What each site runs
 
 Every three minutes, and once at start, the serving hub asks each leader `GET /api/health` at its
@@ -126,6 +172,15 @@ per site in `site_health`: whether the last read answered, when it was checked, 
 last seen, and from the report the `productVersion`, the `hubContract` (1.0 when the leader names
 none) and, from `release`, the newer release its apt source offers. A shell command never reads.
 
+- **One lost answer does not make a site unreachable.** A failed read is tried once more, half a
+  second later, and nothing is kept or announced until that second read ends. A site already known to
+  be unreachable is asked only once a round.
+- **The hub logs why it cannot reach a site**, as `Cannot reach old-barn: timed out`: timed out,
+  refused the connection, the connection failed with its error code, answered with a status, the
+  answer was too large, or it was not a health report. It logs that once, when the site becomes
+  unreachable or the reason changes, and never an address, a cookie or the answer itself.
+- **Rounds never overlap**, so a slow older read cannot land on a newer one. An upgrade's own read
+  waits for a round under way and then starts a fresh one.
 - **Each site on the sites list carries a `status`**: `reachable`, `unreachable` or `unchecked`,
   with what the leader last said. hub-web shows "0.3.0 · 0.4.0 available", "0.4.0 · up to date",
   "0.2.0 · release unknown" for a leader too old to say, "0.4.0 · release unknown" for a v0.4.0
@@ -138,10 +193,11 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
   counts as not reaching the site. A version that could not be a Debian version is dropped.
 - **The list is pushed, not polled.** hub-web opens a socket.io connection at `/api/live/`,
   WebSocket only, and gets `hub:sites`, the whole list that person may see, on connect and after
-  every read that changes what a site reports. The hub admits it only from its own origin, with a
-  live session, checks the session again on every push, closes it when the session ends, and sends
-  a fresh list when one of that person's grants is revoked. A site's subdomain never reaches it:
-  the same path there is the site's, for the viewer rule to refuse.
+  every read that finds a site reporting something new, or a site entered or removed since the
+  last. The hub admits it only from its own origin, with a live session, checks the session again on
+  every push, closes it when the session ends, and sends a fresh list when one of that person's
+  grants is revoked. A site's subdomain never reaches it: the same path there is the site's, for the
+  viewer rule to refuse.
 - **A dropped feed never reads as live.** While the socket is down, or has not yet connected, the
   page drops every version line and says the list is not updating, until the hub sends a list.
 - **A refused connection, or the hub closing the feed, renews a lapsed session.** A socket that
@@ -292,6 +348,83 @@ tools/hub-site-check.sh --against checkout    # this checkout's, built here
 
 It needs the dev database container and `gh` signed in, or `GH_TOKEN` set.
 
+### The System page
+
+The hub's owner upgrades it from **System**, linked from the sites page at `/system`. It shows the
+running version, the release on offer with its notes, one Upgrade button that asks again before it
+acts, the upgrade's progress and how the last one ended. The hub pushes all of it over its own
+socket, and only to the owner's connections; the page follows an upgrade through the hub's restart
+and through a session it has to renew.
+
+**Only the owner.** Every endpoint answers 401 signed out and 403 to an invited person, and the
+three that act also answer 403 to a page that is not the hub's own, a site's subdomain included:
+
+| Endpoint                       | Answers                                                                           |
+| ------------------------------ | --------------------------------------------------------------------------------- |
+| `GET /api/system/release`      | what the page shows: `upgrader`, `release`, `blockers`, `siteCheck` and `caution` |
+| `POST /api/system/upgrade`     | 202 once a request for `{ "release": "0.6.0" }` is left, or why it was not        |
+| `POST /api/system/check-sites` | 202 once every site has been read again, or at once when they only just were      |
+| `POST /api/system/sync-now`    | 202 once the box's mirror is asked to sync; 503 in a container, which has none    |
+
+**An upgrade never locks a site out.** A release says which contracts its hub serves
+([above](#the-hubsite-contract)), and the hub reads that range only from the release's
+signature-checked index. The button is off, and the page names every reason, while:
+
+- a site reports a contract the release does not serve: "0.6.0 drops hub contract 1.0, and Old barn
+  still reports 1.0: upgrade Old barn first." A leader too old to report one counts as 1.0;
+- the hub cannot reach a site, or has not read it yet, so nobody can tell;
+- the release does not say which contracts it serves, and the hub has a site.
+
+**Check again** stands beside those reasons while one of them is about a site, with the time that
+site was last checked, or the longest ago when several are in the way. It reads every site at once
+and pushes what it found to the owner, so a site that is back stops holding the upgrade up without
+waiting for the next round. It cannot flood a site: a press during a round joins it, and for
+three seconds after a check that a press started, another press asks no site, whichever of the
+owner's tabs it comes from. If that check failed, the press fails the same way. Joining a round the
+hub started itself does not begin those three seconds, because that round may have asked a site just
+before it came back.
+
+The press on Upgrade checks for itself, whatever Check again last found: the hub reads every site's
+health afresh before it leaves the request, and answers 409 `UPGRADE_BLOCKED_BY_SITES` with the same
+words. It takes only the release on offer, so going back is done from a shell. A site that is gone
+for good holds every upgrade up until it is removed with `remove-site` ([below](#owner-commands)).
+
+**A leader's own System page does not make this check.** On a box that has both, pressing Upgrade
+there moves the hub too, whatever its sites report, so upgrade such a box from the hub's page.
+
+Where the releases come from, and who installs them, is `HUB_UPGRADER`:
+
+|                    | `tempestas-upgrade`, the default                            | `nuwa`                                                             |
+| ------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------ |
+| The hub runs       | from its package, on a box                                  | in a container, as on tempestas.app                                |
+| Set by             | nothing                                                     | `deploy/hub/docker-compose.release-requests.yml`, in each release  |
+| Reads releases     | from the box's apt source, as a leader does                 | from the project's newest final GitHub Release, every five minutes |
+| Leaves a request   | `<id> release 0.6.0`, for [tempestas-upgrade](Upgrades.md)  | `v0.6.0`, for nuwa on the host                                     |
+| What else restarts | every tempestas package on the box moves to the release too | nothing: the hub, Caddy and its database, on their own host        |
+
+- **Both check the signature.** `gpgv` checks the release's `InRelease` against the release key, and
+  that file vouches for `Packages`. The hub's image carries `gpgv` and the key for this alone.
+- **In a container, a release is offered only once the host can install it.** The hub has no access
+  to AWS, so the `Release` workflow adds `hub-staged.txt` to the GitHub Release after it has
+  pushed the images and staged the version. Until then the page says the release is not ready.
+  Someone who could forge that file could only have nuwa refuse a version never staged. Only a
+  final release is ever offered: a release candidate, such as `v0.6.0-rc.1`, never shows here.
+- **nuwa's status carries no request id**, so the hub takes an outcome as this press's only when it
+  is newer than the press.
+- **A request nobody takes is taken back.** The watcher takes one within a second. If it is stopped,
+  the hub removes its own request after 90 seconds, the page says so and what to check, and Upgrade
+  can be pressed again. Left there, it would install whenever the watcher came back, on a site
+  check long out of date. A request someone else left, such as `hub-deploy.yml`'s, is not the
+  hub's to remove.
+- **On a box that also runs a controller**, the upgrade restarts that too, so the hub keeps the
+  controller's own guard: it reads the devices of the controller on the same box and refuses while
+  a light is on, or when the controller does not answer. The page warns that relays go to their
+  fail-safe levels. See [Safety](../Safety.md#an-upgrade-asked-for-by-the-hub).
+
+A stand-in can move what it reads: `HUB_LATEST_RELEASE_URL`, `HUB_RELEASE_REQUESTS`,
+`HUB_RELEASE_STATUS_FILE`, `HUB_LOCAL_CONTROLLER_URL` (`http://127.0.0.1:7000`), and the
+`TEMPESTAS_*` settings a leader has ([Upgrades](Upgrades.md)).
+
 ### Owner commands
 
 | Request                                                        | Who     | Does                                   |
@@ -302,6 +435,7 @@ It needs the dev database container and `gh` signed in, or `GH_TOKEN` set.
 | `DELETE /api/sessions/:id`                                     | owner   | ends that session now                  |
 | `node main.js invite <email>`                                  | a shell | invites before anyone can sign in      |
 | `node main.js add-site <slug> <leader address> <display name>` | a shell | enters a site                          |
+| `node main.js remove-site <slug>`                              | a shell | removes a site and all access to it    |
 | `node main.js grant-viewer <slug> <email>`                     | a shell | grants viewer, recorded as the owner's |
 
 ### Running it locally
@@ -378,7 +512,11 @@ with made-up people, and hub-web, through `tools/hub-showcase-app.sh` for screen
 examples and `tools/hub-e2e-stack.sh` for walkthroughs. Both start the seeded fake leaders and
 read their health every two seconds; the walkthrough stack also builds the dashboard for them to
 serve, serves each site at `http://<slug>.localhost:<hub port>`, so a walkthrough can open a site
-through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`. The walkthroughs live in
+through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`
+and the hub's shell commands as `HUB_COMMAND_FILE`. Its hub runs release 0.5.0 on a stand-in host, `tools/lib/stand-in-hub-host.mjs`, which starts as
+tempestas.app's and becomes a box, or starts again with a longer health interval, when a walkthrough
+asks; a stand-in source offers 0.6.0, signed
+with a throwaway key and no longer serving contract 1.0. The walkthroughs live in
 `apps/web-e2e/src/hub-walkthroughs/`, apart from the controller's, since they record on that
 stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is
 in [Showcase](../Showcase.md).
@@ -453,15 +591,18 @@ live only when someone asks for it.
   both images from it and pushes them to ECR tagged with the version, such as `v0.5.0`. ECR's tags
   are immutable, so an image already there is never built again. Then `stage the hub release` calls
   nuwa's workflow with the version, which sends the tag's release files and host scripts to the
-  host as `/opt/tempestas-hub/releases/<version>` and releases nothing.
+  host as `/opt/tempestas-hub/releases/<version>` and releases nothing. Last,
+  `mark the hub release as staged` adds `hub-staged.txt` to the GitHub Release, and the hub offers
+  the version to its owner within five minutes.
+- **Its owner puts it live from [the System page](#the-system-page)**, by pressing Upgrade.
 - **A version goes live when asked for.** The hub's container may write one line naming a version to
   `/run/nuwa/release-request/version`, and read how it went in
-  `/run/nuwa/release-status/status.json`, which is where the hub's own upgrade page is to ask. A
+  `/run/nuwa/release-status/status.json`, which is what the System page does. A
   path unit on the host takes the request and runs the usual release: it backs the database up,
   migrates, waits for every container to be healthy, and puts the previous version back by itself
   when they are not. A request for a version never staged, or whose images are not all in ECR, is
   refused and the running version is left alone.
-- **From the command line**, ask for a staged version, forward or back:
+- **From the command line**, as for going back or when the hub is down, ask for a staged version, forward or back:
 
   ```bash
   gh workflow run hub-deploy.yml -f version=v0.5.0
@@ -489,8 +630,10 @@ live only when someone asks for it.
   images from a `tempestas-hub` package, as a release does, building the package first when none
   is given, runs the compose file and Caddyfile with throwaway secrets and a fake leader, enters a
   made-up site, opens it as a viewer through the ticket and the wildcard block, and runs the same
-  smoke check against them. It ends by checking the fake leader's log: the viewer's reads arrived,
-  and the refused `POST /api/devices/1/on` did not.
+  smoke check against them. It checks the fake leader's log: the viewer's reads arrived, and the
+  refused `POST /api/devices/1/on` did not. It ends by removing the site: its address answers 404 to
+  the viewer's old cookie, a second made-up site still opens for its own viewer, and removing the
+  site again, or one that never was, is refused and changes nothing.
 
   ```bash
   npx nx install hub-infra
@@ -575,6 +718,37 @@ name `tag:hub` as a destination. The whole policy then reads:
   ],
 }
 ```
+
+#### Taking a site out of the policy
+
+Each site the hub serves has its own alias under `hosts`, its own `tag:hub` grant to `tcp:7000`,
+and its `:7000` in the hub's test. Once `remove-site` has run, make these three changes to the
+policy in one save, here for a site whose alias is `<slug>`:
+
+```diff
+   "hosts": {
+     "leader": "<the leader's tailnet IP>",
+     "<slug>": "<the retired box's tailnet IP>",
+   },
+   "grants": [
+     { "src": ["tag:hub"], "dst": ["leader"], "ip": ["tcp:7000"] },
+-    { "src": ["tag:hub"], "dst": ["<slug>"], "ip": ["tcp:7000"] },
+   ],
+   "tests": [
+     {
+       "src": "tag:hub",
+-      "accept": ["leader:7000", "<slug>:7000"],
+-      "deny": ["leader:22", "leader:1883", "leader:5432", "<slug>:22"],
++      "accept": ["leader:7000"],
++      "deny": ["leader:22", "leader:1883", "leader:5432", "<slug>:22", "<slug>:7000"],
+     },
+   ],
+```
+
+If one grant lists both boxes in `dst`, take only `<slug>` out of it. **Keep the alias under `hosts`
+while the test names it**: Tailscale refuses a policy whose test names a host it does not know. The
+test then refuses any later change that would give the hub its path back. When the box leaves the
+tailnet or its address changes, take out the alias and its test entries together.
 
 Replacing the host joins a new machine, so remove the old one in the admin console.
 
@@ -662,5 +836,6 @@ Once, in this order. Each step names who can do it.
 
 - A setting is added or changes meaning
 - Who may sign in, or what a session allows, changes
+- What the System page checks before an upgrade, where it reads releases, or who installs them
 - What the hub sends to a site, or how it decides who may look at one
 - Anything the host runs, how it is deployed or rolled back, or what it may reach on the tailnet

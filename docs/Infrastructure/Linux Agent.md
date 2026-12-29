@@ -467,6 +467,19 @@ restart. So every path that changes a line publishes it, through one method — 
 - **on entering the failsafe**, via `enter_failsafe`, which orders it deliberately: **hardware,
   then state, then alarm**, so anything reacting to the alarm already has the truth.
 
+A line the leader's settings no longer claim gets the opposite: its retained `gpio/state` is
+**cleared**, with an empty retained message, so a fresh subscriber no longer reads a level nobody
+drives. When the agent saves new settings it records, as `removed_lines` in the saved file, each
+line the settings saved before them claimed, or that it had still to clear, that the new ones do
+not. After restarting into them it clears each of those on connect, once the claimed lines have
+reported, and never one it claims again. A clear that does not leave the node is tried again on
+the next connect; settings it already runs, which cost no restart, clear theirs at once. The
+saved file keeps `removed_lines` until the next settings, so each later start clears them again,
+which is harmless. A first boot, and an agent run from `agent.toml`, clear nothing. Clearing
+only stops the leader showing a stale level: the pad keeps its last level until the board
+restarts, as [Safety](../Safety.md#who-may-claim-a-pin) says. `tools/line-removal-bench.sh` shows
+it on simulated GPIO against a throwaway broker.
+
 The level published is read back from the pad, never from intent, and an unreadable pad is published
 as `known: false` with a null level. Unknown is not off.
 
@@ -480,6 +493,19 @@ burner relay was energised. See
 Enforced locally, counting server heartbeats, with no server involvement — it has to work when
 the brain is gone entirely, which is the one case where nobody else can help. On expiry it
 drives every managed line to its **declared** safe level and alarms `DEADMAN_TRIPPED`.
+
+How long it waits is `deadman_s` in `agent.toml`, or `deadManS` in the leader's configuration, 30 s
+when neither says. The agent looks once per sample interval, so the lines move up to that much late.
+Its `hello` reports the time it runs as `deadManS`. The leader's is a whole number of seconds from
+30 to 900, and is saved as `leader_deadman_s`, not `deadman_s`: an agent from before contract 1.7
+knows only the second, so rolled back it runs its default, which is what the leader then says of it.
+A saved file without it, from an older agent, runs the default too.
+
+`tools/dead-man-bench.sh` shows it on simulated GPIO against a throwaway broker: it sends a 60 s
+dead-man, stops the heartbeats, and prints each line's level past the old 30 s, just before 60 s and
+after it, then the same again after a restart from the saved settings. `--full` holds for the
+pumphouse's 600 s and takes about 25 minutes. A simulated line reads unknown until it is driven, so a restart's
+own claim at the cut-off level is held by the GPIO tests, not shown there.
 
 The config **refuses to start** if any managed line has no declared safe level. A line nobody
 has decided about is not acceptable on a board where one of them is a propane burner.

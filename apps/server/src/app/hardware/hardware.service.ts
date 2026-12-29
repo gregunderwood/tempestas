@@ -64,6 +64,8 @@ export interface NodeHello {
   takesConfig: boolean;
   /** How the agent installs an update; null for one older than contract 1.6, which takes bundles. */
   updatesThrough: UpdatesThrough | null;
+  /** The dead-man the node runs, in seconds; null for an agent older than contract 1.7. */
+  deadManS: number | null;
   receivedAt: Date;
 }
 
@@ -114,6 +116,8 @@ export interface NodeConfigOrder {
   revision: number;
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
+  /** Null sends none. The caller leaves it out for a node older than contract 1.7. */
+  deadManS: number | null;
 }
 
 export interface NodeConfigResultReport {

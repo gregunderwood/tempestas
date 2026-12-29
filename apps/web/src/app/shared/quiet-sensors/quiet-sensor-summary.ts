@@ -6,7 +6,7 @@ import {
   type StaleControlDevice,
   type SystemStatus,
 } from '@tempestas/domain';
-import { formatDuration } from '../../features/zones/zone-words';
+import { formatDuration, labelRole } from '../../features/zones/zone-words';
 import { SECONDS_PER_MINUTE, secondsSince } from '../time';
 import { describeQuietReason } from './refusal-words';
 
@@ -93,21 +93,50 @@ function describeQuietFor(seconds: number): string {
 }
 
 function buildHeadline(status: SystemStatus): string {
-  const zoneActions = describeZoneActions(status.staleControls);
+  const quietControls = status.staleControls.filter(
+    (control) => control.cause === 'sensors-quiet',
+  );
+  const noSensorControls = status.staleControls.filter(
+    (control) => control.cause === 'no-sensor',
+  );
+  const zoneActions = describeZoneActions(quietControls);
   const staleRolesWithoutDevices =
-    zoneActions.length === 0 && status.sensorStale
+    zoneActions.length === 0 && status.staleRoles.length > 0
       ? [`stale: ${status.staleRoles.join(', ')}`]
       : [];
+  const rolesWithNoSensorWithoutDevices =
+    noSensorControls.length === 0 && status.rolesWithNoSensor.length > 0
+      ? [`no sensor for: ${status.rolesWithNoSensor.join(', ')}`]
+      : [];
   return [
-    describeSensorCount(status.quietSensors.length),
+    ...describeSensorCount(status),
     ...zoneActions,
     ...staleRolesWithoutDevices,
+    ...describeNoSensorActions(noSensorControls),
+    ...rolesWithNoSensorWithoutDevices,
   ].join(' · ');
 }
 
-function describeSensorCount(count: number): string {
-  if (count === 0) return 'Sensors have gone quiet';
-  return count === 1 ? '1 sensor quiet' : `${count} sensors quiet`;
+function describeSensorCount(status: SystemStatus): string[] {
+  const count = status.quietSensors.length;
+  if (count === 1) return ['1 sensor quiet'];
+  if (count > 1) return [`${count} sensors quiet`];
+  return isOnlyMissingSensors(status) ? [] : ['Sensors have gone quiet'];
+}
+
+// "Sensors have gone quiet" would send someone to look at a node, when the zone has none to look at.
+function isOnlyMissingSensors(status: SystemStatus): boolean {
+  return status.staleRoles.length === 0 && status.rolesWithNoSensor.length > 0;
+}
+
+function describeNoSensorActions(controls: readonly StaleControl[]): string[] {
+  return controls.map((control) => {
+    const actions = control.devices.map((device) =>
+      describeDevice(control, device),
+    );
+    const role = labelRole(control.role).toLowerCase();
+    return `No sensor for ${role} in ${control.zoneName}: ${actions.join(', ')}`;
+  });
 }
 
 function describeZoneActions(controls: readonly StaleControl[]): string[] {
@@ -153,7 +182,12 @@ function buildSignature(status: SystemStatus): string {
       ),
     )
     .sort();
-  return JSON.stringify([sensors, devices, status.staleRoles]);
+  return JSON.stringify([
+    sensors,
+    devices,
+    status.staleRoles,
+    status.rolesWithNoSensor,
+  ]);
 }
 
 // Its arrival is news, its wording is not: a marginal bus can flip between two reasons every cycle.

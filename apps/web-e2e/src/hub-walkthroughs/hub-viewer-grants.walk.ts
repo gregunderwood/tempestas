@@ -37,7 +37,7 @@ const northGiveButton: Target = (page) =>
   });
 const visitorOption: Target = (page) =>
   page.locator('mat-option').filter({ hasText: 'visitor@example.com' });
-const revokeVisitorButton: Target = (page) =>
+const revokeViewerButton: Target = (page) =>
   page.getByRole('button', { name: 'Revoke visitor@example.com' });
 const northHistory: Target = (page) =>
   page.getByRole('list', { name: 'History of North greenhouse' });
@@ -86,7 +86,7 @@ walkthrough({
       [
         ...signInAs('Owen Owner'),
         click(manageAccessLink, { navigates: true }),
-        click(revokeVisitorButton),
+        click(revokeViewerButton),
         emphasis(northHistory),
         click(backToSitesLink, { navigates: true }),
         click(signOutButton, { navigates: true }),

@@ -27,6 +27,7 @@ MICROPYTHON_KIND_LINE = 'kind = "pico"'
 SIGNAL_BY_HOW = {HOW_CLEAN: signal.SIGTERM, HOW_LAST_WILL: signal.SIGKILL}
 # The agent waits a moment to flush its offline status, and the broker writes its retained store.
 EXIT_TIMEOUT_SECONDS = 20.0
+START_TIMEOUT_SECONDS = 10.0
 LISTEN_TIMEOUT_SECONDS = 30.0
 WAIT_POLL_SECONDS = 0.2
 
@@ -67,7 +68,9 @@ class EnvironmentProcesses:
             raise ProcessRefused(f"{node}'s agent is still running in {self.environment}")
         log = self.run_dir / f"{name}.log"
         command = [str(self.start_agent_script), "--name", self.environment, node]
-        return self.start_and_record(name, command, log)
+        started = self.start_and_record(name, command, log)
+        self.wait_until_own(started, f"{node}'s agent", log)
+        return started
 
     def restart_broker(self) -> int:
         broker = self.find_own_process(BROKER_PROCESS)
@@ -141,12 +144,24 @@ class EnvironmentProcesses:
         return process.pid
 
     def record_pid(self, name: str, pid: int) -> None:
-        """One line per name: down.sh signals every listed pid, and a dead one may be reused."""
+        """One line per name: down.sh names what it stops by it, and a dead one may be reused."""
         pids_file = self.run_dir / PIDS_FILE
         other_lines = [
             line for line in pids_file.read_text().splitlines() if line.partition(" ")[0] != name
         ]
         pids_file.write_text("".join(f"{line}\n" for line in [*other_lines, f"{name} {pid}"]))
+
+    def wait_until_own(self, pid: int, description: str, log: Path) -> None:
+        """Until the start script reaches its exec, the recorded process names no run directory."""
+        deadline = time.monotonic() + START_TIMEOUT_SECONDS
+        while not self.is_own(pid):
+            if not is_running(pid):
+                raise ProcessRefused(
+                    f"{description} ({pid}) exited before it was running; see {log}"
+                )
+            if time.monotonic() > deadline:
+                raise ProcessRefused(f"{description} ({pid}) did not start in time; see {log}")
+            time.sleep(WAIT_POLL_SECONDS)
 
     def wait_for_exit(self, pid: int, description: str) -> None:
         deadline = time.monotonic() + EXIT_TIMEOUT_SECONDS

@@ -1,5 +1,6 @@
 import type { APIRequestContext, Browser } from '@playwright/test';
 
+export const OWNER_EMAIL = 'owner@example.com';
 export const VISITOR_EMAIL = 'visitor@example.com';
 const HTTP_CONFLICT = 409;
 
@@ -32,13 +33,14 @@ function changeHeaders(hubAddress: string): Record<string, string> {
   return { origin: new URL(hubAddress).origin };
 }
 
-export async function grantVisitor(
+export async function grantViewer(
   owner: APIRequestContext,
   hubAddress: string,
   slug: string,
+  email = VISITOR_EMAIL,
 ): Promise<void> {
   const granted = await owner.post(`/api/sites/${slug}/grants`, {
-    data: { email: VISITOR_EMAIL, role: 'viewer' },
+    data: { email, role: 'viewer' },
     headers: changeHeaders(hubAddress),
   });
   if (!granted.ok() && granted.status() !== HTTP_CONFLICT) {
@@ -46,18 +48,19 @@ export async function grantVisitor(
   }
 }
 
-export async function revokeVisitor(
+export async function revokeViewer(
   owner: APIRequestContext,
   hubAddress: string,
   slug: string,
+  email = VISITOR_EMAIL,
 ): Promise<void> {
   const access = await owner.get('/api/sites/access');
   const entries = (await access.json()) as SiteAccessEntry[];
   const grant = entries
     .find((entry) => entry.site.slug === slug)
-    ?.grants.find((candidate) => candidate.personEmail === VISITOR_EMAIL);
+    ?.grants.find((candidate) => candidate.personEmail === email);
   if (!grant) {
-    throw new Error(`${VISITOR_EMAIL} holds no grant on ${slug}`);
+    throw new Error(`${email} holds no grant on ${slug}`);
   }
   const revoked = await owner.delete(
     `/api/sites/${slug}/grants/${grant.personId}`,

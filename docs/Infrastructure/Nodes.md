@@ -44,6 +44,12 @@ WiFi must not be able to inject a temperature reading that starts a combustion b
 be believed again — and unlike deleting it, a `hello` cannot bring it back, because **a hello never
 moves status**.
 
+**One kind of new node skips `pending`**: a box added with
+[Add box](../Web%20App.md#adding-a-box), whose one-time code this leader exchanged for its broker
+login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone
+and no devices. Every other unknown slug still arrives pending. See
+[Add box's join codes](../Safety.md#add-boxs-join-codes).
+
 ## Who owns what
 
 This split is the whole point of `node-registry.ts`, and `patchFromHello`'s return type enforces it
@@ -113,14 +119,19 @@ file (ESPHome has native MQTT and built-in SCD4x support) rather than a code cha
 ```
 GET    /api/nodes                       # includes deviceCount, latestReadingAt, availableUpdate, updateSummary and configuration
 GET    /api/nodes/:id
-PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings — nothing else
+PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings, deadManS — nothing else
 POST   /api/nodes/:id/admit             # optional { zoneId, displayName, location, sensorSettings }
 POST   /api/nodes/:id/disable
 POST   /api/nodes/:id/update            # { version }: sends the node its availableUpdate
 POST   /api/nodes/:id/roll-back         # { version }: sends the node updateSummary.rollBackVersion
-POST   /api/nodes/:id/configuration     # { sensor, lines }: sends the node its configuration
+POST   /api/nodes/:id/configuration     # { sensor, lines, deadManS }: sends the node its configuration
 GET    /api/nodes/:id/configurations    # every configuration sent, newest first
 DELETE /api/nodes/:id                   # pending only
+GET    /api/boxes                       # the boxes added and not joined yet, never with a code
+GET    /api/boxes/kinds                 # what can be added now, with a reason for each that cannot
+POST   /api/boxes                       # { name, kind }: the box, its one-time code and command; no-store
+DELETE /api/boxes/:id                   # cancels it, and removes a login it was given and never used
+POST   /api/boxes/join                  # { code }: the box's name, kind, broker address and nodeLogin, once; no-store
 ```
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The
@@ -216,6 +227,13 @@ line is claimed without a name:
   own fields, types and limits there, including repeated probes. The server cannot see whether the
   agent runs `--simulated`, so a `simulated` sensor on a real node, or a real one in a virtual
   environment, is saved and then refused by the node, and that refusal is recorded.
+- **The node's dead-man** is `deadManS` on `PUT /api/nodes/:id`: how long it holds its lines after losing the
+  controller, a whole number of seconds from 30 to 900, or `null` for the agent's default of 30. Saving
+  sends nothing. It is refused with a `409` on a follower, or for a node that takes no settings or is
+  on a contract before 1.7. One saved before a node went back to an older agent is kept, left out of
+  every send, and does not block one. `configuration.deadMan` carries the three things to tell
+  apart: `chosenS`, `runningS` as the hello last reported it, and `isSettable`. See
+  [Safety](../Safety.md#layer-2--node-side-dead-man).
 - **Every device on the node becomes a line, whatever `enabledRoles` says.** Role ownership
   decides what the rules engine drives, not which pins a node claims: once sent, a device whose
   role tempestas does not own has its pin claimed and held at its failsafe level. Keep a device
@@ -229,17 +247,17 @@ line is claimed without a name:
   `CONFIGURATION_NOT_SENDABLE` for a node that takes no settings or a device with no choice.
   `configuration.cannotSendBecause` says it before anyone presses the button.
 - **Every send is a row in `node_configurations`**, keyed by the command's `id`, with the next
-  revision for that node, above both the last one sent and the one the node reports, the sensor
-  and lines sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
+  revision for that node, above both the last one sent and the one the node reports, the sensor,
+  lines and dead-man sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
   refused pin) from the node's `config/result`, or `no-answer` after 60 s, which a late answer
   still replaces. A result is matched by `id`, by its revision and by the node it came from. Saved before it is
   published, so a claim the node takes is always recorded. A send the broker does not confirm is
   kept as `no-answer` with that reason, since a publish that timed out may still reach the node,
   and its revision is never reused.
 - **`configuration.isUpToDate`** is true once the node's hello names one of this server's sends by
-  its `configId`, every device has a failsafe choice, and the devices and sensor still match that
-  send. Adding or removing a device, changing a device's pin, `onLevel` or cut-off choice, or
-  changing `sensorSettings` makes it false again; a rename does not. Each database numbers its own sends, so after a
+  its `configId`, every device has a failsafe choice, the devices, sensor and dead-man still match that
+  send, and the hello reports the dead-man sent. Adding or removing a device, changing a device's pin, `onLevel` or cut-off choice, or
+  changing `sensorSettings` or `deadManS` makes it false again; a rename does not. Each database numbers its own sends, so after a
   failover and back the node may run another leader's send under the same revision; the `id` tells
   them apart, and a send whose answer was lost still counts once the node names it.
   `configuration.runningSend` is that send, so the web app can say what a new one changes.

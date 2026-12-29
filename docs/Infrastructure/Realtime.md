@@ -25,6 +25,7 @@ needs both, which is the whole reason for socket.io here.
 | `rules:cycle`         | `RulesCycle`          | once per rules evaluation cycle, on the leader only                                                                   |
 | `site:environment`    | `EnvironmentNotice`   | to each browser as it connects                                                                                        |
 | `calibration:changed` | `CalibrationsChanged` | a sensor's calibration offset is set or cleared, on the leader                                                        |
+| `boxes:waiting`       | `WaitingBoxesChanged` | a box is added, uses its join code, joins, expires or is cancelled                                                    |
 
 `REALTIME_EVENTS` and `RealtimePayloads` in `@tempestas/domain` are the contract; a client that
 imports them cannot mis-type a handler.
@@ -58,7 +59,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   30 s publishes a node whose deadline has passed. The sweep reads only that memory, so a quiet
   greenhouse costs no queries.
 - **`system:status` is one event per cycle, not per zone.** `staleRoles` is the union across zones,
-  because a quiet sensor anywhere is worth surfacing everywhere. `quietSensors` names each sensor of
+  because a quiet sensor anywhere is worth surfacing everywhere, and `rolesWithNoSensor` the union
+  of the owned roles with no candidate sensor; either sets `sensorStale`. Each of `staleControls`
+  carries its `cause`, `sensors-quiet` or `no-sensor`. `quietSensors` names each sensor of
   an admitted node that has not reported for two minutes, with its last reading, while it is
   remembered (a day), and the node's `reason` while the node keeps refusing that sensor's
   temperature. A refusal is kept beside the last reading, never as one, so it cannot make a sensor
@@ -82,8 +85,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   unit has not taken, `upgradeUnit`, the box's `tempestas-upgrade` and whether it predates release
   requests, and `unitFirstUpgrade`, a release the server asks for once that unit is upgraded.
   The server reads `status.json` and the request every five seconds, so an upgrade's installing and
-  outcome reach the page within seconds; the source every five minutes, and every five seconds for
-  up to three minutes after a Sync now. The gateway
+  outcome reach the page within seconds; the source every five minutes, every five seconds for
+  up to three minutes after a Sync now, and up to three more times, seconds apart, after a problem.
+  The gateway
   sends `system:status` again as soon as anything in them changes, without waiting for the next
   cycle. `release` is null until the source has first been read. How the source is read is in
   [Upgrades](Upgrades.md#what-a-box-can-upgrade-to).
@@ -103,6 +107,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   offset again, writes and publishes nothing. Because the payload is the whole
   set, the client takes the newer of it and its last `GET /api/calibrations` as the truth, as
   `chooseNewerCalibrations` does.
+- **`boxes:waiting` carries every box still waiting to join**, by name, kind, state and expiry, and
+  never its code or broker password, since every viewer receives it. `GET /api/boxes` returns the
+  same list, and the client takes the newer of the two.
 
 ## Replay on connect
 
@@ -123,9 +130,9 @@ until then a reconnecting browser would keep the old leader's status. A leader d
 only its first evaluation can say whether a sensor is stale. On a follower the zones page says the
 rules run on the leader instead of flagging an old evaluation.
 
-`device:state`, `node:state`, `zone:state` and `calibration:changed` are deliberately **not**
-replayed. Device, node and zone state are authoritative from `GET /api/devices`, `GET /api/nodes`
-and `GET /api/zones`, and calibrations from `GET /api/calibrations`, and a
+`device:state`, `node:state`, `zone:state`, `calibration:changed` and `boxes:waiting` are
+deliberately **not** replayed. Device, node and zone state are authoritative from `GET /api/devices`, `GET /api/nodes`
+and `GET /api/zones`, calibrations from `GET /api/calibrations` and waiting boxes from `GET /api/boxes`, and a
 cached copy replayed on connect could contradict them. A client renders them from the API and
 patches them from the socket.
 

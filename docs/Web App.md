@@ -21,17 +21,18 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/dashboard/activity-log.ts](../apps/web/src/app/features/dashboard/activity-log.ts) — rules decisions and relay switches, newest first
 - [../apps/web/src/app/core/live-nodes.ts](../apps/web/src/app/core/live-nodes.ts) — the nodes, fetched and patched from `node:state`
 - [../apps/web/src/app/features/nodes/nodes-page.ts](../apps/web/src/app/features/nodes/nodes-page.ts) — every node, with admit and disable
+- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add box, the boxes waiting to join, and the one-time command
 - [../apps/web/src/app/shared/pinboard/pinboard.ts](../apps/web/src/app/shared/pinboard/pinboard.ts) — the card board, with drag and drop and the move buttons
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
 - [../apps/web/src/app/features/nodes/node-configuration-card.ts](../apps/web/src/app/features/nodes/node-configuration-card.ts) / [node-configuration-view.ts](../apps/web/src/app/features/nodes/node-configuration-view.ts) — a node's sensor and relay lines, the confirmed send, and its words, pure
+- [../apps/web/src/app/features/nodes/hold-time-dialog.ts](../apps/web/src/app/features/nodes/hold-time-dialog.ts) / [hold-time-words.ts](../apps/web/src/app/features/nodes/hold-time-words.ts) — how long a node holds its relays after losing the server, and its words, pure
 - [../apps/web/src/app/features/nodes/sensor-settings-dialog.ts](../apps/web/src/app/features/nodes/sensor-settings-dialog.ts) / [sensor-settings-form.ts](../apps/web/src/app/features/nodes/sensor-settings-form.ts) — a node's sensor settings, showing only what the chosen sensor reads
 - [../apps/web/src/app/features/sensors/sensors-page.ts](../apps/web/src/app/features/sensors/sensors-page.ts) — every sensor's offsets, set by hand, cleared, and the recent changes
 - [../apps/web/src/app/features/sensors/calibration-flow.ts](../apps/web/src/app/features/sensors/calibration-flow.ts) — calibrating in one medium: choose, average, review, confirm
 - [../apps/web/src/app/core/live-calibrations.ts](../apps/web/src/app/core/live-calibrations.ts) — the calibrations, fetched and replaced by `calibration:changed`
 - [../apps/web/src/app/features/system/system-page.ts](../apps/web/src/app/features/system/system-page.ts) / [system-words.ts](../apps/web/src/app/features/system/system-words.ts) — what the box runs, the release its mirror offers, Upgrade and Sync now
-- [../apps/web/src/app/features/system/upgrade-tracker.ts](../apps/web/src/app/features/system/upgrade-tracker.ts) — one upgrade followed from the socket, through the server's restart
-- [../apps/web/src/app/features/system/release-notes.ts](../apps/web/src/app/features/system/release-notes.ts) / [release-notes-text.ts](../apps/web/src/app/features/system/release-notes-text.ts) — GitHub's markdown notes read into blocks and rendered as text
+- [../libs/upgrade-ui/](../libs/upgrade-ui/) — one upgrade followed from the socket through a restart, GitHub's markdown notes read into blocks and rendered as text, and the words both apps use; shared with hub-web
 - [../libs/system-upgrade/](../libs/system-upgrade/) — the release request, the lights guard and the upgrade's progress, shared with the server and the hub
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
@@ -99,8 +100,10 @@ heat on (which can cook it). A zone can choose otherwise, as the pumphouse's fai
 names each quiet sensor as `node/sensor`, linked to its node, with when it last reported. For each
 zone on its stale policy it says what each device is actually doing, from the dispatch outcome:
 "Pumphouse: Heater turned ON", or "Heater could not be turned ON" when the relay could not be
-reached. A sensor that is quiet while the rules still have others to go on raises it too,
-because a dying probe beside a working one is otherwise invisible.
+reached. A zone with no sensor at all for a role it owns is worded apart, since there is no node to
+look at: "No sensor for heater in Pumphouse: Pumphouse heater turned ON", from each stale control's
+`cause` and the status's `rolesWithNoSensor`. A sensor that is quiet while the rules still have
+others to go on raises it too, because a dying probe beside a working one is otherwise invisible.
 
 It sits in the content column, full width, under the top bar and above the page, so it is never
 inside the drawer that a narrow screen hides. `app.spec.ts` checks that placement with the menu
@@ -203,6 +206,36 @@ zone. A node in none is offered "No zone yet", and with exactly one zone it star
 no zones it admits straight away. Admit waits until the zones have loaded, so an empty list on the
 way in never reads as "no zone exists". A follower admits straight into no zone, since only the
 leader puts a node in a zone.
+
+### Adding a box
+
+**Add box** asks for the new box's name and kind, and answers with one command to paste on it. The
+command carries a one-time code that works for 15 minutes. The dialog then follows the box: the
+command goes as soon as its code is used, and a box that says hello is admitted, in no zone and
+with no relay lines. The code is shown only there, so losing it means cancelling the box and adding
+it again.
+
+- **Boxes waiting to join** are listed above the nodes, with their name, kind and when their code
+  stops working, never the code. The list follows `boxes:waiting` over the socket. **Cancel** takes
+  the code out of use at once, and removes the broker login of a box that used its code but never
+  said hello. A box that shows its code as used when nobody ran the command means someone else used
+  it: cancel it.
+- **A name a node has cannot be added.** A login left on the broker under a name no node has is
+  taken over when the code is used; see [Add box's join codes](Safety.md#add-boxs-join-codes).
+- **A kind that cannot be added says why.** An agent needs this leader's own mirror to serve
+  `/join`, which it does not until
+  [#187](https://github.com/gregunderwood/tempestas/issues/187); the server asks the mirror each
+  time. An agent with its own web app waits for
+  [#428](https://github.com/gregunderwood/tempestas/issues/428), and a Pico for
+  [#224](https://github.com/gregunderwood/tempestas/issues/224). With no kind to add, the button is
+  disabled beside the reason, and no code is ever made.
+- **The command names the leader as `<host name>.local`**, never the address in the browser, which
+  can be a tunnel or the hub.
+- **On a follower, and through the hub**, there is no button: the page says to use the leader's own
+  dashboard. The server and the hub refuse the request too.
+
+⚠ The code and the box's broker password cross the LAN in clear; see
+[Add box's join codes](Safety.md#add-boxs-join-codes).
 
 ## The sensors screen
 
@@ -321,6 +354,18 @@ line claimed, changed, kept or released, and warns:
   as chosen, and a load turned off waits out its on delay. Each device with rules off is named with
   the state the restart leaves it in, since nothing switches it back.
 
+**Hold time**, beside the relay lines, is the node's dead-man: how long it keeps each relay as it is
+after losing the server. The time shown is only ever the one the node reports, or the 30 s an agent
+too old to report one is known to run. Under it the card says when nobody has chosen a time, when
+one is chosen but not sent, and when one was sent but the node refused it, did not answer or does
+not report it yet. When no time is chosen here and the node reports another, it says the next send
+puts the node back to the default. **Set hold time** opens a dialog in minutes and seconds, both
+blank for the default, and saves `deadManS` without sending. The confirmation gives the new time and
+the old one, names what each load then does, and the restart warning above still applies: any send,
+this one too, passes every line through its cut-off level. A follower cannot set it, and an agent
+before contract 1.7 is offered no button, only what it will really do and that it needs updating.
+Each send in the list says the time it carried.
+
 The request carries exactly what the card showed, and the confirmation goes away if that changes,
 so the server's `409 CONFIGURATION_CHANGED` is a backstop, not the usual path. Then the card says
 "Sending…", then waits for the node's answer. Below, the newest five sends show their revision,
@@ -341,9 +386,9 @@ behind. A node cannot be taken out of every zone from here.
 The dialog also says what the move leaves behind (`features/nodes/zone-departure.ts`). The node's
 relays do not move with it: each keeps its own zone. When the node is the only one its zone's owned
 roles could read, and the zone has a relay with that role under rules, the dialog names those roles
-and says they will be left with no sensor, holding whatever state they are in, with their "If its
-sensors go quiet" setting not applying, since the engine reads a role with no candidate sensor as
-`no-sensor`, not stale. Save stays disabled until a person ticks that they accept it. The dialog
+and says they will be left with no sensor, doing what their "If its sensors go quiet" setting says,
+with the banner up until the zone has a sensor again, since the engine decides an owned role with no
+candidate sensor by its `onStale`. Save stays disabled until a person ticks that they accept it. The dialog
 reads the page's live zones, nodes and relays, so a push while it is open, such as a relay put under
 rules or this node moved elsewhere, changes the warning; a change in the zone or roles it names
 clears the tick, and if any of those sources falls behind, Save waits and the dialog says why. The
@@ -530,7 +575,7 @@ The order logic is plain functions in `shared/arrange/card-order.ts`, specced th
 
 ### Each card still shows a reading's age
 
-The shell banner fires only when an **owned role** goes stale. A node can go quiet without that, so
+The shell banner fires only when an **owned role** goes stale or has no sensor. A node can go quiet without that, so
 each card carries its own age and marks itself after two minutes. A confident number with nothing
 saying how old it is is how somebody trusts a reading from an hour ago.
 

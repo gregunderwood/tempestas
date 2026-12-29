@@ -3,7 +3,8 @@
 # Builds tempestas.app's two images from the package alone, as a release does: the hub's by apt-get install
 # tempestas-hub=<version>, with no systemd and no database, and Caddy's with hub-web's files out of the same package.
 # Runs them against a PostgreSQL container of their own: the hub's entrypoint must migrate and start a hub that answers
-# health, and Caddy must serve the hub's page and pass /api to it, under the production Caddyfile.
+# health, and Caddy must serve the hub's page and pass /api to it, under the production Caddyfile. The hub's image must
+# also tell a published release's signature from a changed one, as the user and on the read-only root it runs with.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -23,6 +24,9 @@ SITE_DOMAIN=hub.tempestas.internal
 PACKAGED_HUB_WEB=./usr/lib/tempestas-hub/hub-web
 NUWA_ENV_FILE="$HERE/deploy/hub/nuwa.env"
 WAIT_SECONDS=60
+ARCHIVE_KEYRING=/usr/share/keyrings/tempestas-archive-keyring.gpg
+# Any published release's index will do: the key that signed it signs every release.
+PUBLISHED_INDEX_URL=https://github.com/gregunderwood/tempestas/releases/latest/download/InRelease
 
 source "$HERE/tools/lib/hub-images.sh"
 
@@ -72,6 +76,25 @@ require_hub_runs_as_release_requester() {
   if [ -z "$expected_uid" ] || [ "$image_uid" != "$expected_uid" ]; then
     fail "the hub's image runs as uid $image_uid, not RELEASE_REQUESTER_UID=${expected_uid:-unset} from nuwa.env"
   fi
+}
+
+verify_index_in_hub_image() {
+  docker run --rm --interactive --user "$(read_release_requester_uid)" --read-only --tmpfs /tmp --entrypoint gpgv \
+    "$HUB_IMAGE" --keyring "$ARCHIVE_KEYRING" --output /dev/null - <"$1" 2>/dev/null
+}
+
+require_hub_image_checks_release_signatures() {
+  announce "Checking a published release's signature inside the hub's image, and a changed one"
+  curl -fsSL --retry 3 -o "$WORK/InRelease" "$PUBLISHED_INDEX_URL" || fail "could not download $PUBLISHED_INDEX_URL"
+  sed '0,/^Origin: .*/s//Origin: someone-else/' "$WORK/InRelease" >"$WORK/InRelease-changed"
+  ! cmp -s "$WORK/InRelease" "$WORK/InRelease-changed" || fail "the changed index is not changed, so this proves nothing"
+  verify_index_in_hub_image "$WORK/InRelease" || fail "the hub's image cannot verify a published release with $ARCHIVE_KEYRING"
+  ! verify_index_in_hub_image "$WORK/InRelease-changed" || fail "the hub's image accepted a changed index"
+}
+
+require_hub_image_knows_its_release() {
+  docker run --rm --entrypoint test "$HUB_IMAGE" -s /usr/lib/tempestas-hub/product-version ||
+    fail "the hub's image holds no product-version, so the hub cannot say what it runs"
 }
 
 require_caddy_serves_packaged_hub_web() {
@@ -166,6 +189,8 @@ REPOSITORY_SERVER="$(serve_apt_repository "$WORK/repository" "$REPOSITORY_PORT")
 build_images "$VERSION"
 require_hub_image_without_database_or_systemd
 require_hub_runs_as_release_requester
+require_hub_image_knows_its_release
+require_hub_image_checks_release_signatures
 require_caddy_serves_packaged_hub_web
 start_database
 start_hub

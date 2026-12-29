@@ -27,8 +27,8 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — boots trixie with systemd in Docker and takes the amd64 build through install, reconfigure, update, refusals and removal
 - [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — installs a new system with its mirror, and a box that joins it, and checks where apt reads releases from
 - [../../tools/build-hub-deb.sh](../../tools/build-hub-deb.sh) — builds `tempestas-hub_<version>_<arm64|amd64>.deb`, stamped with the hub–site contract range it serves
-- [../../tools/check-hub-deb.sh](../../tools/check-hub-deb.sh) — boots bookworm and trixie with systemd and takes the amd64 build through install, start, update across a migration, revert, removal and purge, beside a running server on trixie
-- [../../tools/check-hub-container.sh](../../tools/check-hub-container.sh) — builds tempestas.app's hub and Caddy images from the package, with no systemd or database, and runs them against a PostgreSQL container under the production Caddyfile
+- [../../tools/check-hub-deb.sh](../../tools/check-hub-deb.sh) — boots bookworm and trixie with systemd and takes the amd64 build through install, start, update across a migration, revert, an upgrade its owner presses for, removal and purge, beside a running server on trixie
+- [../../tools/check-hub-container.sh](../../tools/check-hub-container.sh) — builds tempestas.app's hub and Caddy images from the package, with no systemd or database, and checks a release's signature inside the hub's, and runs them against a PostgreSQL container under the production Caddyfile
 - [../../deploy/hub/hub-from-release.Dockerfile](../../deploy/hub/hub-from-release.Dockerfile) and [../../deploy/hub/caddy-from-release.Dockerfile](../../deploy/hub/caddy-from-release.Dockerfile) — the images installed from a release's apt source by name and version; [Hub](Hub.md#releasing-and-rolling-back) says how a tag builds them
 - [../../tools/lib/node-runtime.sh](../../tools/lib/node-runtime.sh) — the pinned Node release the server and the hub carry, and their production modules
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`, which every check installs first
@@ -86,8 +86,11 @@ install says so.
   Python and ride inside it, and the build fails if a vendored file is compiled. Bundling them is
   deliberate: bookworm's `python3-paho-mqtt` is 1.6, too old for the agent's 2.1, and trixie's
   smbus2 is below its floor. The pins come from `uv.lock`, as everywhere else.
-- **`lgpio` comes from Debian.** It is compiled, so the package recommends `python3-lgpio`, and the
-  unit runs the system `/usr/bin/python3` so it can import it.
+- **`lgpio` comes from Raspberry Pi OS's apt archive**; Debian itself has none. It is compiled, so
+  the package recommends `python3-lgpio`, and the unit runs the system `/usr/bin/python3` so it can
+  import it. Importing it makes a pipe, `.lgd-nfy*`, in the working directory, so that must be
+  writable: it is `/run/tempestas`, which systemd makes afresh for each start. Python imports nothing
+  from there (`PYTHONSAFEPATH`).
 - **Its version is the agent's own**, from
   [tools/describe-agent-version.sh](../../tools/describe-agent-version.sh), because that is what
   `hello` reports and what the server compares. The product version names the server and the
@@ -119,8 +122,9 @@ sudo systemctl restart tempestas-agent
 
 On a broker set up by hand, the broker account and its ACL are made on the leader, as
 [Provisioning](Provisioning.md) describes. A new system's broker reads no password or ACL file, so
-on it, until "Add box" makes join codes (#219), make the node's login on the leader with its own
-role, granting what the install grants this box's agent:
+on it, until a box can run the join command that [Add box](../Web%20App.md#adding-a-box) shows
+([#187](https://github.com/gregunderwood/tempestas/issues/187)), make the node's login on the
+leader with its own role, granting what the install grants this box's agent:
 
 ```bash
 admin='-o /etc/tempestas/broker-admin.options dynsec'
@@ -162,13 +166,18 @@ against a checksum pinned in the build script, and a mismatch fails the build.
 /usr/lib/tempestas/web/                           the web app, which the server serves from ../web
 /usr/lib/tempestas/product-version, release-id    what /api/health reports
 /usr/lib/tempestas/backup-database.sh             run as postgres by tempestas-backup.service
+/usr/lib/tempestas/broker-logins/                 the broker-login helper, its bench, and the roles it shares with the install
 /usr/lib/systemd/system/tempestas-server.service, tempestas-migrate@.service, tempestas-backup.service
+/usr/lib/systemd/system/tempestas-broker-login.path, tempestas-broker-login.service
 ```
 
 It depends on `postgresql (>= 17)` and `mosquitto`, so apt installs Postgres and the broker with it.
 The broker is on every server box, ready for a promotion, but runs only on the leader. The units run as the
 `tempestas` user, in `/var/lib/tempestas`, which holds the agent bundles the leader serves and the
 record of applied migrations. Backups go to `/var/backups/tempestas`, as they do on elantris.
+The broker-login helper keeps its requests, its answers and the passwords it hands over in
+`/var/lib/tempestas-broker-logins`; [Making a box's login while the leader runs](#making-a-boxs-login-while-the-leader-runs)
+covers it.
 
 - **One build of the modules serves every architecture.** npm leaves out optional and peer
   dependencies. Those would bring ts-node and a compiled swc, through typeorm, and the server runs
@@ -242,9 +251,11 @@ system's broker URL and this server's broker username and password. It stops and
 box's broker once the server follows. A join to this box's own broker, `mqtt://127.0.0.1:1883`,
 changes nothing and asks for the URL again, since that broker runs only while the box leads.
 It points apt at the leader's mirror, on the broker URL's host, when the box has no tempestas
-source yet and that mirror answers; otherwise it prints the source to write. Until "Add box" makes join codes (#219), make the follower's login on the leader.
-The role is made once per system, so for a later follower skip the `createRole` and `addRoleACL`
-lines:
+source yet and that mirror answers; otherwise it prints the source to write. Add box cannot add a follower yet
+([#428](https://github.com/gregunderwood/tempestas/issues/428)), so make its login on the leader.
+The role is made once per system, by these lines or by the leader's
+[broker-login helper](#making-a-boxs-login-while-the-leader-runs), so for a later follower skip
+the `createRole` and `addRoleACL` lines:
 
 ```bash
 sudo mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createClient <host>-server
@@ -300,6 +311,62 @@ tempestas-server tempestas-server/broker-username string <host>-server
 tempestas-server tempestas-server/broker-password password <password>
 ANSWERS
 ```
+
+#### Making a box's login while the leader runs
+
+Only root can make a broker login, because only root can read the admin login in
+`/etc/tempestas/broker-admin.options`. So the package ships a narrow root helper, shaped like
+the [upgrade unit](Upgrades.md), that the running leader asks. [Add box](../Web%20App.md#adding-a-box) calls it, through the
+server's `BrokerLoginRequestService`, when a new box exchanges its one-time code; see
+[Add box's join codes](../Safety.md#add-boxs-join-codes).
+
+The new box is told to reach the leader and its broker at `<host name>.local`. Set
+`TEMPESTAS_LAN_HOST_NAME` in `server.env` when boxes on the LAN find the leader by another name.
+Nothing checks that the name resolves: a Pi on Raspberry Pi OS answers to it through `avahi-daemon`,
+which `tempestas-server` does not install.
+⚠ The code and the broker password cross the LAN in clear when the box exchanges one for the other.
+
+1. The server writes one line, `<request id> <make|replace|remove> <node|follower> <box>`, to
+   `/var/lib/tempestas-broker-logins/requests/request`. That folder and `passwords/` beside it
+   are the `tempestas` user's, `0700`, inside a folder that is root's. The server's sandbox lets
+   it write those two folders and nothing else outside its state.
+2. `tempestas-broker-login.path` sees the file and starts `tempestas-broker-login.service`,
+   which runs `/usr/lib/tempestas/broker-logins/run-broker-login` as root. The `tempestas` user
+   cannot start, stop or restart either unit itself.
+3. The helper moves the request out of the `tempestas` user's folder before reading it, so a run
+   cannot loop or be swapped underneath. It makes, replaces or removes one login, and writes
+   `status.json`, root's and `0644`, with the request, the login, the state (`made`,
+   `replaced`, `removed`, `refused` or `failed`) and the reason.
+4. For a login it made or replaced, it writes the new password to `passwords/<request id>`,
+   `0600 tempestas`, before the status. The server reads it once and deletes it at once, and
+   deletes any password left there by a request it stopped waiting for.
+
+A node's login is the box's name, with the role `tempestas-node-<box>`. A follower server's is
+`<box>-server`, with the shared role `tempestas-follower-server`. The helper makes either role
+when it is missing, with the permissions the install would give it, from
+`/usr/lib/tempestas/broker-logins/broker-roles.sh`, which the install reads too. Removing a node's
+login deletes its client and its role; removing a follower's keeps the shared role. Deleting a
+client disconnects it, and replacing a password disconnects whoever holds the old one.
+
+What it refuses, changing nothing, is in [Safety](../Safety.md#the-broker-login-helper). The
+watcher is turned on by the first install that has it, and stays off if turned off by hand. A
+removal stops it, and a purge forgets it and its folder.
+
+On a leader, `sudo /usr/lib/tempestas/broker-logins/bench <mode> [box]` leaves requests as the
+`tempestas` user, in the same folder and form the server uses, and prints only login names and
+outcomes. Its box is `bench-test-box` unless one is named, and it removes every login it made. It
+refuses a box whose name does not begin `bench-`, as it first removes any login it finds for its
+box, so it never disconnects a real box.
+
+- `make-replace-remove` makes the box's node login, shows its client and role appear and that its
+  password connects, replaces it so only the new password connects, and removes it. It then makes
+  and removes the box's follower login.
+- `refusals` asks for each refused request and checks the broker's clients and roles are the
+  same afterwards.
+- `leak-check` shows the `tempestas` user cannot read the admin login or start the helper, makes
+  and replaces logins, then looks for every password it was handed in the journal, `/var/log` and
+  the helper's folder. It checks this box's own server and agent logins are unchanged, and that
+  the server is healthy.
 
 #### Updating it
 
@@ -377,7 +444,7 @@ apt-cache show tempestas-hub | grep X-Tempestas-Hub-Contract   # X-Tempestas-Hub
 /usr/lib/tempestas-hub/hub-web/                   hub-web's pages, which the hub serves itself
 /usr/lib/tempestas-hub/backup-database.sh         run as postgres by tempestas-hub-backup.service
 /usr/lib/tempestas-hub/container-entrypoint.sh    migrates and starts the hub in a container, or runs the command given
-/usr/sbin/tempestas-hub                           the owner's shell commands: invite, add-site, grant-viewer
+/usr/sbin/tempestas-hub                           the owner's shell commands: invite, add-site, remove-site, grant-viewer
 /usr/lib/systemd/system/tempestas-hub.service, tempestas-hub-migrate@.service, tempestas-hub-backup.service
 ```
 
@@ -388,6 +455,8 @@ server's, and nothing depends on it: it is on a box only where someone installed
 - **It recommends PostgreSQL, rather than depending on it**, so a container image installs it with
   `--no-install-recommends` and no database. On a box, apt installs Debian's PostgreSQL with it, or
   uses the one the server brought. Bookworm's PostgreSQL 15 serves it.
+- **It recommends `tempestas-upgrade`**, which installs the releases its
+  [System page](Hub.md#the-system-page) asks for, and depends on `gpgv`, which checks them.
 - **Its own database and role, `tempestas_hub`**, so the hub can never read or change the
   controller's. Its own user, so it cannot read `/var/lib/tempestas` either. Its OOM score is above
   the server's, so on a box short of memory it is stopped before anything that switches a relay.
@@ -412,6 +481,9 @@ sudo tempestas-hub invite <email>
 sudo tempestas-hub add-site <slug> <leader address> <display name>
 sudo tempestas-hub grant-viewer <slug> <email>
 ```
+
+`sudo tempestas-hub remove-site <slug>` takes a site away again, as
+[Removing a site](Hub.md#removing-a-site) describes.
 
 A `hub.env` written before the install is kept, and only what it lacks is added, so an
 unattended install can give the settings first, and the hub then starts and is enabled at once.

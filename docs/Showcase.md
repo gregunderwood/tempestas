@@ -28,13 +28,13 @@ page parts, the demos, and the scenario comparison.
 
 - **The plugin** is declared in [../.claude/settings.json](../.claude/settings.json), so a session
   in any checkout or worktree is offered it once the folder is trusted. Install it once per
-  machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the private
-  `gregunderwood/ptah` repo, fetched with your own git credentials.
+  machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the
+  `gregunderwood/ptah` repo.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.7.1`, which puts `ptah` on your `PATH`. ptah is
-  private and stays out of CI, so no workflow needs a token for it. Run it as `ptah`, not
-  `npx ptah`: without the global install, `npx` fetches an unrelated public package of that name.
-- **Both are pinned to the same ptah release**, `v0.7.1`: the tools by the tag you install, and the
+  `npm install -g github:gregunderwood/ptah#v0.8.1`, which puts `ptah` on your `PATH`. ptah
+  stays out of CI, so no workflow installs or runs it. Run it as `ptah`, not `npx ptah`: without
+  the global install, `npx` fetches an unrelated package of that name.
+- **Both are pinned to the same ptah release**, `v0.8.1`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
   the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
   in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
@@ -87,8 +87,9 @@ page parts, the demos, and the scenario comparison.
 [../ptah.config.json](../ptah.config.json) tells ptah:
 
 - **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck, the demo
-  config's box check, [../tools/check-demo-box-rule.sh](../tools/check-demo-box-rule.sh), and
-  `ptah doctor`, and the `gate` check `present` waits for.
+  config's box check, [../tools/check-demo-box-rule.sh](../tools/check-demo-box-rule.sh), the demo
+  names' check, [../tools/check-demo-names.sh](../tools/check-demo-names.sh), and `ptah doctor`,
+  and the `gate` check `present` waits for. The names' check also runs in the Gate workflow.
 - **The safety doc and its triggers**: [Safety.md](Safety.md), read first by the planner and the
   reviewer, and a safety item made mandatory, when a change touches anything Safety.md governs:
   the hardware seam, devices, rules, node admission, readings, the server's `postinst`, either
@@ -144,9 +145,11 @@ It needs the dev database up, `docker compose up -d`, with at least one zone.
 
 The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0, so the System
 page has a release to offer. The spare relay on `sim-pi` is a `lights` device named `lights`, in
-the greenhouse, with its rules off. Five more apps in the adapter start the same script with one
+the greenhouse, with its rules off. A stand-in
+[broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
+mirror let Add box make a code, and `bench-box` is left waiting to join. Five more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
-(`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
+(`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now and no `/join`), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
 lights switched on once the serving server's nodes are up), `web-up-to-date`
 (`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves), `web-old-unit`
 (`STAND_IN_UPGRADE_UNIT_VERSION=0.4.0`, an upgrade unit that predates release requests) and
@@ -207,6 +210,10 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
 - **A demo file names a timelapsed demo's mp4 itself**, as `demos/<name>/<name>.mp4`. A demo
   that waits with `timelapse: true`, as admit-the-box does, also leaves `<name>.realtime.mp4`
   beside it, and `ptah demo` refuses a bare `demos/<name>` folder that holds two videos.
+- **A demo never shares its name with a walkthrough**, of any app. A stack walkthrough clears data a
+  real box must keep, so ptah refuses its name with `--box`, even when a demo has that name too.
+  Name the stack's rehearsal of a demo after it, as `claim-the-relay-lines-on-the-stack` is.
+  [../tools/check-demo-names.sh](../tools/check-demo-names.sh) fails the gate on a shared name.
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a box purged and reinstalled.
 - **Purge the box with one command.**
@@ -333,6 +340,44 @@ ptah demo install           # join it and publish its player under the PR media 
 ```
 
 The published copy expires with the PR media, after 180 days; publishing it again renews it.
+
+The whole install, from the first controller to the last box joined, is the demo file
+[../apps/web-e2e/src/demos/full-install.demo.json](../apps/web-e2e/src/demos/full-install.demo.json).
+Each step's issue adds its clip there as a chapter, recorded on the box from where the chapter
+before left it. Chapter 3, `claim-the-relay-lines`, claims the dev box's relay lines, so it takes
+the cut-off level the owner chose for the HPS lights, the MH light and the fans, and refuses to
+start without all three:
+
+```bash
+TEMPESTAS_DEMO_HPS_CUT_OFF=<On|Off> TEMPESTAS_DEMO_MH_CUT_OFF=<On|Off> TEMPESTAS_DEMO_FANS_CUT_OFF=<On|Off> ptah walkthrough --local --box http://taldain:7000 claim-the-relay-lines
+```
+
+Its scenes are shared with the stack walkthrough `claim-the-relay-lines-on-the-stack`, in
+[../apps/web-e2e/src/support/claim-the-relay-lines.ts](../apps/web-e2e/src/support/claim-the-relay-lines.ts),
+so the stack exercises every step the box's clip records. Disconnect every load before recording
+it: it switches each line on and off once. A chapter that repeats a step plays the repeats fast,
+each with one caption saying what differs from the first.
+
+Chapter 5, `add-a-box`, adds the next box from the leader's Nodes page, so it takes that box's name.
+Its stack walkthrough is `add-a-box-on-the-stack`, and both take their scenes from
+[../apps/web-e2e/src/support/add-a-box.ts](../apps/web-e2e/src/support/add-a-box.ts). The clip ends
+with a live code on screen, so publish it only once that code has been used or has expired:
+
+```bash
+TEMPESTAS_DEMO_JOINING_BOX=<name> ptah walkthrough --local --box http://taldain:7000 add-a-box
+```
+
+Chapter 8 opens with `set-the-dead-man`, which claims the pumphouse's heater and heat tape, on while
+cut off, and sets their node to hold for 10 minutes. That node is another box joined to the dev box's
+server, so the address does not name it; `TEMPESTAS_DEMO_NODE` does, and the demo refuses to start
+without it:
+
+```bash
+TEMPESTAS_DEMO_NODE=<node slug> ptah walkthrough --local --box http://taldain:7000 set-the-dead-man
+```
+
+Its scenes are shared with the stack walkthrough `set-the-dead-man-on-the-stack`, in
+[../apps/web-e2e/src/support/set-the-dead-man.ts](../apps/web-e2e/src/support/set-the-dead-man.ts).
 
 ## Comparing scenarios
 

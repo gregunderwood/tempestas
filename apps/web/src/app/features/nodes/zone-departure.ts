@@ -56,10 +56,10 @@ export function describeRolesLeftWithNoSensor(
 ): string {
   const names = joinNames(roles.map(labelRole));
   const isOneRole = roles.length === 1;
-  const holding = isOneRole
-    ? 'It will hold whatever state it is in, and its'
-    : 'They will hold whatever state they are in, and their';
-  return `${zoneName}'s ${names} will be left with no sensor. ${holding} "If its sensors go quiet" setting will not apply.`;
+  const following = isOneRole
+    ? 'It will do what its'
+    : 'They will each do what their';
+  return `${zoneName}'s ${names} will be left with no sensor. ${following} "If its sensors go quiet" setting says, and the banner will stay up until the zone has a sensor again.`;
 }
 
 export function labelSensorLossAcceptance(

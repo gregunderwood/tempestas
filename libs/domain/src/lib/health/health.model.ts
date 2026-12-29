@@ -23,6 +23,7 @@ export interface HealthReport {
     lastEvaluationAt: string | null;
     ageSeconds: number | null;
     staleRoles: DeviceRole[];
+    rolesWithNoSensor: DeviceRole[];
   };
   /** Empty when the status is ok. */
   problems: string[];

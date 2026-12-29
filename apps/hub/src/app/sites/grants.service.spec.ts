@@ -41,6 +41,7 @@ describe('GrantsService', () => {
         tables.sites.asRepository(),
         tables.grants.asRepository(),
         tables.siteHealth.asRepository(),
+        tables.dataSource,
       ),
       new PeopleService(tables.people.asRepository(), tables.clock),
       tables.grants.asRepository(),

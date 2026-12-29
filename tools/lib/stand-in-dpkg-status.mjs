@@ -3,6 +3,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 export const UPGRADE_UNIT_PACKAGE = 'tempestas-upgrade';
+const HUB_REQUESTS_LINE = 'X-Tempestas-Hub-Requests: release-only';
 const VERSION_LINE = /^Version: (\S+)$/m;
 // v0.4.0's unit and older read '<id> release <version>' as a package named release; 0.5.0~rc.1 was the first to take one.
 const UNITS_BEFORE_RELEASE_REQUESTS = /^0\.[0-4]\.[0-9]+([+~].*)?$/;
@@ -16,6 +17,7 @@ export function writeUnitVersion(statusFile, version) {
       'Status: install ok installed',
       'Architecture: all',
       `Version: ${version}`,
+      ...(doesUnitPredateReleaseRequests(version) ? [] : [HUB_REQUESTS_LINE]),
       '',
     ].join('\n'),
   );

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-USAGE="Usage: sudo tempestas-hub invite <email> | add-site <slug> <leader address> <display name> | grant-viewer <slug> <email>"
+USAGE="Usage: sudo tempestas-hub invite <email> | add-site <slug> <leader address> <display name> | remove-site <slug> | grant-viewer <slug> <email>"
 SETTINGS_FILE=/etc/tempestas/hub.env
 SERVICE_USER=tempestas-hub
 STATE_DIRECTORY=/var/lib/tempestas-hub

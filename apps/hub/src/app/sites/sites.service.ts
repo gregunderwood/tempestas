@@ -3,22 +3,24 @@ import {
   ConflictException,
   Injectable,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import {
   ApiErrorCode,
   type HubManagedSite,
   type HubSite,
 } from '@tempestas/domain';
-import { Repository } from 'typeorm';
+import { DataSource, type EntityManager, Repository } from 'typeorm';
 import { isUniqueViolation } from '../common/postgres-errors';
 import type { PersonEntity } from '../people/models';
-import { toHubManagedSite, toHubSite } from './hub-site';
+import { SiteTicketEntity } from '../tickets/models';
+import { toHubManagedSite, toHubSite, toHubSiteStatus } from './hub-site';
 import { SiteEntity, SiteGrantEntity, SiteHealthEntity } from './models';
 import {
   findSiteEntryProblem,
   type SiteEntry,
   type SiteEntryProblem,
 } from './site-entry';
+import { siteNotFound } from './site-not-found';
 
 const SITE_ENTRY_PROBLEM_MESSAGES: Record<SiteEntryProblem, string> = {
   'slug-not-a-dns-label':
@@ -27,6 +29,13 @@ const SITE_ENTRY_PROBLEM_MESSAGES: Record<SiteEntryProblem, string> = {
   'leader-address-not-a-host':
     "The leader's address is an IP address or host name, with no scheme or port",
 };
+
+export type SiteReport = Pick<HubSite, 'displayName' | 'status'>;
+
+export interface RemovedSite {
+  site: HubManagedSite;
+  formerViewerEmails: string[];
+}
 
 @Injectable()
 export class SitesService {
@@ -37,6 +46,7 @@ export class SitesService {
     private readonly grants: Repository<SiteGrantEntity>,
     @InjectRepository(SiteHealthEntity)
     private readonly health: Repository<SiteHealthEntity>,
+    @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
   async enter(entry: SiteEntry): Promise<HubManagedSite> {
@@ -62,6 +72,20 @@ export class SitesService {
     } catch (error) {
       throw isUniqueViolation(error) ? siteAlreadyEntered(trimmed.slug) : error;
     }
+  }
+
+  /** Its grants, their history and its health row go with it, by the database's cascade. */
+  remove(slug: string): Promise<RemovedSite> {
+    return this.dataSource.transaction(async (manager) => {
+      const site = await lockSite(manager, slug);
+      if (!site) {
+        throw siteNotFound(slug);
+      }
+      const formerViewerEmails = await listViewerEmails(manager, site);
+      await manager.getRepository(SiteEntity).delete({ id: site.id });
+      await deleteTickets(manager, site);
+      return { site: toHubManagedSite(site), formerViewerEmails };
+    });
   }
 
   findBySlug(slug: string): Promise<SiteEntity | null> {
@@ -93,10 +117,53 @@ export class SitesService {
       .sort((left, right) => left.slug.localeCompare(right.slug));
   }
 
+  /** Every site with what the hub's last read of it said, for the hub itself to judge an upgrade by. */
+  async listReports(): Promise<SiteReport[]> {
+    const [sites, healthBySite] = await Promise.all([
+      this.listAll(),
+      this.mapHealthBySite(),
+    ]);
+    return sites.map((site) => ({
+      displayName: site.displayName,
+      status: toHubSiteStatus(healthBySite.get(site.id)),
+    }));
+  }
+
   private async mapHealthBySite(): Promise<Map<string, SiteHealthEntity>> {
     const records = await this.health.find();
     return new Map(records.map((record) => [record.siteId, record]));
   }
+}
+
+// FOR UPDATE makes a grant at the same moment wait, so nobody is given access the removal does not end and name.
+function lockSite(
+  manager: EntityManager,
+  slug: string,
+): Promise<SiteEntity | null> {
+  return manager.getRepository(SiteEntity).findOne({
+    where: { slug },
+    lock: { mode: 'pessimistic_write' },
+  });
+}
+
+async function listViewerEmails(
+  manager: EntityManager,
+  site: SiteEntity,
+): Promise<string[]> {
+  const grants = await manager.getRepository(SiteGrantEntity).find({
+    where: { siteId: site.id },
+    relations: { person: true },
+    order: { grantedAt: 'ASC' },
+  });
+  return grants.flatMap((grant) => (grant.person ? [grant.person.email] : []));
+}
+
+// After the site, whose cascade waits for a ticket being issued under one of its grants.
+async function deleteTickets(
+  manager: EntityManager,
+  site: SiteEntity,
+): Promise<void> {
+  await manager.getRepository(SiteTicketEntity).delete({ siteSlug: site.slug });
 }
 
 function siteAlreadyEntered(slug: string): ConflictException {

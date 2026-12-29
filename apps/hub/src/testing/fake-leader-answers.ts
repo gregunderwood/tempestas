@@ -138,6 +138,7 @@ export function buildFakeHealthReport(
       lastEvaluationAt: now.toISOString(),
       ageSeconds: 5,
       staleRoles: [],
+      rolesWithNoSensor: [],
     },
     problems: [],
   };
@@ -167,6 +168,7 @@ function buildReleaseStatus(
           signedAt: RELEASE_SIGNED_AT,
           notes: null,
           packages: [],
+          hubContractRange: null,
         }
       : null,
     isNewerAvailable: health.availableRelease !== null,

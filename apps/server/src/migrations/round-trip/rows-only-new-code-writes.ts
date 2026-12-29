@@ -2,6 +2,7 @@ import {
   AddCo2DeadBand1789087500000,
   AddDeviceInputBtuPerHour1795488489699,
   AddNodeConfigurations1796083200000,
+  AddNodeDeadMan1798344765354,
   AddNodeUpdates1795546658688,
   AddNodeUpdatesThrough1796767269567,
   AddHeatingRoles1794976900000,
@@ -11,6 +12,7 @@ import {
   AddPinTransitions1789170000000,
   AddSensorCalibrations1797909521564,
   AddStaleSensorPeriods1795905221325,
+  AddWaitingBoxes1798354287919,
   HumidityIsOptional1794977000000,
   InitialSchema1788917132521,
   RuleKindsPerRole1794975900000,
@@ -323,6 +325,41 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               1200,
               2,
               '2026-12-21T13:00:10Z',
+            ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddNodeDeadMan1798344765354.name,
+      {
+        statements: [
+          {
+            sql: `UPDATE nodes SET dead_man_s = $1, running_dead_man_s = $2 WHERE id = $3`,
+            parameters: [600, 45.5, NODE_ID],
+          },
+          {
+            sql: `UPDATE node_configurations SET dead_man_s = $1 WHERE id = $2`,
+            parameters: [600, NODE_CONFIGURATION_ID],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddWaitingBoxes1798354287919.name,
+      {
+        statements: [
+          {
+            sql: `INSERT INTO waiting_boxes (name, kind, created_at, expires_at, code_used_at, login_made_at)
+                    VALUES ($1, $2, $3, $4, $5, $5)`,
+            parameters: [
+              'joined-box',
+              'agent',
+              '2026-12-27T12:00:00Z',
+              '2026-12-27T12:15:00Z',
+              '2026-12-27T12:05:00Z',
             ],
           },
         ],

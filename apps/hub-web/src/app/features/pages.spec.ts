@@ -4,7 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import type { ComponentFixture } from '@angular/core/testing';
 import type { HubPerson, HubSite } from '@tempestas/domain';
-import type { SitesFeedEvent } from '../core/hub-sites.service';
+import type { LiveFeedEvent } from '../core/hub-live.service';
 import { Subject } from 'rxjs';
 import { BrowserLocation } from '../core/browser-location';
 import { HubAuthService } from '../core/hub-auth.service';
@@ -20,7 +20,7 @@ function configure(
   visibleSites: HubSite[] = [],
 ) {
   const location = { assign: vi.fn(), replace: vi.fn() };
-  const pushedSites = new Subject<SitesFeedEvent>();
+  const pushedSites = new Subject<LiveFeedEvent<HubSite[]>>();
   const sites = {
     pushedSites,
     listSites: vi.fn(async () => visibleSites),
@@ -279,8 +279,8 @@ describe('the hub pages', () => {
     await render(fixture);
     expect(sites.watchSites).toHaveBeenCalledTimes(1);
     sites.pushedSites.next({
-      kind: 'sites',
-      sites: [
+      kind: 'pushed',
+      payload: [
         {
           ...TALDAIN,
           status: {
@@ -322,7 +322,7 @@ describe('the hub pages', () => {
       page.querySelector<HTMLElement>('[role="alert"]')?.textContent,
     ).toContain('This list is not updating while the hub cannot be reached');
     expect(textOf(page)).not.toContain('0.4.0 available');
-    sites.pushedSites.next({ kind: 'sites', sites: [TALDAIN] });
+    sites.pushedSites.next({ kind: 'pushed', payload: [TALDAIN] });
     fixture.detectChanges();
     expect(page.querySelector('[role="alert"]')).toBeNull();
     expect(textOf(page)).toContain('0.4.0 available');

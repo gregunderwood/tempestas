@@ -32,7 +32,7 @@ from tempestas_agent.node_config import (
 )
 from tempestas_agent.sensor import NoSensors
 from tempestas_agent.update_command import ANSWER_ALARM, ANSWER_LOG
-from test_agent import FakeClient, FakeClock
+from test_agent import PUBLISH_NO_CONNECTION, PUBLISH_QUEUED, FakeClient, FakeClock
 
 LEADER = "tempestas-leader"
 PI_4_HEADER_CHIP = "pinctrl-bcm2711"
@@ -439,6 +439,132 @@ class TestAgent:
         assert (contract.build_node_config_topic("bench"), 1) in build_subscriptions("bench")
 
 
+TWO_LINES = [{"pin": 16, "failsafe": 1}, {"pin": 20, "failsafe": 0}]
+ONE_LINE = [{"pin": 16, "failsafe": 1}]
+
+
+def start_from_saved_settings(tmp_path, lines, clock=None, **settings):
+    """An agent as a restart into the saved settings of `lines` leaves it."""
+    saved_file = tmp_path / "node-config.json"
+    if not saved_file.exists():
+        save_settings(saved_file, judge(build_config_body(lines=lines, **settings)).document)
+    config = load(saved_file, environment=NODE_ENVIRONMENT)
+    return make_agent(tmp_path, config, clock=clock)
+
+
+def saved_removed_lines(tmp_path) -> list[int]:
+    return json.loads((tmp_path / "node-config.json").read_text())["removed_lines"]
+
+
+def clears_published(agent) -> list[str]:
+    return [topic for topic, payload, _, _ in agent.client.published if payload is None]
+
+
+def restart(tmp_path, agent):
+    """The same agent once systemd has restarted it into what it saved."""
+    config = load(tmp_path / "node-config.json", environment=NODE_ENVIRONMENT)
+    restarted = make_agent(tmp_path, config)
+    restarted.client = agent.client
+    return restarted
+
+
+class TestRemovedLines:
+    def test_settings_that_drop_a_line_record_the_removed_line(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2, lines=ONE_LINE))
+        assert agent.restart_requested.is_set()
+        assert saved_removed_lines(tmp_path) == [20]
+        assert clears_published(agent) == [], "it clears only once it runs without the line"
+
+    def test_a_removed_line_is_cleared_once_after_the_restart(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2, lines=ONE_LINE))
+        restarted = restart(tmp_path, agent)
+        restarted.clear_removed_lines_state()
+        restarted.clear_removed_lines_state()
+        assert clears_published(restarted) == [contract.build_gpio_state_topic("bench", 20)]
+        clear = next(message for message in restarted.client.published if message[1] is None)
+        assert clear[2:] == contract.QOS["gpioState"]
+
+    def test_a_kept_or_changed_line_is_not_a_removed_line(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        changed_failsafe = [{"pin": 16, "failsafe": 0}, {"pin": 20, "failsafe": 0}]
+        deliver(agent, build_config_body(revision=2, lines=changed_failsafe))
+        assert saved_removed_lines(tmp_path) == []
+        restarted = restart(tmp_path, agent)
+        restarted.clear_removed_lines_state()
+        assert clears_published(restarted) == []
+
+    def test_a_first_boot_with_no_earlier_settings_clears_no_removed_line(self, tmp_path):
+        agent = make_agent(tmp_path)
+        deliver(agent, build_config_body(lines=ONE_LINE))
+        assert saved_removed_lines(tmp_path) == []
+        restarted = restart(tmp_path, agent)
+        restarted.clear_removed_lines_state()
+        assert clears_published(restarted) == []
+
+    def test_a_hand_deployed_agent_toml_names_no_removed_line(self, tmp_path):
+        hand_written_file = tmp_path / "agent.toml"
+        hand_written_file.write_text('node_id = "bench"\nremoved_lines = [20]\n')
+        config = load(hand_written_file, environment=NODE_ENVIRONMENT)
+        assert config.removed_lines == ()
+        agent = make_agent(tmp_path, config, has_saved_settings_path=False)
+        agent.clear_removed_lines_state()
+        assert clears_published(agent) == []
+
+    def test_a_removed_line_whose_clear_never_left_is_cleared_on_the_next_connect(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2, lines=ONE_LINE))
+        restarted = restart(tmp_path, agent)
+        restarted.client.publish_rc = PUBLISH_NO_CONNECTION
+        restarted.clear_removed_lines_state()
+        restarted.client.publish_rc = PUBLISH_QUEUED
+        restarted.clear_removed_lines_state()
+        restarted.clear_removed_lines_state()
+        state_topic = contract.build_gpio_state_topic("bench", 20)
+        assert clears_published(restarted) == [state_topic, state_topic]
+
+    def test_a_removed_line_not_yet_cleared_is_carried_into_the_next_settings(self, tmp_path):
+        clock = FakeClock()
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock)
+        clock.advance(75)
+        deliver(agent, build_config_body(revision=2, lines=ONE_LINE))
+        restarted = restart(tmp_path, agent)
+        restarted._clock.advance(75)
+        deliver(restarted, build_config_body(revision=3, lines=[]))
+        assert saved_removed_lines(tmp_path) == [16, 20]
+
+    def test_settings_it_already_runs_clear_a_removed_line_at_once(self, tmp_path):
+        save_settings(
+            tmp_path / "node-config.json", judge(build_config_body(lines=TWO_LINES)).document
+        )
+        # As a node that could not claim its saved lines runs: bare, and never restarted for this.
+        agent = make_agent(tmp_path, AgentConfig(node_id="bench"))
+        deliver(agent, build_config_body(revision=2, sensor={"kind": "none"}, lines=[]))
+        assert not agent.restart_requested.is_set()
+        assert clears_published(agent) == [
+            contract.build_gpio_state_topic("bench", 16),
+            contract.build_gpio_state_topic("bench", 20),
+        ]
+        assert saved_removed_lines(tmp_path) == [16, 20]
+
+    @pytest.mark.parametrize("removed_lines", ["20", [20.0], [True], {"20": 1}])
+    def test_saved_removed_lines_that_are_not_pins_are_refused(self, tmp_path, removed_lines):
+        saved_file = tmp_path / "node-config.json"
+        document = judge(build_config_body()).document
+        save_settings(saved_file, {**document, "removed_lines": removed_lines})
+        with pytest.raises(ConfigError):
+            load(saved_file, environment=NODE_ENVIRONMENT)
+
+
 def build_arguments(tmp_path, **overrides) -> argparse.Namespace:
     arguments = {
         "config": None,
@@ -499,6 +625,87 @@ def save_and_load(tmp_path, body: dict) -> tuple[AgentConfig, ConfigSource]:
     save_settings(saved_file, judge(body).document)
     source = ConfigSource(str(saved_file), str(saved_file))
     return load(saved_file, environment=NODE_ENVIRONMENT), source
+
+
+class TestDeadman:
+    def test_saves_and_boots_into_the_deadman_the_leader_chose(self, tmp_path):
+        config, _ = save_and_load(tmp_path, build_config_body(deadManS=600))
+        assert config.deadman_s == 600
+        assert make_agent(tmp_path, config).build_hello_payload()["deadManS"] == 600
+
+    def test_settings_without_a_deadman_leave_the_default(self, tmp_path):
+        config, _ = save_and_load(tmp_path, build_config_body())
+        assert config.deadman_s == 30
+
+    @pytest.mark.parametrize("deadman_s", [30, 900])
+    def test_takes_a_deadman_at_either_bound(self, deadman_s):
+        assert judge(build_config_body(deadManS=deadman_s)).deadman_s == deadman_s
+
+    @pytest.mark.parametrize(
+        "deadman_s", [29, 901, 0, -600, 86_400, 60.5, 600.0, "600", True, None, math.inf, math.nan]
+    )
+    def test_refuses_a_bad_deadman_with_a_reason(self, deadman_s):
+        verdict = judge(build_config_body(deadManS=deadman_s))
+        assert verdict.answer == ANSWER_RESULT
+        assert "dead-man" in verdict.reason
+        assert "from 30 to 900" in verdict.reason
+
+    @pytest.mark.parametrize(("running_s", "sent"), [(30, {"deadManS": 600}), (600, {})])
+    def test_restarts_when_only_the_deadman_changes(self, tmp_path, running_s, sent):
+        clock = FakeClock()
+        already_sent = {} if running_s == 30 else {"deadManS": running_s}
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock, **already_sent)
+        assert agent.config.deadman_s == running_s
+        clock.advance(75)
+
+        deliver(agent, build_config_body(revision=2, lines=TWO_LINES, **sent))
+
+        assert results_published(agent)[0]["accepted"] is True
+        assert agent.restart_requested.is_set()
+        assert restart(tmp_path, agent).config.deadman_s == sent.get("deadManS", 30)
+
+    def test_the_deadman_it_already_runs_costs_no_restart(self, tmp_path):
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, deadManS=600)
+        deliver(agent, build_config_body(revision=2, lines=TWO_LINES, deadManS=600))
+        assert results_published(agent)[0]["accepted"] is True
+        assert not agent.restart_requested.is_set()
+
+    # An agent before contract 1.7 reads deadman_s from this file, and its page says it runs 30 s.
+    def test_an_agent_rolled_back_finds_no_deadman_it_would_run(self):
+        document = judge(build_config_body(deadManS=600)).document
+        assert document["leader_deadman_s"] == 600
+        assert "deadman_s" not in document
+
+    @pytest.mark.parametrize("deadman_s", [5, 86_400, "600", None])
+    def test_a_bad_saved_deadman_starts_it_bare(self, tmp_path, monkeypatch, deadman_s):
+        monkeypatch.setenv("TEMPESTAS_NODE_ID", "bench")
+        saved_file = tmp_path / "node-config.json"
+        document = judge(build_config_body()).document
+        save_settings(saved_file, {**document, "leader_deadman_s": deadman_s})
+        config, problem = load_or_start_bare(ConfigSource(str(saved_file), str(saved_file)))
+        assert (config.has_gpio, config.deadman_s) == (False, 30)
+        assert "dead-man" in problem
+
+    def test_a_bare_fallback_goes_back_to_the_default_deadman(self, tmp_path, monkeypatch):
+        config, source = save_and_load(
+            tmp_path, build_config_body(sensor={"kind": "none"}, deadManS=600)
+        )
+        monkeypatch.setattr(gpio_backends, "build", lambda *arguments: UnclaimableGpio())
+        assert start_backends(config, source, is_simulated=True).config.deadman_s == 30
+
+    def test_lines_kept_without_their_sensor_keep_their_deadman(self, tmp_path, monkeypatch):
+        config, source = save_and_load(tmp_path, build_config_body(deadManS=600))
+        monkeypatch.setattr(agent_module, "_build_sensor_set", lambda *arguments: FailingSensor())
+        started = start_backends(config, source, is_simulated=True)
+        assert started.config.has_gpio is True
+        assert started.config.deadman_s == 600
+
+    # No hand-deployed box may stop starting after an upgrade.
+    @pytest.mark.parametrize("deadman_s", [5.0, 45.5, 3600.0])
+    def test_agent_toml_keeps_a_deadman_the_leader_could_not_send(self, tmp_path, deadman_s):
+        hand_written = tmp_path / "agent.toml"
+        hand_written.write_text(f'node_id = "bench"\ndeadman_s = {deadman_s}\n')
+        assert load(hand_written, environment={}).deadman_s == deadman_s
 
 
 class TestSettingsThatCannotRun:

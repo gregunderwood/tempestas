@@ -120,6 +120,11 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
 - **It offers fake `agent-linux` releases 1.2.0 and 1.2.1**, written by
   [../tools/lib/write-fake-agent-releases.mjs](../tools/lib/write-fake-agent-releases.mjs), with
   `AGENT_RELEASES_URL` set, so the simulated Pi is offered an update and then a roll back.
+- **A stand-in [broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in
+  `/join`** let Add box make and exchange codes. No broker is behind them.
+  [../tools/check-join-code.sh](../tools/check-join-code.sh) uses the same two with a throwaway
+  Mosquitto, to exchange codes by direct calls and search the log, database, reads and socket for
+  anything secret.
 - **The specs share one server**, so they run one at a time, in order, and leave it as they found
   it: the update spec rolls the Pi back to 1.2.0. Each spec is `serial`, so a failing test skips
   the tests after it, which build on it. Each test still gets a fresh browser context.
@@ -146,6 +151,26 @@ Mosquitto and a few minutes to build. What the gate does check is each piece on 
 against Postgres, the world and agent configs planned from a snapshot
 ([../apps/sim/tests/test_environment_from_snapshot.py](../apps/sim/tests/test_environment_from_snapshot.py)),
 and the agent reading its sensors from the world.
+
+### Stopping a server whose broker or database is gone
+
+`tools/server-stop-check.sh` builds the merge-base's server and this checkout's, and sends each a
+SIGTERM six times: with everything up, the broker away, the database away, both away, the broker
+connected but silent, and the database silent under a waiting web request. Each row says how long the
+server took to exit, which wait held it longest, and the status it left retained on the broker. It
+gives up on a hung server after 20 s. It fails if this checkout's server hangs, or leaves a broker
+that was up with anything but `offline`. Run it when a change touches how the server stops:
+
+```bash
+tools/server-stop-check.sh                      # merge-base, then this checkout, about 5 minutes
+tools/server-stop-check.sh head                 # this checkout alone
+```
+
+It brings its own broker (`:1896`), database (`:5466`) and server (`:7065`), and removes only those.
+It needs Docker, Mosquitto and ptah, and is not in the gate; the specs that are:
+[mqtt-hardware-stop.spec.ts](../apps/server/src/app/hardware/mqtt-hardware-stop.spec.ts), against a
+small MQTT broker of its own, and
+[stop-with-database-away.postgres.ts](../apps/server/src/app/common/stop-with-database-away.postgres.ts).
 
 ### Scenarios: the failures and edges docs/Safety.md promises
 
@@ -204,7 +229,8 @@ are one such state: `holdReportRequests` in `apps/web-e2e/src/support/held-repor
 leaves every report request unanswered, and `playwright.screenshots.config.ts` runs
 `src/screenshots/held-report-loading.shoot.ts` to shoot each report tab at both widths. Another,
 `dashboard-quiet-probes.shoot.ts`, shoots the dashboard with the fixture's two quiet probes on its
-status banner. Name the script to run only one:
+status banner, and `node-dead-man-older-agent.shoot.ts` the page of a node whose agent is too old to be
+sent a dead-man. Name the script to run only one:
 
 ```bash
 cd apps/web-e2e

@@ -8,7 +8,7 @@ import {
   type Target,
   waitFor,
 } from 'ptah/walkthrough';
-import { actAsOwner, revokeVisitor } from '../support/hub-owner';
+import { actAsOwner, revokeViewer } from '../support/hub-owner';
 import { walkthrough } from '../support/walkthrough';
 
 const HUB_ADDRESS =
@@ -61,7 +61,7 @@ async function revokeVisitorAsOwner(): Promise<void> {
     throw new Error('No browser for the owner');
   }
   await actAsOwner(browserForOwner, HUB_ADDRESS, (owner) =>
-    revokeVisitor(owner, HUB_ADDRESS, SITE_SLUG),
+    revokeViewer(owner, HUB_ADDRESS, SITE_SLUG),
   );
 }
 

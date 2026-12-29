@@ -1,0 +1,407 @@
+#!/bin/bash
+# bench <make-replace-remove|refusals|leak-check> [box]
+# Run as root on a leader: leaves broker-login requests as the tempestas user, in the folder and form the server uses,
+# and prints only login names and outcomes. Its box must be named bench-..., and it removes every login it made.
+# See docs/Safety.md.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+source /usr/lib/tempestas/apt-source.sh
+source /usr/lib/tempestas/broker-logins/broker-roles.sh
+
+STATE_FOLDER=/var/lib/tempestas-broker-logins
+REQUEST_FOLDER="$STATE_FOLDER/requests"
+PASSWORD_FOLDER="$STATE_FOLDER/passwords"
+STATUS_FILE="$STATE_FOLDER/status.json"
+AGENT_ENVIRONMENT_FILE=/etc/tempestas/agent.env
+SERVICE_USER=tempestas
+WATCHER=tempestas-broker-login.path
+HELPER_UNIT=tempestas-broker-login.service
+SERVER_UNIT=tempestas-server.service
+NODE=/usr/lib/tempestas/node/bin/node
+SERVER_MODULES=/usr/lib/tempestas/server/node_modules
+BENCH_BOX_PREFIX=bench-
+DEFAULT_BOX="${BENCH_BOX_PREFIX}test-box"
+FOLLOWER_LOGIN_SUFFIX=-server
+ANSWER_WAIT_SECONDS=30
+CONNECT_WAIT_MILLISECONDS=5000
+HEALTH_URL=http://127.0.0.1:7000/api/health
+OVERSIZED_REQUEST_BYTES=300
+USAGE="Usage: bench <make-replace-remove|refusals|leak-check> [box]"
+
+scratch_folder=""
+bench_passwords_file=""
+last_request=""
+last_text=""
+last_state=""
+last_password=""
+
+say() {
+  echo "$*"
+}
+
+fail() {
+  echo "FAILED: $*" >&2
+  exit 1
+}
+
+require_root() {
+  [ "$(id -u)" = 0 ] || fail "Run the bench as root: sudo $0 $*"
+}
+
+# Any login it finds for its box it removes first, so it takes only a name no real box has.
+require_bench_box() {
+  [[ "$1" == "$BENCH_BOX_PREFIX"?* ]] ||
+    fail "The bench runs only for a box named $BENCH_BOX_PREFIX..., so it never removes a real box's login: $1 is not."
+}
+
+require_leader_with_watcher() {
+  [ "$(read_setting_from "$SERVER_SETTINGS_FILE" CONTROLLER_ROLE || true)" = leader ] ||
+    fail "This box does not lead, so its broker makes no logins."
+  systemctl is-active --quiet "$WATCHER" || fail "$WATCHER is not watching for requests."
+}
+
+# Root's own, so the passwords the bench keeps to look for are readable by nobody else.
+open_scratch_folder() {
+  scratch_folder="$(mktemp -d)"
+  bench_passwords_file="$scratch_folder/passwords"
+  (umask 077 && : >"$bench_passwords_file")
+  trap 'rm -rf "${scratch_folder:?}"' EXIT
+}
+
+as_service_user() {
+  runuser -u "$SERVICE_USER" -- "$@"
+}
+
+new_request_id() {
+  echo "bench-$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+}
+
+# As the server does: written beside the request and renamed onto it, so the helper never reads half of one.
+leave_request_text() {
+  local request_id="$1" text="$2"
+  as_service_user sh -c 'umask 077 && printf "%s" "$2" >"$1/.request-$3" && mv -f "$1/.request-$3" "$1/request"' \
+    leave-request "$REQUEST_FOLDER" "$text" "$request_id"
+}
+
+read_status_field() {
+  sed -n "s/^  \"$1\": \"\(.*\)\",\{0,1\}$/\1/p" "$STATUS_FILE" 2>/dev/null || true
+}
+
+# Each answer is a new file renamed into place, and one refused before its id was read carries no id.
+identify_status() {
+  stat -c '%i %.9Y' "$STATUS_FILE" 2>/dev/null || true
+}
+
+has_answered_since() {
+  [ ! -e "$REQUEST_FOLDER/request" ] && [ ! -L "$REQUEST_FOLDER/request" ] && [ "$(identify_status)" != "$1" ]
+}
+
+wait_for_answer() {
+  local status_before="$1" waited_seconds=0
+  until has_answered_since "$status_before"; do
+    [ "$waited_seconds" -lt "$ANSWER_WAIT_SECONDS" ] || fail "The helper did not answer in ${ANSWER_WAIT_SECONDS}s."
+    sleep 1
+    waited_seconds=$((waited_seconds + 1))
+  done
+  last_state="$(read_status_field state)"
+}
+
+leave_and_wait() {
+  local leave_step="$1" status_before
+  status_before="$(identify_status)"
+  "$leave_step"
+  wait_for_answer "$status_before"
+}
+
+# The server reads the password once and deletes it; the bench keeps it only to check it and look for it in the logs.
+take_password() {
+  local password_file="$PASSWORD_FOLDER/$1"
+  last_password=""
+  if as_service_user test -f "$password_file"; then
+    last_password="$(as_service_user cat "$password_file")"
+    as_service_user rm -f "$password_file"
+    printf '%s\n' "$last_password" >>"$bench_passwords_file"
+  fi
+}
+
+leave_last_request() {
+  leave_request_text "$last_request" "$last_request $last_text"
+}
+
+leave_link_to_admin_login() {
+  as_service_user ln -s "$BROKER_ADMIN_OPTIONS_FILE" "$REQUEST_FOLDER/request"
+}
+
+say_answer() {
+  local reason
+  reason="$(read_status_field reason)"
+  say "  asked: $1 -> $last_state${reason:+: $reason}"
+}
+
+ask() {
+  last_request="$(new_request_id)"
+  last_text="$2"
+  leave_and_wait leave_last_request
+  take_password "$last_request"
+  say_answer "$1"
+}
+
+ask_for() {
+  ask "$*" "$*"
+}
+
+expect_state() {
+  [ "$last_state" = "$1" ] || fail "The helper answered $last_state, not $1."
+  case "$1" in
+    made | replaced) [ -n "$last_password" ] || fail "The helper answered $1 but handed over no password." ;;
+    *) [ -z "$last_password" ] || fail "The helper handed over a password with a $1 answer." ;;
+  esac
+}
+
+is_client_present() {
+  has_broker_client "$1"
+}
+
+is_role_present() {
+  has_broker_role "$1"
+}
+
+describe_presence() {
+  if "$1" "$2"; then echo present; else echo absent; fi
+}
+
+show_login() {
+  local login="$1" role="$2"
+  say "    client $login: $(describe_presence is_client_present "$login"), role $role: $(describe_presence is_role_present "$role")"
+}
+
+# The password goes on standard input, never on a command line.
+can_connect() {
+  local login="$1" password="$2"
+  printf '%s' "$password" | NODE_PATH="$SERVER_MODULES" LOGIN="$login" WAIT="$CONNECT_WAIT_MILLISECONDS" "$NODE" -e '
+    const mqtt = require("mqtt");
+    let password = "";
+    process.stdin.on("data", (chunk) => (password += chunk));
+    process.stdin.on("end", () => {
+      let isConnected = false;
+      const client = mqtt.connect("mqtt://127.0.0.1:1883", {
+        username: process.env.LOGIN, password, reconnectPeriod: 0, connectTimeout: Number(process.env.WAIT),
+        clientId: `bench-${process.pid}`,
+      });
+      client.on("connect", () => {
+        isConnected = true;
+        client.end(true);
+      });
+      client.on("error", () => process.exit(1));
+      client.on("close", () => process.exit(isConnected ? 0 : 1));
+    });
+  ' 2>/dev/null
+}
+
+show_connect() {
+  local login="$1" password="$2" expectation="$3" outcome
+  if can_connect "$login" "$password"; then outcome=accepted; else outcome=refused; fi
+  say "    $login connects with $4: $outcome"
+  [ "$outcome" = "$expectation" ] || fail "$login was $outcome with $4, not $expectation."
+}
+
+remove_leftover_login() {
+  local kind="$1" box="$2" login="$3"
+  if is_client_present "$login"; then
+    say "  $login is left from an earlier run; removing it first."
+    ask_for remove "$kind" "$box"
+    expect_state removed
+  fi
+}
+
+prove_node_make_replace_remove() {
+  local box="$1" role="$NODE_ROLE_PREFIX$1" made_password
+  say "A node login for $box, made, replaced and removed at the server's request"
+  remove_leftover_login node "$box" "$box"
+  show_login "$box" "$role"
+  ask_for make node "$box"
+  expect_state made
+  made_password="$last_password"
+  show_login "$box" "$role"
+  does_client_hold_role "$box" "$role" || fail "$box does not hold $role."
+  say "    $box holds $role"
+  show_connect "$box" "$made_password" accepted "the password handed over"
+  ask_for replace node "$box"
+  expect_state replaced
+  show_connect "$box" "$made_password" refused "the password it had"
+  show_connect "$box" "$last_password" accepted "the new password"
+  ask_for remove node "$box"
+  expect_state removed
+  show_login "$box" "$role"
+  ! is_client_present "$box" && ! is_role_present "$role" || fail "Removing $box left its client or role."
+  show_connect "$box" "$last_password" refused "the password it had"
+}
+
+prove_follower_make_remove() {
+  local box="$1" login="$1$FOLLOWER_LOGIN_SUFFIX"
+  say "A follower server's login for $box, made and removed"
+  remove_leftover_login follower "$box" "$login"
+  ask_for make follower "$box"
+  expect_state made
+  show_login "$login" "$FOLLOWER_SERVER_ROLE"
+  does_client_hold_role "$login" "$FOLLOWER_SERVER_ROLE" || fail "$login does not hold $FOLLOWER_SERVER_ROLE."
+  say "    $login holds $FOLLOWER_SERVER_ROLE"
+  show_connect "$login" "$last_password" accepted "the password handed over"
+  ask_for remove follower "$box"
+  expect_state removed
+  show_login "$login" "$FOLLOWER_SERVER_ROLE"
+  ! is_client_present "$login" || fail "Removing $login left its client."
+}
+
+list_clients_and_roles() {
+  read_broker_answer listClients </dev/null | grep -v '^Warning\|^This means\|^$'
+  echo "--"
+  read_broker_answer listRoles </dev/null | grep -v '^Warning\|^This means\|^$'
+}
+
+count_handed_over_passwords() {
+  as_service_user find "$PASSWORD_FOLDER" -mindepth 1 | wc -l
+}
+
+expect_refused() {
+  expect_state refused
+  [ "$(count_handed_over_passwords)" = 0 ] || fail "A refused request left a password behind."
+}
+
+ask_refused() {
+  ask_for "$@"
+  expect_refused
+}
+
+ask_text_refused() {
+  ask "$1" "$2"
+  expect_refused
+}
+
+# Left as a link, which the helper must refuse without reading what it points at.
+ask_link_refused() {
+  last_password=""
+  leave_and_wait leave_link_to_admin_login
+  say_answer "a link to the admin login instead of a request"
+  expect_refused
+}
+
+read_own_agent_login() {
+  read_setting_from "$AGENT_ENVIRONMENT_FILE" MQTT_USERNAME || true
+}
+
+prove_refusals() {
+  local box="$1" before after own_agent_login
+  say "Requests the helper refuses, each leaving the broker's clients and roles as they were"
+  remove_leftover_login node "$box" "$box"
+  ask_for make node "$box"
+  expect_state made
+  before="$(list_clients_and_roles)"
+  ask_refused make node "$BROKER_ADMIN_USERNAME"
+  ask_refused replace node "$SERVER_BROKER_USERNAME"
+  ask_refused make follower tempestas
+  own_agent_login="$(read_own_agent_login)"
+  if [ -n "$own_agent_login" ]; then
+    ask_refused replace node "$own_agent_login"
+  fi
+  ask_refused make admin "$box"
+  ask_refused make leader "$box"
+  ask_refused make node Bad_Name
+  ask_refused make node someone-server
+  ask_refused grant node "$box"
+  ask_refused make node "$box"
+  ask_refused remove node "$box-never-made"
+  ask_refused replace follower "$box"
+  ask_text_refused "two lines" "make node $box"$'\n'"make node $box-second"
+  ask_text_refused "$OVERSIZED_REQUEST_BYTES bytes" "make node $(head -c "$OVERSIZED_REQUEST_BYTES" /dev/zero | tr '\0' a)"
+  ask_link_refused
+  after="$(list_clients_and_roles)"
+  [ "$before" = "$after" ] || fail "A refused request changed the broker's clients or roles."
+  say "  clients and roles: unchanged, $(grep -c . <<<"${before%%--*}") clients and $(grep -c . <<<"${before##*--}") roles"
+  ask_for remove node "$box"
+  expect_state removed
+}
+
+expect_service_user_refused() {
+  local what="$1" refusal
+  shift
+  if refusal="$(as_service_user "$@" 2>&1)"; then
+    fail "The tempestas user could $what."
+  fi
+  say "    refused, $what: $(head -n 1 <<<"$refusal" | cut -c 1-100)"
+}
+
+checksum_own_logins() {
+  sha256sum "$SERVER_SETTINGS_FILE" "$AGENT_ENVIRONMENT_FILE" 2>/dev/null | cut -d' ' -f1
+  read_broker_answer getClient "$SERVER_BROKER_USERNAME" </dev/null
+  read_broker_answer getClient "$(read_own_agent_login)" </dev/null
+}
+
+is_password_in() {
+  grep -rqF -f "$bench_passwords_file" "$@" 2>/dev/null
+}
+
+is_server_healthy() {
+  "$NODE" -e "fetch('$HEALTH_URL').then(async (response) => process.exit((await response.json()).db === true ? 0 : 1), () => process.exit(1))"
+}
+
+prove_no_password_leaks() {
+  local box="$1" since own_logins_before
+  say "The tempestas user cannot reach the admin login or start the helper itself"
+  expect_service_user_refused "read the broker's admin login" cat "$BROKER_ADMIN_OPTIONS_FILE"
+  expect_service_user_refused "start the helper" systemctl start "$HELPER_UNIT"
+  expect_service_user_refused "stop the watcher" systemctl stop "$WATCHER"
+  expect_service_user_refused "write the helper's status" sh -c ": >$STATUS_FILE"
+  since="$(date '+%Y-%m-%d %H:%M:%S')"
+  own_logins_before="$(checksum_own_logins)"
+  say "Logins made and replaced, then looked for in the logs"
+  remove_leftover_login node "$box" "$box"
+  remove_leftover_login follower "$box" "$box$FOLLOWER_LOGIN_SUFFIX"
+  ask_for make node "$box"
+  expect_state made
+  ask_for replace node "$box"
+  expect_state replaced
+  ask_for make follower "$box"
+  expect_state made
+  ask_for remove node "$box"
+  expect_state removed
+  ask_for remove follower "$box"
+  expect_state removed
+  [ "$(grep -c . "$bench_passwords_file")" = 3 ] || fail "The bench did not keep the three passwords it was handed."
+  journalctl --no-pager --since "$since" >"$scratch_folder/journal"
+  ! is_password_in "$scratch_folder/journal" || fail "The journal holds a password the bench was handed."
+  say "    journal since $since: none of the 3 passwords"
+  ! is_password_in "$STATE_FOLDER" /var/log || fail "A password the bench was handed is kept in a file."
+  say "    $STATE_FOLDER and /var/log: none of the 3 passwords"
+  [ "$(count_handed_over_passwords)" = 0 ] || fail "A password file was left in $PASSWORD_FOLDER."
+  say "    $PASSWORD_FOLDER: empty"
+  say "This box's own server and agent logins, and its health"
+  [ "$(checksum_own_logins)" = "$own_logins_before" ] || fail "This box's own server or agent login changed."
+  say "    $SERVER_BROKER_USERNAME and $(read_own_agent_login): unchanged, in the broker and in their settings"
+  systemctl is-active --quiet "$SERVER_UNIT" && is_server_healthy || fail "The server is not healthy."
+  say "    $SERVER_UNIT: active, health db ok"
+}
+
+main() {
+  local mode="${1:-}" box="${2:-$DEFAULT_BOX}"
+  require_root "$@"
+  require_bench_box "$box"
+  # The tempestas user's commands run from here, as sudo's own folder may be one it cannot enter.
+  cd /
+  require_leader_with_watcher
+  open_scratch_folder
+  case "$mode" in
+    make-replace-remove)
+      prove_node_make_replace_remove "$box"
+      prove_follower_make_remove "$box"
+      ;;
+    refusals) prove_refusals "$box" ;;
+    leak-check) prove_no_password_leaks "$box" ;;
+    *) fail "$USAGE" ;;
+  esac
+  say "Done: no login the bench made is left on the broker."
+}
+
+main "$@"

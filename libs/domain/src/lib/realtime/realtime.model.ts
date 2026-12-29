@@ -1,3 +1,4 @@
+import type { WaitingBoxesChanged } from '../boxes/box-join.model';
 import type { Device, DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
@@ -20,6 +21,7 @@ export const REALTIME_EVENTS = {
   zoneState: 'zone:state',
   environment: 'site:environment',
   calibrationChanged: 'calibration:changed',
+  waitingBoxesChanged: 'boxes:waiting',
 } as const;
 
 export type RealtimeEvent =
@@ -42,11 +44,15 @@ export interface StaleControlDevice {
   outcome: DeviceDispatch['outcome'] | null;
 }
 
+/** Why a role is running on its stale policy: its sensors went quiet, or the zone has none for it. */
+export type StaleCause = 'sensors-quiet' | 'no-sensor';
+
 /** A role a zone is running on its stale policy rather than its rule. */
 export interface StaleControl {
   zoneSlug: string;
   zoneName: string;
   role: DeviceRole;
+  cause: StaleCause;
   /** `noop` is the hold policy: each device keeps whatever state it was in. */
   desired: DesiredState;
   devices: StaleControlDevice[];
@@ -70,8 +76,11 @@ export interface StuckOnControl {
 /** Feeds the stale banner, which the safety design relies on a human noticing. */
 export interface SystemStatus {
   at: string;
+  /** True when any role runs on its stale policy, whether its sensors went quiet or it has none. */
   sensorStale: boolean;
   staleRoles: DeviceRole[];
+  /** The union across zones of the owned roles with no candidate sensor. */
+  rolesWithNoSensor: DeviceRole[];
   quietSensors: QuietSensor[];
   staleControls: StaleControl[];
   /** Alarms only: the leader commands nothing because of them. */
@@ -108,4 +117,5 @@ export interface RealtimePayloads {
   [REALTIME_EVENTS.zoneState]: Zone;
   [REALTIME_EVENTS.environment]: EnvironmentNotice;
   [REALTIME_EVENTS.calibrationChanged]: CalibrationsChanged;
+  [REALTIME_EVENTS.waitingBoxesChanged]: WaitingBoxesChanged;
 }
