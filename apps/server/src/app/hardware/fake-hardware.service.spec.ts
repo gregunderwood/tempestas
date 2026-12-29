@@ -255,6 +255,7 @@ describe('FakeHardwareService node configuration', () => {
     revision: 3,
     sensor: { kind: 'scd4x' as const },
     lines: [{ pin: 6, failsafe: 1 as const }],
+    deadManS: 600,
   };
 
   it('accepts a configuration and restarts into it, claiming only its lines', async () => {
@@ -281,11 +282,44 @@ describe('FakeHardwareService node configuration', () => {
       configRevision: 3,
       configId: 'config-1',
       takesConfig: true,
+      deadManS: 600,
       capabilities: { gpio: { pins: [6] } },
     });
     await expect(hardware.setPin('sim-pi', BURNER)).rejects.toMatchObject({
       code: ApiErrorCode.PinNotAvailable,
     });
+    hardware.onModuleDestroy();
+  });
+
+  it('goes back to the default dead-man when it is sent none', async () => {
+    const hardware = new FakeHardwareService(DEFAULT_FAKE_NODES, TICK_MS);
+    const hellos: NodeHello[] = [];
+    hardware.hello$.subscribe((hello) => hellos.push(hello));
+
+    await hardware.sendNodeConfig('sim-pi', ORDER);
+    await vi.runAllTimersAsync();
+    await hardware.sendNodeConfig('sim-pi', {
+      ...ORDER,
+      revision: 4,
+      deadManS: null,
+    });
+    await vi.runAllTimersAsync();
+
+    expect(hellos.map((hello) => hello.deadManS)).toEqual([600, 30]);
+    hardware.onModuleDestroy();
+  });
+
+  it('reports the default dead-man from sim-pi, and none from sim-esp32, whose agent predates it', () => {
+    const hardware = new FakeHardwareService(DEFAULT_FAKE_NODES, TICK_MS);
+    const deadManByNode = new Map<string, number | null>();
+    hardware.hello$.subscribe((hello) =>
+      deadManByNode.set(hello.nodeId, hello.deadManS),
+    );
+
+    hardware.start();
+
+    expect(deadManByNode.get('sim-pi')).toBe(30);
+    expect(deadManByNode.get('sim-esp32')).toBeNull();
     hardware.onModuleDestroy();
   });
 

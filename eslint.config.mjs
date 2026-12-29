@@ -22,9 +22,13 @@ export default [
           allow: ['^.*/eslint(\\.base)?\\.config\\.[cm]?[jt]s$'],
           depConstraints: [
             {
-              // A browser bundle takes only the shared contract and logic with no framework, never a Node library.
+              // A browser bundle takes only the shared contract, logic with no framework and Angular pieces, never a Node library.
               sourceTag: 'platform:browser',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:shared-library'],
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:shared-library',
+                'type:ui-library',
+              ],
             },
             {
               sourceTag: 'type:app',
@@ -32,11 +36,20 @@ export default [
                 'type:domain',
                 'type:node-library',
                 'type:shared-library',
+                'type:ui-library',
               ],
             },
             {
+              sourceTag: 'type:ui-library',
+              onlyDependOnLibsWithTags: ['type:domain', 'type:shared-library'],
+            },
+            {
               sourceTag: 'type:node-library',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:node-library'],
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:node-library',
+                'type:shared-library',
+              ],
             },
             {
               // Plain logic both a browser and the server run, so no framework and nothing of Node's.

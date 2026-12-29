@@ -6,6 +6,7 @@ import {
   parseAgentVersion,
   shouldOfferAgentRelease,
   UPDATE_COMMAND_CONTRACT,
+  isOnContract,
   type AgentRelease,
   type AgentVersionNumbers,
   type NodeCapabilities,
@@ -105,19 +106,8 @@ export function describeWhyNotUpdatable(agent: RunningAgent): string | null {
   if (!isAgentApp(agent.agentName)) {
     return `${agent.agentName} is not updated from here.`;
   }
-  if (!isOnContractWithUpdateCommand(agent.capabilities)) {
+  if (!isOnContract(agent.capabilities, UPDATE_COMMAND_CONTRACT)) {
     return `This agent needs contract ${UPDATE_COMMAND_CONTRACT.major}.${UPDATE_COMMAND_CONTRACT.minor} to update from here. Deploy it by hand once.`;
   }
   return null;
-}
-
-function isOnContractWithUpdateCommand(
-  capabilities: NodeCapabilities,
-): boolean {
-  const major = capabilities.contractVersion;
-  const minor = capabilities.contractMinor ?? 0;
-  if (major !== UPDATE_COMMAND_CONTRACT.major) {
-    return major > UPDATE_COMMAND_CONTRACT.major;
-  }
-  return minor >= UPDATE_COMMAND_CONTRACT.minor;
 }

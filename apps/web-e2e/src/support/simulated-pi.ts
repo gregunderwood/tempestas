@@ -18,13 +18,21 @@ export interface NodeSummary {
   configuration: {
     sensor: SensorSettings;
     lines: { pin: number; failsafe: number | null }[];
+    deadMan: { chosenS: number | null };
   };
 }
 
 export interface StartingState {
   pins: number[];
   sensor: SensorSettings;
+  chosenDeadManS: number | null;
 }
+
+export const EMPTY_STARTING_STATE: StartingState = {
+  pins: [],
+  sensor: { kind: 'none' },
+  chosenDeadManS: null,
+};
 
 export interface LoadOnSimulatedPi {
   name: string;
@@ -35,7 +43,9 @@ export function findConfigurationCard(page: Page): Locator {
   return page.locator('mat-card').filter({ hasText: 'Relay lines' });
 }
 
-export async function findSimulatedPi(stackApi: StackApi): Promise<NodeSummary> {
+export async function findSimulatedPi(
+  stackApi: StackApi,
+): Promise<NodeSummary> {
   const nodes = await stackApi.get<NodeSummary[]>('/api/nodes');
   const simulatedPi = nodes.find((node) => node.slug === SIMULATED_PI);
   if (!simulatedPi) throw new Error(`${SIMULATED_PI} is not admitted`);
@@ -69,6 +79,7 @@ export async function readStartingState(
   return {
     pins: capabilities.gpio?.pins ?? [],
     sensor: configuration.sensor,
+    chosenDeadManS: configuration.deadMan.chosenS,
   };
 }
 
@@ -86,7 +97,7 @@ export async function addLoadWithoutCutOffChoice(
   });
 }
 
-// A node claims only what it was last sent, so sim-pi is sent its starting pins and sensor back.
+// A node claims only what it was last sent, so sim-pi is sent its starting pins, sensor and dead-man back.
 export async function sendStartingStateBack(
   stackApi: StackApi,
   browser: Browser,
@@ -96,7 +107,7 @@ export async function sendStartingStateBack(
 ): Promise<void> {
   await removeDevicesNamedFrom(stackApi, deviceNamePrefix);
   await addDevicesOnPins(stackApi, startingState.pins, deviceNamePrefix);
-  await restoreSensor(stackApi, startingState.sensor);
+  await restoreSettings(stackApi, startingState);
   await sendConfiguration(stackApi);
   await waitForUpToDate(browser, baseURL);
   await removeDevicesNamedFrom(stackApi, deviceNamePrefix);
@@ -119,14 +130,15 @@ async function addDevicesOnPins(
   }
 }
 
-async function restoreSensor(
+async function restoreSettings(
   stackApi: StackApi,
-  sensor: SensorSettings,
+  { sensor, chosenDeadManS }: StartingState,
 ): Promise<void> {
   const { id } = await findSimulatedPi(stackApi);
   const hadNoSensor = sensor.kind === 'none';
   await stackApi.put(`/api/nodes/${id}`, {
     sensorSettings: hadNoSensor ? null : sensor,
+    deadManS: chosenDeadManS,
   });
 }
 
@@ -135,6 +147,7 @@ async function sendConfiguration(stackApi: StackApi): Promise<void> {
   await stackApi.post(`/api/nodes/${id}/configuration`, {
     sensor: configuration.sensor,
     lines: configuration.lines.map(({ pin, failsafe }) => ({ pin, failsafe })),
+    deadManS: configuration.deadMan.chosenS,
   });
 }
 

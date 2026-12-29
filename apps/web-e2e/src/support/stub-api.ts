@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import { ApiErrorCode } from '@tempestas/domain';
+import { ApiErrorCode, type Node } from '@tempestas/domain';
 import {
   buildEmptyDayNightStats,
   buildEmptyZoneHistory,
@@ -18,10 +18,15 @@ export interface StubOptions {
   isFollower?: boolean;
 }
 
-function buildResponsesByPath(): ReadonlyMap<string, unknown> {
+function buildResponsesByPath(nodes: Node[]): ReadonlyMap<string, unknown> {
   return new Map<string, unknown>([
-    ['/api/nodes', [buildNode()]],
+    ['/api/nodes', nodes],
+    ...nodes.map((node): [string, unknown] => [
+      `/api/nodes/${node.id}/configurations`,
+      [],
+    ]),
     ['/api/devices', []],
+    ['/api/calibrations', []],
     ['/api/zones', [buildZone()]],
     ['/api/zone-history', buildEmptyZoneHistory()],
     ['/api/readings/latest', []],
@@ -35,9 +40,10 @@ function buildResponsesByPath(): ReadonlyMap<string, unknown> {
 // Readings come only over the socket, so a card on the dashboard proves the socket stub delivered.
 export async function stubApi(
   page: Page,
+  nodes: Node[] = [buildNode()],
   options: StubOptions = {},
 ): Promise<void> {
-  const responsesByPath = buildResponsesByPath();
+  const responsesByPath = buildResponsesByPath(nodes);
   await page.route(API_URLS, (route) =>
     answer(route, responsesByPath, options),
   );

@@ -84,8 +84,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   unit has not taken, `upgradeUnit`, the box's `tempestas-upgrade` and whether it predates release
   requests, and `unitFirstUpgrade`, a release the server asks for once that unit is upgraded.
   The server reads `status.json` and the request every five seconds, so an upgrade's installing and
-  outcome reach the page within seconds; the source every five minutes, and every five seconds for
-  up to three minutes after a Sync now. The gateway
+  outcome reach the page within seconds; the source every five minutes, every five seconds for
+  up to three minutes after a Sync now, and up to three more times, seconds apart, after a problem.
+  The gateway
   sends `system:status` again as soon as anything in them changes, without waiting for the next
   cycle. `release` is null until the source has first been read. How the source is read is in
   [Upgrades](Upgrades.md#what-a-box-can-upgrade-to).

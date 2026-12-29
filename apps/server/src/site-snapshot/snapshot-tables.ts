@@ -41,6 +41,8 @@ export const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       'config_revision',
       'config_id',
       'settings_problem',
+      'dead_man_s',
+      'running_dead_man_s',
       'created_at',
       'updated_at',
     ],

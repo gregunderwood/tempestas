@@ -8,7 +8,8 @@ import { TestBed } from '@angular/core/testing';
 import { HUB_LIVE_EVENTS, HUB_LIVE_SOCKET_PATH } from '@tempestas/domain';
 import { TALDAIN, VERA } from '../testing/hub-people.fixtures';
 import { HubAuthService } from './hub-auth.service';
-import { HubSitesService, SitesFeedEndedError } from './hub-sites.service';
+import { LiveFeedEndedError } from './hub-live.service';
+import { HubSitesService } from './hub-sites.service';
 
 const liveSocket = vi.hoisted(() => {
   const handlers = new Map<string, (payload?: unknown) => void>();
@@ -92,7 +93,7 @@ describe('HubSitesService', () => {
       transports: ['websocket'],
     });
     liveSocket.emit(HUB_LIVE_EVENTS.sites, [TALDAIN]);
-    expect(received).toEqual([{ kind: 'sites', sites: [TALDAIN] }]);
+    expect(received).toEqual([{ kind: 'pushed', payload: [TALDAIN] }]);
     subscription.unsubscribe();
     expect(liveSocket.isClosed).toBe(true);
   });
@@ -106,7 +107,7 @@ describe('HubSitesService', () => {
     liveSocket.emit(HUB_LIVE_EVENTS.sites, [TALDAIN]);
     expect(received).toEqual([
       { kind: 'interrupted' },
-      { kind: 'sites', sites: [TALDAIN] },
+      { kind: 'pushed', payload: [TALDAIN] },
     ]);
     expect(auth.renewSession).not.toHaveBeenCalled();
     subscription.unsubscribe();
@@ -132,7 +133,7 @@ describe('HubSitesService', () => {
     expect(received).toEqual([
       { kind: 'interrupted' },
       { kind: 'interrupted' },
-      { kind: 'sites', sites: [TALDAIN] },
+      { kind: 'pushed', payload: [TALDAIN] },
     ]);
     expect(auth.renewSession).not.toHaveBeenCalled();
     subscription.unsubscribe();
@@ -154,7 +155,7 @@ describe('HubSitesService', () => {
     liveSocket.emit(HUB_LIVE_EVENTS.sites, [TALDAIN]);
     expect(received).toEqual([
       { kind: 'interrupted' },
-      { kind: 'sites', sites: [TALDAIN] },
+      { kind: 'pushed', payload: [TALDAIN] },
     ]);
     expect(auth.renewSession).not.toHaveBeenCalled();
     expect(hasEnded).toBe(false);
@@ -178,7 +179,7 @@ describe('HubSitesService', () => {
       sites.watchSites().subscribe({ error: resolve }),
     );
     liveSocket.emit('disconnect', 'io server disconnect');
-    expect(await ended).toBeInstanceOf(SitesFeedEndedError);
+    expect(await ended).toBeInstanceOf(LiveFeedEndedError);
     expect(liveSocket.connectCalls).toBe(0);
   });
 
@@ -200,7 +201,7 @@ describe('HubSitesService', () => {
     liveSocket.emit('disconnect', 'io server disconnect');
     await vi.waitFor(() => expect(liveSocket.connectCalls).toBe(1));
     liveSocket.emit('disconnect', 'io server disconnect');
-    expect(await ended).toBeInstanceOf(SitesFeedEndedError);
+    expect(await ended).toBeInstanceOf(LiveFeedEndedError);
     expect(auth.renewSession).toHaveBeenCalledTimes(1);
   });
 
@@ -239,7 +240,7 @@ describe('HubSitesService', () => {
       sites.watchSites().subscribe({ error: resolve }),
     );
     liveSocket.emit('connect_error');
-    expect(await ended).toBeInstanceOf(SitesFeedEndedError);
+    expect(await ended).toBeInstanceOf(LiveFeedEndedError);
     expect(liveSocket.isClosed).toBe(true);
   });
 

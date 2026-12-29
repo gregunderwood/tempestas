@@ -27,8 +27,8 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — boots trixie with systemd in Docker and takes the amd64 build through install, reconfigure, update, refusals and removal
 - [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — installs a new system with its mirror, and a box that joins it, and checks where apt reads releases from
 - [../../tools/build-hub-deb.sh](../../tools/build-hub-deb.sh) — builds `tempestas-hub_<version>_<arm64|amd64>.deb`, stamped with the hub–site contract range it serves
-- [../../tools/check-hub-deb.sh](../../tools/check-hub-deb.sh) — boots bookworm and trixie with systemd and takes the amd64 build through install, start, update across a migration, revert, removal and purge, beside a running server on trixie
-- [../../tools/check-hub-container.sh](../../tools/check-hub-container.sh) — builds tempestas.app's hub and Caddy images from the package, with no systemd or database, and runs them against a PostgreSQL container under the production Caddyfile
+- [../../tools/check-hub-deb.sh](../../tools/check-hub-deb.sh) — boots bookworm and trixie with systemd and takes the amd64 build through install, start, update across a migration, revert, an upgrade its owner presses for, removal and purge, beside a running server on trixie
+- [../../tools/check-hub-container.sh](../../tools/check-hub-container.sh) — builds tempestas.app's hub and Caddy images from the package, with no systemd or database, and checks a release's signature inside the hub's, and runs them against a PostgreSQL container under the production Caddyfile
 - [../../deploy/hub/hub-from-release.Dockerfile](../../deploy/hub/hub-from-release.Dockerfile) and [../../deploy/hub/caddy-from-release.Dockerfile](../../deploy/hub/caddy-from-release.Dockerfile) — the images installed from a release's apt source by name and version; [Hub](Hub.md#releasing-and-rolling-back) says how a tag builds them
 - [../../tools/lib/node-runtime.sh](../../tools/lib/node-runtime.sh) — the pinned Node release the server and the hub carry, and their production modules
 - [../../tools/build-keyring-deb.sh](../../tools/build-keyring-deb.sh) — builds `tempestas-archive-keyring_<version>_all.deb`, which every check installs first
@@ -86,8 +86,11 @@ install says so.
   Python and ride inside it, and the build fails if a vendored file is compiled. Bundling them is
   deliberate: bookworm's `python3-paho-mqtt` is 1.6, too old for the agent's 2.1, and trixie's
   smbus2 is below its floor. The pins come from `uv.lock`, as everywhere else.
-- **`lgpio` comes from Debian.** It is compiled, so the package recommends `python3-lgpio`, and the
-  unit runs the system `/usr/bin/python3` so it can import it.
+- **`lgpio` comes from Raspberry Pi OS's apt archive**; Debian itself has none. It is compiled, so
+  the package recommends `python3-lgpio`, and the unit runs the system `/usr/bin/python3` so it can
+  import it. Importing it makes a pipe, `.lgd-nfy*`, in the working directory, so that must be
+  writable: it is `/run/tempestas`, which systemd makes afresh for each start. Python imports nothing
+  from there (`PYTHONSAFEPATH`).
 - **Its version is the agent's own**, from
   [tools/describe-agent-version.sh](../../tools/describe-agent-version.sh), because that is what
   `hello` reports and what the server compares. The product version names the server and the
@@ -443,6 +446,8 @@ server's, and nothing depends on it: it is on a box only where someone installed
 - **It recommends PostgreSQL, rather than depending on it**, so a container image installs it with
   `--no-install-recommends` and no database. On a box, apt installs Debian's PostgreSQL with it, or
   uses the one the server brought. Bookworm's PostgreSQL 15 serves it.
+- **It recommends `tempestas-upgrade`**, which installs the releases its
+  [System page](Hub.md#the-system-page) asks for, and depends on `gpgv`, which checks them.
 - **Its own database and role, `tempestas_hub`**, so the hub can never read or change the
   controller's. Its own user, so it cannot read `/var/lib/tempestas` either. Its OOM score is above
   the server's, so on a box short of memory it is stopped before anything that switches a relay.

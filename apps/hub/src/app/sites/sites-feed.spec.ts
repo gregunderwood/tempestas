@@ -209,6 +209,44 @@ describe('the sites feed', () => {
     await sleep(QUIET_WAIT_MS);
     expect(owenPushes).toEqual([]);
   });
+
+  describe('a topic for the owner', () => {
+    const topic = {
+      event: HUB_LIVE_EVENTS.system,
+      read: () => ({ upgrader: 'nuwa' }),
+    };
+
+    beforeEach(() => feed.addOwnerTopic(topic));
+
+    it('reaches the owner on connect and at each push, and never a viewer', async () => {
+      const vera = connectAs(VERA_SESSION);
+      const veraHeard: unknown[] = [];
+      vera.on(HUB_LIVE_EVENTS.system, (status: unknown) =>
+        veraHeard.push(status),
+      );
+      await waitFor(vera, HUB_LIVE_EVENTS.sites);
+      const owen = connectAs(OWEN_SESSION);
+      expect(await waitFor(owen, HUB_LIVE_EVENTS.system)).toEqual(topic.read());
+
+      const nextPush = waitFor(owen, HUB_LIVE_EVENTS.system);
+      await feed.pushToOwners(topic);
+      expect(await nextPush).toEqual(topic.read());
+      await sleep(QUIET_WAIT_MS);
+      expect(veraHeard).toEqual([]);
+    });
+
+    it('stops the moment the owner’s session has gone', async () => {
+      const owen = connectAs(OWEN_SESSION);
+      await waitFor(owen, HUB_LIVE_EVENTS.system);
+      const heard: unknown[] = [];
+      owen.on(HUB_LIVE_EVENTS.system, (status: unknown) => heard.push(status));
+      sessions.people.delete(OWEN_SESSION);
+      const disconnected = waitFor(owen, 'disconnect');
+      await feed.pushToOwners(topic);
+      await disconnected;
+      expect(heard).toEqual([]);
+    });
+  });
 });
 
 describe('isSitesFeedUpgrade', () => {

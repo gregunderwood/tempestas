@@ -75,6 +75,42 @@ export function buildNode(): Node {
   };
 }
 
+/** Takes the leader's settings, but its agent predates a dead-man set from the web. */
+export function buildNodeOnOlderAgent(chosenDeadManS: number | null): Node {
+  const node = buildNode();
+  return {
+    ...node,
+    agentVersion: '1.6.1',
+    availableUpdate: '1.7.0',
+    contractStanding: 'behind',
+    capabilities: { ...node.capabilities, contractMinor: 6 },
+    configuration: {
+      ...NO_CONFIGURATION_SUMMARY,
+      takesConfig: true,
+      sensor: { kind: 'scd4x' },
+      lines: [
+        {
+          deviceId: 'device-heater',
+          deviceName: 'Heater',
+          pin: 5,
+          onLevel: 1,
+          isOnWhenCutOff: true,
+          failsafe: 1,
+        },
+        {
+          deviceId: 'device-heat-tape',
+          deviceName: 'Heat tape',
+          pin: 6,
+          onLevel: 1,
+          isOnWhenCutOff: true,
+          failsafe: 1,
+        },
+      ],
+      deadMan: { chosenS: chosenDeadManS, runningS: null, isSettable: false },
+    },
+  };
+}
+
 export function buildReading(now: Date): Reading {
   return {
     id: 'reading-1',
@@ -147,6 +183,7 @@ export function buildReleaseStatus(now: Date): ReleaseStatus {
         { name: 'tempestas-agent', version: '1.6.1' },
         { name: 'tempestas-server', version: '0.5.0' },
       ],
+      hubContractRange: null,
     },
     isNewerAvailable: true,
     sourceProblem: null,

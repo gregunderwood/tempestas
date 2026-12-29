@@ -25,6 +25,7 @@ interface IndexEntry {
   version: string;
   architecture: string;
   tag: string;
+  hubContract?: string;
 }
 
 const RUNNING_RELEASE: IndexEntry[] = [
@@ -140,6 +141,9 @@ function composePackages(entries: IndexEntry[]): string {
       (entry) =>
         `Package: ${entry.name}\nVersion: ${entry.version}\nArchitecture: ${entry.architecture}\n` +
         `Filename: pool/${entry.tag}/${entry.name}_${entry.version}_${entry.architecture}.deb\n` +
+        (entry.hubContract
+          ? `X-Tempestas-Hub-Contract: ${entry.hubContract}\n`
+          : '') +
         `Size: 1024\nSHA256: ${'0'.repeat(64)}\n`,
     )
     .join('\n');
@@ -240,6 +244,25 @@ describe('readReleaseSource', () => {
         { name: 'tempestas-mirror', version: '0.5.0' },
         { name: 'tempestas-server', version: '0.5.0' },
       ],
+      hubContractRange: null,
+    });
+  });
+
+  it('reads the contracts the newest release’s hub serves, not an earlier one’s', async () => {
+    const hub = { name: 'tempestas-hub', architecture: 'arm64' };
+    const reading = await readReleaseSource(
+      settingsFor({
+        entries: [
+          { ...hub, version: '0.4.0', tag: 'v0.4.0', hubContract: '1.0-1.0' },
+          { ...hub, version: '0.5.0', tag: 'v0.5.0', hubContract: '1.1-1.2' },
+        ],
+      }),
+    );
+
+    expect(reading.available?.hubContractRange).toEqual({
+      major: 1,
+      oldestMinor: 1,
+      newestMinor: 2,
     });
   });
 

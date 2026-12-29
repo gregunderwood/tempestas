@@ -3,8 +3,8 @@
 # On bookworm and trixie under systemd, with no route out but a signed apt repository on the box itself, proves that a
 # request the tempestas user writes upgrades, goes back and upgrades the unit itself; that a release request moves every
 # installed package to one release in one run; that a malformed request, a server going back, an older or unknown
-# release and a tampered repository install nothing; that the tempestas user can do nothing else as root; and that the
-# package can be removed and purged. The repository is signed with a throwaway key.
+# release and a tampered repository install nothing; that the tempestas user can do nothing else as root; that a hub's user
+# can ask for a release and nothing else; and that the package can be removed and purged. The repository is signed with a throwaway key.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -24,12 +24,15 @@ STATUS_FILE="$STATE_FOLDER/status.json"
 PATH_UNIT=tempestas-upgrade.path
 SERVICE_UNIT=tempestas-upgrade.service
 UPGRADE_WAIT_SECONDS=180
+INSTALL_HOLD_FILE=/run/hold-stand-in-install
+INSTALL_HOLD_LIMIT_SECONDS=60
 STAND_IN_PACKAGES=(tempestas-agent tempestas-server tempestas-mirror tempestas-hub)
 REUSED_STAND_IN_PACKAGE=tempestas-network-watchdog
 FAILING_RELEASE_PACKAGE=tempestas-hub
 DEPENDING_RELEASE_PACKAGE=tempestas-hub
 NEW_DEPENDENCY_PACKAGE=tempestas-mirror
 SPARE_RELEASE_PACKAGE=tempestas-network-watchdog
+HUB_USER=tempestas-hub
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/release-files.sh"
@@ -89,6 +92,23 @@ CONTROL
   rm -rf "${package_root:?}"
 }
 
+# Its install waits while the hold file is on the box, so a run can be kept open for as long as a check needs it.
+make_install_holdable() {
+  local package_file="$1" package_root
+  package_root="$(mktemp -d)"
+  dpkg-deb --raw-extract "$package_file" "$package_root"
+  cat >"$package_root/DEBIAN/preinst" <<PREINST
+#!/bin/sh
+for attempt in \$(seq $((INSTALL_HOLD_LIMIT_SECONDS * 10))); do
+  test -e $INSTALL_HOLD_FILE || exit 0
+  sleep 0.1
+done
+PREINST
+  chmod 0755 "$package_root/DEBIAN/preinst"
+  dpkg-deb --root-owner-group --build "$package_root" "$package_file" >/dev/null
+  rm -rf "${package_root:?}"
+}
+
 # The package under test, relabelled one version up, so the unit can be seen upgrading itself.
 build_next_upgrade_package() {
   local output_folder="$1" package_root
@@ -116,6 +136,7 @@ build_release_folders() {
     build_stand_in_package "$first" "$package" 9.0.0
     [ "$package" = "$DEPENDING_RELEASE_PACKAGE" ] || build_stand_in_package "$second" "$package" 9.0.1
   done
+  make_install_holdable "$first/tempestas-agent_9.0.0_all.deb"
   build_stand_in_package "$second" "$DEPENDING_RELEASE_PACKAGE" 9.0.1 "$NEW_DEPENDENCY_PACKAGE"
   build_stand_in_package "$first" "$REUSED_STAND_IN_PACKAGE" 9.0.0
   cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$first/"
@@ -156,6 +177,10 @@ on_box() {
 
 as_app_user() {
   docker exec --user tempestas "$BOX" bash -euo pipefail -c "$1" "${@:2}"
+}
+
+as_hub_user() {
+  docker exec --user "$HUB_USER" "$BOX" bash -euo pipefail -c "$1" "${@:2}"
 }
 
 read_installed_version() {
@@ -243,11 +268,17 @@ check_upgrading_and_going_back() {
   ask_for "check-after-itself tempestas-agent 9.0.1"
   expect_status installed "tempestas-agent 9.0.1, by the upgraded unit"
   [ "$(read_status_field request)" = check-after-itself ] || fail "status.json does not name the request it answers"
+  on_box "touch $INSTALL_HOLD_FILE"
   leave_request "check-first tempestas-agent 9.0.0"
   wait_until_request_taken
+  wait_for_state installing
   leave_request "check-while-running tempestas-agent 9.0.1"
   [ "$(on_box "systemctl is-active $SERVICE_UNIT || true")" = activating ] ||
     fail "the first run ended before the second request was left, so this proves nothing"
+  # The second request's own run is activating too, so the unit's state alone does not say which run is going.
+  [ "$(read_status_field request) $(read_status_field state)" = "check-first installing" ] ||
+    fail "the run going when the second request was left was not the first, so this proves nothing"
+  on_box "rm $INSTALL_HOLD_FILE"
   wait_for_upgrade_to_finish
   [ "$(read_status_field request)" = check-while-running ] || fail "a request left during a run was not taken after it"
   expect_status installed "a request left while another ran"
@@ -494,6 +525,39 @@ check_app_user_can_do_nothing_else() {
   echo "    allowed: read the status"
 }
 
+leave_request_as_hub() {
+  as_hub_user "printf '%s' \"\$1\" >$REQUESTS_FOLDER/hub.partial && mv $REQUESTS_FOLDER/hub.partial $REQUESTS_FOLDER/request" \
+    -- "$1"
+}
+
+# With the watcher stopped, so the request the hub tries to replace is still waiting.
+expect_hub_cannot_replace_the_servers_request() {
+  on_box "systemctl stop $PATH_UNIT"
+  leave_request "check-kept tempestas-agent 9.0.1"
+  ! leave_request_as_hub "check-replacing release 9.0.1" 2>/dev/null || fail "the hub's user replaced the tempestas user's request"
+  on_box "grep -q '^check-kept ' $REQUESTS_FOLDER/request" || fail "the tempestas user's request did not survive the hub's"
+  on_box "rm -f $REQUESTS_FOLDER/request $REQUESTS_FOLDER/hub.partial; systemctl start $PATH_UNIT"
+  echo "    refused: replacing a request the tempestas user left"
+}
+
+check_a_hub_can_ask_only_for_a_release() {
+  say "A hub on the box: its user can ask for a release, and for nothing else"
+  on_box "useradd --system --user-group --no-create-home --shell /usr/sbin/nologin $HUB_USER
+    dpkg -i $SERVED_FOLDER/pool/v9.0.1/${UPGRADE_PACKAGE_NAME}_${NEXT_UPGRADE_VERSION}_all.deb >/dev/null"
+  [ "$(on_box "stat -c '%U %G %a' $REQUESTS_FOLDER")" = "tempestas $HUB_USER 1770" ] ||
+    fail "$REQUESTS_FOLDER is not open to the hub's user"
+  expect_hub_cannot_replace_the_servers_request
+  leave_request_as_hub "check-hub-package tempestas-agent 9.0.0"
+  wait_for_upgrade_to_finish
+  expect_status refused "one package, asked for by the hub"
+  expect_installed tempestas-agent 9.0.1
+  put_box_on_release "tempestas-agent=9.0.0"
+  leave_request_as_hub "check-hub-release release 9.0.1"
+  wait_for_upgrade_to_finish
+  expect_status installed "release 9.0.1, asked for by the hub"
+  expect_installed tempestas-agent 9.0.1
+}
+
 check_removing_and_purging() {
   say "Removing and purging the package"
   on_box "dpkg -r $UPGRADE_PACKAGE_NAME >/dev/null"
@@ -530,6 +594,7 @@ for BOX_RELEASE in "${BOX_RELEASES[@]}"; do
   check_tampering_is_refused
   check_waiting_and_stopping
   check_app_user_can_do_nothing_else
+  check_a_hub_can_ask_only_for_a_release
   check_release_requests
   check_removing_and_purging
 done

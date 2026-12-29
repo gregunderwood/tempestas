@@ -16,8 +16,8 @@ import { SystemClock } from '../common/clock';
 import {
   MIRROR_SYNC_TIMER_LINK,
   MIRROR_SYNC_WATCHER_LINK,
-  SyncNowService,
-} from './sync-now.service';
+} from '@tempestas/box-upgrade';
+import { SyncNowService } from './sync-now.service';
 import { SystemController } from './system.controller';
 import { SystemSettings } from './system-settings';
 import { SYSTEM_CLOCK, SystemStatusService } from './system-status.service';

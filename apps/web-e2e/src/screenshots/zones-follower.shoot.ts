@@ -3,6 +3,7 @@ import { REALTIME_EVENTS } from '@tempestas/domain';
 import {
   ZONE_DISPLAY_NAME,
   buildFollowerSystemStatus,
+  buildNode,
   buildProbeReading,
   buildReading,
 } from '../fixtures/greenhouse';
@@ -21,7 +22,7 @@ const LEADER_ONLY_LINE =
   'Rules are changed on the leader, by applying a reviewed template.';
 
 async function openZonesOnAFollower(page: Page): Promise<void> {
-  await stubApi(page, { isFollower: true });
+  await stubApi(page, [buildNode()], { isFollower: true });
   const now = new Date();
   await installFakeRealtimeServer(page, [
     {

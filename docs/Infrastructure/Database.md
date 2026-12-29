@@ -54,6 +54,8 @@ across a restart of the _server_ too.
 
 `sensor_settings` (jsonb) is the sensor the leader sends the node, checked against the agent's own
 limits before it is saved. `takes_config` says whether the node takes settings from the leader.
+`dead_man_s` is the dead-man a person chose, null for the agent's default, and `running_dead_man_s`
+the one the node's hello last reported, null from an agent before contract 1.7.
 `config_revision` and `config_id` are the revision and command id of the leader's configuration
 its hello last named, both null when it runs none. `config_id` is what ties the node to a row of
 `node_configurations`, since each database numbers its own revisions. `settings_problem` is its
@@ -62,7 +64,7 @@ last `SETTINGS_NOT_APPLIED`. See [Nodes](Nodes.md#configuring-a-node-from-the-we
 ### `node_configurations`
 
 Every configuration sent to a node, keyed by the command's `id`: the revision, the sensor and lines
-sent, and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
+sent, `dead_man_s` (null when it carried none), and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
 `no-answer`) with when it was sent and answered. `UNIQUE (node_id, revision)`, and it cascades
 with its node. Kept whole, never pruned: a node gains a row only when a person confirms a send.
 

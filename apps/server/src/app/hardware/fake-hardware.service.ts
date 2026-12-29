@@ -8,6 +8,7 @@ import { NEVER, Subject, type Observable } from 'rxjs';
 import {
   AgentApp,
   ApiErrorCode,
+  DEFAULT_DEAD_MAN_S,
   MQTT_CONTRACT_MINOR,
   NodeKind,
   UpdateState,
@@ -365,6 +366,14 @@ export class FakeHardwareService
       : spec.pins;
   }
 
+  // Only the Linux agent's stand-in reports one: the MicroPython agent is on an older contract.
+  private findRunningDeadMan(spec: FakeNodeSpec): number | null {
+    if (!spec.takesConfig) return null;
+    return (
+      this.appliedConfigByNode.get(spec.nodeId)?.deadManS ?? DEFAULT_DEAD_MAN_S
+    );
+  }
+
   private helloFor(spec: FakeNodeSpec): NodeHello {
     const isEsp32 = spec.nodeId === SIM_ESP32_NODE_ID;
     const capabilities: NodeCapabilities = {
@@ -401,6 +410,7 @@ export class FakeHardwareService
       configId: this.appliedConfigByNode.get(spec.nodeId)?.id ?? null,
       takesConfig: spec.takesConfig === true,
       updatesThrough: spec.updatesThrough ?? null,
+      deadManS: this.findRunningDeadMan(spec),
       receivedAt: this.clock.now(),
     };
   }

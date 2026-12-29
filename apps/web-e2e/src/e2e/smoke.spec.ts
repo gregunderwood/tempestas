@@ -11,6 +11,7 @@ import {
   HUB_SITE_CONTEXT,
   STUCK_ON_HEADLINE,
   ZONE_DISPLAY_NAME,
+  buildNode,
   buildProbeReading,
   buildReading,
   buildSystemStatus,
@@ -49,7 +50,7 @@ async function openAppWithLiveFeed(
   buildStatus: SystemStatusBuilder = buildSystemStatus,
   stubOptions: StubOptions = {},
 ): Promise<void> {
-  await stubApi(page, stubOptions);
+  await stubApi(page, [buildNode()], stubOptions);
   const now = new Date();
   await installFakeRealtimeServer(page, [
     { event: REALTIME_EVENTS.systemStatus, payload: buildStatus(now) },
