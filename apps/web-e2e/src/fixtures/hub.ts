@@ -8,6 +8,7 @@ import type {
 
 const RUNNING_RELEASE = '0.5.0';
 export const OFFERED_HUB_RELEASE = '0.6.0';
+const LAST_CHECK_AGE_MILLISECONDS = 2 * 60_000;
 const JOINED_AT = '2026-12-08T17:00:00.000Z';
 
 export const HUB_OWNER: HubPerson = {
@@ -86,9 +87,33 @@ export function buildHubSystemStatus(
     upgrader: 'nuwa',
     release: { ...buildHubRelease(now), ...release },
     blockers: [],
+    siteCheck: null,
     caution: null,
   };
 }
+
+/** The offered release held up by the hub's last look at its sites, some minutes ago. */
+export function buildSiteBlockedHubStatus(
+  now: Date,
+  blocker: string,
+): HubSystemStatus {
+  const checkedAt = new Date(now.getTime() - LAST_CHECK_AGE_MILLISECONDS);
+  return {
+    ...buildHubSystemStatus(now),
+    blockers: [blocker],
+    siteCheck: { checkedAt: checkedAt.toISOString() },
+  };
+}
+
+// In the words of the hub's upgrade guard.
+export const OLD_CONTRACT_BLOCKER =
+  '0.6.0 drops hub contract 1.0, and Old barn still reports 1.0: upgrade Old barn first.';
+export const SILENT_SITE_BLOCKER =
+  'The hub cannot reach Far field, so it cannot tell whether 0.6.0 still serves it: bring Far field back first.';
+
+// In the words of the hub's NuwaUpgradePath.
+export const HOST_BLOCKER =
+  '0.6.0 is published, but its hub images are not on the hub’s host yet, so it is not ready to install.';
 
 // In the words nuwa's release request handler writes to its status.
 export const ROLLED_BACK_REASON =
