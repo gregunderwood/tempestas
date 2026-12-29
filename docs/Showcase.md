@@ -147,7 +147,8 @@ The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0
 page has a release to offer. The spare relay on `sim-pi` is a `lights` device named `lights`, in
 the greenhouse, with its rules off. A stand-in
 [broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
-mirror let Add box make a code. `bench-box` is left waiting to join, and another box to take `sim-pi`'s place. Five more apps in the adapter start the same script with one
+mirror let Add box make a code. `bench-box` is left waiting to join and, for the screenshots, another
+box to take `sim-pi`'s place. Five more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
 (`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now and no `/join`), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
 lights switched on once the serving server's nodes are up), `web-up-to-date`

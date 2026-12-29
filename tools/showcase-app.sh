@@ -135,8 +135,9 @@ leave_boxes_waiting() {
   leave_a_replacement_waiting
 }
 
-# A side whose app cannot replace a node refuses the field, and is left with the one box.
+# Only for the screenshots: the API examples add this box themselves. A side whose app cannot replace a node refuses the field, and is left with the one box.
 leave_a_replacement_waiting() {
+  is_history_wanted || return 0
   say "Leaving a box waiting to replace $REPLACED_NODE"
   add_box "{\"name\":\"$REPLACED_NODE\",\"kind\":\"agent\",\"replacesNode\":true}" ||
     say "This side cannot replace a node, so none is left waiting"

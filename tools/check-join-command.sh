@@ -401,7 +401,7 @@ check_mistyped_code() {
   expect_paste_stops "$NEW_BOX" "curl -fsS $JOIN_URL | sudo sh -s -- 7K3M-9QWX-2PRU" "that is not a join code"
   on_box "$NEW_BOX" "! test -e $KEYRING_FILE" || fail "a mistyped code changed the box"
   expect_paste_stops "$NEW_BOX" "curl -fsS $JOIN_URL | sudo sh -s -- 7K3M-9QWX-2PRT" "That join code does not work"
-  on_box "$NEW_BOX" "apt-get purge -y -qq 'tempestas*' >/dev/null 2>&1 && rm -rf $KEYRING_FILE /etc/apt/sources.list.d/tempestas.sources"
+  on_box "$NEW_BOX" "apt-get purge -y -qq 'tempestas*' >/dev/null 2>&1 && rm -rf $KEYRING_FILE /etc/apt/sources.list.d/tempestas.sources /var/lib/apt/lists/*"
   echo "  (taking the packages off again, so the next refusals meet a box that holds nothing)"
 }
 
@@ -459,7 +459,7 @@ check_rejoin() {
   say "Joining two boxes: pumphouse, which stays as it is throughout, and greenhouse"
   bystander_box="$(join_simulated_box pumphouse pumphouse)"
   old_box="$(join_simulated_box old-greenhouse greenhouse)"
-  give_greenhouse_a_history
+  give_greenhouse_a_history "$old_box"
   node_before="$(describe_greenhouse)"
   echo "  greenhouse as the leader knows it:"
   indent <<<"$node_before"
@@ -498,7 +498,7 @@ join_simulated_box() {
 }
 
 give_greenhouse_a_history() {
-  local node_id zone_id
+  local container="$1" node_id zone_id
   say "Giving greenhouse a zone, two relays, a sensor, a calibration and some readings"
   node_id="$(read_node greenhouse .id)"
   zone_id="$(read_leader zones '.[0].id')"
@@ -509,7 +509,7 @@ give_greenhouse_a_history() {
   expect_leader_answers 200 PUT "nodes/$node_id" "{\"zoneId\":\"$zone_id\",\"sensorSettings\":{\"kind\":\"scd4x\"}}"
   add_relay Fan "$FIRST_RELAY_PIN"
   add_relay Heater "$SECOND_RELAY_PIN"
-  send_configuration
+  send_configuration "$container"
   wait_until "greenhouse running its configuration" is_node greenhouse .configuration.isUpToDate true
   wait_until "greenhouse's first reading" has_reading
   expect_leader_answers 200 PUT "nodes/$node_id/calibrations/$(read_sensor_id)/temperature" "{\"offset\":$TEMPERATURE_OFFSET}"
@@ -517,14 +517,20 @@ give_greenhouse_a_history() {
 
 add_relay() {
   expect_leader_answers 201 POST devices \
-    "{\"nodeId\":\"greenhouse\",\"name\":\"$1\",\"gpio\":$2,\"onLevel\":\"low\",\"onDelayDuration\":0,\"isOnWhenCutOff\":false}"
+    "{\"nodeId\":\"greenhouse\",\"name\":\"$1\",\"gpio\":$2,\"onLevel\":0,\"onDelayDuration\":0,\"isOnWhenCutOff\":false}"
 }
 
+# An agent refuses a configuration until it has heard the leader's heartbeat.
 send_configuration() {
-  local node_id confirmed
+  local container="$1" node_id confirmed
+  wait_until "the box hearing its leader" has_heard_leader "$container"
   node_id="$(read_node greenhouse .id)"
   confirmed="$(read_node greenhouse '.configuration | {sensor, lines: [.lines[] | {pin, failsafe}], deadManS: .deadMan.chosenS} | tojson')"
   expect_leader_answers 202 POST "nodes/$node_id/configuration" "$confirmed"
+}
+
+has_heard_leader() {
+  on_box "$1" "journalctl -u tempestas-agent --no-pager -o cat | grep 'bound to controller' >/dev/null"
 }
 
 read_sensor_id() {
@@ -600,7 +606,7 @@ check_new_box_holds_no_line_until_sent() {
     journalctl -u tempestas-agent --no-pager -o cat | grep 'no GPIO lines configured' | tail -n 1" | indent
   sleep 5
   is_node greenhouse .configuration.runningRevision null || fail "the leader sent a configuration by itself"
-  send_configuration
+  send_configuration "$NEW_BOX"
   wait_until "the new box running the configuration" is_node greenhouse .configuration.isUpToDate true
   on_box "$NEW_BOX" "journalctl -u tempestas-agent --no-pager -o cat | grep 'gpio=simulated gpio (2 lines)' | tail -n 1" | indent
   echo "  It held none until the configuration was sent from the leader, and then the two greenhouse has"
