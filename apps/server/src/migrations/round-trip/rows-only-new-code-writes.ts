@@ -1,5 +1,5 @@
 import {
-  AddBoardSettings1798345500000,
+  AddBoardSettings1798700000000,
   AddCo2DeadBand1789087500000,
   AddDeviceInputBtuPerHour1795488489699,
   AddNodeConfigurations1796083200000,
@@ -348,7 +348,7 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
       },
     ],
     [
-      AddBoardSettings1798345500000.name,
+      AddBoardSettings1798700000000.name,
       {
         statements: [
           {

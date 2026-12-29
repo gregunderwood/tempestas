@@ -5,8 +5,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * Every column is empty until a node on contract 1.8 says hello or a person sets it. Reverting
  * drops them, and changes nothing on a node: its boot file keeps what was last written.
  */
-export class AddBoardSettings1798345500000 implements MigrationInterface {
-  name = 'AddBoardSettings1798345500000';
+export class AddBoardSettings1798700000000 implements MigrationInterface {
+  name = 'AddBoardSettings1798700000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
