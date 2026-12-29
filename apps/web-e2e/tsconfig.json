@@ -3,7 +3,8 @@
   "compilerOptions": {
     "allowJs": true,
     "outDir": "../../dist/out-tsc",
-    "module": "commonjs",
+    "module": "preserve",
+    "moduleResolution": "bundler",
     "types": ["node"],
     "sourceMap": false,
     "strict": true,
@@ -12,5 +13,21 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["**/*.ts", "**/*.js", "**/*.d.ts"]
+  "include": ["**/*.ts", "**/*.js", "**/*.d.ts"],
+  "exclude": [
+    "playwright.walkthrough.config.ts",
+    "playwright.hub-walkthrough.config.ts",
+    "playwright.demo.config.ts",
+    "src/walkthroughs",
+    "src/hub-walkthroughs",
+    "src/demos",
+    "src/support/walkthrough.ts",
+    "src/support/add-a-box.ts",
+    "src/support/hub-story.ts",
+    "src/support/hub-system-targets.ts",
+    "src/support/claim-the-relay-lines.ts",
+    "src/support/set-the-dead-man.ts",
+    "src/support/demo.ts",
+    "src/support/off-page-change.ts"
+  ]
 }

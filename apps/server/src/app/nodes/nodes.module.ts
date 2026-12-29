@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AgentReleasesModule } from '../agent-releases/agent-releases.module';
+import { BoxesModule } from '../boxes/boxes.module';
 import { DeviceEntity } from '../devices/models';
 import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
@@ -13,11 +14,13 @@ import {
 } from './models';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { ZoneDepartureGuard } from './zone-departure-guard';
 import { DevicesModule } from '../devices/devices.module';
 
 @Module({
   imports: [
     AgentReleasesModule,
+    BoxesModule,
     DevicesModule,
     TypeOrmModule.forFeature([
       NodeEntity,
@@ -29,7 +32,12 @@ import { DevicesModule } from '../devices/devices.module';
     ]),
   ],
   controllers: [NodesController],
-  providers: [NodesService, NodeUpdatesService, NodeConfigurationsService],
+  providers: [
+    NodesService,
+    NodeUpdatesService,
+    NodeConfigurationsService,
+    ZoneDepartureGuard,
+  ],
   exports: [NodesService],
 })
 export class NodesModule {}

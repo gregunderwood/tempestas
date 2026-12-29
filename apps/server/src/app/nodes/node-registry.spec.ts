@@ -49,6 +49,8 @@ function hello(overrides: Partial<HelloFacts> = {}): HelloFacts {
     configRevision: null,
     configId: null,
     takesConfig: false,
+    updatesThrough: null,
+    runningDeadManS: null,
     receivedAt: AT,
     ...overrides,
   };

@@ -1,0 +1,34 @@
+{
+  "title": "Installing tempestas, from a fresh Pi to the whole greenhouse",
+  "chapters": [
+    {
+      "card": "Install the first controller",
+      "narration": "Start with a Raspberry Pi running Raspberry Pi OS. One install turns it into the first controller, with its own database, broker and web app.",
+      "clips": ["terminal/install-first-controller"]
+    },
+    {
+      "card": "Admit the box, its sensor and the greenhouse zone",
+      "narration": "Open the web app on the box. Admit its agent, choose the sensor it reads, and send the configuration. The box accepts it, and readings start. A zone is the space the rules look after. Create the greenhouse, then put the box in it, so its readings count for the greenhouse's rules.",
+      "clips": [
+        "demos/admit-the-box/admit-the-box.mp4",
+        "demos/create-the-greenhouse-zone/create-the-greenhouse-zone.mp4",
+        "demos/put-the-box-in-the-greenhouse/put-the-box-in-the-greenhouse.mp4"
+      ]
+    },
+    {
+      "card": "Claim the relay lines",
+      "narration": "Each load the box drives becomes a device: the pin its relay is on, what on means for that relay, and what the load does if the box is cut off from the server. Send the lines to the box, which confirms it holds them, then switch each load on and off once from the Devices page, and leave it off until the rules are set.",
+      "clips": ["demos/claim-the-relay-lines/claim-the-relay-lines.mp4"]
+    },
+    {
+      "card": "Add another box",
+      "narration": "The next box is added from the leader's own page. Give it a name and say what it is, and the page makes one command to paste on it. The command's code works once, for fifteen minutes, and only for that box.",
+      "clips": ["demos/add-a-box/add-a-box.mp4"]
+    },
+    {
+      "card": "Keep the pumphouse from freezing",
+      "narration": "The pumphouse's heater and heat tape are what keep its pipes from freezing, so both come on when their box is cut off from the server. A short Wi-Fi drop should not switch them, though. Set the box to hold them as they are for ten minutes first, read what each one will do, and send it. The page says ten minutes only once the box reports it.",
+      "clips": ["demos/set-the-dead-man/set-the-dead-man.mp4"]
+    }
+  ]
+}

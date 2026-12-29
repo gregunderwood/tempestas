@@ -22,6 +22,26 @@ export const LONGEST_RETRY_AFTER_MILLISECONDS = 60_000;
 
 export type SourceState = 'loading' | 'loaded' | 'out-of-date' | 'failed';
 
+export function hasLoadedOnce(state: SourceState): boolean {
+  return state === 'loaded' || state === 'out-of-date';
+}
+
+export function isCurrent(state: SourceState): boolean {
+  return state === 'loaded';
+}
+
+// Without the socket a source misses pushes, so its last answer can no longer be trusted as current.
+export function areSourcesCurrent(
+  states: readonly SourceState[],
+  isSocketConnected: boolean,
+): boolean {
+  return isSocketConnected && states.every(isCurrent);
+}
+
+export function hasFallenBehind(state: SourceState): boolean {
+  return state === 'failed' || state === 'out-of-date';
+}
+
 export interface FetchedPayload<Payload> {
   payload: Payload;
   requestedAt: number;

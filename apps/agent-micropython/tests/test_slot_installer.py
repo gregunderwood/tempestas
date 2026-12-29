@@ -46,9 +46,12 @@ class FakeFetcher:
     def __init__(self, bodies_by_url):
         self.bodies_by_url = bodies_by_url
         self.fetched_urls = []
+        self.retried_connects = 0
+        self.retries_by_url = {}
 
     def fetch(self, url, write_chunk, max_bytes):
         self.fetched_urls.append(url)
+        self.retried_connects += self.retries_by_url.get(url, 0)
         if url not in self.bodies_by_url:
             raise FetchFailed("%s answered 404" % url)
         write_chunk(self.bodies_by_url[url])
@@ -82,9 +85,14 @@ class Install:
         (root / "a" / "node_runtime.py").write_bytes(b"# the running release\n")
         self.installer = SlotInstaller(self.store, fetcher, "pico_w", RUNNING_VERSION)
         self.reported = []
+        self.reasons_by_state = {}
+
+    def report(self, state, reason=None):
+        self.reported.append(state)
+        self.reasons_by_state[state] = reason
 
     def __call__(self, command):
-        return self.installer.install(command, self.reported.append)
+        return self.installer.install(command, self.report)
 
 
 def test_fills_the_other_slot_and_marks_it_pending(tmp_path):
@@ -101,6 +109,27 @@ def test_fills_the_other_slot_and_marks_it_pending(tmp_path):
         "version": NEW_VERSION,
         "attempts": 0,
     }
+
+
+def test_says_nothing_of_retries_when_every_connect_succeeded(tmp_path):
+    fetcher = serve_bundle()
+    fetcher.retried_connects = 4
+    install = Install(tmp_path, fetcher)
+
+    install(build_command())
+
+    assert install.reasons_by_state["verifying"] is None
+
+
+def test_tells_the_server_how_many_connects_this_update_retried(tmp_path):
+    fetcher = serve_bundle()
+    fetcher.retried_connects = 4
+    fetcher.retries_by_url = {MANIFEST_URL: 1, BUNDLE_URL + "/files/boards/pico_w.py": 2}
+    install = Install(tmp_path, fetcher)
+
+    install(build_command())
+
+    assert install.reasons_by_state["verifying"] == "downloaded after 3 connect retries"
 
 
 def test_installs_this_nodes_own_board_file_as_board_py(tmp_path):

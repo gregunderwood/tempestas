@@ -1,13 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { SIMULATED_PI } from '../support/simulated-pi';
-import {
-  caption,
-  click,
-  emphasis,
-  scene,
-  waitFor,
-} from '../support/walkthrough/script';
-import { walkthrough } from '../support/walkthrough/walkthrough';
+import { caption, click, emphasis, scene, waitFor } from 'ptah/walkthrough';
+import { walkthrough } from '../support/walkthrough';
 
 const RUNNING_VERSION = '1.2.0';
 const OFFERED_VERSION = '1.2.1';

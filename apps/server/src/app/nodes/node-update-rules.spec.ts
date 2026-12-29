@@ -23,7 +23,7 @@ const STARTED_AT = new Date('2026-11-24T12:00:00Z');
 const LATER = new Date('2026-11-24T12:01:00Z');
 
 const READY: UpdateConditions = {
-  releasesUrlProblem: null,
+  updateSourceProblem: null,
   isLeader: true,
   updateInProgress: null,
 };
@@ -78,7 +78,7 @@ describe('findUpdateRefusal', () => {
     [
       'a releases address problem',
       candidate(),
-      { ...READY, releasesUrlProblem: 'Set AGENT_RELEASES_URL' },
+      { ...READY, updateSourceProblem: 'Set AGENT_RELEASES_URL' },
       ApiErrorCode.UpdatesNotConfigured,
     ],
     [

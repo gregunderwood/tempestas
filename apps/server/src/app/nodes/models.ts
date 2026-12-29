@@ -19,6 +19,7 @@ import {
   type NodeConfigurationOutcome,
   type RefusedPin,
   type NodeUpdateOutcome,
+  type UpdatesThrough,
   type UpdateState,
 } from '@tempestas/domain';
 import { ZoneEntity } from '../zones/models';
@@ -74,6 +75,10 @@ export class NodeEntity {
   @Column({ type: 'boolean', name: 'takes_config', default: false })
   takesConfig!: boolean;
 
+  /** From the hello since contract 1.6; null for an older agent, which takes bundles. */
+  @Column({ type: 'text', name: 'updates_through', nullable: true })
+  updatesThrough!: UpdatesThrough | null;
+
   @Column({ type: 'integer', name: 'config_revision', nullable: true })
   configRevision!: number | null;
 
@@ -83,6 +88,18 @@ export class NodeEntity {
   /** The node's last SETTINGS_NOT_APPLIED message, cleared by a hello naming a revision or from a restarted agent. */
   @Column({ type: 'text', name: 'settings_problem', nullable: true })
   settingsProblem!: string | null;
+
+  /** What a person chose, in whole seconds; null means the agent's default. */
+  @Column({ type: 'integer', name: 'dead_man_s', nullable: true })
+  deadManS!: number | null;
+
+  /** From the hello since contract 1.7; an agent.toml may hold a fraction. */
+  @Column({
+    type: 'double precision',
+    name: 'running_dead_man_s',
+    nullable: true,
+  })
+  runningDeadManS!: number | null;
 
   @Index()
   @Column({ type: 'uuid', name: 'zone_id', nullable: true })
@@ -174,6 +191,9 @@ export class NodeConfigurationEntity {
 
   @Column({ type: 'jsonb' })
   lines!: NodeConfigLine[];
+
+  @Column({ type: 'integer', name: 'dead_man_s', nullable: true })
+  deadManS!: number | null;
 
   @Column({ type: 'text' })
   outcome!: NodeConfigurationOutcome;

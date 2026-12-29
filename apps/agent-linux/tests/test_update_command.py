@@ -162,3 +162,30 @@ def test_accepts_an_iso_8601_expires_at(expires_at: str):
 
 def test_accepts_a_development_build_of_the_same_contract_major():
     assert judge(build_update(version="1.1.4-dev+ecdbbe7.dirty")).is_accepted is True
+
+
+def test_accepts_an_apt_update_that_names_only_the_version():
+    apt_update = build_update(through="apt", manifestUrl=OMITTED, manifestSha256=OMITTED)
+    assert judge(apt_update).is_accepted is True
+
+
+def test_accepts_an_apt_update_to_a_bench_build():
+    apt_update = build_update(
+        through="apt", version="1.6.2-dev+abc1234", manifestUrl=OMITTED, manifestSha256=OMITTED
+    )
+    assert judge(apt_update).is_accepted is True
+
+
+def test_still_checks_the_manifest_of_an_update_that_names_the_bundle_path():
+    verdict = judge(build_update(through="bundle", manifestUrl=OMITTED))
+    assert verdict.answer == ANSWER_FAILED_STATUS
+    assert "not an http(s) URL" in verdict.reason
+
+
+@pytest.mark.parametrize("update_path", ["snap", "", None, 1])
+def test_reports_an_unknown_update_path_as_a_failed_update(update_path):
+    verdict = judge(build_update(through=update_path))
+    assert (verdict.answer, verdict.reason) == (
+        ANSWER_FAILED_STATUS,
+        f"unknown update path {json.dumps(update_path)}",
+    )

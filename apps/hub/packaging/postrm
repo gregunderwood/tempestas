@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+
+# A purge forgets the settings; the database and its backups stay, as the only copy of who may see which site.
+if [ "$1" = purge ]; then
+  rm -f /etc/tempestas/hub.env /etc/tempestas/hub.env.partial
+fi
+
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+fi

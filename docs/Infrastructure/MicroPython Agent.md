@@ -131,8 +131,12 @@ refused quietly, as `gpio/set` is. The full rules are in
    the bundle has `boards/<settings.BOARD>.py`, clears the other slot, and checks the flash has room
    for a slot the size of the running one, plus 32 KB. Each file is streamed to flash over HTTP/1.0
    in 1 KB chunks, hashing as it goes. The watchdog is fed before every socket operation, and each
-   waits at most 3 s, so a slow server fails the fetch rather than resetting the board. Each fetch
-   has 30 s.
+   waits at most 3 s, so a slow server fails the fetch rather than resetting the board. A connect
+   that fails is tried again on a new socket, up to 3 attempts, and each retry is logged: lwIP
+   resends a lost SYN only after about 3 s, so one lost packet would otherwise end the update.
+   The `verifying` status carries the number of retries as its reason, so the server's log shows
+   them too, as in `downloaded after 2 connect retries`. When all 3 attempts fail, the reason says
+   so. Once the body has started, a failure ends the fetch. Each fetch has 30 s.
 2. **`verifying`.** Every file's sha256 must match the manifest.
 3. **`installing`.** Its own board file is copied to `board.py`, and `slots.json` marks the slot
    pending with no boots yet.

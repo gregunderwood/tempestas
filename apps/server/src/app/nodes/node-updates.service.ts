@@ -7,7 +7,6 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
@@ -15,13 +14,12 @@ import { In, Repository } from 'typeorm';
 import { Subject, Subscription, type Observable } from 'rxjs';
 import {
   ApiErrorCode,
+  isAgentApp,
   NodeUpdateOutcome,
   type NodeUpdateSummary,
 } from '@tempestas/domain';
-import {
-  AgentReleasesService,
-  describeWhyNotUpdatable,
-} from '../agent-releases/agent-releases.service';
+import { describeWhyNotUpdatable } from '../agent-releases/agent-releases.service';
+import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import {
@@ -39,16 +37,13 @@ import {
   findUpdateRefusal,
   isNewsAbout,
   isStalled,
-  readReleasesAddress,
   timeOut,
   toNodeUpdate,
-  type ReleasesAddress,
   type UpdateCandidate,
   type UpdateConditions,
 } from './node-update-rules';
 
 export const STALLED_UPDATE_SWEEP_MS = 30_000;
-const AGENT_RELEASES_URL_SETTING = 'AGENT_RELEASES_URL';
 
 interface UpdateTarget {
   version: string;
@@ -67,7 +62,6 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NodeUpdatesService.name);
   private readonly subscriptions = new Subscription();
   private readonly changes = new Subject<void>();
-  private readonly releasesAddress: ReleasesAddress;
   private queue: Promise<unknown> = Promise.resolve();
 
   // Also fires when only the one-at-a-time block changed, which touches every node's summary.
@@ -81,21 +75,11 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(SensorReadingEntity)
     private readonly readings: Repository<SensorReadingEntity>,
     private readonly hardware: HardwareService,
-    private readonly agentReleases: AgentReleasesService,
+    private readonly updateSources: AgentUpdateSourcesService,
     private readonly clock: Clock,
-    config: ConfigService,
-  ) {
-    this.releasesAddress = readReleasesAddress(
-      config.get<string>(AGENT_RELEASES_URL_SETTING, ''),
-    );
-  }
+  ) {}
 
   onModuleInit(): void {
-    if ('problem' in this.releasesAddress) {
-      this.logger.warn(
-        `Nodes cannot be updated from the web: ${this.releasesAddress.problem}`,
-      );
-    }
     this.subscriptions.add(
       this.hardware.updateStatuses$.subscribe((status) =>
         this.runLogged('record an update status', () =>
@@ -112,9 +96,10 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
   updateToOffered(nodeId: string, confirmedVersion: string): Promise<void> {
     return this.runSerially(async () => {
       const node = await this.findNode(nodeId);
+      await this.refuseIfBlocked(node);
       const version = requireConfirmedVersion(
         node,
-        this.agentReleases.findAvailableUpdate(node),
+        this.updateSources.forNode(node).findAvailableUpdate(node),
         confirmedVersion,
       );
       await this.send(node, { version, isRollBack: false });
@@ -124,6 +109,7 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
   rollBack(nodeId: string, confirmedVersion: string): Promise<void> {
     return this.runSerially(async () => {
       const node = await this.findNode(nodeId);
+      await this.refuseIfBlocked(node);
       const history = await this.findHistories([node.id]);
       const version = requireConfirmedVersion(
         node,
@@ -151,7 +137,10 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
         const summary: NodeUpdateSummary = {
           notUpdatableBecause: describeWhyNotUpdatable(candidate.node),
           blockedBecause:
-            findUpdateRefusal(candidate, conditions)?.message ?? null,
+            findUpdateRefusal(
+              candidate,
+              this.withSourceProblem(conditions, candidate.node),
+            )?.message ?? null,
           rollBackVersion: this.findOfferedRollBack(
             candidate.node,
             lastHealthyUpdate,
@@ -172,8 +161,7 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
 
   // Published before it is saved: the queue holds the node's first status until the save is done.
   private async send(node: NodeEntity, target: UpdateTarget): Promise<void> {
-    await this.refuseIfBlocked(node);
-    const order = this.buildOrder(target.version, node.agentName);
+    const order = this.buildOrder(node, target.version);
     await this.publish(node, order);
     await this.recordStarted(node, order, target);
     this.logger.warn(
@@ -184,26 +172,35 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
 
   private async refuseIfBlocked(node: NodeEntity): Promise<void> {
     const candidate = { node, isOnline: await this.isOnline(node) };
-    const refusal = findUpdateRefusal(candidate, await this.readConditions());
+    const refusal = findUpdateRefusal(
+      candidate,
+      this.withSourceProblem(await this.readConditions(), node),
+    );
     if (refusal) throw new ConflictException(refusal);
   }
 
-  private buildOrder(version: string, agentName: string | null): UpdateOrder {
-    const bundle = agentName
-      ? this.agentReleases.findBundle(agentName, version)
-      : undefined;
-    if (!bundle || !('url' in this.releasesAddress)) {
+  private buildOrder(node: NodeEntity, version: string): UpdateOrder {
+    const order = isAgentApp(node.agentName)
+      ? this.updateSources
+          .forNode(node)
+          .buildOrder(randomUUID(), node.agentName, version)
+      : null;
+    if (!order) {
       throw new ConflictException({
         code: ApiErrorCode.UpdateNotAvailable,
-        message: `${agentName ?? 'This agent'} ${version} is not offered.`,
+        message: `${node.agentName ?? 'This agent'} ${version} is not offered.`,
       });
     }
+    return order;
+  }
+
+  private withSourceProblem(
+    conditions: UpdateConditions,
+    node: NodeEntity,
+  ): UpdateConditions {
     return {
-      id: randomUUID(),
-      app: bundle.release.app,
-      version,
-      manifestUrl: this.releasesAddress.url + bundle.release.manifestPath,
-      manifestSha256: bundle.release.manifestSha256,
+      ...conditions,
+      updateSourceProblem: this.updateSources.forNode(node).describeProblem(),
     };
   }
 
@@ -308,7 +305,7 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
   ): string | null {
     const version = findRollBackVersion(node, lastHealthyUpdate);
     if (!version || !node.agentName) return null;
-    return this.agentReleases.findBundle(node.agentName, version)
+    return this.updateSources.forNode(node).isOffered(node.agentName, version)
       ? version
       : null;
   }
@@ -319,8 +316,7 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
       relations: { node: true },
     });
     return {
-      releasesUrlProblem:
-        'problem' in this.releasesAddress ? this.releasesAddress.problem : null,
+      updateSourceProblem: null,
       isLeader: this.hardware.isLeader,
       updateInProgress: inProgress ? { nodeSlug: inProgress.node.slug } : null,
     };

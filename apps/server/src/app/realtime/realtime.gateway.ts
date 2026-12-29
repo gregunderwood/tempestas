@@ -9,12 +9,16 @@ import type { Server, Socket } from 'socket.io';
 import {
   REALTIME_EVENTS,
   buildSensorKey,
+  type CalibrationsChanged,
   type Device,
   type Node,
   type Reading,
+  type ReleaseStatus,
   type RulesCycle,
   type SystemStatus,
   type UnsentSystemStatus,
+  type WaitingBoxesChanged,
+  type Zone,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
@@ -33,6 +37,7 @@ export class RealtimeGateway
   // Per sensor: replayed per node, a new dashboard would show one probe per node until the others spoke.
   private lastReadingBySensor = new Map<string, Reading>();
   private lastStatus: UnsentSystemStatus | null = null;
+  private releaseStatus: ReleaseStatus | null = null;
   private latestRulesCycle: RulesCycle | null = null;
   private connectedClientCount = 0;
 
@@ -69,9 +74,35 @@ export class RealtimeGateway
     this.emit(REALTIME_EVENTS.nodeState, node);
   }
 
+  // Not cached either: GET /api/zones is authoritative.
+  publishZoneState(zone: Zone): void {
+    this.emit(REALTIME_EVENTS.zoneState, zone);
+  }
+
+  // Not cached either: GET /api/calibrations is authoritative.
+  publishCalibrationsChanged(changed: CalibrationsChanged): void {
+    this.emit(REALTIME_EVENTS.calibrationChanged, changed);
+  }
+
+  // Not cached either: GET /api/boxes is authoritative.
+  publishWaitingBoxes(changed: WaitingBoxesChanged): void {
+    this.emit(REALTIME_EVENTS.waitingBoxesChanged, changed);
+  }
+
   publishSystemStatus(status: UnsentSystemStatus): void {
     this.lastStatus = status;
     this.emit(REALTIME_EVENTS.systemStatus, this.stampSentAt(status));
+  }
+
+  // Pushed at once, not at the next rules cycle, so Sync now's outcome reaches the page as soon as it is read.
+  publishReleaseStatus(release: ReleaseStatus): void {
+    this.releaseStatus = release;
+    if (this.lastStatus) {
+      this.emit(
+        REALTIME_EVENTS.systemStatus,
+        this.stampSentAt(this.lastStatus),
+      );
+    }
   }
 
   publishRulesCycle(cycle: RulesCycle): void {
@@ -107,7 +138,11 @@ export class RealtimeGateway
   }
 
   private stampSentAt(status: UnsentSystemStatus): SystemStatus {
-    return { ...status, sentAt: this.clock.now().toISOString() };
+    return {
+      ...status,
+      release: this.releaseStatus,
+      sentAt: this.clock.now().toISOString(),
+    };
   }
 
   // Never throws: every caller is mid-way through an ingest, a relay write or an evaluation.

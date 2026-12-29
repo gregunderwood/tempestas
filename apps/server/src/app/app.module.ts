@@ -8,6 +8,9 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AgentReleasesModule } from './agent-releases/agent-releases.module';
+import { BoxesModule } from './boxes/boxes.module';
+import { BrokerLoginsModule } from './broker-logins/broker-logins.module';
+import { CalibrationsModule } from './calibrations/calibrations.module';
 import { CommonModule } from './common/common.module';
 import { postgresConnectionOptions } from './common/postgres-connection';
 import { DevicesModule } from './devices/devices.module';
@@ -21,6 +24,7 @@ import { RulesModule } from './rules/rules.module';
 import { ZonesModule } from './zones/zones.module';
 import { ZoneHistoryModule } from './zone-history/zone-history.module';
 import { HealthModule } from './health/health.module';
+import { SystemModule } from './system/system.module';
 
 const WEB_BUNDLE_DIRECTORY = join(__dirname, '..', 'web');
 
@@ -49,13 +53,17 @@ const RUNAWAY_CLIENT_LIMIT = { ttl: 60_000, limit: 300 };
     RealtimeModule,
     NodesModule,
     DevicesModule,
+    CalibrationsModule,
     ReadingsModule,
     ReportsModule,
     RulesModule,
     ZonesModule,
     ZoneHistoryModule,
     HealthModule,
+    SystemModule,
     AgentReleasesModule,
+    BoxesModule,
+    BrokerLoginsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

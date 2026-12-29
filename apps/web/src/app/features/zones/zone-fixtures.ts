@@ -192,6 +192,7 @@ export function pumphouseEvaluation(
     enabledRoles: [DeviceRole.Heater, DeviceRole.HeatTape],
     climateByRole: { heater: climate, heat_tape: climate },
     staleRoles: [],
+    rolesWithNoSensor: [],
     decisions: [
       {
         role: DeviceRole.Heater,

@@ -45,6 +45,18 @@ export const appRoutes: Route[] = [
       ),
   },
   {
+    path: 'sensors',
+    title: 'Sensors - tempestas',
+    data: {
+      heading: 'Sensors',
+      subtitle: 'Every sensor, its calibration, and calibrating in one medium',
+    },
+    loadComponent: () =>
+      import('./features/sensors/sensors-page').then(
+        (module) => module.SensorsPage,
+      ),
+  },
+  {
     path: 'nodes/:slug',
     title: 'Node - tempestas',
     data: {
@@ -62,6 +74,18 @@ export const appRoutes: Route[] = [
     data: { heading: 'Nodes', subtitle: 'Every box that has announced itself' },
     loadComponent: () =>
       import('./features/nodes/nodes-page').then((module) => module.NodesPage),
+  },
+  {
+    path: 'system',
+    title: 'System - tempestas',
+    data: {
+      heading: 'System',
+      subtitle: 'What this box runs, and upgrading it to a release',
+    },
+    loadComponent: () =>
+      import('./features/system/system-page').then(
+        (module) => module.SystemPage,
+      ),
   },
   { path: '**', redirectTo: 'dashboard' },
 ];

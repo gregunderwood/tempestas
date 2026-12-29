@@ -5,6 +5,7 @@ import {
   type NodeCapabilities,
   type NodeId,
   type NodeKind,
+  type UpdatesThrough,
 } from '@tempestas/domain';
 
 export interface HelloFacts {
@@ -17,6 +18,8 @@ export interface HelloFacts {
   configRevision: number | null;
   configId: string | null;
   takesConfig: boolean;
+  updatesThrough: UpdatesThrough | null;
+  runningDeadManS: number | null;
   receivedAt: Date;
 }
 
@@ -42,6 +45,8 @@ export interface NewNodeFields {
   configRevision: number | null;
   configId: string | null;
   takesConfig: boolean;
+  updatesThrough: UpdatesThrough | null;
+  runningDeadManS: number | null;
   online: boolean;
   lastSeenAt: Date;
 }
@@ -56,6 +61,8 @@ export interface HelloPatch {
   configRevision: number | null;
   configId: string | null;
   takesConfig: boolean;
+  updatesThrough: UpdatesThrough | null;
+  runningDeadManS: number | null;
   /** Cleared by a hello naming a revision or from a restarted agent: a node still on its fallback says hello with none. */
   settingsProblem?: null;
   online: boolean;
@@ -111,6 +118,8 @@ export function newNodeFromHello(hello: HelloFacts): NewNodeFields {
     configRevision: hello.configRevision,
     configId: hello.configId,
     takesConfig: hello.takesConfig,
+    updatesThrough: hello.updatesThrough,
+    runningDeadManS: hello.runningDeadManS,
     online: true,
     lastSeenAt: hello.receivedAt,
   };
@@ -130,6 +139,8 @@ export function patchFromHello(
       configRevision: hello.configRevision,
       configId: hello.configId,
       takesConfig: hello.takesConfig,
+      updatesThrough: hello.updatesThrough,
+      runningDeadManS: hello.runningDeadManS,
       ...(shouldClearSettingsProblem(existing, hello)
         ? { settingsProblem: null }
         : {}),

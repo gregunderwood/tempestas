@@ -2,7 +2,7 @@
 
 ## What it is
 
-The socket.io contract to the browser: five named events on one connection, and nothing else. No
+The socket.io contract to the browser: eight named events on one connection, and nothing else. No
 request/response, no rooms, no per-client subscriptions.
 
 The old feed was a bare `rxjs/webSocket` with no event envelope and no reconnect. A Pi on home WiFi
@@ -15,14 +15,17 @@ needs both, which is the whole reason for socket.io here.
 
 ## The events
 
-| Event              | Payload             | Emitted when                                                                                                          |
-| ------------------ | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `reading:latest`   | `Reading`           | a sample is **persisted** — roughly every 10 s per node                                                               |
-| `device:state`     | `Device`            | a relay write succeeded, or a device was added or edited                                                              |
-| `node:state`       | `Node`              | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
-| `system:status`    | `SystemStatus`      | once per rules evaluation cycle, and at a follower's boot                                                             |
-| `rules:cycle`      | `RulesCycle`        | once per rules evaluation cycle, on the leader only                                                                   |
-| `site:environment` | `EnvironmentNotice` | to each browser as it connects                                                                                        |
+| Event                 | Payload               | Emitted when                                                                                                          |
+| --------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `reading:latest`      | `Reading`             | a sample is **persisted** — roughly every 10 s per node                                                               |
+| `device:state`        | `Device`              | a relay write succeeded, or a device was added or edited                                                              |
+| `node:state`          | `Node`                | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
+| `zone:state`          | `Zone`                | a zone is created                                                                                                     |
+| `system:status`       | `SystemStatus`        | once per rules evaluation cycle, at a follower's boot, and when the box's release status changes                      |
+| `rules:cycle`         | `RulesCycle`          | once per rules evaluation cycle, on the leader only                                                                   |
+| `site:environment`    | `EnvironmentNotice`   | to each browser as it connects                                                                                        |
+| `calibration:changed` | `CalibrationsChanged` | a sensor's calibration offset is set or cleared, on the leader                                                        |
+| `boxes:waiting`       | `WaitingBoxesChanged` | a box is added, uses its join code, joins, expires or is cancelled                                                    |
 
 `REALTIME_EVENTS` and `RealtimePayloads` in `@tempestas/domain` are the contract; a client that
 imports them cannot mis-type a handler.
@@ -56,7 +59,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   30 s publishes a node whose deadline has passed. The sweep reads only that memory, so a quiet
   greenhouse costs no queries.
 - **`system:status` is one event per cycle, not per zone.** `staleRoles` is the union across zones,
-  because a quiet sensor anywhere is worth surfacing everywhere. `quietSensors` names each sensor of
+  because a quiet sensor anywhere is worth surfacing everywhere, and `rolesWithNoSensor` the union
+  of the owned roles with no candidate sensor; either sets `sensorStale`. Each of `staleControls`
+  carries its `cause`, `sensors-quiet` or `no-sensor`. `quietSensors` names each sensor of
   an admitted node that has not reported for two minutes, with its last reading, while it is
   remembered (a day), and the node's `reason` while the node keeps refusing that sensor's
   temperature. A refusal is kept beside the last reading, never as one, so it cannot make a sensor
@@ -71,11 +76,41 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   `noProgressControls` each burner it has kept on while its zone has not risen, from the no-progress
   check beside it. A follower sends `quietSensors` but no `staleControls`, `stuckOnControls` or
   `noProgressControls`, since it evaluates nothing.
+- **`system:status` carries `release`, the box's release status**: the version it runs, the
+  newest release its tempestas apt source offers with that release's notes and package versions,
+  whether it is newer, why the source could not be read, the last sync of the mirror the source
+  points at (`synced`, `failed` or `refused`, with when it last worked), and the last upgrade's
+  outcome from the upgrade unit's `status.json`, with each package's versions for a release
+  request, `isUpgradeRunning`, whether that outcome is an `installing` still within the unit's
+  limit by the box's own clock, `pendingUpgrade`, a release request the server left that the
+  unit has not taken, `upgradeUnit`, the box's `tempestas-upgrade` and whether it predates release
+  requests, and `unitFirstUpgrade`, a release the server asks for once that unit is upgraded.
+  The server reads `status.json` and the request every five seconds, so an upgrade's installing and
+  outcome reach the page within seconds; the source every five minutes, every five seconds for
+  up to three minutes after a Sync now, and up to three more times, seconds apart, after a problem.
+  The gateway
+  sends `system:status` again as soon as anything in them changes, without waiting for the next
+  cycle. `release` is null until the source has first been read. How the source is read is in
+  [Upgrades](Upgrades.md#what-a-box-can-upgrade-to).
+- **An upgrade is followed from the socket alone.** The System page reads its progress from
+  `system:status` and from the socket itself: it drops while apt restarts the server, and the
+  first status after it reconnects carries the outcome the restarted server read from
+  `status.json`. Nothing polls. See [Web App](../Web%20App.md#the-system-screen).
 - **`rules:cycle` is the whole cycle in one message**: every zone's evaluation (inputs,
   decisions, what each device did) plus `failingZones`, the zones the engine refused and why. One
   message so a screen never shows two zones from different ticks, and so a zone that is not being
   evaluated - a heater nobody is controlling - is said in the same breath. Failures for zones that
   no longer exist are dropped. `GET /api/rules/latest-cycle` returns the same message for first paint.
+- **`calibration:changed` carries every current calibration**, plus the changes that caused it,
+  each with its old and new offset. It is sent after the transaction commits and after ingest's
+  cached offsets are forgotten, so a browser that sees it knows the next reading carries the new
+  offset. A write that leaves every offset as it was, such as a clear with nothing set or the same
+  offset again, writes and publishes nothing. Because the payload is the whole
+  set, the client takes the newer of it and its last `GET /api/calibrations` as the truth, as
+  `chooseNewerCalibrations` does.
+- **`boxes:waiting` carries every box still waiting to join**, by name, kind, state and expiry, and
+  never its code or broker password, since every viewer receives it. `GET /api/boxes` returns the
+  same list, and the client takes the newer of the two.
 
 ## Replay on connect
 
@@ -96,21 +131,25 @@ until then a reconnecting browser would keep the old leader's status. A leader d
 only its first evaluation can say whether a sensor is stale. On a follower the zones page says the
 rules run on the leader instead of flagging an old evaluation.
 
-`device:state` and `node:state` are deliberately **not** replayed. Device and node state are
-authoritative from `GET /api/devices` and `GET /api/nodes`, and a cached copy replayed on connect
-could contradict them. A client renders them from the API and patches them from the socket.
+`device:state`, `node:state`, `zone:state`, `calibration:changed` and `boxes:waiting` are
+deliberately **not** replayed. Device, node and zone state are authoritative from `GET /api/devices`, `GET /api/nodes`
+and `GET /api/zones`, calibrations from `GET /api/calibrations` and waiting boxes from `GET /api/boxes`, and a
+cached copy replayed on connect could contradict them. A client renders them from the API and
+patches them from the socket.
 
-Devices, readings, the rules cycle, the zones page's zones and nodes, and the nodes screens' nodes
-are fetched through `injectLiveSource`. It times a request out after 15 s and **fetches again on
-every reconnect**, so a change made while the browser was offline is seen. A failed request is
-tried again after 10 s, doubling to at most a minute, and the wait resets on success. Retries and
-reconnect refetches are background requests: the error snackbar skips them, because the page
-already reports the failure and a retry every few seconds would keep the snackbar up for good.
+Devices, readings, the rules cycle, zones and nodes are fetched through `injectLiveSource`. It times
+a request out after 15 s and **fetches again on every reconnect**, so a change made while the
+browser was offline is seen. A failed request is tried again after 10 s, doubling to at most a
+minute, and the wait resets on success. Retries and reconnect refetches are background requests: the
+error snackbar skips them, because the page already reports the failure and a retry every few
+seconds would keep the snackbar up for good.
 
 A response to an older request never overwrites a newer one, and a request still running when its
 page closes is cancelled. Each source is `loading`, `loaded`, `out-of-date` (the last refresh
 failed; the previous response is kept) or `failed`. A rules cycle pushed over the socket counts as
 loaded, because each one is complete; pushed readings do not, because each covers one sensor.
+Calibrations come through `injectLiveCalibrations`, and a pushed set counts as loaded for the same
+reason as a rules cycle.
 
 The client keeps the newest push **per device**, with when it arrived (`RealtimeService.devicePushes`).
 `injectLiveDevices` applies every push received after its request was sent, so two devices switched
@@ -120,10 +159,12 @@ again, once per push. `injectLiveReadings` keeps
 whichever reading per sensor is newer by `createdAt`, so a push cached before the socket dropped
 never hides a fresher fetch.
 
-Nodes work the same way, through `RealtimeService.nodePushes` and `injectLiveNodes`, with one
-addition: a node pushed after the request was sent but missing from its response is added, which
-is how a node announcing itself as pending appears without a reload. A push from before the
-request that the response does not contain is dropped, because that node has since been deleted.
+Nodes work the same way, through `RealtimeService.nodePushes` and `injectLiveNodes`, and so do
+zones, through `RealtimeService.zonePushes` and `injectLiveZones`; both merge with
+`applyNewerPushes`. One addition: a node pushed after the request was sent but missing from its
+response is added, which is how a node announcing itself as pending appears without a reload. A push
+from before the request that the response does not contain is dropped, because that node has since
+been deleted. A zone created in another browser appears the same way.
 
 ## `system:status` is a safety feature
 

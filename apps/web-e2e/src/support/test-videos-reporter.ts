@@ -14,7 +14,7 @@ interface TestVideosOptions {
 const VIDEO_ATTACHMENT = 'video';
 const TEST_VIDEOS_SUFFIX = '.test-videos.json';
 
-// Collects each test's video in run order, so tools/pr-video.sh can join a spec's tests into one video with steps.
+// Collects each test's video in run order, so ptah video can join a spec's tests into one video with steps.
 export default class TestVideosReporter implements Reporter {
   private readonly videosBySpec = new Map<string, TestVideo[]>();
   private readonly videosFolder: string;

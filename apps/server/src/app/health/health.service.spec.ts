@@ -5,6 +5,9 @@ import { ConfigService } from '@nestjs/config';
 import {
   DeviceRole,
   type NoProgressControl,
+  formatHubContract,
+  HUB_CONTRACT,
+  type ReleaseStatus,
   type RulesEvaluation,
   type StuckOnControl,
 } from '@tempestas/domain';
@@ -17,6 +20,7 @@ import { HealthService } from './health.service';
 import { DivergenceLog } from '../common/divergence-log';
 import type { TimezoneDisagreement } from './timezone-agreement';
 import type { TimezoneCheckService } from './timezone-check.service';
+import type { SystemStatusService } from '../system/system-status.service';
 
 const NOW = new Date('2026-01-10T12:00:00Z');
 
@@ -31,6 +35,7 @@ function evaluation(overrides: Partial<RulesEvaluation> = {}): RulesEvaluation {
     enabledRoles: [DeviceRole.Co2Generator],
     climateByRole: {},
     staleRoles: [],
+    rolesWithNoSensor: [],
     decisions: [],
     ...overrides,
   };
@@ -49,6 +54,7 @@ interface Setup {
   divergences?: DivergenceLog;
   timezoneDisagreements?: TimezoneDisagreement[];
   environment?: string;
+  release?: ReleaseStatus | null;
 }
 
 function makeService(setup: Setup = {}) {
@@ -118,6 +124,9 @@ function makeService(setup: Setup = {}) {
       new ConfigService({ TEMPESTAS_ENVIRONMENT: setup.environment }),
     ),
     quietSensors,
+    {
+      findReleaseStatus: () => setup.release ?? null,
+    } as unknown as SystemStatusService,
   );
 }
 
@@ -127,7 +136,51 @@ function admittedNodes(rows: { slug: string }[] = []): Repository<NodeEntity> {
   } as unknown as Repository<NodeEntity>;
 }
 
+const SOURCE_THAT_CANNOT_BE_READ: ReleaseStatus = {
+  runningVersion: '0.4.0',
+  available: null,
+  isNewerAvailable: false,
+  sourceProblem:
+    'could not reach http://127.0.0.1:8642/release/InRelease: fetch failed',
+  readAt: NOW.toISOString(),
+  mirrorSync: {
+    outcome: 'failed',
+    message: 'Could not download https://api.github.com/: no route to host',
+    attemptedAt: NOW.toISOString(),
+    lastSyncedAt: null,
+  },
+  lastUpgrade: null,
+  isUpgradeRunning: false,
+  pendingUpgrade: null,
+  upgradeUnit: null,
+  unitFirstUpgrade: null,
+};
+
 describe('HealthService', () => {
+  it('carries the release status beside the running version', async () => {
+    const report = await makeService({
+      release: SOURCE_THAT_CANNOT_BE_READ,
+    }).check();
+    expect(report.release).toEqual(SOURCE_THAT_CANNOT_BE_READ);
+  });
+
+  // A relay or the hub acts on the verdict; a mirror that cannot sync is no reason to.
+  it('stays ok when the apt source cannot be read and the mirror has failed', async () => {
+    const report = await makeService({
+      release: SOURCE_THAT_CANNOT_BE_READ,
+    }).check();
+    expect(report.status).toBe('ok');
+    expect(report.problems).toEqual([]);
+  });
+
+  it('carries the release status even without its database', async () => {
+    const report = await makeService({
+      isDatabaseUp: false,
+      release: SOURCE_THAT_CANNOT_BE_READ,
+    }).check();
+    expect(report.release).toEqual(SOURCE_THAT_CANNOT_BE_READ);
+  });
+
   it('is ok when the database, the readings and the engine are all current', async () => {
     const report = await makeService().check();
     expect(report).toMatchObject({
@@ -320,6 +373,24 @@ describe('HealthService', () => {
     );
   });
 
+  // Worded apart from stale, so the fix reads as "put a sensor in the zone", not "look at a node".
+  it('calls a zone with no sensor for a role it owns degraded, and names it', async () => {
+    const report = await makeService({
+      evaluations: [
+        evaluation({
+          zoneSlug: 'pumphouse',
+          rolesWithNoSensor: [DeviceRole.Heater],
+        }),
+      ],
+    }).check();
+    expect(report.status).toBe('degraded');
+    expect(report.rules.rolesWithNoSensor).toEqual([DeviceRole.Heater]);
+    expect(report.rules.staleRoles).toEqual([]);
+    expect(report.problems).toContainEqual(
+      'no sensor in zone "pumphouse" for: heater',
+    );
+  });
+
   it('reports a pending node without calling the system degraded', async () => {
     const report = await makeService({
       counts: { total: 3, online: 3, pending: 1 },
@@ -331,6 +402,16 @@ describe('HealthService', () => {
   it('reports no release or product version when run from a checkout', async () => {
     const report = await makeService().check();
     expect(report).toMatchObject({ releaseId: null, productVersion: null });
+  });
+
+  it('reports the hub contract it speaks, so a hub can tell what it may use', async () => {
+    const report = await makeService().check();
+    expect(report.hubContract).toBe(formatHubContract(HUB_CONTRACT));
+  });
+
+  it('reports the hub contract even when the database is unreachable', async () => {
+    const report = await makeService({ isDatabaseUp: false }).check();
+    expect(report.hubContract).toBe(formatHubContract(HUB_CONTRACT));
   });
 
   // The caller is trying to find out what broke; a 500 tells them nothing.

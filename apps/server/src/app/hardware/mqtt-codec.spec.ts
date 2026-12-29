@@ -2,6 +2,7 @@ import {
   AgentApp,
   MQTT_SCHEMAS,
   NodeKind,
+  UpdatesThrough,
   UpdateState,
   type GpioResultPayload,
 } from '@tempestas/domain';
@@ -329,6 +330,31 @@ describe('decodeHello', () => {
     });
   });
 
+  it.each([
+    [{ deadManS: 600 }, 600],
+    [{ deadManS: 45.5 }, 45.5],
+    // Before contract 1.7 a hello says nothing, and an unreadable one is not guessed at.
+    [{}, null],
+    [{ deadManS: null }, null],
+    [{ deadManS: '600' }, null],
+    [{ deadManS: -1 }, null],
+  ])('reads from %j the dead-man the node runs', (fields, deadManS) => {
+    expect(decodeHello(helloPayload(fields), 'elantris', NOW)).toMatchObject({
+      value: { deadManS },
+    });
+  });
+
+  it.each([
+    [{ updatesThrough: 'apt' }, 'apt'],
+    [{ updatesThrough: 'bundle' }, 'bundle'],
+    [{}, null],
+    [{ updatesThrough: 'snap' }, null],
+  ])('reads how the agent updates from %j', (fields, updatesThrough) => {
+    expect(decodeHello(helloPayload(fields), 'elantris', NOW)).toMatchObject({
+      value: { updatesThrough },
+    });
+  });
+
   it('carries the agent name', () => {
     expect(decodeHello(helloPayload(), 'elantris', NOW)).toMatchObject({
       value: { agentName: 'agent-linux' },
@@ -592,6 +618,31 @@ describe('builders', () => {
     });
   });
 
+  it('builds an apt update with no manifest, since apt checks the signed index', () => {
+    const payload = buildUpdate(
+      { nodeId: 'taldain', now: NOW },
+      'nestjs-1',
+      {
+        id: 'update-2',
+        app: AgentApp.Linux,
+        version: '1.6.3',
+        through: UpdatesThrough.Apt,
+      },
+      30_000,
+    );
+    expect(payload).toEqual({
+      schema: MQTT_SCHEMAS.update,
+      node: 'taldain',
+      ts: NOW.toISOString(),
+      id: 'update-2',
+      issuedBy: 'nestjs-1',
+      expiresAt: '2026-01-10T12:00:30.000Z',
+      app: AgentApp.Linux,
+      version: '1.6.3',
+      through: UpdatesThrough.Apt,
+    });
+  });
+
   it('builds a configuration that expires and names this server as its issuer', () => {
     const payload = buildNodeConfig(
       { nodeId: 'taldain', now: NOW },
@@ -601,6 +652,7 @@ describe('builders', () => {
         revision: 4,
         sensor: { kind: 'scd4x', sampleIntervalS: 10 },
         lines: [{ pin: 20, failsafe: 1 }],
+        deadManS: 600,
       },
       30_000,
     );
@@ -614,7 +666,24 @@ describe('builders', () => {
       revision: 4,
       sensor: { kind: 'scd4x', sampleIntervalS: 10 },
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: 600,
     });
+  });
+
+  it('leaves the dead-man field out when none is to be sent', () => {
+    const payload = buildNodeConfig(
+      { nodeId: 'taldain', now: NOW },
+      'nestjs-1',
+      {
+        id: 'config-1',
+        revision: 4,
+        sensor: { kind: 'none' },
+        lines: [],
+        deadManS: null,
+      },
+      30_000,
+    );
+    expect(payload).not.toHaveProperty('deadManS');
   });
 
   it('builds the server status the LWT uses', () => {

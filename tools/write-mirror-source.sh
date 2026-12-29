@@ -6,19 +6,16 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
 USAGE="Usage: tools/write-mirror-source.sh <mirror address, such as http://taldain:8642> [--bench]"
 MIRROR_ADDRESS="${1:?$USAGE}"
 MIRROR_ADDRESS="${MIRROR_ADDRESS%/}"
-INSTALLED_KEYRING=/usr/share/keyrings/tempestas-archive-keyring.gpg
+
+source "$HERE/packaging/apt-source/apt-source.sh"
 
 case "${2:-}" in
   "")
-    cat <<SOURCE
-Types: deb
-URIs: $MIRROR_ADDRESS/release/
-Suites: ./
-Signed-By: $INSTALLED_KEYRING
-SOURCE
+    print_release_source "$MIRROR_ADDRESS"
     ;;
   --bench)
     cat <<SOURCE

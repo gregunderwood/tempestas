@@ -16,6 +16,8 @@ class PublishedRelease:
     tag: str
     is_prerelease: bool
     asset_urls: dict[str, str]
+    notes: str = ""
+    published_at: str | None = None
 
 
 def parse_releases(releases_json: str) -> list[PublishedRelease]:
@@ -26,6 +28,8 @@ def parse_releases(releases_json: str) -> list[PublishedRelease]:
             asset_urls={
                 asset["name"]: asset["browser_download_url"] for asset in release["assets"]
             },
+            notes=release.get("body") or "",
+            published_at=release.get("published_at"),
         )
         for release in json.loads(releases_json)
         if not release["draft"] and RELEASE_TAG_PATTERN.fullmatch(release["tag_name"])

@@ -95,6 +95,10 @@ Two rows deserve a note:
 - **The server row holds.** The agent logs the server's last-will and waits out the dead-man, so a
   deploy restarts the server without touching the heater. A server that stays down is a dead
   controller like any other, and ten minutes later the heater is on.
+- **Set from the web app, the same hold is the node's hold time.** A box that joins with no
+  `agent.toml` holds for the agent's 30 s until its page is set to 10 minutes and the configuration is
+  sent, so set it before the loads are connected. It needs an agent on contract 1.7 or later; an
+  older one keeps 30 s, and its page says so.
 - **The probes row is the one wiring cannot cover, and today's engine gets it wrong.** A stale
   sensor holds last state for every role, so a heater that was off when the probes died would stay
   off however cold it got.
@@ -240,8 +244,9 @@ sensor-only one. The credential was generated on elantris and is kept at
 It was verified with MQTT v5: own topics RC:0, another node's sample and its own `gpio/set`
 RC:135. (For one day the identity was called `pumphouse`; on 2026-11-18 it was renamed back
 to `patji`, with the password unchanged, and `pumphouse` is now refused.) The
-zone came from [tools/frost-protection-zone.sql](../tools/frost-protection-zone.sql) and evaluates as
-`no-sensor` until the node exists.
+zone came from [tools/frost-protection-zone.sql](../tools/frost-protection-zone.sql) and evaluated as
+`no-sensor` until the node existed. A zone with no sensor for a role it owns now applies the role's
+`onStale` and raises the banner; see [Rules and Climate](Rules%20and%20Climate.md#the-no-ops-and-the-stale-cases).
 
 Two things were found on the way. `tools/deploy.sh` refused to deploy because a browser tab
 held a client socket on :7000; it now checks listeners only. And the Provisioning advice to
@@ -331,16 +336,17 @@ megabyte of the 512 matters. Fallback: **Raspberry Pi OS (Legacy, 32-bit) Lite**
 date. patji ran Bookworm 12.14 before this reflash, so it is proven on the board.
 
 **1. Before flashing: the address.** patji keeps a fixed address through a **DHCP reservation
-on the router** (192.168.2.1), the same as the other hosts. That means no static config on the
-Pi, nothing to forget on a reflash, and one place that lists every host.
+on the router** (192.168.10.1, the shadesmar network), the same as the other hosts. That means no
+static config on the Pi, nothing to forget on a reflash, and one place that holds every
+reservation. The tempestas hosts, which kept their last octet when every host moved from the old
+asgard network (192.168.2.x):
 
-| Host        | Address          |
-| ----------- | ---------------- |
-| celestine   | 192.168.2.20     |
-| **patji**   | **192.168.2.40** |
-| greenhouse  | 192.168.2.50     |
-| elantris    | 192.168.2.70     |
-| silverlight | 192.168.2.200    |
+| Host      | Address           |
+| --------- | ----------------- |
+| **patji** | **192.168.10.40** |
+| taldain   | 192.168.10.50     |
+| braize    | 192.168.10.60     |
+| elantris  | 192.168.10.70     |
 
 The router already held a reservation for patji at `.40` from its sensor-node days, kept on
 2026-11-18. The Zero W's WiFi MAC (`b8:27:eb:…`) is fixed per board, so the reservation
@@ -373,7 +379,7 @@ be powered with the relays attached and the loads stay on through every boot.
 filesystem and reboots once.
 
 ```
-ssh patji                                  # 192.168.2.40, via the laptop's ~/.ssh/config
+ssh patji                                  # 192.168.10.40, via the laptop's ~/.ssh/config
 ```
 
 If it is not at `.40`, `ssh patji.local` (mDNS) and compare `cat /sys/class/net/wlan0/address`
@@ -474,7 +480,7 @@ Two parts, both needed:
 
 None blocking. To revisit after the first week outside:
 
-1. **Dead-man length.** 600 s is a guess at "longer than a WiFi blip". If the logs show
+1. **Dead-man length.** It can be changed from the node's page, from 30 s to 15 minutes. 600 s is a guess at "longer than a WiFi blip". If the logs show
    `DEADMAN_TRIPPED` often, the link is the problem, not the number.
 2. **Probe placement.** One on the coldest pipe and two in the air. If one
    spot is always the minimum, the others are only backups, which is still worth having.

@@ -1,7 +1,11 @@
+import type { WaitingBoxesChanged } from '../boxes/box-join.model';
 import type { Device, DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
 import type { Reading } from '../readings/reading.model';
+import type { CalibrationsChanged } from '../readings/calibration.model';
+import type { ReleaseStatus } from '../system/release-status.model';
+import type { Zone } from '../zones/zone.model';
 import type {
   DesiredState,
   DeviceDispatch,
@@ -14,7 +18,10 @@ export const REALTIME_EVENTS = {
   systemStatus: 'system:status',
   rulesCycle: 'rules:cycle',
   nodeState: 'node:state',
+  zoneState: 'zone:state',
   environment: 'site:environment',
+  calibrationChanged: 'calibration:changed',
+  waitingBoxesChanged: 'boxes:waiting',
 } as const;
 
 export type RealtimeEvent =
@@ -37,11 +44,15 @@ export interface StaleControlDevice {
   outcome: DeviceDispatch['outcome'] | null;
 }
 
+/** Why a role is running on its stale policy: its sensors went quiet, or the zone has none for it. */
+export type StaleCause = 'sensors-quiet' | 'no-sensor';
+
 /** A role a zone is running on its stale policy rather than its rule. */
 export interface StaleControl {
   zoneSlug: string;
   zoneName: string;
   role: DeviceRole;
+  cause: StaleCause;
   /** `noop` is the hold policy: each device keeps whatever state it was in. */
   desired: DesiredState;
   devices: StaleControlDevice[];
@@ -77,8 +88,11 @@ export interface NoProgressControl {
 /** Feeds the stale banner, which the safety design relies on a human noticing. */
 export interface SystemStatus {
   at: string;
+  /** True when any role runs on its stale policy, whether its sensors went quiet or it has none. */
   sensorStale: boolean;
   staleRoles: DeviceRole[];
+  /** The union across zones of the owned roles with no candidate sensor. */
+  rolesWithNoSensor: DeviceRole[];
   quietSensors: QuietSensor[];
   staleControls: StaleControl[];
   /** Alarms only: the leader commands nothing because of them. */
@@ -92,6 +106,8 @@ export interface SystemStatus {
   /** False on a follower, which runs no rules and switches nothing. */
   isLeading: boolean;
   lastEvaluationAt: string | null;
+  /** Null until the server has first read its apt source. */
+  release: ReleaseStatus | null;
   /** Server clock as this copy left, replay included, so a browser can measure its own skew. */
   sentAt: string;
 }
@@ -103,7 +119,8 @@ export interface EnvironmentNotice {
   isReplay: boolean;
 }
 
-export type UnsentSystemStatus = Omit<SystemStatus, 'sentAt'>;
+/** What the rules cycle publishes; the gateway adds the release status and the time it left. */
+export type UnsentSystemStatus = Omit<SystemStatus, 'sentAt' | 'release'>;
 
 export interface RealtimePayloads {
   [REALTIME_EVENTS.readingLatest]: Reading;
@@ -111,5 +128,8 @@ export interface RealtimePayloads {
   [REALTIME_EVENTS.systemStatus]: SystemStatus;
   [REALTIME_EVENTS.rulesCycle]: RulesCycle;
   [REALTIME_EVENTS.nodeState]: Node;
+  [REALTIME_EVENTS.zoneState]: Zone;
   [REALTIME_EVENTS.environment]: EnvironmentNotice;
+  [REALTIME_EVENTS.calibrationChanged]: CalibrationsChanged;
+  [REALTIME_EVENTS.waitingBoxesChanged]: WaitingBoxesChanged;
 }

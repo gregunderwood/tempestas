@@ -3,9 +3,13 @@ description = "The burner's node is killed, so the broker publishes its last wil
 start = "2026-11-24T11:00"
 duration_minutes = 8
 
+# The pumphouse cold enough that its heat runs throughout, so only the lost node could move a relay.
 [conditions]
 co2_ppm = 900
 temp_c = 20
+
+[conditions.heated_zones]
+pumphouse = 0.5
 
 [[weather]]
 at_minutes = 0
@@ -19,10 +23,11 @@ at_minutes = 2
 node = "greenhouse/co2_generator"
 how = "last-will"
 
+# After the relays' watch closes at minute 5, since a returning agent claims its burner off at failsafe.
 [[events]]
 name = "node-returns"
 kind = "node-returns"
-at_minutes = 5
+at_minutes = 5.5
 node = "greenhouse/co2_generator"
 
 [[expectations]]

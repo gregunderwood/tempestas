@@ -1,0 +1,37 @@
+#!/bin/sh
+set -e
+
+TIMER_UNIT=tempestas-network-watchdog.timer
+PREVIOUS_VERSION="${2:-}"
+
+enable_on_first_install() {
+  if [ -z "$PREVIOUS_VERSION" ]; then
+    systemctl enable "$TIMER_UNIT" >/dev/null
+  fi
+}
+
+restart_timer_if_enabled() {
+  if systemctl is-enabled --quiet "$TIMER_UNIT"; then
+    systemctl restart "$TIMER_UNIT"
+  fi
+}
+
+# Reloading the settings leaves every connection up; power-save is turned off now rather than at the next reconnect.
+apply_network_manager_settings() {
+  if ! systemctl is-active --quiet NetworkManager.service; then
+    return
+  fi
+  nmcli general reload conf || true
+  for wireless_folder in /sys/class/net/*/wireless; do
+    if [ -d "$wireless_folder" ] && command -v iw >/dev/null; then
+      iw dev "$(basename "$(dirname "$wireless_folder")")" set power_save off || true
+    fi
+  done
+}
+
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload
+  enable_on_first_install
+  restart_timer_if_enabled
+  apply_network_manager_settings
+fi

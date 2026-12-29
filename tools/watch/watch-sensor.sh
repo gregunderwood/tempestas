@@ -2,7 +2,7 @@
 # Does shading the SCD41 stop the faults? Why it reports the band as well as the rate: README.md.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-API="http://192.168.2.70:7000/api"
+API="http://192.168.10.70:7000/api"
 FAULTING_ABOVE_PCT=5
 POLL_SECONDS=300
 UNREACHABLE_RETRY_SECONDS=60

@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from tempestas_agent import contract
 from tempestas_agent import gpio as gpio_backends
+from tempestas_agent.__main__ import announce
 from tempestas_agent.agent import Agent, build_backends
+from tempestas_agent.apt_installer import AptInstaller
+from tempestas_agent.apt_release_store import AptReleaseStore
 from tempestas_agent.config import AgentConfig, ConfigError, GpioConfig, ProbeConfig, SensorConfig
+from tempestas_agent.release_layout import ReleaseLayout
 from tempestas_agent.sensor import (
     Measurement,
     NoSensors,
@@ -43,7 +48,8 @@ class FakeClient:
         self.publish_rc = PUBLISH_QUEUED
 
     def publish(self, topic, payload, qos=0, retain=False):
-        self.published.append((topic, json.loads(payload), qos, retain))
+        # An empty payload is a retained clear, so it is recorded as None, not parsed.
+        self.published.append((topic, json.loads(payload) if payload else None, qos, retain))
         return FakeDelivery(self.is_delivering, self.publish_rc)
 
     def topics(self):
@@ -106,6 +112,26 @@ class TestCapabilities:
     def test_hello_names_the_environment_the_node_belongs_to(self):
         agent, _ = make_agent()
         assert agent.build_hello_payload()["environment"] == contract.PRODUCTION_ENVIRONMENT
+
+    def test_hello_says_a_packaged_agent_updates_through_apt(self, monkeypatch, tmp_path):
+        monkeypatch.setattr("tempestas_agent.agent.is_installed_from_a_package", lambda: True)
+        agent, _ = make_agent()
+        agent.installer = AptInstaller(AptReleaseStore(state=tmp_path))
+        assert agent.build_hello_payload()["updatesThrough"] == contract.UpdatesThrough.APT
+
+    def test_hello_says_a_packaged_agent_on_an_old_systemd_is_updated_by_hand(self, monkeypatch):
+        monkeypatch.setattr("tempestas_agent.agent.is_installed_from_a_package", lambda: True)
+        agent, _ = make_agent()
+        assert agent.build_hello_payload()["updatesThrough"] == contract.UpdatesThrough.HAND
+
+    def test_hello_says_an_agent_on_a_release_layout_updates_through_bundles(self, tmp_path):
+        agent, _ = make_agent()
+        agent.layout = ReleaseLayout(tmp_path)
+        assert agent.build_hello_payload()["updatesThrough"] == contract.UpdatesThrough.BUNDLE
+
+    def test_hello_says_a_checkout_is_updated_by_hand(self):
+        agent, _ = make_agent()
+        assert agent.build_hello_payload()["updatesThrough"] == contract.UpdatesThrough.HAND
 
 
 class TestProbeNode:
@@ -306,6 +332,32 @@ class TestDeadman:
             for payload in agent.client.payloads()
         )
 
+    def test_a_longer_deadman_holds_the_lines_past_the_default(self):
+        agent, clock = make_agent(lines=(5,), failsafe={5: 1}, deadman_s=600)
+        agent.on_heartbeat(_heartbeat())
+        agent.gpio.write(5, 0)
+
+        clock.advance(599)
+        assert agent.check_deadman() is False
+        assert agent.gpio.level(5) == 0
+
+        clock.advance(1)
+        assert agent.check_deadman() is True
+        assert agent.gpio.level(5) == 1
+
+    @pytest.mark.parametrize(("deadman_s", "reported"), [(30.0, 30), (45.5, 45.5), (600.0, 600)])
+    def test_hello_reports_the_deadman_it_runs(self, deadman_s, reported):
+        agent, _ = make_agent(deadman_s=deadman_s)
+        assert agent.build_hello_payload()["deadManS"] == reported
+
+    # agent.toml may hold inf, and a hello of Infinity is not JSON to the server.
+    @pytest.mark.parametrize("deadman_s", [math.inf, math.nan])
+    def test_hello_stays_readable_with_a_deadman_json_cannot_carry(self, deadman_s):
+        agent, _ = make_agent(deadman_s=deadman_s)
+        hello = agent.build_hello_payload()
+        assert hello["deadManS"] is None
+        json.dumps(hello, allow_nan=False)
+
     def test_binds_to_the_controller_that_heartbeats(self):
         agent, _ = make_agent()
         agent.on_heartbeat(_heartbeat(controller="nestjs-99"))
@@ -502,6 +554,44 @@ class TestFailsafePublishesState:
         # Asserted first: `all()` over an empty list is True.
         assert {state["pin"] for state in states} == {5, 6}
         assert all(state["level"] is None and state["known"] is False for state in states)
+
+
+class TestAnnouncingClearsRemovedLines:
+    def _agent(self, removed_lines):
+        config = AgentConfig(
+            node_id="bench",
+            gpio=GpioConfig(lines=(26,), failsafe={26: 0}),
+            removed_lines=removed_lines,
+        )
+        gpio = gpio_backends.SimulatedGpio()
+        gpio.claim(config.gpio.lines, config.gpio.failsafe)
+        return Agent(config, FakeClient(), NoSensors(), gpio, clock=FakeClock())
+
+    def test_connecting_clears_a_removed_line_after_reporting_the_claimed_ones(self):
+        agent = self._agent(removed_lines=(21,))
+        announce(agent)
+        state_messages = [
+            (topic, payload, qos, retain)
+            for topic, payload, qos, retain in agent.client.published
+            if "/gpio/state/" in topic
+        ]
+        assert [(topic, payload is None) for topic, payload, _, _ in state_messages] == [
+            (contract.build_gpio_state_topic("bench", 26), False),
+            (contract.build_gpio_state_topic("bench", 21), True),
+        ]
+        assert state_messages[-1][2:] == (1, True)
+
+    def test_reconnecting_does_not_clear_a_removed_line_again(self):
+        agent = self._agent(removed_lines=(21,))
+        announce(agent)
+        announce(agent)
+        clears = [payload for topic, payload, _, _ in agent.client.published if payload is None]
+        assert clears == [None]
+
+    def test_a_removed_line_it_claims_again_is_never_cleared(self):
+        agent = self._agent(removed_lines=(26,))
+        announce(agent)
+        assert None not in agent.client.payloads()
 
 
 class _RecordingClient:

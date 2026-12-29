@@ -13,9 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from tempestas_sim import environment_processes
 from tempestas_sim.environment_processes import (
     EnvironmentProcesses,
     ProcessRefused,
+    is_listening,
     is_running,
     read_command_line,
 )
@@ -97,7 +99,12 @@ def wait_until(condition) -> None:
 
 
 def processes_for(run_dir: Path, broker_port: int = 1) -> EnvironmentProcesses:
-    return EnvironmentProcesses(run_dir, run_dir / "start-agent", broker_port)
+    return EnvironmentProcesses(run_dir, start_script_of(run_dir), broker_port)
+
+
+def start_script_of(run_dir: Path) -> Path:
+    """Outside the run directory, as the real one is, so its own command line does not name it."""
+    return run_dir.parent / "start-agent"
 
 
 def test_a_clean_stop_asks_the_agent_itself_to_stop(
@@ -179,11 +186,16 @@ def write_executable(path: Path, script: str) -> Path:
     return path
 
 
-def test_a_returning_node_is_started_by_the_start_script_and_recorded(
-    run_dir: Path, started: list[subprocess.Popen]
-) -> None:
+def write_start_script(run_dir: Path, seconds_before_exec: int = 0) -> None:
     sleeper = f'"{sys.executable}" -c "import time; time.sleep(120)"'
-    write_executable(run_dir / "start-agent", f'#!/bin/sh\nexec {sleeper} "$@" "{run_dir}/x"\n')
+    write_executable(
+        start_script_of(run_dir),
+        f'#!/bin/sh\nsleep {seconds_before_exec}\nexec {sleeper} "$@" "{run_dir}/x"\n',
+    )
+
+
+def test_a_returning_node_is_started_by_the_start_script_and_recorded(run_dir: Path) -> None:
+    write_start_script(run_dir)
     processes = processes_for(run_dir)
 
     pid = processes.start_node(NODE)
@@ -195,6 +207,49 @@ def test_a_returning_node_is_started_by_the_start_script_and_recorded(
             processes.start_node(NODE)
     finally:
         os.kill(pid, 9)
+
+
+def test_a_node_whose_start_script_is_slow_cannot_be_started_twice(run_dir: Path) -> None:
+    write_start_script(run_dir, seconds_before_exec=1)
+    processes = processes_for(run_dir)
+
+    pid = processes.start_node(NODE)
+
+    try:
+        with pytest.raises(ProcessRefused, match="still running"):
+            processes.start_node(NODE)
+    finally:
+        os.kill(pid, 9)
+
+
+def test_a_node_whose_start_script_is_slow_can_be_stopped_straight_after(run_dir: Path) -> None:
+    write_start_script(run_dir, seconds_before_exec=1)
+    processes = processes_for(run_dir)
+
+    pid = processes.start_node(NODE)
+
+    assert processes.stop_node(NODE, HOW_LAST_WILL) == pid
+
+
+def test_a_start_script_that_exits_early_is_refused_naming_the_log(run_dir: Path) -> None:
+    write_executable(start_script_of(run_dir), "#!/bin/sh\nexit 2\n")
+
+    with pytest.raises(ProcessRefused, match=rf"exited before .*agent-{NODE}\.log"):
+        processes_for(run_dir).start_node(NODE)
+
+
+def test_a_start_script_that_never_becomes_the_agent_is_refused_naming_the_log(
+    run_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(environment_processes, "START_TIMEOUT_SECONDS", 0.5)
+    write_executable(start_script_of(run_dir), "#!/bin/sh\nexec sleep 120\n")
+    processes = processes_for(run_dir)
+
+    try:
+        with pytest.raises(ProcessRefused, match=rf"did not start in time.*agent-{NODE}\.log"):
+            processes.start_node(NODE)
+    finally:
+        os.kill(processes.read_pids()[f"agent-{NODE}"], 9)
 
 
 def find_a_free_port() -> int:
@@ -226,6 +281,7 @@ def test_a_broker_restart_stops_the_recorded_broker_and_starts_it_again(
     first = subprocess.Popen([str(fake_broker), "-c", str(run_dir / "mosquitto.conf")])
     started.append(first)
     record(run_dir, "mosquitto", first.pid)
+    wait_until(lambda: is_listening(port))
 
     restarted = processes_for(run_dir, port).restart_broker()
 
@@ -233,7 +289,7 @@ def test_a_broker_restart_stops_the_recorded_broker_and_starts_it_again(
         assert first.poll() is not None, "the old broker is gone"
         assert processes_for(run_dir).read_pids()["mosquitto"] == restarted
         assert (run_dir / "pids").read_text().splitlines() == [f"mosquitto {restarted}"], (
-            "down.sh signals every listed pid, so the old one must not stay"
+            "down.sh names what it stops by this file, so the old one must not stay"
         )
     finally:
         os.kill(restarted, 9)

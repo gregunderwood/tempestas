@@ -85,6 +85,7 @@ class BundleOnDisk:
 
     def __init__(self, bundle_directory):
         self.bundle_directory = bundle_directory
+        self.retried_connects = 0
 
     def fetch(self, url, write_chunk, max_bytes):
         relative_path = url[len(BUNDLE_URL) + 1 :]
@@ -115,7 +116,7 @@ def test_a_bundle_from_the_deploy_installs_into_a_slot_that_can_boot(tmp_path):
         "manifestSha256": hashlib.sha256(manifest_bytes).hexdigest(),
     }
 
-    assert installer.install(command, lambda state: None) == "b"
+    assert installer.install(command, lambda state, reason=None: None) == "b"
 
     slot = board_root / "b"
     for module in read_file_list("MICROPYTHON_AGENT_CODE"):

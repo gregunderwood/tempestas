@@ -10,7 +10,6 @@ import { Repository } from 'typeorm';
 import {
   ApiErrorCode,
   DeviceRole,
-  NodeStatus,
   type DecisionOutcome,
   type DeviceDispatch,
   type RuleDecision,
@@ -33,12 +32,18 @@ import { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { DeviceEntity } from '../devices/models';
 import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
-import { resolveClimate, type NodeSample } from './climate-resolver';
+import { resolveClimate } from './climate-resolver';
+import { findLatestSamplesForZone } from './latest-zone-samples';
 import { evaluateRules } from './rules.engine';
 import { parseZoneRulesConfig } from './rules-config';
 import { localTimeLabel, minutesSinceMidnight } from './local-time';
 import { QuietSensors } from '../readings/quiet-sensors';
-import { collectStaleRoles, isOnStalePolicy } from './stale-roles';
+import {
+  collectRolesWithNoSensor,
+  collectStaleRoles,
+  isOnStalePolicy,
+  readStaleCause,
+} from './stale-roles';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
 import {
   OTHER_HEAT_ROLES,
@@ -51,11 +56,8 @@ import { StuckOnCheck } from './stuck-on-check';
 // One evaluation per sensor sample: 8,640 a day.
 const EVALUATION_INTERVAL_MS = 10_000;
 
-// Both no-op flavours repeat forever, so they log at debug even when they change.
-const QUIET_REASONS: ReadonlySet<RuleReason> = new Set([
-  'role-not-owned',
-  'no-sensor',
-]);
+// Repeats forever and is the other controller's business, so it logs at debug even when it changes.
+const QUIET_REASONS: ReadonlySet<RuleReason> = new Set(['role-not-owned']);
 
 const ALREADY_IN_STATE_CODES: ReadonlySet<ApiErrorCode> = new Set([
   ApiErrorCode.DeviceAlreadyOn,
@@ -69,14 +71,6 @@ interface ZoneClimate {
   climateByRole: ClimateByRole;
   staleRoles: readonly DeviceRole[];
   minutesSinceMidnightLocal: number;
-}
-
-interface LatestSampleRow {
-  slug: string;
-  sensorId: string;
-  temperature: number;
-  co2: number | null;
-  observedAt: Date | string;
 }
 
 @Injectable()
@@ -231,6 +225,7 @@ export class RulesService implements OnApplicationBootstrap {
   ): Promise<void> {
     const now = this.clock.now();
     const staleRoles = collectStaleRoles(evaluations);
+    const rolesWithNoSensor = collectRolesWithNoSensor(evaluations);
     const counts = await this.nodes.countNodes();
     const zoneNamesBySlug = new Map(
       zones.map((zone) => [zone.slug, zone.displayName]),
@@ -242,8 +237,9 @@ export class RulesService implements OnApplicationBootstrap {
 
     this.realtime.publishSystemStatus({
       at: now.toISOString(),
-      sensorStale: staleRoles.length > 0,
+      sensorStale: staleRoles.length > 0 || rolesWithNoSensor.length > 0,
       staleRoles,
+      rolesWithNoSensor,
       quietSensors: await this.findQuietSensorsOrNone(now),
       staleControls: await this.collectStaleControlsOrNone(
         evaluations,
@@ -306,6 +302,7 @@ export class RulesService implements OnApplicationBootstrap {
           zoneName:
             zoneNamesBySlug.get(evaluation.zoneSlug) ?? evaluation.zoneSlug,
           role: decision.role,
+          cause: readStaleCause(decision),
           desired: decision.desired,
           devices,
         });
@@ -346,8 +343,12 @@ export class RulesService implements OnApplicationBootstrap {
     }
     const config = parsed.config;
 
-    const samples = await this.findLatestSamplesForZone(zone.id);
-    const { climateByRole, staleRoles } = resolveClimate(samples, config, now);
+    const samples = await findLatestSamplesForZone(this.readings, zone.id);
+    const { climateByRole, staleRoles, rolesWithNoSensor } = resolveClimate(
+      samples,
+      config,
+      now,
+    );
     const minutesSinceMidnightLocal = minutesSinceMidnight(
       now,
       config.timezone,
@@ -364,6 +365,7 @@ export class RulesService implements OnApplicationBootstrap {
     });
 
     this.logStaleOwnedRoles(zone, config.enabledRoles, staleRoles);
+    this.logRolesWithNoSensor(zone, config, rolesWithNoSensor);
     const outcomes = await this.dispatchDecisions(
       zone,
       decisions,
@@ -387,6 +389,7 @@ export class RulesService implements OnApplicationBootstrap {
       enabledRoles: [...config.enabledRoles],
       climateByRole,
       staleRoles,
+      rolesWithNoSensor,
       decisions: outcomes,
     };
     this.lastEvaluations.set(zone.id, evaluation);
@@ -427,6 +430,20 @@ export class RulesService implements OnApplicationBootstrap {
           `Sensors for "${role}" in zone "${zone.slug}" are STALE - holding last state`,
         );
       }
+    }
+  }
+
+  // ERROR every tick, as a stale role is: an owned role with no sensor at all is a heater nobody watches.
+  private logRolesWithNoSensor(
+    zone: ZoneEntity,
+    config: ZoneRulesConfig,
+    rolesWithNoSensor: readonly DeviceRole[],
+  ): void {
+    for (const role of rolesWithNoSensor) {
+      const policy = config.rules[role]?.onStale ?? 'hold';
+      this.logger.error(
+        `Zone "${zone.slug}" has NO SENSOR for "${role}" - applying its onStale "${policy}"`,
+      );
     }
   }
 
@@ -529,30 +546,6 @@ export class RulesService implements OnApplicationBootstrap {
       });
     }
     return outcomes;
-  }
-
-  // Per sensor, not per node, so a frozen pipe cannot hide behind a warm probe on the same node.
-  private async findLatestSamplesForZone(
-    zoneId: string,
-  ): Promise<NodeSample[]> {
-    const rows = await this.readings
-      .createQueryBuilder('reading')
-      .innerJoin('reading.node', 'node')
-      .select('node.slug', 'slug')
-      .addSelect('reading.sensorId', 'sensorId')
-      .addSelect('reading.temperature', 'temperature')
-      .addSelect('reading.co2', 'co2')
-      .addSelect('reading.createdAt', 'observedAt')
-      .distinctOn(['reading.nodeId', 'reading.sensorId'])
-      .where('node.zoneId = :zoneId', { zoneId })
-      // Ingest already drops pending nodes; checked again on the path that can start a burner.
-      .andWhere('node.status = :status', { status: NodeStatus.Admitted })
-      .orderBy('reading.nodeId')
-      .addOrderBy('reading.sensorId')
-      .addOrderBy('reading.createdAt', 'DESC')
-      .getRawMany<LatestSampleRow>();
-
-    return rows.map(toNodeSample);
   }
 
   // Several devices can share a (zone, role), each with its own rulesEnabled and cooldown.
@@ -658,16 +651,6 @@ export class RulesService implements OnApplicationBootstrap {
       `Zone "${zone.slug}" now controls [${signature || 'nothing'}]${previousSuffix}`,
     );
   }
-}
-
-function toNodeSample(row: LatestSampleRow): NodeSample {
-  return {
-    nodeId: row.slug,
-    sensorId: row.sensorId,
-    temperatureC: Number(row.temperature),
-    co2Ppm: row.co2 === null ? null : Number(row.co2),
-    observedAt: new Date(row.observedAt),
-  };
 }
 
 function recordOutcome(

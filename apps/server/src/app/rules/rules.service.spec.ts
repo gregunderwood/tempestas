@@ -5,6 +5,7 @@ import type { Repository } from 'typeorm';
 import {
   ApiErrorCode,
   DeviceRole,
+  NodeStatus,
   type RulesCycle,
   type RulesEvaluation,
   type ZoneRulesConfig,
@@ -114,6 +115,9 @@ interface Setup {
     temperature: number;
     co2: number | null;
     observedAt: Date;
+    /** Where the node is now and whether it is admitted; the zone under test and admitted when left out. */
+    zoneId?: string;
+    status?: NodeStatus;
   }[];
   latestReadingsBySensor?: { slug: string; sensorId: string; latest: Date }[];
   quietSensors?: QuietSensors;
@@ -144,13 +148,23 @@ function makeService(setup: Setup = {}) {
     'select',
     'addSelect',
     'distinctOn',
-    'where',
-    'andWhere',
     'orderBy',
     'addOrderBy',
   ]) {
     queryBuilder[method] = () => queryBuilder;
   }
+  // The zone and admission filters are applied, so a node moved, disabled or unadmitted drops out as it would.
+  let sampleFilters: { zoneId?: string; status?: NodeStatus } = {};
+  const recordFilter = (_condition: string, parameters?: object) => {
+    sampleFilters = { ...sampleFilters, ...parameters };
+    return queryBuilder;
+  };
+  queryBuilder['where'] = recordFilter;
+  queryBuilder['andWhere'] = recordFilter;
+  const isSampleMatchingFilters = (sample: (typeof samples)[number]) =>
+    (sample.zoneId ?? sampleFilters.zoneId) === sampleFilters.zoneId &&
+    (sample.status ?? NodeStatus.Admitted) ===
+      (sampleFilters.status ?? NodeStatus.Admitted);
   // Only the quiet-sensor query groups, which is how this one builder answers both.
   let isGrouped = false;
   queryBuilder['groupBy'] = () => {
@@ -159,10 +173,13 @@ function makeService(setup: Setup = {}) {
   };
   queryBuilder['addGroupBy'] = () => queryBuilder;
   queryBuilder['getRawMany'] = async () =>
-    isGrouped ? (setup.latestReadingsBySensor ?? []) : samples;
+    isGrouped
+      ? (setup.latestReadingsBySensor ?? [])
+      : samples.filter(isSampleMatchingFilters);
   const readings = {
     createQueryBuilder: () => {
       isGrouped = false;
+      sampleFilters = {};
       return queryBuilder;
     },
   } as unknown as Repository<SensorReadingEntity>;
@@ -536,7 +553,7 @@ describe('degraded conditions', () => {
     expect(turnOff).not.toHaveBeenCalled();
   });
 
-  it('no-ops when no node has reported at all', async () => {
+  it('holds on its onStale, under no-sensor, when no node has reported at all', async () => {
     const { service, turnOn } = makeService({
       samples: [],
       devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
@@ -622,6 +639,205 @@ describe('degraded conditions', () => {
     });
     await service.onApplicationBootstrap();
     expect(turnOn).not.toHaveBeenCalled();
+  });
+});
+
+describe('a zone left with no sensor for a role it owns', () => {
+  const PUMPHOUSE_ID = 'zone-pumphouse';
+  const PUMPHOUSE = zone({
+    id: PUMPHOUSE_ID,
+    slug: 'pumphouse',
+    displayName: 'Pumphouse',
+    rulesConfig: {
+      enabledRoles: [DeviceRole.Heater],
+      sensorPolicy: { default: { source: 'min', maxAgeMs: 120_000 } },
+      rules: {
+        [DeviceRole.Heater]: {
+          kind: 'thermostat',
+          mode: 'heat',
+          onAtC: 2,
+          offAtC: 5,
+          onStale: 'on',
+        },
+      },
+      timezone: 'America/Vancouver',
+    },
+  });
+  const HEATER = device({
+    id: 'dev-heater',
+    name: 'Pumphouse heater',
+    zoneId: PUMPHOUSE_ID,
+    role: DeviceRole.Heater,
+  });
+  const PATJI_READING = {
+    slug: 'patji',
+    temperature: 8,
+    co2: null,
+    observedAt: OBSERVED,
+  };
+  const LAST_NODE_LOST = [
+    {
+      way: 'disabled',
+      sample: { ...PATJI_READING, status: NodeStatus.Disabled },
+    },
+    {
+      way: 'unadmitted',
+      sample: { ...PATJI_READING, status: NodeStatus.Pending },
+    },
+    {
+      way: 'moved to another zone',
+      sample: { ...PATJI_READING, zoneId: 'zone-1' },
+    },
+  ];
+
+  function pumphouseWithLastNode(sample: Setup['samples']) {
+    return makeService({
+      zones: [PUMPHOUSE],
+      samples: sample,
+      devicesByRole: { [DeviceRole.Heater]: [HEATER] },
+    });
+  }
+
+  it('reads the warm probe while patji is admitted in the zone, and leaves the heater off', async () => {
+    const { service, turnOn, turnOff } = pumphouseWithLastNode([PATJI_READING]);
+    const [evaluation] = await service.evaluateAll();
+    expect(evaluation.rolesWithNoSensor).toEqual([]);
+    expect(evaluation.decisions[0]).toMatchObject({
+      desired: 'off',
+      reason: 'temp-above-setpoint',
+    });
+    expect(turnOn).not.toHaveBeenCalled();
+    expect(turnOff).toHaveBeenCalledWith(HEATER.id);
+  });
+
+  it.each(LAST_NODE_LOST)(
+    'turns the heater ON by its onStale when its last node is $way',
+    async ({ sample }) => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const { service, turnOn } = pumphouseWithLastNode([sample]);
+      const [evaluation] = await service.evaluateAll();
+      expect(evaluation.rolesWithNoSensor).toEqual([DeviceRole.Heater]);
+      expect(evaluation.staleRoles).toEqual([]);
+      expect(evaluation.decisions[0]).toMatchObject({
+        role: DeviceRole.Heater,
+        desired: 'on',
+        reason: 'no-sensor-failsafe',
+        dispatched: [expect.objectContaining({ outcome: 'applied' })],
+      });
+      expect(turnOn).toHaveBeenCalledWith(HEATER.id);
+      vi.restoreAllMocks();
+    },
+  );
+
+  it.each(LAST_NODE_LOST)(
+    'logs at ERROR, naming the zone and the role, when its last node is $way',
+    async ({ sample }) => {
+      const errors = vi
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const { service } = pumphouseWithLastNode([sample]);
+      await service.evaluateAll();
+      expect(errors).toHaveBeenCalledWith(
+        'Zone "pumphouse" has NO SENSOR for "heater" - applying its onStale "on"',
+      );
+      vi.restoreAllMocks();
+    },
+  );
+
+  it.each(LAST_NODE_LOST)(
+    'raises sensorStale and says what the heater is doing when its last node is $way',
+    async ({ sample }) => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const { service, publishSystemStatus } = pumphouseWithLastNode([sample]);
+      await service.evaluateAll();
+      expect(publishSystemStatus).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sensorStale: true,
+          staleRoles: [],
+          rolesWithNoSensor: [DeviceRole.Heater],
+          staleControls: [
+            {
+              zoneSlug: 'pumphouse',
+              zoneName: 'Pumphouse',
+              role: DeviceRole.Heater,
+              cause: 'no-sensor',
+              desired: 'on',
+              devices: [
+                {
+                  deviceId: HEATER.id,
+                  deviceName: HEATER.name,
+                  outcome: 'applied',
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      vi.restoreAllMocks();
+    },
+  );
+
+  it.each(LAST_NODE_LOST)(
+    'opens a stale-sensor period with the policy it applied when its last node is $way',
+    async ({ sample }) => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const { service, staleSensorPeriodTable } = pumphouseWithLastNode([
+        sample,
+      ]);
+      await service.evaluateAll();
+      await service.evaluateAll();
+      expect(staleSensorPeriodTable.rows).toEqual([
+        expect.objectContaining({
+          zoneId: PUMPHOUSE_ID,
+          role: DeviceRole.Heater,
+          policy: 'on',
+          endedAt: null,
+        }),
+      ]);
+      vi.restoreAllMocks();
+    },
+  );
+
+  it('stays quiet for a role the zone does not own, with no sensor or not', async () => {
+    const errors = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const unowned = zone({
+      ...PUMPHOUSE,
+      rulesConfig: { ...PUMPHOUSE.rulesConfig, enabledRoles: [] },
+    });
+    const {
+      service,
+      turnOn,
+      findByRole,
+      publishSystemStatus,
+      staleSensorPeriodTable,
+    } = makeService({
+      zones: [unowned],
+      samples: [],
+      devicesByRole: { [DeviceRole.Heater]: [HEATER] },
+    });
+    const [evaluation] = await service.evaluateAll();
+    expect(evaluation.rolesWithNoSensor).toEqual([]);
+    expect(evaluation.decisions[0]).toMatchObject({
+      desired: 'noop',
+      reason: 'role-not-owned',
+    });
+    expect(turnOn).not.toHaveBeenCalled();
+    expect(findByRole).not.toHaveBeenCalledWith(
+      PUMPHOUSE_ID,
+      DeviceRole.Heater,
+    );
+    expect(errors).not.toHaveBeenCalled();
+    expect(staleSensorPeriodTable.rows).toEqual([]);
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sensorStale: false,
+        rolesWithNoSensor: [],
+        staleControls: [],
+      }),
+    );
+    vi.restoreAllMocks();
   });
 });
 
@@ -832,6 +1048,7 @@ describe('system status fan-out', () => {
       at: NOW.toISOString(),
       sensorStale: false,
       staleRoles: [],
+      rolesWithNoSensor: [],
       quietSensors: [],
       staleControls: [],
       stuckOnControls: [],
@@ -889,6 +1106,7 @@ describe('system status fan-out', () => {
             zoneSlug: 'greenhouse',
             zoneName: 'Greenhouse',
             role: DeviceRole.Co2Generator,
+            cause: 'sensors-quiet',
             desired: 'noop',
             devices: [
               {

@@ -27,9 +27,12 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - Version tags, signed GitHub Releases, the release key → Read [./docs/Infrastructure/Releases.md](./docs/Infrastructure/Releases.md)
 - The LAN apt mirror, a box's apt source, bench builds → Read [./docs/Infrastructure/Apt Mirror.md](./docs/Infrastructure/Apt%20Mirror.md)
 - The root upgrade unit, asking a box to install a version → Read [./docs/Infrastructure/Upgrades.md](./docs/Infrastructure/Upgrades.md)
+- WiFi that does not come back, the network watchdog, NetworkManager settings → Read [./docs/Infrastructure/Network Watchdog.md](./docs/Infrastructure/Network%20Watchdog.md)
 - Thresholds, hysteresis, the control law, DST → Read [./docs/Rules and Climate.md](./docs/Rules%20and%20Climate.md)
 - Pins, polarity, relays, the SCD4x sensor, the boot window → Read [./docs/Hardware.md](./docs/Hardware.md)
 - The Angular dashboard, error handling, the banner → Read [./docs/Web App.md](./docs/Web%20App.md)
+- The hub at tempestas.app, signing in, sessions, the fake OpenID issuer, its host, deploys and rollbacks → Read [./docs/Infrastructure/Hub.md](./docs/Infrastructure/Hub.md)
+- The product site at tempestas.ca, its home page and how-tos → Read [./docs/Infrastructure/Site.md](./docs/Infrastructure/Site.md)
 - Tests (`*.spec.ts`) → Read [./docs/Testing.md](./docs/Testing.md)
 - Starting an issue, or what its PR should show: screenshots, a walkthrough, API examples, a deck → Read [./docs/Showcase.md](./docs/Showcase.md)
 - Two controllers, failover, running on both greenhouse boxes → Read [./docs/Multi-Controller.md](./docs/Multi-Controller.md)
@@ -45,11 +48,18 @@ npx nx serve server                   # API on :7000, HARDWARE_DRIVER=fake
 npx nx serve web                      # Angular dev server (on the Mac, never on the Pi)
 npx nx run-many -t lint,typecheck,test,build,migration-round-trip    # the gate — every project, Python and tools/ included
 npx nx test server --coverage         # also the gate: thresholds are checked ONLY here
+npx nx test hub --coverage            # and the hub's sign-in and session thresholds
                                       # GitHub Actions runs both on every PR: .github/workflows/gate.yml
+tools/typecheck-ptah-scripts.sh       # local gate only: the walkthrough and demo scripts that import ptah
+tools/check-demo-box-rule.sh          # local gate only: the demo config refuses every refused host, lists on the dev box
+tools/check-demo-names.sh             # also the gate: no demo shares its name with a walkthrough
+ptah doctor                           # local gate only: no local copy of a ptah skill or tool
 npx nx test server                    # one project
 npx nx e2e web-e2e                    # Playwright smoke test, stubbed API and socket; not in the gate
 tools/e2e-stack.sh                    # Playwright use cases on a real server with the fake driver; not in the gate
 npx nx record-walkthroughs web-e2e     # paced walkthrough videos on that stack; not in the gate
+tools/server-stop-check.sh            # a real server stopped with its broker or database away; not in the gate
+tools/hub-site-check.sh               # the hub against the newest release's dashboard; the Gate workflow runs it
 npx prettier --write .                # format
 ```
 
@@ -73,22 +83,28 @@ npx prettier --write .                # format
 
 ## Workflow: issue, branch, PR
 
-Work is tracked on GitHub (`gregunderwood/tempestas`, private) with `gh`.
+Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
 
 - **An issue first** for anything bigger than a typo: what and why, and how we will know it is
   done. A bug found mid-task becomes its own issue rather than a silent detour.
 - **A branch per issue**, off `main`: `<issue#>-<short-slug>`, e.g. `12-zones-page`.
-- **When an issue starts, plan its showcase** with the `plan-showcase` skill in
-  [.claude/skills/plan-showcase](.claude/skills/plan-showcase/SKILL.md): the evidence its PR will
-  show, posted on the issue before any code. See [docs/Showcase.md](docs/Showcase.md).
+- **The cycle comes from [ptah](https://github.com/gregunderwood/ptah)**: its plugin, declared in
+  [.claude/settings.json](.claude/settings.json), gives every session the rules and the five
+  skills below, and its tools run as `ptah`, configured by [ptah.config.json](ptah.config.json).
+  Both are pinned to the same ptah release, moved together. Install both once per machine:
+  `npm install -g github:gregunderwood/ptah#v0.8.1` and
+  `claude plugin install ptah@ptah --scope project`. ptah never runs in CI; its
+  `ptah doctor` runs in the local gate.
+  **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).
+- **When an issue starts, plan its showcase** with the `ptah:plan-showcase` skill: the evidence its
+  PR will show, posted on the issue before any code.
 - **Related issues share a milestone**, and each one closes from its own PR: one PR per step.
-- **Opening a PR follows the `open-pr` skill** in [.claude/skills/open-pr](.claude/skills/open-pr/SKILL.md):
-  the gate, the PR body, and capturing the evidence the showcase plan lists.
-- **Reviewing one follows the `review-round` skill** in [.claude/skills/review-round](.claude/skills/review-round/SKILL.md):
-  rated rounds, the evidence checked against the plan, until only nits remain, then a
-  `Nits addressed` clean-up with no further review.
-- **Then the `present` skill** in [.claude/skills/present](.claude/skills/present/SKILL.md) builds
-  the PR's deck from its plan and evidence.
+- **Opening a PR follows the `ptah:open-pr` skill**: the gate, the PR body, and capturing the
+  evidence the showcase plan lists.
+- **Reviewing one follows the `ptah:review-round` skill**: rated rounds, the evidence checked
+  against the plan, until only nits remain, then a `Nits addressed` clean-up with no further review.
+- **Then the `ptah:present` skill** builds the PR's deck from its plan and evidence.
+- **Last, the `ptah:handoff` skill** writes where the work stands, so a fresh session can pick it up.
 - **Merging is the user's call.** Do not merge your own PR; do not push to `main`.
 - Deploying to elantris from a branch is fine for a bench test; say so in the PR, because the
   box is then running code `main` does not have.
@@ -123,7 +139,8 @@ See [docs/Architecture.md](docs/Architecture.md) for full details.
   and actuates a relay at the other.
 - **Nx monorepo**: `apps/server` (NestJS), `apps/web` (Angular), `libs/domain` (shared contract),
   `apps/agent-linux` (the CPython node agent), `apps/agent-micropython` (the MicroPython node
-  agent), and `apps/broker` (Mosquitto's config and ACL).
+  agent), `apps/broker` (Mosquitto's config and ACL), and `apps/hub` with `apps/hub-web` (the
+  hub at tempestas.app, which signs people in and never reaches a relay).
 - **One seam to hardware**: the abstract `HardwareService`. Nothing outside `app/hardware/` may
   import `mqtt`. `HARDWARE_DRIVER=fake|mqtt` is what lets everything be built and tested with no
   Pi, no sidecar and no relays.

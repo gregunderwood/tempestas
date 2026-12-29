@@ -11,12 +11,12 @@ this file over that one.**
 
 ## The boxes
 
-| Host         | Board                           | OS                                   | Role                                                                                                                                                                              |
-| ------------ | ------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `elantris`   | Raspberry Pi 4B, arm64          | Debian 13 (trixie), headless         | The first node **and** the brain. `192.168.2.70`, user `gunderwood`, Wi-Fi (`wlan0`)                                                                                              |
-| `greenhouse` | Raspberry Pi 5                  | 32-bit userland                      | Runs the legacy Flask app on lights + fans. Later reflashed to arm64 and demoted to a node                                                                                        |
-| `patji`      | Raspberry Pi Zero W v1.1, ARMv6 | Raspberry Pi OS Lite 32-bit (trixie) | The [pumphouse](Pumphouse.md) node: DS18B20s, heater, heat tape. `192.168.2.40` by DHCP reservation                                                                               |
-| `braize`     | Raspberry Pi Pico W (RP2040)    | MicroPython                          | The crawlspace node: one DS18B20, heater, heat tape. `192.168.2.60` by DHCP reservation (MAC `28:cd:c1:0b:6d:8f`). See [MicroPython Agent](Infrastructure/MicroPython%20Agent.md) |
+| Host         | Board                           | OS                                   | Role                                                                                                                                                                               |
+| ------------ | ------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `elantris`   | Raspberry Pi 4B, arm64          | Debian 13 (trixie), headless         | The first node **and** the brain. `192.168.10.70`, user `gunderwood`, Wi-Fi (`wlan0`)                                                                                              |
+| `greenhouse` | Raspberry Pi 5                  | 32-bit userland                      | Runs the legacy Flask app on lights + fans. Later reflashed to arm64 and demoted to a node                                                                                         |
+| `patji`      | Raspberry Pi Zero W v1.1, ARMv6 | Raspberry Pi OS Lite 32-bit (trixie) | The [pumphouse](Pumphouse.md) node: DS18B20s, heater, heat tape. `192.168.10.40` by DHCP reservation                                                                               |
+| `braize`     | Raspberry Pi Pico W (RP2040)    | MicroPython                          | The crawlspace node: one DS18B20, heater, heat tape. `192.168.10.60` by DHCP reservation (MAC `28:cd:c1:0b:6d:8f`). See [MicroPython Agent](Infrastructure/MicroPython%20Agent.md) |
 
 Node-to-node TCP works (ports 22 and 80 open from elantris to greenhouse). **ICMP is filtered on
 both greenhouse and the Mac, so `ping` fails misleadingly** — that is not a connectivity problem.
@@ -572,10 +572,28 @@ Three checks, each of which catches this on its own:
 Measure in stable shade or after sunset. A greenhouse under direct solar gain is the worst condition
 for this, and it is exactly when somebody is most likely to be out there looking at it.
 
+## The chip's offset or a server calibration
+
+There are two places to correct a sensor, and they fix different things:
+
+- **The SCD4x's own `temperatureOffsetC`**, sent in the node's configuration, corrects the
+  **self-heating** of the board the chip sits on. The chip subtracts it before it derives relative
+  humidity, so humidity comes out right too. Use it once per installed sensor, at its equilibrium,
+  as above. It is about the mounting, so it moves with the board.
+- **A server calibration**, set on the Sensors page, adds an offset to what the server stores. Use
+  it to bring **several sensors into agreement** with each other or with a trusted one, for a
+  residual of a few tenths that remains after the chip's offset is right, and for a probe with no
+  offset of its own, such as a DS18B20. It touches only the metric it names: a temperature offset
+  does not recompute humidity, so a big temperature error belongs in the chip, not here.
+
+Fix the chip first, then calibrate on the server. A server offset near its ±5 °C bound means the
+chip's offset is wrong or the probe is in different air. How to do it in one glass of water is in
+[Calibrating sensors](Calibrating%20sensors.md).
+
 ## When to update this file
 
 - A device is added, moved, rewired, or its polarity or pin changes
 - A light fixture is rewired, or either the contactor or the MH relay module is changed
 - A node is added to the LAN, or an IP/hostname changes
-- A sensor is replaced, or its offset is re-tuned
+- A sensor is replaced, or its offset is re-tuned on the chip or on the server
 - A new build dependency is discovered on a fresh OS image

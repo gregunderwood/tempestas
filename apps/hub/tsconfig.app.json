@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "../../dist/out-tsc",
+    "module": "node20",
+    "moduleResolution": "node16",
+    "types": ["node"],
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "target": "es2022",
+    "lib": ["es2022"]
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "src/**/*.spec.ts",
+    "src/**/*.test.ts",
+    "src/testing/**",
+    "vitest.config.ts",
+    "src/migrations/round-trip/**",
+    "src/**/*.postgres.ts",
+    "vitest.round-trip.config.ts"
+  ]
+}

@@ -6,6 +6,7 @@ import type { Repository } from 'typeorm';
 import {
   AgentApp,
   ApiErrorCode,
+  DeviceRole,
   mqttTopics,
   NodeKind,
   NodeStatus,
@@ -25,13 +26,17 @@ import type { DeviceEntity } from '../devices/models';
 import type { SensorReadingEntity } from '../readings/models';
 import type { ZoneEntity } from '../zones/models';
 import { NodesService, ONLINE_SWEEP_INTERVAL_MS } from './nodes.service';
+import type { ZoneDepartureGuard } from './zone-departure-guard';
 import { NODE_OFFLINE_AFTER_MS } from './node-registry';
 import type { NodeEntity } from './models';
 import type { NodeUpdatesService } from './node-updates.service';
 import type { NodeConfigurationsService } from './node-configurations.service';
+import type { JoinedBoxes } from '../boxes/joined-boxes';
 import type { DevicesService } from '../devices/devices.service';
 import { EMPTY, Subject } from 'rxjs';
+import { AgentPackagesService } from '../agent-releases/agent-packages.service';
 import { AgentReleasesService } from '../agent-releases/agent-releases.service';
+import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
 import {
   makeAgentReleasesRoot,
   writeBundle,
@@ -50,6 +55,15 @@ const nodeConfigurationsWithNoHistory = {
   changes$: EMPTY,
   summarize: async () => new Map(),
 } as unknown as NodeConfigurationsService;
+
+const departuresAlwaysAllowed = {
+  assertAcknowledged: async () => undefined,
+} as unknown as ZoneDepartureGuard;
+
+const noBoxHasJoined = {
+  isJoined: async () => false,
+  finishJoining: vi.fn(),
+} as unknown as JoinedBoxes;
 
 const devicesWithNoChanges = {
   nodeChanges$: EMPTY,
@@ -82,6 +96,8 @@ function hello(overrides: Partial<NodeHello> = {}): NodeHello {
     configRevision: null,
     configId: null,
     takesConfig: false,
+    updatesThrough: null,
+    deadManS: null,
     receivedAt: AT,
     ...overrides,
   };
@@ -114,8 +130,11 @@ interface ServiceCollaborators {
   clock?: Clock;
   agentReleases?: AgentReleasesService;
   hardware?: HardwareService;
+  isLeader?: boolean;
+  zoneDepartures?: ZoneDepartureGuard;
   nodeConfigurations?: NodeConfigurationsService;
   devices?: DevicesService;
+  joinedBoxes?: JoinedBoxes;
 }
 
 function makeService(
@@ -125,8 +144,11 @@ function makeService(
     clock = new SystemClock(),
     agentReleases = new AgentReleasesService(NO_AGENT_RELEASES_DIRECTORY),
     hardware,
+    isLeader = true,
+    zoneDepartures = departuresAlwaysAllowed,
     nodeConfigurations = nodeConfigurationsWithNoHistory,
     devices = devicesWithNoChanges,
+    joinedBoxes = noBoxHasJoined,
   }: ServiceCollaborators = {},
 ) {
   const rows = [...initial];
@@ -188,7 +210,10 @@ function makeService(
     ),
   } as unknown as Repository<ZoneEntity>;
   const recordAcceptedHello = vi.fn();
-  const hardwareDouble = { recordAcceptedHello } as unknown as HardwareService;
+  const hardwareDouble = {
+    recordAcceptedHello,
+    isLeader,
+  } as unknown as HardwareService;
   const publishNodeState = vi.fn();
   const realtime = { publishNodeState } as unknown as RealtimeGateway;
 
@@ -200,10 +225,16 @@ function makeService(
     hardware ?? hardwareDouble,
     realtime,
     clock,
-    agentReleases,
+    new AgentUpdateSourcesService(
+      agentReleases,
+      new AgentPackagesService(new ConfigService({})),
+      new ConfigService({}),
+    ),
     nodeUpdatesWithNoHistory,
     nodeConfigurations,
     devices,
+    zoneDepartures,
+    joinedBoxes,
   );
   return {
     service,
@@ -226,6 +257,60 @@ describe('NodesService hello ingest', () => {
       status: NodeStatus.Pending,
       online: true,
       lastSeenAt: AT,
+    });
+  });
+
+  describe('a box whose login Add box made', () => {
+    function joinedBox(name: string) {
+      const finishJoining = vi.fn(async () => undefined);
+      return {
+        finishJoining,
+        joinedBoxes: {
+          isJoined: async (nodeName: string) => nodeName === name,
+          finishJoining,
+        } as unknown as JoinedBoxes,
+      };
+    }
+
+    it('is admitted at its first hello with no zone, and creates no device', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('bench-box');
+      const { service, rows, publishNodeState } = makeService([], [], {
+        joinedBoxes,
+      });
+
+      await service.handleHello(hello({ nodeId: 'bench-box' }));
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        slug: 'bench-box',
+        status: NodeStatus.Admitted,
+      });
+      expect(rows[0].zoneId ?? null).toBeNull();
+      expect(publishNodeState).toHaveBeenCalledTimes(1);
+      expect(finishJoining).toHaveBeenCalledWith('bench-box');
+    });
+
+    it('does not let another unknown node in with it', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('bench-box');
+      const { service, rows } = makeService([], [], { joinedBoxes });
+
+      await service.handleHello(hello({ nodeId: 'ghost' }));
+
+      expect(rows[0].status).toBe(NodeStatus.Pending);
+      expect(finishJoining).not.toHaveBeenCalled();
+    });
+
+    it('never re-admits a node an operator disabled', async () => {
+      const { joinedBoxes } = joinedBox('elantris');
+      const { service, rows } = makeService(
+        [node({ status: NodeStatus.Disabled })],
+        [],
+        { joinedBoxes },
+      );
+
+      await service.handleHello(hello());
+
+      expect(rows[0].status).toBe(NodeStatus.Disabled);
     });
   });
 
@@ -553,6 +638,106 @@ describe('NodesService sensor settings', () => {
   });
 });
 
+describe('NodesService dead-man', () => {
+  const ON_DEAD_MAN_CONTRACT = { ...CAPABILITIES, contractMinor: 7 };
+
+  function configurable(overrides: Partial<NodeEntity> = {}): NodeEntity {
+    return node({
+      takesConfig: true,
+      capabilities: ON_DEAD_MAN_CONTRACT,
+      deadManS: null,
+      ...overrides,
+    });
+  }
+
+  it.each([30, 600, 900])('stores %s s', async (deadManS) => {
+    const { service, rows } = makeService([configurable()]);
+
+    await service.update('node-uuid', { deadManS });
+
+    expect(rows[0].deadManS).toBe(deadManS);
+  });
+
+  it.each([10, 86_400, 60.5, '600'])(
+    'refuses %j before it is saved, naming the bounds',
+    async (deadManS) => {
+      const { service, rows } = makeService([configurable()]);
+
+      await expect(
+        service.update('node-uuid', { deadManS: deadManS as number }),
+      ).rejects.toMatchObject({
+        response: {
+          code: ApiErrorCode.ValidationFailed,
+          message: expect.stringMatching(/from 30 to 900/),
+        },
+      });
+      expect(rows[0].deadManS).toBeNull();
+    },
+  );
+
+  it.each([
+    ['takes no settings from the leader', { takesConfig: false }],
+    [
+      'predates the dead-man',
+      { capabilities: { ...CAPABILITIES, contractMinor: 6 } },
+    ],
+  ])('refuses one for a node that %s', async (_reason, overrides) => {
+    const { service, rows } = makeService([configurable(overrides)]);
+
+    await expect(
+      service.update('node-uuid', { deadManS: 600 }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: ApiErrorCode.ConfigurationNotSendable },
+    });
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('refuses to change one on a follower', async () => {
+    const { service, rows } = makeService([configurable()], [], {
+      isLeader: false,
+    });
+
+    await expect(
+      service.update('node-uuid', { deadManS: 600 }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.ControllerIsFollower },
+    });
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('clears one saved before the node was rolled back', async () => {
+    const { service, rows } = makeService([
+      configurable({
+        capabilities: { ...CAPABILITIES, contractMinor: 6 },
+        deadManS: 600,
+      }),
+    ]);
+
+    await service.update('node-uuid', { deadManS: null });
+
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('stores the one a node reports it runs, apart from the one chosen', async () => {
+    const { service, rows } = makeService([configurable({ deadManS: 600 })]);
+
+    await service.handleHello(hello({ deadManS: 30 }));
+
+    expect(rows[0]).toMatchObject({ deadManS: 600, runningDeadManS: 30 });
+  });
+
+  it('forgets the reported one once the node is rolled back to an agent that says none', async () => {
+    const { service, rows } = makeService([
+      configurable({ runningDeadManS: 600 }),
+    ]);
+
+    await service.handleHello(hello({ deadManS: null }));
+
+    expect(rows[0].runningDeadManS).toBeNull();
+  });
+});
+
 describe('NodesService admission lifecycle', () => {
   it('admits a pending node', async () => {
     const { service, rows } = makeService([
@@ -620,6 +805,141 @@ describe('NodesService admission lifecycle', () => {
       ConflictException,
     );
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe('NodesService zone changes on a follower', () => {
+  const otherZone = { id: 'zone-2' } as ZoneEntity;
+
+  it('refuses to move a node to another zone, which is policy', async () => {
+    const { service, rows } = makeService([node()], [otherZone], {
+      isLeader: false,
+    });
+
+    await expect(
+      service.update('node-uuid', { zoneId: 'zone-2' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: ApiErrorCode.ControllerIsFollower },
+    });
+    expect(rows[0].zoneId).toBe('zone-uuid');
+  });
+
+  it('refuses to admit a node into a zone', async () => {
+    const { service, rows } = makeService(
+      [node({ status: NodeStatus.Pending, zoneId: null })],
+      [otherZone],
+      { isLeader: false },
+    );
+
+    await expect(
+      service.admit('node-uuid', { zoneId: 'zone-2' }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.ControllerIsFollower },
+    });
+    expect(rows[0]).toMatchObject({ status: NodeStatus.Pending, zoneId: null });
+  });
+
+  it('still saves the fields a follower may set, with the zone unchanged', async () => {
+    const { service, rows } = makeService([node()], [otherZone], {
+      isLeader: false,
+    });
+
+    await service.update('node-uuid', {
+      zoneId: 'zone-uuid',
+      displayName: 'Bench',
+      location: 'Shed',
+    });
+
+    expect(rows[0]).toMatchObject({
+      zoneId: 'zone-uuid',
+      displayName: 'Bench',
+      location: 'Shed',
+    });
+  });
+});
+
+describe('NodesService zone changes that leave roles with no sensor', () => {
+  const otherZone = { id: 'zone-2' } as ZoneEntity;
+  const acknowledgement = {
+    zoneId: 'zone-uuid',
+    roles: [DeviceRole.Heater],
+  };
+
+  function refusingDepartures() {
+    const assertAcknowledged = vi.fn(async () => {
+      throw new ConflictException({
+        code: ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor,
+      });
+    });
+    return {
+      assertAcknowledged,
+      guard: { assertAcknowledged } as unknown as ZoneDepartureGuard,
+    };
+  }
+
+  it('asks the guard with the acknowledgement sent, and keeps the zone when it refuses', async () => {
+    const { assertAcknowledged, guard } = refusingDepartures();
+    const { service, rows } = makeService([node()], [otherZone], {
+      zoneDepartures: guard,
+    });
+
+    await expect(
+      service.update('node-uuid', {
+        zoneId: 'zone-2',
+        acknowledgedRolesLeftWithNoSensor: acknowledgement,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor },
+    });
+    expect(assertAcknowledged).toHaveBeenCalledWith(
+      expect.objectContaining({ zoneId: 'zone-uuid' }),
+      acknowledgement,
+    );
+    expect(rows[0].zoneId).toBe('zone-uuid');
+  });
+
+  it('refuses a follower first, before looking at what the move leaves', async () => {
+    const { assertAcknowledged, guard } = refusingDepartures();
+    const { service } = makeService([node()], [otherZone], {
+      isLeader: false,
+      zoneDepartures: guard,
+    });
+
+    await expect(
+      service.update('node-uuid', { zoneId: 'zone-2' }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.ControllerIsFollower },
+    });
+    expect(assertAcknowledged).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing when the zone does not change', async () => {
+    const { assertAcknowledged, guard } = refusingDepartures();
+    const { service } = makeService([node()], [otherZone], {
+      zoneDepartures: guard,
+    });
+
+    await service.update('node-uuid', {
+      zoneId: 'zone-uuid',
+      displayName: 'Bench',
+    });
+
+    expect(assertAcknowledged).not.toHaveBeenCalled();
+  });
+
+  it('checks an admit that moves an admitted node too', async () => {
+    const { guard } = refusingDepartures();
+    const { service, rows } = makeService([node()], [otherZone], {
+      zoneDepartures: guard,
+    });
+
+    await expect(
+      service.admit('node-uuid', { zoneId: 'zone-2' }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor },
+    });
+    expect(rows[0].zoneId).toBe('zone-uuid');
   });
 });
 

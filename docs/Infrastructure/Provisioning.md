@@ -7,9 +7,9 @@ two we have. Written from doing it to `greenhouse` on 2026-09-10; `elantris` was
 done earlier by hand.
 
 > [!note] Status
-> `greenhouse` is provisioned but **nothing is enabled**. It runs no tempestas
-> service yet - the legacy Flask app still owns its sensor and relays. See
-> [Multi-Controller](../Multi-Controller.md) for the cutover.
+> This is the hand provisioning, kept for elantris and as history. `greenhouse` was reimaged on
+> 2026-11-22 and renamed `taldain`, which since 2026-12-08 runs its own system installed from the
+> packages. Its identities are no longer on elantris's broker.
 
 ## The two boxes are not the same
 
@@ -265,19 +265,12 @@ it has now cost us twice.
 Use `-V mqttv5`, where a denial is `RC:135`:
 
 ```bash
-mosquitto_pub -h HOST -V mqttv5 -u greenhouse -P '...' -q 1 \
+mosquitto_pub -h HOST -V mqttv5 -u patji -P '...' -q 1 \
   -t tempestas/v1/node/elantris/gpio/set -m '{}' -d     # expect PUBACK RC:135
 ```
 
 Check both directions. An ACL that denies everything also passes a
 denial-only test.
-
-## Still outstanding for greenhouse
-
-- **Broker credentials on elantris.** Its mosquitto needs the `greenhouse` and
-  `tempestas-observer` identities added, and the updated ACL installed. Until
-  then greenhouse can authenticate with nobody.
-- Nothing enabled. The agent and server are installed and disabled.
 
 ## When to update this file
 

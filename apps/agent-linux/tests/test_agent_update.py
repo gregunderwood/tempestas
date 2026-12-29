@@ -26,6 +26,8 @@ from tempestas_agent.agent import (
     PENDING_RECORD_LOST,
     STOPPING,
 )
+from tempestas_agent.apt_installer import AptInstaller
+from tempestas_agent.apt_release_store import AptReleaseStore
 from tempestas_agent.release_installer import ReleaseInstaller, UpdateFailed
 from tempestas_agent.release_layout import PendingUpdate, UpdateOutcome
 from tempestas_agent.update_gate import GATE_SECONDS
@@ -44,6 +46,8 @@ def build_fresh_update(**overrides) -> bytes:
 
 class InlineInstaller:
     """Installs on the calling thread, so a test sees the outcome without waiting."""
+
+    updates_through = contract.UpdatesThrough.BUNDLE
 
     def __init__(self, failure: str | None = None):
         self.failure = failure
@@ -129,9 +133,10 @@ def test_says_why_it_cannot_update_when_not_installed_from_a_release(monkeypatch
     assert update_statuses(agent) == [(contract.UpdateState.FAILED, NOT_INSTALLED_FROM_A_RELEASE)]
 
 
-def test_a_packaged_agent_says_it_updates_through_apt(monkeypatch):
+def test_a_packaged_agent_says_it_updates_through_apt(monkeypatch, tmp_path):
     monkeypatch.setattr("tempestas_agent.agent.is_installed_from_a_package", lambda: True)
     agent, _ = make_agent()
+    agent.installer = AptInstaller(AptReleaseStore(state=tmp_path))
     agent.on_heartbeat(HEARTBEAT)
 
     agent.on_update(build_fresh_update(), is_retained=False)

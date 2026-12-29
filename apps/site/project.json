@@ -1,0 +1,51 @@
+{
+  "name": "site",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/site/src",
+  "tags": ["type:site", "scope:site"],
+  "targets": {
+    "install": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund",
+        "cwd": "apps/site"
+      }
+    },
+    "lint": {
+      "dependsOn": ["install"]
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["install"],
+      "inputs": ["default"],
+      "options": { "command": "npx astro check", "cwd": "apps/site" }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["install"],
+      "inputs": ["default"],
+      "options": { "command": "npx vitest run", "cwd": "apps/site" }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["install"],
+      "inputs": ["default"],
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "commands": ["npx astro build", "node scripts/check-links.mjs dist"],
+        "parallel": false,
+        "cwd": "apps/site"
+      }
+    },
+    "serve": {
+      "continuous": true,
+      "executor": "nx:run-commands",
+      "dependsOn": ["install"],
+      "options": { "command": "npx astro dev", "cwd": "apps/site" }
+    }
+  }
+}

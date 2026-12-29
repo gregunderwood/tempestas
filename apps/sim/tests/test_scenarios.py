@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tempestas_sim import scenario_runner
+from tempestas_sim.environment_plan import plan_environment
 from tempestas_sim.expectations import (
     LEADER,
     STATUS_FAILED,
@@ -23,8 +24,11 @@ from tempestas_sim.expectations import (
     RulesSighting,
     appoint_judges,
 )
+from tempestas_sim.heated_zones import load_heated_zones
 from tempestas_sim.scenario import (
+    EXPECT_NO_RELAY_CHANGES,
     LOCAL_TZ,
+    Scenario,
     ScenarioError,
     load_scenario,
     name_nodes_by_slug,
@@ -35,6 +39,10 @@ from tempestas_sim.scenario_runner import (
     EXIT_FAILED,
     EXIT_PASSED,
     EXIT_REFUSED,
+    GREENHOUSE_MODEL,
+    HEATED_ZONES_MODEL,
+    POLL_SECONDS,
+    SECONDS_PER_MINUTE,
     BrokerLook,
     ScenarioRun,
     describe_event_request,
@@ -42,6 +50,8 @@ from tempestas_sim.scenario_runner import (
     read_observation,
 )
 from tempestas_sim.site_nodes import SiteNodes
+from tempestas_sim.site_snapshot import read_site_snapshot
+from tempestas_sim.world import Model, World
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[3] / "tools" / "sandbox" / "scenarios"
 BURNER = ("greenhouse", "co2_generator")
@@ -726,6 +736,98 @@ def test_no_relay_changes_fails_when_the_timeline_ends_inside_its_window() -> No
     verdict = judge_after_node_goes(NO_RELAY_CHANGES, [observe(1.9), observe(3)])
     assert verdict.status == STATUS_FAILED
     assert "before its 2-minute window closed" in verdict.detail
+
+
+SCENARIOS_WATCHING_EVERY_RELAY = [
+    scenario
+    for scenario in map(load_scenario, sorted(SCENARIOS_DIR.glob("*.toml")))
+    if any(expectation.kind == EXPECT_NO_RELAY_CHANGES for expectation in scenario.expectations)
+]
+LOOKS_BETWEEN_A_CLOSED_WINDOW_AND_THE_NEXT_EVENT = 3
+
+watching_every_relay = pytest.mark.parametrize(
+    "scenario", SCENARIOS_WATCHING_EVERY_RELAY, ids=lambda scenario: scenario.name
+)
+
+
+def read_thermostat_rules_by_zone() -> dict[str, dict[str, dict]]:
+    """The rules that switch each heated zone's relays on the sample site, by zone and role."""
+    heated_zones = load_heated_zones(HEATED_ZONES_MODEL)
+    return {
+        zone["slug"]: {
+            role: zone["rules_config"]["rules"][role]
+            for role in zone["rules_config"]["enabledRoles"]
+        }
+        for zone in read_site_snapshot(SAMPLE_SITE).zones
+        if zone["slug"] in heated_zones
+    }
+
+
+def build_sample_world() -> World:
+    """No line is written, so every normally closed contact heats, as it does after start-up."""
+    model = Model.load(GREENHOUSE_MODEL)
+    heated_zones = load_heated_zones(HEATED_ZONES_MODEL)
+    plan = plan_environment(read_site_snapshot(SAMPLE_SITE), model, heated_zones)
+    return World(
+        plan.extend_model(model),
+        plan.fixtures,
+        air=plan.air,
+        heated_zones=plan.extend_heated_zones(heated_zones),
+    )
+
+
+def list_zone_temps_while_heated(scenario: Scenario, zone: str) -> list[float]:
+    world = build_sample_world()
+    world.set_conditions(heated_zone_temps_c=scenario.conditions.heated_zones)
+    step_minutes = POLL_SECONDS / SECONDS_PER_MINUTE
+    start_minute_of_day = scenario.start.hour * 60 + scenario.start.minute
+    temps_c = [world.heated_zone_temps_c[zone]]
+    minute = 0.0
+    while minute < scenario.duration_minutes:
+        world.set_outdoor_temp(scenario.calculate_outdoor_c(minute))
+        world.step(step_minutes, start_minute_of_day + minute)
+        minute += step_minutes
+        temps_c.append(world.heated_zone_temps_c[zone])
+    return temps_c
+
+
+def test_the_scenarios_that_watch_every_relay_are_the_ones_checked() -> None:
+    names = {scenario.name for scenario in SCENARIOS_WATCHING_EVERY_RELAY}
+    assert {"node-killed", "broker-restart"} <= names
+
+
+@watching_every_relay
+def test_a_scenario_watching_every_relay_keeps_each_heated_zone_calling_for_heat(
+    scenario: Scenario,
+) -> None:
+    for zone, rules in read_thermostat_rules_by_zone().items():
+        assert zone in scenario.conditions.heated_zones, (
+            f"{zone} starts at whatever temperature start-up left it at, so its rules may switch"
+        )
+        warmest_c = max(list_zone_temps_while_heated(scenario, zone))
+        for role, rule in rules.items():
+            assert warmest_c < rule["onAtC"], (
+                f"{zone} reaches {warmest_c:.2f} C, where its {role} may rest"
+            )
+
+
+@watching_every_relay
+def test_no_event_falls_where_a_watch_over_every_relay_is_closing(scenario: Scenario) -> None:
+    """The first look past the close decides, and a returning node claims its lines at failsafe."""
+    margin_minutes = (
+        LOOKS_BETWEEN_A_CLOSED_WINDOW_AND_THE_NEXT_EVENT * POLL_SECONDS / SECONDS_PER_MINUTE
+    )
+    for expectation in scenario.expectations:
+        if expectation.kind != EXPECT_NO_RELAY_CHANGES:
+            continue
+        opens_at = scenario.find_minute_of(expectation.after)
+        closes_at = opens_at + expectation.settings["for_minutes"]
+        events_as_it_closes = [
+            event.name
+            for event in scenario.events
+            if opens_at < event.at_minutes < closes_at + margin_minutes
+        ]
+        assert events_as_it_closes == []
 
 
 def evaluated(utc_time: str, local_minutes: int) -> RulesSighting:

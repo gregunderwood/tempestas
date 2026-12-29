@@ -1,3 +1,8 @@
+import { WaitingBoxEntity } from './boxes/models';
+import {
+  SensorCalibrationChangeEntity,
+  SensorCalibrationEntity,
+} from './calibrations/models';
 import { DeviceEntity, PinTransitionEntity } from './devices/models';
 import {
   NodeConfigurationEntity,
@@ -18,4 +23,7 @@ export const ENTITIES = [
   PinTransitionEntity,
   SensorReadingEntity,
   StaleSensorPeriodEntity,
+  SensorCalibrationEntity,
+  SensorCalibrationChangeEntity,
+  WaitingBoxEntity,
 ];

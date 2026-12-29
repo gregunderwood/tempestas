@@ -21,6 +21,9 @@ import {
   type SamplePayload,
   type StatusPayload,
   type UpdateCommandPayload,
+  type AptUpdateCommandPayload,
+  type BundleUpdateCommandPayload,
+  isUpdatesThrough,
   type UpdateStatusPayload,
 } from '@tempestas/domain';
 import type {
@@ -234,6 +237,10 @@ export function decodeHello(
       configRevision: readConfigRevision(payload.configRevision),
       configId: readConfigId(payload.configId),
       takesConfig: payload.takesConfig === true,
+      updatesThrough: isUpdatesThrough(payload.updatesThrough)
+        ? payload.updatesThrough
+        : null,
+      deadManS: readDeadMan(payload.deadManS),
       receivedAt,
     },
   };
@@ -241,6 +248,12 @@ export function decodeHello(
 
 function readConfigRevision(revision: unknown): number | null {
   return isPositiveWholeNumber(revision) ? revision : null;
+}
+
+function readDeadMan(deadManS: unknown): number | null {
+  const isDuration =
+    typeof deadManS === 'number' && Number.isFinite(deadManS) && deadManS >= 0;
+  return isDuration ? deadManS : null;
 }
 
 function readConfigId(configId: unknown): string | null {
@@ -499,6 +512,19 @@ export function buildUpdate(
     expiresAt: new Date(seed.now.getTime() + ttlMs).toISOString(),
     app: order.app,
     version: order.version,
+    ...describeUpdateSource(order),
+  };
+}
+
+function describeUpdateSource(
+  order: UpdateOrder,
+):
+  | Pick<AptUpdateCommandPayload, 'through'>
+  | Pick<BundleUpdateCommandPayload, 'manifestUrl' | 'manifestSha256'> {
+  if ('through' in order) {
+    return { through: order.through };
+  }
+  return {
     manifestUrl: order.manifestUrl,
     manifestSha256: order.manifestSha256,
   };
@@ -520,6 +546,7 @@ export function buildNodeConfig(
     revision: order.revision,
     sensor: order.sensor,
     lines: order.lines,
+    ...(order.deadManS === null ? {} : { deadManS: order.deadManS }),
   };
 }
 

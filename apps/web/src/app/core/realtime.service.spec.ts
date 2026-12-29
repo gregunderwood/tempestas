@@ -1,6 +1,7 @@
 import {
   REALTIME_EVENTS,
   type Node,
+  type Zone,
   type SystemStatus,
 } from '@tempestas/domain';
 import { measureServerClockOffset, RealtimeService } from './realtime.service';
@@ -31,6 +32,7 @@ function statusSentAt(sentAt: string): SystemStatus {
     at: '2026-11-20T21:13:55.000Z',
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],
@@ -40,6 +42,7 @@ function statusSentAt(sentAt: string): SystemStatus {
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: '2026-11-20T21:13:55.000Z',
+    release: null,
     sentAt,
   };
 }
@@ -106,7 +109,18 @@ describe('RealtimeService', () => {
     fakeSocket.emitFromServer(REALTIME_EVENTS.nodeState, patji);
 
     expect(realtime.nodePushes().get('patji-id')).toEqual({
-      node: patji,
+      entity: patji,
+      receivedAt: Date.now(),
+    });
+  });
+
+  it('keeps the newest pushed state of each zone, with when it arrived', () => {
+    const seedRoom = { id: 'seed-room-id', slug: 'seed-room' } as Zone;
+
+    fakeSocket.emitFromServer(REALTIME_EVENTS.zoneState, seedRoom);
+
+    expect(realtime.zonePushes().get('seed-room-id')).toEqual({
+      entity: seedRoom,
       receivedAt: Date.now(),
     });
   });

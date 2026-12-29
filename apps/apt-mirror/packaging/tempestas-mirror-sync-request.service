@@ -1,0 +1,15 @@
+# Started by tempestas-mirror-sync-request.path; it starts tempestas-mirror-sync and nothing else.
+
+[Unit]
+Description=Start the tempestas mirror's sync the app asked for
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%%20Mirror.md
+# Every run takes its request away first, so it cannot loop; a start limit would leave the watcher failed.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tempestas/mirror/take-sync-request
+PrivateTmp=yes
+ProtectHome=yes
+StandardOutput=journal
+StandardError=journal

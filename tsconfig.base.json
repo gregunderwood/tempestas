@@ -15,8 +15,11 @@
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
     "paths": {
+      "@tempestas/box-upgrade": ["libs/box-upgrade/src/index.ts"],
       "@tempestas/domain": ["libs/domain/src/index.ts"],
-      "@tempestas/showcase/*": ["tools/showcase/*"]
+      "@tempestas/release-source": ["libs/release-source/src/index.ts"],
+      "@tempestas/system-upgrade": ["libs/system-upgrade/src/index.ts"],
+      "@tempestas/upgrade-ui": ["libs/upgrade-ui/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

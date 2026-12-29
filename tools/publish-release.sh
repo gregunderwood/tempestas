@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tools/publish-release.sh <tag> <signed release folder> <public key>
 # Publishes the folder as the tag's GitHub Release, a pre-release for a tag with a -, once its draft downloads and verifies.
+# packaging/release-notes/v<version>.md, when there is one for the tag's version, goes ahead of GitHub's generated notes.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -11,6 +12,7 @@ TAG="${1:?$USAGE}"
 RELEASE_FOLDER="${2:?$USAGE}"
 PUBLIC_KEY="${3:?$USAGE}"
 FINAL_RELEASE_TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+$'
+RELEASE_NOTES_FOLDER="$HERE/packaging/release-notes"
 
 source "$HERE/tools/lib/release-files.sh"
 
@@ -24,8 +26,18 @@ find_previous_final_tag() {
     grep -E "$FINAL_RELEASE_TAG_PATTERN" | grep -vxF -- "$TAG" | head -n 1 || true
 }
 
+# A release's candidates carry its notes too, so a box moved to one is told the same.
+find_leading_notes() {
+  local notes_file="$RELEASE_NOTES_FOLDER/${TAG%%-*}.md"
+  if [ -f "$notes_file" ]; then
+    echo --notes-file
+    echo "$notes_file"
+  fi
+}
+
 build_release_options() {
   local previous_final_tag
+  find_leading_notes
   if is_prerelease; then
     echo --prerelease
     return

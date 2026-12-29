@@ -8,7 +8,7 @@ kind = "rpi"
 deadman_s = 600.0
 
 [mqtt]
-url = "mqtt://192.168.2.70:1883"
+url = "mqtt://192.168.10.70:1883"
 
 [sensor]
 kind = "ds18b20"

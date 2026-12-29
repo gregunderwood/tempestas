@@ -3,6 +3,9 @@ set -e
 
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload || true
+  if [ "$1" = remove ]; then
+    systemctl reset-failed tempestas-agent.service tempestas-agent-update-rollback.service 2>/dev/null || true
+  fi
 fi
 
 # The leader's saved settings for this node go with a purge, never with a plain remove.

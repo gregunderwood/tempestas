@@ -1,11 +1,15 @@
 import {
+  BoxKind,
   DeviceRole,
   NodeKind,
   NodeStatus,
+  type BoxKindOffer,
   type DayNightStats,
+  type HubSiteContext,
   type Node,
   type NoProgressControl,
   type Reading,
+  type ReleaseStatus,
   type StuckOnControl,
   type SystemStatus,
   type Zone,
@@ -14,7 +18,7 @@ import {
   NO_UPDATE_SUMMARY,
 } from '@tempestas/domain';
 
-export const NODE_SLUG = 'elantris';
+export const NODE_SLUG = 'north-pi';
 export const NODE_DISPLAY_NAME = 'Greenhouse controller';
 export const ZONE_DISPLAY_NAME = 'Greenhouse';
 const SENSOR_ID = 'scd4x';
@@ -30,7 +34,7 @@ const BURNER_CO2_RISE_PPM = 46;
 
 export function buildNode(): Node {
   return {
-    id: 'node-elantris',
+    id: `node-${NODE_SLUG}`,
     slug: NODE_SLUG,
     displayName: NODE_DISPLAY_NAME,
     location: 'Greenhouse',
@@ -74,6 +78,42 @@ export function buildNode(): Node {
   };
 }
 
+/** Takes the leader's settings, but its agent predates a dead-man set from the web. */
+export function buildNodeOnOlderAgent(chosenDeadManS: number | null): Node {
+  const node = buildNode();
+  return {
+    ...node,
+    agentVersion: '1.6.1',
+    availableUpdate: '1.7.0',
+    contractStanding: 'behind',
+    capabilities: { ...node.capabilities, contractMinor: 6 },
+    configuration: {
+      ...NO_CONFIGURATION_SUMMARY,
+      takesConfig: true,
+      sensor: { kind: 'scd4x' },
+      lines: [
+        {
+          deviceId: 'device-heater',
+          deviceName: 'Heater',
+          pin: 5,
+          onLevel: 1,
+          isOnWhenCutOff: true,
+          failsafe: 1,
+        },
+        {
+          deviceId: 'device-heat-tape',
+          deviceName: 'Heat tape',
+          pin: 6,
+          onLevel: 1,
+          isOnWhenCutOff: true,
+          failsafe: 1,
+        },
+      ],
+      deadMan: { chosenS: chosenDeadManS, runningS: null, isSettable: false },
+    },
+  };
+}
+
 export function buildReading(now: Date): Reading {
   return {
     id: 'reading-1',
@@ -103,11 +143,16 @@ function probeLastReadAt(now: Date): string {
   return new Date(now.getTime() - PROBE_QUIET_FOR_MILLISECONDS).toISOString();
 }
 
+export function buildBoxKindOffers(): BoxKindOffer[] {
+  return [{ kind: BoxKind.Agent, label: 'Agent', unavailableReason: null }];
+}
+
 export function buildSystemStatus(now: Date): SystemStatus {
   return {
     at: now.toISOString(),
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [
       {
         nodeId: NODE_SLUG,
@@ -130,9 +175,104 @@ export function buildSystemStatus(now: Date): SystemStatus {
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: null,
+    release: buildReleaseStatus(now),
     sentAt: now.toISOString(),
   };
 }
+
+export function buildReleaseStatus(now: Date): ReleaseStatus {
+  return {
+    runningVersion: '0.4.0',
+    available: {
+      version: '0.5.0',
+      signedAt: now.toISOString(),
+      notes: 'Heaters now say why they are on.',
+      packages: [
+        { name: 'tempestas-agent', version: '1.6.1' },
+        { name: 'tempestas-server', version: '0.5.0' },
+      ],
+      hubContractRange: null,
+    },
+    isNewerAvailable: true,
+    sourceProblem: null,
+    readAt: now.toISOString(),
+    mirrorSync: {
+      outcome: 'synced',
+      message:
+        'Serving v0.5.0: 2 packages, each checked against its signed index.',
+      attemptedAt: now.toISOString(),
+      lastSyncedAt: now.toISOString(),
+    },
+    lastUpgrade: null,
+    isUpgradeRunning: false,
+    pendingUpgrade: null,
+    upgradeUnit: null,
+    unitFirstUpgrade: null,
+  };
+}
+
+export const FAILED_UPGRADE_REASON =
+  "E: Version '0.5.0' for 'tempestas-server' was not found";
+
+// apt stops before it changes anything, so the box still runs what it had; the fake driver's stack has no apt to fail.
+export function buildSystemStatusAfterFailedUpgrade(now: Date): SystemStatus {
+  const status = buildSystemStatus(now);
+  return {
+    ...status,
+    release: {
+      ...buildReleaseStatus(now),
+      lastUpgrade: {
+        request: 'system-3b1e0c4a',
+        release: '0.5.0',
+        package: null,
+        version: null,
+        state: 'failed',
+        reason: FAILED_UPGRADE_REASON,
+        packages: [
+          {
+            package: 'tempestas-server',
+            previousVersion: '0.4.0',
+            version: '0.5.0',
+            installedVersion: '0.4.0',
+          },
+        ],
+        updatedAt: now.toISOString(),
+      },
+    },
+  };
+}
+
+// v0.4.0's unit's own words for a release request, which it reads as a package named release.
+export const OLD_UNIT_REFUSAL_REASON =
+  'Only a tempestas package can be upgraded.';
+
+// The server could not read the unit's version, so it asked for the release, and v0.4.0's unit refused it.
+export function buildSystemStatusAfterOldUnitRefusal(now: Date): SystemStatus {
+  const status = buildSystemStatus(now);
+  return {
+    ...status,
+    release: {
+      ...buildReleaseStatus(now),
+      upgradeUnit: { version: null, predatesReleaseRequests: false },
+      lastUpgrade: {
+        request: 'system-3b1e0c4a',
+        release: null,
+        package: null,
+        version: null,
+        state: 'refused',
+        reason: OLD_UNIT_REFUSAL_REASON,
+        packages: [],
+        updatedAt: now.toISOString(),
+      },
+    },
+  };
+}
+
+export const HUB_SITE_CONTEXT: HubSiteContext = {
+  site: { slug: 'north-greenhouse', displayName: 'North greenhouse' },
+  allSitesAddress: 'https://hub.tempestas.invalid/sites',
+  otherSites: [],
+};
 
 // The fake driver's relays always obey, so a burner running against its command is only reached here.
 export function buildSystemStatusWithBurnerStuckOn(now: Date): SystemStatus {

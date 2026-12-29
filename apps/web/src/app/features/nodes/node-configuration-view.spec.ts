@@ -43,6 +43,7 @@ describe('the request a configuration card sends', () => {
     expect(buildConfigurationRequest(summary)).toEqual({
       sensor: { kind: 'scd4x' },
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: null,
     });
   });
 });

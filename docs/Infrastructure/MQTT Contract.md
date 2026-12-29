@@ -86,7 +86,7 @@ node whose minor differs from the server's as behind or ahead; it does not degra
 An agent's minor says what it accepts, not what its mirror knows. It raises its minor only once it
 handles that minor's commands, so it may sit behind `MQTT_CONTRACT_MINOR` but never ahead, and the
 contract-match tests allow exactly that. A node on minor 1 or later takes `update`, and one on
-minor 5 or later takes `config`.
+minor 5 or later takes `config`. One on minor 7 or later takes a dead-man in it.
 
 The patch counts that agent's commits since the contract version last changed, including its list
 of files to ship, `agent-files.sh`, so every change to what an agent runs raises it, in order,
@@ -129,7 +129,10 @@ interface MqttEnvelope {
   or on saved settings it could not wholly apply. Each leader numbers its own revisions, so only
   the `id` says whose they are. It carries `takesConfig` too, true when the node takes its
   settings from the leader, so the leader offers its pins only to a node that will claim them.
-  See [Nodes](Nodes.md).
+  See [Nodes](Nodes.md). From 1.6 it carries `updatesThrough`: `apt` for an agent installed from
+  the package, `bundle` for one on a release layout, `hand` for neither. An agent before 1.6 says
+  nothing, and is offered bundles as before. From 1.7 it carries `deadManS`, the seconds without a
+  controller heartbeat after which the node fails its lines safe, `null` when it runs none that ends.
 - **`sample`** — per-measurement `{ value, valid, unit, reason? }` plus a `sensorStatus`. A node
   reports `valid: false, value: null` and **never** substitutes a last-known-good value.
 - **`gpio/set`** — `id`, `issuedBy`, `expiresAt`, and `lines: [{ pin, level, label? }]`.
@@ -139,7 +142,9 @@ interface MqttEnvelope {
   [Level-triggered, not edge-triggered](#level-triggered-not-edge-triggered) describes. An agent
   from before the removal still subscribes to it, which is harmless: nothing publishes there.
 - **`gpio/state/{pin}`** — `level` and a `known` flag. Retained, so a reconnecting server learns the
-  world without commanding it.
+  world without commanding it. A node clears it, with an empty retained message, for a line its
+  new settings no longer claim; the server then forgets that pin's last level, and never warns
+  about the empty payload, which arrives without the retain flag to a subscriber already connected.
 - **`gpio/result`** — per-line `requested` / `readback` / `ok`. A `setPin` resolves only on a
   successful readback; the caller must not persist a state change otherwise.
 - **`control/heartbeat`** — `controller` and `epoch`, every 5 s from the leader to every node it
@@ -153,13 +158,13 @@ interface MqttEnvelope {
   `null` again after a restart until each node says `hello`, and stays after a node is deleted.
 - **`alarm`** — an `AlarmCode` plus severity. Never retained: a retained alarm resurrects a cleared
   fault.
-- **`update`** (1.1) — `id`, `issuedBy`, `expiresAt`, `app`, `version`, `manifestUrl`,
-  `manifestSha256`. Tells a node to install a version of its own agent. See
-  [the update command](#the-update-command).
+- **`update`** (1.1) — `id`, `issuedBy`, `expiresAt`, `app`, `version`, and either
+  `manifestUrl` and `manifestSha256` for a bundle, or from 1.6 `through: "apt"`. Tells a node to
+  install a version of its own agent. See [the update command](#the-update-command).
 - **`update/status`** (1.1) — the command's `id`, a `state` and an optional `reason`. Not retained:
   the server keeps the history, and a retained `healthy` would describe an update long gone.
 - **`config`** (1.5) — `id`, `issuedBy`, `expiresAt`, the leader's `revision`, a `sensor` and the
-  `lines` with their failsafe levels. The node's whole configuration, replacing the last. See
+  `lines` with their failsafe levels, and from 1.7 an optional `deadManS`. The node's whole configuration, replacing the last. See
   [the config command](#the-config-command).
 - **`config/result`** (1.5) — the command's `id` and `revision`, `accepted`, and when refused a
   `reason` and `refusedPins: [{ pin, reason }]`. Saved settings the node could not wholly apply
@@ -182,14 +187,23 @@ the code on a node that drives a burner relay, so it is a command in every sense
 server is its only legitimate publisher, it expires, and it is never retained.
 
 ```ts
-interface UpdateCommandPayload extends MqttEnvelope {
+interface UpdateCommandFields extends MqttEnvelope {
   id: string;
   issuedBy: string;
   expiresAt: string;
   app: AgentApp; // 'agent-linux' | 'agent-micropython'
-  version: string; // <contract major>.<contract minor>.<patch>
+  version: string; // <contract major>.<contract minor>.<patch>, with -dev+<commit> for a bench build
+}
+
+interface BundleUpdateCommandPayload extends UpdateCommandFields {
+  through?: 'bundle'; // absent before 1.6
   manifestUrl: string; // http(s)
   manifestSha256: string; // 64 lowercase hex digits
+}
+
+// 1.6: the version only; apt checks the mirror's signed index and each package's hash.
+interface AptUpdateCommandPayload extends UpdateCommandFields {
+  through: 'apt';
 }
 ```
 
@@ -210,6 +224,7 @@ each agent's own judge must agree with its spec.
 | `app` is not the agent this node runs          | `update/status` `failed`, with a reason |
 | `version` is for another contract major        | `update/status` `failed`, with a reason |
 | a non-http(s) `manifestUrl`, a malformed hash  | `update/status` `failed`, with a reason |
+| an unknown `through`                           | `update/status` `failed`, with a reason |
 
 These are the `gpio/set` rules with one difference: a node with no bound controller yet takes
 `gpio/set` from any issuer, but refuses every `update`. Replacing code can wait the few seconds until
@@ -222,6 +237,13 @@ the server to move first.
 Integrity rests on two hashes: `manifestSha256` arrives in a command only the server can publish,
 and the manifest it pins carries a sha256 for every file. The bundles are not signed. How the server
 builds and serves them is in [Deploys](Deploys.md#agent-release-bundles).
+
+An apt update carries no hash: the node asks its root upgrade unit for that version of
+`tempestas-agent`, and apt installs it only from an index signed by the release key, with every
+package matching its hash ([Upgrades](Upgrades.md)). Whether a node can take each kind is its own
+call once the order is judged: an agent installed from the package refuses a bundle, and one that
+was not refuses an apt update, each with `failed` and a reason. The server sends each node only the
+kind its `hello` names.
 
 Once accepted, the node reports its progress on `update/status`, keyed by the command's `id`:
 
@@ -263,6 +285,7 @@ interface NodeConfigPayload extends MqttEnvelope {
   revision: number; // the leader's count, reported back in hello with this id; the node does not order by it
   sensor: { kind: 'none' | 'scd4x' | 'ds18b20' | 'simulated'; sensorId?; sampleIntervalS?; temperatureOffsetC?; altitudeM?; probes? };
   lines: { pin: number; failsafe: 0 | 1 }[]; // no default level: the person chooses it
+  deadManS?: number; // 1.7: 30 to 900 whole seconds; absent for the agent's default
 }
 ```
 
@@ -273,11 +296,18 @@ interface NodeConfigPayload extends MqttEnvelope {
 | one before any controller is bound                                                                                                                       | nothing: it waits, like `update`                               |
 | one while `agent.toml` configures it                                                                                                                     | `config/result` refused: `agent.toml` wins                     |
 | a pin off the header (BCM 2–27), BCM 2 or 3 while I2C is on or for an SCD4x, the 1-wire pin while 1-wire is on or for a DS18B20, a pin twice             | `config/result` refused, naming each pin                       |
-| a line with no failsafe level, an unknown field, a value `agent.toml` would refuse                                                                       | `config/result` refused, with a reason                         |
+| a line with no failsafe level, an unknown field in the sensor, a probe or a line, a value `agent.toml` would refuse                                      | `config/result` refused, with a reason                         |
 | one it accepts                                                                                                                                           | saves it, `config/result` accepted, restarts                   |
 | settings it already runs, whatever their revision                                                                                                        | `config/result` accepted, revision and id recorded, no restart |
 | a change within 75 s of its last restart into the leader's settings                                                                                      | `config/result` refused: send it again later                   |
+| a `deadManS` that is not a whole number from 30 to 900                                                                                                   | `config/result` refused, with a reason                         |
 | a sample interval outside 5–15 s, an offset or altitude out of bounds, a `sensorId` that is not a topic segment, a simulated sensor on a production node | `config/result` refused, with a reason                         |
+
+⚠ **An unknown field at the top level is ignored, not refused.** Only the fields inside the sensor, its
+probes and each line are checked for ones the agent does not know. So an agent on 1.5 or 1.6 sent a
+`deadManS` answers `accepted` and goes on failing safe after 30 s. Nothing it sends would show that,
+so the leader sends the field only to a node whose `contractMinor` is 7 or more, and any later
+addition at the top level needs the same gate.
 
 The Linux agent saves an accepted configuration in `/var/lib/tempestas/agent/node-config.json`,
 whole or not at all, and restarts to apply it. At every start it reads `agent.toml` if there is
@@ -449,10 +479,10 @@ retained, naming that environment, `{"schema":"brokerEnvironment/1","environment
 is written by an identity only that broker has, `tempestas-<name>-broker`, and a virtual server
 will not start on a broker whose marker does not name its own environment. No production identity
 may write that topic, so a real broker can never carry a marker. Some may read it
-(`greenhouse-server` and `tempestas-observer` read `tempestas/v1/#`), so a virtual server given
-their copied credentials subscribes on a real broker and is refused when no marker arrives. Never
-grant `write` or `readwrite` on a pattern that covers it in `tempestas.acl`; a spec fails if one
-does. The grants live in
+(`tempestas-observer`, and on a packaged system `tempestas-follower-server`, read `tempestas/v1/#`),
+so a virtual server given their copied credentials subscribes on a real broker and is refused when
+no marker arrives. Never grant `write` or `readwrite` on a pattern that covers it in
+`tempestas.acl`; a spec fails if one does. The grants live in
 [../../tools/sandbox/conf/virtual-environment.acl](../../tools/sandbox/conf/virtual-environment.acl),
 which the sandbox fills in with its name and appends to the production ACL; never copy them into
 `tempestas.acl`.

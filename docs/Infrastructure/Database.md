@@ -21,9 +21,12 @@ Local development runs Postgres in Docker on port **5433**. Production on the Pi
 ## The schema
 
 ```
-zones ──┬── nodes ──┬── devices          UNIQUE (node_id, gpio)
-        │           └── sensor_readings  UNIQUE (node_id, sensor_id, boot_id, node_seq)
+zones ──┬── nodes ──┬── devices                     UNIQUE (node_id, gpio)
+        │           ├── sensor_readings             UNIQUE (node_id, sensor_id, boot_id, node_seq)
+        │           ├── sensor_calibrations         UNIQUE (node_id, sensor_id, metric)
+        │           └── sensor_calibration_changes
         └── devices (zone_id)
+waiting_boxes                                       UNIQUE (name), UNIQUE (code_hash)
 ```
 
 FK creation order is `zones → nodes → devices → sensor_readings`.
@@ -51,6 +54,8 @@ across a restart of the _server_ too.
 
 `sensor_settings` (jsonb) is the sensor the leader sends the node, checked against the agent's own
 limits before it is saved. `takes_config` says whether the node takes settings from the leader.
+`dead_man_s` is the dead-man a person chose, null for the agent's default, and `running_dead_man_s`
+the one the node's hello last reported, null from an agent before contract 1.7.
 `config_revision` and `config_id` are the revision and command id of the leader's configuration
 its hello last named, both null when it runs none. `config_id` is what ties the node to a row of
 `node_configurations`, since each database numbers its own revisions. `settings_problem` is its
@@ -59,7 +64,7 @@ last `SETTINGS_NOT_APPLIED`. See [Nodes](Nodes.md#configuring-a-node-from-the-we
 ### `node_configurations`
 
 Every configuration sent to a node, keyed by the command's `id`: the revision, the sensor and lines
-sent, and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
+sent, `dead_man_s` (null when it carried none), and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
 `no-answer`) with when it was sent and answered. `UNIQUE (node_id, revision)`, and it cascades
 with its node. Kept whole, never pruned: a node gains a row only when a person confirms a send.
 
@@ -146,6 +151,41 @@ for writing it are in [Reports](Reports.md#recording-stale-sensor-periods).
 - `created_at` is **server-stamped on receipt** and is the authoritative time axis. `node_ts` is the
   node's own clock, diagnostic only — an ESP32 has no RTC.
 - `co2` is nullable, and null means **unknown, never zero**.
+- `temperature`, `humidity` and `co2` are the **calibrated** values, the ones the rules and every
+  screen read. `raw_temperature`, `raw_humidity` and `raw_co2` keep what the sensor said, before
+  its offset. Every new row fills them; null means the row was stored before raw values were kept,
+  so a reader that wants the sensor's own value takes `COALESCE(raw_x, x)`. See
+  [Readings](Readings.md#raw-and-calibrated).
+
+### `sensor_calibrations`
+
+One row per sensor and metric that carries an offset: `node_id`, `sensor_id`, `metric`
+(`temperature`, `humidity` or `co2`), `additive_offset`, `method` (`same-medium` or `by-hand`) and
+`set_at`. `UNIQUE (node_id, sensor_id, metric)`; `ON DELETE CASCADE` from `nodes`. Clearing an
+offset deletes its row, so no row means no offset. The column says `additive_offset` because a
+`gain` column may join it one day. Bounds are checked by the service, not the table:
+`CALIBRATION_OFFSET_LIMITS` in `@tempestas/domain`.
+
+### `sensor_calibration_changes`
+
+An append-only log of every set and clear that moved an offset (saving the stored offset again
+writes nothing): `node_id`, `sensor_id`, `metric`, `old_offset` and
+`new_offset` (null for none), `method` and `changed_at`, with `INDEX (changed_at)`. It is written
+in the same transaction as the row it describes, which is locked `FOR UPDATE` first so two writes
+to one sensor cannot both read the same old offset. `ON DELETE CASCADE` from `nodes`. Like `pin_transitions`, not covered by the
+readings retention job: a change happened once.
+
+### `waiting_boxes`
+
+A box added on the leader and not joined yet: `name`, `kind`, `created_at`, `expires_at`. Its row
+goes when its node first says hello, its code expires unused or it is cancelled, so the table is
+usually empty and has no link to `nodes`.
+
+- `code_hash` is the SHA-256 of the one-time code, and null once the code is used. The code itself
+  and the broker password are never stored; see
+  [Add box's join codes](../Safety.md#add-boxs-join-codes).
+- `code_used_at` claims the code, `login_made_at` records that the box has its broker login, and
+  `is_login_unsettled` that an exchange failed without saying whether a login was made.
 
 ## Patterns to follow
 

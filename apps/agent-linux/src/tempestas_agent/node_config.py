@@ -11,12 +11,16 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
+from . import contract
 from .board import explain_pin_refusal
 from .config import (
+    REMOVED_LINES_KEY,
+    SAVED_DEADMAN_KEY,
     AgentConfig,
     ConfigError,
     GpioConfig,
     SensorConfig,
+    read_leader_deadman,
     read_node_settings,
     refuse_real_hardware_in_a_virtual_environment,
 )
@@ -58,6 +62,7 @@ class NodeConfigVerdict:
     document: dict = field(default_factory=dict)
     sensor: SensorConfig | None = None
     gpio: GpioConfig | None = None
+    deadman_s: float | None = None
 
 
 def judge_node_config(
@@ -92,9 +97,10 @@ def judge_node_config(
         return replace(refusal, refused_pins=refused_pins)
     try:
         sensor, gpio = check_settings_would_start(document, current_config, is_simulated)
+        deadman_s = read_leader_deadman(document)
     except ConfigError as error:
         return build_refusal(delivery, str(error))
-    return replace(delivery, document=document, sensor=sensor, gpio=gpio)
+    return replace(delivery, document=document, sensor=sensor, gpio=gpio, deadman_s=deadman_s)
 
 
 def judge_delivery(
@@ -141,7 +147,14 @@ def build_settings_document(delivery: NodeConfigVerdict, header_chip_label: str 
         "config_id": delivery.command_id,
         "sensor": build_sensor_section(body.get("sensor")),
         "gpio": gpio_section,
+        **build_deadman_entry(body),
     }
+
+
+def build_deadman_entry(body: dict) -> dict:
+    if contract.DEADMAN_FIELD not in body:
+        return {}
+    return {SAVED_DEADMAN_KEY: body[contract.DEADMAN_FIELD]}
 
 
 def require_header_chip_label(header_chip_label: str | None) -> str:
@@ -243,6 +256,20 @@ def check_settings_would_start(
     ):
         raise ConfigError("a simulated sensor would feed invented readings to production's rules")
     return sensor, gpio
+
+
+def read_saved_lines(path: str | Path) -> set[int]:
+    """The lines the settings saved at `path` claim; none when there are none it can read."""
+    try:
+        document = json.loads(Path(path).read_text())
+        return {int(pin) for pin in document["gpio"]["lines"]}
+    # Whatever a missing, damaged or older file raises: it names no line this node can clear.
+    except Exception:
+        return set()
+
+
+def record_removed_lines(document: dict, removed_lines: set[int]) -> dict:
+    return {**document, REMOVED_LINES_KEY: sorted(removed_lines)}
 
 
 def save_settings(path: str | Path, document: dict) -> None:

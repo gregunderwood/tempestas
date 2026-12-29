@@ -22,13 +22,55 @@ export default [
           allow: ['^.*/eslint(\\.base)?\\.config\\.[cm]?[jt]s$'],
           depConstraints: [
             {
-              sourceTag: 'type:app',
-              onlyDependOnLibsWithTags: ['type:domain'],
+              // A browser bundle takes only the shared contract, logic with no framework and Angular pieces, never a Node library.
+              sourceTag: 'platform:browser',
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:shared-library',
+                'type:ui-library',
+              ],
             },
             {
-              // Walkthroughs are paced by the same code the showcase tools test.
+              sourceTag: 'type:app',
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:node-library',
+                'type:shared-library',
+                'type:ui-library',
+              ],
+            },
+            {
+              sourceTag: 'type:ui-library',
+              onlyDependOnLibsWithTags: ['type:domain', 'type:shared-library'],
+            },
+            {
+              sourceTag: 'type:node-library',
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:node-library',
+                'type:shared-library',
+              ],
+            },
+            {
+              // Plain logic both a browser and the server run, so no framework and nothing of Node's.
+              sourceTag: 'type:shared-library',
+              onlyDependOnLibsWithTags: ['type:domain'],
+              bannedExternalImports: [
+                '@angular/*',
+                '@nestjs/*',
+                'typeorm',
+                'class-validator',
+                'class-transformer',
+                'mqtt',
+                'socket.io',
+                'socket.io-client',
+                'rxjs',
+                'node:*',
+              ],
+            },
+            {
               sourceTag: 'type:e2e',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:tooling'],
+              onlyDependOnLibsWithTags: ['type:domain'],
             },
             {
               // Interfaces and consts only, so the web app, API and Python agents can all consume it.

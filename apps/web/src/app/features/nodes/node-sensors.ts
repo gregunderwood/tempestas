@@ -4,8 +4,9 @@ import {
   type Node,
   type QuietSensor,
   type Reading,
+  type SensorCalibration,
 } from '@tempestas/domain';
-import { listMetricsFor } from '../../shared/metrics';
+import { listMetricsFor, METRIC_ORDER } from '../../shared/metrics';
 import { describeQuietReason } from '../../shared/quiet-sensors/refusal-words';
 
 export interface NodeSensor {
@@ -17,6 +18,8 @@ export interface NodeSensor {
   isQuiet: boolean;
   /** Why the node says it has no reading, in words; null while it says nothing or reads. */
   reason: string | null;
+  /** The offsets every reading of this sensor carries, in metric order. */
+  calibrations: SensorCalibration[];
 }
 
 // Declared sensors too, so a probe that never came back is listed rather than silently missing.
@@ -25,6 +28,7 @@ export function buildNodeSensors(
   node: Node | null,
   readings: readonly Reading[],
   quietSensors: readonly QuietSensor[],
+  calibrations: readonly SensorCalibration[] = [],
 ): NodeSensor[] {
   const readingsBySensor = new Map(
     readings
@@ -56,6 +60,7 @@ export function buildNodeSensors(
           isSensorQuiet && quietSensor
             ? describeQuietReason(quietSensor)
             : null,
+        calibrations: listCalibrationsOf(slug, sensorId, calibrations),
       };
     })
     .sort((first, second) => first.key.localeCompare(second.key));
@@ -79,4 +84,21 @@ function isQuiet(
 
 function listDeclaredSensorIds(node: Node | null): string[] {
   return (node?.capabilities?.sensors ?? []).map((sensor) => sensor.sensorId);
+}
+
+function listCalibrationsOf(
+  slug: string,
+  sensorId: string,
+  calibrations: readonly SensorCalibration[],
+): SensorCalibration[] {
+  return calibrations
+    .filter(
+      (calibration) =>
+        calibration.nodeId === slug && calibration.sensorId === sensorId,
+    )
+    .sort(
+      (first, second) =>
+        METRIC_ORDER.indexOf(first.metric) -
+        METRIC_ORDER.indexOf(second.metric),
+    );
 }

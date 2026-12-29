@@ -16,10 +16,17 @@
     "record-walkthroughs": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "tools/e2e-stack.sh",
+        "command": "tools/with-ptah.sh tools/e2e-stack.sh",
         "env": {
           "E2E_STACK_PLAYWRIGHT_CONFIG": "apps/web-e2e/playwright.walkthrough.config.ts"
         },
+        "cwd": "{workspaceRoot}"
+      }
+    },
+    "record-hub-walkthroughs": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tools/with-ptah.sh tools/hub-e2e-stack.sh",
         "cwd": "{workspaceRoot}"
       }
     }

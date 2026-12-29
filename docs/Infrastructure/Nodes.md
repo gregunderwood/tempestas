@@ -44,6 +44,12 @@ WiFi must not be able to inject a temperature reading that starts a combustion b
 be believed again — and unlike deleting it, a `hello` cannot bring it back, because **a hello never
 moves status**.
 
+**One kind of new node skips `pending`**: a box added with
+[Add box](../Web%20App.md#adding-a-box), whose one-time code this leader exchanged for its broker
+login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone
+and no devices. Every other unknown slug still arrives pending. See
+[Add box's join codes](../Safety.md#add-boxs-join-codes).
+
 ## Who owns what
 
 This split is the whole point of `node-registry.ts`, and `patchFromHello`'s return type enforces it
@@ -113,14 +119,19 @@ file (ESPHome has native MQTT and built-in SCD4x support) rather than a code cha
 ```
 GET    /api/nodes                       # includes deviceCount, latestReadingAt, availableUpdate, updateSummary and configuration
 GET    /api/nodes/:id
-PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings — nothing else
+PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings, deadManS — nothing else
 POST   /api/nodes/:id/admit             # optional { zoneId, displayName, location, sensorSettings }
 POST   /api/nodes/:id/disable
 POST   /api/nodes/:id/update            # { version }: sends the node its availableUpdate
 POST   /api/nodes/:id/roll-back         # { version }: sends the node updateSummary.rollBackVersion
-POST   /api/nodes/:id/configuration     # { sensor, lines }: sends the node its configuration
+POST   /api/nodes/:id/configuration     # { sensor, lines, deadManS }: sends the node its configuration
 GET    /api/nodes/:id/configurations    # every configuration sent, newest first
 DELETE /api/nodes/:id                   # pending only
+GET    /api/boxes                       # the boxes added and not joined yet, never with a code
+GET    /api/boxes/kinds                 # what can be added now, with a reason for each that cannot
+POST   /api/boxes                       # { name, kind }: the box, its one-time code and command; no-store
+DELETE /api/boxes/:id                   # cancels it, and removes a login it was given and never used
+POST   /api/boxes/join                  # { code }: the box's name, kind, broker address and nodeLogin, once; no-store
 ```
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The
@@ -132,6 +143,24 @@ bundles it comes from are listed at `GET /api/agent-releases`; see
 `POST /api/nodes/:id/update` sends the node an
 [`update` command](MQTT%20Contract.md#the-update-command) for its `availableUpdate`, and answers
 `202` once the broker has it. The node does the rest and reports each step on `update/status`.
+
+What is offered depends on how the node's `hello` says it updates:
+
+- **An agent installed from the package** (`updatesThrough: apt`) is offered the
+  `tempestas-agent` versions the leader's LAN mirror serves, read from its `Packages` index every
+  five minutes. `AGENT_PACKAGE_INDEXES` lists the mirror folders to read, separated by commas, and
+  defaults to the box's own mirror, `http://127.0.0.1:8642/release/`. Add its `bench/` folder to
+  offer bench builds. A bench build, `1.6.3~dev+abc1234` to apt, is offered as the agent writes
+  it, `1.6.3-dev+abc1234`, and a release sorts above a bench build with the same numbers. The node
+  installs it through the root upgrade unit ([Upgrades](Upgrades.md)), and the order carries only
+  the version.
+- **An agent updated by hand** (`updatesThrough: hand`) is offered nothing, and its card says so.
+  A git checkout says this, and so does a packaged agent on a systemd older than 254, where a
+  version that cannot start would not roll back.
+- **Any other agent** (`bundle`, or one before contract 1.6 that does not say) is offered the
+  bundles the server holds, as below, and downloads one from `AGENT_RELEASES_URL`.
+- **A missing or unreadable mirror** is logged once until it clears, and the server's start does
+  not wait for it.
 
 - **The request names the version the operator confirmed.** What is offered can change while the
   confirmation is open, through another browser or a deploy's new bundles. A version that no longer
@@ -145,10 +174,11 @@ bundles it comes from are listed at `GET /api/agent-releases`; see
 - **One node at a time.** The server refuses with `409 UPDATE_IN_PROGRESS` while any node's update
   is still in progress, so a bad release cannot take out every node at once. Two quick presses are
   queued, so the second sees the first.
-- **Only an admitted, online node, from the leader**, and only once `AGENT_RELEASES_URL` is set to
-  a plain http(s) server address, with no path, query or user name
-  (`409 UPDATES_NOT_CONFIGURED`): it is the address the node downloads the bundle from, as the
-  node sees the server. Online is the derived `online` the page shows, not the stored flag, so a
+- **Only an admitted, online node, from the leader**, and only once its update source can send:
+  for a bundle, `AGENT_RELEASES_URL` set to a plain http(s) server address, with no path, query or
+  user name, the address the node downloads the bundle from as the node sees the server; for apt,
+  a mirror index the leader could read. Otherwise it is `409 UPDATES_NOT_CONFIGURED`, naming
+  which. Online is the derived `online` the page shows, not the stored flag, so a
   node whose agent hung is not sent an update. `updateSummary.blockedBecause` says which of these
   stands in the way, so the page disables the button and says why before anyone presses it.
 - **A node that can never take an update from here says why** in
@@ -164,8 +194,9 @@ bundles it comes from are listed at `GET /api/agent-releases`; see
   nothing during the download itself, so a download slower than that still times out. The node
   may still finish: a final state it sends later replaces the
   time-out, since the node knows what happened and the server only stopped waiting.
-- **Roll back** sends the version the node ran before its last healthy update, while that bundle
-  is still offered. It is offered only straight after that update: once the node has moved on, or
+- **Roll back** sends the version the node ran before its last healthy update, while that bundle,
+  or for apt that package on the mirror, is still offered. The mirror keeps the newest release
+  and the two before it. It is offered only straight after that update: once the node has moved on, or
   for a roll back itself, there is nothing to undo. It is an ordinary update to an older version,
   with the same checks and the same automatic rollback on the node.
 
@@ -186,10 +217,23 @@ line is claimed without a name:
   load's choice.
 - **A device may name any header pin (BCM 2–27) on such a node**, not only the pins its hello lists,
   since a bare node lists none. The node refuses the ones it will not claim, and says why.
+- **A zone change on an admitted node is checked against what it leaves.** `PUT /api/nodes/:id`, or
+  an admit that moves an admitted node, is refused with `ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`
+  (409) when the zone it leaves has owned roles, each with a relay under rules, that only this
+  node's readings feed, unless `acknowledgedRolesLeftWithNoSensor` names that zone and at least
+  those roles. The refusal's `details` carry `zoneId`, `zoneName` and `roles`. A follower refuses
+  the change first with `CONTROLLER_IS_FOLLOWER`.
 - **The node's `sensorSettings`** are set with `PUT /api/nodes/:id` and checked against the agent's
   own fields, types and limits there, including repeated probes. The server cannot see whether the
   agent runs `--simulated`, so a `simulated` sensor on a real node, or a real one in a virtual
   environment, is saved and then refused by the node, and that refusal is recorded.
+- **The node's dead-man** is `deadManS` on `PUT /api/nodes/:id`: how long it holds its lines after losing the
+  controller, a whole number of seconds from 30 to 900, or `null` for the agent's default of 30. Saving
+  sends nothing. It is refused with a `409` on a follower, or for a node that takes no settings or is
+  on a contract before 1.7. One saved before a node went back to an older agent is kept, left out of
+  every send, and does not block one. `configuration.deadMan` carries the three things to tell
+  apart: `chosenS`, `runningS` as the hello last reported it, and `isSettable`. See
+  [Safety](../Safety.md#layer-2--node-side-dead-man).
 - **Every device on the node becomes a line, whatever `enabledRoles` says.** Role ownership
   decides what the rules engine drives, not which pins a node claims: once sent, a device whose
   role tempestas does not own has its pin claimed and held at its failsafe level. Keep a device
@@ -203,17 +247,17 @@ line is claimed without a name:
   `CONFIGURATION_NOT_SENDABLE` for a node that takes no settings or a device with no choice.
   `configuration.cannotSendBecause` says it before anyone presses the button.
 - **Every send is a row in `node_configurations`**, keyed by the command's `id`, with the next
-  revision for that node, above both the last one sent and the one the node reports, the sensor
-  and lines sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
+  revision for that node, above both the last one sent and the one the node reports, the sensor,
+  lines and dead-man sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
   refused pin) from the node's `config/result`, or `no-answer` after 60 s, which a late answer
   still replaces. A result is matched by `id`, by its revision and by the node it came from. Saved before it is
   published, so a claim the node takes is always recorded. A send the broker does not confirm is
   kept as `no-answer` with that reason, since a publish that timed out may still reach the node,
   and its revision is never reused.
 - **`configuration.isUpToDate`** is true once the node's hello names one of this server's sends by
-  its `configId`, every device has a failsafe choice, and the devices and sensor still match that
-  send. Adding or removing a device, changing a device's pin, `onLevel` or cut-off choice, or
-  changing `sensorSettings` makes it false again; a rename does not. Each database numbers its own sends, so after a
+  its `configId`, every device has a failsafe choice, the devices, sensor and dead-man still match that
+  send, and the hello reports the dead-man sent. Adding or removing a device, changing a device's pin, `onLevel` or cut-off choice, or
+  changing `sensorSettings` or `deadManS` makes it false again; a rename does not. Each database numbers its own sends, so after a
   failover and back the node may run another leader's send under the same revision; the `id` tells
   them apart, and a send whose answer was lost still counts once the node names it.
   `configuration.runningSend` is that send, so the web app can say what a new one changes.

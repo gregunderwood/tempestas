@@ -1,19 +1,26 @@
 import { signal } from '@angular/core';
 import type {
+  CalibrationsChanged,
   Device,
   EnvironmentName,
   Node,
   Reading,
   RulesCycle,
   SystemStatus,
+  WaitingBox,
+  Zone,
 } from '@tempestas/domain';
 import {
   storeDevicePush,
   type NumberedPush,
   type PushedDevice,
 } from '../core/device-pushes';
-import { recordNodePush, type PushedNode } from '../core/node-pushes';
-import type { RealtimeService } from '../core/realtime.service';
+import { recordEntityPush, type PushedEntities } from '../core/entity-pushes';
+import type {
+  PushedCalibrations,
+  PushedWaitingBoxes,
+  RealtimeService,
+} from '../core/realtime.service';
 
 export type FakeRealtime = Pick<
   RealtimeService,
@@ -24,7 +31,10 @@ export type FakeRealtime = Pick<
   | 'devicePushes'
   | 'recentDevicePushes'
   | 'nodePushes'
+  | 'zonePushes'
   | 'latestRulesCycle'
+  | 'calibrationsPush'
+  | 'waitingBoxesPush'
   | 'serverClockOffsetMilliseconds'
   | 'environmentName'
   | 'isReplay'
@@ -40,8 +50,11 @@ export function createFakeRealtime(
     reconnectCount: signal(0),
     devicePushes: signal<ReadonlyMap<string, PushedDevice>>(new Map()),
     recentDevicePushes: signal<readonly NumberedPush[]>([]),
-    nodePushes: signal<ReadonlyMap<string, PushedNode>>(new Map()),
+    nodePushes: signal<PushedEntities<Node>>(new Map()),
+    zonePushes: signal<PushedEntities<Zone>>(new Map()),
     latestRulesCycle: signal<RulesCycle | null>(null),
+    calibrationsPush: signal<PushedCalibrations | null>(null),
+    waitingBoxesPush: signal<PushedWaitingBoxes | null>(null),
     serverClockOffsetMilliseconds: signal(0),
     environmentName: signal<EnvironmentName | null>(null),
     isReplay: signal(false),
@@ -55,6 +68,26 @@ export function pushDevice(realtime: FakeRealtime, device: Device): void {
 
 export function pushNode(realtime: FakeRealtime, node: Node): void {
   realtime.nodePushes.update((pushes) =>
-    recordNodePush(pushes, node, Date.now()),
+    recordEntityPush(pushes, node, Date.now()),
   );
+}
+
+export function pushZone(realtime: FakeRealtime, zone: Zone): void {
+  realtime.zonePushes.update((pushes) =>
+    recordEntityPush(pushes, zone, Date.now()),
+  );
+}
+
+export function pushCalibrations(
+  realtime: FakeRealtime,
+  changed: CalibrationsChanged,
+): void {
+  realtime.calibrationsPush.set({ ...changed, receivedAt: Date.now() });
+}
+
+export function pushWaitingBoxes(
+  realtime: FakeRealtime,
+  boxes: WaitingBox[],
+): void {
+  realtime.waitingBoxesPush.set({ boxes, receivedAt: Date.now() });
 }

@@ -7,7 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import contract
-from .release_layout import PendingUpdate, ReleaseLayout, StartedUpdate, UpdateOutcome
+from .release_layout import (
+    PendingUpdate,
+    ReleaseLayout,
+    ReleaseStore,
+    StartedUpdate,
+    UpdateOutcome,
+    Withdrawal,
+)
 
 GATE_SECONDS = 120
 
@@ -17,6 +24,8 @@ class UpdateSettlement:
     gate: HealthGate | None = None
     outcome: UpdateOutcome | None = None
     should_restart: bool = False
+    # A switch asked of the upgrade unit, which has not answered yet.
+    awaited_switch: PendingUpdate | None = None
 
 
 class HealthGate:
@@ -108,7 +117,7 @@ def describe_what_server_accepted(accepted_version: object) -> str:
 
 
 def settle_update_on_start(
-    layout: ReleaseLayout | None, loaded_release: Path | None = None
+    layout: ReleaseStore | None, loaded_release: Path | None = None
 ) -> UpdateSettlement:
     if layout is None:
         return UpdateSettlement()
@@ -119,14 +128,11 @@ def settle_update_on_start(
         return settle_while_locked(layout)
 
 
-def is_running_another_release(layout: ReleaseLayout, loaded_release: Path | None) -> bool:
-    if loaded_release is None or loaded_release.parent != layout.releases.resolve():
-        return False
-    current_release = layout.read_current_release()
-    return current_release is not None and current_release != loaded_release.name
+def is_running_another_release(layout: ReleaseStore, loaded_release: Path | None) -> bool:
+    return layout.is_running_another_release(loaded_release)
 
 
-def settle_while_locked(layout: ReleaseLayout) -> UpdateSettlement:
+def settle_while_locked(layout: ReleaseStore) -> UpdateSettlement:
     settlement = UpdateSettlement(outcome=layout.read_outcome())
     pending = layout.read_pending()
     if pending is None:
@@ -135,49 +141,106 @@ def settle_while_locked(layout: ReleaseLayout) -> UpdateSettlement:
         # A crash came between recording the outcome and clearing pending.
         record_outcome(layout, settlement.outcome)
         return settlement
-    if layout.read_current_release() == pending.version:
+    refused_switch = settle_refused_switch(layout, pending)
+    if refused_switch is not None:
+        settlement.outcome = refused_switch
+        return settlement
+    is_running_the_update = layout.read_current_release() == pending.version
+    if is_running_the_update and is_rolling_back(pending):
+        settlement.awaited_switch = pending
+        return settlement
+    if is_running_the_update:
         settlement.gate = HealthGate(pending)
+        return settlement
+    if is_install_awaiting_the_unit(pending):
+        # The unit may still be installing it, so a restart never drops the record its gate needs.
+        settlement.awaited_switch = pending
         return settlement
     settlement.outcome = record_outcome(layout, describe_finished_rollback(layout, pending))
     return settlement
+
+
+def is_rolling_back(pending: PendingUpdate) -> bool:
+    return pending.rollback_reason is not None
+
+
+def was_asked_of_the_upgrade_unit(pending: PendingUpdate) -> bool:
+    return pending.request_id is not None
+
+
+def settle_refused_switch(layout: ReleaseStore, pending: PendingUpdate) -> UpdateOutcome | None:
+    refusal = layout.read_switch_refusal(pending)
+    if refusal is None:
+        return None
+    return record_outcome(layout, describe_refused_switch(pending, refusal))
+
+
+def settle_lost_switch(
+    layout: ReleaseStore, pending: PendingUpdate, waited_seconds: int, has_had_time_to_answer: bool
+) -> UpdateOutcome | None:
+    if layout.is_switch_under_way(pending):
+        return None
+    # Withdrawn, so a unit that starts watching later cannot install what was given up on.
+    withdrawal = layout.withdraw_switch_request(pending)
+    # A request the unit just took shows in its status moments later.
+    if withdrawal is Withdrawal.GONE and not has_had_time_to_answer:
+        return None
+    refusal = f"it did not take the request within {waited_seconds} s"
+    return record_outcome(layout, describe_refused_switch(pending, refusal))
+
+
+def describe_refused_switch(pending: PendingUpdate, refusal: str) -> UpdateOutcome:
+    if is_rolling_back(pending):
+        reason = (
+            f"{pending.rollback_reason}, and rolling back to {pending.previous_release} failed: "
+            f"{refusal}, so {pending.version} stays"
+        )
+    else:
+        reason = f"the upgrade unit did not install {pending.version}: {refusal}"
+    return UpdateOutcome(pending.command_id, contract.UpdateState.FAILED, reason)
 
 
 def is_already_settled(outcome: UpdateOutcome | None, pending: PendingUpdate) -> bool:
     return outcome is not None and outcome.command_id == pending.command_id
 
 
-def describe_finished_rollback(layout: ReleaseLayout, pending: PendingUpdate) -> UpdateOutcome:
+def describe_finished_rollback(layout: ReleaseStore, pending: PendingUpdate) -> UpdateOutcome:
     recorded = layout.read_outcome()
     if recorded is not None and recorded.command_id == pending.command_id:
         return recorded
+    reason = pending.rollback_reason or describe_failed_start(layout, pending)
+    return UpdateOutcome(pending.command_id, contract.UpdateState.ROLLED_BACK, reason)
+
+
+def is_install_awaiting_the_unit(pending: PendingUpdate) -> bool:
+    return was_asked_of_the_upgrade_unit(pending) and not is_rolling_back(pending)
+
+
+def describe_failed_start(layout: ReleaseStore, pending: PendingUpdate) -> str:
     started = layout.read_started()
     if started is not None and started.command_id == pending.command_id:
         what_happened = "kept failing after it started"
     else:
         what_happened = "did not start"
-    return UpdateOutcome(
-        pending.command_id,
-        contract.UpdateState.ROLLED_BACK,
-        f"{pending.version} {what_happened}, so {pending.previous_release} runs again",
-    )
+    return f"{pending.version} {what_happened}, so {pending.previous_release} runs again"
 
 
-def is_still_pending(layout: ReleaseLayout, gate: HealthGate) -> bool:
+def is_still_pending(layout: ReleaseStore, gate: HealthGate) -> bool:
     return layout.read_pending() == gate.pending
 
 
-def is_still_current(layout: ReleaseLayout, gate: HealthGate) -> bool:
+def is_still_current(layout: ReleaseStore, gate: HealthGate) -> bool:
     return layout.read_current_release() == gate.pending.version
 
 
-def pass_gate(layout: ReleaseLayout, gate: HealthGate) -> UpdateOutcome:
+def pass_gate(layout: ReleaseStore, gate: HealthGate) -> UpdateOutcome:
     # Recorded, so a lost publish or a crash still reports it.
     return record_outcome(
         layout, UpdateOutcome(gate.pending.command_id, contract.UpdateState.HEALTHY)
     )
 
 
-def prune_after_update(layout: ReleaseLayout, pending: PendingUpdate) -> list[str]:
+def prune_after_update(layout: ReleaseStore, pending: PendingUpdate) -> list[str]:
     return layout.prune_releases(
         protected={pending.version, pending.previous_release}, should_wait=False
     )
@@ -203,11 +266,11 @@ def roll_back_gate(layout: ReleaseLayout, gate: HealthGate, reason: str) -> Upda
     )
 
 
-def record_start(layout: ReleaseLayout, gate: HealthGate) -> None:
+def record_start(layout: ReleaseStore, gate: HealthGate) -> None:
     layout.write_started(StartedUpdate(gate.pending.command_id))
 
 
-def record_outcome(layout: ReleaseLayout, outcome: UpdateOutcome) -> UpdateOutcome:
+def record_outcome(layout: ReleaseStore, outcome: UpdateOutcome) -> UpdateOutcome:
     # Pending last, so a crash before it retries the whole step.
     layout.write_outcome(outcome)
     layout.clear_start_records()

@@ -4,8 +4,10 @@ import {
   type Device,
   type Node,
   type Reading,
+  type ReleaseStatus,
   type RulesCycle,
   type UnsentSystemStatus,
+  type Zone,
 } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
 import { EnvironmentSetting } from '../common/environment-setting';
@@ -33,6 +35,7 @@ const STATUS: UnsentSystemStatus = {
   at: '2026-01-10T12:00:00.000Z',
   sensorStale: true,
   staleRoles: [],
+  rolesWithNoSensor: [],
   quietSensors: [],
   staleControls: [],
   stuckOnControls: [],
@@ -42,6 +45,26 @@ const STATUS: UnsentSystemStatus = {
   nodesPending: 0,
   isLeading: true,
   lastEvaluationAt: '2026-01-10T12:00:00.000Z',
+};
+
+const RELEASE: ReleaseStatus = {
+  runningVersion: '0.4.0',
+  available: {
+    version: '0.5.0',
+    signedAt: '2026-01-10T11:00:00.000Z',
+    notes: 'Heaters now say why they are on.',
+    packages: [{ name: 'tempestas-server', version: '0.5.0' }],
+    hubContractRange: null,
+  },
+  isNewerAvailable: true,
+  sourceProblem: null,
+  readAt: '2026-01-10T12:00:00.000Z',
+  mirrorSync: null,
+  lastUpgrade: null,
+  isUpgradeRunning: false,
+  pendingUpgrade: null,
+  upgradeUnit: null,
+  unitFirstUpgrade: null,
 };
 
 function createGateway(
@@ -87,12 +110,14 @@ describe('RealtimeGateway', () => {
     gateway.publishReading(reading('elantris'));
     gateway.publishDeviceState({ id: 'dev-1' } as Device);
     gateway.publishNodeState({ id: 'node-1' } as Node);
+    gateway.publishZoneState({ id: 'zone-1' } as Zone);
     gateway.publishSystemStatus(STATUS);
 
     expect(emit.mock.calls.map((call) => call[0])).toEqual([
       REALTIME_EVENTS.readingLatest,
       REALTIME_EVENTS.deviceState,
       REALTIME_EVENTS.nodeState,
+      REALTIME_EVENTS.zoneState,
       REALTIME_EVENTS.systemStatus,
     ]);
   });
@@ -132,11 +157,12 @@ describe('RealtimeGateway', () => {
     ]);
   });
 
-  it('does not replay device or node state', () => {
+  it('does not replay device, node or zone state', () => {
     const gateway = createGateway();
     attach(gateway);
     gateway.publishDeviceState({ id: 'dev-1' } as Device);
     gateway.publishNodeState({ id: 'node-1' } as Node);
+    gateway.publishZoneState({ id: 'zone-1' } as Zone);
 
     const client = fakeClient();
     gateway.handleConnection(client);
@@ -179,8 +205,43 @@ describe('RealtimeGateway', () => {
 
     expect(emit).toHaveBeenCalledWith(REALTIME_EVENTS.systemStatus, {
       ...STATUS,
+      release: null,
       sentAt: PUBLISHED_AT.toISOString(),
     });
+  });
+
+  it('pushes a new release status at once, with the last status from the rules', () => {
+    const gateway = createGateway();
+    const emit = attach(gateway);
+    gateway.publishSystemStatus(STATUS);
+
+    gateway.publishReleaseStatus(RELEASE);
+
+    expect(emit).toHaveBeenLastCalledWith(REALTIME_EVENTS.systemStatus, {
+      ...STATUS,
+      release: RELEASE,
+      sentAt: PUBLISHED_AT.toISOString(),
+    });
+  });
+
+  it('keeps the release status for the next status and for a new client', () => {
+    const gateway = createGateway();
+    const emit = attach(gateway);
+    gateway.publishReleaseStatus(RELEASE);
+    expect(emit).not.toHaveBeenCalled();
+
+    gateway.publishSystemStatus(STATUS);
+    const client = fakeClient();
+    gateway.handleConnection(client);
+
+    expect(emit).toHaveBeenCalledWith(
+      REALTIME_EVENTS.systemStatus,
+      expect.objectContaining({ release: RELEASE }),
+    );
+    expect(client.emit).toHaveBeenCalledWith(
+      REALTIME_EVENTS.systemStatus,
+      expect.objectContaining({ release: RELEASE }),
+    );
   });
 
   // A replay stamped with its publish time would make a stalled server look like a browser clock running ahead.
@@ -196,6 +257,7 @@ describe('RealtimeGateway', () => {
 
     expect(client.emit).toHaveBeenCalledWith(REALTIME_EVENTS.systemStatus, {
       ...STATUS,
+      release: null,
       sentAt: '2026-01-10T12:05:01.000Z',
     });
   });

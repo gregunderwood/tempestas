@@ -78,3 +78,33 @@ export interface Zone {
   rulesConfig: ZoneRulesConfig;
   updatedAt: string;
 }
+
+/** Lowercase words joined by single hyphens, such as `seed-room`. */
+export const ZONE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** A new zone's rules start off; only its name and its clock are chosen. */
+export interface CreateZonePayload {
+  slug: string;
+  displayName: string;
+  /** IANA zone name, such as `America/Vancouver`. */
+  timezone: string;
+}
+
+export interface NewZoneDefaults {
+  /** The server's own timezone, which a new zone starts with. */
+  timezone: string;
+}
+
+// Split from their letters by NFKD, so "é" becomes "e" rather than a hyphen.
+const COMBINING_MARKS = /[\u0300-\u036f]/g;
+const RUNS_OUTSIDE_A_SLUG = /[^a-z0-9]+/g;
+const HYPHENS_AT_EITHER_END = /^-+|-+$/g;
+
+export function deriveZoneSlug(displayName: string): string {
+  return displayName
+    .normalize('NFKD')
+    .replace(COMBINING_MARKS, '')
+    .toLowerCase()
+    .replace(RUNS_OUTSIDE_A_SLUG, '-')
+    .replace(HYPHENS_AT_EITHER_END, '');
+}

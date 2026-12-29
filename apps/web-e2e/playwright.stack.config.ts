@@ -5,7 +5,7 @@ const VIEWPORT = { width: 1280, height: 860 };
 
 // tools/e2e-stack.sh starts the server and web app and passes the URL they answer on.
 const baseURL = process.env['E2E_STACK_BASE_URL'];
-// tools/pr-video.sh asks for a video of each test, and where to collect them.
+// ptah video asks for a video of each test, and where to collect them.
 const videosFolder = process.env['E2E_STACK_VIDEOS_FOLDER'];
 
 function chooseReporters(): ReporterDescription[] {

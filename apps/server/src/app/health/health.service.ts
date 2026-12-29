@@ -3,9 +3,12 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import {
   buildSensorKey,
+  formatHubContract,
+  HUB_CONTRACT,
   type HealthReport,
   type NoProgressControl,
   type QuietSensor,
+  type ReleaseStatus,
   type RisingMetric,
   type RulesEvaluation,
   type StuckOnControl,
@@ -32,8 +35,12 @@ import {
   secondsSince,
 } from '../readings/quiet-sensors';
 import { RulesService } from '../rules/rules.service';
-import { collectStaleRoles } from '../rules/stale-roles';
 import { PROGRESS_THRESHOLDS } from '../rules/no-progress-check';
+import { SystemStatusService } from '../system/system-status.service';
+import {
+  collectRolesWithNoSensor,
+  collectStaleRoles,
+} from '../rules/stale-roles';
 import { RISE_THRESHOLDS } from '../rules/stuck-on-check';
 import { describeTimezoneDisagreement } from './timezone-agreement';
 import { TimezoneCheckService } from './timezone-check.service';
@@ -44,6 +51,7 @@ export const EVALUATION_STALE_AFTER_SECONDS = 60;
 // Read once: a release's code never changes under a running server.
 const RELEASE_ID = readReleaseFile(RELEASE_ID_FILE);
 const PRODUCT_VERSION = readReleaseFile(PRODUCT_VERSION_FILE);
+const HUB_CONTRACT_VERSION = formatHubContract(HUB_CONTRACT);
 
 // A day, so an overnight failsafe is still reported in the morning and then clears on its own.
 const DIVERGENCE_WINDOW_SECONDS = SECONDS_PER_DAY;
@@ -83,6 +91,7 @@ export class HealthService {
     private readonly timezones: TimezoneCheckService,
     private readonly environment: EnvironmentSetting,
     private readonly quietSensors: QuietSensors,
+    private readonly systemStatus: SystemStatusService,
   ) {}
 
   async check(): Promise<HealthReport> {
@@ -90,7 +99,10 @@ export class HealthService {
 
     // Without the database, report what is knowable rather than a 500.
     if (!(await this.isDatabaseReachable())) {
-      return unreachableDatabaseReport(this.environment.name);
+      return unreachableDatabaseReport(
+        this.environment.name,
+        this.systemStatus.findReleaseStatus(),
+      );
     }
 
     const problems: string[] = [];
@@ -121,7 +133,9 @@ export class HealthService {
     );
 
     const staleRoles = collectStaleRoles(evaluations);
+    const rolesWithNoSensor = collectRolesWithNoSensor(evaluations);
     problems.push(...describeStaleZones(evaluations));
+    problems.push(...describeZonesWithNoSensor(evaluations));
     if (counts.pending > 0) {
       problems.push(`${counts.pending} node(s) ${AWAITING_ADMISSION}`);
     }
@@ -137,6 +151,8 @@ export class HealthService {
       environment: this.environment.name,
       releaseId: RELEASE_ID,
       productVersion: PRODUCT_VERSION,
+      hubContract: HUB_CONTRACT_VERSION,
+      release: this.systemStatus.findReleaseStatus(),
       uptimeSeconds: Math.round(process.uptime()),
       nodes: counts,
       readings: {
@@ -147,6 +163,7 @@ export class HealthService {
         lastEvaluationAt: evaluatedAt?.toISOString() ?? null,
         ageSeconds: evaluationAge,
         staleRoles,
+        rolesWithNoSensor,
       },
       problems,
     };
@@ -186,17 +203,27 @@ export class HealthService {
   }
 }
 
-function unreachableDatabaseReport(environment: EnvironmentName): HealthReport {
+function unreachableDatabaseReport(
+  environment: EnvironmentName,
+  release: ReleaseStatus | null,
+): HealthReport {
   return {
     status: 'degraded',
     db: false,
     environment,
     releaseId: RELEASE_ID,
     productVersion: PRODUCT_VERSION,
+    hubContract: HUB_CONTRACT_VERSION,
+    release,
     uptimeSeconds: Math.round(process.uptime()),
     nodes: { total: 0, online: 0, pending: 0 },
     readings: { latestAt: null, ageSeconds: null },
-    rules: { lastEvaluationAt: null, ageSeconds: null, staleRoles: [] },
+    rules: {
+      lastEvaluationAt: null,
+      ageSeconds: null,
+      staleRoles: [],
+      rolesWithNoSensor: [],
+    },
     problems: ['database unreachable'],
   };
 }
@@ -249,6 +276,16 @@ function describeStaleZones(evaluations: RulesEvaluation[]): string[] {
     .map(
       (evaluation) =>
         `stale sensors in zone "${evaluation.zoneSlug}" for: ${evaluation.staleRoles.join(', ')}`,
+    );
+}
+
+// Worded apart from stale: a quiet sensor wants a node looked at, a missing one wants one put in the zone.
+function describeZonesWithNoSensor(evaluations: RulesEvaluation[]): string[] {
+  return evaluations
+    .filter((evaluation) => evaluation.rolesWithNoSensor.length > 0)
+    .map(
+      (evaluation) =>
+        `no sensor in zone "${evaluation.zoneSlug}" for: ${evaluation.rolesWithNoSensor.join(', ')}`,
     );
 }
 

@@ -3,6 +3,8 @@
 DEFAULT_PORTS = {"http": 80, "https": 443}
 # Well under the 8 s watchdog, which is fed before every socket operation.
 SOCKET_TIMEOUT_SECONDS = 3
+# lwIP resends a lost SYN only after about 3 s, by which time the connect has already given up.
+CONNECT_ATTEMPTS = 3
 FETCH_DEADLINE_MILLISECONDS = 30000
 CHUNK_BYTES = 1024
 MAX_HEADER_LINE_BYTES = 1024
@@ -37,11 +39,13 @@ def build_request(host, target):
 
 
 class HttpFetcher:
-    def __init__(self, socket_module, tls_module, feed_watchdog, clock):
+    def __init__(self, socket_module, tls_module, feed_watchdog, clock, log):
         self.socket_module = socket_module
         self.tls_module = tls_module
         self.feed_watchdog = feed_watchdog
         self.clock = clock
+        self.log = log
+        self.retried_connects = 0
 
     def fetch(self, url, write_chunk, max_bytes):
         try:
@@ -52,7 +56,7 @@ class HttpFetcher:
     def fetch_or_raise(self, url, write_chunk, max_bytes):
         scheme, host, port, target = split_url(url)
         started_ticks = self.clock.ticks()
-        stream = self.open_stream(scheme, host, port)
+        stream = self.open_stream(url, scheme, host, port)
         try:
             self.feed_watchdog()
             stream.write(build_request(host, target))
@@ -63,7 +67,23 @@ class HttpFetcher:
         finally:
             stream.close()
 
-    def open_stream(self, scheme, host, port):
+    def open_stream(self, url, scheme, host, port):
+        for attempt_number in range(1, CONNECT_ATTEMPTS + 1):
+            try:
+                return self.open_stream_once(scheme, host, port)
+            except OSError as error:
+                if attempt_number == CONNECT_ATTEMPTS:
+                    raise FetchFailed(
+                        "could not fetch %s: no connection to %s:%d in %d attempts: %r"
+                        % (describe_without_query(url), host, port, CONNECT_ATTEMPTS, error)
+                    ) from error
+                self.retried_connects += 1
+                self.log(
+                    "could not connect to %s:%d (%r), attempt %d of %d; trying again"
+                    % (host, port, error, attempt_number, CONNECT_ATTEMPTS)
+                )
+
+    def open_stream_once(self, scheme, host, port):
         self.feed_watchdog()
         address = self.socket_module.getaddrinfo(host, port)[0][-1]
         connection = self.socket_module.socket()

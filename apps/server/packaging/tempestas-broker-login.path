@@ -1,0 +1,12 @@
+# The tempestas user can ask for a broker login only by writing this file; it cannot start any unit itself.
+
+[Unit]
+Description=Watch for a broker login the leader's server asks for
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Safety.md
+
+[Path]
+PathExists=/var/lib/tempestas-broker-logins/requests/request
+Unit=tempestas-broker-login.service
+
+[Install]
+WantedBy=paths.target

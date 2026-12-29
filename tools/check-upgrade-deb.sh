@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # tools/check-upgrade-deb.sh <tempestas-upgrade .deb> <tempestas-archive-keyring .deb>
 # On bookworm and trixie under systemd, with no route out but a signed apt repository on the box itself, proves that a
-# request the tempestas user writes upgrades, goes back and upgrades the unit itself; that a malformed request, a server
-# going back and a tampered repository install nothing; that the tempestas user can do nothing else as root; and that
-# the package can be removed and purged. The repository is signed with a throwaway key.
+# request the tempestas user writes upgrades, goes back and upgrades the unit itself; that a release request moves every
+# installed package to one release in one run; that a malformed request, a server going back, an older or unknown
+# release and a tampered repository install nothing; that the tempestas user can do nothing else as root; that a hub's user
+# can ask for a release and nothing else; and that the package can be removed and purged. The repository is signed with a throwaway key.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -23,11 +24,21 @@ STATUS_FILE="$STATE_FOLDER/status.json"
 PATH_UNIT=tempestas-upgrade.path
 SERVICE_UNIT=tempestas-upgrade.service
 UPGRADE_WAIT_SECONDS=180
-STAND_IN_PACKAGES=(tempestas-agent tempestas-server tempestas-mirror)
+INSTALL_HOLD_FILE=/run/hold-stand-in-install
+INSTALL_HOLD_LIMIT_SECONDS=60
+STAND_IN_PACKAGES=(tempestas-agent tempestas-server tempestas-mirror tempestas-hub)
+REUSED_STAND_IN_PACKAGE=tempestas-network-watchdog
+FAILING_RELEASE_PACKAGE=tempestas-hub
+DEPENDING_RELEASE_PACKAGE=tempestas-hub
+NEW_DEPENDENCY_PACKAGE=tempestas-mirror
+SPARE_RELEASE_PACKAGE=tempestas-network-watchdog
+HUB_USER=tempestas-hub
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/release-files.sh"
 source "$HERE/tools/lib/systemd-container.sh"
+RELEASE_PACKAGES=(tempestas-server "$KEYRING_PACKAGE_NAME" "$UPGRADE_PACKAGE_NAME" "$REUSED_STAND_IN_PACKAGE" tempestas-mirror
+  tempestas-hub tempestas-agent)
 
 fail() {
   echo "FAILED: $1" >&2
@@ -44,7 +55,7 @@ remove_check_containers() {
 }
 
 build_stand_in_package() {
-  local output_folder="$1" package="$2" version="$3" package_root
+  local output_folder="$1" package="$2" version="$3" depends="${4:-}" package_root
   package_root="$(mktemp -d)"
   mkdir -p "$package_root/DEBIAN" "$package_root/usr/share/$package" "$package_root/etc"
   echo "$version" >"$package_root/usr/share/$package/version"
@@ -55,10 +66,46 @@ Package: $package
 Version: $version
 Architecture: all
 Maintainer: tempestas <packages@tempestas.invalid>
-Description: a stand-in for the upgrade check
+${depends:+Depends: $depends
+}Description: a stand-in for the upgrade check
  It holds only its own version.
 CONTROL
   dpkg-deb --root-owner-group --build "$package_root" "$output_folder/${package}_${version}_all.deb" >/dev/null
+  rm -rf "${package_root:?}"
+}
+
+build_failing_stand_in_package() {
+  local output_folder="$1" package="$2" version="$3" package_root
+  package_root="$(mktemp -d)"
+  mkdir -p "$package_root/DEBIAN"
+  cat >"$package_root/DEBIAN/control" <<CONTROL
+Package: $package
+Version: $version
+Architecture: all
+Maintainer: tempestas <packages@tempestas.invalid>
+Description: a stand-in whose install fails
+ Its postinst exits 1.
+CONTROL
+  printf '#!/bin/sh\nexit 1\n' >"$package_root/DEBIAN/postinst"
+  chmod 0755 "$package_root/DEBIAN/postinst"
+  dpkg-deb --root-owner-group --build "$package_root" "$output_folder/${package}_${version}_all.deb" >/dev/null
+  rm -rf "${package_root:?}"
+}
+
+# Its install waits while the hold file is on the box, so a run can be kept open for as long as a check needs it.
+make_install_holdable() {
+  local package_file="$1" package_root
+  package_root="$(mktemp -d)"
+  dpkg-deb --raw-extract "$package_file" "$package_root"
+  cat >"$package_root/DEBIAN/preinst" <<PREINST
+#!/bin/sh
+for attempt in \$(seq $((INSTALL_HOLD_LIMIT_SECONDS * 10))); do
+  test -e $INSTALL_HOLD_FILE || exit 0
+  sleep 0.1
+done
+PREINST
+  chmod 0755 "$package_root/DEBIAN/preinst"
+  dpkg-deb --root-owner-group --build "$package_root" "$package_file" >/dev/null
   rm -rf "${package_root:?}"
 }
 
@@ -79,24 +126,42 @@ make_signing_key() {
   GNUPGHOME="$gnupg_home" gpg --batch --quiet --passphrase '' --quick-generate-key "$user_id" ed25519 sign never
 }
 
-# As a mirror serves a release: the newest index, signed, over its own packages and an earlier release's.
-make_repository() {
-  local first="$WORK/releases/v9.0.0" second="$WORK/releases/v9.0.1" package
-  mkdir -p "$first" "$second"
+# As releases carry them: every package each time, with one left unchanged from the release before; the second
+# release's hub needs the mirror, of which the newest release has a later version; the newest release's hub fails its
+# install.
+build_release_folders() {
+  local first="$1" second="$2" third="$3" package
+  mkdir -p "$first" "$second" "$third"
   for package in "${STAND_IN_PACKAGES[@]}"; do
     build_stand_in_package "$first" "$package" 9.0.0
-    build_stand_in_package "$second" "$package" 9.0.1
+    [ "$package" = "$DEPENDING_RELEASE_PACKAGE" ] || build_stand_in_package "$second" "$package" 9.0.1
   done
+  make_install_holdable "$first/tempestas-agent_9.0.0_all.deb"
+  build_stand_in_package "$second" "$DEPENDING_RELEASE_PACKAGE" 9.0.1 "$NEW_DEPENDENCY_PACKAGE"
+  build_stand_in_package "$first" "$REUSED_STAND_IN_PACKAGE" 9.0.0
+  cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$first/"
+  cp "$first/${REUSED_STAND_IN_PACKAGE}_9.0.0_all.deb" "$KEYRING_PACKAGE_FILE" "$second/"
   build_next_upgrade_package "$second"
-  "$HERE/tools/mirror-tool.sh" write-index "$second" v9.0.1 "$first" >/dev/null
+  cp "$second"/*.deb "$third/"
+  rm "$third/${FAILING_RELEASE_PACKAGE}_9.0.1_all.deb"
+  build_failing_stand_in_package "$third" "$FAILING_RELEASE_PACKAGE" 9.0.2
+  rm "$third/${NEW_DEPENDENCY_PACKAGE}_9.0.1_all.deb"
+  build_stand_in_package "$third" "$NEW_DEPENDENCY_PACKAGE" 9.0.2
+}
+
+# As a mirror serves a release: the newest index, signed, over its own packages and the earlier releases'.
+make_repository() {
+  local first="$WORK/releases/v9.0.0" second="$WORK/releases/v9.0.1" third="$WORK/releases/v9.0.2"
+  build_release_folders "$first" "$second" "$third"
+  "$HERE/tools/mirror-tool.sh" write-index "$third" v9.0.2 "$first" "$second" >/dev/null
   mkdir -p "$WORK/served/pool"
-  cp -r "$first" "$second" "$WORK/served/pool/"
-  rm "$WORK/served/pool/v9.0.1/$PACKAGES_INDEX_FILE" "$WORK/served/pool/v9.0.1/$UNSIGNED_RELEASE_FILE"
-  cp "$second/$PACKAGES_INDEX_FILE" "$WORK/served/"
+  cp -r "$first" "$second" "$third" "$WORK/served/pool/"
+  rm "$WORK/served/pool/v9.0.2/$PACKAGES_INDEX_FILE" "$WORK/served/pool/v9.0.2/$UNSIGNED_RELEASE_FILE"
+  cp "$third/$PACKAGES_INDEX_FILE" "$WORK/served/"
   GNUPGHOME="$KEYS/release" gpg --batch --yes --clearsign \
-    --output "$WORK/served/$SIGNED_RELEASE_FILE" "$second/$UNSIGNED_RELEASE_FILE"
+    --output "$WORK/served/$SIGNED_RELEASE_FILE" "$third/$UNSIGNED_RELEASE_FILE"
   GNUPGHOME="$KEYS/other" gpg --batch --yes --clearsign \
-    --output "$WORK/InRelease-other-key" "$second/$UNSIGNED_RELEASE_FILE"
+    --output "$WORK/InRelease-other-key" "$third/$UNSIGNED_RELEASE_FILE"
   GNUPGHOME="$KEYS/release" gpg --batch --yes --output "$WORK/keyring.gpg" --export
   cat >"$WORK/tempestas.sources" <<SOURCE
 Types: deb
@@ -112,6 +177,10 @@ on_box() {
 
 as_app_user() {
   docker exec --user tempestas "$BOX" bash -euo pipefail -c "$1" "${@:2}"
+}
+
+as_hub_user() {
+  docker exec --user "$HUB_USER" "$BOX" bash -euo pipefail -c "$1" "${@:2}"
 }
 
 read_installed_version() {
@@ -199,15 +268,29 @@ check_upgrading_and_going_back() {
   ask_for "check-after-itself tempestas-agent 9.0.1"
   expect_status installed "tempestas-agent 9.0.1, by the upgraded unit"
   [ "$(read_status_field request)" = check-after-itself ] || fail "status.json does not name the request it answers"
+  on_box "touch $INSTALL_HOLD_FILE"
   leave_request "check-first tempestas-agent 9.0.0"
   wait_until_request_taken
+  wait_for_state installing
   leave_request "check-while-running tempestas-agent 9.0.1"
   [ "$(on_box "systemctl is-active $SERVICE_UNIT || true")" = activating ] ||
     fail "the first run ended before the second request was left, so this proves nothing"
+  # The second request's own run is activating too, so the unit's state alone does not say which run is going.
+  [ "$(read_status_field request) $(read_status_field state)" = "check-first installing" ] ||
+    fail "the run going when the second request was left was not the first, so this proves nothing"
+  on_box "rm $INSTALL_HOLD_FILE"
   wait_for_upgrade_to_finish
   [ "$(read_status_field request)" = check-while-running ] || fail "a request left during a run was not taken after it"
   expect_status installed "a request left while another ran"
   expect_installed tempestas-agent 9.0.1
+  on_box "! dpkg -i $CHECK_FOLDER/tempestas-agent_${HALF_CONFIGURED_VERSION}_all.deb >/dev/null 2>&1"
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Status}' tempestas-agent")" = half-configured ] ||
+    fail "the failing stand-in was not left half-configured, so this proves nothing"
+  ask_for "check-half-configured tempestas-agent 9.0.0"
+  expect_status installed "tempestas-agent back to 9.0.0 from a half-configured version"
+  expect_installed tempestas-agent 9.0.0
+  ask_for "check-after-half-configured tempestas-agent 9.0.1"
+  expect_status installed "tempestas-agent 9.0.1 again"
 }
 
 expect_refused() {
@@ -330,6 +413,97 @@ check_waiting_and_stopping() {
   expect_status installed "the next request after a stopped run"
 }
 
+read_box_versions() {
+  on_box "dpkg-query -W -f '\${Package} \${db:Status-Abbrev} \${Version}\n' ${RELEASE_PACKAGES[*]} 2>/dev/null || true"
+}
+
+# Set by root, as a box that has been on one release since it was installed.
+put_box_on_release() {
+  local package_versions="$1"
+  on_box "apt-get install -y -qq --allow-downgrades $package_versions >/dev/null"
+}
+
+# Prints "<previousVersion> <version>" of one package in a release status.
+read_release_status_entry() {
+  docker exec "$BOX" python3 -c '
+import json, sys
+status_file, wanted_package = sys.argv[1:]
+for entry in json.load(open(status_file))["packages"]:
+    if entry["package"] == wanted_package:
+        print(entry["previousVersion"], entry["version"])
+' "$STATUS_FILE" "$1"
+}
+
+show_status() {
+  on_box "sed 's/^/      /' $STATUS_FILE"
+}
+
+# A package the box lacks that nothing the release moves depends on, as a box without the watchdog.
+expect_release_leaves_out_spare_package() {
+  on_box "apt-get remove -y -qq $SPARE_RELEASE_PACKAGE >/dev/null"
+  ask_for "check-release-spare release 9.0.1"
+  expect_status installed "release 9.0.1 again, from a box without $SPARE_RELEASE_PACKAGE"
+  show_status
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Abbrev}' $SPARE_RELEASE_PACKAGE")" = "rc " ] ||
+    fail "a release request installed $SPARE_RELEASE_PACKAGE, which the box did not have and nothing needed"
+  [ -z "$(read_release_status_entry "$SPARE_RELEASE_PACKAGE")" ] ||
+    fail "status.json lists $SPARE_RELEASE_PACKAGE, which the box did not have and nothing needed"
+  echo "    $SPARE_RELEASE_PACKAGE, which the box did not have and nothing needs, stayed off the box and out of status.json"
+  put_box_on_release "$SPARE_RELEASE_PACKAGE=9.0.0"
+}
+
+expect_release_refused_unchanged() {
+  local request_text="$1" what="$2" versions_before
+  versions_before="$(read_box_versions)"
+  ask_for "$request_text"
+  expect_status refused "$what"
+  show_status
+  [ "$(read_box_versions)" = "$versions_before" ] || fail "$what changed what is installed"
+}
+
+check_release_requests() {
+  local release_one_versions
+  say "Moving every installed package to one release with one request, and refusing an older or unknown one"
+  release_one_versions="tempestas-server=9.0.0 tempestas-agent=9.0.0 tempestas-hub=9.0.0 $REUSED_STAND_IN_PACKAGE=9.0.0"
+  release_one_versions+=" $UPGRADE_PACKAGE_NAME=$UPGRADE_VERSION $KEYRING_PACKAGE_NAME=$KEYRING_VERSION"
+  put_box_on_release "$release_one_versions"
+  expect_release_refused_unchanged "check-release-unknown release 9.0.9" "a release the source does not list"
+  swap_served_file "sed -i '0,/^Version: 9.0.1/s//Version: 9.0.3/' $SERVED_FOLDER/Packages"
+  ask_for "check-release-tampered release 9.0.1"
+  expect_status failed "a release request against a changed Packages"
+  show_status
+  expect_installed tempestas-server 9.0.0
+  expect_installed "$UPGRADE_PACKAGE_NAME" "$UPGRADE_VERSION"
+  restore_served_files
+
+  ask_for "check-release release 9.0.1"
+  expect_status installed "release 9.0.1, from a box on 9.0.0"
+  show_status
+  expect_installed tempestas-server 9.0.1
+  expect_installed tempestas-agent 9.0.1
+  expect_installed tempestas-hub 9.0.1
+  expect_installed "$REUSED_STAND_IN_PACKAGE" 9.0.0
+  expect_installed "$UPGRADE_PACKAGE_NAME" "$NEXT_UPGRADE_VERSION"
+  expect_installed "$KEYRING_PACKAGE_NAME" "$KEYRING_VERSION"
+  expect_installed "$NEW_DEPENDENCY_PACKAGE" 9.0.1
+  [ "$(read_release_status_entry "$NEW_DEPENDENCY_PACKAGE")" = " 9.0.1" ] ||
+    fail "status.json does not list the mirror the release's hub needed, with no version before"
+  echo "    $NEW_DEPENDENCY_PACKAGE, which the box did not have but the release's hub needs, came at the release's 9.0.1, not 9.0.2"
+  expect_release_leaves_out_spare_package
+
+  expect_release_refused_unchanged "check-release-older release 9.0.0" "an older release, which would take the server back"
+  put_box_on_release "tempestas-server=9.0.0"
+  expect_release_refused_unchanged "check-release-unit-back release 9.0.0" "an older release, which would take the unit back"
+  put_box_on_release "tempestas-server=9.0.1"
+
+  ask_for "check-release-failing release 9.0.2"
+  expect_status failed "release 9.0.2, whose hub fails its install"
+  show_status
+  [ "$(on_box "dpkg-query -W -f '\${db:Status-Status}' $FAILING_RELEASE_PACKAGE")" = half-configured ] ||
+    fail "the failing hub was not left as apt left it"
+  [[ "$(read_status_field reason)" == E:* ]] || fail "a failed release does not name apt's first error"
+}
+
 expect_app_user_refused() {
   local command="$1" what="$2" refusal
   if refusal="$(as_app_user "$command" 2>&1)"; then
@@ -351,6 +525,39 @@ check_app_user_can_do_nothing_else() {
   echo "    allowed: read the status"
 }
 
+leave_request_as_hub() {
+  as_hub_user "printf '%s' \"\$1\" >$REQUESTS_FOLDER/hub.partial && mv $REQUESTS_FOLDER/hub.partial $REQUESTS_FOLDER/request" \
+    -- "$1"
+}
+
+# With the watcher stopped, so the request the hub tries to replace is still waiting.
+expect_hub_cannot_replace_the_servers_request() {
+  on_box "systemctl stop $PATH_UNIT"
+  leave_request "check-kept tempestas-agent 9.0.1"
+  ! leave_request_as_hub "check-replacing release 9.0.1" 2>/dev/null || fail "the hub's user replaced the tempestas user's request"
+  on_box "grep -q '^check-kept ' $REQUESTS_FOLDER/request" || fail "the tempestas user's request did not survive the hub's"
+  on_box "rm -f $REQUESTS_FOLDER/request $REQUESTS_FOLDER/hub.partial; systemctl start $PATH_UNIT"
+  echo "    refused: replacing a request the tempestas user left"
+}
+
+check_a_hub_can_ask_only_for_a_release() {
+  say "A hub on the box: its user can ask for a release, and for nothing else"
+  on_box "useradd --system --user-group --no-create-home --shell /usr/sbin/nologin $HUB_USER
+    dpkg -i $SERVED_FOLDER/pool/v9.0.1/${UPGRADE_PACKAGE_NAME}_${NEXT_UPGRADE_VERSION}_all.deb >/dev/null"
+  [ "$(on_box "stat -c '%U %G %a' $REQUESTS_FOLDER")" = "tempestas $HUB_USER 1770" ] ||
+    fail "$REQUESTS_FOLDER is not open to the hub's user"
+  expect_hub_cannot_replace_the_servers_request
+  leave_request_as_hub "check-hub-package tempestas-agent 9.0.0"
+  wait_for_upgrade_to_finish
+  expect_status refused "one package, asked for by the hub"
+  expect_installed tempestas-agent 9.0.1
+  put_box_on_release "tempestas-agent=9.0.0"
+  leave_request_as_hub "check-hub-release release 9.0.1"
+  wait_for_upgrade_to_finish
+  expect_status installed "release 9.0.1, asked for by the hub"
+  expect_installed tempestas-agent 9.0.1
+}
+
 check_removing_and_purging() {
   say "Removing and purging the package"
   on_box "dpkg -r $UPGRADE_PACKAGE_NAME >/dev/null"
@@ -367,11 +574,16 @@ check_removing_and_purging() {
 WORK="$(mktemp -d)"
 KEYS="$(mktemp -d)"
 trap 'remove_check_containers; rm -rf "${WORK:?}" "${KEYS:?}"' EXIT
-NEXT_UPGRADE_VERSION="$(dpkg-deb --field "$UPGRADE_PACKAGE_FILE" Version)+next"
+UPGRADE_VERSION="$(dpkg-deb --field "$UPGRADE_PACKAGE_FILE" Version)"
+KEYRING_VERSION="$(dpkg-deb --field "$KEYRING_PACKAGE_FILE" Version)"
+NEXT_UPGRADE_VERSION="$UPGRADE_VERSION+next"
+HALF_CONFIGURED_VERSION=9.0.2
 cp "$UPGRADE_PACKAGE_FILE" "$KEYRING_PACKAGE_FILE" "$WORK/"
 make_signing_key "$KEYS/release" "check release <release@tempestas.invalid>"
 make_signing_key "$KEYS/other" "someone else <other@tempestas.invalid>"
 make_repository
+# Kept off the mirror and installed by hand, so dpkg leaves it half-configured as a failed start does.
+build_failing_stand_in_package "$WORK" tempestas-agent "$HALF_CONFIGURED_VERSION"
 chmod -R a+rX "$WORK"
 
 for BOX_RELEASE in "${BOX_RELEASES[@]}"; do
@@ -382,6 +594,8 @@ for BOX_RELEASE in "${BOX_RELEASES[@]}"; do
   check_tampering_is_refused
   check_waiting_and_stopping
   check_app_user_can_do_nothing_else
+  check_a_hub_can_ask_only_for_a_release
+  check_release_requests
   check_removing_and_purging
 done
 echo "$(basename "$UPGRADE_PACKAGE_FILE") installs only what the tempestas user may ask for, only when apt can verify it"

@@ -24,6 +24,9 @@ commit rather than becoming a two-repo dance that will eventually be done wrong 
 - [../../apps/agent-linux/src/tempestas_agent/update_command.py](../../apps/agent-linux/src/tempestas_agent/update_command.py) — judges an `update`, as the reference judge does
 - [../../apps/agent-linux/src/tempestas_agent/release_installer.py](../../apps/agent-linux/src/tempestas_agent/release_installer.py) — download, verify, switch `current`
 - [../../apps/agent-linux/src/tempestas_agent/update_gate.py](../../apps/agent-linux/src/tempestas_agent/update_gate.py) — the health gate a new release must pass, and the rollback when it does not
+- [../../apps/agent-linux/src/tempestas_agent/apt_installer.py](../../apps/agent-linux/src/tempestas_agent/apt_installer.py) — a packaged agent's update: records it and asks the upgrade unit
+- [../../apps/agent-linux/src/tempestas_agent/apt_release_store.py](../../apps/agent-linux/src/tempestas_agent/apt_release_store.py) — the update records, the installed version and the unit's answer, for the gate
+- [../../apps/agent-linux/src/tempestas_agent/roll_back_update.py](../../apps/agent-linux/src/tempestas_agent/roll_back_update.py) — asks for the previous version when an apt update cannot start
 - [../../apps/agent-linux/systemd/tempestas-agent-rollback.py](../../apps/agent-linux/systemd/tempestas-agent-rollback.py) — switches back when a new release cannot start at all
 - [../../tools/deploy-agent-linux.sh](../../tools/deploy-agent-linux.sh) — test, copy into a release, build the venv when its requirements change, switch, restart
 - [../../apps/agent-linux/agent.example.toml](../../apps/agent-linux/agent.example.toml) — every option; the reasoning behind each is on this page
@@ -308,7 +311,12 @@ one is in [Updates](#updates).
 
 ## Updates
 
-An accepted update runs on a worker thread, so samples and heartbeats carry on meanwhile:
+An agent installed from the package updates through apt, and every other through a bundle. Its
+`hello` says which, as `updatesThrough`, so the server sends it the right kind of `update`, and each
+refuses the other kind with `failed`. [Through apt](#through-apt) covers the package; the rest of
+this section is the bundle path, whose health gate both share.
+
+An accepted bundle update runs on a worker thread, so samples and heartbeats carry on meanwhile:
 
 1. **`downloading`.** The node fetches the manifest and checks it against the command's
    `manifestSha256`. Then it downloads every listed file into `releases/.<version>`, a dot-name a
@@ -382,6 +390,41 @@ The script lives in `/usr/local/lib/tempestas`, outside every release, so an upd
 change the code that rescues it from itself. It imports nothing from the agent, for the same
 reason.
 
+### Through apt
+
+A packaged agent asks the root upgrade unit ([Upgrades](Upgrades.md)) for the version, from the
+box's apt sources, normally its leader's LAN mirror:
+
+1. **`installing`.** It records the update in `/var/lib/tempestas/agent/pending.json` (the order's
+   id, the version asked for and the one running), then writes the request
+   `<id> tempestas-agent <version>`, with `-` written as `~` as apt orders versions. It watches the
+   unit's `status.json` for that request on each main-loop tick. `refused`, or `failed` with the
+   installed version unchanged, reports `failed` with the unit's reason, and the running agent
+   carries on. A `failed` run that changed the installed version, as when apt fails after dpkg has
+   unpacked it, restarts the agent instead, so that version runs its gate. If the unit has not named
+   the request within 120 s, its path unit is not watching, or another request replaced it: the
+   agent withdraws the request by renaming it and reports `failed`, so the next order is not refused
+   while nothing works on this one. A request already gone, which the unit may have just taken, is
+   given until 240 s to show in `status.json`. The same holds for a rollback it asks for.
+2. **The package restarts it.** Installing the package restarts the unit, and the new version finds
+   the record naming itself and runs the same [health gate](#the-health-gate).
+3. **A gate that fails asks the unit for the version in the record.** That version's package
+   restarts the agent again, and it reports `rolled-back`. A rollback the unit refuses reports
+   `failed`, and the new version stays.
+4. **A version that cannot start at all** never reaches its gate. The package's unit has
+   `OnFailure=tempestas-agent-update-rollback.service`, a oneshot that runs
+   `python3 -m tempestas_agent.roll_back_update` as the `tempestas` user. It imports only the
+   records and the gate, so a version broken at import still rolls back. If a recorded update names
+   the installed version, it asks the unit for the previous one; a version that has already said
+   `hello` is forgiven two failed runs first, as the bundle rollback is. With nothing recorded, it
+   does nothing. This needs systemd 254 or later, as the bundle rollback does, so a packaged agent
+   on an older systemd says it is updated by hand and refuses apt orders.
+
+The package's install never fails because its agent will not start, so dpkg configures it. A
+version apt leaves half-configured for another reason can still be rolled back: the unit counts it
+as installed. An agent restarted while the unit works on its install, by a settings change or a
+crash, waits on the unit again rather than giving the update up.
+
 ### Once per host
 
 A deploy copies the units and the script with the release. To install them, on the host:
@@ -424,6 +467,19 @@ restart. So every path that changes a line publishes it, through one method — 
 - **on entering the failsafe**, via `enter_failsafe`, which orders it deliberately: **hardware,
   then state, then alarm**, so anything reacting to the alarm already has the truth.
 
+A line the leader's settings no longer claim gets the opposite: its retained `gpio/state` is
+**cleared**, with an empty retained message, so a fresh subscriber no longer reads a level nobody
+drives. When the agent saves new settings it records, as `removed_lines` in the saved file, each
+line the settings saved before them claimed, or that it had still to clear, that the new ones do
+not. After restarting into them it clears each of those on connect, once the claimed lines have
+reported, and never one it claims again. A clear that does not leave the node is tried again on
+the next connect; settings it already runs, which cost no restart, clear theirs at once. The
+saved file keeps `removed_lines` until the next settings, so each later start clears them again,
+which is harmless. A first boot, and an agent run from `agent.toml`, clear nothing. Clearing
+only stops the leader showing a stale level: the pad keeps its last level until the board
+restarts, as [Safety](../Safety.md#who-may-claim-a-pin) says. `tools/line-removal-bench.sh` shows
+it on simulated GPIO against a throwaway broker.
+
 The level published is read back from the pad, never from intent, and an unreadable pad is published
 as `known: false` with a null level. Unknown is not off.
 
@@ -437,6 +493,19 @@ burner relay was energised. See
 Enforced locally, counting server heartbeats, with no server involvement — it has to work when
 the brain is gone entirely, which is the one case where nobody else can help. On expiry it
 drives every managed line to its **declared** safe level and alarms `DEADMAN_TRIPPED`.
+
+How long it waits is `deadman_s` in `agent.toml`, or `deadManS` in the leader's configuration, 30 s
+when neither says. The agent looks once per sample interval, so the lines move up to that much late.
+Its `hello` reports the time it runs as `deadManS`. The leader's is a whole number of seconds from
+30 to 900, and is saved as `leader_deadman_s`, not `deadman_s`: an agent from before contract 1.7
+knows only the second, so rolled back it runs its default, which is what the leader then says of it.
+A saved file without it, from an older agent, runs the default too.
+
+`tools/dead-man-bench.sh` shows it on simulated GPIO against a throwaway broker: it sends a 60 s
+dead-man, stops the heartbeats, and prints each line's level past the old 30 s, just before 60 s and
+after it, then the same again after a restart from the saved settings. `--full` holds for the
+pumphouse's 600 s and takes about 25 minutes. A simulated line reads unknown until it is driven, so a restart's
+own claim at the cut-off level is held by the GPIO tests, not shown there.
 
 The config **refuses to start** if any managed line has no declared safe level. A line nobody
 has decided about is not acceptable on a board where one of them is a propane burner.

@@ -17,6 +17,10 @@ import {
   FIRST_RETRY_AFTER_MILLISECONDS,
   LONGEST_RETRY_AFTER_MILLISECONDS,
   waitBeforeRetry,
+  hasLoadedOnce,
+  isCurrent,
+  hasFallenBehind,
+  areSourcesCurrent,
   injectLiveSource,
   type LiveSource,
 } from './live-source';
@@ -64,6 +68,44 @@ function answerInTurn(
 ): (options: RequestOptions) => Observable<string> {
   return () => answers.shift() ?? NEVER;
 }
+
+describe('hasLoadedOnce', () => {
+  it('is true once a payload has arrived, even if a later request failed', () => {
+    expect(hasLoadedOnce('loaded')).toBe(true);
+    expect(hasLoadedOnce('out-of-date')).toBe(true);
+  });
+
+  it('is false until the first payload arrives', () => {
+    expect(hasLoadedOnce('loading')).toBe(false);
+    expect(hasLoadedOnce('failed')).toBe(false);
+  });
+});
+
+describe('isCurrent and hasFallenBehind', () => {
+  it('counts only a source whose newest request answered as current', () => {
+    expect(isCurrent('loaded')).toBe(true);
+    expect(isCurrent('out-of-date')).toBe(false);
+    expect(isCurrent('loading')).toBe(false);
+  });
+
+  it('says a source has fallen behind once a request failed, but not while it loads', () => {
+    expect(hasFallenBehind('failed')).toBe(true);
+    expect(hasFallenBehind('out-of-date')).toBe(true);
+    expect(hasFallenBehind('loading')).toBe(false);
+    expect(hasFallenBehind('loaded')).toBe(false);
+  });
+});
+
+describe('areSourcesCurrent', () => {
+  it('is true only when every source answered and the socket is up', () => {
+    expect(areSourcesCurrent(['loaded', 'loaded'], true)).toBe(true);
+    expect(areSourcesCurrent(['loaded', 'out-of-date'], true)).toBe(false);
+  });
+
+  it('is false while the socket is down, since pushes are being missed', () => {
+    expect(areSourcesCurrent(['loaded', 'loaded'], false)).toBe(false);
+  });
+});
 
 describe('injectLiveSource', () => {
   beforeEach(() => vi.useFakeTimers());

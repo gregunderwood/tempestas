@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { findDialog } from '../support/dialog';
 import {
+  EMPTY_STARTING_STATE,
   SIMULATED_PI,
   addLoadWithoutCutOffChoice,
   findConfigurationCard,
@@ -17,15 +18,15 @@ import {
   scene,
   type,
   waitFor,
-} from '../support/walkthrough/script';
-import { walkthrough } from '../support/walkthrough/walkthrough';
+} from 'ptah/walkthrough';
+import { walkthrough } from '../support/walkthrough';
 
 const DEVICE_NAME_PREFIX = 'Walkthrough';
 const FAN = `${DEVICE_NAME_PREFIX} fan`;
 const FAN_PIN = 17;
 const ANSWER_TIMEOUT_MILLISECONDS = 30_000;
 
-let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };
+let startingState: StartingState = EMPTY_STARTING_STATE;
 
 function inConfigurationCard(text: string): (page: Page) => Locator {
   return (page) =>

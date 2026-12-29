@@ -71,6 +71,11 @@ export class FakeBrokerClient extends EventEmitter {
     });
   }
 
+  // Live, as a subscriber already connected hears a clear: the broker sets retain only on a replay.
+  deliverRetainedClear(topic: string): void {
+    this.emit('message', topic, Buffer.alloc(0), { retain: false });
+  }
+
   hasAnnouncedServerStatus(): boolean {
     return this.publishedServerStates.length > 0;
   }

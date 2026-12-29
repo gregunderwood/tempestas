@@ -4,6 +4,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { of } from 'rxjs';
 import { App } from './app';
 import { ApiService } from './core/api.service';
+import { HubContextService } from './core/hub-context.service';
 import { RealtimeService } from './core/realtime.service';
 import { PageHeading } from './core/page-heading';
 import { createFakeRealtime } from './testing/fake-realtime';
@@ -11,13 +12,18 @@ import {
   ArrangeMode,
   CardArrangement,
 } from './shared/arrange/card-arrangement';
-import type { EnvironmentName, SystemStatus } from '@tempestas/domain';
+import type {
+  EnvironmentName,
+  HubSiteContext,
+  SystemStatus,
+} from '@tempestas/domain';
 
 function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
   return {
     at: '2026-01-10T12:00:00.000Z',
     sensorStale: false,
     staleRoles: [],
+    rolesWithNoSensor: [],
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],
@@ -27,6 +33,7 @@ function statusOf(overrides: Partial<SystemStatus> = {}): SystemStatus {
     nodesPending: 0,
     isLeading: true,
     lastEvaluationAt: '2026-01-10T12:00:00.000Z',
+    release: null,
     sentAt: '2026-01-10T12:00:00.000Z',
     ...overrides,
   };
@@ -46,6 +53,7 @@ function renderShell(
   isConnected = true,
   environmentName: EnvironmentName | null = 'production',
   isReplay = false,
+  hubContext: HubSiteContext | null = null,
 ) {
   const statusSignal = signal(status);
   const realtime = {
@@ -64,6 +72,13 @@ function renderShell(
       provideRouter(ROUTES),
       { provide: RealtimeService, useValue: realtime },
       { provide: ApiService, useValue: { fetchDevices: () => of([]) } },
+      {
+        provide: HubContextService,
+        useValue: {
+          context: signal(hubContext).asReadonly(),
+          load: async () => undefined,
+        },
+      },
     ],
   });
   const fixture = TestBed.createComponent(App);
@@ -100,7 +115,9 @@ describe('App shell', () => {
       'Reports',
       'Zones',
       'Devices',
+      'Sensors',
       'Nodes',
+      'System',
     ]);
   });
 
@@ -163,6 +180,7 @@ describe('App shell stale-sensor banner', () => {
     at: '2026-01-10T12:14:00.000Z',
     sensorStale: true,
     staleRoles: ['heater'] as never,
+    rolesWithNoSensor: [],
     quietSensors: [
       {
         nodeId: 'patji',
@@ -175,6 +193,7 @@ describe('App shell stale-sensor banner', () => {
         zoneSlug: 'pumphouse',
         zoneName: 'Pumphouse',
         role: 'heater' as never,
+        cause: 'sensors-quiet',
         desired: 'on',
         devices: [
           { deviceId: 'heater-1', deviceName: 'Heater', outcome: 'applied' },
@@ -589,5 +608,65 @@ describe('App shell no-progress banner', () => {
     const { element } = renderShell(burnerNotHeating);
     const host = noProgressBanner(element)?.closest('temp-no-progress-banner');
     expect(host?.parentElement).toBe(element.querySelector('.temp-content'));
+  });
+});
+
+describe('App shell through the hub', () => {
+  const NORTH_THROUGH_HUB: HubSiteContext = {
+    site: { slug: 'north-greenhouse', displayName: 'North greenhouse' },
+    allSitesAddress: 'https://tempestas.app/sites',
+    otherSites: [],
+  };
+  const SOUTH_LINK = {
+    slug: 'south-greenhouse',
+    displayName: 'South greenhouse',
+    openAddress: 'https://tempestas.app/sites/south-greenhouse/open',
+  };
+
+  function linksIn(nav: HTMLElement | null): [string, string | null][] {
+    return Array.from(nav?.querySelectorAll('a') ?? []).map((link) => [
+      link.textContent?.trim() ?? '',
+      link.getAttribute('href'),
+    ]);
+  }
+
+  it('shows the brand and nothing of a hub when none answered', () => {
+    const { nav } = renderShell(statusOf());
+    expect(nav?.querySelector('.temp-brand')?.textContent?.trim()).toBe(
+      'tempestas',
+    );
+    expect(nav?.querySelector('.temp-hub')).toBeNull();
+  });
+
+  it("names the site in place of the brand, with All sites back to the hub's list", () => {
+    const { nav } = renderShell(
+      statusOf(),
+      true,
+      'production',
+      false,
+      NORTH_THROUGH_HUB,
+    );
+    expect(nav?.querySelector('.temp-brand')?.textContent?.trim()).toBe(
+      'North greenhouse',
+    );
+    expect(linksIn(nav).slice(-1)).toEqual([
+      ['All sites', 'https://tempestas.app/sites'],
+    ]);
+    expect(nav?.textContent).not.toContain('Your other sites');
+  });
+
+  it("lists the person's other sites, each opened through the hub", () => {
+    const { nav } = renderShell(statusOf(), true, 'production', false, {
+      ...NORTH_THROUGH_HUB,
+      otherSites: [SOUTH_LINK],
+    });
+    const otherSites = nav?.querySelector(
+      '[aria-labelledby="temp-hub-other-sites"]',
+    );
+    expect(otherSites?.textContent?.trim()).toBe('South greenhouse');
+    expect(linksIn(nav).slice(-2)).toEqual([
+      ['South greenhouse', 'https://tempestas.app/sites/south-greenhouse/open'],
+      ['All sites', 'https://tempestas.app/sites'],
+    ]);
   });
 });

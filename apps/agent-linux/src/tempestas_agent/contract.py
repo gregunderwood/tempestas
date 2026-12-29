@@ -25,9 +25,11 @@ SCHEMAS = {
 
 SUPPORTED_MAJOR = 1
 # May trail the TypeScript minor, never lead it.
-MQTT_CONTRACT_MINOR = 5
+MQTT_CONTRACT_MINOR = 7
 # Added in 1.2, so a heartbeat without it comes from an older server.
 HEARTBEAT_ACCEPTED_VERSION_FIELD = "agentVersion"
+# Added in 1.7, to both the config command and the hello.
+DEADMAN_FIELD = "deadManS"
 
 
 # Added to the hello in 1.4: a server refuses a node whose environment is not its own.
@@ -143,6 +145,14 @@ class UpdateState:
     HEALTHY = "healthy"
     ROLLED_BACK = "rolled-back"
     FAILED = "failed"
+
+
+class UpdatesThrough:
+    """Added to the hello in 1.6: how this agent installs an update."""
+
+    APT = "apt"
+    BUNDLE = "bundle"
+    HAND = "hand"
 
 
 def read_schema_major(schema: object) -> int | None:

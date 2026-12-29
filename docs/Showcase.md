@@ -5,262 +5,345 @@
 A PR's showcase is the evidence that tells its story to developers and product owners: what hurt
 before, what changes, and why it can be trusted. It is decided when the issue starts, not when the
 PR opens, so the implementation can build what the evidence needs, such as a stubbed follower
-state the fake driver cannot reach. Left to the end, such a state has to be shot from stubs made by
-hand.
+state the fake driver cannot reach.
 
-Four pieces make a showcase, each run by a skill:
+The cycle and its tools are not kept here. They come from
+[ptah](https://github.com/gregunderwood/ptah), shared by every project, so a change to the process
+is made once, in ptah, and reaches tempestas with its next pin. Four skills from the ptah plugin
+run it:
 
-1. **Plan**, when the issue starts: [`plan-showcase`](../.claude/skills/plan-showcase/SKILL.md)
-   posts one plan comment on the issue.
-2. **Capture**, before review: [`open-pr`](../.claude/skills/open-pr/SKILL.md) runs the tool for
-   each planned item, which posts it on the PR. A planned item that was not captured is named in
-   the PR body with the reason.
-3. **Review**: [`review-round`](../.claude/skills/review-round/SKILL.md) checks the evidence
-   against the plan. Missing planned evidence is important, and evidence that shows wrong
-   behaviour is blocking. The reviewer may add items to the plan.
-4. **Present**, after review: [`present`](../.claude/skills/present/SKILL.md) builds a deck from
-   the plan and the evidence, publishes it to the PR's media folder, and posts its link on the PR. See [Presenting a
-   PR](#presenting-a-pr). The same storyboard also renders to [a reel that plays by
-   itself](#a-reel-that-plays-by-itself).
+1. **Plan**, when the issue starts: `ptah:plan-showcase` posts one plan comment on the issue.
+2. **Capture**, before review: `ptah:open-pr` runs the tool for each planned item, which posts it
+   on the PR. A planned item that was not captured is named in the PR body with the reason.
+3. **Review**: `ptah:review-round` checks the evidence against the plan, in rated rounds.
+4. **Present**, after review: `ptah:present` builds a deck from the plan and the evidence and posts
+   its link on the PR.
+
+The evidence kinds, the plan format, the manifest, every `ptah` command and the deck are
+described in the plugin's showcase reference, `plugins/ptah/reference/showcase.md` in ptah. This
+file covers only what is tempestas's own: the adapter, the app the tools start, the walkthroughs'
+page parts, the demos, and the scenario comparison.
+
+## Setting it up
+
+- **The plugin** is declared in [../.claude/settings.json](../.claude/settings.json), so a session
+  in any checkout or worktree is offered it once the folder is trusted. Install it once per
+  machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the
+  `gregunderwood/ptah` repo.
+- **The tools** are installed once per machine, never as a dependency of this repo:
+  `npm install -g github:gregunderwood/ptah#v0.8.1`, which puts `ptah` on your `PATH`. ptah
+  stays out of CI, so no workflow installs or runs it. Run it as `ptah`, not `npx ptah`: without
+  the global install, `npx` fetches an unrelated package of that name.
+- **Both are pinned to the same ptah release**, `v0.8.1`: the tools by the tag you install, and the
+  marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
+  the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
+  in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
+  [Development setup](Getting%20Started/Development%20setup.md).
+- **tempestas's own code that uses ptah finds it through the global install.**
+  [../tools/lib/ptah-install.sh](../tools/lib/ptah-install.sh) finds it for the stack tools, and
+  [../tools/with-ptah.sh](../tools/with-ptah.sh) runs a walkthrough's or demo's Playwright with
+  ptah linked into `dist/`, so ptah's recorder uses this repo's `@playwright/test`. CI's
+  `typecheck` skips the scripts that import ptah;
+  [../tools/typecheck-ptah-scripts.sh](../tools/typecheck-ptah-scripts.sh) checks them in the
+  local gate.
+- **Change the process in ptah, never here.** A fix to a skill or a capture tool is a ptah issue and
+  PR, then a pin bump here. `ptah doctor`, in the local gate, fails on any copy of a ptah skill or
+  tool, and on settings that do not enable the plugin.
 
 ## Key files
 
-- [../.claude/skills/plan-showcase/SKILL.md](../.claude/skills/plan-showcase/SKILL.md) — how to decide an issue's evidence and post the plan
-- [../tools/showcase/plan-comment.mjs](../tools/showcase/plan-comment.mjs) — checks, renders, posts and reads a plan
-- [../tools/showcase/showcase-plan.mjs](../tools/showcase/showcase-plan.mjs) — parses, validates and renders a plan; import it rather than parsing the comment again
-- [../tools/showcase/api-capture.sh](../tools/showcase/api-capture.sh) — runs the plan's API requests at the merge-base and at head, and posts them
-- [../tools/showcase/api-examples.mjs](../tools/showcase/api-examples.mjs) — resolves braces, redacts secrets, picks the `ApiErrorCode` and renders the comment
-- [../tools/showcase/walkthrough.sh](../tools/showcase/walkthrough.sh) — records the paced walkthroughs, and posts them with a player
-- [../tools/pr-video.sh](../tools/pr-video.sh) — records the stack specs, and posts them with a player
-- [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh) — makes each capture tool wait its turn for its stack, and names the run it waits for
-- [../tools/showcase/red-green.sh](../tools/showcase/red-green.sh) — runs the plan's regression specs at the merge-base and at head, and posts the proof
-- [../tools/showcase/red-green-proof.mjs](../tools/showcase/red-green-proof.mjs) — reads Vitest's report, judges each spec and renders the comment
-- [../tools/showcase/scenarios.sh](../tools/showcase/scenarios.sh) — plays the plan's sandbox scenarios at the merge-base and at head, and posts the comparison
-- [../tools/showcase/scenario-comparison.mjs](../tools/showcase/scenario-comparison.mjs) — reads each side's `run.json` into runtime and time in range, judges each scenario and renders the comment
-- [../tools/showcase/showcase-manifest.mjs](../tools/showcase/showcase-manifest.mjs) — adds or replaces a tool's items in the PR's manifest
-- [../tools/showcase/known-routes.mjs](../tools/showcase/known-routes.mjs) — the web pages and API routes this checkout has, for the plan's check
-- [../.claude/skills/present/SKILL.md](../.claude/skills/present/SKILL.md) — how to build, narrate and publish a PR's deck
-- [../tools/showcase/present.sh](../tools/showcase/present.sh) — checks review has ended, then writes the storyboard and the deck page; publishes the deck and posts the Presentation comment
-- [../tools/showcase/storyboard.mjs](../tools/showcase/storyboard.mjs) — turns the plan, the evidence, the PR body and the review rounds into scenes, and judges what is stale
-- [../tools/showcase/narration.mjs](../tools/showcase/narration.mjs) — applies the presenter's `narration.json` to the storyboard by scene id, for the deck and the reel
-- [../tools/showcase/deck.mjs](../tools/showcase/deck.mjs) — renders the storyboard into the deck's slides and `deck.css`
-- [../tools/showcase/deck-player.mjs](../tools/showcase/deck-player.mjs) — the deck page: one slide at a time, keys, swipe, notes, print, and the narration's Listen and Play all
-- [../tools/showcase/narration-audio.mjs](../tools/showcase/narration-audio.mjs) — voices each slide's narration with Amazon Polly, reusing a clip whose words have not changed; the voice is set here
-- [../tools/showcase/evidence-comments.mjs](../tools/showcase/evidence-comments.mjs) — reads the evidence back from the PR's marked comments when this checkout has no manifest
-- [../tools/showcase/review-rounds.mjs](../tools/showcase/review-rounds.mjs) — reads the `Review round N`, `Round N addressed` and `Nits addressed` comments
-- [../tools/showcase/reel.sh](../tools/showcase/reel.sh) — renders the storyboard into a reel, uploads it with a player and posts the Reel comment
-- [../tools/showcase/reel-plan.mjs](../tools/showcase/reel-plan.mjs) — picks the reel's scenes and times each one to be read, inside two minutes
-- [../tools/showcase/reel-cards.mjs](../tools/showcase/reel-cards.mjs) — what each card says, and the HTML it is shot from
-- [../tools/showcase/reel-filters.mjs](../tools/showcase/reel-filters.mjs) — the ffmpeg command lines: card holds, the pan and wipe, the clip, the join
-- [../tools/showcase/video-encoding.mjs](../tools/showcase/video-encoding.mjs) — the frame size, rate and H.264 settings the walkthroughs and the reel share
+- [../ptah.config.json](../ptah.config.json) — the adapter: what tempestas is, for the plugin and
+  the tools. `ptah config check` says whether it is valid, `ptah config show` prints it with
+  the defaults filled in
+- [../tools/showcase-app.sh](../tools/showcase-app.sh) — the app `ptah screenshots` and
+  `ptah api-examples` start on each side: the fake-driver stack from
+  [../tools/lib/fake-stack.sh](../tools/lib/fake-stack.sh)
+- [../tools/e2e-stack.sh](../tools/e2e-stack.sh) — the e2e stack `ptah walkthrough` and
+  `ptah video` record on
+- [../tools/hub-showcase-app.sh](../tools/hub-showcase-app.sh) and
+  [../tools/hub-e2e-stack.sh](../tools/hub-e2e-stack.sh) — the same two for the hub app: a
+  throwaway hub with made-up people and the fake sign-in, from
+  [../tools/lib/hub-stack.sh](../tools/lib/hub-stack.sh)
+- [../tools/lib/ptah-install.sh](../tools/lib/ptah-install.sh),
+  [../tools/with-ptah.sh](../tools/with-ptah.sh) and
+  [../tools/typecheck-ptah-scripts.sh](../tools/typecheck-ptah-scripts.sh) — find this machine's
+  ptah, run Playwright against it, and typecheck the scripts that import it
+- [../tools/lib/ptah-libraries.sh](../tools/lib/ptah-libraries.sh) — lets tempestas's stack tools
+  share ptah's stack locks, so a tool nested under a ptah capture runs inside its turn
+- [../tools/lib/ptah-stack-lock.sh](../tools/lib/ptah-stack-lock.sh) — the same for
+  `tools/e2e-stack.sh`, which also runs with no ptah installed, then without the locks: anyone can
+  run the stack specs
+- [../apps/web-e2e/src/support/walkthrough.ts](../apps/web-e2e/src/support/walkthrough.ts) —
+  `walkthrough()` on the e2e stack's fixtures, and the Angular Material page parts the recorder
+  needs
+- [../apps/web-e2e/src/support/demo.ts](../apps/web-e2e/src/support/demo.ts) and
+  [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts) — demos
+  on the dev box, and the check, with ptah's rule, of which box they may record on
+- [../tools/scenario-comparison/compare.sh](../tools/scenario-comparison/compare.sh) — plays the
+  plan's sandbox scenarios at the merge-base and at head, and posts the comparison
 
-## Evidence kinds
+## The adapter
 
-The signal in the issue decides the evidence. One change can raise several signals, and each gets
-its own item.
+[../ptah.config.json](../ptah.config.json) tells ptah:
 
-| Signal in the issue                   | Evidence                                                                              | `kind`                |
-| ------------------------------------- | ------------------------------------------------------------------------------------- | --------------------- |
-| A page shows something new            | Before and after screenshots at desktop and phone                                     | `screenshots`         |
-| The user does something               | A paced walkthrough                                                                   | `walkthrough`         |
-| A REST endpoint is new or changed     | API examples: the happy path and each `ApiErrorCode`                                  | `api-examples`        |
-| Socket or MQTT changes                | An event timeline captured during the walkthrough, and the topic, retain and QoS diff | `event-timeline`      |
-| A bug fix                             | A red-green proof: the regression spec fails at the merge-base and passes at head     | `red-green`           |
-| A rule or control change              | A scenario comparison: the same scenarios on the base and the branch                  | `scenario-comparison` |
-| Anything touching relays or failsafes | A safety scene, always: the invariant, plus the test or bench run that proves it      | `safety`              |
-| Reports or charts                     | Screenshots with seeded history                                                       | `screenshots`         |
-| Agent, install or command-line work   | A terminal session                                                                    | `terminal`            |
-| Docs or refactor only                 | No showcase                                                                           | none                  |
+- **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck, the demo
+  config's box check, [../tools/check-demo-box-rule.sh](../tools/check-demo-box-rule.sh), the demo
+  names' check, [../tools/check-demo-names.sh](../tools/check-demo-names.sh), and `ptah doctor`,
+  and the `gate` check `present` waits for. The names' check also runs in the Gate workflow.
+- **The safety doc and its triggers**: [Safety.md](Safety.md), read first by the planner and the
+  reviewer, and a safety item made mandatory, when a change touches anything Safety.md governs:
+  the hardware seam, devices, rules, node admission, readings, the server's `postinst`, either
+  agent, the broker, the MQTT contract in `libs/domain`, the sandbox, and the bench and fake-stack
+  tools. Add a path here when Safety.md takes on a new one.
+- **What tempestas asks of two evidence kinds**: an `event-timeline` names the MQTT topics with their
+  retain flag and QoS, before and after; `api-examples` cover the happy path and each
+  `ApiErrorCode` the endpoint can answer.
+- **Two apps**, under `apps`: `web`, the controller's server and web app, and `hub`, the hub and
+  hub-web. `web` comes first, so it is the default: a plan item that names no `app` shows the
+  controller. A hub item says `"app": "hub"`.
+- **What exists**: for `web`, pages read from `app.routes.ts` and the report tabs and API routes
+  from the server's controllers; for `hub`, pages from hub-web's `app.routes.ts` and API routes
+  from the hub's controllers; scenarios from `tools/sandbox/scenarios`.
+- **How to start each app**: `web` through `tools/showcase-app.sh`, on ports 7020 and 4220 for
+  screenshots and 7050 and 4250 for API examples, with curl lines shown against `localhost:7000`;
+  `hub` through `tools/hub-showcase-app.sh`, on 7320 and 4320 for screenshots and 7350 and 4350 for
+  API examples, with curl lines against `localhost:7100`.
+- **How to record**: the controller's walkthroughs and video through `tools/e2e-stack.sh` on 7030
+  and 4230, the hub's walkthroughs through `tools/hub-e2e-stack.sh` on 7330 and 4330; red-green
+  specs by the Nx project holding them, found by its `project.json`.
+- **Which hosts a terminal recording may never name**: elantris, patji and braize.
+- **The dev box**: taldain, which only a recording under `--local` may reach.
+- **Where media goes**: the `tempestas-pr-media` stack in `ca-central-1`, through the `wayfinder`
+  profile, under `pr/tempestas/<pr>/`. PRs captured before ptah keep their media under `pr/<pr>/`.
+- **What makes evidence stale**: for screenshots, walkthroughs and API examples, each app's own
+  sources and what sets each up, so a hub change leaves the controller's captures fresh; for a
+  scenario comparison, the server, `apps/sim`, both agents, the broker, `libs`, the sandbox and
+  the comparison tool; any other kind counts the whole checkout.
+- **Copies kept on purpose**: `tools/lib/console.sh` and `tools/lib/failure.sh`, under
+  `doctor.allowedCopies`, since the deploy and release scripts source them on boxes with no
+  `node_modules`.
 
-## The plan
+Change the adapter, not ptah, when tempestas changes one of these.
 
-`plan-showcase` posts one comment on the issue. It starts with the marker `<!-- showcase-plan -->`,
-then the readable sections (the story, the evidence table, what to capture now, the build
-obligations), then a fenced block tagged `json showcase-plan` holding:
+## The app the tools start
 
-```json
-{
-  "version": 1,
-  "issue": 244,
-  "audience": "developers and product owners",
-  "noShowcase": false,
-  "story": { "before": "…pain before…", "change": "…what changes…", "why": "…why it matters…" },
-  "evidence": [
-    {
-      "id": "kebab-case-id",
-      "kind": "screenshots | walkthrough | api-examples | red-green | event-timeline | scenario-comparison | safety | terminal",
-      "proves": "one sentence",
-      "setup": "what state it needs, or empty",
-      "capture": "pre-review | now",
-      "details": {}
-    }
-  ],
-  "buildObligations": ["one sentence each"]
-}
-```
+`ptah screenshots` and `ptah api-examples` run `tools/showcase-app.sh start` in each side's
+checkout, with the head checkout's copy of the script, so a base that predates it is still shot.
+It creates a database for the side, builds and migrates the server, copies zones from the dev
+database, starts the server with the fake hardware driver, admits the two simulated nodes, puts a
+device on each simulated relay pin, waits for the first readings and rules cycle, and seeds 30
+days of history when the screenshots asked for `--history` or a plan item has `history`. All of
+that runs on a setup port, 100 above the one ptah gave, since `ptah api-examples` sends its
+requests as soon as the server answers
+([ptah#20](https://github.com/gregunderwood/ptah/issues/20)). The server is then restarted on
+ptah's port and the web app started. No relay is real: the fake driver only records what it is
+told. A side gets a second app when the plan has screenshots items both with and without history.
+ptah stops each app as soon as it is done with it, and `tools/showcase-app.sh stop` drops that
+app's database.
 
-`details` depends on the kind:
+It needs the dev database up, `docker compose up -d`, with at least one zone.
 
-| `kind`                       | `details`                                                                                                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screenshots`                | `{ "pages": ["nodes/sim-pi", "reports=reports/runtime"], "mode": "before-after \| after-only", "history": false }`, the `tools/pr-screenshots.sh` arguments |
-| `walkthrough`                | `{ "script": "apps/web-e2e/src/walkthroughs/<name>.walk.ts" }`                                                                                              |
-| `api-examples`               | `{ "requests": [{ "name": "…", "method": "GET\|POST\|PUT\|PATCH\|DELETE", "path": "/api/…", "body": {}, "expectStatus": 200 }] }`                           |
-| `red-green`                  | `{ "specs": ["apps/server/src/app/…/x.spec.ts"] }`, Vitest specs run by their Nx project                                                                    |
-| `safety`                     | `{ "invariant": "…", "provenBy": ["spec or bench run"] }`                                                                                                   |
-| `scenario-comparison`        | `{ "scenarios": ["cold-snap", "stale-co2"] }`, names of files in `tools/sandbox/scenarios`, played by `tools/showcase/scenarios.sh`                         |
-| `event-timeline`, `terminal` | `{}` for now, described in `proves` and `setup`                                                                                                             |
+The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0, so the System
+page has a release to offer. The spare relay on `sim-pi` is a `lights` device named `lights`, in
+the greenhouse, with its rules off. A stand-in
+[broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
+mirror let Add box make a code, and `bench-box` is left waiting to join. Five more apps in the adapter start the same script with one
+setting changed, for a state an item names with `app`: `web-without-mirror`
+(`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now and no `/join`), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
+lights switched on once the serving server's nodes are up), `web-up-to-date`
+(`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves), `web-old-unit`
+(`STAND_IN_UPGRADE_UNIT_VERSION=0.4.0`, an upgrade unit that predates release requests) and
+`web-old-unit-refused` (`SHOWCASE_OLD_UNIT_REFUSED=1`, v0.4.0's unit's refusal of a release request
+left in `status.json`, on a box whose dpkg status names no unit).
 
-Two conventions the format leaves to prose:
+A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It starts the side's fake leaders
+65 above the hub's port, creates a hub database for the side, builds and migrates the hub, seeds it
+with the side's own `tools/seed-hub-development.sh` when it has one and otherwise invites the
+visitor, then starts the fake sign-in 50 above the hub's port, the hub, and hub-web. Every account
+is made up, from the fake issuer's list, so nothing in a capture names a real person or host.
+`tools/hub-showcase-app.sh stop` drops the database. It needs only the dev database container, no
+zone.
 
-- **A `setup` starting with `Stub:`** is a state the fake driver cannot reach, such as a follower
-  or a refusal. It is shot from the smoke test's stubbed API, and the plan lists the stub as a
-  build obligation.
-- **A path segment in braces**, such as `/api/nodes/{sim-pi}/configuration`, is a value the
-  capture tool looks up: here, the id of the node `sim-pi`.
+## Paced walkthroughs
 
-`capture: "now"` is for a before state that cannot be rebuilt from the merge-base later, such as
-real hardware or production. The plan lists those under "Capture now", to be taken before any code
-changes.
-
-### Posting and reading a plan
-
-```bash
-node tools/showcase/plan-comment.mjs check <plan.json>          # refuses an invalid plan, warns about unknown pages, routes and scenarios
-node tools/showcase/plan-comment.mjs render <plan.json>         # prints the comment
-node tools/showcase/plan-comment.mjs post <issue> <plan.json>   # posts it, or updates the issue's plan comment
-node tools/showcase/plan-comment.mjs read <issue>               # prints the issue's plan as JSON
-```
-
-- **Both halves of the comment are rendered from the JSON**, so they cannot disagree. Change the
-  plan by changing the file and posting again, never by editing the comment.
-- **The check refuses** an unknown kind, a missing field, an id that is not kebab-case or is
-  repeated, a key the plan, its story, an evidence item, its `details` or a request does not take,
-  a screenshot page written as a route pattern, such as `nodes/:slug`, since a page must be
-  concrete to be shot, and a scenario comparison whose `scenarios` is not a list of names.
-- **It warns** about a screenshot page with no route in `apps/web/src/app/app.routes.ts` or the
-  report tabs in `apps/web/src/app/features/reports/report-tabs.ts`, and a request no
-  `apps/server` controller handles, and a scenario with no file in `tools/sandbox/scenarios`. That
-  is right only when the issue adds the page, route or scenario.
-  Child routes of other features are not followed. A controller whose paths it cannot read, even
-  through the string constants in its own folder, is named in a warning rather than skipped.
-- **A tool reads the plan** by importing `fetchPlan` from `plan-comment.mjs`, or by finding the
-  comment that starts with the marker in `gh api repos/{owner}/{repo}/issues/<n>/comments` and
-  passing its body to `parsePlanComment` from `showcase-plan.mjs`.
-
-## The evidence manifest
-
-Each capture tool adds or replaces its own items in
-`dist/showcase/<pr>/manifest.json`, matched by `id`, and keeps everyone else's:
-
-```json
-{
-  "pullRequest": 265,
-  "items": [
-    {
-      "id": "kebab-case-id",
-      "kind": "api-examples",
-      "commit": "abc1234",
-      "capturedAt": "2026-12-02T06:00:00Z",
-      "commentMarker": "<!-- showcase-api-examples -->",
-      "files": { "data": "https://…/api.json" },
-      "summary": "one line"
-    }
-  ]
-}
-```
-
-`present` reads the plan and the manifest. An item is stale only when a commit since its capture
-changed a file it shows, read from `git diff --name-only --no-renames <capture> <head>`. Every kind
-counts `package-lock.json`, since a dependency bump changes what the app does. For screenshots, that
-is anything under `apps/web/src`, `apps/web/public`, `apps/server/src` or `libs/`, the web app's
-`project.json` and `proxy.conf.json`, the server's `webpack.config.js`, plus
-`tools/pr-screenshots.sh`, its seeders and `tools/lib/`. For a walkthrough, it is the same app
-sources, its own script, everything its script builds on under `apps/web-e2e/src/support/` and
-`apps/web-e2e/src/stack/`, and what records it: `tools/showcase/walkthrough.sh`, its Playwright
-config, the pacing, caption, cursor, timeline and encoding modules, `tools/e2e-stack.sh` and
-`tools/lib/`. For API examples, it is `apps/server/src`, the server's `webpack.config.js`, `libs/`,
-`tools/showcase/api-capture.sh` and the modules it runs, and `tools/lib/`. For a red-green proof, it
-is the spec itself, anything else in its project, and `libs/`. Markdown files never count, and other
-specs count only for the red-green proof that runs them. The rules are one table,
-`EVIDENCE_DEPENDENCIES` in `storyboard.mjs`. A capture commit missing here is fetched from the PR;
-one that cannot be found leaves its item stale, with that reason. Only a stale item is captured
-again: `tools/showcase/present.sh stale <pr>` lists them, with why and the command for each, at any
-point in review. The manifest lives only in the checkout that captured, so `present` elsewhere reads
-the same items back from the PR's marked comments, and it always reads the screenshots from the
-`<!-- pr-screenshots -->` comment, since `tools/pr-screenshots.sh` writes no manifest items. Media
-goes to S3 through [../tools/lib/pull-request-media.sh](../tools/lib/pull-request-media.sh), like
-the screenshots: see [Testing.md, Where PR media is stored](Testing.md#where-pr-media-is-stored).
-
-## Capturing API examples and a red-green proof
-
-Both tools run from the PR's pushed, clean head, like the screenshots, and read the plan of the
-issue the PR body closes (`Closes #N`). `--plan <file>` reads a plan file instead. Each posts one
-comment, updated on a rerun, uploads its JSON to the PR media bucket and records its items in
-`dist/showcase/<pr>/manifest.json`. Sign in with `aws login` first.
+Walkthroughs are `apps/web-e2e/src/walkthroughs/*.walk.ts`, written with the verbs from
+`ptah/walkthrough` and recorded by ptah's recorder, which sets every pause, glide and hold. They
+call `walkthrough()` from [../apps/web-e2e/src/support/walkthrough.ts](../apps/web-e2e/src/support/walkthrough.ts)
+rather than ptah's, so `prepare` and `cleanUp` get the e2e stack's API, and the recorder is given
+tempestas's page parts: the 80-pixel header that stays over the page, and Material's dialogs,
+selects and options. How to write one is in [the walkthroughs README](../apps/web-e2e/src/walkthroughs/README.md).
 
 ```bash
-tools/showcase/api-capture.sh <pr>                       # every api-examples item in the plan
-tools/showcase/red-green.sh <pr>                         # every red-green item in the plan
-tools/showcase/red-green.sh <pr> apps/server/src/app/rules/rules-config.spec.ts   # only these specs
+ptah walkthrough <pr> [name...]                 # the plan's walkthroughs, or the named ones, posted on the PR
+ptah walkthrough --plan <file> <pr> [name...]   # the same, for a Part of #N PR
+ptah walkthrough --local [name...]              # every walkthrough, with the player page, posted nowhere
+ptah walkthrough --local --plan <file>          # the plan's walkthroughs, posted nowhere
 ```
 
-To try either on the current checkout without posting or uploading anything, give a base with
-`--local`. The base is the merge-base of `HEAD` and that ref, so a branch or a fix's parent both
-work. The comment and the JSON go to `dist/showcase/local/`.
+The hub's walkthroughs, in `apps/web-e2e/src/hub-walkthroughs/`, belong to the `hub` app, so a
+plan item with `"app": "hub"` records on `tools/hub-e2e-stack.sh` instead of the controller's
+stack. By hand, `ptah walkthrough --local --app hub [name...]` records them with the player page,
+and `npx nx record-hub-walkthroughs web-e2e` runs them with no player.
+
+## A demo on the dev box
+
+A walkthrough runs on the e2e stack's simulated nodes and puts them back. The install demo needs
+the opposite: a real box set up the way its viewer will set up theirs, and left that way. A demo
+does that, against the dev box's own web app:
 
 ```bash
-tools/showcase/api-capture.sh --local origin/main --plan dist/showcase/plans/<issue>.json
-tools/showcase/red-green.sh --local 948a1fc^ apps/server/src/app/rules/rules-config.spec.ts
+ptah walkthrough --local --box http://taldain:7000 admit-the-box
 ```
 
-### API examples
+- **The scripts are `apps/web-e2e/src/demos/*.demo.ts`**, written with the same verbs and recorded
+  by the same recorder as the walkthroughs. A demo has no `prepare` or `cleanUp`: its steps are
+  what the viewer is meant to do, and they stay done. The box's name comes from its address, so a
+  script never spells one out.
+- **Only a dev box.** [../apps/web-e2e/playwright.demo.config.ts](../apps/web-e2e/playwright.demo.config.ts)
+  checks the box before a browser opens, however the demo is started; `ptah walkthrough --box`
+  has checked it once already. Any box the adapter's `demos.devBoxes` does not list is refused,
+  with ptah's rule. elantris, patji and braize are production boxes, and an address by number
+  could be any of them.
+- **It starts no stack and takes no lock**, and uploads and posts nothing. The mp4 and a GIF go
+  to `dist/showcase/local/demos/<name>/`, which is where a demo file reads its clips from. ptah
+  records a box only under `--local`, so a demo never reaches a PR.
+- **A demo file names a timelapsed demo's mp4 itself**, as `demos/<name>/<name>.mp4`. A demo
+  that waits with `timelapse: true`, as admit-the-box does, also leaves `<name>.realtime.mp4`
+  beside it, and `ptah demo` refuses a bare `demos/<name>` folder that holds two videos.
+- **A demo never shares its name with a walkthrough**, of any app. A stack walkthrough clears data a
+  real box must keep, so ptah refuses its name with `--box`, even when a demo has that name too.
+  Name the stack's rehearsal of a demo after it, as `claim-the-relay-lines-on-the-stack` is.
+  [../tools/check-demo-names.sh](../tools/check-demo-names.sh) fails the gate on a shared name.
+- **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
+  a demo that failed part-way is rerun on a box purged and reinstalled.
+- **Purge the box with one command.**
+  [../tools/demo-box/purge-box.sh](../tools/demo-box/purge-box.sh) takes a bare box name, such as
+  `taldain`, and refuses any box ptah's dev-box rule refuses before it connects; on the box it
+  refuses again unless the box's own hostname is that name. Without `--yes` it lists what it would
+  take away and changes nothing; with `--yes` it stops the tempestas units, purges the tempestas
+  packages, Mosquitto and PostgreSQL with their data, deletes what `apt purge` keeps (the database,
+  `/var/lib/tempestas`, the service users and groups), the apt source and the install's download
+  folders, then checks that none of it is left. It refuses to purge when apt would take a package
+  its lists do not name. The OS, the network, SSH and sudo stay, and so does any other package. It
+  is safe to run again on a blank or half-purged box. What it clears is listed at the top of
+  [../tools/demo-box/purge-on-box.sh](../tools/demo-box/purge-on-box.sh). Stopping the agent lets
+  go of its GPIO lines, so disconnect every load first.
 
-- **Each side runs on a throwaway server** with the fake driver: the merge-base in a temporary
-  worktree, then head. It uses ports 7050 (and keeps 4250 free for the web app it does not start)
-  and the databases `tempestas_showcase_<pr>_before` and `_after`, so it never collides with
-  `tools/e2e-stack.sh` or `tools/pr-screenshots.sh`. The stack is set up as for the screenshots:
-  zones copied from the dev database, both simulated nodes admitted, a device on each relay pin.
-- **A braced path segment is looked up** in the collection before it: `/api/nodes/{sim-pi}` lists
-  `/api/nodes` and takes the id of the entity whose slug, name or id is `sim-pi`. When nothing
-  matches, or that side has no such route, the text in the braces is used as it is.
-- **A route the base lacks answers 404**, and that is the "before" of a new endpoint.
-- **Each request records** the curl line (against the dev server on port 7000), the status, the
-  `ApiErrorCode` from the body's `code`, and the response as pretty JSON. A status other than the
-  plan's `expectStatus` is flagged in the comment and warned about, but does not stop the run.
-- **Secrets are redacted** in paths, bodies and responses: any field whose name has a whole word
-  from the secret columns the site snapshot refuses (see
-  [Site Snapshots](Infrastructure/Site%20Snapshots.md#what-keeps-secrets-out)), such as `pinCode`
-  or `MQTTPassword`, or an API key or authorization; any bearer token or JWT; and the password in a
-  URL.
-- **The comment**, marked `<!-- showcase-api-examples -->`, shows each request's status and code
-  before and after, then the responses, folded when long. `api.json` holds everything in full.
+```bash
+tools/demo-box/purge-box.sh taldain         # what it would take away
+tools/demo-box/purge-box.sh --yes taldain   # purge, then check it is blank
+```
 
-### Red-green proof
+### A hub demo through a tunnel
 
-- **Each spec, as it is at head, is copied into a worktree at the merge-base** and run there with
-  its project's own Vitest config (the nearest `project.json`, then `vitest.config.*` or
-  `vite.config.*`). Then it is run at head.
-- **It must fail at the base**: a failing test, or a spec that does not load because what it tests
-  does not exist yet. **It must pass at head.** A spec red only because it does not load is
-  headed as such, so a reviewer checks the load error names what the PR adds.
-- **A spec that passes at the base proves nothing**, and so does one Vitest never ran at the base,
-  such as a spec outside its project's `include` there. One that fails at head is an error. In each
-  case the tool prints the report, posts nothing and exits 3.
-- **The comment**, marked `<!-- showcase-red-green -->`, shows each spec's result on both sides and
-  the failing tests at the base with the first line of each failure.
+A box's own hub signs people in only at `http://localhost:7100`
+([Hub](Infrastructure/Hub.md#on-a-box-of-your-own)), so its demos record through an SSH tunnel:
+
+```bash
+tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain
+```
+
+When other sessions share the box, run it under the lock they take for that box:
+`flock <the box's lock file> tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain`.
+
+- **localhost is a dev box only at the near end of a checked tunnel.** It is in `demos.devBoxes`,
+  but a tunnel could lead to any box, so the demo config refuses `localhost` unless
+  `TEMPESTAS_DEMO_TUNNEL_BOX` names a dev box, and the purge refuses this machine outright.
+- **The script checks the far end before it opens the tunnel.** It refuses any box the purge
+  would, and refuses unless the box answers by that hostname, port 7100 on its loopback is held by
+  the `tempestas-hub` unit's own process, and the hub answers healthy. It refuses, too, when
+  something on this machine already listens on 7100. Then it opens the tunnel, records with
+  `ptah walkthrough --local --box http://localhost:7100`, and closes the tunnel.
+- **The sign-in is the owner's own.** Google refuses a browser under automation, so once the
+  tunnel is up the script opens a plain Chrome window with a fresh profile at the hub's sign-in
+  page. The owner signs in with Google there himself, then closes the window, or presses Enter if
+  Chrome stays open after its window closes; after ten minutes the script gives up. It keeps
+  only the hub's own `localhost` session cookies, in a mode-600 file in a private temporary
+  folder, deletes the profile with Google's cookies in it, and records with that session. The
+  demo starts on the signed-in sites page and its caption says the owner signed in just before.
+  The folder is deleted when the script exits, so each recording needs a fresh sign-in. Nothing
+  stands in for Google, and the cookies are never printed.
+- **No hub session outlives the recording.** Deleting a file does not wipe it, so on every exit,
+  failed or interrupted ones too, the script first signs the kept session out on the hub
+  (`POST /api/auth/sign-out`) while the tunnel still reaches it, then closes the tunnel. Sign-out
+  finds the session even from a refresh token the walkthrough has since rotated away. If the hub
+  does not sign it out, the script says so, and the owner ends it with `DELETE /api/sessions/<id>`.
+- The owner sees and opens a site only with a viewer grant of his own:
+  `sudo tempestas-hub grant-viewer <slug> <the owner's email>` on the box, once.
+
+The install chapter is a typed session on the dev box, recorded only under `--local`:
+
+```bash
+ptah terminal --local install-first-controller -- \
+  ptah typed-session tools/demo-box/install-first-controller.steps
+```
+
+Its step script,
+[../tools/demo-box/install-first-controller.steps](../tools/demo-box/install-first-controller.steps),
+installs for real, so run it on a box purged for the purpose.
+
+The chapters are joined into one narrated video by the demo file
+[../apps/web-e2e/src/demos/install.demo.json](../apps/web-e2e/src/demos/install.demo.json), which
+names each chapter's card, narration and clips:
+
+```bash
+ptah demo --local install   # join it into dist/showcase/demos/install/ and upload nothing
+ptah demo install           # join it and publish its player under the PR media root
+```
+
+The published copy expires with the PR media, after 180 days; publishing it again renews it.
+
+The whole install, from the first controller to the last box joined, is the demo file
+[../apps/web-e2e/src/demos/full-install.demo.json](../apps/web-e2e/src/demos/full-install.demo.json).
+Each step's issue adds its clip there as a chapter, recorded on the box from where the chapter
+before left it. Chapter 3, `claim-the-relay-lines`, claims the dev box's relay lines, so it takes
+the cut-off level the owner chose for the HPS lights, the MH light and the fans, and refuses to
+start without all three:
+
+```bash
+TEMPESTAS_DEMO_HPS_CUT_OFF=<On|Off> TEMPESTAS_DEMO_MH_CUT_OFF=<On|Off> TEMPESTAS_DEMO_FANS_CUT_OFF=<On|Off> ptah walkthrough --local --box http://taldain:7000 claim-the-relay-lines
+```
+
+Its scenes are shared with the stack walkthrough `claim-the-relay-lines-on-the-stack`, in
+[../apps/web-e2e/src/support/claim-the-relay-lines.ts](../apps/web-e2e/src/support/claim-the-relay-lines.ts),
+so the stack exercises every step the box's clip records. Disconnect every load before recording
+it: it switches each line on and off once. A chapter that repeats a step plays the repeats fast,
+each with one caption saying what differs from the first.
+
+Chapter 5, `add-a-box`, adds the next box from the leader's Nodes page, so it takes that box's name.
+Its stack walkthrough is `add-a-box-on-the-stack`, and both take their scenes from
+[../apps/web-e2e/src/support/add-a-box.ts](../apps/web-e2e/src/support/add-a-box.ts). The clip ends
+with a live code on screen, so publish it only once that code has been used or has expired:
+
+```bash
+TEMPESTAS_DEMO_JOINING_BOX=<name> ptah walkthrough --local --box http://taldain:7000 add-a-box
+```
+
+Chapter 8 opens with `set-the-dead-man`, which claims the pumphouse's heater and heat tape, on while
+cut off, and sets their node to hold for 10 minutes. That node is another box joined to the dev box's
+server, so the address does not name it; `TEMPESTAS_DEMO_NODE` does, and the demo refuses to start
+without it:
+
+```bash
+TEMPESTAS_DEMO_NODE=<node slug> ptah walkthrough --local --box http://taldain:7000 set-the-dead-man
+```
+
+Its scenes are shared with the stack walkthrough `set-the-dead-man-on-the-stack`, in
+[../apps/web-e2e/src/support/set-the-dead-man.ts](../apps/web-e2e/src/support/set-the-dead-man.ts).
 
 ## Comparing scenarios
 
 A rule or control change is shown by what it does to the equipment: the same
 [sandbox scenarios](../tools/sandbox/README.md#scenarios-failures-and-edges-checked-every-time)
-played on the merge-base and on the branch. Like the tools above, it runs from the PR's pushed,
-clean head, and reads the plan's `scenario-comparison` items, or the scenarios named after the PR.
+played on the merge-base and on the branch. What a scenario measures belongs to tempestas, so the
+comparison is tempestas's own tool, named in the adapter's `scenarios.capture`. It runs from the
+PR's pushed, clean head, and reads the plan's `scenario-comparison` items, or the scenarios named
+after the PR.
 
 ```bash
-tools/showcase/scenarios.sh <pr>                                  # every scenario-comparison item in the plan
-tools/showcase/scenarios.sh <pr> cold-snap                        # only this scenario
-tools/showcase/scenarios.sh --local origin/main broker-restart    # post and upload nothing
+tools/scenario-comparison/compare.sh <pr>                                  # every scenario-comparison item in the plan
+tools/scenario-comparison/compare.sh <pr> cold-snap                        # only this scenario
+tools/scenario-comparison/compare.sh --local origin/main broker-restart    # post and upload nothing
 ```
 
 - **Each side is `tools/sandbox/scenario.sh` from its own checkout**: the merge-base in a temporary
@@ -273,7 +356,7 @@ tools/showcase/scenarios.sh --local origin/main broker-restart    # post and upl
   quarter hours. Run it in the background. It needs what the sandbox needs, `mosquitto` and
   `mosquitto_sub` on the `PATH` among them.
 - **It takes the `scenarios` stack lock** for the whole run, so two runs queue rather than compete
-  for the sandbox's slots: see [Waiting for a stack](#waiting-for-a-stack). A queued run waits up
+  for the sandbox's slots, as ptah's capture tools do. A queued run waits up
   to 4 hours, long enough for a safety set ahead of it, unless `SHOWCASE_LOCK_WAIT` says otherwise.
 - **The comment**, marked `<!-- showcase-scenarios -->`, shows for each planned item and scenario
   pass or fail per expectation on each side, how long each side took with `up.sh`, the runtime of
@@ -293,332 +376,33 @@ tools/showcase/scenarios.sh --local origin/main broker-restart    # post and upl
 ### The safety set
 
 A change under `apps/server/src/app/rules` or the hardware seam, `apps/server/src/app/hardware`,
-plans these scenarios in a `scenario-comparison` item, whatever else it picks, since each checks a
-promise in [Safety.md](Safety.md) that such a change could break:
-
-```json
-{ "scenarios": ["stale-co2", "cold-snap", "node-stops-cleanly", "node-killed", "broker-restart", "spring-forward", "fall-back"] }
-```
+plans the adapter's `scenarios.safetySet` in a `scenario-comparison` item, whatever else it picks,
+since each checks a promise in [Safety.md](Safety.md) that such a change could break: `stale-co2`,
+`cold-snap`, `node-stops-cleanly`, `node-killed`, `broker-restart`, `spring-forward` and
+`fall-back`.
 
 `burner-sticks-on` is left out while it fails on every checkout: nothing yet notices a burner that
 keeps burning after the leader turned it off. Add it once that check exists.
 
-## Waiting for a stack
+A safety proof that names `tools/sandbox/scenario.sh <name>` is proven by that scenario passing at
+head in the comparison, or by a Verified locally bullet that opens `**Scenario run: <name>.**`.
+ptah's `present` does not read either yet, so its deck shows such a proof as planned:
+[ptah#23](https://github.com/gregunderwood/ptah/issues/23).
 
-Each throwaway stack takes one run at a time: the screenshots use 7020 and 4220, the walkthroughs,
-the PR video and `tools/e2e-stack.sh` share the e2e stack's 7030 and 4230, and the API examples
-use 7050. When several agents reach capture together, the tools queue for their stack instead of
-refusing, so an agent runs each tool once and waits for it.
+## What ptah does not do yet
 
-- **Each stack has a lock**, `$XDG_RUNTIME_DIR/tempestas/<stack>.lock` (or `/tmp/tempestas/`),
-  held with `flock` for the whole run by [../tools/lib/stack-lock.sh](../tools/lib/stack-lock.sh).
-  The screenshots and the API examples name theirs by server port, `screenshots-7020` and
-  `api-examples-7050`, so a run moved to other ports with `PR_SCREENSHOTS_SERVER_PORT` or
-  `SHOWCASE_SERVER_PORT` goes alongside instead of queueing. The e2e stack has one lock, `e2e`,
-  whatever its ports, since its database name is fixed. The scenario comparison has one,
-  `scenarios`, since each side's virtual environment takes the lowest free sandbox slot.
-- **A run that has to wait says once who it waits for**:
-  `waiting for the screenshots-7020 stack: PR #258 in 258-walkthrough-recorder`, the PR and the
-  worktree, or the tool's name for a run with no PR.
-- **A run that dies frees the stack, however it ends, even killed.** The lock is held by a small
-  watcher, not by the servers the run starts. A run lists the servers and databases it starts in
-  `<stack>.leftovers` beside the lock, and its tear-down empties the list. When the run's process
-  is gone, the watcher stops each server's process group and drops each database still listed,
-  then lets the lock go, so a run killed with `kill -9` leaves the next one a clear stack within
-  a second or two. If the watcher dies with the run, as when a harness kills the run's whole
-  process group, the next run to take the lock clears what is still listed before it starts. The
-  watcher ignores SIGTERM and SIGHUP, so a run whose whole group is told to stop keeps the stack
-  until its own tear-down has finished.
-- **It gives up after 45 minutes**, 4 hours for the `scenarios` stack, or `SHOWCASE_LOCK_WAIT`
-  seconds, and refuses with the holder named, so a hung run never blocks the rest forever.
-- **The port check still follows the lock**, for anything outside the tools holding a port, such as
-  a dev server or a stray process: the tool refuses and names the port, as before.
-- **A tool started by another, such as `tools/e2e-stack.sh` under the recorders**, runs in its
-  caller's turn instead of waiting for it.
+tempestas dropped its copies of the tools when it moved to ptah, including changes made here
+while ptah was being extracted. Each is a ptah issue rather than a copy kept here:
 
-## Recording what a PR does
-
-Both recorders run on the e2e stack, on ports 7030 and 4230, so they take turns with each other and
-with `tools/e2e-stack.sh`: see [Waiting for a stack](#waiting-for-a-stack).
-
-### Paced walkthroughs
-
-A PR video is the stack specs at test speed: no captions, no pause on the result, and a wait for a
-node looks the same as a click. A walkthrough is a story for a person instead, with its own short
-script and a recorder paced for reading:
-
-```bash
-tools/showcase/walkthrough.sh 270                      # every walkthrough, posted on PR #270
-tools/showcase/walkthrough.sh 270 node-configuration   # only this one
-npx nx record-walkthroughs web-e2e                     # record them locally, post nothing
-WALKTHROUGH_TEMPO=present npx nx record-walkthroughs web-e2e   # slower, with larger captions
-```
-
-- **The scripts are `apps/web-e2e/src/walkthroughs/*.walk.ts`**: scenes of `caption`, `click`,
-  `type`, `choose`, `waitFor` and `emphasis`. How to write one is in
-  [../apps/web-e2e/src/walkthroughs/README.md](../apps/web-e2e/src/walkthroughs/README.md).
-- **Every wait comes from [../tools/showcase/pacing.mjs](../tools/showcase/pacing.mjs)**, which
-  has tests in the tools gate. The cursor glides 300–1000 ms by distance and rests 350 ms before
-  the click; typing runs at about 14 characters a second, and anything longer than 1.8 s of typing
-  is pasted; a caption is held `max(1.2 s, words × 280 ms + 800 ms)` after the page settles; an
-  emphasis holds 2.5 s; scrolling takes 600 ms; each scene opens on a 2 s chapter card. A scene
-  over 30 s or a walkthrough over 3 minutes is warned about. `present` slows all of it by 1.35×
-  and enlarges the captions. Authors never write a wait.
-- **The recording is a sharp 1920 × 1080 of the app's 1280-pixel layout.** The walkthrough config,
-  [../apps/web-e2e/playwright.walkthrough.config.ts](../apps/web-e2e/playwright.walkthrough.config.ts),
-  runs Chrome with `--force-device-scale-factor=1.5` as well as `deviceScaleFactor: 1.5` on a
-  1280 × 720 viewport. Without the flag, Playwright's screencast comes out at 1280 × 720 whatever
-  the scale factor; with it, the frames are rendered at 1.5×. The page is not zoomed, so menus,
-  dialogs and click points line up as in the app.
-- **Frames come from `page.screencast`**, as JPEGs, into `dist/showcase/walkthroughs/<name>/frames`.
-  Each output frame at 30 fps shows the newest frame that had arrived by its wall-clock time, so a
-  still page repeats its last frame. Frames of any other size, such as the first ones at the
-  window's size, are dropped. They are encoded after the run, with libx264 at CRF 18, so a slow
-  encoder never holds the screencast back.
-- **The cursor, captions and spotlight are overlays** through `page.screencast.showOverlay`, and
-  chapter cards are `showChapter`. Playwright's own `showActions` cursor is not used: it glides in
-  at most 400 ms, too short for a long move.
-- **A caption never covers what is being shown.** A caption describes the step after it, so that
-  step's target is scrolled into view first. The caption is measured in the page and placed at the
-  bottom, at the top, or beside an open dialog, whichever clears both that target and any dialog;
-  [../tools/showcase/caption-placement.mjs](../tools/showcase/caption-placement.mjs) chooses, with
-  tests, and the run warns about any caption that still lands on its subject. A click that moves
-  to another page or opens or closes a dialog takes the caption away, since it described what was
-  on screen before. The cursor moves off anything spotlighted.
-- **A real wait is recorded in full, on screen, then squeezed.** `waitFor` first brings its
-  target into view, and the wait is timed from there. A `waitFor` with `{ timelapse: true }` that
-  took 3 s or more is sped up to 2 s with ffmpeg's `trim` and `setpts`, under a "⏩ 8 s later"
-  badge giving the real seconds. A shorter wait plays at real speed, and with no time-lapse the
-  real-time video is the final one, not encoded twice. A time-lapse is never unlabelled: latency
-  is part of what the system does.
-- **Each walkthrough writes a folder**: `<name>.mp4`, `chapters.json`, `captions.vtt`,
-  `poster-<n>.png` (after each chapter card, and the end), `walkthrough.json`, and `timeline.json`,
-  which has every step's measured and planned times, for checking the pacing.
-- **`walkthrough.sh` posts them** the way `tools/pr-video.sh` posts videos: one player page from
-  [../tools/pr-video/player.html](../tools/pr-video/player.html), with each chapter as a step, the
-  mp4s, GIFs, captions, posters and `<name>.timeline.json` uploaded to the PR media bucket, and
-  one comment marked `<!-- showcase-walkthrough -->`, updated on a rerun. It also adds or replaces
-  a `walkthrough` item per walkthrough in `dist/showcase/<pr>/manifest.json`.
-- **`record-walkthroughs` is not in the gate.** It runs every walkthrough on the e2e stack, so a
-  walkthrough that no longer matches the app fails the next time anyone records it.
-
-### Video of a PR
-
-`tools/pr-video.sh` records the Playwright stack specs at test speed. A planned walkthrough is the
-better evidence for something the user does; this video stays for a PR whose issue has no plan,
-and for a reviewer to watch a stack spec the PR adds or changes:
-
-```bash
-tools/pr-video.sh 164                                             # every stack spec
-tools/pr-video.sh 164 apps/web-e2e/src/stack/node-update.spec.ts  # only these
-```
-
-Like the [screenshots](Testing.md#screenshots-on-a-pr), it runs from the PR's pushed, clean
-head, and checks for the PR media bucket before recording. It then:
-
-- **needs ffmpeg**: `$FFMPEG` if set, otherwise `ffmpeg` on the `PATH`. It stops before recording
-  if there is neither. Install it with `sudo apt install ffmpeg`.
-- **records the specs** by running `tools/e2e-stack.sh` with `E2E_STACK_VIDEOS_FOLDER` set, which
-  turns on Playwright's video of each test at 1280 × 860. A failing spec stops it, so only a
-  passing run is posted. Playwright records with its own small LGPL ffmpeg build, which the script
-  fetches into Playwright's cache with `npx playwright install ffmpeg` the first time.
-- **joins each spec's tests into one mp4**. The reporter in
-  [../apps/web-e2e/src/support/test-videos-reporter.ts](../apps/web-e2e/src/support/test-videos-reporter.ts)
-  collects each test's webm in run order, and
-  [../tools/pr-video/join-test-videos.mjs](../tools/pr-video/join-test-videos.mjs) encodes them
-  with libx264, joins them, and writes `<spec>.test-starts.json`: where each test starts in the
-  joined video. The player and the comment list these as steps.
-- **converts each mp4 to a GIF** with the same ffmpeg. GitHub plays a GIF inline in a comment but
-  not an mp4 posted through the API.
-- **writes a player page to `dist/pr-video/<pr>/`**: `index.html` from
-  [../tools/pr-video/player.html](../tools/pr-video/player.html), `videos.json`, and the mp4s. It
-  plays each video with speed from 0.25× to 2×, frame stepping, and a jump to each test.
-- **uploads the player, the mp4s and the GIFs** to the PR media bucket, into one folder for this
-  run, and posts or updates one "Video" comment. For each spec, the comment gives its tests as
-  steps, the GIF inline, a link to the player, and a link to download the mp4.
-
-Anyone who can read the PR can open the player: it is served from the same folder as the videos.
-
-## Presenting a PR
-
-Once review has ended, the [`present`](../.claude/skills/present/SKILL.md) skill builds a deck and
-publishes it as a web page in the PR's media folder, beside its evidence. It needs nothing but the
-script, so a headless agent presents a PR the same way:
-
-```bash
-tools/showcase/present.sh <pr> [--fresh]          # checks, then writes the storyboard and the deck page; --fresh goes on either side of <pr>
-tools/showcase/present.sh publish --local <pr>    # voices and renders the deck page again, after the narration is written; uploads nothing
-tools/showcase/present.sh publish <pr>            # voices, renders, uploads to pr/<pr>/deck/ and posts the Presentation comment
-```
-
-- **It runs only once review has ended, with the gate green at head.** Review has ended when the
-  latest `Review round N` has no findings, or has no blocking or important finding and a later
-  `Nits addressed` or round answer follows it. For the overnight runs it has also ended when the
-  latest round is round 3 or later, is answered, and marks every blocking and important finding in
-  it fixed; the verified slide then says "Review stopped at the round-3 cap". A declined or
-  unanswered blocking or important finding never ends review. A finding is a numbered item, a
-  bullet, a `#### Blocking: …` heading or a table row, rated inline (`1. **blocking**: …`) or by
-  the `### Blocking`, `### Important` or `### Nit` heading above it. An answer opens with
-  `Round N addressed` or `Answering review round N`, with or without a heading. A round that rates
-  something blocking or important (in bold, or by a heading) that `present` cannot read as a
-  finding stops it with a message naming the round, rather than passing as clean.
-  The `gate` check on GitHub must have passed at the PR's head; the deck's gate line comes from that
-  check, never from the body. The head must be pushed, and its branch, if checked out here, free of
-  uncommitted changes.
-- **The presenter's words go in `dist/showcase/<pr>/narration.json`**, never in the storyboard. It
-  holds only the scenes they change, keyed by scene id, with any of `narration`, `onScreen` and
-  `content` (whose fields replace only those named). `render`, `publish`, the Presentation comment
-  and the reel all apply it, so it survives `--fresh`. An edited headline over 12 words is refused,
-  and an edit whose scene id is gone is printed as a warning and shown on no slide.
-- **The storyboard is a draft, rebuilt only with `--fresh`.** Without it, an existing storyboard
-  stops `present`: `publish --local` renders the deck page from it, and `--fresh` rebuilds it from
-  the evidence, keeping `narration.json`.
-- **The storyboard**, `dist/showcase/<pr>/storyboard.json`, follows one arc: Problem (the plan's
-  "before"), Change, See it (screenshots before and after, each page under the plan item with the
-  capture's id when that item lists the page, or else the first one listing it; the walkthrough and
-  then each chapter by its still from the chapter's end, once its step is done), Under the hood (the
-  API examples), Proof (red-green, the safety invariant, the gate and the other checks under
-  "Verified locally", bench runs marked), Hardened in review (each blocking and important finding,
-  paired by number with its answer in `Round N addressed`, or by its place among its rating when the
-  answer's bold lead names one), and What's next ("After merge"). Each scene has its words on screen
-  (12 at most), its narration for the speaker notes, its evidence and its length in seconds.
-- **A scene with no evidence is left out, never faked.** Planned items nothing captured are listed
-  as left out, and so are kinds with no capture tool yet: event timelines, scenario comparisons and
-  terminal sessions. With no manifest in the checkout, the screenshots, walkthrough, API examples
-  and red-green proof are read from their marked PR comments; a walkthrough read that way has no
-  chapter stills. With both, items are matched by id. A copy captured at head wins; between two
-  stale copies the later capture wins, and the comment's copy wins a tie. A safety proof the plan names is
-  shown as **planned** until the PR shows it ran: the red-green spec at exactly the path the proof
-  names, green at head, or a "Verified locally" bullet that opens `Bench run on <host>:` (the lead
-  may be bold) for a proof that names that host. A proof is never read from other prose.
-- **Stale evidence is listed with why and the command that captures it again.** `present` does
-  not recapture itself, since capture is slow and uses the shared stacks. A slide's footer says
-  which commit its evidence was captured at, and either "nothing it shows has changed since" or,
-  when stale, that it is older than head.
-- **The deck page** is `dist/showcase/<pr>/deck/index.html` with `deck.css`: one `<section>` per
-  slide, 1920 × 1080, its speaker notes in an `<aside>`. Slides link each screenshot, still and
-  walkthrough video by its media bucket URL, so nothing is uploaded with the deck but the page and
-  any crop the narration step saved in `deck/crops/`, and a walkthrough of any size plays on its
-  poster. A picture the evidence lacks is left off its slide, never drawn as an empty frame.
-- **The page shows one slide at a time**, scaled to the window. The arrow keys, Page Up and Down,
-  Home and End, the buttons or a swipe move between slides; N or the Notes button shows the speaker
-  notes. Its address follows the slide, as `#<scene id>`, so a link can open one. Printing it saves
-  a PDF of one slide a page. It loads the reel player's Inter and JetBrains Mono, with Space
-  Grotesk for headlines.
-- **The deck lives at `pr/<pr>/deck/index.html`** in the PR media bucket, uploaded through
-  `tools/lib/pull-request-media.sh` with `no-cache`, so a rerun replaces it under the same URL. The
-  publisher may only put files, so a crop dropped since the last run stays until the bucket expires
-  it.
-- **`publish` refuses a storyboard built before the PR's head**, as the reel does. `--local` renders
-  whatever storyboard there is.
-- **Each slide's narration is spoken**, by Amazon Polly. `publish` voices every scene that has
-  narration before it renders; see [Spoken narration](#spoken-narration).
-- **The Presentation comment**, marked `<!-- showcase-presentation -->`, links the deck, says how
-  to move through it and how to hear a voiced deck, and names stale and left-out evidence. A rerun updates the same comment.
-  Anyone who can read the PR can open the deck.
-
-### Spoken narration
-
-`publish` and `publish --local` run
-[`narration-audio.mjs`](../tools/showcase/narration-audio.mjs) before rendering, so the deck and the
-reel can be listened to as well as read.
-
-- **Polly voices each scene's narration** as an mp3, through the AWS CLI's
-  `polly synthesize-speech` with the same `AWS_PROFILE=wayfinder` sign-in the media bucket uses, in
-  `ca-central-1`. The words are the scene's `narration` with `narration.json` applied, as plain
-  text. The cover has no narration, so it has no clip.
-- **The voice is Ruth, a neural en-US voice**, chosen for sounding like a person giving a
-  briefing rather than reading. It is `POLLY_VOICE` in `narration-audio.mjs`. To change it, set
-  `voiceId` to another neural voice (`aws polly describe-voices --engine neural --region
-ca-central-1` lists them) and publish again: the voice is part of each clip's name, so every
-  slide is voiced again in the new voice.
-- **A clip is named by a hash of its words, voice and engine**, as
-  `deck/narration/<hash>.mp3`. Before calling Polly, `publish` reuses a clip already in
-  `dist/showcase/<pr>/deck/narration/`, then one already published under `pr/<pr>/deck/narration/`,
-  so publishing again, even from a fresh checkout, voices only slides whose words changed. Clips no
-  slide uses any more are deleted locally.
-- **Each run prints the voice, the clips voiced and reused, the characters sent to Polly and what
-  they cost.** Neural voices cost $16 a million characters, so a deck of ten slides of about 400
-  characters each costs about six cents to voice the first time, and nothing to republish
-  unchanged.
-- **The clips upload beside the deck**, under `pr/<pr>/deck/narration/`, through
-  `tools/lib/pull-request-media.sh`. `publish --local` links the local files and uploads nothing.
-  If Polly cannot be reached there, it warns and renders the deck muted; `publish` stops instead.
-- **The page gets Listen and Play all.** Listen, shown on a voiced slide, plays its clip. Play all
-  reads the deck from the current slide and turns each slide when its clip ends, or when its
-  walkthrough video ends if that is later; a slide with no clip is held for 4 s. It stops on the
-  last slide, or when pressed again. On a phone the bar wraps, with Listen and Play all on a line
-  of their own.
-- **Muted, it is the same deck.** The words stay on each slide and in the notes. If the browser
-  blocks sound, Play all stops and says the words are in the notes; a clip that fails to load is
-  skipped. Keys, swipe, notes and print work as before.
-
-## A reel that plays by itself
-
-A deck needs a presenter. The reel tells the same story with nobody there: a 1920 × 1080, 30 fps
-mp4 of about one to two minutes, made from the storyboard `present` wrote with `narration.json`
-applied, so its cards carry the same words as the deck.
-
-```bash
-tools/showcase/present.sh <pr>                     # first: writes dist/showcase/<pr>/storyboard.json
-tools/showcase/reel.sh --local <pr>                # previews it only, into dist/showcase/<pr>/reel/player/
-tools/showcase/reel.sh <pr>                        # renders, uploads, and posts the Reel comment
-tools/showcase/reel.sh --comment-on <other> <pr>   # posts it on another PR, such as a merged PR's follow-up
-```
-
-- **It is narrated by the deck's clips.** `reel.sh` voices the narration first, as `publish`
-  does, reusing the deck's clips. Each part with a clip has it laid under the part, starting once
-  the part's 0.4 s fade-in ends, and the part is held until the clip ends plus a 1 s pause: a card
-  is held longer, a screenshot pair holds its after shot, and a walkthrough holds its last frame.
-  Those longer parts count against the two-minute budget. The clips are mixed into one AAC track
-  with ffmpeg once the parts are joined. A reel with no clips stays silent.
-- **It opens on a title card**, then the story cards (the problem, then the change and why), the
-  desktop screenshots, the walkthrough, the API and red-green cards, the safety invariant, the
-  checks, the review findings and the steps after merge, in the storyboard's order, and ends on a
-  card linking the PR. Chapter scenes are left out, since the walkthrough clip shows them.
-- **Every card is held long enough to read**, or to hear, whichever is longer: 1.5 s to find the words, then a second for every
-  three and a half, and never under 4.5 s, all of it fully on screen. The 0.4 s fades in and out
-  come on top.
-- **A card stops above its footer.** Each step after merge shows its first sentence. When the
-  checks, findings or steps would run into the footer, the card shows as many as fit and ends on
-  "And N more on the PR."
-- **The story is told first.** A story card shows its whole first sentence, and the sentences after
-  it as long as the required parts leave room, before any optional scene is considered.
-- **A screenshot pair pans and wipes.** The before shot pans slowly down the page for 4 s, a 1.5 s
-  wipe brings in the after shot at the same place, and it pans back up for 4 s. A shot with no
-  before only pans. Phone shots stay in the deck.
-- **A failed download stops a posted reel.** Each file is tried three times, waiting longer each
-  time. If one still fails, `reel.sh <pr>` stops rather than post a reel with a part missing.
-  `--local` renders a preview anyway: a screenshot whose before shot failed only pans, one whose
-  after shot failed is left out, and so is a walkthrough whose video failed.
-- **The walkthrough plays as recorded**, with its captions, chapter cards and time-lapse badges.
-  The reel only fades it in and out.
-- **It stays under two minutes** (118 s). Required are the title, the story, the first walkthrough
-  and the end card. The rest goes in by priority, in the room the story leaves: screenshots and
-  other walkthroughs, then the API, red-green and safety cards, then the checks, the findings, and
-  the steps after merge. Once one is dropped, nothing of a lower priority goes in. A walkthrough
-  longer than the budget is still played whole, and the tool warns. What is left out is printed and
-  listed in the comment.
-- **Stale evidence says so**, as "Captured at `<commit>`, not at head `<head>`", on its card or in
-  the corner of its picture, and the comment lists it. Evidence captured before head that nothing
-  since has changed carries no note. The other commit may be older than head or a later build, such
-  as a walkthrough recorded on another branch.
-- **Cards are HTML** shot by the same Chrome the walkthroughs record with, so the fonts match. The
-  reel encodes every part itself, walkthrough included, with the H.264 settings in
-  `video-encoding.mjs`, so the parts join without encoding again. It needs the system ffmpeg and
-  ffprobe: `$FFMPEG` and `$FFPROBE`, or the ffprobe beside that ffmpeg, or both on the `PATH`.
-  `reel.sh` checks for both before it renders.
-- **It refuses a stale storyboard**: the storyboard's head must be the PR's head. Run `present.sh`
-  again first.
-- **The Reel comment**, marked `<!-- showcase-reel:<pr> -->` with the number of the PR shown, so two
-  reels posted on one PR never overwrite each other, shows the parts with their start times, the
-  GIF, and links to the player (a jump to each part) and the mp4. The reel is recorded in the
-  manifest as kind `reel`, id `reel`, with `files` `{ mp4, gif, player, poster }`.
+- apt's pinned progress bar in a terminal recording: [ptah#14](https://github.com/gregunderwood/ptah/issues/14)
+- A review answer's bare or linked lead, read by `present`: [ptah#15](https://github.com/gregunderwood/ptah/issues/15)
+- A scenario run proving a safety item, in `present` (#325): [ptah#23](https://github.com/gregunderwood/ptah/issues/23)
+- Waiting for the app's own setup before sending API requests: [ptah#20](https://github.com/gregunderwood/ptah/issues/20)
 
 ## When to update this file
 
-- An evidence kind is added, or its `details` change
-- The plan or manifest format changes
-- A capture tool is added, or what one records or posts changes
-- The reel's timing, order or parts change
-- The narration's voice, price or reuse changes
+- The adapter changes: the gate, the safety triggers, the ports, the media bucket
+- How `tools/showcase-app.sh` or `tools/e2e-stack.sh` sets up its stack changes
+- The walkthroughs' page parts or the demos' box rule change
+- What the scenario comparison plays, measures or posts changes
+- ptah gains one of the features above, and tempestas uses it

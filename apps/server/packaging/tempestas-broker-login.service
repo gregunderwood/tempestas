@@ -1,0 +1,18 @@
+# Started by tempestas-broker-login.path when the tempestas user leaves a request; see docs/Safety.md.
+
+[Unit]
+Description=Make or remove the broker login the leader's server asked for
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Safety.md
+After=mosquitto.service
+# Every run takes its request away first, so it cannot loop; a start limit would leave the watcher failed.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tempestas/broker-logins/run-broker-login
+# Under the server's 20 s wait for an answer, so it never makes a login a running server has stopped waiting for.
+TimeoutStartSec=15
+PrivateTmp=yes
+ProtectHome=yes
+StandardOutput=journal
+StandardError=journal

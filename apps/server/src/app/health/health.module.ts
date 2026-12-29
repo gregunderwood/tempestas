@@ -5,6 +5,7 @@ import { NodesModule } from '../nodes/nodes.module';
 import { SensorReadingEntity } from '../readings/models';
 import { RulesModule } from '../rules/rules.module';
 import { QuietSensorsModule } from '../readings/quiet-sensors.module';
+import { SystemModule } from '../system/system.module';
 import { ZoneEntity } from '../zones/models';
 import { HealthController } from './health.controller';
 import { HealthService } from './health.service';
@@ -21,6 +22,7 @@ import {
     NodesModule,
     RulesModule,
     QuietSensorsModule,
+    SystemModule,
   ],
   controllers: [HealthController],
   providers: [

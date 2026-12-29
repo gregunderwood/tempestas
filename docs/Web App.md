@@ -21,11 +21,19 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/dashboard/activity-log.ts](../apps/web/src/app/features/dashboard/activity-log.ts) — rules decisions and relay switches, newest first
 - [../apps/web/src/app/core/live-nodes.ts](../apps/web/src/app/core/live-nodes.ts) — the nodes, fetched and patched from `node:state`
 - [../apps/web/src/app/features/nodes/nodes-page.ts](../apps/web/src/app/features/nodes/nodes-page.ts) — every node, with admit and disable
+- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add box, the boxes waiting to join, and the one-time command
 - [../apps/web/src/app/shared/pinboard/pinboard.ts](../apps/web/src/app/shared/pinboard/pinboard.ts) — the card board, with drag and drop and the move buttons
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
 - [../apps/web/src/app/features/nodes/node-configuration-card.ts](../apps/web/src/app/features/nodes/node-configuration-card.ts) / [node-configuration-view.ts](../apps/web/src/app/features/nodes/node-configuration-view.ts) — a node's sensor and relay lines, the confirmed send, and its words, pure
+- [../apps/web/src/app/features/nodes/hold-time-dialog.ts](../apps/web/src/app/features/nodes/hold-time-dialog.ts) / [hold-time-words.ts](../apps/web/src/app/features/nodes/hold-time-words.ts) — how long a node holds its relays after losing the server, and its words, pure
 - [../apps/web/src/app/features/nodes/sensor-settings-dialog.ts](../apps/web/src/app/features/nodes/sensor-settings-dialog.ts) / [sensor-settings-form.ts](../apps/web/src/app/features/nodes/sensor-settings-form.ts) — a node's sensor settings, showing only what the chosen sensor reads
+- [../apps/web/src/app/features/sensors/sensors-page.ts](../apps/web/src/app/features/sensors/sensors-page.ts) — every sensor's offsets, set by hand, cleared, and the recent changes
+- [../apps/web/src/app/features/sensors/calibration-flow.ts](../apps/web/src/app/features/sensors/calibration-flow.ts) — calibrating in one medium: choose, average, review, confirm
+- [../apps/web/src/app/core/live-calibrations.ts](../apps/web/src/app/core/live-calibrations.ts) — the calibrations, fetched and replaced by `calibration:changed`
+- [../apps/web/src/app/features/system/system-page.ts](../apps/web/src/app/features/system/system-page.ts) / [system-words.ts](../apps/web/src/app/features/system/system-words.ts) — what the box runs, the release its mirror offers, Upgrade and Sync now
+- [../libs/upgrade-ui/](../libs/upgrade-ui/) — one upgrade followed from the socket through a restart, GitHub's markdown notes read into blocks and rendered as text, and the words both apps use; shared with hub-web
+- [../libs/system-upgrade/](../libs/system-upgrade/) — the release request, the lights guard and the upgrade's progress, shared with the server and the hub
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
 - [../apps/web/src/app/features/reports/reports.routes.ts](../apps/web/src/app/features/reports/reports.routes.ts) / [report-tabs.ts](../apps/web/src/app/features/reports/report-tabs.ts) — a lazily loaded route per report, and the redirect from `/reports`
@@ -92,8 +100,10 @@ heat on (which can cook it). A zone can choose otherwise, as the pumphouse's fai
 names each quiet sensor as `node/sensor`, linked to its node, with when it last reported. For each
 zone on its stale policy it says what each device is actually doing, from the dispatch outcome:
 "Pumphouse: Heater turned ON", or "Heater could not be turned ON" when the relay could not be
-reached. A sensor that is quiet while the rules still have others to go on raises it too,
-because a dying probe beside a working one is otherwise invisible.
+reached. A zone with no sensor at all for a role it owns is worded apart, since there is no node to
+look at: "No sensor for heater in Pumphouse: Pumphouse heater turned ON", from each stale control's
+`cause` and the status's `rolesWithNoSensor`. A sensor that is quiet while the rules still have
+others to go on raises it too, because a dying probe beside a working one is otherwise invisible.
 
 It sits in the content column, full width, under the top bar and above the page, so it is never
 inside the drawer that a narrow screen hides. `app.spec.ts` checks that placement with the menu
@@ -190,6 +200,122 @@ pending, being admitted elsewhere or upgrading its agent shows without a reload.
 also refetch the list after they succeed, so the button still works with the socket down. See
 [Realtime](Infrastructure/Realtime.md).
 
+Once a zone exists, **Admit** first asks which zone the node goes in. A node already in a zone
+starts on that one, and is not offered "No zone yet", since the server cannot take a node out of a
+zone. A node in none is offered "No zone yet", and with exactly one zone it starts on that one. With
+no zones it admits straight away. Admit waits until the zones have loaded, so an empty list on the
+way in never reads as "no zone exists". A follower admits straight into no zone, since only the
+leader puts a node in a zone.
+
+### Adding a box
+
+**Add box** asks for the new box's name and kind, and answers with one command to paste on it. The
+command carries a one-time code that works for 15 minutes. The dialog then follows the box: the
+command goes as soon as its code is used, and a box that says hello is admitted, in no zone and
+with no relay lines. The code is shown only there, so losing it means cancelling the box and adding
+it again.
+
+- **Boxes waiting to join** are listed above the nodes, with their name, kind and when their code
+  stops working, never the code. The list follows `boxes:waiting` over the socket. **Cancel** takes
+  the code out of use at once, and removes the broker login of a box that used its code but never
+  said hello. A box that shows its code as used when nobody ran the command means someone else used
+  it: cancel it.
+- **A name a node has cannot be added.** A login left on the broker under a name no node has is
+  taken over when the code is used; see [Add box's join codes](Safety.md#add-boxs-join-codes).
+- **A kind that cannot be added says why.** An agent needs this leader's own mirror to serve
+  `/join`, which it does not until
+  [#187](https://github.com/gregunderwood/tempestas/issues/187); the server asks the mirror each
+  time. An agent with its own web app waits for
+  [#428](https://github.com/gregunderwood/tempestas/issues/428), and a Pico for
+  [#224](https://github.com/gregunderwood/tempestas/issues/224). With no kind to add, the button is
+  disabled beside the reason, and no code is ever made.
+- **The command names the leader as `<host name>.local`**, never the address in the browser, which
+  can be a tunnel or the hub.
+- **On a follower, and through the hub**, there is no button: the page says to use the leader's own
+  dashboard. The server and the hub refuse the request too.
+
+⚠ The code and the box's broker password cross the LAN in clear; see
+[Add box's join codes](Safety.md#add-boxs-join-codes).
+
+## The sensors screen
+
+`/sensors` lists every sensor that has reported or that a node declares, each metric with its
+latest value and its calibration offset, how it was set and when. It stays live over
+`calibration:changed`, so an offset set in another browser shows without a reload, and so does the
+**Recent changes** card, which fetches the log again on each push. The steps for a person are in
+[Calibrating sensors](Calibrating%20sensors.md); what an offset does is in
+[Readings](Infrastructure/Readings.md#raw-and-calibrated).
+
+**Calibrate in one medium** walks four steps. **Choosing**: a metric, a window of 1, 2, 5 or 10
+minutes, at least two sensors and a reference, the mean or one trusted sensor. **Averaging**: a
+countdown and a progress bar while the window fills, because the server averages the readings
+_already stored_ over the window, so the page waits for the window to pass before it asks.
+**Reviewing**: each sensor's average, current offset and proposed offset, with any warning under
+its row. **Confirmed**: the offsets are saved, from the next reading on.
+
+Every step that writes says the same thing first: _This changes the readings the heater and CO₂
+rules act on, from the next reading on._ The proposal's **Confirm offsets** sends exactly the
+offsets shown, and stays off while any is beyond its limit, so the server's
+`400 CALIBRATION_BEYOND_LIMIT` is a backstop. **Set by hand** checks the typed offset against the
+same bound before it can be saved, and **Clear** asks before it sends. A follower offers none of
+these, since only the leader writes calibrations.
+
+The [node screen](#the-node-screen) shows each sensor's offsets too, under its sensor, with a link
+here.
+
+## The system screen
+
+`/system` says what the box runs and what its own apt source offers, from the `release` in
+`system:status`, so it is live with no polling: a newer release's version, when its index was
+signed and its notes, or that the box is up to date. Below it, the mirror's last sync and outcome
+with **Sync now**. How the server reads these is in
+[Upgrades](Infrastructure/Upgrades.md#what-a-box-can-upgrade-to).
+
+When the source offers a newer release, **Upgrade to X** asks once more, then sends
+`POST /api/system/upgrade` and follows that one request with the shared progress from
+`@tempestas/system-upgrade`:
+
+1. **upgrading the unit first**, "Upgrading the upgrade unit first, so it takes the request for
+   0.5.0", only on a box whose `tempestas-upgrade` predates release requests, until the server
+   leaves the release request after the unit step installs (see
+   [Upgrades](Infrastructure/Upgrades.md#a-box-whose-unit-predates-release-requests));
+2. **requested** until the upgrade unit takes it, which `release.pendingUpgrade` shows;
+3. **installing** once the unit's `status.json` names the request;
+4. **restarting** when the socket drops, as apt restarts the server;
+5. **reconnecting** when the socket is back, until the first status after it;
+6. **installed**, "Installed 0.5.0, was 0.4.0", or **refused** or **failed** with the unit's or
+   apt's reason and the version the box still runs, naming the unit step when that was the one
+   refused or failed, or **held** when the server did not go on to the release after the unit
+   step, as when lights came on in between. A request no `status.json` names within two minutes of
+   the press, or of the server leaving the release request, by the browser's own clock, fails as
+   never taken.
+
+A page opened part-way picks up a request that waits or a release the unit is installing from the
+same status, taking the server's `isUpgradeRunning` for whether an `installing` is still live, so
+the box's clock and the browser's are never compared. While an upgrade runs, the button is gone,
+so the progress is never under a button that would start another.
+
+- **An old upgrade unit.** When the server knows the box's unit predates release requests, the
+  page says the upgrade upgrades the unit first. When one refused a release request anyway, with
+  v0.4.0's "Only a tempestas package can be upgraded.", as when the server could not read the
+  unit's version, the page says the unit is older than release requests and nothing changed, and
+  its one button becomes **Upgrade the upgrade unit, then X**, which sends
+  `shouldUpgradeUnitFirst`.
+- **The notes** are rendered from GitHub's markdown: headings, lists, bold, emphasis, code and
+  links. They are read into blocks and rendered as text, never as HTML, since the mirror's notes
+  are unsigned, and only an `http` or `https` address becomes a link.
+- **Lights.** While any `lights` device is on, the button is off and the page names each light
+  and why: an HPS lamp that drops out during the restart needs about 15 minutes to restrike. The
+  server refuses the request too, so a page that missed a push cannot drop a lamp.
+- **The leader's warning.** On the leader the page says, before anything is asked, that its rules
+  stop while the server restarts, that a node's relays go to their fail-safe levels if the restart
+  outlasts its dead-man, and that this box's own agent's relays do while it restarts.
+- **Through the hub** the page shows the version and the release read-only, with no Upgrade and no
+  Sync now, since the hub's proxy refuses every write.
+- **No rollback button.** A failed apt run leaves what was installed. Taking the server back is
+  by hand, because its migrations must be reverted first, so the page links the steps in
+  [Packages](Infrastructure/Packages.md#updating-it), and the Nodes page for each node's agent.
+
 ## The node screen
 
 `/nodes/:slug` is the drill-in: live gauges, then min, max and average per metric across the last
@@ -228,6 +354,18 @@ line claimed, changed, kept or released, and warns:
   as chosen, and a load turned off waits out its on delay. Each device with rules off is named with
   the state the restart leaves it in, since nothing switches it back.
 
+**Hold time**, beside the relay lines, is the node's dead-man: how long it keeps each relay as it is
+after losing the server. The time shown is only ever the one the node reports, or the 30 s an agent
+too old to report one is known to run. Under it the card says when nobody has chosen a time, when
+one is chosen but not sent, and when one was sent but the node refused it, did not answer or does
+not report it yet. When no time is chosen here and the node reports another, it says the next send
+puts the node back to the default. **Set hold time** opens a dialog in minutes and seconds, both
+blank for the default, and saves `deadManS` without sending. The confirmation gives the new time and
+the old one, names what each load then does, and the restart warning above still applies: any send,
+this one too, passes every line through its cut-off level. A follower cannot set it, and an agent
+before contract 1.7 is offered no button, only what it will really do and that it needs updating.
+Each send in the list says the time it carried.
+
 The request carries exactly what the card showed, and the confirmation goes away if that changes,
 so the server's `409 CONFIGURATION_CHANGED` is a backstop, not the usual path. Then the card says
 "Sending…", then waits for the node's answer. Below, the newest five sends show their revision,
@@ -236,6 +374,37 @@ outcome and time, and a refusal's reason and each refused pin, fetched again fro
 server would refuse, the button is disabled and `cannotSendBecause` says why; on a follower the card
 is read-only. A node configured on the node itself says so instead. See
 [Nodes](Infrastructure/Nodes.md#configuring-a-node-from-the-web).
+
+**Zone** says which zone the node is in, and so whose rules its readings count for. For a pending or
+disabled node it says instead that its readings are dropped, so they count for no zone's rules.
+**Change zone** opens a dialog that saves `zoneId` with `PUT /api/nodes/:id`, and before saving says
+whose rules lose the node's readings and whose gain them, from their next run, or for a pending or
+disabled node that they count only once it is admitted. With no zones it points at the zones page
+instead, and it waits until the zones, nodes and relays are all current, saying so if any has fallen
+behind. A node cannot be taken out of every zone from here.
+
+The dialog also says what the move leaves behind (`features/nodes/zone-departure.ts`). The node's
+relays do not move with it: each keeps its own zone. When the node is the only one its zone's owned
+roles could read, and the zone has a relay with that role under rules, the dialog names those roles
+and says they will be left with no sensor, doing what their "If its sensors go quiet" setting says,
+with the banner up until the zone has a sensor again, since the engine decides an owned role with no
+candidate sensor by its `onStale`. Save stays disabled until a person ticks that they accept it. The dialog
+reads the page's live zones, nodes and relays, so a push while it is open, such as a relay put under
+rules or this node moved elsewhere, changes the warning; a change in the zone or roles it names
+clears the tick, and if any of those sources falls behind, Save waits and the dialog says why. The
+engine reads the newest reading of each admitted node in the zone however old, and the web's copy of
+a node can lag its readings, so the check errs towards warning: the moving node counts as a
+candidate once admitted, for any source that could read it, including any `sensor:` key under its
+slug, while a staying node counts only once it has reported and matches the role's source. This is a
+preview: the server makes the same check against its own readings and relays, and refuses a move
+whose acknowledgement does not name that zone and every role it finds
+(`ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, 409). An acknowledgement naming more roles is enough. The
+dialog then shows the server's zone and roles, clears the tick and asks again, sending that
+acknowledgement. The sources count as current only while the socket is connected.
+
+Moving a node between zones is policy, so a follower shows no Change zone, and `PUT /api/nodes/:id`
+and admit refuse a `zoneId` change on a follower with `CONTROLLER_IS_FOLLOWER`. Its other fields,
+such as the name, location and sensor settings, still save there.
 
 There is no combined 24-hour row, deliberately: the burner is enrichment by day and heat by night,
 so a figure spanning both describes neither. See
@@ -406,7 +575,7 @@ The order logic is plain functions in `shared/arrange/card-order.ts`, specced th
 
 ### Each card still shows a reading's age
 
-The shell banner fires only when an **owned role** goes stale. A node can go quiet without that, so
+The shell banner fires only when an **owned role** goes stale or has no sensor. A node can go quiet without that, so
 each card carries its own age and marks itself after two minutes. A confident number with nothing
 saying how old it is is how somebody trusts a reading from an hour ago.
 
@@ -509,10 +678,25 @@ message can always be missed. So the socket feed _patches_ what the API establis
 this.devices.update((all) => all.map((d) => (d.id === pushed.id ? pushed : d)));
 ```
 
-Nodes follow the same rule: `GET /api/nodes` is authoritative and `node:state` patches it.
-Device and node state are deliberately **not** cached or replayed by the server for the same
+Nodes follow the same rule: `GET /api/nodes` is authoritative and `node:state` patches it, and so do
+zones, with `GET /api/zones` and `zone:state`.
+Device, node and zone state are deliberately **not** cached or replayed by the server for the same
 reason. Readings and system status are, because for those a stale-but-present value beats an empty
 screen.
+
+## Creating a zone
+
+The zones page's **New zone** opens a dialog (`features/zones/new-zone-dialog.ts`) that saves
+through `POST /api/zones`. It asks for a name, a slug made from the name until the slug is typed
+over, and a timezone that starts as the server's own, from `GET /api/zones/defaults`. The new zone
+has every rule off: no owned role, no rule, the default sensor policy (`mean`, two minutes) and the
+chosen timezone, so it drives nothing, and its card says so. The server refuses a slug taken
+(`ZONE_SLUG_TAKEN`), a slug that is not kebab-case (`ZONE_SLUG_INVALID`) and a timezone that is not
+an IANA name (`TIMEZONE_UNKNOWN`), and a follower refuses with `CONTROLLER_IS_FOLLOWER`, so a
+follower shows no New zone. A zone's rules still change only through reviewed SQL.
+
+The created zone arrives in every open zones page over `zone:state`. See
+[Realtime](Infrastructure/Realtime.md).
 
 ## Adding and editing a device
 

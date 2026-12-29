@@ -84,11 +84,11 @@ tail /var/log/mosquitto/mosquitto.log             # no ownership warnings; serve
 Verify with MQTT v5 in both directions:
 
 ```bash
-mosquitto_pub -h 192.168.2.70 -V mqttv5 -u braize -P '...' -q 1 \
+mosquitto_pub -h 192.168.10.70 -V mqttv5 -u braize -P '...' -q 1 \
   -t tempestas/v1/node/braize/alarm -m '{}' -d        # expect RC:0
-mosquitto_pub -h 192.168.2.70 -V mqttv5 -u braize -P '...' -q 1 \
+mosquitto_pub -h 192.168.10.70 -V mqttv5 -u braize -P '...' -q 1 \
   -t tempestas/v1/node/patji/alarm -m '{}' -d         # expect RC:135
-mosquitto_pub -h 192.168.2.70 -V mqttv5 -u braize -P '...' -q 1 \
+mosquitto_pub -h 192.168.10.70 -V mqttv5 -u braize -P '...' -q 1 \
   -t tempestas/v1/node/braize/gpio/set -m '{}' -d     # expect RC:135
 ```
 
@@ -111,9 +111,9 @@ zones: re-run it for each, or split the script once the two need to differ.
 ```bash
 sudo -u postgres psql -d tempestas -v ON_ERROR_STOP=1 \
   -v slug=crawlspace -v display_name=Crawlspace -f tools/frost-protection-zone.sql
-curl -s http://192.168.2.70:7000/api/health          # the zone is not in `problems`
+curl -s http://192.168.10.70:7000/api/health          # the zone is not in `problems`
 
-API=http://192.168.2.70:7000/api
+API=http://192.168.10.70:7000/api
 NODE_UUID=$(curl -s $API/nodes | jq -r '.[] | select(.slug == "braize") | .id')
 ZONE_UUID=$(curl -s $API/zones | jq -r '.[] | select(.slug == "crawlspace") | .id')
 curl -s -X POST $API/nodes/$NODE_UUID/admit -H 'Content-Type: application/json' \

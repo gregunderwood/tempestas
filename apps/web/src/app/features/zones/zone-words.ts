@@ -36,7 +36,8 @@ const REASON_DESCRIPTIONS: Record<RuleReason, string> = {
   'co2-at-threshold': 'CO₂ at threshold',
   'frost-protection': 'frost protection',
   'role-not-owned': 'not driven by tempestas',
-  'no-sensor': 'no sensor',
+  'no-sensor': 'no sensor in the zone, holding last state',
+  'no-sensor-failsafe': 'no sensor in the zone, failsafe',
   'sensor-stale': 'sensors stale, holding last state',
   'stale-failsafe': 'sensors stale, failsafe',
 };
@@ -45,6 +46,7 @@ const WARNING_REASONS: ReadonlySet<RuleReason> = new Set<RuleReason>([
   'sensor-stale',
   'stale-failsafe',
   'no-sensor',
+  'no-sensor-failsafe',
 ]);
 
 const STALE_POLICY_DESCRIPTIONS: Record<StalePolicy, string> = {

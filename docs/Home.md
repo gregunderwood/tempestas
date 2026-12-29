@@ -2,7 +2,7 @@
 
 Documentation for tempestas — the greenhouse control system: an Nx monorepo (Angular + NestJS) with
 a thin Python agent per node and MQTT in between, replacing the Flask/Angular-16 pair that has run
-the greenhouse for eight years.
+the greenhouse for three years.
 
 > [!info] About the name
 > _Tempestas_ is the Roman goddess of storms and weather. Aulus Atilius Calatinus dedicated a temple
@@ -24,7 +24,9 @@ the greenhouse for eight years.
 - [[Testing]]
 - [[Rules and Climate]] — the control law, thresholds, DST
 - [[Hardware]] — pins, polarity, relays, the SCD4x
+- [[Calibrating sensors]] — bring probes into agreement in one glass of water
 - [[Crawlspace]] — braize, the Pico W keeping the pipes under the house from freezing
+- [[Rebuilding the greenhouse]] — moving every box from elantris's old system to the new install, stage by stage
 - [[Roadmap]] — phases, what is done, open questions
 - [[Web App]] — the dashboard, error handling, the stale-sensor banner
 
@@ -41,6 +43,7 @@ the greenhouse for eight years.
 - [[Off-the-shelf devices]] — smart plugs and vendor sensors: the bridge, and what `off` decides
 - [[Readings]] — the query surface, window semantics, retention
 - [[Realtime]] — the socket.io contract to the browser
+- [[Site]] — the product site at tempestas.ca: writing for it, and how it publishes
 - [[Site Snapshots]] — a site's config and recent history in one file, without secrets, to build a virtual environment from
 
 ## See also

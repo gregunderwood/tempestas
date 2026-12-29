@@ -14,6 +14,7 @@ import { Subscription, merge } from 'rxjs';
 import {
   ApiErrorCode,
   describeAgent,
+  describeDeadManProblem,
   describeSensorSettingsProblem,
   NodeStatus,
   NO_CONFIGURATION_SUMMARY,
@@ -29,9 +30,11 @@ import {
   type NodeHello,
   type SettingsProblemReport,
 } from '../hardware/hardware.service';
-import { AgentReleasesService } from '../agent-releases/agent-releases.service';
+import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
 import { Clock } from '../common/clock';
+import { assertIsLeader } from '../common/assert-is-leader';
 import { describeError } from '../common/describe-error';
+import { JoinedBoxes } from '../boxes/joined-boxes';
 import { DeviceEntity } from '../devices/models';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { SensorReadingEntity } from '../readings/models';
@@ -39,6 +42,8 @@ import { ZoneEntity } from '../zones/models';
 import { NodeEntity } from './models';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { describeWhyNoDeadMan } from './node-configuration-rules';
+import { ZoneDepartureGuard } from './zone-departure-guard';
 import { DevicesService } from '../devices/devices.service';
 import type { NodeOperatorFieldsDto } from './dto/node-operator-fields.dto';
 import type { AdmitNodeDto } from './dto/admit-node.dto';
@@ -131,10 +136,12 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly hardware: HardwareService,
     private readonly realtime: RealtimeGateway,
     private readonly clock: Clock,
-    private readonly agentReleases: AgentReleasesService,
+    private readonly updateSources: AgentUpdateSourcesService,
     private readonly nodeUpdates: NodeUpdatesService,
     private readonly nodeConfigurations: NodeConfigurationsService,
     private readonly devicesService: DevicesService,
+    private readonly zoneDepartures: ZoneDepartureGuard,
+    private readonly joinedBoxes: JoinedBoxes,
   ) {}
 
   onModuleInit(): void {
@@ -176,7 +183,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       where: { slug: facts.nodeId },
     });
     if (!existing) {
-      await this.registerPendingNode(hello, facts);
+      await this.registerNewNode(hello, facts);
       return;
     }
 
@@ -362,15 +369,26 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async registerPendingNode(
+  private async registerNewNode(
     hello: NodeHello,
     facts: HelloFacts,
   ): Promise<void> {
+    const hasJoined = await this.joinedBoxes.isJoined(facts.nodeId);
     const node = await this.nodes.save(
-      this.nodes.create(newNodeFromHello(facts)),
+      this.nodes.create({
+        ...newNodeFromHello(facts),
+        status: hasJoined ? NodeStatus.Admitted : NodeStatus.Pending,
+      }),
     );
     this.hardware.recordAcceptedHello(hello);
     await this.publishNodeState(node);
+    if (hasJoined) {
+      await this.joinedBoxes.finishJoining(facts.nodeId);
+      this.logger.log(
+        `Node "${facts.nodeId}" joined with the login Add box made for it, and is ADMITTED with no zone and no relay lines.`,
+      );
+      return;
+    }
     this.logger.warn(
       `Node "${facts.nodeId}" announced itself and is PENDING - it receives no commands and ` +
         `its readings are DISCARDED until it is admitted.`,
@@ -480,14 +498,34 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     node: NodeEntity,
     fields: NodeOperatorFieldsDto,
   ): Promise<void> {
-    if (fields.zoneId !== undefined) {
-      node.zoneId = await this.findZoneId(fields.zoneId);
+    if (isZoneChange(node, fields)) {
+      assertIsLeader(this.hardware.isLeader, 'moves a node between zones');
+      const zoneId = await this.findZoneId(fields.zoneId);
+      await this.zoneDepartures.assertAcknowledged(
+        node,
+        fields.acknowledgedRolesLeftWithNoSensor,
+      );
+      node.zoneId = zoneId;
     }
     if (fields.displayName !== undefined) node.displayName = fields.displayName;
     if (fields.location !== undefined) node.location = fields.location;
     if (fields.sensorSettings !== undefined) {
       node.sensorSettings = requireSettableSensor(fields.sensorSettings);
     }
+    if (fields.deadManS !== undefined) this.setDeadMan(node, fields.deadManS);
+  }
+
+  private setDeadMan(node: NodeEntity, deadManS: number | null): void {
+    assertIsLeader(this.hardware.isLeader, "sets a node's dead-man");
+    if (deadManS !== null) {
+      requireAllowedDeadMan(deadManS);
+      requireNodeTakesDeadMan(node);
+    }
+    if (node.deadManS === deadManS) return;
+    node.deadManS = deadManS;
+    this.logger.warn(
+      `Node "${node.slug}" dead-man set to ${deadManS === null ? "its agent's default" : `${deadManS} s`}; it is not in force until sent`,
+    );
   }
 
   private async findZoneId(zoneId: string): Promise<string> {
@@ -537,7 +575,9 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
         agentName: node.agentName,
         agentVersion: node.agentVersion,
         contractStanding: findContractStanding(node.capabilities),
-        availableUpdate: this.agentReleases.findAvailableUpdate(node),
+        availableUpdate: this.updateSources
+          .forNode(node)
+          .findAvailableUpdate(node),
         updateSummary: updateSummaries.get(node.id) ?? NO_UPDATE_SUMMARY,
         configuration:
           configurationSummaries.get(node.id) ?? NO_CONFIGURATION_SUMMARY,
@@ -604,6 +644,8 @@ function toHelloFacts(hello: NodeHello): HelloFacts {
     configRevision: hello.configRevision,
     configId: hello.configId,
     takesConfig: hello.takesConfig,
+    updatesThrough: hello.updatesThrough,
+    runningDeadManS: hello.deadManS,
     receivedAt: hello.receivedAt,
   };
 }
@@ -618,4 +660,29 @@ function requireSettableSensor(
     code: ApiErrorCode.ValidationFailed,
     message: problem,
   });
+}
+
+function requireAllowedDeadMan(deadManS: number): void {
+  const problem = describeDeadManProblem(deadManS);
+  if (problem === null) return;
+  throw new BadRequestException({
+    code: ApiErrorCode.ValidationFailed,
+    message: problem,
+  });
+}
+
+function requireNodeTakesDeadMan(node: NodeEntity): void {
+  const reason = describeWhyNoDeadMan(node);
+  if (reason === null) return;
+  throw new ConflictException({
+    code: ApiErrorCode.ConfigurationNotSendable,
+    message: reason,
+  });
+}
+
+function isZoneChange(
+  node: NodeEntity,
+  fields: NodeOperatorFieldsDto,
+): fields is NodeOperatorFieldsDto & { zoneId: string } {
+  return fields.zoneId !== undefined && fields.zoneId !== node.zoneId;
 }

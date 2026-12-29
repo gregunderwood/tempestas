@@ -175,9 +175,10 @@ class RecordingLog:
 class FakeInstaller:
     """Records each install, and fails with a reason when given one."""
 
-    def __init__(self, slot="b", failure=None):
+    def __init__(self, slot="b", failure=None, verifying_reason=None):
         self.slot = slot
         self.failure = failure
+        self.verifying_reason = verifying_reason
         self.installed_commands = []
 
     def install(self, command, report):
@@ -186,7 +187,7 @@ class FakeInstaller:
         report("downloading")
         if self.failure is not None:
             raise UpdateFailed(self.failure)
-        report("verifying")
+        report("verifying", self.verifying_reason)
         report("installing")
         self.installed_commands.append(command)
         return self.slot

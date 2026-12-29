@@ -43,6 +43,7 @@ import {
   markUnanswered,
   markUnconfirmed,
   nextRevision,
+  readDeadMan,
   readSensorSettings,
   toNodeConfigurationSend,
 } from './node-configuration-rules';
@@ -115,7 +116,7 @@ export class NodeConfigurationsService
       const send = await this.recordSent(node, order);
       await this.publishOrMarkUnanswered(node, order, send);
       this.logger.warn(
-        `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind} (${order.id})`,
+        `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind}, dead-man ${describeOrderedDeadMan(order)} (${order.id})`,
       );
       this.changes.next(node.id);
     });
@@ -150,6 +151,7 @@ export class NodeConfigurationsService
           settingsProblem: node.settingsProblem,
           sensor: readSensorSettings(node),
           lines,
+          deadMan: readDeadMan(node),
           cannotSendBecause:
             findSendRefusal(node, lines, {
               isLeader: this.hardware.isLeader,
@@ -177,7 +179,7 @@ export class NodeConfigurationsService
 
   private async buildSendable(
     node: NodeEntity,
-  ): Promise<NodeConfigurationRequest> {
+  ): Promise<Required<NodeConfigurationRequest>> {
     const lines = buildConfigurationLines(
       await this.devices.find({ where: { nodeId: node.id } }),
     );
@@ -201,6 +203,7 @@ export class NodeConfigurationsService
         revision: order.revision,
         sensor: order.sensor,
         lines: order.lines,
+        deadManS: order.deadManS,
         outcome: NodeConfigurationOutcome.Sent,
         reason: null,
         refusedPins: [],
@@ -352,6 +355,10 @@ export class NodeConfigurationsService
       this.logger.error(`Could not ${action}: ${describeError(error)}`);
     });
   }
+}
+
+function describeOrderedDeadMan({ deadManS }: NodeConfigOrder): string {
+  return deadManS === null ? "the agent's default" : `${deadManS} s`;
 }
 
 // What the page showed can change while the confirmation is open, by another browser or a device edit.

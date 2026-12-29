@@ -37,9 +37,12 @@ export const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       'zone_id',
       'sensor_settings',
       'takes_config',
+      'updates_through',
       'config_revision',
       'config_id',
       'settings_problem',
+      'dead_man_s',
+      'running_dead_man_s',
       'created_at',
       'updated_at',
     ],
@@ -75,10 +78,38 @@ export const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       'temperature',
       'humidity',
       'co2',
+      'raw_temperature',
+      'raw_humidity',
+      'raw_co2',
       'node_seq',
       'boot_id',
       'node_ts',
       'created_at',
+    ],
+  },
+  {
+    name: 'sensor_calibrations',
+    columns: [
+      'id',
+      'node_id',
+      'sensor_id',
+      'metric',
+      'additive_offset',
+      'method',
+      'set_at',
+    ],
+  },
+  {
+    name: 'sensor_calibration_changes',
+    columns: [
+      'id',
+      'node_id',
+      'sensor_id',
+      'metric',
+      'old_offset',
+      'new_offset',
+      'method',
+      'changed_at',
     ],
   },
   {
@@ -109,6 +140,8 @@ export const TABLES_LEFT_OUT: Readonly<Record<string, string>> = {
     'what was sent to real nodes, which a virtual environment never replays',
   stale_sensor_periods:
     'derived by the rules, which a virtual environment runs itself',
+  waiting_boxes:
+    'boxes being added to the real broker, with a digest of each unused join code',
 };
 
 const SECRET_LOOKING_NAME =

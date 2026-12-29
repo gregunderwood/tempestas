@@ -97,13 +97,31 @@ describe('FakeHardwareService', () => {
     expect(after.temperature).toBeGreaterThan(before.temperature);
   });
 
-  it('gives the second node a different reading, as a sensor at the far end would', async () => {
+  it('reads one climate through each sensor with its own fixed bias, for a calibration to correct', async () => {
     const collected = firstValueFrom(
       hardware.samples$.pipe(take(2), toArray()),
     );
     hardware.tick();
-    const [nearSample, farSample] = await collected;
-    expect(nearSample.temperature).not.toEqual(farSample.temperature);
+    const [piSample, esp32Sample] = await collected;
+    expect(piSample.temperature - esp32Sample.temperature).toBeCloseTo(0.6, 5);
+    expect(piSample.co2).toBe(esp32Sample.co2);
+    expect(piSample.humidity).toBe(esp32Sample.humidity);
+  });
+
+  it('reads the climate unbiased for a sensor given no bias', async () => {
+    const unbiased = new FakeHardwareService(
+      [
+        { nodeId: 'plain-a', pins: [], sensorId: 'probe-a' },
+        { nodeId: 'plain-b', pins: [], sensorId: 'probe-b' },
+      ],
+      60_000,
+    );
+    const collected = firstValueFrom(
+      unbiased.samples$.pipe(take(2), toArray()),
+    );
+    unbiased.tick();
+    const [first, second] = await collected;
+    expect(first.temperature).toBe(second.temperature);
   });
 
   it('increments nodeSeq per node so QoS-1 duplicates can be detected', async () => {
@@ -237,6 +255,7 @@ describe('FakeHardwareService node configuration', () => {
     revision: 3,
     sensor: { kind: 'scd4x' as const },
     lines: [{ pin: 6, failsafe: 1 as const }],
+    deadManS: 600,
   };
 
   it('accepts a configuration and restarts into it, claiming only its lines', async () => {
@@ -263,11 +282,44 @@ describe('FakeHardwareService node configuration', () => {
       configRevision: 3,
       configId: 'config-1',
       takesConfig: true,
+      deadManS: 600,
       capabilities: { gpio: { pins: [6] } },
     });
     await expect(hardware.setPin('sim-pi', BURNER)).rejects.toMatchObject({
       code: ApiErrorCode.PinNotAvailable,
     });
+    hardware.onModuleDestroy();
+  });
+
+  it('goes back to the default dead-man when it is sent none', async () => {
+    const hardware = new FakeHardwareService(DEFAULT_FAKE_NODES, TICK_MS);
+    const hellos: NodeHello[] = [];
+    hardware.hello$.subscribe((hello) => hellos.push(hello));
+
+    await hardware.sendNodeConfig('sim-pi', ORDER);
+    await vi.runAllTimersAsync();
+    await hardware.sendNodeConfig('sim-pi', {
+      ...ORDER,
+      revision: 4,
+      deadManS: null,
+    });
+    await vi.runAllTimersAsync();
+
+    expect(hellos.map((hello) => hello.deadManS)).toEqual([600, 30]);
+    hardware.onModuleDestroy();
+  });
+
+  it('reports the default dead-man from sim-pi, and none from sim-esp32, whose agent predates it', () => {
+    const hardware = new FakeHardwareService(DEFAULT_FAKE_NODES, TICK_MS);
+    const deadManByNode = new Map<string, number | null>();
+    hardware.hello$.subscribe((hello) =>
+      deadManByNode.set(hello.nodeId, hello.deadManS),
+    );
+
+    hardware.start();
+
+    expect(deadManByNode.get('sim-pi')).toBe(30);
+    expect(deadManByNode.get('sim-esp32')).toBeNull();
     hardware.onModuleDestroy();
   });
 

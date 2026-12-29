@@ -18,8 +18,8 @@ from tempestas_mirror.sync import (
     MirrorRefusal,
     MirrorSettings,
     read_settings,
-    sync_mirror,
 )
+from tempestas_mirror.sync_record import sync_and_record
 
 KEPT_EARLIER_RELEASES = 2
 
@@ -79,7 +79,7 @@ def print_earlier_releases(settings: MirrorSettings, arguments: argparse.Namespa
 
 
 COMMANDS: dict[str, Callable[[MirrorSettings, argparse.Namespace], str]] = {
-    "sync": lambda settings, arguments: sync_mirror(settings),
+    "sync": lambda settings, arguments: sync_and_record(settings),
     "write-index": write_index,
     "choose-earlier-releases": print_earlier_releases,
     "add-bench-builds": lambda settings, arguments: add_bench_builds(

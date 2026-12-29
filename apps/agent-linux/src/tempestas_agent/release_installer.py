@@ -64,6 +64,8 @@ def read_within(response, url: str, deadline: float, clock: Callable[[], float])
 
 
 class ReleaseInstaller:
+    updates_through = contract.UpdatesThrough.BUNDLE
+
     def __init__(self, layout: ReleaseLayout, fetch: Callable[[str], bytes] = fetch_over_http):
         self.layout = layout
         self.fetch = fetch

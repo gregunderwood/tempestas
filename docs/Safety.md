@@ -40,6 +40,17 @@ kill, or a network drop — and not an orderly shutdown. Anything that stops cle
 own retained `status: offline` first, or it is left looking online forever while nothing is driving
 its pins. The server does this in `onModuleDestroy`; every node must do the same.
 
+The server waits at most 3 s for the broker to acknowledge that status, long enough for one
+reconnect, so a broker that is only restarting still hears it. If the wait runs out, it drops the
+connection **without** a DISCONNECT, so a broker that is there but not answering still holds the
+will. A broker that has crashed has lost the will, and may keep a retained `online` until a server
+connects again. No node switches a relay on that status, and each one's dead-man counts from the
+last heartbeat either way. A node trying a new release does read it: its update gate counts time
+only while the server is `online`, so a wrong `online` can make it roll back a good release.
+Whatever else is still open 6 s after the signal, such as a web request waiting on a silent
+database, the server exits. A stop never publishes a `gpio/set`. `tools/server-stop-check.sh` stops
+a real server in each of these states.
+
 Found by testing: a virtual node calling `client.end()` fired no will at all, and the registry went
 on reporting it as online.
 
@@ -158,6 +169,21 @@ on a low reading would otherwise run the burner indefinitely on a phantom "CO2 i
 
 The night heating branch never reads CO2 at all, so a dead CO2 sensor must not affect it.
 
+### 4b. A calibration moves what the rules see, so it is bounded and said out loud
+
+A sensor's calibration offset is added at ingest, so the heater and CO2 rules act on the corrected
+reading from the next sample on. A wrong offset is a wrong thermostat. So an offset is bounded
+(±5 °C, ±15 % RH, ±200 ppm; a bigger one is a fault, not a calibration), a null stays null and is
+never offset into a value, every write is made on the leader only and logged with what it
+replaced, and the page says what the change does before each write. Under-correcting stays the
+safer error, as for the chip's own offset: a sensor reading cold makes the heater run more. See
+[Readings](Infrastructure/Readings.md#raw-and-calibrated).
+
+**Calibrations are not copied to a follower.** After a promotion the new leader's rules act on
+uncalibrated readings until each offset is set again there, and nothing on any page says so yet. A
+probe whose offset was negative then reads warm, which runs the heater less. Setting them again is
+the first step after a promotion; see [Multi-Controller](Multi-Controller.md#policy-transfers-for-free-reachability-does-not).
+
 ## The admission gate
 
 An unknown node that publishes `hello` becomes a **`pending`** row. While pending the server sends
@@ -196,9 +222,11 @@ the leader's login can do, so the node holds these lines itself:
 - **No line without a chosen failsafe level.** There is no default, because a heater or exhaust fan
   failing on or off is a real choice in winter.
 - **No setting that weakens the node's own guards.** The sample interval is the main loop's tick,
-  where the dead-man is checked, so it must be from 5 to 15 s; offsets and altitudes are bounded
+  where the dead-man is checked, so it must be from 5 to 15 s; a dead-man sent from the leader must
+  be a whole number of seconds from 30 to 900; offsets and altitudes are bounded
   and finite; a simulated sensor is refused on a production node, whose rules would act on its
-  invented readings. `agent.toml` is held to the same limits.
+  invented readings. `agent.toml` is held to the same limits, except for its dead-man, which loads
+  as it always has: that file is written on the box by a person.
 - **`agent.toml` wins.** A box configured by hand refuses every configuration from the leader.
 - **Applied whole, kept locally, never in a loop at start.** An accepted configuration is saved
   before the agent restarts into it, and a reboot with the server down claims the saved lines at
@@ -222,6 +250,9 @@ Removing a line from a node's configuration does not make its load safe. The age
 it, but the pad keeps its last level until the board restarts, and then takes its power-on
 default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
 `gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
+Once it has restarted without the line, the agent clears that line's retained `gpio/state`, so
+no one is shown a level for a relay nothing drives; it clears only lines it no longer claims, and
+touches no pin to do it. That changes what is shown, not the pad.
 
 Only the leader server publishes `config`, and only for `POST /api/nodes/:id/configuration`,
 which names the sensor and lines the operator confirmed and is refused if the server would now
@@ -310,6 +341,18 @@ Neither automatic alternative is safe: failing everything off can freeze the gre
 heat on can cook it. A human decides. **This is only sound if the alarm is actually visible** — the
 banner is a required part of the feature, not a nice-to-have.
 
+A role whose zone has **no** candidate sensor gets the same treatment. Whether its only node moved
+to another zone, was disabled, was never admitted or was deleted, the engine decides an owned role
+with no sensor by its `onStale` (reason `no-sensor` for hold, `no-sensor-failsafe` for on or off),
+logs at ERROR, opens a stale-sensor period and sets `sensorStale`, and the banner says "No sensor
+for heater in Pumphouse" with what each device is doing. No owned role can sit unwatched. A role the
+zone does not own stays a quiet `role-not-owned` and drives nothing. Moving a zone's last reporting
+node out of it is still worth stopping first, so the server refuses such a move with
+`ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR`, naming the zone and the roles, unless the request
+acknowledges that zone and every one of those roles (`ZoneDepartureGuard`). The check runs on the
+leader with the engine's own sample query and source selection, so a browser's stale copy can only
+cause a refusal, never a silent move.
+
 The mechanism is the `system:status` socket event. Its `sensorStale` flag, or any of its
 `quietSensors`, raises the banner. The last status is cached and replayed to a connecting browser so
 the banner never waits for the next tick. See [Realtime](Infrastructure/Realtime.md).
@@ -331,6 +374,22 @@ The burner wears two hats. By day it is enrichment and failing it off costs noth
 the heat source and failing it off on a cold night is how plants die. The dead-man cannot tell which
 mode it is in without the brain that just died — but it _can_ read a clock, so it applies the same
 night window locally and holds longer at night before dropping the line.
+
+**One time per node, set from the web app.** A Linux node on the leader's settings runs the dead-man
+its last accepted configuration carried, or the agent's default of 30 s when it carried none. The
+node's page calls it the hold time. It bounds one thing only: how long lines stay as they were with
+nobody in control. So it has a ceiling, 15 minutes, past which a load left on is unattended rather
+than riding out an outage, and a floor of the agent's default, under which a server restart would
+switch loads. The sample interval is when the agent looks, so the lines move up to one interval after the
+time is up.
+
+- **The page shows only what the node reports it runs.** The time chosen, the time sent and the time in
+  force are told apart, and the first two are never shown as the third.
+- **An agent before contract 1.7 is never sent one.** It would ignore the field, answer `accepted`
+  and still act after 30 s. The leader refuses to save one for such a node
+  (`409`), and leaves out one saved before a rollback, and the page says 30 s is what the node will do.
+- **A rolled-back agent runs its default.** The saved settings keep the dead-man under a name an older
+  agent does not read, so it runs the 30 s the page then shows, never a time it does not report.
 
 The server's own `offline` status does **not** trip it early. Every deploy restarts the server, and
 failing safe on each one cycled the heaters and left a divergence in the morning report. A node
@@ -388,7 +447,9 @@ answer if independent backup heat exists — see [Roadmap](Roadmap.md).
   toward frost: by the model's provisional coupling that is any night below about 0 C outdoors, and
   the `burner-outrun-by-frost` scenario plays it. That frost-night alarm is intended: this layer
   asks whether the zone has risen at all, not whether the flame is lit, and on such a night the
-  burner is losing to the cold, which someone should know. The figures are in `PROGRESS_THRESHOLDS` in
+  burner is losing to the cold, which someone should know. A calibration offset changed during a burn
+  is a step in the readings, so it can raise or clear the alarm wrongly until it leaves the window, at
+  most 10 min. The figures are in `PROGRESS_THRESHOLDS` in
   `apps/server/src/app/rules/no-progress-check.ts`, which shares its sampling, trend and alarm
   bookkeeping with the stuck-on check in `burner-watch.ts`.
 
@@ -493,17 +554,13 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    that also **allows anonymous connections**. Adding a listener to reach the LAN silently inherits
    that. `allow_anonymous false` has to land in the same change, not afterwards.
 
-   | Identity             | May publish                                  | May read                                              | Why                                                                            |
-   | -------------------- | -------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
-   | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry                                | The only legitimate publisher of a command                                     |
-   | `greenhouse-server`  | **only** the hello request                   | the whole tree                                        | The follower's server; promoting it takes a credential change, not just config |
-   | `taldain-server`     | **only** the hello request                   | the whole tree                                        | The same, for taldain's packaged follower                                      |
-   | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status, server/hello-request | A node that could command itself makes the controller's ownership meaningless  |
-   | `greenhouse`         | the same, for its own subtree                | the same                                              | Provisioned as a node; one node cannot speak for another                       |
-   | `patji`              | the same, for its own subtree                | the same                                              | The pumphouse node, whose relays fail on                                       |
-   | `braize`             | the same, for its own subtree                | the same                                              | The crawlspace Pico; its password is in plain text on the board                |
-   | `taldain`            | **only its own** subtree, never a command    | its own commands, server/status and hello-request     | The greenhouse Pi 5; the leader sends it its sensor and lines                  |
-   | `tempestas-observer` | **nothing**                                  | the whole tree                                        | The node credential cannot read its own samples, so a logger cannot borrow it  |
+   | Identity             | May publish                                  | May read                                              | Why                                                                           |
+   | -------------------- | -------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
+   | `tempestas-server`   | commands, heartbeat, updates, its own status | every node's telemetry                                | The only legitimate publisher of a command                                    |
+   | `elantris`           | **only its own** subtree, never a command    | its own commands, server/status, server/hello-request | A node that could command itself makes the controller's ownership meaningless |
+   | `patji`              | the same, for its own subtree                | the same                                              | The pumphouse node, whose relays fail on                                      |
+   | `braize`             | the same, for its own subtree                | the same                                              | The crawlspace Pico; its password is in plain text on the board               |
+   | `tempestas-observer` | **nothing**                                  | the whole tree                                        | The node credential cannot read its own samples, so a logger cannot borrow it |
 
    A box set up as a new system by the server package keeps these identities in Mosquitto's dynamic
    security plugin instead, made by
@@ -512,21 +569,237 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    topic, commands included, so it sees one published by anyone else. It is the only role that may
    publish `config`, which claims pins; see [Who may claim a pin](#who-may-claim-a-pin). Each node holds its own
    `tempestas-node-<node>` role, naming only its own topics, as the per-node blocks in
-   `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A packaged box does not
-   know its interface's name, so its listener is on every interface, with `allow_anonymous false`
-   still ahead of it.
+   `tempestas.acl` do, because Mosquitto 2.0's roles do not expand `%u`. A follower's server logs in
+   as `<host>-server` with the role `tempestas-follower-server`, made on the leader by hand as
+   [Packages](Infrastructure/Packages.md) says or by the
+   [broker-login helper](#the-broker-login-helper). That role reads the whole tree and publishes
+   **only** the hello request, so promoting a follower takes a credential change as well as config.
+   A packaged box does not know its interface's name, so its listener is on every interface, with
+   `allow_anonymous false` still ahead of it.
 
    Authentication says who a client is; only the ACL says whose relays it may command. Both halves
    were verified against the live broker with QoS-1 publishes, since **a denied QoS-0 publish is
    silent** and looks exactly like success — check for `PUBACK RC:135`, do not infer from no error.
 
 2. **No WAN port-forward.** If remote access is wanted, Tailscale/WireGuard — not authentication.
+   The one way in from the internet is the hub's, which only ever looks; see
+   [The hub's way in from the internet](#the-hubs-way-in-from-the-internet).
 3. **One shared token on mutating verbs only** (`X-Tempestas-Token` on POST/PUT/PATCH/DELETE
    including `/on`, `/off`, `/force-on`). GETs stay open so a phone dashboard is frictionless. The
    realistic threat is not an attacker; it is a guest device or a stale browser tab turning on a
    CO2 generator.
 4. **Keep the global throttler.** It protects against a runaway client loop, which is the failure
    that actually happens on a home LAN.
+
+## The broker-login helper
+
+A box that joins needs its own broker login, made by the leader while it runs. The broker's admin
+login can make any login with any role, so it stays root's alone, in
+`/etc/tempestas/broker-admin.options`, `0600 root`. **The server never holds it.** It asks a narrow
+root helper instead, the same shape as the upgrade unit: a request file in a folder only the
+`tempestas` user and root can write, a path unit, and a oneshot service. How it runs is in
+[Packages](Infrastructure/Packages.md#making-a-boxs-login-while-the-leader-runs).
+
+The helper does exactly three things, for one named box: make a login, replace its password, or
+remove it, as a node's login with the box's own `tempestas-node-<box>` role, or as a follower
+server's `<box>-server` login with the shared, read-only `tempestas-follower-server` role.
+
+It refuses, and changes nothing in the broker, when:
+
+- **the kind is anything but `node` or `follower`**, so no request can ask for the leader server's
+  role, the admin role or any other;
+- **the box's name is not lower-case letters, digits and `-`**, at most 63 characters, or **is or
+  begins with `tempestas`**, which covers `tempestas-admin`, `tempestas-server` and a follower
+  `tempestas` whose login would be `tempestas-server`, or **ends in `-server`**, which a follower's
+  login uses;
+- **the login is this box's own**: its agent's or its server's, which only its install changes;
+- **make finds the login already there**, unless the request is to replace it, and **replace or
+  remove finds none**;
+- **the login holds any role or group but its kind's**, so a login made by hand with more rights
+  is never handed to the server;
+- **the role holds any permission but its kind's**, so a role widened by hand never reaches a new
+  login, though one an older release made with fewer is filled in, or **a node's role is held by
+  any other client or group**, so it is never shared or deleted from under them;
+- **the box does not lead on its own broker**, or that broker was set up by hand;
+- **the request is not one plain file of one printable line** in the expected form, at most 256
+  bytes. It is moved out of the `tempestas` user's folder before it is read, so it cannot be
+  swapped as the helper reads it.
+
+**A make that fails part-way deletes the login and role it made**, whether the broker refused a
+step, a step failed, or the unit's timeout stopped it, so it changes nothing, as a refusal does, and
+the server can ask again.
+
+**A new password reaches the server once.** The helper writes it to a file of its own, readable by
+the `tempestas` user alone, and the server deletes it as soon as it has read it. It is given to
+`mosquitto_ctrl` on standard input, never on a command line, and neither the status file nor any
+log line carries it. The bench's `leak-check` looks for every password it was handed in the
+journal and `/var/log` after a run.
+
+## Add box's join codes
+
+[Add box](Web%20App.md#adding-a-box) makes a one-time code on the leader, and a new box exchanges
+it at `POST /api/boxes/join` for its own broker login. A stranger who got a login could publish as
+that box, so:
+
+- **Only the leader makes or exchanges a code**, and the hub passes neither request. There is no
+  write token yet, so on the LAN anyone who can open the dashboard can add a box, as they can admit
+  a node.
+- **A code is 60 bits from a cryptographic source**, works once, for the one box named when it was
+  made, and for 15 minutes. `TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS` can shorten that for a test,
+  never lengthen it.
+- **It is claimed by one conditional update**, so two exchanges at once give one login. An
+  exchange that fails before a login is made lets the same code be tried again until it expires.
+- **Unknown, used, cancelled and expired codes get one answer**, `403 JOIN_CODE_REFUSED`, and an
+  address gets ten exchanges a minute before `429`, so guessing learns nothing.
+- **The login is made at the exchange, never when the code is made.** An unused, expired or
+  cancelled code leaves the broker as it was. Cancelling a box that used its code but never said
+  hello removes its login.
+- **An exchange takes over a login left under a name no node holds**, such as one whose pending
+  node was deleted: its password is replaced, so whoever held the old one is disconnected. From
+  then on the login is the added box's. If the helper took the request and never said how it went,
+  or the server restarted meanwhile, the login under that name is replaced at the next try, and
+  removed on cancel or at expiry, even if it was there before. **The login of a name a node holds
+  is never touched**, nor one the helper refuses to replace.
+- **The code is shown once and the password is handed out once.** The database keeps the code's
+  SHA-256 digest, until it is used; the password is kept nowhere on the leader. Neither is in a log
+  line, a socket event or any `GET`, all of which a hub viewer could otherwise read.
+- **Only a box whose code was exchanged is admitted at its first hello**, with no zone. Any other
+  new node still arrives pending, and an existing node's status never changes.
+- **Joining moves no relay.** It claims no line, creates no device and sends no configuration.
+
+[../tools/check-join-code.sh](../tools/check-join-code.sh) shows all of this by direct calls, and
+[../tools/check-server-deb.sh](../tools/check-server-deb.sh) shows it with the real helper and
+Mosquitto.
+
+⚠ **The code and the broker password cross the LAN in clear**, the code in the join command's
+request and the password in its answer, as every MQTT login on the plain listener already does.
+Someone watching the LAN could take either. That is the posture of
+[Authentication is an interlock](#authentication-is-an-interlock-not-security): a home LAN, not
+security against someone already on it. What a box installs stays protected by the signed apt
+index.
+
+## The hub's way in from the internet
+
+`https://<site>.tempestas.app` is the system's first route from the internet. It runs from Caddy
+on the hub's host to the hub's proxy, and from there over the tailnet to port 7000 on the site's
+leader. **The leader has no login of its own**: it answers any request that reaches port 7000.
+Until leaders check roles themselves, the hub's rule is the only barrier on this path, so it is
+written as one small function, [viewer-rule.ts](../apps/hub/src/app/proxy/viewer-rule.ts), with
+its own spec, and the proxy calls it before it opens any connection to the leader.
+
+**What a viewer may do**, and nothing more:
+
+| Request                                             | Why                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------- |
+| `GET` and `HEAD` with no body, anywhere             | The dashboard and every API read. No leader route changes anything on GET |
+| A WebSocket upgrade, `GET` at exactly `/socket.io/` | The live readings. The realtime gateway handles no incoming messages      |
+| A polling `POST` at exactly `/socket.io/`           | The same socket when the upgrade is blocked                               |
+
+**Everything else gets 403 `VIEWER_READ_ONLY` from the hub, and the leader never hears of it:**
+`POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` or any other method, a `POST` or an upgrade at any
+other path (`/socket.io` without its slash, `/socket.io/x`, `/socket.io/../api/…`), an
+absolute request target, and a `GET`, `HEAD` or upgrade that carries a body, by
+`Transfer-Encoding` or a `Content-Length` other than 0, since bytes in it could reach the leader
+as a request of their own. Only the polling `POST` is ever sent on with a body, framed by its own
+length or as chunked; every other request reaches the leader with none. The rule runs before the
+session is even read, so a refused change costs the hub no database query. The leader also never
+sees the hub's cookie, an `Authorization` header or a method-override header, and nothing the
+leader answers can set a cookie on the site.
+
+**Who gets through**, checked again on every request, with nothing cached past it:
+
+- **A live viewer grant for that person on that one site**, and a live hub session. The owner
+  has no bypass: they open a site only through a viewer grant of their own.
+- **A ticket carries the person from the hub to the site.** It is single-use, lives 30 seconds,
+  names one site and one hub session, and is redeemed at `/.hub/enter` with the grant row locked
+  `FOR SHARE` in the same transaction, so a revoke at that moment either waits for it or wins. A
+  ticket that is expired, reused, for another site, unknown, or whose grant or session has gone is
+  refused, and the person lands on the hub's "This link no longer works" page.
+- **The site's cookie is host-only on that subdomain**: `__Host-hub_site`, `Secure`, `HttpOnly`,
+  `SameSite=Lax`, with no `Domain`. It is signed and names its site, so one copied to another
+  site's subdomain is refused there too. It lasts 12 hours at most, and no longer than the hub
+  session it rides on.
+- **Ending access closes what is open.** A revoke, the owner ending a session, or signing out
+  closes that person's WebSockets and in-flight polls on that site at once. A sweep every 30
+  seconds closes anything whose access has lapsed by other means, such as the cookie's expiry.
+- **Removing a site ends everyone's access to it.** `remove-site` deletes the site, its grants and
+  its unused tickets in one transaction, and from then on the hub passes no new request to that
+  site's leader: its address answers 404 to any cookie or ticket. The command runs in its own
+  process, so a dashboard already open there is closed by the 30-second sweep, not at once.
+  Entering the same name again gives nobody their old access back.
+- **The hub's context path never reaches the leader, and names only what the person may see.**
+  `GET /.hub/context` on a site's subdomain is answered by the hub itself, after the same live
+  viewer check as every other request there, so signed out, revoked or with another site's cookie
+  it gets 403 `SITE_ACCESS_DENIED`. Its answer names the site, the hub's sites page, and only the
+  other sites the person holds a live grant on, read afresh, and is sent `no-store`. Every other
+  `/.hub/` path gets 404. The hub only looks at the leader's pages and never rewrites them: the
+  dashboard asks for the context itself, and takes any answer but the hub's JSON as no hub.
+- **No code path grants or proxies `operator`.** `HUB_SITE_ROLES` is `['viewer']`, and the
+  database, the API and the grants service each refuse any other role.
+
+**The tailnet keeps the hub to one port on each leader.** The hub's host joins as `tag:hub`, and
+the policy in [Hub](Infrastructure/Hub.md#the-tailnet) grants `tag:hub` only `tcp:7000` on the
+leader of each site it serves: not the broker on 1883, not SSH, not Postgres, not the apt mirror.
+Nothing may reach `tag:hub`. The policy's own tests refuse to save a change that breaks either half.
+The policy is changed by hand: after `remove-site`, the retired box's grant stays until the owner
+[takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves to the
+test's `deny`. Until then only the hub's own code keeps it from that box.
+
+**The hub's own health read only looks, and carries nobody.** Every few minutes, when its owner
+presses Check again, and before it takes an upgrade, the hub asks each leader `GET /api/health` on
+its own account, to show the site's version and to judge whether an upgrade would lock it out. It
+asks once more when an answer is lost. Only the owner can press Check again, from the hub's own
+pages: a press during a round of reads joins it, and once a press has started a check, no other
+press starts one until three seconds after it ends. The request carries only `Host` and `Accept`: no
+person's cookie, no `Authorization`, no role or person header, no body. It is the only request the
+hub makes of a site's leader that no viewer asked for, and nothing in it can start an upgrade, a
+Sync now or any other change. An answer the hub cannot read as a health report counts as not
+reaching the site. Proven by
+[site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts) and
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), against the fake leader's request
+log.
+
+⚠ **Adding a handler for an incoming socket message to the leader's realtime gateway opens a
+write path through the hub.** The viewer rule lets the socket through because the gateway only
+sends. A `@SubscribeMessage` handler there must wait for leader-side roles, or the rule must stop
+passing `/socket.io/` first.
+
+Proven by [viewer-rule.spec.ts](../apps/hub/src/app/proxy/viewer-rule.spec.ts),
+[site-proxy.spec.ts](../apps/hub/src/app/proxy/site-proxy.spec.ts), with a fake leader that
+logs every request it receives,
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), which runs the whole path against
+real Postgres and removes a site from an application of its own, as the shell command is,
+[site-connections.service.spec.ts](../apps/hub/src/app/proxy/site-connections.service.spec.ts) for
+the sweep, [site-access.service.spec.ts](../apps/hub/src/app/proxy/site-access.service.spec.ts)
+for the context's sites, the [hand-off](../apps/hub/src/app/sites/site-hand-off.service.spec.ts) and
+[grants](../apps/hub/src/app/sites/grants.service.spec.ts) specs, and
+[run-locally.sh](../deploy/hub/run-locally.sh), which runs the release's own images and
+Caddyfile, checks the leader's log for the refused change, and removes a site.
+
+### An upgrade asked for by the hub
+
+The hub's owner can upgrade it from [its System page](Infrastructure/Hub.md#the-system-page). On
+tempestas.app that reaches no greenhouse. On a box that also runs a controller, the release moves
+every tempestas package there, so the server and this box's agent restart, and relays go to their
+fail-safe levels as for any upgrade. The hub gains no way to switch anything:
+
+- **The controller's guard holds.** The hub reads `GET /api/devices` from the controller on its own
+  box, at `127.0.0.1`, and refuses while a `lights` device is on. A controller that is installed but
+  does not answer refuses too, since a light might be on. It sends that controller nothing else.
+- **It leaves a request, and starts nothing.** Its user may write the request folders of the upgrade
+  unit and the mirror and nothing else of theirs. The folders are sticky, so it cannot replace or
+  remove a request the server left. The unit takes only a whole release from the hub's user, never
+  one package, and the hub's package leaves the folder of an older unit, which has no such rule,
+  shut to it. Its own refusals are unchanged: it takes no server back to an older version.
+- **It asks for no release that would lock a site out**, checked by a read of every site that begins
+  after the press, never one from before it. A request nobody takes within 90 seconds is taken back,
+  so none installs later on an old check.
+
+Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),
+[upgrade-guard.spec.ts](../apps/hub/src/app/system/upgrade-guard.spec.ts) and
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), and on a box under systemd by
+[check-hub-deb.sh](../tools/check-hub-deb.sh), beside a running server, and
+[check-upgrade-deb.sh](../tools/check-upgrade-deb.sh).
 
 ## Only production reaches real equipment
 
@@ -555,12 +828,13 @@ on its own:
    production's. Only a virtual environment's broker carries a marker: the sandbox appends
    [../tools/sandbox/conf/virtual-environment.acl](../tools/sandbox/conf/virtual-environment.acl)
    to the production ACL, and the production ACL lets no identity write the topic, so it cannot be
-   forged onto a real broker. Some production identities may read it, so on a real broker the probe
-   is refused either by its subscription or by the timeout; `production-acl.spec.ts` fails if
-   `tempestas.acl` ever grants a write that covers the marker. The probe carries no will because a
-   virtual server's will on a real broker would tell every real node the server is gone. The check
-   runs once, at startup; a reconnect goes back to the same `MQTT_URL` without repeating it. A
-   production server makes no such check, so production starts exactly as before.
+   forged onto a real broker. `tempestas-observer` may read it, and on a packaged system so may
+   `tempestas-follower-server`, so on a real broker the probe is refused either by its subscription
+   or by the timeout; `production-acl.spec.ts` fails if `tempestas.acl` ever grants a write that
+   covers the marker. The probe carries no will because a virtual server's will on a real broker
+   would tell every real node the server is gone. The check runs once, at startup; a reconnect goes
+   back to the same `MQTT_URL` without repeating it. A production server makes no such check, so
+   production starts exactly as before.
 3. **A server refuses a node from another environment.** Since contract 1.4 every `hello` names
    its `environment`; an absent one is `production`, as every older agent is. A server that hears
    a hello naming any environment but its own logs it at ERROR and refuses the node whole from
@@ -677,3 +951,5 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
 - What a node refuses in a configuration from the leader changes
+- What a hub viewer may send to a leader, who the hub lets through, or what the hub may reach on
+  the tailnet changes
