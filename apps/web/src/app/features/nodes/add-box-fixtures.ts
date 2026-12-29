@@ -27,8 +27,10 @@ export function waitingBox(overrides: Partial<WaitingBox> = {}): WaitingBox {
     name: 'bench-box',
     kind: BoxKind.Agent,
     state: WaitingBoxState.AwaitingCommand,
+    replacesNode: false,
     createdAt: '2026-12-27T12:00:00.000Z',
     expiresAt: '2026-12-27T12:15:00.000Z',
+    codeUsedAt: null,
     ...overrides,
   };
 }

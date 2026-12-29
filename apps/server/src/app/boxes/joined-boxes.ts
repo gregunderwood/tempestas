@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { WaitingBoxStore } from './waiting-box-store';
 import { WaitingBoxes } from './waiting-boxes';
 
-/** What the node registry asks at a first hello: is this a box whose login this leader made? */
+/** What the node registry asks at each hello: is this a box whose login this leader made? */
 @Injectable()
 export class JoinedBoxes {
   constructor(
@@ -10,8 +10,8 @@ export class JoinedBoxes {
     private readonly waitingBoxes: WaitingBoxes,
   ) {}
 
-  isJoined(nodeName: string): Promise<boolean> {
-    return this.store.hasLoginMadeFor(nodeName);
+  isJoining(nodeName: string, helloAt: Date): Promise<boolean> {
+    return this.store.hasLoginMadeBefore(nodeName, helloAt);
   }
 
   async finishJoining(nodeName: string): Promise<void> {

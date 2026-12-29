@@ -20,6 +20,7 @@ const EXCHANGES_AT_ONCE = 8;
 const BENCH_BOX: NewWaitingBox = {
   name: 'bench-box',
   kind: BoxKind.Agent,
+  replacesNode: false,
   codeHash: CODE_HASH,
   createdAt: ADDED_AT,
   expiresAt: EXPIRES_AT,
@@ -66,6 +67,10 @@ async function insertBenchBox(): Promise<WaitingBoxEntity> {
   return box;
 }
 
+function hasLoginAtNextHello(box: WaitingBoxEntity): Promise<boolean> {
+  return store.hasLoginMadeBefore(box.name, EXPIRES_AT);
+}
+
 describe('WaitingBoxStore against Postgres', () => {
   it('gives a code to one of many exchanges at once', async () => {
     const box = await insertBenchBox();
@@ -100,16 +105,35 @@ describe('WaitingBoxStore against Postgres', () => {
   it('keeps nothing of a code once its login is made', async () => {
     const box = await insertBenchBox();
     await store.claimCode(CODE_HASH, USED_AT);
-    await expect(store.hasLoginMadeFor(box.name)).resolves.toBe(false);
+    await expect(hasLoginAtNextHello(box)).resolves.toBe(false);
 
     await expect(store.recordLogin(box.id, USED_AT)).resolves.toBe(true);
 
-    await expect(store.hasLoginMadeFor(box.name)).resolves.toBe(true);
+    await expect(hasLoginAtNextHello(box)).resolves.toBe(true);
     const [row] = await source.query('SELECT code_hash FROM waiting_boxes');
     expect(row).toEqual({ code_hash: null });
     await store.releaseInterruptedCodes();
-    await expect(store.hasLoginMadeFor(box.name)).resolves.toBe(true);
+    await expect(hasLoginAtNextHello(box)).resolves.toBe(true);
     await expect(store.deleteUnused(box.id)).resolves.toBe(false);
+  });
+
+  it('takes no hello from before the login was made as the box’s own', async () => {
+    const box = await insertBenchBox();
+    await store.claimCode(CODE_HASH, USED_AT);
+    await store.recordLogin(box.id, USED_AT);
+    await expect(store.hasLoginMadeBefore(box.name, ADDED_AT)).resolves.toBe(
+      false,
+    );
+    await expect(store.hasLoginMadeBefore(box.name, USED_AT)).resolves.toBe(
+      false,
+    );
+  });
+
+  it('remembers that a box replaces a node', async () => {
+    await store.insert({ ...BENCH_BOX, replacesNode: true });
+    await expect(store.findByName(BENCH_BOX.name)).resolves.toMatchObject({
+      replacesNode: true,
+    });
   });
 
   it('records no login for a box cancelled meanwhile', async () => {

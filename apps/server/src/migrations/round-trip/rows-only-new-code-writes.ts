@@ -13,6 +13,7 @@ import {
   AddSensorCalibrations1797909521564,
   AddStaleSensorPeriods1795905221325,
   AddWaitingBoxes1798354287919,
+  AddWaitingBoxReplacesNode1798521600000,
   HumidityIsOptional1794977000000,
   InitialSchema1788917132521,
   RuleKindsPerRole1794975900000,
@@ -360,6 +361,24 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               '2026-12-27T12:00:00Z',
               '2026-12-27T12:15:00Z',
               '2026-12-27T12:05:00Z',
+            ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddWaitingBoxReplacesNode1798521600000.name,
+      {
+        statements: [
+          {
+            sql: `INSERT INTO waiting_boxes (name, kind, created_at, expires_at, replaces_node)
+                    VALUES ($1, $2, $3, $4, true)`,
+            parameters: [
+              'reflashed-box',
+              'agent',
+              '2026-12-28T12:00:00Z',
+              '2026-12-28T12:15:00Z',
             ],
           },
         ],

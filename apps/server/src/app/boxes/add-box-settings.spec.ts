@@ -1,7 +1,4 @@
-import {
-  buildLanBrokerUrl,
-  resolveCodeLifetimeSeconds,
-} from './add-box-settings';
+import { buildLanBrokerUrl, resolveLifetimeSeconds } from './add-box-settings';
 
 describe('Add box settings', () => {
   it.each([
@@ -13,7 +10,7 @@ describe('Add box settings', () => {
     ['-5', 900],
     ['soon', 900],
   ])('reads a code lifetime of %s as %i s', (configured, seconds) => {
-    expect(resolveCodeLifetimeSeconds(configured)).toBe(seconds);
+    expect(resolveLifetimeSeconds(configured)).toBe(seconds);
   });
 
   it('gives a new box an address it can reach, without the server’s own login', () => {

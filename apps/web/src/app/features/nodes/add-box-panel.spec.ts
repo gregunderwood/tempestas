@@ -123,6 +123,15 @@ describe('AddBoxPanel', () => {
     }
   });
 
+  it('says which node a waiting box replaces, and that it stays until then', () => {
+    const { panel } = renderPanel({
+      boxes: [waitingBox({ replacesNode: true })],
+    });
+    expect(panel.textContent).toContain(
+      'It replaces the node bench-box, which stays as it is until then',
+    );
+  });
+
   it('cancels a waiting box', () => {
     const { panel, cancelBox } = renderPanel({ boxes: [waitingBox()] });
     findButton(panel, 'Cancel').click();

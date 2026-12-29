@@ -17,7 +17,7 @@ export interface BoxKindOffer {
 export enum WaitingBoxState {
   /** Its code has not been used, and stops working at `expiresAt`. */
   AwaitingCommand = 'awaiting-command',
-  /** Its code was exchanged for its broker login, and it has not said hello yet. */
+  /** Its code was exchanged for its broker login, which is removed at `expiresAt` if it has not said hello by then. */
   AwaitingHello = 'awaiting-hello',
 }
 
@@ -28,8 +28,11 @@ export interface WaitingBox {
   name: NodeId;
   kind: BoxKind;
   state: WaitingBoxState;
+  /** It takes the place of the node that has its name. */
+  replacesNode: boolean;
   createdAt: string;
   expiresAt: string;
+  codeUsedAt: string | null;
 }
 
 export interface WaitingBoxesChanged {
@@ -39,6 +42,8 @@ export interface WaitingBoxesChanged {
 export interface AddBoxPayload {
   name: string;
   kind: BoxKind;
+  /** The owner's confirmation that the box takes the place of the node that has this name. */
+  replacesNode?: boolean;
 }
 
 /** The one answer that carries the code. */
