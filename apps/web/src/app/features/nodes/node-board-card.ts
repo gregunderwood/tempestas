@@ -11,7 +11,12 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { NodeRebootOutcome, type Node } from '@tempestas/domain';
+import {
+  MAX_DEAD_MAN_S,
+  NodeRebootOutcome,
+  type Node,
+} from '@tempestas/domain';
+import { formatHoldTime } from './hold-time-words';
 import {
   describeI2c,
   describeMissingBus,
@@ -135,7 +140,9 @@ import {
               <p>Reboot {{ node().displayName }}?</p>
               <p class="caution">
                 Its relays are unsupervised while it boots: nothing switches or
-                watches them until its agent starts, a minute or two later.
+                watches them until its agent starts, a minute or two later, and
+                puts each one at its cut-off state. Its hold time does not cover
+                a reboot.
               </p>
               @if (rebootRisks().length > 0) {
                 <ul class="caution">
@@ -146,8 +153,10 @@ import {
               }
               <p class="caution">
                 If tempestas itself runs on this box, this page, the server and
-                the broker stop with it, and every other node has no leader and
-                may drop its relays to their cut-off state until it is back.
+                the broker stop with it, and every other node has no leader
+                until it is back. Each holds its relays as they are, on or off,
+                for its own hold time of up to {{ longestHoldTime }}, and then
+                puts them at their cut-off state.
               </p>
               <p class="quiet">
                 A boot level holds a line from about a second after power-on.
@@ -364,6 +373,7 @@ export class NodeBoardCard {
     () => this.node().lastReboot?.outcome !== NodeRebootOutcome.Rebooted,
   );
 
+  protected readonly longestHoldTime = formatHoldTime(MAX_DEAD_MAN_S);
   protected readonly describeMissingBus = describeMissingBus;
   protected readonly describeReboot = describeReboot;
 
