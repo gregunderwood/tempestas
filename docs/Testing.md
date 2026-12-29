@@ -120,6 +120,11 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
 - **It offers fake `agent-linux` releases 1.2.0 and 1.2.1**, written by
   [../tools/lib/write-fake-agent-releases.mjs](../tools/lib/write-fake-agent-releases.mjs), with
   `AGENT_RELEASES_URL` set, so the simulated Pi is offered an update and then a roll back.
+- **A stand-in [broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in
+  `/join`** let Add box make and exchange codes. No broker is behind them.
+  [../tools/check-join-code.sh](../tools/check-join-code.sh) uses the same two with a throwaway
+  Mosquitto, to exchange codes by direct calls and search the log, database, reads and socket for
+  anything secret.
 - **The specs share one server**, so they run one at a time, in order, and leave it as they found
   it: the update spec rolls the Pi back to 1.2.0. Each spec is `serial`, so a failing test skips
   the tests after it, which build on it. Each test still gets a fresh browser context.

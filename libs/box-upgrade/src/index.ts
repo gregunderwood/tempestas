@@ -6,5 +6,6 @@ export * from './lib/request-file';
 export * from './lib/request-refusal';
 export * from './lib/requesting-app';
 export * from './lib/sync-request';
+export * from './lib/this-box';
 export * from './lib/upgrade-outcome';
 export * from './lib/upgrade-request';

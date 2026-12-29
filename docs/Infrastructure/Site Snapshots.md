@@ -97,7 +97,8 @@ but takes 24 s more on its own, and Node ships no reader for it, so gzip stays.
   So a new secret column, such as enrolment codes, breaks the spec rather than leaking. It goes in
   `columnsLeftOut` with the reason.
 
-- The database holds no secret today. The write token and broker credentials live in the server's
+- The one secret-looking value in the database is the digest of an unused join code, in
+  `waiting_boxes`, which is in `TABLES_LEFT_OUT`. The write token and broker credentials live in the server's
   environment and the broker's password file, which a snapshot never reads.
 
 ## How it reads

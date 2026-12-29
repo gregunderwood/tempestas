@@ -94,7 +94,7 @@ const RECONNECT_PERIOD_MS = 2_000;
 const CONNECT_TIMEOUT_MS = 10_000;
 // Outlasts one reconnect, so a broker that is only restarting still hears the server go.
 export const GOODBYE_DEADLINE_MS = RECONNECT_PERIOD_MS + 1_000;
-const DEFAULT_MQTT_URL = 'mqtt://127.0.0.1:1883';
+export const DEFAULT_MQTT_URL = 'mqtt://127.0.0.1:1883';
 const SUBSCRIBE_OPTIONS = { qos: 1 } as const;
 const CLEAR_RETAINED_OPTIONS = { qos: 1, retain: true } as const;
 const UNKNOWN_SENSOR_ID = 'unknown';

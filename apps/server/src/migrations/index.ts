@@ -23,3 +23,4 @@ export { AddNodeConfigurations1796083200000 } from './1796083200000-AddNodeConfi
 export { AddNodeUpdatesThrough1796767269567 } from './1796767269567-AddNodeUpdatesThrough';
 export { AddSensorCalibrations1797909521564 } from './1797909521564-AddSensorCalibrations';
 export { AddNodeDeadMan1798344765354 } from './1798344765354-AddNodeDeadMan';
+export { AddWaitingBoxes1798354287919 } from './1798354287919-AddWaitingBoxes';

@@ -42,6 +42,7 @@ main() {
 
   offer_agent_releases
   start_stand_in_release_source "$RELEASE_SOURCE_PORT" "${STAND_IN_RELEASES[@]}"
+  start_stand_in_broker_login_helper
   run_server_under_stand_in_upgrade_unit "http://127.0.0.1:$RELEASE_SOURCE_PORT" "${STAND_IN_RELEASES[0]}"
   create_database
   build_and_migrate_server stack
@@ -79,6 +80,7 @@ tear_down() {
   stop_process_group "$WEB_PROCESS"
   stop_process_group "$SERVER_PROCESS"
   stop_process_group "$RELEASE_SOURCE_PROCESS"
+  stop_process_group "$BROKER_LOGIN_HELPER_PROCESS"
   docker exec "$DATABASE_CONTAINER" dropdb -U "$DATABASE_USER" --if-exists --force "$DATABASE_NAME" || true
   rm -rf "$WORK_DIR"
   warn_if_still_listening "$SERVER_PORT"

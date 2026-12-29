@@ -17,6 +17,7 @@ import { injectLiveZones } from '../../core/live-zones';
 import { RealtimeService } from '../../core/realtime.service';
 import { isFollowing } from '../../shared/leadership';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
+import { AddBoxPanel } from './add-box-panel';
 import {
   NODE_ZONE_DIALOG_SIZE,
   NodeZoneDialog,
@@ -40,9 +41,16 @@ const CONTRACT_STANDING_NOTES: Record<
 
 @Component({
   selector: 'temp-nodes-page',
-  imports: [MatCardModule, MatButtonModule, MatChipsModule, RouterLink],
+  imports: [
+    AddBoxPanel,
+    MatCardModule,
+    MatButtonModule,
+    MatChipsModule,
+    RouterLink,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <temp-add-box-panel [nodes]="nodes()" />
     <div class="temp-cards">
       @for (node of nodes(); track node.id) {
         <mat-card appearance="outlined">

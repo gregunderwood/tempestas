@@ -1,0 +1,160 @@
+import { Clipboard } from '@angular/cdk/clipboard';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { of, throwError } from 'rxjs';
+import {
+  BoxKind,
+  NodeStatus,
+  WaitingBoxState,
+  type AddedBox,
+  type Node,
+  type WaitingBox,
+} from '@tempestas/domain';
+import { ApiService } from '../../core/api.service';
+import { findButton } from '../../testing/find-button';
+import { kindOffers, PICO_REASON, waitingBox } from './add-box-fixtures';
+import { AddBoxDialog, type AddBoxDialogData } from './add-box-dialog';
+
+const COMMAND =
+  'curl -fsS http://leader.local:8642/join | sudo sh -s -- ABCD-EFGH-JKMN';
+const ADDED: AddedBox = {
+  box: waitingBox(),
+  code: 'ABCD-EFGH-JKMN',
+  command: COMMAND,
+};
+const MAKE_COMMAND = 'Make its command';
+
+function renderDialog() {
+  const waitingBoxes = signal<WaitingBox[]>([]);
+  const nodes = signal<Node[]>([]);
+  const dialogRef = { close: vi.fn(), disableClose: false };
+  const addBox = vi.fn().mockReturnValue(of(ADDED));
+  const cancelBox = vi.fn(() => of(undefined));
+  const copy = vi.fn(() => true);
+  const data: AddBoxDialogData = {
+    offers: signal(kindOffers()),
+    waitingBoxes,
+    nodes,
+  };
+  TestBed.configureTestingModule({
+    imports: [AddBoxDialog],
+    providers: [
+      provideZonelessChangeDetection(),
+      { provide: ApiService, useValue: { addBox, cancelBox } },
+      { provide: MAT_DIALOG_DATA, useValue: data },
+      { provide: MatDialogRef, useValue: dialogRef },
+      { provide: Clipboard, useValue: { copy } },
+    ],
+  });
+  const fixture = TestBed.createComponent(AddBoxDialog);
+  const dialog = fixture.nativeElement as HTMLElement;
+  const render = (): void => {
+    TestBed.tick();
+    fixture.detectChanges();
+  };
+  render();
+  return {
+    dialog,
+    dialogRef,
+    waitingBoxes,
+    nodes,
+    addBox,
+    cancelBox,
+    copy,
+    render,
+    addBench: () => {
+      const name = dialog.querySelector('input');
+      if (!name) throw new Error('No name field');
+      name.value = 'bench-box';
+      name.dispatchEvent(new Event('input'));
+      render();
+      findButton(dialog, MAKE_COMMAND).click();
+      render();
+    },
+  };
+}
+
+describe('AddBoxDialog', () => {
+  it('lists every kind, and says why one cannot be added', () => {
+    const { dialog } = renderDialog();
+    const pico = [...dialog.querySelectorAll('mat-radio-button')].find(
+      (option) => option.textContent?.includes('Pico'),
+    );
+    expect(pico?.querySelector('input')?.disabled).toBe(true);
+    expect(dialog.textContent).toContain(PICO_REASON);
+    expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(true);
+  });
+
+  it('shows the command once made, and keeps a stray click from losing it', () => {
+    const { dialog, dialogRef, addBox, copy, addBench, render } =
+      renderDialog();
+    addBench();
+
+    expect(addBox).toHaveBeenCalledWith({
+      name: 'bench-box',
+      kind: BoxKind.Agent,
+    });
+    expect(dialog.querySelector('pre')?.textContent).toBe(COMMAND);
+    expect(dialogRef.disableClose).toBe(true);
+
+    findButton(dialog, 'Copy command').click();
+    render();
+    expect(copy).toHaveBeenCalledWith(COMMAND);
+    expect(findButton(dialog, 'Copied')).toBeDefined();
+  });
+
+  it('takes the command away as soon as the code is used, and says when the box joined', () => {
+    const { dialog, waitingBoxes, nodes, addBench, render } = renderDialog();
+    addBench();
+    waitingBoxes.set([waitingBox()]);
+    render();
+    expect(dialog.querySelector('pre')).not.toBeNull();
+
+    waitingBoxes.set([waitingBox({ state: WaitingBoxState.AwaitingHello })]);
+    render();
+    expect(dialog.querySelector('pre')).toBeNull();
+    expect(dialog.textContent).toContain('used its code');
+
+    nodes.set([{ slug: 'bench-box', status: NodeStatus.Admitted } as Node]);
+    waitingBoxes.set([]);
+    render();
+    expect(dialog.textContent).toContain('bench-box joined');
+  });
+
+  it('never says a box joined when another said hello under its name first', () => {
+    const { dialog, nodes, addBench, render } = renderDialog();
+    addBench();
+    nodes.set([{ slug: 'bench-box', status: NodeStatus.Pending } as Node]);
+    render();
+    expect(dialog.textContent).toContain('not admitted');
+    expect(dialog.textContent).not.toContain('joined');
+    expect(dialog.querySelector('pre')).toBeNull();
+  });
+
+  it('says the code no longer works once the box leaves the list', () => {
+    const { dialog, waitingBoxes, addBench, render } = renderDialog();
+    addBench();
+    waitingBoxes.set([waitingBox()]);
+    render();
+    waitingBoxes.set([]);
+    render();
+    expect(dialog.textContent).toContain('no longer works');
+    expect(dialog.querySelector('pre')).toBeNull();
+  });
+
+  it('cancels the box and closes', () => {
+    const { dialog, dialogRef, cancelBox, addBench } = renderDialog();
+    addBench();
+    findButton(dialog, 'Cancel this box').click();
+    expect(cancelBox).toHaveBeenCalledWith('bench-box-id');
+    expect(dialogRef.close).toHaveBeenCalled();
+  });
+
+  it('keeps the form to try again when the server refuses', () => {
+    const { dialog, addBox, addBench } = renderDialog();
+    addBox.mockReturnValue(throwError(() => new Error('taken')));
+    addBench();
+    expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(false);
+  });
+});

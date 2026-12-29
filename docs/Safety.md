@@ -593,8 +593,45 @@ the `tempestas` user alone, and the server deletes it as soon as it has read it.
 log line carries it. The bench's `leak-check` looks for every password it was handed in the
 journal and `/var/log` after a run.
 
-⚠ **The broker password crosses the LAN in clear when a box later fetches it** with its join code,
-as every MQTT login on the plain listener already does. That is the posture of
+## Add box's join codes
+
+[Add box](Web%20App.md#adding-a-box) makes a one-time code on the leader, and a new box exchanges
+it at `POST /api/boxes/join` for its own broker login. A stranger who got a login could publish as
+that box, so:
+
+- **Only the leader makes or exchanges a code**, and the hub passes neither request. There is no
+  write token yet, so on the LAN anyone who can open the dashboard can add a box, as they can admit
+  a node.
+- **A code is 60 bits from a cryptographic source**, works once, for the one box named when it was
+  made, and for 15 minutes. `TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS` can shorten that for a test,
+  never lengthen it.
+- **It is claimed by one conditional update**, so two exchanges at once give one login. An
+  exchange that fails before a login is made lets the same code be tried again until it expires.
+- **Unknown, used, cancelled and expired codes get one answer**, `403 JOIN_CODE_REFUSED`, and an
+  address gets ten exchanges a minute before `429`, so guessing learns nothing.
+- **The login is made at the exchange, never when the code is made.** An unused, expired or
+  cancelled code leaves the broker as it was. Cancelling a box that used its code but never said
+  hello removes its login.
+- **An exchange takes over a login left under a name no node holds**, such as one whose pending
+  node was deleted: its password is replaced, so whoever held the old one is disconnected. From
+  then on the login is the added box's. If the helper took the request and never said how it went,
+  or the server restarted meanwhile, the login under that name is replaced at the next try, and
+  removed on cancel or at expiry, even if it was there before. **The login of a name a node holds
+  is never touched**, nor one the helper refuses to replace.
+- **The code is shown once and the password is handed out once.** The database keeps the code's
+  SHA-256 digest, until it is used; the password is kept nowhere on the leader. Neither is in a log
+  line, a socket event or any `GET`, all of which a hub viewer could otherwise read.
+- **Only a box whose code was exchanged is admitted at its first hello**, with no zone. Any other
+  new node still arrives pending, and an existing node's status never changes.
+- **Joining moves no relay.** It claims no line, creates no device and sends no configuration.
+
+[../tools/check-join-code.sh](../tools/check-join-code.sh) shows all of this by direct calls, and
+[../tools/check-server-deb.sh](../tools/check-server-deb.sh) shows it with the real helper and
+Mosquitto.
+
+⚠ **The code and the broker password cross the LAN in clear**, the code in the join command's
+request and the password in its answer, as every MQTT login on the plain listener already does.
+Someone watching the LAN could take either. That is the posture of
 [Authentication is an interlock](#authentication-is-an-interlock-not-security): a home LAN, not
 security against someone already on it. What a box installs stays protected by the signed apt
 index.
