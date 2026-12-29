@@ -26,7 +26,10 @@ readonly NODE_ROOT="tempestas/v1/node/$NODE_ID"
 readonly ONE_WIRE_PIN=17
 readonly HEATER_PIN=26
 readonly CO2_VALVE_PIN=20
+readonly LONGEST_DEAD_MAN_S=900
 readonly ANSWER_WAIT_S=30
+# The agent takes no second change sooner after a restart.
+readonly WAIT_BETWEEN_CHANGES_S=80
 # Long enough for a second, wrong reboot to have shown itself.
 readonly SETTLE_S=5
 readonly MINIMUM_UPTIME_S=120
@@ -53,6 +56,7 @@ main() {
   start_agent_on_stand_in_lines
   send_a_conflicting_pin
   send_one_wire_and_two_relays
+  send_another_dead_man_alone
   try_as_the_agents_user
   forge_the_saved_settings
   order_a_reboot_every_wrong_way
@@ -150,6 +154,32 @@ send_one_wire_and_two_relays() {
   show_reported_board
 }
 
+send_another_dead_man_alone() {
+  say "The same settings with a dead-man of $LONGEST_DEAD_MAN_S s, once the agent takes another change"
+  sleep "$WAIT_BETWEEN_CHANGES_S"
+  local folder_before
+  folder_before="$(describe_boot_folder)"
+  send_settings bench-dead-man "$ONE_WIRE_PIN" "$LONGEST_DEAD_MAN_S"
+  print_answer
+  [[ "$(read_answer .accepted)" == true ]] || fail "the agent refused the dead-man"
+  wait_until "the helper has answered" "grep -q bench-dead-man /var/lib/tempestas-board/write-status.json"
+  on_box "cat /var/lib/tempestas-board/write-status.json" | jq -r '"  helper: \(.state)"'
+  [[ "$(describe_boot_folder)" == "$folder_before" ]] || fail "a new dead-man alone wrote to $BOOT_FOLDER"
+  echo "  A new dead-man alone changed no file, backup or time in $BOOT_FOLDER"
+  wait_until "the agent runs the new dead-man" "grep -q '\"leader_deadman_s\": $LONGEST_DEAD_MAN_S' $SAVED_SETTINGS"
+  show_reported_board
+  forget_the_starts_so_far
+}
+
+# systemd allows five starts in 300 s, and this run needs more.
+forget_the_starts_so_far() {
+  on_box "systemctl reset-failed tempestas-agent"
+}
+
+describe_boot_folder() {
+  on_box "cd $BOOT_FOLDER && stat -c '%n %s %i %Y' * && sha256sum *"
+}
+
 require_only_an_addition() {
   on_box "cmp $FIRST_BACKUP $ORIGINAL_BOOT_FILE" || fail "the backup is not the file as it was"
   on_box "head -c \$(stat -c %s $ORIGINAL_BOOT_FILE) $BOOT_FILE | cmp - $ORIGINAL_BOOT_FILE" ||
@@ -164,7 +194,7 @@ show_reported_board() {
   on_box "mosquitto_sub -t '$NODE_ROOT/hello' -C 1 -W $ANSWER_WAIT_S >/tmp/hello.json & sleep 1
     mosquitto_pub -t tempestas/v1/server/hello-request -q 1 -m '$(build_hello_request)'; wait"
   on_box "cat /tmp/hello.json" |
-    jq -c '.board | {isRebootNeeded, bootLevels, nextBootLevels, isWriting, takesReboot, problem}' | sed 's/^/    /'
+    jq -c '{deadManS} + (.board | {isRebootNeeded, bootLevels, nextBootLevels, isWriting, takesReboot, problem})' | sed 's/^/    /'
 }
 
 try_as_the_agents_user() {
@@ -199,7 +229,7 @@ settings['gpio']['lines'].append(40)
 settings['gpio']['failsafe']['40'] = 1
 saved.write_text(json.dumps(settings))
 PYTHON
-    runuser -u tempestas -- sh -c 'echo bench-settings >$REQUESTS_FOLDER/write'"
+    runuser -u tempestas -- sh -c 'echo bench-dead-man >$REQUESTS_FOLDER/write'"
   wait_until "the helper has refused" "grep -q refused /var/lib/tempestas-board/write-status.json"
   on_box "cat /var/lib/tempestas-board/write-status.json" | jq -r '"\(.state): \(.reason)"' | sed 's/^/  helper: /'
   require_boot_file_kept "A forged configuration"
@@ -284,16 +314,16 @@ require_boot_file_kept() {
 }
 
 send_settings() {
-  local settings_id="$1" one_wire_pin="$2"
+  local settings_id="$1" one_wire_pin="$2" dead_man_s="${3:-null}"
   heartbeat
   publish_and_keep_answer "$NODE_ROOT/config" "$NODE_ROOT/config/result" "$(jq -cn \
     --arg id "$settings_id" --arg leader "$LEADER" --arg now "$(format_instant now)" \
-    --arg expires_at "$(format_instant '+1 minute')" --argjson one_wire_pin "$one_wire_pin" \
+    --arg expires_at "$(format_instant '+1 minute')" --argjson one_wire_pin "$one_wire_pin" --argjson dead_man_s "$dead_man_s" \
     --argjson heater "$HEATER_PIN" --argjson valve "$CO2_VALVE_PIN" '{
       schema: "nodeConfig/1", node: "server", ts: $now, id: $id, issuedBy: $leader, expiresAt: $expires_at,
       revision: 1, sensor: {kind: "none"}, boardSettings: {isI2cOn: false, oneWirePin: $one_wire_pin},
       lines: [{pin: $heater, failsafe: 1}, {pin: $valve, failsafe: 0}]
-    }')"
+    } + if $dead_man_s then {deadManS: $dead_man_s} else {} end')"
 }
 
 publish_and_keep_answer() {
