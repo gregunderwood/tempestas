@@ -24,6 +24,7 @@ import {
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
+import { RulesTurn } from '../common/rules-turn';
 import { HardwareService } from '../hardware/hardware.service';
 import { DevicesService } from '../devices/devices.service';
 import { NodesService } from '../nodes/nodes.service';
@@ -90,6 +91,7 @@ export class RulesService implements OnApplicationBootstrap {
     private readonly staleSensorPeriods: StaleSensorPeriodLog,
     private readonly quietSensors: QuietSensors,
     private readonly stuckOnCheck: StuckOnCheck,
+    private readonly rulesTurn: RulesTurn,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -146,7 +148,12 @@ export class RulesService implements OnApplicationBootstrap {
     }
   }
 
-  async evaluateAll(): Promise<RulesEvaluation[]> {
+  // The zones are read inside the turn, so no cycle acts on rules a template has since replaced.
+  evaluateAll(): Promise<RulesEvaluation[]> {
+    return this.rulesTurn.run(() => this.evaluateEveryZone());
+  }
+
+  private async evaluateEveryZone(): Promise<RulesEvaluation[]> {
     const zones = await this.zones.find({ order: { slug: 'ASC' } });
     const evaluations: RulesEvaluation[] = [];
 

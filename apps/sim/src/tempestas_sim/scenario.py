@@ -29,6 +29,7 @@ EVENT_HEATED_ZONE_DROPS_TO = "heated-zone-drops-to"
 EVENT_NODE_GOES_OFFLINE = "node-goes-offline"
 EVENT_NODE_RETURNS = "node-returns"
 EVENT_BROKER_RESTARTS = "broker-restarts"
+EVENT_TEMPLATE_APPLIED = "template-applied"
 
 HOW_CLEAN = "clean"
 HOW_LAST_WILL = "last-will"
@@ -44,6 +45,7 @@ SETTINGS_BY_EVENT_KIND: dict[str, tuple[str, ...]] = {
     EVENT_NODE_GOES_OFFLINE: ("node", "how"),
     EVENT_NODE_RETURNS: ("node",),
     EVENT_BROKER_RESTARTS: (),
+    EVENT_TEMPLATE_APPLIED: ("zone", "template"),
 }
 NODE_EVENT_KINDS = (EVENT_NODE_GOES_OFFLINE, EVENT_NODE_RETURNS)
 # These act on the environment's own processes, not on the world.

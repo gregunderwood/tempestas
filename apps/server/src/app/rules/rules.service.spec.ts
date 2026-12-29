@@ -11,6 +11,7 @@ import {
   type ZoneRulesConfig,
 } from '@tempestas/domain';
 import { type Clock, FixedClock } from '../common/clock';
+import { RulesTurn } from '../common/rules-turn';
 import { VirtualEnvironmentClock } from '../common/virtual-environment-clock';
 import type { DevicesService } from '../devices/devices.service';
 import type { DeviceEntity } from '../devices/models';
@@ -128,6 +129,7 @@ interface Setup {
   isLeader?: boolean;
   staleSensorPeriodTable?: FakeStaleSensorPeriodTable;
   staleSensorPeriodLog?: StaleSensorPeriodLog;
+  rulesTurn?: RulesTurn;
 }
 
 function makeService(setup: Setup = {}) {
@@ -234,6 +236,7 @@ function makeService(setup: Setup = {}) {
           })),
       } as unknown as Repository<NodeEntity>),
     new StuckOnCheck(),
+    setup.rulesTurn ?? new RulesTurn(),
   );
   return {
     service,
@@ -249,6 +252,28 @@ function makeService(setup: Setup = {}) {
     zoneRows,
   };
 }
+
+describe('taking turns with a template being applied', () => {
+  it('reads the rules only once the template has replaced them, so it cannot relight a dropped burner', async () => {
+    const rulesTurn = new RulesTurn();
+    const { service, turnOn, zoneRows } = makeService({
+      rulesTurn,
+      devicesByRole: { [DeviceRole.Co2Generator]: [device()] },
+    });
+    let finishApply: () => void = () => undefined;
+    void rulesTurn.run(async () => {
+      await new Promise<void>((resolve) => (finishApply = resolve));
+      zoneRows[0] = zone({ rulesConfig: rulesConfig({ enabledRoles: [] }) });
+    });
+
+    const evaluating = service.evaluateAll();
+    await new Promise((resolve) => setImmediate(resolve));
+    finishApply();
+    await evaluating;
+
+    expect(turnOn).not.toHaveBeenCalled();
+  });
+});
 
 describe('zone ownership', () => {
   // A lights row existing is not permission to drive it, which makes re-entering every device safe.

@@ -1,3 +1,4 @@
+import type { DroppedDevice } from './dropped-device.model';
 import type { Zone, ZoneRulesConfig } from './zone.model';
 
 export const RULE_TEMPLATE_IDS = [
@@ -39,6 +40,8 @@ export interface ZoneRuleChange {
 export interface AppliedRuleTemplate {
   zone: Zone;
   change: ZoneRuleChange;
+  /** Every device in a role the template stopped driving, and what happened to it. */
+  droppedDevices: DroppedDevice[];
 }
 
 export function isRuleTemplateId(

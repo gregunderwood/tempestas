@@ -32,6 +32,8 @@ export enum ApiErrorCode {
   ZoneMoveLeavesRolesWithoutSensor = 'ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR',
   /** No reviewed rule template has that name. */
   RuleTemplateUnknown = 'RULE_TEMPLATE_UNKNOWN',
+  /** The template would stop driving heat that is not confirmed on, so the zone keeps its rules; the details name each device. */
+  HeatNotConfirmedOn = 'HEAT_NOT_CONFIRMED_ON',
   /** The hub has no live session for this request; sign in again. */
   NotSignedIn = 'NOT_SIGNED_IN',
   /** Only the hub's owner may do this. */

@@ -200,6 +200,20 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** Whether the node, online and admitted, last reported this relay in that state. Unknown is neither. */
+  isReportedAs(id: string, direction: Direction): Promise<boolean> {
+    return this.deviceWrites.runInTurn(id, async () => {
+      const device = await this.findOneEntity(id);
+      if (!device.node.online || !canAcceptCommands(device.node.status)) {
+        return false;
+      }
+      const report = this.hardware.lastPinReport(device.node.slug, device.gpio);
+      const wantedLevel =
+        direction === 'on' ? device.onLevel : offLevelOf(device);
+      return report?.known === true && report.level === wantedLevel;
+    });
+  }
+
   toDto(row: DeviceEntity): Device {
     const now = this.clock.now();
     const earliest = canTurnOnAt(row);
