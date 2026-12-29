@@ -4,6 +4,7 @@ import { WaitingBoxState, type WaitingBox } from '@tempestas/domain';
 import { BrokerLoginRequestService } from '../broker-logins/broker-login-request.service';
 import { SystemClock } from '../common/clock';
 import { describeError } from '../common/describe-error';
+import { HELLO_WAIT_BEFORE_ASKING_AGAIN_MS } from '../hardware/mqtt-hardware.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { AddBoxSettings } from './add-box-settings';
 import {
@@ -14,8 +15,10 @@ import {
 import { WaitingBoxStore } from './waiting-box-store';
 
 const SWEEP_INTERVAL_MILLISECONDS = 5_000;
-// A box that connected while the server was down says hello within this of its start.
-export const HELLO_WAIT_AFTER_START_MILLISECONDS = 60_000;
+const HELLO_MARGIN_MILLISECONDS = 30_000;
+// Long enough for a box whose first hello after the start is lost to answer when it is asked again.
+export const HELLO_WAIT_AFTER_START_MILLISECONDS =
+  HELLO_WAIT_BEFORE_ASKING_AGAIN_MS + HELLO_MARGIN_MILLISECONDS;
 
 /** The boxes added and not joined yet, and how each one leaves the list without leaving a login behind. */
 @Injectable()

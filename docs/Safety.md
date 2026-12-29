@@ -614,7 +614,7 @@ that box, so:
   hello removes its login.
 - **A login no box connects with is removed.** A box has 15 minutes from using its code to say
   hello; then the leader removes the login and the box needs a new code. The leader looks again
-  after a restart, and first gives every box a minute to reconnect.
+  after a restart, and first gives every box 90 s to say hello.
   `TEMPESTAS_UNUSED_LOGIN_LIFETIME_SECONDS` can shorten the 15 minutes for a test, never lengthen
   them.
 - **An exchange takes over a login left under a name no node holds**, such as one whose pending
@@ -656,7 +656,8 @@ box's side, with a leader installed from the packages.
   a failure before that costs nothing but pasting the command again.
 - **The box writes only `agent.env`**, mode 0600 and root's, in one rename. The password is never an
   argument, printed or logged. The code is an argument of the one line a person pastes, so it stays
-  in the shell's history and in `sudo`'s log; it is spent by then.
+  in the shell's history and in `sudo`'s log. While the command runs, any user of that box can also
+  read it in the process list. It works until the exchange at the end spends it, or it expires.
 
 ⚠ **The code and the broker password cross the LAN in clear**, the code in the join command's
 request and the password in its answer, as every MQTT login on the plain listener already does.
