@@ -12,7 +12,7 @@ import {
   ACTIVE_HIGH_LABEL,
   SEND_ANSWERED_WITHIN_MILLISECONDS,
   buildAddLoadsScenes,
-  type RelayLoad,
+  type BoardLoads,
 } from './claim-the-relay-lines';
 import {
   configurationButton,
@@ -28,7 +28,7 @@ const HOLD_MINUTES = '10';
 const HOLD_TIME_LABEL = `${HOLD_MINUTES} min`;
 
 // The pumphouse board as docs/Pumphouse.md wires it: both loads are on whenever nothing drives them.
-export const PUMPHOUSE_BOARD_LOADS: readonly RelayLoad[] = [
+export const PUMPHOUSE_BOARD_LOADS: BoardLoads = [
   {
     name: 'Heater',
     roleLabel: 'Heater',
@@ -44,8 +44,7 @@ export const PUMPHOUSE_BOARD_LOADS: readonly RelayLoad[] = [
     pin: 6,
     onLevelLabel: ACTIVE_HIGH_LABEL,
     cutOff: 'On',
-    wiring: 'The heat tape is on BCM 6, wired the same.',
-    cutOffReason: 'On while cut off: the pipes stay warm too.',
+    difference: 'The heat tape is on BCM 6, wired like the heater.',
   },
 ];
 
