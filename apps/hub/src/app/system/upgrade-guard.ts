@@ -6,6 +6,7 @@ import {
   type AvailableRelease,
   type HubContractRange,
   type HubSite,
+  type HubSiteCheck,
 } from '@tempestas/domain';
 
 export type GuardedSite = Pick<HubSite, 'displayName' | 'status'>;
@@ -27,6 +28,25 @@ export function findSiteBlockers(
   return sites
     .map((site) => findSiteBlocker(release.version, range, site))
     .filter((blocker): blocker is string => blocker !== null);
+}
+
+/** When the sites that hold the release up were last checked, the longest ago of them; null when none does. */
+export function findSiteCheck(
+  release: AvailableRelease,
+  sites: readonly GuardedSite[],
+): HubSiteCheck | null {
+  const range = release.hubContractRange;
+  if (!range) {
+    return null;
+  }
+  const checkTimes = sites
+    .filter((site) => findSiteBlocker(release.version, range, site) !== null)
+    .map((site) => site.status.checkedAt);
+  return checkTimes.length > 0 ? { checkedAt: findOldest(checkTimes) } : null;
+}
+
+function findOldest(checkTimes: (string | null)[]): string | null {
+  return checkTimes.includes(null) ? null : [...checkTimes].sort()[0];
 }
 
 function findSiteBlocker(

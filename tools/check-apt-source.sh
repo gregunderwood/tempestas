@@ -75,15 +75,6 @@ build_next_server_package() {
   echo "$version"
 }
 
-# Ubuntu hosts confine /usr/sbin/mosquitto by path, even inside a privileged container, and deny the logins file.
-run_broker_outside_host_apparmor() {
-  on_box "$1" "cp /usr/sbin/mosquitto /usr/local/sbin/mosquitto
-    mkdir -p /etc/systemd/system/mosquitto.service.d
-    printf '[Service]\nExecStart=\nExecStart=/usr/local/sbin/mosquitto -c /etc/mosquitto/mosquitto.conf\n' \
-      >/etc/systemd/system/mosquitto.service.d/outside-host-apparmor.conf
-    systemctl daemon-reload"
-}
-
 # Debian's own packages first, from Debian; then on the LAN alone, with the throwaway key in the keyring's place.
 start_box() {
   local container="$1" lan_name="$2"

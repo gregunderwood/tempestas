@@ -1,0 +1,17 @@
+import {
+  buildAddABoxScenes,
+  buildCancelTheBoxScene,
+  cancelWaitingBoxes,
+} from '../support/add-a-box';
+import { walkthrough } from '../support/walkthrough';
+
+const BOX_NAME = 'bench-box';
+
+walkthrough({
+  name: 'add-a-box-on-the-stack',
+  title: 'Adding a box, and cancelling it before it joins',
+  startAt: '/nodes',
+  prepare: ({ stackApi }) => cancelWaitingBoxes(stackApi),
+  cleanUp: ({ stackApi }) => cancelWaitingBoxes(stackApi),
+  scenes: [...buildAddABoxScenes(BOX_NAME), buildCancelTheBoxScene(BOX_NAME)],
+});

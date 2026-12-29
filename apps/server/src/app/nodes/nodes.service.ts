@@ -34,6 +34,7 @@ import { AgentUpdateSourcesService } from '../agent-releases/agent-update-source
 import { Clock } from '../common/clock';
 import { assertIsLeader } from '../common/assert-is-leader';
 import { describeError } from '../common/describe-error';
+import { JoinedBoxes } from '../boxes/joined-boxes';
 import { DeviceEntity } from '../devices/models';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { SensorReadingEntity } from '../readings/models';
@@ -140,6 +141,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly nodeConfigurations: NodeConfigurationsService,
     private readonly devicesService: DevicesService,
     private readonly zoneDepartures: ZoneDepartureGuard,
+    private readonly joinedBoxes: JoinedBoxes,
   ) {}
 
   onModuleInit(): void {
@@ -181,13 +183,15 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       where: { slug: facts.nodeId },
     });
     if (!existing) {
-      await this.registerPendingNode(hello, facts);
+      await this.registerNewNode(hello, facts);
       return;
     }
 
     const previousCapabilities = existing.capabilities;
+    const isJoining = await this.isJoining(facts);
     const { patch, outcomes } = patchFromHello(existing, facts);
     Object.assign(existing, patch);
+    if (isJoining) existing.status = admitUnlessDisabled(existing.status);
     await this.nodes.save(existing);
     this.hardware.recordAcceptedHello(hello);
 
@@ -199,6 +203,12 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       });
     }
     await this.publishNodeState(existing);
+    if (isJoining) {
+      await this.finishJoining(
+        facts,
+        `replaced the box that was there. It is ${existing.status.toUpperCase()}, keeps its zone and settings, and holds no relay lines until its configuration is sent`,
+      );
+    }
   }
 
   async recordSettingsProblem(problem: SettingsProblemReport): Promise<void> {
@@ -367,18 +377,43 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async registerPendingNode(
+  private async registerNewNode(
     hello: NodeHello,
     facts: HelloFacts,
   ): Promise<void> {
+    const isJoining = await this.isJoining(facts);
     const node = await this.nodes.save(
-      this.nodes.create(newNodeFromHello(facts)),
+      this.nodes.create({
+        ...newNodeFromHello(facts),
+        status: isJoining ? NodeStatus.Admitted : NodeStatus.Pending,
+      }),
     );
     this.hardware.recordAcceptedHello(hello);
     await this.publishNodeState(node);
+    if (isJoining) {
+      await this.finishJoining(
+        facts,
+        'is ADMITTED with no zone and no relay lines',
+      );
+      return;
+    }
     this.logger.warn(
       `Node "${facts.nodeId}" announced itself and is PENDING - it receives no commands and ` +
         `its readings are DISCARDED until it is admitted.`,
+    );
+  }
+
+  private isJoining(facts: HelloFacts): Promise<boolean> {
+    return this.joinedBoxes.isJoining(facts.nodeId, facts.receivedAt);
+  }
+
+  private async finishJoining(
+    facts: HelloFacts,
+    outcome: string,
+  ): Promise<void> {
+    await this.joinedBoxes.finishJoining(facts.nodeId);
+    this.logger.log(
+      `Node "${facts.nodeId}" joined with the login Add box made for it, and ${outcome}.`,
     );
   }
 
@@ -614,6 +649,10 @@ function newerOf(known: Date | null, candidate: Date): Date {
 
 function parseInstant(isoInstant: string | null): Date | null {
   return isoInstant === null ? null : new Date(isoInstant);
+}
+
+function admitUnlessDisabled(status: NodeStatus): NodeStatus {
+  return status === NodeStatus.Disabled ? status : NodeStatus.Admitted;
 }
 
 function rejectionFor(status: NodeStatus): SampleRejection {

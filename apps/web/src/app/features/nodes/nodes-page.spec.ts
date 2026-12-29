@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { NEVER, isObservable, of, type Observable } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
@@ -10,6 +10,7 @@ import {
   type Zone,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
+import { HubContextService } from '../../core/hub-context.service';
 import { RealtimeService } from '../../core/realtime.service';
 import {
   createFakeRealtime,
@@ -79,12 +80,18 @@ function renderNodesPage(
           },
           fetchZones: () => (isObservable(zones) ? zones : of(zones)),
           fetchDevices: () => of([]),
+          fetchBoxKinds: () => of([]),
+          fetchWaitingBoxes: () => of([]),
           admitNode: recordNodeIdsInto(admittedNodeIds),
           disableNode: recordNodeIdsInto(disabledNodeIds),
         },
       },
       { provide: MatDialog, useValue: { open: openDialog } },
       { provide: RealtimeService, useValue: realtime },
+      {
+        provide: HubContextService,
+        useValue: { context: signal(null) },
+      },
     ],
   });
   const fixture = TestBed.createComponent(NodesPage);

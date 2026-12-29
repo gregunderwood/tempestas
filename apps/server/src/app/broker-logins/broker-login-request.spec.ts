@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   composeBrokerLoginRequestLine,
+  isRefusedAsExisting,
   parseBrokerLoginOutcome,
   readGeneratedPassword,
 } from './broker-login-request';
@@ -33,6 +36,26 @@ describe('the broker-login helper’s request and status', () => {
       state: 'made',
       reason: '',
     });
+  });
+
+  it('knows the helper’s own words for a login that is already there', () => {
+    const helper = readFileSync(
+      join(__dirname, '../../../packaging/run-broker-login'),
+      'utf8',
+    );
+    const reasonInHelper =
+      /has_broker_client "\$login" \|\| refuse "\$login (already .*)"/;
+    const reason = `patji ${reasonInHelper.exec(helper)?.[1]}`;
+    expect(isRefusedAsExisting({ ...OUTCOME, state: 'refused', reason })).toBe(
+      true,
+    );
+    expect(
+      isRefusedAsExisting({
+        ...OUTCOME,
+        state: 'refused',
+        reason: 'patji is this box’s own login.',
+      }),
+    ).toBe(false);
   });
 
   it.each([

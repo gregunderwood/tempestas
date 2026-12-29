@@ -1,7 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { isIPv4 } from 'node:net';
-import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import { readMirrorHost } from '@tempestas/release-source';
@@ -19,10 +17,9 @@ import {
   RequestRefusal,
 } from './request-refusal';
 import type { RequestingApp } from './requesting-app';
+import { isThisBoxsAddress } from './this-box';
 
 const SYNC_REQUEST_FILE = 'request';
-const LOOPBACK_NAMES = new Set(['localhost', '::1']);
-const LOOPBACK_IPV4_PREFIX = '127.';
 
 export const MIRROR_SYNC_TIMER_LINK =
   'timers.target.wants/tempestas-mirror-sync.timer';
@@ -126,22 +123,6 @@ function readTextOrEmpty(file: string): string {
   } catch {
     return '';
   }
-}
-
-function isThisBoxsAddress(host: string): boolean {
-  const name = host.toLowerCase();
-  return (
-    LOOPBACK_NAMES.has(name) ||
-    (isIPv4(name) && name.startsWith(LOOPBACK_IPV4_PREFIX)) ||
-    name === hostname().toLowerCase() ||
-    listThisBoxsAddresses().includes(name)
-  );
-}
-
-function listThisBoxsAddresses(): string[] {
-  return Object.values(networkInterfaces())
-    .flatMap((addresses) => addresses ?? [])
-    .map((address) => address.address.toLowerCase());
 }
 
 // The app's sandbox sees a folder made after it started as read-only, until it restarts.

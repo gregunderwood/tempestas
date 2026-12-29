@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { ApiErrorCode, type Node } from '@tempestas/domain';
 import {
+  buildBoxKindOffers,
   buildEmptyDayNightStats,
   buildEmptyZoneHistory,
   buildNode,
@@ -26,6 +27,8 @@ function buildResponsesByPath(nodes: Node[]): ReadonlyMap<string, unknown> {
       [],
     ]),
     ['/api/devices', []],
+    ['/api/boxes', []],
+    ['/api/boxes/kinds', buildBoxKindOffers()],
     ['/api/calibrations', []],
     ['/api/zones', [buildZone()]],
     ['/api/zone-history', buildEmptyZoneHistory()],

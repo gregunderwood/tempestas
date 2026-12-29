@@ -35,6 +35,7 @@ const STATES_THAT_HAND_OVER_A_PASSWORD: readonly BrokerLoginState[] = [
   'made',
   'replaced',
 ];
+const LOGIN_EXISTS_REASON = 'already has a login; ask to replace it.';
 const GENERATED_PASSWORD_PATTERN = /^[A-Za-z0-9]{32}$/;
 
 /** Says why the helper would refuse this box's name, or null when it would not. */
@@ -95,6 +96,14 @@ export function parseBrokerLoginOutcome(
 
 export function handsOverPassword(state: BrokerLoginState): boolean {
   return STATES_THAT_HAND_OVER_A_PASSWORD.includes(state);
+}
+
+/** Whether a make was refused only because the box's login is already there. */
+export function isRefusedAsExisting(outcome: BrokerLoginOutcome): boolean {
+  return (
+    outcome.state === 'refused' &&
+    outcome.reason === `${outcome.login} ${LOGIN_EXISTS_REASON}`
+  );
 }
 
 /** The password file's text as the helper writes it, or null when it is not one the helper made. */

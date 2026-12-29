@@ -1,0 +1,212 @@
+---
+import {
+  findHeaterRuns,
+  NIGHT_HOURS,
+  PUMPHOUSE_HEATER_RULE,
+  simulateColdNight,
+  type NightMoment,
+} from '../lib/cold-night';
+
+const WIDTH = 1000;
+const HEIGHT = 330;
+const PLOT_BOTTOM = 270;
+const WARMEST_CELSIUS = 10;
+const COLDEST_CELSIUS = -12;
+const DUSK_CLOCK_HOUR = 17;
+const LABELLED_HOURS = [1, 4, 7, 10, 13];
+const LABELLED_CELSIUS = [
+  PUMPHOUSE_HEATER_RULE.offAboveCelsius,
+  PUMPHOUSE_HEATER_RULE.onBelowCelsius,
+];
+
+const night = simulateColdNight(PUMPHOUSE_HEATER_RULE);
+const heaterRuns = findHeaterRuns(night);
+
+function placeHour(hour: number): number {
+  return (hour / NIGHT_HOURS) * WIDTH;
+}
+
+function placeCelsius(celsius: number): number {
+  const share =
+    (WARMEST_CELSIUS - celsius) / (WARMEST_CELSIUS - COLDEST_CELSIUS);
+  return share * PLOT_BOTTOM;
+}
+
+function drawLine(readCelsius: (moment: NightMoment) => number): string {
+  return night
+    .map(
+      (moment) =>
+        `${placeHour(moment.hoursSinceDusk).toFixed(1)},${placeCelsius(readCelsius(moment)).toFixed(1)}`,
+    )
+    .join(' ');
+}
+
+function nameClockHour(hour: number): string {
+  return `${String((DUSK_CLOCK_HOUR + hour) % 24).padStart(2, '0')}:00`;
+}
+---
+
+<figure>
+  <div class="legend" aria-hidden="true">
+    <span class="inside">Inside</span>
+    <span class="outside">Outside</span>
+    <span class="heater">Heater on</span>
+  </div>
+  <svg
+    viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+    role="img"
+    aria-label={`A simulated winter night. Outside falls to minus 11 degrees. The heater comes on below ${PUMPHOUSE_HEATER_RULE.onBelowCelsius} degrees and goes off above ${PUMPHOUSE_HEATER_RULE.offAboveCelsius} degrees. It runs ${heaterRuns.length} times, and inside stays above freezing.`}
+  >
+    {
+      heaterRuns.map((run) => (
+        <rect
+          class="heater-run"
+          x={placeHour(run.startHour)}
+          y="0"
+          width={placeHour(run.endHour - run.startHour)}
+          height={PLOT_BOTTOM}
+        />
+      ))
+    }
+    {
+      LABELLED_CELSIUS.map((celsius) => (
+        <line
+          class="setpoint"
+          x1="0"
+          x2={WIDTH}
+          y1={placeCelsius(celsius)}
+          y2={placeCelsius(celsius)}
+        />
+      ))
+    }
+    <line
+      class="freezing"
+      x1="0"
+      x2={WIDTH}
+      y1={placeCelsius(0)}
+      y2={placeCelsius(0)}></line>
+    <polyline
+      class="outside-line"
+      points={drawLine((moment) => moment.outsideCelsius)}></polyline>
+    <polyline
+      class="inside-line"
+      points={drawLine((moment) => moment.insideCelsius)}></polyline>
+    <text class="label" x="4" y={placeCelsius(0) + 22}>0 °C</text>
+    {
+      LABELLED_HOURS.map((hour) => (
+        <text
+          class="label"
+          x={placeHour(hour)}
+          y={HEIGHT - 26}
+          text-anchor="middle"
+        >
+          {nameClockHour(hour)}
+        </text>
+      ))
+    }
+  </svg>
+  <figcaption>
+    A simulated night in a small pumphouse, run by a real frost rule: heater on
+    below {PUMPHOUSE_HEATER_RULE.onBelowCelsius} °C, off above {
+      PUMPHOUSE_HEATER_RULE.offAboveCelsius
+    } °C.
+  </figcaption>
+</figure>
+
+<style>
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.5rem;
+    margin-block-end: 1rem;
+    font-size: 0.95rem;
+  }
+
+  .legend span::before {
+    content: '';
+    display: inline-block;
+    width: 1.4rem;
+    height: 0.2rem;
+    margin-inline-end: 0.5rem;
+    vertical-align: middle;
+    background: currentColor;
+  }
+
+  .legend .inside {
+    color: #fff;
+  }
+
+  .legend .outside {
+    color: var(--frost);
+  }
+
+  .legend .heater {
+    color: var(--ember);
+  }
+
+  .legend .heater::before {
+    height: 0.8rem;
+    opacity: 0.55;
+  }
+
+  .heater-run {
+    fill: var(--ember);
+    opacity: 0.3;
+  }
+
+  .setpoint,
+  .freezing {
+    stroke: var(--frost);
+    vector-effect: non-scaling-stroke;
+  }
+
+  .setpoint {
+    stroke-dasharray: 2 6;
+    opacity: 0.6;
+  }
+
+  .freezing {
+    opacity: 0.5;
+  }
+
+  .inside-line,
+  .outside-line {
+    fill: none;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .inside-line {
+    stroke: #fff;
+    stroke-width: 3;
+  }
+
+  .outside-line {
+    stroke: var(--frost);
+    stroke-width: 2;
+  }
+
+  .label {
+    fill: var(--moonlight);
+    font-size: 18px;
+  }
+
+  figcaption {
+    max-width: 60ch;
+    color: var(--moonlight);
+    font-size: 0.95rem;
+  }
+
+  @media (max-width: 40rem) {
+    .label {
+      font-size: 34px;
+    }
+  }
+</style>

@@ -37,6 +37,8 @@ readonly PULL_REQUEST="${PTAH_PULL_REQUEST:?$USAGE}"
 readonly CALIBRATED_NODE="sim-pi"
 readonly CALIBRATED_SENSOR="scd4x-0"
 readonly CALIBRATED_TEMPERATURE_OFFSET="-0.3"
+readonly WAITING_BOX="bench-box"
+readonly REPLACED_NODE="sim-pi"
 readonly FROST_PROTECTED_ZONE="pumphouse"
 readonly FROST_PROTECTION_TEMPLATE="frost-protection"
 
@@ -70,7 +72,9 @@ start_app() {
 }
 
 set_up_app() {
+  serve_no_join_command_when_asked
   start_stand_in_release_source "$((SERVING_PORT + RELEASE_SOURCE_PORT_OFFSET))" "${STAND_IN_RELEASES[@]}"
+  start_stand_in_broker_login_helper
   EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_STAND_IN_RUNNING_RELEASE=$RUNNING_RELEASE")
   without_mirror_when_asked
   leave_old_unit_refusal_when_asked
@@ -97,6 +101,7 @@ serve_app() {
   start_server "$SIDE-serving"
   wait_for_readings_and_rules_cycle
   switch_lights_on_when_asked
+  leave_boxes_waiting
   start_web "$SIDE"
   wait
 }
@@ -104,13 +109,45 @@ serve_app() {
 stop_app() {
   stop_stack
   stop_process_group "$RELEASE_SOURCE_PROCESS"
+  stop_process_group "$BROKER_LOGIN_HELPER_PROCESS"
+}
+
+# Without a mirror nothing serves /join either, so Add box says why it cannot make a code.
+serve_no_join_command_when_asked() {
+  if is_without_mirror; then
+    STAND_IN_JOIN_COMMAND=0
+  fi
 }
 
 # SHOWCASE_WITHOUT_MIRROR=1 is a box with no mirror, such as a follower: Sync now has no folder to leave a request in.
 without_mirror_when_asked() {
-  if [[ "${SHOWCASE_WITHOUT_MIRROR:-0}" == 1 ]]; then
+  if is_without_mirror; then
     EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_MIRROR_SYNC_REQUESTS=$WORK_DIR/no-mirror-on-this-box")
   fi
+}
+
+is_without_mirror() {
+  [[ "${SHOWCASE_WITHOUT_MIRROR:-0}" == 1 ]]
+}
+
+# So the Nodes page lists boxes waiting to join; a side whose app predates Add box is left as it is. The answer holds the code, so it is not kept.
+leave_boxes_waiting() {
+  ! is_without_mirror && fetch_api boxes >/dev/null || return 0
+  say "Leaving $WAITING_BOX waiting to join"
+  add_box "{\"name\":\"$WAITING_BOX\",\"kind\":\"agent\"}" || fail "could not add $WAITING_BOX"
+  leave_a_replacement_waiting
+}
+
+# Only for the screenshots: the API examples add this box themselves. A side whose app cannot replace a node refuses the field, and is left with the one box.
+leave_a_replacement_waiting() {
+  is_history_wanted || return 0
+  say "Leaving a box waiting to replace $REPLACED_NODE"
+  add_box "{\"name\":\"$REPLACED_NODE\",\"kind\":\"agent\",\"replacesNode\":true}" ||
+    say "This side cannot replace a node, so none is left waiting"
+}
+
+add_box() {
+  curl -sf -o /dev/null -X POST "http://127.0.0.1:$SERVER_PORT/api/boxes" -H 'Content-Type: application/json' -d "$1"
 }
 
 # SHOWCASE_OLD_UNIT_REFUSED=1 leaves v0.4.0's unit's refusal of a release request in status.json, on a box whose dpkg status names no unit.

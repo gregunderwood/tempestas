@@ -615,11 +615,83 @@ the `tempestas` user alone, and the server deletes it as soon as it has read it.
 log line carries it. The bench's `leak-check` looks for every password it was handed in the
 journal and `/var/log` after a run.
 
-⚠ **The broker password crosses the LAN in clear when a box later fetches it** with its join code,
-as every MQTT login on the plain listener already does. That is the posture of
+## Add box's join codes
+
+[Add box](Web%20App.md#adding-a-box) makes a one-time code on the leader, and a new box exchanges
+it at `POST /api/boxes/join` for its own broker login. A stranger who got a login could publish as
+that box, so:
+
+- **Only the leader makes or exchanges a code**, and the hub passes neither request. There is no
+  write token yet, so on the LAN anyone who can open the dashboard can add a box, as they can admit
+  a node.
+- **A code is 60 bits from a cryptographic source**, works once, for the one box named when it was
+  made, and for 15 minutes. `TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS` can shorten that for a test,
+  never lengthen it.
+- **It is claimed by one conditional update**, so two exchanges at once give one login. An
+  exchange that fails before a login is made lets the same code be tried again until it expires.
+- **Unknown, used, cancelled and expired codes get one answer**, `403 JOIN_CODE_REFUSED`, and an
+  address gets ten exchanges a minute before `429`, so guessing learns nothing.
+- **The login is made at the exchange, never when the code is made.** An unused, expired or
+  cancelled code leaves the broker as it was. Cancelling a box that used its code but never said
+  hello removes its login.
+- **A login no box connects with is removed.** A box has 15 minutes from using its code to say
+  hello; then the leader removes the login and the box needs a new code. The leader looks again
+  after a restart, and first gives every box 90 s to say hello.
+  `TEMPESTAS_UNUSED_LOGIN_LIFETIME_SECONDS` can shorten the 15 minutes for a test, never lengthen
+  them.
+- **An exchange takes over a login left under a name no node holds**, such as one whose pending
+  node was deleted: its password is replaced, so whoever held the old one is disconnected. From
+  then on the login is the added box's. If the helper took the request and never said how it went,
+  or the server restarted meanwhile, the login under that name is replaced at the next try, and
+  removed on cancel or at expiry, even if it was there before.
+- **The login of a name a node holds is replaced only when the owner confirmed it**, as for a box
+  whose card was reflashed. Without that, the name is refused with `409 BOX_NAME_TAKEN`. With it,
+  nothing happens to the node until the code is used. Then one call to the helper replaces that one
+  login, which disconnects the old box before the new one has a password, so the two are never both
+  let in; no other box's login is touched. The new box says the old one is offline and clears the
+  relay levels it last reported, since a box cut off this way leaves no last word. **The leader's
+  own node can never be replaced** (`409 LEADERS_OWN_BOX`), and the helper refuses the system's own
+  logins too.
+- **The code is shown once and the password is handed out once.** The database keeps the code's
+  SHA-256 digest, until it is used; the password is kept nowhere on the leader. Neither is in a log
+  line, a socket event or any `GET`, all of which a hub viewer could otherwise read.
+- **Only a box whose code was exchanged is admitted at its first hello**, with no zone. Any other
+  new node still arrives pending, and an existing node's status never changes, but for a node the
+  added box replaces: its next hello admits it, unless it is disabled, which it then stays.
+- **Joining moves no relay.** It claims no line, creates no device and sends no configuration. A box
+  that replaces a node keeps the node's zone, devices, readings and calibration on the leader, and
+  holds none of its lines until a person sends the configuration.
+
+[../tools/check-join-code.sh](../tools/check-join-code.sh) shows all of this by direct calls, and
+[../tools/check-server-deb.sh](../tools/check-server-deb.sh) shows it with the real helper and
+Mosquitto. [../tools/check-join-command.sh](../tools/check-join-command.sh) shows it from the new
+box's side, with a leader installed from the packages.
+
+**What the join command does to a box**, in [this order](Infrastructure/Packages.md#joining-with-one-command):
+
+- **It changes nothing on a box that leads, that has an `agent.toml`, or that already runs with a
+  leader's configuration.** Taking such a box over would leave two leaders, or relays nobody
+  supervises.
+- **It trusts the release key only when it is the one the script names**, and installs only what
+  that key signed. A key already on the box that differs stops it.
+- **The code is spent last**, once the agent is installed and its settings file can be written, so
+  a failure before that costs nothing but pasting the command again.
+- **The box writes only `agent.env`**, mode 0600 and root's, in one rename. The password is never an
+  argument, printed or logged. The code is an argument of the one line a person pastes, so it stays
+  in the shell's history and in `sudo`'s log. While the command runs, any user of that box can also
+  read it in the process list. It works until the exchange at the end spends it, or it expires.
+
+⚠ **The code and the broker password cross the LAN in clear**, the code in the join command's
+request and the password in its answer, as every MQTT login on the plain listener already does.
+Someone watching the LAN could take either. That is the posture of
 [Authentication is an interlock](#authentication-is-an-interlock-not-security): a home LAN, not
-security against someone already on it. What a box installs stays protected by the signed apt
-index.
+security against someone already on it.
+
+⚠ **The join command itself comes over the same plain HTTP as the release key it checks.** So the
+check catches a wrong or damaged key, not someone who can change both on the way. After that, what
+a box installs is protected by the signed apt index. On a LAN you do not trust, install the
+[keyring package by hand](Infrastructure/Packages.md#installing-it-on-a-box) first: the command then
+stops if its key is not that one.
 
 ## The hub's way in from the internet
 
@@ -688,14 +760,19 @@ The policy is changed by hand: after `remove-site`, the retired box's grant stay
 [takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves to the
 test's `deny`. Until then only the hub's own code keeps it from that box.
 
-**The hub's own health read only looks, and carries nobody.** Every few minutes the hub asks each
-leader `GET /api/health` on its own account, to show the site's version on the sites list. That
-request carries only `Host` and `Accept`: no person's cookie, no `Authorization`, no role or person
-header, no body. It is the only request the hub makes of a site's leader that no viewer asked for,
-and nothing in it can start an upgrade, a Sync now or any other change. An answer the hub cannot read
-as a health report counts as not reaching the site. Proven by
-[site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts), against the
-fake leader's request log.
+**The hub's own health read only looks, and carries nobody.** Every few minutes, when its owner
+presses Check again, and before it takes an upgrade, the hub asks each leader `GET /api/health` on
+its own account, to show the site's version and to judge whether an upgrade would lock it out. It
+asks once more when an answer is lost. Only the owner can press Check again, from the hub's own
+pages: a press during a round of reads joins it, and once a press has started a check, no other
+press starts one until three seconds after it ends. The request carries only `Host` and `Accept`: no
+person's cookie, no `Authorization`, no role or person header, no body. It is the only request the
+hub makes of a site's leader that no viewer asked for, and nothing in it can start an upgrade, a
+Sync now or any other change. An answer the hub cannot read as a health report counts as not
+reaching the site. Proven by
+[site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts) and
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), against the fake leader's request
+log.
 
 ⚠ **Adding a handler for an incoming socket message to the leader's realtime gateway opens a
 write path through the hub.** The viewer rule lets the socket through because the gateway only
@@ -729,8 +806,9 @@ fail-safe levels as for any upgrade. The hub gains no way to switch anything:
   remove a request the server left. The unit takes only a whole release from the hub's user, never
   one package, and the hub's package leaves the folder of an older unit, which has no such rule,
   shut to it. Its own refusals are unchanged: it takes no server back to an older version.
-- **It asks for no release that would lock a site out**, checked again on every press. A request
-  nobody takes within 90 seconds is taken back, so none installs later on an old check.
+- **It asks for no release that would lock a site out**, checked by a read of every site that begins
+  after the press, never one from before it. A request nobody takes within 90 seconds is taken back,
+  so none installs later on an old check.
 
 Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),
 [upgrade-guard.spec.ts](../apps/hub/src/app/system/upgrade-guard.spec.ts) and

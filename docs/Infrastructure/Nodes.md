@@ -44,6 +44,30 @@ WiFi must not be able to inject a temperature reading that starts a combustion b
 be believed again — and unlike deleting it, a `hello` cannot bring it back, because **a hello never
 moves status**.
 
+**One kind of new node skips `pending`**: a box added with
+[Add box](../Web%20App.md#adding-a-box), whose one-time code this leader exchanged for its broker
+login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone
+and no devices. Every other unknown slug still arrives pending. A box that
+[takes a node's place](#replacing-a-box) is admitted by its first hello too, unless that node is
+disabled. See
+[Add box's join codes](../Safety.md#add-boxs-join-codes).
+
+## Replacing a box
+
+A box whose card was reflashed comes back blank. [Add box](../Web%20App.md#adding-a-box) under its
+old name, confirmed, gives it the same node back:
+
+| What                                                               | What happens to it                                                          |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| The old box                                                        | Cut off from the broker when the code is used, before the new one is let in |
+| `id`, zone, devices, readings, calibration, settings on the leader | Kept                                                                        |
+| Relay lines                                                        | None until a person sends the configuration from the node's page            |
+| `status`                                                           | `admitted` at the new box's hello; a `disabled` node stays disabled         |
+
+Until the code is used the old box works as before, and cancelling leaves it as it was. Only a hello
+that arrives after the new login was made finishes it, so one the old box sent just before it was cut
+off does not. The leader's own node cannot be replaced this way.
+
 ## Who owns what
 
 This split is the whole point of `node-registry.ts`, and `patchFromHello`'s return type enforces it
@@ -121,6 +145,11 @@ POST   /api/nodes/:id/roll-back         # { version }: sends the node updateSumm
 POST   /api/nodes/:id/configuration     # { sensor, lines, deadManS }: sends the node its configuration
 GET    /api/nodes/:id/configurations    # every configuration sent, newest first
 DELETE /api/nodes/:id                   # pending only
+GET    /api/boxes                       # the boxes added and not joined yet, never with a code
+GET    /api/boxes/kinds                 # what can be added now, with a reason for each that cannot
+POST   /api/boxes                       # { name, kind }: the box, its one-time code and command; no-store
+DELETE /api/boxes/:id                   # cancels it, and removes a login it was given and never used
+POST   /api/boxes/join                  # { code }: the box's name, kind, broker address and nodeLogin, once; no-store
 ```
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The

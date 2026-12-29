@@ -10,6 +10,8 @@ User=tempestas-mirror
 Group=tempestas-mirror
 StateDirectory=tempestas-mirror
 EnvironmentFile=-/etc/default/tempestas-mirror
+# As root, which alone may read the leader's port; a mirror that cannot write the join command still serves releases.
+ExecStartPre=-+/usr/lib/tempestas/mirror/write-join-command
 ExecStart=/usr/bin/tempestas-mirror sync
 NoNewPrivileges=yes
 ProtectSystem=strict

@@ -7,6 +7,7 @@ import type {
   Reading,
   RulesCycle,
   SystemStatus,
+  WaitingBox,
   Zone,
 } from '@tempestas/domain';
 import {
@@ -17,6 +18,7 @@ import {
 import { recordEntityPush, type PushedEntities } from '../core/entity-pushes';
 import type {
   PushedCalibrations,
+  PushedWaitingBoxes,
   RealtimeService,
 } from '../core/realtime.service';
 
@@ -32,6 +34,7 @@ export type FakeRealtime = Pick<
   | 'zonePushes'
   | 'latestRulesCycle'
   | 'calibrationsPush'
+  | 'waitingBoxesPush'
   | 'serverClockOffsetMilliseconds'
   | 'environmentName'
   | 'isReplay'
@@ -51,6 +54,7 @@ export function createFakeRealtime(
     zonePushes: signal<PushedEntities<Zone>>(new Map()),
     latestRulesCycle: signal<RulesCycle | null>(null),
     calibrationsPush: signal<PushedCalibrations | null>(null),
+    waitingBoxesPush: signal<PushedWaitingBoxes | null>(null),
     serverClockOffsetMilliseconds: signal(0),
     environmentName: signal<EnvironmentName | null>(null),
     isReplay: signal(false),
@@ -79,4 +83,11 @@ export function pushCalibrations(
   changed: CalibrationsChanged,
 ): void {
   realtime.calibrationsPush.set({ ...changed, receivedAt: Date.now() });
+}
+
+export function pushWaitingBoxes(
+  realtime: FakeRealtime,
+  boxes: WaitingBox[],
+): void {
+  realtime.waitingBoxesPush.set({ boxes, receivedAt: Date.now() });
 }

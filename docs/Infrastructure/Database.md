@@ -27,6 +27,7 @@ zones ──┬── nodes ──┬── devices                     UNIQUE (
         │           └── sensor_calibration_changes
         ├── devices (zone_id)
         └── zone_rule_changes
+waiting_boxes                                       UNIQUE (name), UNIQUE (code_hash)
 ```
 
 FK creation order is `zones → nodes → devices → sensor_readings`.
@@ -187,6 +188,20 @@ An apply that comes through the hub logs the hub's tailnet address, since the hu
 It is written in the same transaction as the zone's new `rules_config`, with the zone row locked
 `FOR UPDATE` first, so two applies cannot log the same "before". `ON DELETE CASCADE` from
 `zones`, and never pruned. See [Rules and Climate](../Rules%20and%20Climate.md#rule-templates).
+
+### `waiting_boxes`
+
+A box added on the leader and not joined yet: `name`, `kind`, `created_at`, `expires_at`. Its row
+goes when its node first says hello, its code expires unused, its login goes 15 minutes without a hello or it is cancelled, so the table is
+usually empty and has no link to `nodes`.
+
+- `code_hash` is the SHA-256 of the one-time code, and null once the code is used. The code itself
+  and the broker password are never stored; see
+  [Add box's join codes](../Safety.md#add-boxs-join-codes).
+- `code_used_at` claims the code, `login_made_at` records that the box has its broker login, and
+  `is_login_unsettled` that an exchange failed without saying whether a login was made.
+
+- `replaces_node` is the owner's confirmation that the box takes the place of the node with its name.
 
 ## Patterns to follow
 
