@@ -3,7 +3,11 @@ import type {
   HubContractRange,
   HubSiteStatus,
 } from '@tempestas/domain';
-import { findSiteBlockers, type GuardedSite } from './upgrade-guard';
+import {
+  findSiteBlockers,
+  findSiteCheck,
+  type GuardedSite,
+} from './upgrade-guard';
 
 const DROPS_1_0: HubContractRange = {
   major: 1,
@@ -110,5 +114,41 @@ describe('findSiteBlockers', () => {
       '0.6.0 does not say which hub contracts it serves, so the hub cannot tell which sites it would lock out.',
     ]);
     expect(findSiteBlockers(release(null), [])).toEqual([]);
+  });
+});
+
+describe('findSiteCheck', () => {
+  const EARLIER = '2026-12-26T15:50:00.000Z';
+  const LATER = '2026-12-26T15:53:00.000Z';
+
+  it('is nothing when no site holds the release up', () => {
+    expect(
+      findSiteCheck(release(), [site('North', { checkedAt: EARLIER })]),
+    ).toBeNull();
+  });
+
+  it('is nothing when the release itself is what cannot be judged', () => {
+    expect(
+      findSiteCheck(release(null), [site('North', { checkedAt: EARLIER })]),
+    ).toBeNull();
+  });
+
+  it('says when the sites in the way were checked, by the one longest ago', () => {
+    expect(
+      findSiteCheck(release(), [
+        site('North', { checkedAt: '2026-12-26T15:00:00.000Z' }),
+        site('Taldain', { hubContract: '1.0', checkedAt: LATER }),
+        site('Far field', { reach: 'unreachable', checkedAt: EARLIER }),
+      ]),
+    ).toEqual({ checkedAt: EARLIER });
+  });
+
+  it('names no time while one in the way has never been read', () => {
+    expect(
+      findSiteCheck(release(), [
+        site('Taldain', { hubContract: '1.0', checkedAt: LATER }),
+        site('Far field', { reach: 'unchecked' }),
+      ]),
+    ).toEqual({ checkedAt: null });
   });
 });

@@ -23,6 +23,7 @@ import {
   enabledUpgradeButton,
   HUB_INSTALLED_WORDS,
   OFFERED_HUB_RELEASE,
+  reasonsToWait,
   releaseCard,
   RUNNING_HUB_RELEASE,
   systemLink,
@@ -37,8 +38,6 @@ const OLD_CONTRACT_SITE = 'old-barn';
 const SILENT_SITE = 'far-field';
 const STATUS_WAIT_MILLISECONDS = 30_000;
 
-const reasonsToWait: Target = (page) =>
-  page.getByRole('note', { name: 'Why it waits' });
 const reasonsWithoutOldBarn: Target = (page) =>
   reasonsToWait(page).filter({ hasNotText: 'Old barn' });
 const backToSitesLink: Target = (page) =>

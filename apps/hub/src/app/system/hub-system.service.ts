@@ -33,7 +33,11 @@ import { SiteHealthService } from '../sites/site-health.service';
 import { SitesFeed, type OwnerTopic } from '../sites/sites-feed';
 import { SitesService } from '../sites/sites.service';
 import { HubSystemSettings } from './hub-system-settings';
-import { findSiteBlockers, type GuardedSite } from './upgrade-guard';
+import {
+  findSiteBlockers,
+  findSiteCheck,
+  type GuardedSite,
+} from './upgrade-guard';
 import { UpgradePath, type HostReadiness } from './upgrade-path';
 
 /** What besides the release decides whether the hub may move. */
@@ -54,6 +58,7 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
   private surroundings: UpgradeSurroundings | null = null;
   private acceptedUpgrade: UpgradeAccepted | null = null;
   private takenBackUpgrade: UpgradeOutcome | null = null;
+  private refreshUnderWay: Promise<void> | null = null;
   private timer?: NodeJS.Timeout;
   private stopFollowingSites?: () => void;
 
@@ -101,7 +106,10 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
   }
 
   refresh(): Promise<void> {
-    return this.keeper.refresh();
+    this.refreshUnderWay ??= this.keeper.refresh().finally(() => {
+      this.refreshUnderWay = null;
+    });
+    return this.refreshUnderWay;
   }
 
   findStatus(): HubSystemStatus {
@@ -134,6 +142,20 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`The owner asked for ${release.version}`);
     void this.refresh();
     return accepted;
+  }
+
+  /** Reads every site now and tells the owner what they said, even when it is only that nothing changed. */
+  async checkSites(): Promise<void> {
+    const haveSitesBeenRead = await this.siteHealth.checkAgain();
+    if (haveSitesBeenRead) {
+      await this.refreshFromTheStart();
+    }
+  }
+
+  // A refresh already under way may have looked at the sites before they were read.
+  private async refreshFromTheStart(): Promise<void> {
+    await this.refreshUnderWay;
+    await this.refresh();
   }
 
   requestSyncNow(): SyncNowAccepted {
@@ -180,6 +202,7 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
       upgrader: this.path.upgrader,
       release: null,
       blockers: [],
+      siteCheck: null,
       caution: null,
     };
   }
@@ -190,6 +213,7 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
       return this.describeUnread();
     }
     const { host, sites } = this.surroundings;
+    const offered = kept.isNewerAvailable ? kept.available : null;
     return {
       upgrader: this.path.upgrader,
       release: {
@@ -198,10 +222,8 @@ export class HubSystemService implements OnModuleInit, OnModuleDestroy {
         upgradeUnit: host.upgradeUnit,
         unitFirstUpgrade: null,
       },
-      blockers:
-        kept.isNewerAvailable && kept.available
-          ? findBlockers(kept.available, { host, sites })
-          : [],
+      blockers: offered ? findBlockers(offered, { host, sites }) : [],
+      siteCheck: offered ? findSiteCheck(offered, sites) : null,
       caution: host.caution,
     };
   }

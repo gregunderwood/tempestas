@@ -34,6 +34,7 @@ import { NODE_OFFLINE_AFTER_MS } from './node-registry';
 import type { NodeEntity } from './models';
 import type { NodeUpdatesService } from './node-updates.service';
 import type { NodeConfigurationsService } from './node-configurations.service';
+import type { JoinedBoxes } from '../boxes/joined-boxes';
 import type { DevicesService } from '../devices/devices.service';
 import { EMPTY, Subject } from 'rxjs';
 import { AgentPackagesService } from '../agent-releases/agent-packages.service';
@@ -66,6 +67,11 @@ const nodeRebootsWithNoHistory = {
 const departuresAlwaysAllowed = {
   assertAcknowledged: async () => undefined,
 } as unknown as ZoneDepartureGuard;
+
+const noBoxHasJoined = {
+  isJoined: async () => false,
+  finishJoining: vi.fn(),
+} as unknown as JoinedBoxes;
 
 const devicesWithNoChanges = {
   nodeChanges$: EMPTY,
@@ -137,6 +143,7 @@ interface ServiceCollaborators {
   zoneDepartures?: ZoneDepartureGuard;
   nodeConfigurations?: NodeConfigurationsService;
   devices?: DevicesService;
+  joinedBoxes?: JoinedBoxes;
   deviceRows?: DeviceEntity[];
 }
 
@@ -151,6 +158,7 @@ function makeService(
     zoneDepartures = departuresAlwaysAllowed,
     nodeConfigurations = nodeConfigurationsWithNoHistory,
     devices = devicesWithNoChanges,
+    joinedBoxes = noBoxHasJoined,
     deviceRows = [],
   }: ServiceCollaborators = {},
 ) {
@@ -239,6 +247,7 @@ function makeService(
     nodeRebootsWithNoHistory,
     devices,
     zoneDepartures,
+    joinedBoxes,
   );
   return {
     service,
@@ -261,6 +270,60 @@ describe('NodesService hello ingest', () => {
       status: NodeStatus.Pending,
       online: true,
       lastSeenAt: AT,
+    });
+  });
+
+  describe('a box whose login Add box made', () => {
+    function joinedBox(name: string) {
+      const finishJoining = vi.fn(async () => undefined);
+      return {
+        finishJoining,
+        joinedBoxes: {
+          isJoined: async (nodeName: string) => nodeName === name,
+          finishJoining,
+        } as unknown as JoinedBoxes,
+      };
+    }
+
+    it('is admitted at its first hello with no zone, and creates no device', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('bench-box');
+      const { service, rows, publishNodeState } = makeService([], [], {
+        joinedBoxes,
+      });
+
+      await service.handleHello(hello({ nodeId: 'bench-box' }));
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        slug: 'bench-box',
+        status: NodeStatus.Admitted,
+      });
+      expect(rows[0].zoneId ?? null).toBeNull();
+      expect(publishNodeState).toHaveBeenCalledTimes(1);
+      expect(finishJoining).toHaveBeenCalledWith('bench-box');
+    });
+
+    it('does not let another unknown node in with it', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('bench-box');
+      const { service, rows } = makeService([], [], { joinedBoxes });
+
+      await service.handleHello(hello({ nodeId: 'ghost' }));
+
+      expect(rows[0].status).toBe(NodeStatus.Pending);
+      expect(finishJoining).not.toHaveBeenCalled();
+    });
+
+    it('never re-admits a node an operator disabled', async () => {
+      const { joinedBoxes } = joinedBox('elantris');
+      const { service, rows } = makeService(
+        [node({ status: NodeStatus.Disabled })],
+        [],
+        { joinedBoxes },
+      );
+
+      await service.handleHello(hello());
+
+      expect(rows[0].status).toBe(NodeStatus.Disabled);
     });
   });
 

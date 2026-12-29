@@ -44,6 +44,12 @@ WiFi must not be able to inject a temperature reading that starts a combustion b
 be believed again — and unlike deleting it, a `hello` cannot bring it back, because **a hello never
 moves status**.
 
+**One kind of new node skips `pending`**: a box added with
+[Add box](../Web%20App.md#adding-a-box), whose one-time code this leader exchanged for its broker
+login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone
+and no devices. Every other unknown slug still arrives pending. See
+[Add box's join codes](../Safety.md#add-boxs-join-codes).
+
 ## Who owns what
 
 This split is the whole point of `node-registry.ts`, and `patchFromHello`'s return type enforces it
@@ -122,6 +128,11 @@ POST   /api/nodes/:id/configuration     # { sensor, lines, deadManS, boardSettin
 POST   /api/nodes/:id/reboot            # orders one reboot of its board
 GET    /api/nodes/:id/configurations    # every configuration sent, newest first
 DELETE /api/nodes/:id                   # pending only
+GET    /api/boxes                       # the boxes added and not joined yet, never with a code
+GET    /api/boxes/kinds                 # what can be added now, with a reason for each that cannot
+POST   /api/boxes                       # { name, kind }: the box, its one-time code and command; no-store
+DELETE /api/boxes/:id                   # cancels it, and removes a login it was given and never used
+POST   /api/boxes/join                  # { code }: the box's name, kind, broker address and nodeLogin, once; no-store
 ```
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The

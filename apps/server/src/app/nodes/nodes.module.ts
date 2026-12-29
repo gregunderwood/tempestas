@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AgentReleasesModule } from '../agent-releases/agent-releases.module';
+import { BoxesModule } from '../boxes/boxes.module';
 import { DeviceEntity } from '../devices/models';
 import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
@@ -21,6 +22,7 @@ import { DevicesModule } from '../devices/devices.module';
 @Module({
   imports: [
     AgentReleasesModule,
+    BoxesModule,
     DevicesModule,
     TypeOrmModule.forFeature([
       NodeEntity,

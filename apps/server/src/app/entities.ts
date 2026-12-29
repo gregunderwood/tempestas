@@ -1,3 +1,4 @@
+import { WaitingBoxEntity } from './boxes/models';
 import {
   SensorCalibrationChangeEntity,
   SensorCalibrationEntity,
@@ -26,4 +27,5 @@ export const ENTITIES = [
   StaleSensorPeriodEntity,
   SensorCalibrationEntity,
   SensorCalibrationChangeEntity,
+  WaitingBoxEntity,
 ];

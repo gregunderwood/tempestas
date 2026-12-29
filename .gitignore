@@ -66,3 +66,4 @@ tools/sandbox/run/
 
 # Site snapshots hold real site data; never commit one.
 /snapshots/
+.astro/

@@ -2,6 +2,7 @@
 // Usage: node tools/lib/stand-in-hub-host.mjs <control port> <release source address> -- <hub command>...
 // Starts as a container's host, under stand-in-nuwa.mjs. POST /hosts/container or /hosts/box starts the hub afresh on
 // that host, on the release it first ran with nothing asked and nothing installed, and answers once the hub does.
+// ?siteHealthIntervalSeconds=300 has that hub read its sites' health that seldom, until the next start.
 // Reads what the two stand-in installers read.
 
 import { spawn } from 'node:child_process';
@@ -30,6 +31,7 @@ const HOSTS = {
   },
 };
 const HOST_PATH = /^\/hosts\/(container|box)$/;
+const WHOLE_SECONDS = /^[1-9]\d*$/;
 
 const [controlPort, releaseSource, separator, ...hubCommand] =
   process.argv.slice(2);
@@ -50,12 +52,15 @@ const leftovers = [
 ];
 let installer = startInstaller('container');
 
-function startInstaller(hostName) {
+function startInstaller(hostName, hubSettings = {}) {
   const host = HOSTS[hostName];
   const child = spawn(
     process.execPath,
     [join(HERE, host.installer), releaseSource, '--', ...hubCommand],
-    { env: { ...process.env, ...host.environment }, stdio: 'inherit' },
+    {
+      env: { ...process.env, ...host.environment, ...hubSettings },
+      stdio: 'inherit',
+    },
   );
   child.on('exit', () => {
     if (child === installer) process.exit(1);
@@ -69,21 +74,29 @@ async function endInstaller() {
   await endChild(child);
 }
 
-async function moveTo(hostName) {
+async function moveTo(hostName, hubSettings) {
   await endInstaller();
   leftovers.forEach((leftover) => rmSync(leftover, { force: true }));
-  installer = startInstaller(hostName);
+  installer = startInstaller(hostName, hubSettings);
   await waitUntilAnswering(hubHealth);
   console.log(`stand-in-hub-host: the hub runs on a ${hostName}'s host`);
 }
 
+function readHubSettings(searchParams) {
+  const seconds = searchParams.get('siteHealthIntervalSeconds') ?? '';
+  return WHOLE_SECONDS.test(seconds)
+    ? { HUB_SITE_HEALTH_INTERVAL_SECONDS: seconds }
+    : {};
+}
+
 createServer((request, response) => {
-  const hostName = HOST_PATH.exec(request.url ?? '')?.[1];
+  const { pathname, searchParams } = new URL(request.url, 'http://stand-in');
+  const hostName = HOST_PATH.exec(pathname)?.[1];
   if (request.method !== 'POST' || !hostName) {
     response.writeHead(404).end();
     return;
   }
-  moveTo(hostName).then(
+  moveTo(hostName, readHubSettings(searchParams)).then(
     () => response.writeHead(204).end(),
     (error) => response.writeHead(500).end(error.message),
   );

@@ -81,6 +81,25 @@
   }
 }
 
+.site-check {
+  --mat-button-outlined-label-text-color: var(--mat-sys-on-error-container);
+  --mat-button-outlined-outline-color: var(--mat-sys-on-error-container);
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+
+  p {
+    margin: 0;
+  }
+}
+
+.site-check-problem {
+  margin-bottom: 12px;
+}
+
 .question {
   margin: 0 0 8px;
   font: var(--mat-sys-title-small);

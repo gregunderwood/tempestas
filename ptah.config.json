@@ -51,6 +51,10 @@
     {
       "area": "install and releases",
       "paths": ["apps/upgrade/", "apps/apt-mirror/", "tools/"]
+    },
+    {
+      "area": "product site",
+      "paths": ["apps/site/"]
     }
   ],
   "safety": {
@@ -188,6 +192,20 @@
         }
       },
       "evidenceDependencies": {
+        "screenshots": [
+          "apps/web/src/",
+          "apps/web/public/",
+          "apps/web/project.json",
+          "apps/web/proxy.conf.json",
+          "apps/server/src/",
+          "apps/server/webpack.config.js",
+          "libs/",
+          "package-lock.json",
+          "tools/showcase-app.sh",
+          "tools/seed-reading-history.mjs",
+          "tools/seed-runtime-history.mjs",
+          "tools/lib/"
+        ],
         "api-examples": [
           "apps/server/src/",
           "apps/server/webpack.config.js",
@@ -537,6 +555,26 @@
           "tools/lib/hub-stack.sh",
           "tools/lib/fake-stack.sh"
         ]
+      }
+    },
+    "site": {
+      "start": "\"$PTAH_PROJECT_ROOT/tools/site-showcase-app.sh\" start",
+      "ports": {
+        "screenshots": {
+          "server": 7420,
+          "web": 4420
+        },
+        "apiExamples": {
+          "server": 7450,
+          "web": 4450
+        }
+      },
+      "readyPath": "/",
+      "routes": {
+        "pages": ["", "how-to/try-it-with-no-hardware/"]
+      },
+      "evidenceDependencies": {
+        "screenshots": ["apps/site/", "tools/site-showcase-app.sh"]
       }
     }
   },

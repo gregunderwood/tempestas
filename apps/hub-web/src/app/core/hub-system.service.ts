@@ -33,6 +33,11 @@ export class HubSystemService {
     return this.post<SyncNowAccepted>('/api/system/sync-now', {});
   }
 
+  /** Settles once the hub has read every site; what it found comes over the feed. */
+  requestSiteCheck(): Promise<void> {
+    return this.post<void>('/api/system/check-sites', {});
+  }
+
   // The page stays open for longer than an access cookie lasts, so a press after that renews the session and asks once more.
   private async post<Accepted>(path: string, body: object): Promise<Accepted> {
     const ask = () => firstValueFrom(this.http.post<Accepted>(path, body));

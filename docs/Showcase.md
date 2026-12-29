@@ -146,9 +146,11 @@ It needs the dev database up, `docker compose up -d`, with at least one zone.
 The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0, so the System
 page has a release to offer. The spare relay on `sim-pi` is a `lights` device named `lights`, in
 the greenhouse, with its rules off. Each of its devices is off while cut off, and the serving server
-sends it that configuration, so its lines are claimed. Five more apps in the adapter start the same script with one
+sends it that configuration, so its lines are claimed. A stand-in
+[broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
+mirror let Add box make a code, and `bench-box` is left waiting to join. Five more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
-(`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
+(`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now and no `/join`), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
 lights switched on once the serving server's nodes are up), `web-up-to-date`
 (`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves), `web-old-unit`
 (`STAND_IN_UPGRADE_UNIT_VERSION=0.4.0`, an upgrade unit that predates release requests) and
@@ -308,6 +310,15 @@ Its scenes are shared with the stack walkthrough `claim-the-relay-lines-on-the-s
 so the stack exercises every step the box's clip records. Disconnect every load before recording
 it: it switches each line on and off once. A chapter that repeats a step plays the repeats fast,
 each with one caption saying what differs from the first.
+
+Chapter 5, `add-a-box`, adds the next box from the leader's Nodes page, so it takes that box's name.
+Its stack walkthrough is `add-a-box-on-the-stack`, and both take their scenes from
+[../apps/web-e2e/src/support/add-a-box.ts](../apps/web-e2e/src/support/add-a-box.ts). The clip ends
+with a live code on screen, so publish it only once that code has been used or has expired:
+
+```bash
+TEMPESTAS_DEMO_JOINING_BOX=<name> ptah walkthrough --local --box http://taldain:7000 add-a-box
+```
 
 Chapter 8 opens with `set-the-dead-man`, which claims the pumphouse's heater and heat tape, on while
 cut off, and sets their node to hold for 10 minutes. That node is another box joined to the dev box's

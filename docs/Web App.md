@@ -21,6 +21,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/dashboard/activity-log.ts](../apps/web/src/app/features/dashboard/activity-log.ts) — rules decisions and relay switches, newest first
 - [../apps/web/src/app/core/live-nodes.ts](../apps/web/src/app/core/live-nodes.ts) — the nodes, fetched and patched from `node:state`
 - [../apps/web/src/app/features/nodes/nodes-page.ts](../apps/web/src/app/features/nodes/nodes-page.ts) — every node, with admit and disable
+- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add box, the boxes waiting to join, and the one-time command
 - [../apps/web/src/app/shared/pinboard/pinboard.ts](../apps/web/src/app/shared/pinboard/pinboard.ts) — the card board, with drag and drop and the move buttons
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
@@ -205,6 +206,36 @@ zone. A node in none is offered "No zone yet", and with exactly one zone it star
 no zones it admits straight away. Admit waits until the zones have loaded, so an empty list on the
 way in never reads as "no zone exists". A follower admits straight into no zone, since only the
 leader puts a node in a zone.
+
+### Adding a box
+
+**Add box** asks for the new box's name and kind, and answers with one command to paste on it. The
+command carries a one-time code that works for 15 minutes. The dialog then follows the box: the
+command goes as soon as its code is used, and a box that says hello is admitted, in no zone and
+with no relay lines. The code is shown only there, so losing it means cancelling the box and adding
+it again.
+
+- **Boxes waiting to join** are listed above the nodes, with their name, kind and when their code
+  stops working, never the code. The list follows `boxes:waiting` over the socket. **Cancel** takes
+  the code out of use at once, and removes the broker login of a box that used its code but never
+  said hello. A box that shows its code as used when nobody ran the command means someone else used
+  it: cancel it.
+- **A name a node has cannot be added.** A login left on the broker under a name no node has is
+  taken over when the code is used; see [Add box's join codes](Safety.md#add-boxs-join-codes).
+- **A kind that cannot be added says why.** An agent needs this leader's own mirror to serve
+  `/join`, which it does not until
+  [#187](https://github.com/gregunderwood/tempestas/issues/187); the server asks the mirror each
+  time. An agent with its own web app waits for
+  [#428](https://github.com/gregunderwood/tempestas/issues/428), and a Pico for
+  [#224](https://github.com/gregunderwood/tempestas/issues/224). With no kind to add, the button is
+  disabled beside the reason, and no code is ever made.
+- **The command names the leader as `<host name>.local`**, never the address in the browser, which
+  can be a tunnel or the hub.
+- **On a follower, and through the hub**, there is no button: the page says to use the leader's own
+  dashboard. The server and the hub refuse the request too.
+
+⚠ The code and the box's broker password cross the LAN in clear; see
+[Add box's join codes](Safety.md#add-boxs-join-codes).
 
 ## The sensors screen
 

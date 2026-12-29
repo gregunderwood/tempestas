@@ -144,6 +144,8 @@ export const TABLES_LEFT_OUT: Readonly<Record<string, string>> = {
     'reboots ordered of real nodes, which a virtual environment never replays',
   stale_sensor_periods:
     'derived by the rules, which a virtual environment runs itself',
+  waiting_boxes:
+    'boxes being added to the real broker, with a digest of each unused join code',
 };
 
 const SECRET_LOOKING_NAME =
