@@ -1,6 +1,10 @@
 import {
+  MAX_DEAD_MAN_S,
+  MIN_DEAD_MAN_S,
+  describeDeadManProblem,
   describeSensorSettingsProblem,
   findFailsafeLevel,
+  findSendableDeadMan,
   isHeaderPin,
   isSameConfiguration,
 } from './node-configuration.model';
@@ -152,5 +156,59 @@ describe('isSameConfiguration', () => {
         sensor: { kind: 'scd4x', altitudeM: 640 },
       }),
     ).toBe(false);
+  });
+});
+
+describe('describeDeadManProblem', () => {
+  it.each([MIN_DEAD_MAN_S, 600, MAX_DEAD_MAN_S])('takes %s s', (deadManS) => {
+    expect(describeDeadManProblem(deadManS)).toBeNull();
+  });
+
+  it.each([
+    MIN_DEAD_MAN_S - 1,
+    MAX_DEAD_MAN_S + 1,
+    0,
+    -600,
+    60.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    '600',
+    true,
+    null,
+  ])('refuses %s, naming the bounds', (deadManS) => {
+    expect(describeDeadManProblem(deadManS)).toMatch(/from 30 to 900/);
+  });
+});
+
+describe('findSendableDeadMan', () => {
+  it('sends the chosen dead-man to a node that takes one', () => {
+    expect(
+      findSendableDeadMan({ chosenS: 600, runningS: 30, isSettable: true }),
+    ).toBe(600);
+  });
+
+  it('leaves it out for a node rolled back to an agent that would ignore it', () => {
+    expect(
+      findSendableDeadMan({ chosenS: 600, runningS: null, isSettable: false }),
+    ).toBeNull();
+  });
+});
+
+describe('isSameConfiguration with a dead-man', () => {
+  const configuration = { sensor: { kind: 'none' as const }, lines: [] };
+
+  it('tells apart two that differ only by the dead-man', () => {
+    expect(
+      isSameConfiguration(
+        { ...configuration, deadManS: 600 },
+        { ...configuration, deadManS: null },
+      ),
+    ).toBe(false);
+  });
+
+  it('reads an absent dead-man as none, as a page older than it sends', () => {
+    expect(
+      isSameConfiguration(configuration, { ...configuration, deadManS: null }),
+    ).toBe(true);
   });
 });

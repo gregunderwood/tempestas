@@ -224,7 +224,8 @@ are one such state: `holdReportRequests` in `apps/web-e2e/src/support/held-repor
 leaves every report request unanswered, and `playwright.screenshots.config.ts` runs
 `src/screenshots/held-report-loading.shoot.ts` to shoot each report tab at both widths. Another,
 `dashboard-quiet-probes.shoot.ts`, shoots the dashboard with the fixture's two quiet probes on its
-status banner. Name the script to run only one:
+status banner, and `node-dead-man-older-agent.shoot.ts` the page of a node whose agent is too old to be
+sent a dead-man. Name the script to run only one:
 
 ```bash
 cd apps/web-e2e

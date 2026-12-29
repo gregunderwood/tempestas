@@ -19,6 +19,11 @@
       "card": "Claim the relay lines",
       "narration": "Each load the box drives becomes a device: the pin its relay is on, what on means for that relay, and what the load does if the box is cut off from the server. Send the lines to the box, which confirms it holds them, then switch each load on and off once from the Devices page, and leave it off until the rules are set.",
       "clips": ["demos/claim-the-relay-lines/claim-the-relay-lines.mp4"]
+    },
+    {
+      "card": "Keep the pumphouse from freezing",
+      "narration": "The pumphouse's heater and heat tape are what keep its pipes from freezing, so both come on when their box is cut off from the server. A short Wi-Fi drop should not switch them, though. Set the box to hold them as they are for ten minutes first, read what each one will do, and send it. The page says ten minutes only once the box reports it.",
+      "clips": ["demos/set-the-dead-man/set-the-dead-man.mp4"]
     }
   ]
 }

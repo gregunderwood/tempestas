@@ -307,6 +307,18 @@ Its scenes are shared with the stack walkthrough `claim-the-relay-lines-on-the-s
 so the stack exercises every step the box's clip records. Disconnect every load before recording
 it: it switches each line on and off once.
 
+Chapter 8 opens with `set-the-dead-man`, which claims the pumphouse's heater and heat tape, on while
+cut off, and sets their node to hold for 10 minutes. That node is another box joined to the dev box's
+server, so the address does not name it; `TEMPESTAS_DEMO_NODE` does, and the demo refuses to start
+without it:
+
+```bash
+TEMPESTAS_DEMO_NODE=<node slug> ptah walkthrough --local --box http://taldain:7000 set-the-dead-man
+```
+
+Its scenes are shared with the stack walkthrough `set-the-dead-man-on-the-stack`, in
+[../apps/web-e2e/src/support/set-the-dead-man.ts](../apps/web-e2e/src/support/set-the-dead-man.ts).
+
 ## Comparing scenarios
 
 A rule or control change is shown by what it does to the equipment: the same

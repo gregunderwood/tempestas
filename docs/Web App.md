@@ -25,6 +25,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
 - [../apps/web/src/app/features/nodes/node-configuration-card.ts](../apps/web/src/app/features/nodes/node-configuration-card.ts) / [node-configuration-view.ts](../apps/web/src/app/features/nodes/node-configuration-view.ts) — a node's sensor and relay lines, the confirmed send, and its words, pure
+- [../apps/web/src/app/features/nodes/hold-time-dialog.ts](../apps/web/src/app/features/nodes/hold-time-dialog.ts) / [hold-time-words.ts](../apps/web/src/app/features/nodes/hold-time-words.ts) — how long a node holds its relays after losing the server, and its words, pure
 - [../apps/web/src/app/features/nodes/sensor-settings-dialog.ts](../apps/web/src/app/features/nodes/sensor-settings-dialog.ts) / [sensor-settings-form.ts](../apps/web/src/app/features/nodes/sensor-settings-form.ts) — a node's sensor settings, showing only what the chosen sensor reads
 - [../apps/web/src/app/features/sensors/sensors-page.ts](../apps/web/src/app/features/sensors/sensors-page.ts) — every sensor's offsets, set by hand, cleared, and the recent changes
 - [../apps/web/src/app/features/sensors/calibration-flow.ts](../apps/web/src/app/features/sensors/calibration-flow.ts) — calibrating in one medium: choose, average, review, confirm
@@ -321,6 +322,18 @@ line claimed, changed, kept or released, and warns:
 - applying any change restarts the agent, so every claimed line goes to its cut-off state, on or off
   as chosen, and a load turned off waits out its on delay. Each device with rules off is named with
   the state the restart leaves it in, since nothing switches it back.
+
+**Hold time**, beside the relay lines, is the node's dead-man: how long it keeps each relay as it is
+after losing the server. The time shown is only ever the one the node reports, or the 30 s an agent
+too old to report one is known to run. Under it the card says when nobody has chosen a time, when
+one is chosen but not sent, and when one was sent but the node refused it, did not answer or does
+not report it yet. When no time is chosen here and the node reports another, it says the next send
+puts the node back to the default. **Set hold time** opens a dialog in minutes and seconds, both
+blank for the default, and saves `deadManS` without sending. The confirmation gives the new time and
+the old one, names what each load then does, and the restart warning above still applies: any send,
+this one too, passes every line through its cut-off level. A follower cannot set it, and an agent
+before contract 1.7 is offered no button, only what it will really do and that it needs updating.
+Each send in the list says the time it carried.
 
 The request carries exactly what the card showed, and the confirmation goes away if that changes,
 so the server's `409 CONFIGURATION_CHANGED` is a backstop, not the usual path. Then the card says

@@ -30,6 +30,7 @@ export function configurationSend(
     revision: 1,
     sensor: { kind: 'scd4x' },
     lines: [{ pin: 20, failsafe: 1 }],
+    deadManS: null,
     outcome: NodeConfigurationOutcome.Accepted,
     reason: null,
     refusedPins: [],
@@ -47,6 +48,7 @@ export function configurationSummary(
     takesConfig: true,
     sensor: { kind: 'scd4x' },
     lines: [configurationLine()],
+    deadMan: { chosenS: null, runningS: 30, isSettable: true },
     ...overrides,
   };
 }

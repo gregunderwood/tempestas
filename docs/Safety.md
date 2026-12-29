@@ -222,9 +222,11 @@ the leader's login can do, so the node holds these lines itself:
 - **No line without a chosen failsafe level.** There is no default, because a heater or exhaust fan
   failing on or off is a real choice in winter.
 - **No setting that weakens the node's own guards.** The sample interval is the main loop's tick,
-  where the dead-man is checked, so it must be from 5 to 15 s; offsets and altitudes are bounded
+  where the dead-man is checked, so it must be from 5 to 15 s; a dead-man sent from the leader must
+  be a whole number of seconds from 30 to 900; offsets and altitudes are bounded
   and finite; a simulated sensor is refused on a production node, whose rules would act on its
-  invented readings. `agent.toml` is held to the same limits.
+  invented readings. `agent.toml` is held to the same limits, except for its dead-man, which loads
+  as it always has: that file is written on the box by a person.
 - **`agent.toml` wins.** A box configured by hand refuses every configuration from the leader.
 - **Applied whole, kept locally, never in a loop at start.** An accepted configuration is saved
   before the agent restarts into it, and a reboot with the server down claims the saved lines at
@@ -372,6 +374,22 @@ The burner wears two hats. By day it is enrichment and failing it off costs noth
 the heat source and failing it off on a cold night is how plants die. The dead-man cannot tell which
 mode it is in without the brain that just died — but it _can_ read a clock, so it applies the same
 night window locally and holds longer at night before dropping the line.
+
+**One time per node, set from the web app.** A Linux node on the leader's settings runs the dead-man
+its last accepted configuration carried, or the agent's default of 30 s when it carried none. The
+node's page calls it the hold time. It bounds one thing only: how long lines stay as they were with
+nobody in control. So it has a ceiling, 15 minutes, past which a load left on is unattended rather
+than riding out an outage, and a floor of the agent's default, under which a server restart would
+switch loads. The sample interval is when the agent looks, so the lines move up to one interval after the
+time is up.
+
+- **The page shows only what the node reports it runs.** The time chosen, the time sent and the time in
+  force are told apart, and the first two are never shown as the third.
+- **An agent before contract 1.7 is never sent one.** It would ignore the field, answer `accepted`
+  and still act after 30 s. The leader refuses to save one for such a node
+  (`409`), and leaves out one saved before a rollback, and the page says 30 s is what the node will do.
+- **A rolled-back agent runs its default.** The saved settings keep the dead-man under a name an older
+  agent does not read, so it runs the 30 s the page then shows, never a time it does not report.
 
 The server's own `offline` status does **not** trip it early. Every deploy restarts the server, and
 failing safe on each one cycled the heaters and left a divergence in the morning report. A node
