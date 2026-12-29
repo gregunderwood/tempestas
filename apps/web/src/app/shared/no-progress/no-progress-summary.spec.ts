@@ -48,6 +48,17 @@ describe('summarizeNoProgress', () => {
     expect(line.change).toBe('CO₂ has risen only 4 ppm in the last 5 min');
   });
 
+  it('blames the cold only by night, since cold does not lower CO2', () => {
+    const [nightLine] = summarizeNoProgress(statusWith([noProgress()]));
+    const [dayLine] = summarizeNoProgress(
+      statusWith([noProgress({ metric: 'co2', risenBy: 4.4 })]),
+    );
+    expect(nightLine.possibleCauses).toContain('the cold');
+    expect(dayLine.possibleCauses).toBe(
+      'Its flame may be out, or a door left open',
+    );
+  });
+
   it('gives each zone its own line', () => {
     const lines = summarizeNoProgress(
       statusWith([

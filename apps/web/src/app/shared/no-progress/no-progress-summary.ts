@@ -10,6 +10,7 @@ export interface NoProgressLine {
   headline: string;
   turnedOnAt: string;
   change: string;
+  possibleCauses: string;
 }
 
 const METRIC_NAMES: Readonly<Record<RisingMetric, string>> = {
@@ -27,6 +28,12 @@ const CHANGE_AMOUNTS: Readonly<
 > = {
   co2: (change) => `${Math.round(change)} ppm`,
   temperature: (change) => `${change.toFixed(1)} °C`,
+};
+
+const POSSIBLE_CAUSES: Readonly<Record<RisingMetric, string>> = {
+  co2: 'Its flame may be out, or a door left open',
+  temperature:
+    'Its flame may be out, a door left open, or the cold more than it can make up',
 };
 
 // Mirrors the windows in the server's PROGRESS_THRESHOLDS, which the web cannot import.
@@ -47,6 +54,7 @@ function describeNoProgress(control: NoProgressControl): NoProgressLine {
     headline: `${control.zoneName}: ${labelRole(control.role)} running without ${MISSING_EFFECTS[control.metric]}`,
     turnedOnAt: control.turnedOnAt,
     change: describeChange(control.metric, control.risenBy),
+    possibleCauses: POSSIBLE_CAUSES[control.metric],
   };
 }
 
