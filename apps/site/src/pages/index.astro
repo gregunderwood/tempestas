@@ -1,0 +1,390 @@
+---
+import '@fontsource-variable/schibsted-grotesk';
+import '../styles/palette.css';
+import '../styles/home.css';
+import { Image } from 'astro:assets';
+import dashboard from '../assets/dashboard.png';
+import zones from '../assets/zones.png';
+import ColdNight from '../components/ColdNight.astro';
+import {
+  COMMERCIAL_LICENCE_URL,
+  LICENCE_URL,
+  RELEASES_URL,
+  REPOSITORY_URL,
+  TRY_IT_PATH,
+} from '../lib/links';
+
+const TITLE = 'tempestas: a greenhouse controller that expects things to fail';
+const DESCRIPTION =
+  'Tempestas reads temperature, humidity and CO₂ and switches heaters, fans and lights by each zone’s rules. It runs on Raspberry Pis in your own greenhouse.';
+
+const FAILURES = [
+  {
+    happens: 'A sensor goes quiet',
+    response:
+      'Each device holds, goes on or goes off, whichever its rule says. A warning stays on every page until readings return.',
+  },
+  {
+    happens: 'A box loses its controller',
+    response:
+      'Its relays go to the safe position you chose for each one. For a frost heater, that can be on.',
+  },
+  {
+    happens: 'A box drops off the network',
+    response:
+      'Its equipment shows as unknown, not off. Nobody is told a burner is idle on a guess.',
+  },
+  {
+    happens: 'A box comes back',
+    response:
+      'It is never handed an old command. Its rules decide again from fresh readings.',
+  },
+  {
+    happens: 'The CO₂ sensor dies',
+    response:
+      'No reading is never treated as zero, so the generator does not run all day chasing it.',
+  },
+  {
+    happens: 'A strange box appears',
+    response:
+      'It is ignored until you approve it. It cannot send a reading that starts a heater.',
+  },
+];
+---
+
+<!doctype html>
+<html lang="en-CA">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{TITLE}</title>
+    <meta name="description" content={DESCRIPTION} />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" href="/favicon.ico" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:title" content={TITLE} />
+    <meta property="og:description" content={DESCRIPTION} />
+    <meta property="og:image" content={new URL(dashboard.src, Astro.site)} />
+    <meta name="theme-color" content="#001b3f" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="hero band">
+      <nav aria-label="Main">
+        <a class="name" href="/">tempestas</a>
+        <a href={TRY_IT_PATH}>Try it</a>
+        <a href={REPOSITORY_URL}>GitHub</a>
+      </nav>
+      <div class="pitch">
+        <h1>The greenhouse controller that expects things to fail</h1>
+        <div>
+          <p>
+            Tempestas reads temperature, humidity and CO₂, and switches heaters,
+            fans and lights by each zone’s rules. It runs on Raspberry Pis in
+            your own greenhouse, with no cloud account.
+          </p>
+          <a class="action" href={TRY_IT_PATH}>Try it with no hardware</a>
+        </div>
+      </div>
+      <ColdNight />
+    </header>
+
+    <main id="main">
+      <section class="section band">
+        <h2>See what it sees, and why it acted</h2>
+        <p>
+          The dashboard runs in a browser on your own network. Every rule shows what it decided and the reading behind it.
+        </p>
+        <Image
+          class="screen"
+          src={dashboard}
+          alt="The dashboard: all zones running normally, each rule’s reading and decision, and two boxes with live temperature, humidity and CO₂."
+          widths={[640, 1200, 2000]}
+          sizes="(min-width: 76rem) 72rem, 92vw"
+          loading="eager"
+        />
+        <p class="note">Shown on the built-in simulator, not a real greenhouse.</p>
+      </section>
+
+      <section class="section band failures">
+        <h2>What happens when something breaks</h2>
+        <p>
+          A greenhouse can lose its crop in one cold night, and a burner left on
+          is worse. So the failures were designed first.
+        </p>
+        <dl>
+          {
+            FAILURES.map((failure) => (
+              <div>
+                <dt>{failure.happens}</dt>
+                <dd>{failure.response}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p class="limit">
+          <strong>What software cannot do.</strong> While a box has no power, or
+          is still starting, its relays do what their wiring makes them do. Keep
+          an independent thermostat on any heat your plants depend on, and have a
+          licensed electrician do the mains wiring.
+        </p>
+      </section>
+
+      <section class="section band zones">
+        <div>
+          <h2>One system for every space you heat</h2>
+          <p>
+            A zone is one body of air with its own rules: a greenhouse, a
+            pumphouse, a crawlspace. A sensor at one end can decide what a fan at
+            the other end does.
+          </p>
+          <h3>What it runs on</h3>
+          <ul>
+            <li>Raspberry Pi boxes, from the Zero W to the Pi 5, and the Pico W</li>
+            <li>
+              Sensirion SCD4x sensors for temperature, humidity and CO₂, and
+              DS18B20 temperature probes
+            </li>
+            <li>Relays wired to a box’s pins</li>
+          </ul>
+        </div>
+        <Image
+          class="screen"
+          src={zones}
+          alt="The zones page: a greenhouse and a pumphouse side by side, each with its last 24 hours, its sensors and what each rule decided."
+          widths={[480, 900, 1600]}
+          sizes="(min-width: 60rem) 40rem, 92vw"
+          loading="eager"
+        />
+      </section>
+
+      <section class="section band status">
+        <h2>Where it stands</h2>
+        <p>
+          Tempestas is early and built by one person. The author’s own
+          greenhouse is being set up again from scratch, the way a new user would do it, so for now tempestas reads that greenhouse and switches nothing in it.
+        </p>
+        <div class="columns">
+          <div>
+            <h3>Works today</h3>
+            <ul>
+              <li>Live readings, history and reports</li>
+              <li>Zones, devices and sensor calibration from the web app</li>
+              <li>Signed packages, and upgrades from the web app</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Still being built</h3>
+            <ul>
+              <li>Choosing a zone’s rules in the web app</li>
+              <li>Alerts on your phone</li>
+              <li>A second controller that takes over from the first</li>
+              <li>A step-by-step install guide</li>
+            </ul>
+          </div>
+        </div>
+        <p>
+          <a href={RELEASES_URL}>See what each release added</a>
+        </p>
+      </section>
+
+      <section class="section band licence">
+        <h2>Free for your own sites</h2>
+        <p>
+          The source is public. You can read it, change it and run your own
+          greenhouses on it at no charge, including a business’s. It is source
+          available, not open source: selling tempestas itself, as a service or
+          with hardware, can need a{' '}
+          <a href={COMMERCIAL_LICENCE_URL}>commercial licence</a>. The{' '}
+          <a href={LICENCE_URL}>Business Source License 1.1</a> is what counts.
+        </p>
+      </section>
+    </main>
+
+    <footer class="band">
+      <p>
+        <em>Tempestas</em> was the Roman goddess of storms and weather.
+      </p>
+      <p>© 2026 Greg Underwood</p>
+    </footer>
+  </body>
+</html>
+
+<style>
+  .hero {
+    padding-block: 1.5rem clamp(2.5rem, 6vw, 4.5rem);
+    background: linear-gradient(165deg, var(--night-deep), var(--night) 55%, var(--dusk));
+    color: #fff;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1.75rem;
+  }
+
+  nav a {
+    padding-block: 0.5rem;
+    color: var(--moonlight);
+    text-decoration: none;
+  }
+
+  nav a:hover {
+    text-decoration: underline;
+  }
+
+  .name {
+    margin-inline-end: auto;
+    color: #fff;
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .pitch {
+    display: grid;
+    gap: 1.75rem 4rem;
+    align-items: end;
+    padding-block: clamp(3rem, 8vw, 6rem) clamp(2.5rem, 5vw, 4rem);
+  }
+
+  h1 {
+    font-size: clamp(2.4rem, 1.5rem + 4.2vw, 4.6rem);
+    font-weight: 750;
+    letter-spacing: -0.035em;
+    line-height: 1;
+  }
+
+  .pitch p {
+    max-width: 46ch;
+    color: var(--moonlight);
+    font-size: 1.15rem;
+  }
+
+  .action {
+    display: inline-block;
+    margin-block-start: 1.5rem;
+    padding: 0.8rem 1.4rem;
+    border-radius: 0.5rem;
+    background: var(--ember);
+    color: var(--night-deep);
+    font-weight: 650;
+    text-decoration: none;
+  }
+
+  .action:hover {
+    background: #ffb575;
+  }
+
+  .screen {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-block-start: 2.5rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+  }
+
+  .note {
+    margin-block-start: 0.75rem;
+    color: var(--quiet);
+    font-size: 0.95rem;
+  }
+
+  dl {
+    margin-block-start: 2.5rem;
+    border-block-end: 1px solid var(--line);
+  }
+
+  dl > div {
+    display: grid;
+    gap: 0.25rem 3rem;
+    padding-block: 1.25rem;
+    border-block-start: 1px solid var(--line);
+  }
+
+  dt {
+    font-size: 1.2rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+
+  dd {
+    max-width: 62ch;
+    color: var(--quiet);
+  }
+
+  .limit {
+    max-width: 68ch;
+    margin-block-start: 2rem;
+    padding: 1.25rem 1.5rem;
+    border-radius: 0.75rem;
+    background: light-dark(#ffe9d4, #3a2413);
+  }
+
+  .zones {
+    display: grid;
+    gap: 2rem 4rem;
+    align-items: center;
+  }
+
+  .zones p {
+    margin-block-start: 1rem;
+    color: var(--quiet);
+  }
+
+  .zones .screen {
+    margin-block-start: 0;
+  }
+
+  .zones h3 {
+    margin-block-start: 2rem;
+  }
+
+  ul {
+    padding-inline-start: 1.2rem;
+    margin-block-start: 0.75rem;
+  }
+
+  li + li {
+    margin-block-start: 0.4rem;
+  }
+
+  .columns {
+    display: grid;
+    gap: 2rem 4rem;
+    margin-block: 2.5rem 2rem;
+  }
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem 2rem;
+    margin-block-start: var(--section-gap);
+    padding-block: 2rem;
+    border-block-start: 1px solid var(--line);
+    color: var(--quiet);
+    font-size: 0.95rem;
+  }
+
+  @media (min-width: 60rem) {
+    .pitch {
+      grid-template-columns: 1.35fr 1fr;
+    }
+
+    dl > div {
+      grid-template-columns: 18rem 1fr;
+    }
+
+    .zones {
+      grid-template-columns: 1fr 1.4fr;
+    }
+
+    .columns {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+</style>
