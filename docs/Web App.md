@@ -357,7 +357,9 @@ and puts each at its cut-off state, the hold time does not cover a reboot, and e
 level is not in place is named. For the box tempestas itself runs on, it says every other node holds
 its relays as they are for its own hold time, up to 15 minutes, and then cuts them off. When the node's helper refused, the card
 says why and does not say a reboot is needed. On a node that takes none of this, such as a MicroPython
-one or an older agent, it says so. See [Nodes](Infrastructure/Nodes.md#its-board-and-rebooting-it).
+one or an older agent, it says so. When such a node was given boot levels before, as after a roll back
+of its agent, this card and the send's confirmation warn that the Pi keeps them, and name each line
+that differs from them. See [Nodes](Infrastructure/Nodes.md#its-board-and-rebooting-it).
 
 For DS18B20 probes the sensor dialog lists the probes the node found, by id and with a live
 temperature, to be named: warming one in the hand shows which it is. One left with no name is not

@@ -38,6 +38,7 @@ import {
   buildIntendedConfiguration,
   findRunningSend,
   findSendRefusal,
+  findStrandedBootLevels,
   isAwaitedAnswer,
   isUnanswered,
   isUpToDate,
@@ -60,6 +61,7 @@ export interface ConfigurationCandidate {
 
 interface SendHistory {
   lastSend: NodeConfigurationEntity | null;
+  /** Newest first. */
   sendsById: Map<string, NodeConfigurationEntity>;
 }
 
@@ -143,10 +145,9 @@ export class NodeConfigurationsService
       candidates.map(({ node, isOnline }) => {
         const lines = buildConfigurationLines(devicesByNode.get(node.id) ?? []);
         const history = histories.get(node.id);
-        const runningSend = findRunningSend(
-          node,
-          history?.sendsById ?? new Map(),
-        );
+        const sendsById: SendHistory['sendsById'] =
+          history?.sendsById ?? new Map();
+        const runningSend = findRunningSend(node, sendsById);
         const summary: NodeConfigurationSummary = {
           takesConfig: node.takesConfig,
           runningRevision: node.configRevision,
@@ -155,6 +156,7 @@ export class NodeConfigurationsService
           lines,
           deadMan: readDeadMan(node),
           boardSettings: readBoardSettings(node),
+          strandedBootLevels: findStrandedBootLevels(node, sendsById.values()),
           cannotSendBecause:
             findSendRefusal(node, lines, {
               isLeader: this.hardware.isLeader,

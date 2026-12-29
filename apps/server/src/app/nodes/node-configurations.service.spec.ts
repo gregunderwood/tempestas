@@ -826,6 +826,89 @@ describe('NodeConfigurationsService board settings', () => {
     expect(summary).toMatchObject({ isUpToDate: true, boardSettings: null });
   });
 
+  describe('boot levels a node can no longer change', () => {
+    const GIVEN_LEVELS = [{ pin: 20, level: 1 }];
+
+    async function sendWithBuses(node?: Partial<NodeEntity>) {
+      const board = makeBoardService(node);
+      await board.service.send('taldain-uuid', {
+        ...CONFIRMED,
+        boardSettings: BUSES,
+      });
+      const [rolledBackNode] = board.nodes;
+      return {
+        ...board,
+        rollBackTo(contractMinor: number) {
+          rolledBackNode.capabilities = capabilitiesOnMinor(contractMinor);
+          rolledBackNode.board = readBoardFromHello(contractMinor);
+        },
+        readStrandedLevels: async () =>
+          (
+            await board.service.summarize([
+              { node: rolledBackNode, isOnline: true },
+            ])
+          ).get('taldain-uuid')?.strandedBootLevels,
+      };
+    }
+
+    it('names what an accepted send gave the boot file, once the agent rolls itself back to 1.7', async () => {
+      const { answer, rollBackTo, readStrandedLevels } = await sendWithBuses();
+      await answer();
+      expect(await readStrandedLevels()).toEqual([]);
+
+      rollBackTo(7);
+
+      expect(await readStrandedLevels()).toEqual(GIVEN_LEVELS);
+    });
+
+    it('still names them after a send that carried no board settings', async () => {
+      const { service, sendRows, answer, rollBackTo, readStrandedLevels } =
+        await sendWithBuses();
+      await answer();
+      rollBackTo(7);
+
+      await service.send('taldain-uuid', CONFIRMED);
+
+      expect(sendRows).toHaveLength(2);
+      expect(await readStrandedLevels()).toEqual(GIVEN_LEVELS);
+    });
+
+    it('counts a send whose answer was lost when the node names it', async () => {
+      const { reportRunningFirstSend, rollBackTo, readStrandedLevels } =
+        await sendWithBuses();
+      rollBackTo(7);
+      expect(await readStrandedLevels()).toEqual([]);
+
+      reportRunningFirstSend();
+
+      expect(await readStrandedLevels()).toEqual(GIVEN_LEVELS);
+    });
+
+    it('names none from a send the node refused', async () => {
+      const { answer, rollBackTo, readStrandedLevels } = await sendWithBuses();
+      await answer({ accepted: false, reason: 'no such pin' });
+
+      rollBackTo(7);
+
+      expect(await readStrandedLevels()).toEqual([]);
+    });
+
+    it('names none for a node that never had board settings', async () => {
+      const { service, nodes, answer } = makeBoardService({
+        capabilities: capabilitiesOnMinor(7),
+        board: null,
+      });
+      await service.send('taldain-uuid', CONFIRMED);
+      await answer();
+
+      const summary = (
+        await service.summarize([{ node: nodes[0], isOnline: true }])
+      ).get('taldain-uuid');
+
+      expect(summary?.strandedBootLevels).toEqual([]);
+    });
+  });
+
   it('sends the buses a person confirmed, and keeps them with the send', async () => {
     const { service, sendRows, sendNodeConfig } = makeBoardService();
 

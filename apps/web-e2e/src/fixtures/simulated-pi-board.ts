@@ -64,6 +64,7 @@ function buildSentConfiguration(now: Date): NodeConfigurationSummary {
     lines: LINES,
     deadMan: { chosenS: null, runningS: DEFAULT_DEAD_MAN_S, isSettable: true },
     boardSettings: BOARD_SETTINGS,
+    strandedBootLevels: [],
     cannotSendBecause: null,
     lastSend: send,
     runningSend: send,

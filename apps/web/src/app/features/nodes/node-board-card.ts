@@ -30,6 +30,7 @@ import {
   listBootLevels,
   listProbes,
 } from './node-board-view';
+import { StrandedBootLevels } from './stranded-boot-levels';
 
 interface PendingReboot extends NodeRebootRequest {
   nodeId: string;
@@ -43,6 +44,7 @@ interface PendingReboot extends NodeRebootRequest {
     MatButtonModule,
     MatCardModule,
     MatProgressBarModule,
+    StrandedBootLevels,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -57,6 +59,7 @@ interface PendingReboot extends NodeRebootRequest {
         @if (missingBoardReason(); as reason) {
           <p class="quiet">{{ reason }}</p>
         }
+        <temp-stranded-boot-levels [node]="node()" />
         @if (node().board; as board) {
           @if (board.problem; as problem) {
             <p class="problem" role="alert">

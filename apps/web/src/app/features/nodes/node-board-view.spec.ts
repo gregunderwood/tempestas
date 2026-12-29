@@ -1,4 +1,8 @@
-import { BoardBus, NodeKind } from '@tempestas/domain';
+import {
+  BoardBus,
+  NodeKind,
+  type NodeConfigurationLine,
+} from '@tempestas/domain';
 import {
   boardReport,
   configurableNode,
@@ -16,6 +20,7 @@ import {
   listBoardChanges,
   listBootLevels,
   listProbes,
+  listStrandedLevelDifferences,
 } from './node-board-view';
 
 const ONE_WIRE_ON_17 = { isI2cOn: false, oneWirePin: 17 };
@@ -36,6 +41,51 @@ describe('why a node shows no board', () => {
       explainFixedSettings(boardReport({ takesSettings: false })),
     ).toContain('changed on the node itself');
     expect(explainFixedSettings(boardReport())).toBeNull();
+  });
+});
+
+describe('boot levels a node can no longer change', () => {
+  const differencesFor = (lines: NodeConfigurationLine[]) =>
+    listStrandedLevelDifferences(
+      configurationSummary({ strandedBootLevels: [FAN_HELD_HIGH], lines }),
+    );
+
+  it('names nothing while each line still has the level it was given', () => {
+    expect(differencesFor([configurationLine()])).toEqual([]);
+  });
+
+  it('names a line whose cut-off choice has changed since', () => {
+    expect(
+      differencesFor([
+        configurationLine({ isOnWhenCutOff: true, failsafe: 0 }),
+      ]),
+    ).toEqual([
+      'Exhaust Fan (BCM 20): held high at every boot, not low, its cut-off level.',
+    ]);
+    expect(
+      differencesFor([
+        configurationLine({ isOnWhenCutOff: null, failsafe: null }),
+      ]),
+    ).toEqual([
+      'Exhaust Fan (BCM 20): held high at every boot, and its cut-off choice is not made.',
+    ]);
+  });
+
+  it('names both pins of a line that moved', () => {
+    expect(differencesFor([configurationLine({ pin: 21 })])).toEqual([
+      'Exhaust Fan (BCM 21): nothing holds it while the Pi boots.',
+      'BCM 20: still held high at every boot, though no device here uses it now.',
+    ]);
+  });
+
+  it('names the pin of a line that was removed', () => {
+    expect(differencesFor([])).toEqual([
+      'BCM 20: still held high at every boot, though no device here uses it now.',
+    ]);
+  });
+
+  it('names nothing on a node that never had board settings', () => {
+    expect(listStrandedLevelDifferences(configurationSummary())).toEqual([]);
   });
 });
 

@@ -2,6 +2,7 @@ import type { GpioLevel } from '../devices/device.model';
 import {
   isSameBoardSettings,
   type BoardSettings,
+  type BootLevel,
 } from './board-settings.model';
 import type {
   NodeConfigLine,
@@ -77,6 +78,8 @@ export interface NodeConfigurationSummary {
   deadMan: NodeDeadMan;
   /** Null for a node that takes no board settings. */
   boardSettings: BoardSettings | null;
+  /** Levels the boot file was last given and the node can no longer change, as after a roll back; empty otherwise. */
+  strandedBootLevels: BootLevel[];
   /** Why the configuration cannot be sent now; null when it can. */
   cannotSendBecause: string | null;
   lastSend: NodeConfigurationSend | null;
@@ -103,6 +106,7 @@ export const NO_CONFIGURATION_SUMMARY: NodeConfigurationSummary = {
   lines: [],
   deadMan: { chosenS: null, runningS: null, isSettable: false },
   boardSettings: null,
+  strandedBootLevels: [],
   cannotSendBecause: null,
   lastSend: null,
   runningSend: null,

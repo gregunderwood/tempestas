@@ -12,6 +12,7 @@ import {
   isOnContract,
   isSameConfiguration,
   type BoardSettings,
+  type BootLevel,
   type NodeConfigSensor,
   type NodeConfigurationLine,
   type NodeConfigurationRequest,
@@ -220,6 +221,30 @@ export function findRunningSend(
   const send = sendsById.get(node.configId);
   if (!send || send.revision !== node.configRevision) return null;
   return send;
+}
+
+/** What the boot file was last given, for a node whose agent now writes none of it. */
+export function findStrandedBootLevels(
+  node: NodeEntity,
+  sendsNewestFirst: Iterable<NodeConfigurationEntity>,
+): BootLevel[] {
+  if (node.board?.takesSettings) return [];
+  for (const send of sendsNewestFirst) {
+    if (send.boardSettings === null || !wasTakenByNode(node, send)) continue;
+    return send.lines.map(({ pin, failsafe }) => ({ pin, level: failsafe }));
+  }
+  return [];
+}
+
+// A node that names the send took it, even when its answer was lost.
+function wasTakenByNode(
+  node: NodeEntity,
+  send: NodeConfigurationEntity,
+): boolean {
+  return (
+    send.outcome === NodeConfigurationOutcome.Accepted ||
+    send.id === node.configId
+  );
 }
 
 export function isUpToDate(

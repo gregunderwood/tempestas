@@ -174,6 +174,47 @@ export function listBoardChanges(
   ];
 }
 
+/** What the boot file still says differently from the page, on a node that can no longer write it. */
+export function listStrandedLevelDifferences(
+  summary: NodeConfigurationSummary,
+): string[] {
+  const { strandedBootLevels, lines } = summary;
+  if (strandedBootLevels.length === 0) return [];
+  const linePins = new Set(lines.map((line) => line.pin));
+  return [
+    ...lines.flatMap((line) =>
+      describeStrandedLine(
+        line,
+        strandedBootLevels.find((held) => held.pin === line.pin),
+      ),
+    ),
+    ...strandedBootLevels
+      .filter((held) => !linePins.has(held.pin))
+      .map(describeLevelWithNoDevice),
+  ];
+}
+
+function describeStrandedLine(
+  line: NodeConfigurationLine,
+  held: BootLevel | undefined,
+): string[] {
+  const subject = `${line.deviceName} (BCM ${line.pin})`;
+  if (!held) {
+    return [`${subject}: nothing holds it while the Pi boots.`];
+  }
+  if (held.level === line.failsafe) return [];
+  const heldLevel = `${subject}: held ${LEVEL_NAMES[held.level]} at every boot`;
+  return [
+    line.failsafe === null
+      ? `${heldLevel}, and its cut-off choice is not made.`
+      : `${heldLevel}, not ${LEVEL_NAMES[line.failsafe]}, its cut-off level.`,
+  ];
+}
+
+function describeLevelWithNoDevice({ pin, level }: BootLevel): string {
+  return `BCM ${pin}: still held ${LEVEL_NAMES[level]} at every boot, though no device here uses it now.`;
+}
+
 export function isBootLevelInPlace(
   board: BoardReport | null,
   line: NodeConfigurationLine,

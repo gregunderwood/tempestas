@@ -379,7 +379,14 @@ A reboot opens that window on purpose, so ordering one is guarded like a command
 and the leader sends it neither. It never reads the saved ones, and its lines and dead-man load as
 before; before 1.7 the dead-man is the default too. What the helper wrote stays in `config.txt`,
 which nothing then keeps in step. If a line's failsafe changes on such a node, its boot level is the
-old one until the agent is updated and the configuration sent again, so update it first.
+old one until the agent is updated and the configuration sent again, so update it first. The node page
+says so on the Board card and before each send, and names every line whose pin or cut-off level is not
+what the boot file was last given, a removed or moved one too. Two limits:
+
+- **A leader that was itself rolled back cannot warn.** It runs the older code, which knows nothing of
+  boot levels, so a line changed there is a boot level left wrong with no word on any page.
+- **A leader knows only the sends in its own database.** A promoted follower, or a server whose
+  database was rebuilt, cannot warn of levels another one had written.
 
 ## Three layers of run-time protection
 

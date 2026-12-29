@@ -44,6 +44,7 @@ import {
   listRunsWhileUnclaimedNames,
   runsSettingsFromElsewhere,
 } from './node-configuration-view';
+import { StrandedBootLevels } from './stranded-boot-levels';
 
 interface PendingConfirmation {
   nodeId: string;
@@ -60,6 +61,7 @@ export const SHOWN_SEND_COUNT = 5;
     MatButtonModule,
     MatCardModule,
     MatProgressBarModule,
+    StrandedBootLevels,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -162,6 +164,7 @@ export const SHOWN_SEND_COUNT = 5;
                   <li>{{ holdTime }}</li>
                 }
               </ul>
+              <temp-stranded-boot-levels [node]="node()" />
               @if (unusedHoldTime(); as unused) {
                 <p class="caution">{{ unused }}</p>
               }

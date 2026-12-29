@@ -96,6 +96,20 @@ describe('NodeBoardCard', () => {
     expect(findButton('Edit board')).toBeUndefined();
   });
 
+  it('warns that a node rolled back to an older agent keeps its last boot levels', () => {
+    const { card, setInput } = renderCard(
+      configurableNode({ strandedBootLevels: [{ pin: 20, level: 0 }] }),
+    );
+
+    expect(card.textContent).toContain('keeps the boot levels it was');
+    expect(card.textContent).toContain(
+      'Exhaust Fan (BCM 20): held low at every boot, not high',
+    );
+
+    setInput('node', configurableNode());
+    expect(card.textContent).not.toContain('keeps the boot levels it was');
+  });
+
   it('asks before it reboots, and says the relays are unsupervised', () => {
     const { card, click, reboots } = renderCard(
       nodeWith({ isRebootNeeded: true }),

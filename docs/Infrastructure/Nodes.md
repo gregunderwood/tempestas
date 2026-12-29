@@ -280,7 +280,10 @@ settings for it and can be rebooted.
   the boot file, such as one for a new dead-man alone, leaves the file as it is and needs no reboot.
 - **On an agent rolled back to before contract 1.8** the choice is kept but left out of every send,
   as a dead-man is before 1.7, and does not make the node out of date. The boot file keeps the last
-  block written, so see [Safety](../Safety.md#rebooting-a-node-from-the-web) before changing its lines.
+  block written. `configuration.strandedBootLevels` lists its levels, from the newest send with board
+  settings that the node accepted or names in its hello, and is empty for a node that can write them
+  or was never sent any. The node page warns from it, so see
+  [Safety](../Safety.md#rebooting-a-node-from-the-web) before changing its lines.
 - **`POST /api/nodes/:id/reboot` answers `202`** once the order is on its way. Its body is the
   `hostBootId` the page showed, `null` when the board named none; without one it answers `400`, and
   one from an earlier boot is refused with `NODE_NOT_REBOOTABLE`. It is refused too with

@@ -96,6 +96,23 @@ describe('NodeConfigurationCard', () => {
     ]);
   });
 
+  it('warns before a send that will not change the boot levels an older agent left', () => {
+    const { card, findButton, render, setInput } = renderCard(
+      configurableNode({ strandedBootLevels: [{ pin: 21, level: 1 }] }),
+    );
+    expect(card.textContent).not.toContain('keeps the boot levels it was');
+
+    findButton('Send to node')?.click();
+    render();
+
+    expect(card.textContent).toContain('keeps the boot levels it was');
+    expect(card.textContent).toContain('BCM 21: still held high at every boot');
+
+    setInput('node', configurableNode());
+    expect(card.textContent).toContain('Send this to Greenhouse?');
+    expect(card.textContent).not.toContain('keeps the boot levels it was');
+  });
+
   it('warns that an active-low line runs while unclaimed, and that the agent restarts', () => {
     const { card, findButton, render } = renderCard(configurableNode());
 
