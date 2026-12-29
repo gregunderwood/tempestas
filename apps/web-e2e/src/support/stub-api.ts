@@ -17,6 +17,10 @@ const APPLY_TEMPLATE_PATH = /^\/api\/zones\/[^/]+\/template$/;
 export interface StubOptions {
   /** A follower refuses every change to policy, as the real server does. */
   isFollower?: boolean;
+  /** Answers these paths instead of the usual ones, or as well. */
+  responses?: ReadonlyMap<string, unknown>;
+  /** What the server answers when any template is applied to any zone. */
+  applyTemplateAnswer?: { status: number; json: unknown };
 }
 
 function buildResponsesByPath(nodes: Node[]): ReadonlyMap<string, unknown> {
@@ -46,7 +50,10 @@ export async function stubApi(
   nodes: Node[] = [buildNode()],
   options: StubOptions = {},
 ): Promise<void> {
-  const responsesByPath = buildResponsesByPath(nodes);
+  const responsesByPath = new Map([
+    ...buildResponsesByPath(nodes),
+    ...(options.responses ?? []),
+  ]);
   await page.route(API_URLS, (route) =>
     answer(route, responsesByPath, options),
   );
@@ -66,6 +73,10 @@ async function answer(
   }
   if (options.isFollower && APPLY_TEMPLATE_PATH.test(path)) {
     await refuseAsFollower(route);
+    return;
+  }
+  if (options.applyTemplateAnswer && APPLY_TEMPLATE_PATH.test(path)) {
+    await route.fulfill(options.applyTemplateAnswer);
     return;
   }
   const isStubbed = isGet && responsesByPath.has(path);
