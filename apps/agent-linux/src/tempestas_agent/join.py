@@ -82,7 +82,7 @@ def join(leader_url: str, code: str) -> None:
     say_how_the_broker_answered(login)
     restart_agent()
     print(
-        f"Joined. {login.node_id} shows on the leader's Nodes page, and drives no relay "
+        f"Joined. Look for {login.node_id} on the leader's Nodes page. It drives no relay "
         "until the leader sends its configuration."
     )
 

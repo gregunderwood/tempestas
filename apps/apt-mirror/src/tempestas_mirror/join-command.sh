@@ -15,6 +15,7 @@ join_this_box() {
   require_root
   require_join_code "$@"
   require_box_may_join
+  make_work_folder
   trust_archive_key
   add_release_source
   read_package_lists
@@ -64,10 +65,14 @@ refuse_box() {
   stop "this box cannot join, because $1. Nothing was changed. $CODE_NOT_USED To give the box up and join it afresh, see $START_OVER_GUIDE."
 }
 
+make_work_folder() {
+  work_folder="$(mktemp -d)" || stop "this box could not make a temporary folder. Nothing was changed. $CODE_NOT_USED $PASTE_AGAIN"
+  trap 'rm -rf "$work_folder"' EXIT
+}
+
 trust_archive_key() {
   say "Checking the leader's release key"
-  downloaded_key="$(mktemp)"
-  trap 'rm -f "$downloaded_key"' EXIT
+  downloaded_key="$work_folder/keyring.gpg"
   curl -fsS --max-time "$DOWNLOAD_SECONDS" -o "$downloaded_key" "$ARCHIVE_KEY_URL" ||
     stop "the leader's mirror did not hand over its release key from $ARCHIVE_KEY_URL. Nothing was changed. $CODE_NOT_USED Check that the leader is on. $PASTE_AGAIN"
   require_known_key "$downloaded_key" "the key the leader's mirror serves"
@@ -107,9 +112,14 @@ read_package_lists() {
 }
 
 install_agent() {
-  say "Installing the agent"
-  run_apt install -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold tempestas-agent ||
-    stop "apt could not install tempestas-agent; its reason is above. This box has the release key and the apt source. $CODE_NOT_USED Once that is put right, paste the same command again."
+  say "Installing the agent, which can take a few minutes"
+  install_log="$work_folder/install.log"
+  run_apt install -y -q -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+    tempestas-agent >"$install_log" 2>&1 ||
+    {
+      cat "$install_log" >&2
+      stop "apt could not install tempestas-agent; its reason is above. This box has the release key and the apt source. $CODE_NOT_USED Once that is put right, paste the same command again."
+    }
 }
 
 # Nothing here may read stdin: it carries the rest of this script.
