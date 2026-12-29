@@ -11,7 +11,7 @@ APT_LOCK_SECONDS=180
 CODE_NOT_USED="The code was not used."
 PASTE_AGAIN="Then paste the same command again."
 RENEW_SERVED_KEY="Press Sync now on the leader's System page, which writes both afresh."
-REPLACE_OLD_KEY="If you put that key there to check this leader, do not join it. If an older install left it, upgrade or remove tempestas-archive-keyring."
+REPLACE_OLD_KEY="If you put that key there to check this leader, do not join it. If an older install left it, upgrade or remove tempestas-archive-keyring, or delete the file if no package owns it."
 
 join_this_box() {
   require_root

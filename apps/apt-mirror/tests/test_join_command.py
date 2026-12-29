@@ -190,6 +190,7 @@ def test_a_box_that_trusts_another_key_keeps_it_and_stops(settings, tmp_path):
     assert "the key already on this box" in completed.stderr
     assert "The code was not used." in completed.stderr
     assert "upgrade or remove tempestas-archive-keyring" in completed.stderr
+    assert "delete the file if no package owns it" in completed.stderr
     assert "ran" not in completed.stdout
     assert other_key.read_text() == "another key"
     assert not (box / RELEASE_SOURCE).exists()
