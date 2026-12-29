@@ -308,7 +308,8 @@ TEMPESTAS_DEMO_HPS_CUT_OFF=<On|Off> TEMPESTAS_DEMO_MH_CUT_OFF=<On|Off> TEMPESTAS
 Its scenes are shared with the stack walkthrough `claim-the-relay-lines-on-the-stack`, in
 [../apps/web-e2e/src/support/claim-the-relay-lines.ts](../apps/web-e2e/src/support/claim-the-relay-lines.ts),
 so the stack exercises every step the box's clip records. Disconnect every load before recording
-it: it switches each line on and off once.
+it: it switches each line on and off once. A chapter that repeats a step plays the repeats fast,
+each with one caption saying what differs from the first.
 
 Chapter 5, `add-a-box`, adds the next box from the leader's Nodes page, so it takes that box's name.
 Its stack walkthrough is `add-a-box-on-the-stack`, and both take their scenes from

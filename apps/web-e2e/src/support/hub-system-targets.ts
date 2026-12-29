@@ -10,6 +10,8 @@ export const releaseCard: Target = (page) =>
   page.locator('mat-card').filter({ hasText: 'This hub runs' });
 export const releaseNotes: Target = (page) =>
   page.getByRole('region', { name: 'Release notes' });
+export const reasonsToWait: Target = (page) =>
+  page.getByRole('note', { name: 'Why it waits' });
 export const upgradeProgress: Target = (page) =>
   releaseCard(page).locator('.progress');
 export const enabledUpgradeButton: Target = (page) =>

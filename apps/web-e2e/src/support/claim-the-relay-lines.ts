@@ -31,9 +31,18 @@ export interface RelayLoad {
   pin: number;
   onLevelLabel: string;
   cutOff: CutOffChoice;
+}
+
+export interface FirstRelayLoad extends RelayLoad {
   wiring: string;
   cutOffReason: string;
 }
+
+export interface RepeatRelayLoad extends RelayLoad {
+  difference: string;
+}
+
+export type BoardLoads = readonly [FirstRelayLoad, ...RepeatRelayLoad[]];
 
 const NO_ROLE_LABEL = 'None';
 const ACTIVE_LOW_LABEL = 'Low (0)';
@@ -41,6 +50,8 @@ export const ACTIVE_HIGH_LABEL = 'High (1)';
 const ENERGISED_WORD = 'ON';
 const IDLE_WORD = 'off';
 export const SEND_ANSWERED_WITHIN_MILLISECONDS = 60_000;
+const ADD_SCENE_DESCRIPTION =
+  'A device names the pin, what on means for its relay, and what it does while cut off.';
 
 export interface GreenhouseCutOffLevels {
   hpsLights: CutOffChoice;
@@ -53,15 +64,15 @@ const LIGHTS_CUT_OFF_REASONS: Record<CutOffChoice, string> = {
   Off: 'Off while cut off: lights left on with nothing to turn them off would break the dark period.',
 };
 
-const FANS_CUT_OFF_REASONS: Record<CutOffChoice, string> = {
-  On: 'On while cut off: a greenhouse cut off from the server is not left to overheat.',
-  Off: 'Off while cut off: a greenhouse cut off from the server is not chilled in winter.',
+const FANS_DIFFERENCES: Record<CutOffChoice, string> = {
+  On: 'The fans stay on when cut off, so the greenhouse is not left to overheat.',
+  Off: 'The fans stay off when cut off, so a cold greenhouse is not chilled.',
 };
 
 // The greenhouse board as docs/Hardware.md wires it; BCM 12, its spare, stays unclaimed.
 export function listGreenhouseBoardLoads(
   cutOffLevels: GreenhouseCutOffLevels,
-): RelayLoad[] {
+): BoardLoads {
   return [
     {
       name: 'HPS lights',
@@ -79,8 +90,7 @@ export function listGreenhouseBoardLoads(
       pin: 26,
       onLevelLabel: ACTIVE_HIGH_LABEL,
       cutOff: cutOffLevels.mhLight,
-      wiring: 'The MH light has its own relay on BCM 26, which is active-high.',
-      cutOffReason: LIGHTS_CUT_OFF_REASONS[cutOffLevels.mhLight],
+      difference: 'The MH light’s relay is active-high.',
     },
     {
       name: 'Exhaust fans',
@@ -88,8 +98,7 @@ export function listGreenhouseBoardLoads(
       pin: 20,
       onLevelLabel: ACTIVE_LOW_LABEL,
       cutOff: cutOffLevels.exhaustFans,
-      wiring: 'The exhaust fans are on BCM 20, on an active-low relay.',
-      cutOffReason: FANS_CUT_OFF_REASONS[cutOffLevels.exhaustFans],
+      difference: FANS_DIFFERENCES[cutOffLevels.exhaustFans],
     },
     {
       name: 'CO₂',
@@ -97,16 +106,14 @@ export function listGreenhouseBoardLoads(
       pin: 16,
       onLevelLabel: ACTIVE_LOW_LABEL,
       cutOff: 'Off',
-      wiring:
-        'The CO₂ channel is on BCM 16, active-low. It is claimed dark: no role, so no zone rule can ever drive it.',
-      cutOffReason: 'Off while cut off: the burner never lights on its own.',
+      difference: 'CO₂ has no role, so no rule can drive it.',
     },
   ];
 }
 
 export function buildClaimTheRelayLinesScenes(
   nodeName: string,
-  loads: readonly RelayLoad[],
+  loads: BoardLoads,
 ): Scene[] {
   return [
     ...buildAddLoadsScenes(nodeName, loads),
@@ -117,38 +124,73 @@ export function buildClaimTheRelayLinesScenes(
 
 export function buildAddLoadsScenes(
   nodeName: string,
-  loads: readonly RelayLoad[],
+  loads: BoardLoads,
 ): Scene[] {
+  const [firstLoad, ...repeatLoads] = loads;
   return [
-    ...loads.map((load, position) =>
-      buildAddLoadScene(nodeName, load, position === 0),
-    ),
+    buildAddFirstLoadScene(nodeName, firstLoad),
+    ...repeatLoads.map((load) => buildAddRepeatLoadScene(nodeName, load)),
     buildManualScene(loads),
   ];
 }
 
-function buildAddLoadScene(
+function buildAddFirstLoadScene(nodeName: string, load: FirstRelayLoad): Scene {
+  return scene(titleAddScene(load), ADD_SCENE_DESCRIPTION, [
+    introduceTheLoads(nodeName),
+    ...openAddDialog(nodeName, load),
+    caption(load.wiring),
+    ...chooseWiring(load),
+    caption(load.cutOffReason),
+    chooseCutOff(load),
+    saveDevice(),
+  ]);
+}
+
+// The caption comes last, so the frame held while it is read shows the pin and both levels.
+function buildAddRepeatLoadScene(
   nodeName: string,
-  load: RelayLoad,
-  isFirst: boolean,
+  load: RepeatRelayLoad,
 ): Scene {
   return scene(
-    `Add the ${load.name}`,
-    'A device names the pin, what on means for its relay, and what it does while cut off.',
+    titleAddScene(load),
+    ADD_SCENE_DESCRIPTION,
     [
-      ...(isFirst ? [introduceTheLoads(nodeName)] : []),
-      click(pageButton('Add device')),
-      type(dialogInput('Name'), load.name),
-      choose('Node', nodeName),
-      choose('Role', load.roleLabel),
-      caption(load.wiring),
-      choose('GPIO pin', String(load.pin)),
-      choose('On level', load.onLevelLabel),
-      caption(load.cutOffReason),
-      choose('While the node is cut off', load.cutOff),
-      click(dialogButton('Add device')),
+      ...openAddDialog(nodeName, load),
+      ...chooseWiring(load),
+      chooseCutOff(load),
+      caption(load.difference),
+      saveDevice(),
     ],
+    { fast: true },
   );
+}
+
+function titleAddScene(load: RelayLoad): string {
+  return `Add the ${load.name}`;
+}
+
+function openAddDialog(nodeName: string, load: RelayLoad): Step[] {
+  return [
+    click(pageButton('Add device')),
+    type(dialogInput('Name'), load.name),
+    choose('Node', nodeName),
+    choose('Role', load.roleLabel),
+  ];
+}
+
+function chooseWiring(load: RelayLoad): Step[] {
+  return [
+    choose('GPIO pin', String(load.pin)),
+    choose('On level', load.onLevelLabel),
+  ];
+}
+
+function chooseCutOff(load: RelayLoad): Step {
+  return choose('While the node is cut off', load.cutOff);
+}
+
+function saveDevice(): Step {
+  return click(dialogButton('Add device'));
 }
 
 function introduceTheLoads(nodeName: string): Step {

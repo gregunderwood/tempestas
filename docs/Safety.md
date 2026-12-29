@@ -738,14 +738,19 @@ The policy is changed by hand: after `remove-site`, the retired box's grant stay
 [takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves to the
 test's `deny`. Until then only the hub's own code keeps it from that box.
 
-**The hub's own health read only looks, and carries nobody.** Every few minutes the hub asks each
-leader `GET /api/health` on its own account, to show the site's version on the sites list. That
-request carries only `Host` and `Accept`: no person's cookie, no `Authorization`, no role or person
-header, no body. It is the only request the hub makes of a site's leader that no viewer asked for,
-and nothing in it can start an upgrade, a Sync now or any other change. An answer the hub cannot read
-as a health report counts as not reaching the site. Proven by
-[site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts), against the
-fake leader's request log.
+**The hub's own health read only looks, and carries nobody.** Every few minutes, when its owner
+presses Check again, and before it takes an upgrade, the hub asks each leader `GET /api/health` on
+its own account, to show the site's version and to judge whether an upgrade would lock it out. It
+asks once more when an answer is lost. Only the owner can press Check again, from the hub's own
+pages: a press during a round of reads joins it, and once a press has started a check, no other
+press starts one until three seconds after it ends. The request carries only `Host` and `Accept`: no
+person's cookie, no `Authorization`, no role or person header, no body. It is the only request the
+hub makes of a site's leader that no viewer asked for, and nothing in it can start an upgrade, a
+Sync now or any other change. An answer the hub cannot read as a health report counts as not
+reaching the site. Proven by
+[site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts) and
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), against the fake leader's request
+log.
 
 ⚠ **Adding a handler for an incoming socket message to the leader's realtime gateway opens a
 write path through the hub.** The viewer rule lets the socket through because the gateway only
@@ -779,8 +784,9 @@ fail-safe levels as for any upgrade. The hub gains no way to switch anything:
   remove a request the server left. The unit takes only a whole release from the hub's user, never
   one package, and the hub's package leaves the folder of an older unit, which has no such rule,
   shut to it. Its own refusals are unchanged: it takes no server back to an older version.
-- **It asks for no release that would lock a site out**, checked again on every press. A request
-  nobody takes within 90 seconds is taken back, so none installs later on an old check.
+- **It asks for no release that would lock a site out**, checked by a read of every site that begins
+  after the press, never one from before it. A request nobody takes within 90 seconds is taken back,
+  so none installs later on an old check.
 
 Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),
 [upgrade-guard.spec.ts](../apps/hub/src/app/system/upgrade-guard.spec.ts) and

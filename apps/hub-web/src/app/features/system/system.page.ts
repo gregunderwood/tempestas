@@ -133,7 +133,30 @@ const UPGRADE_SUBJECTS: Readonly<Record<HubUpgrader, UpgradeSubject>> = {
                     <li>{{ blocker }}</li>
                   }
                 </ul>
+                @if (siteCheck(); as check) {
+                  <div class="site-check">
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="!canCheckSites()"
+                      (click)="checkSites()"
+                    >
+                      {{ isCheckingSites() ? 'Checking…' : 'Check again' }}
+                    </button>
+                    @if (check.checkedAt; as checkedAt) {
+                      <p>
+                        Last checked
+                        {{ checkedAt | date: 'MMM d, HH:mm:ss' }}
+                      </p>
+                    }
+                  </div>
+                }
               </div>
+              @if (siteCheckProblem(); as problemText) {
+                <p class="problem site-check-problem" role="alert">
+                  {{ problemText }}
+                </p>
+              }
             } @else {
               @if (status()?.caution; as caution) {
                 <p class="detail" role="note">{{ caution }}</p>
@@ -263,6 +286,8 @@ export class SystemPage implements OnInit {
   protected readonly status = signal<HubSystemStatus | null>(null);
   protected readonly problem = signal<string | null>(null);
   protected readonly syncProblem = signal<string | null>(null);
+  protected readonly siteCheckProblem = signal<string | null>(null);
+  protected readonly isCheckingSites = signal(false);
   protected readonly isConfirming = signal(false);
   private readonly isSending = signal(false);
   private readonly syncRequestedAt = signal<number | null>(null);
@@ -273,6 +298,13 @@ export class SystemPage implements OnInit {
 
   protected readonly release = computed(() => this.status()?.release ?? null);
   protected readonly blockers = computed(() => this.status()?.blockers ?? []);
+  // A hub from before the check existed sends no siteCheck.
+  protected readonly siteCheck = computed(
+    () => this.status()?.siteCheck ?? null,
+  );
+  protected readonly canCheckSites = computed(
+    () => this.feed.isLive() && !this.isCheckingSites(),
+  );
   protected readonly upgrader = computed<HubUpgrader>(
     () => this.status()?.upgrader ?? 'tempestas-upgrade',
   );
@@ -345,6 +377,18 @@ export class SystemPage implements OnInit {
     } finally {
       this.isSending.set(false);
       this.isConfirming.set(false);
+    }
+  }
+
+  protected async checkSites(): Promise<void> {
+    this.siteCheckProblem.set(null);
+    this.isCheckingSites.set(true);
+    try {
+      await this.system.requestSiteCheck();
+    } catch (error) {
+      this.siteCheckProblem.set(describeProblem(error));
+    } finally {
+      this.isCheckingSites.set(false);
     }
   }
 
