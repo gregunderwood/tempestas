@@ -70,6 +70,7 @@ export class FakeBoard {
       oneWirePinSetByHand: null,
       bootLevels: this.running.levels,
       nextBootLevels: this.written.levels,
+      bootLevelPinsSetByHand: [],
       isRebootNeeded: !this.isRunningWhatIsWritten(),
       missingBuses: [],
       isWriting: false,

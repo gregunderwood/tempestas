@@ -132,6 +132,13 @@ class TestRebootNeeded:
         assert report["isRebootNeeded"] is False
         assert report["bootLevels"] == [{"pin": 5, "level": 1}]
 
+    def test_a_level_set_by_hand_is_told_from_one_it_wrote(self, bench):
+        bench.boot_file.write_bytes(b"gpio=12=op,dh\n")
+        bench.write_block(BoardSettings(boot_levels={5: 1}))
+        report = bench.report()
+        assert report["nextBootLevels"] == [{"pin": 5, "level": 1}, {"pin": 12, "level": 1}]
+        assert report["bootLevelPinsSetByHand"] == [12]
+
 
 class TestBuses:
     def test_a_bus_still_missing_after_the_reboot_is_reported(self, bench):

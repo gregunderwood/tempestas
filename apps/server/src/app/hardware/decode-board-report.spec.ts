@@ -15,6 +15,7 @@ describe('decodeBoardReport', () => {
       takesSettings: false,
       takesReboot: false,
       headerPins: [],
+      bootLevelPinsSetByHand: [],
       probes: [],
     });
   });
@@ -25,6 +26,7 @@ describe('decodeBoardReport', () => {
       takesSettings: 'yes',
       headerPins: [2, 'three', -1, 4],
       bootLevels: [{ pin: 5, level: 1 }, { pin: 6, level: 2 }, 7],
+      bootLevelPinsSetByHand: [12, 'five', -1],
       missingBuses: ['one-wire', 'can'],
       probes: [
         { rom: '28-0316a279d1ff', temperatureC: 4.3 },
@@ -39,6 +41,7 @@ describe('decodeBoardReport', () => {
       takesSettings: false,
       headerPins: [2, 4],
       bootLevels: [{ pin: 5, level: 1 }],
+      bootLevelPinsSetByHand: [12],
       missingBuses: [BoardBus.OneWire],
       probes: [
         { rom: '28-0316a279d1ff', temperatureC: 4.3 },

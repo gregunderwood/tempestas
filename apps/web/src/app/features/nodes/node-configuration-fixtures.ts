@@ -92,6 +92,7 @@ export function boardReport(overrides: Partial<BoardReport> = {}): BoardReport {
     oneWirePinSetByHand: null,
     bootLevels: [],
     nextBootLevels: [],
+    bootLevelPinsSetByHand: [],
     isRebootNeeded: false,
     missingBuses: [],
     isWriting: false,

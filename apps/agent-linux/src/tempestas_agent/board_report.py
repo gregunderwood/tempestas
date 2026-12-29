@@ -167,6 +167,7 @@ class Board:
             "nextBootLevels": describe_levels(
                 {**facts.hand_set_levels, **facts.written.boot_levels}
             ),
+            "bootLevelPinsSetByHand": sorted(facts.hand_set_levels),
             "isRebootNeeded": facts.is_reboot_needed,
             "missingBuses": self._list_missing_buses(facts),
             "isWriting": is_writing,

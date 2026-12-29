@@ -178,6 +178,21 @@ describe('what a send changes in the boot file', () => {
     ).toEqual([]);
   });
 
+  it('does not say it drops a level set by hand, which no send takes out', () => {
+    expect(
+      listBoardChanges(
+        configurationSummary({
+          boardSettings: ONE_WIRE_ON_17,
+          runningSend: configurationSend({ boardSettings: ONE_WIRE_ON_17 }),
+        }),
+        boardReport({
+          nextBootLevels: [{ pin: 12, level: 1 }, FAN_HELD_HIGH],
+          bootLevelPinsSetByHand: [12],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   it('says when it turns a bus off', () => {
     expect(
       listBoardChanges(

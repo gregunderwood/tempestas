@@ -18,6 +18,7 @@ export function buildBoardReport(
     oneWirePinSetByHand: null,
     bootLevels: [],
     nextBootLevels: [],
+    bootLevelPinsSetByHand: [],
     isRebootNeeded: false,
     missingBuses: [],
     isWriting: false,

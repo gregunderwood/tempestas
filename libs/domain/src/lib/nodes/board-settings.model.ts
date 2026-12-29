@@ -64,6 +64,8 @@ export interface BoardReport {
   bootLevels: BootLevel[];
   /** Levels the boot file names for the next boot. */
   nextBootLevels: BootLevel[];
+  /** The pins of those levels that config.txt sets by hand, which no send adds or drops. */
+  bootLevelPinsSetByHand: number[];
   isRebootNeeded: boolean;
   /** Buses the boot file turns on that are not there. */
   missingBuses: BoardBus[];

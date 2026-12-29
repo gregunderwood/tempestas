@@ -299,7 +299,10 @@ function listDroppedBootLevels(
   lines: readonly NodeConfigurationLine[],
   board: BoardReport | null,
 ): number[] {
-  const keptPins = new Set(lines.map((line) => line.pin));
+  const keptPins = new Set([
+    ...lines.map((line) => line.pin),
+    ...(board?.bootLevelPinsSetByHand ?? []),
+  ]);
   return (board?.nextBootLevels ?? [])
     .map((held) => held.pin)
     .filter((pin) => !keptPins.has(pin));

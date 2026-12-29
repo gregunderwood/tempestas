@@ -30,6 +30,7 @@ export function decodeBoardReport(raw: unknown): BoardReport | null {
     oneWirePinSetByHand: readPin(raw['oneWirePinSetByHand']),
     bootLevels: readList(raw['bootLevels'], readBootLevel),
     nextBootLevels: readList(raw['nextBootLevels'], readBootLevel),
+    bootLevelPinsSetByHand: readList(raw['bootLevelPinsSetByHand'], readPin),
     isRebootNeeded: raw['isRebootNeeded'] === true,
     missingBuses: readList(raw['missingBuses'], readBus),
     isWriting: raw['isWriting'] === true,

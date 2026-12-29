@@ -88,6 +88,7 @@ function buildBoard(overrides: Partial<BoardReport>): BoardReport {
     oneWirePinSetByHand: null,
     bootLevels: [],
     nextBootLevels: [],
+    bootLevelPinsSetByHand: [],
     isRebootNeeded: false,
     missingBuses: [],
     isWriting: false,
@@ -127,5 +128,6 @@ export function buildNodeWhoseHelperRefused(now: Date): Node {
     problem: HELPER_REFUSAL,
     bootLevels: [HEATER_HELD_LOW_BY_HAND, FAN_HELD_ON],
     nextBootLevels: [HEATER_HELD_LOW_BY_HAND, FAN_HELD_ON],
+    bootLevelPinsSetByHand: [HEATER_HELD_LOW_BY_HAND.pin],
   });
 }
