@@ -204,8 +204,9 @@ describe('the hub’s System page', () => {
       expect(system.requestSiteCheck).toHaveBeenCalledTimes(1);
 
       finishCheck();
-      await fixture.whenStable();
-      expect(findButton('Check again')?.disabled).toBe(false);
+      await vi.waitFor(() =>
+        expect(findButton('Check again')?.disabled).toBe(false),
+      );
 
       await push();
       expect(findButton('Check again')).toBeUndefined();
