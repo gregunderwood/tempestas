@@ -1,7 +1,9 @@
 import {
+  BoxKind,
   DeviceRole,
   NodeKind,
   NodeStatus,
+  type BoxKindOffer,
   type DayNightStats,
   type HubSiteContext,
   type Node,
@@ -138,6 +140,10 @@ export function buildProbeReading(now: Date): Reading {
 
 function probeLastReadAt(now: Date): string {
   return new Date(now.getTime() - PROBE_QUIET_FOR_MILLISECONDS).toISOString();
+}
+
+export function buildBoxKindOffers(): BoxKindOffer[] {
+  return [{ kind: BoxKind.Agent, label: 'Agent', unavailableReason: null }];
 }
 
 export function buildSystemStatus(now: Date): SystemStatus {

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tempestas_mirror.bench import add_bench_builds, clear_bench_builds
+from tempestas_mirror.join_command import add_join_command_arguments, write_join_command
 from tempestas_mirror.release_index import write_release_index
 from tempestas_mirror.releases import (
     choose_earlier_releases,
@@ -54,6 +55,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_bench.add_argument("package_files", type=Path, nargs="+")
     commands.add_parser("clear-bench-builds", help="stop serving every bench build")
+    add_join_command_arguments(
+        commands.add_parser(
+            "write-join-command", help="serve the command a new box joins this leader with"
+        )
+    )
     return parser
 
 
@@ -85,6 +91,7 @@ COMMANDS: dict[str, Callable[[MirrorSettings, argparse.Namespace], str]] = {
     "add-bench-builds": lambda settings, arguments: add_bench_builds(
         settings, arguments.package_files
     ),
+    "write-join-command": write_join_command,
     "clear-bench-builds": lambda settings, arguments: clear_bench_builds(settings),
 }
 

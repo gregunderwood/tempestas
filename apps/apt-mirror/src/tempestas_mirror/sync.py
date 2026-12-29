@@ -217,13 +217,17 @@ def serve_generation(settings: MirrorSettings, generation: Path) -> None:
 
 
 # Renamed into place, so a reader never sees half a file.
-def write_served_file(settings: MirrorSettings, file_name: str, content: str) -> None:
+def write_served_file(settings: MirrorSettings, file_name: str, content: bytes) -> None:
     served_folder = settings.state_folder / SERVED_FOLDER
     served_folder.mkdir(parents=True, exist_ok=True)
     partial_file = served_folder / f".{file_name}.next"
-    partial_file.write_text(content)
+    partial_file.write_bytes(content)
     partial_file.chmod(SERVED_FILE_MODE)
     os.replace(partial_file, served_folder / file_name)
+
+
+def to_json_file(content: dict) -> bytes:
+    return (json.dumps(content, indent=2) + "\n").encode()
 
 
 # Unsigned, as GitHub gave them: the box shows them as text and installs nothing on their word.
@@ -233,7 +237,7 @@ def write_release_notes(settings: MirrorSettings, release: PublishedRelease) -> 
         "notes": release.notes[:RELEASE_NOTES_CHARACTER_LIMIT],
         "publishedAt": release.published_at,
     }
-    write_served_file(settings, RELEASE_NOTES_FILE, json.dumps(release_notes, indent=2) + "\n")
+    write_served_file(settings, RELEASE_NOTES_FILE, to_json_file(release_notes))
 
 
 def find_served_generation(settings: MirrorSettings) -> Path | None:

@@ -140,6 +140,8 @@ export const TABLES_LEFT_OUT: Readonly<Record<string, string>> = {
     'what was sent to real nodes, which a virtual environment never replays',
   stale_sensor_periods:
     'derived by the rules, which a virtual environment runs itself',
+  waiting_boxes:
+    'boxes being added to the real broker, with a digest of each unused join code',
   zone_rule_changes:
     'who applied which template, and from which address; a virtual environment starts from the zones as they are',
 };

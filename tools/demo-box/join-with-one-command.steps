@@ -1,0 +1,28 @@
+# The full install demo's sixth chapter: a freshly flashed Pi joins with the one command Add box shows.
+# Give the code from that command in TEMPESTAS_DEMO_JOIN_SECRET, so the recording masks it.
+host patji
+wait gunderwood@patji:
+say A Raspberry Pi with a freshly flashed card. Nothing of tempestas is on it.
+type dpkg-query -W 'tempestas-*'
+wait gunderwood@patji:
+say The code from the leader's page goes in first, so this recording can hide it.
+type read -rs code
+type-secret TEMPESTAS_DEMO_JOIN_SECRET
+wait gunderwood@patji:
+say Now the command, as the leader's page shows it. The code at its end works once.
+timeout 900
+type curl -fsS http://taldain.local:8642/join | sudo sh -s -- $code
+timelapse Joined.
+wait gunderwood@patji:
+pause 3
+timeout 60
+say The box trusts the leader's release key, takes its updates from the leader, and runs the agent.
+type dpkg-query -W 'tempestas-*'
+wait gunderwood@patji:
+type systemctl is-active tempestas-agent
+wait gunderwood@patji:
+say It drives no relay yet. That waits for the leader to send its configuration.
+type journalctl -u tempestas-agent --no-pager -o cat | grep 'no GPIO lines'
+wait gunderwood@patji:
+pause 3
+type exit

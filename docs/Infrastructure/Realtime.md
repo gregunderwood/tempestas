@@ -25,6 +25,7 @@ needs both, which is the whole reason for socket.io here.
 | `rules:cycle`         | `RulesCycle`          | once per rules evaluation cycle, on the leader only                                                                   |
 | `site:environment`    | `EnvironmentNotice`   | to each browser as it connects                                                                                        |
 | `calibration:changed` | `CalibrationsChanged` | a sensor's calibration offset is set or cleared, on the leader                                                        |
+| `boxes:waiting`       | `WaitingBoxesChanged` | a box is added, uses its join code, joins, expires or is cancelled                                                    |
 
 `REALTIME_EVENTS` and `RealtimePayloads` in `@tempestas/domain` are the contract; a client that
 imports them cannot mis-type a handler.
@@ -106,6 +107,9 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   offset again, writes and publishes nothing. Because the payload is the whole
   set, the client takes the newer of it and its last `GET /api/calibrations` as the truth, as
   `chooseNewerCalibrations` does.
+- **`boxes:waiting` carries every box still waiting to join**, by name, kind, state and expiry, and
+  never its code or broker password, since every viewer receives it. `GET /api/boxes` returns the
+  same list, and the client takes the newer of the two.
 
 ## Replay on connect
 
@@ -126,9 +130,9 @@ until then a reconnecting browser would keep the old leader's status. A leader d
 only its first evaluation can say whether a sensor is stale. On a follower the zones page says the
 rules run on the leader instead of flagging an old evaluation.
 
-`device:state`, `node:state`, `zone:state` and `calibration:changed` are deliberately **not**
-replayed. Device, node and zone state are authoritative from `GET /api/devices`, `GET /api/nodes`
-and `GET /api/zones`, and calibrations from `GET /api/calibrations`, and a
+`device:state`, `node:state`, `zone:state`, `calibration:changed` and `boxes:waiting` are
+deliberately **not** replayed. Device, node and zone state are authoritative from `GET /api/devices`, `GET /api/nodes`
+and `GET /api/zones`, calibrations from `GET /api/calibrations` and waiting boxes from `GET /api/boxes`, and a
 cached copy replayed on connect could contradict them. A client renders them from the API and
 patches them from the socket.
 

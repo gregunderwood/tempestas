@@ -21,12 +21,17 @@ export function findMirrorRoot(sourceUri: string): string | null {
     : null;
 }
 
-/** The host of the tempestas mirror a .sources file reads releases from; null when it names none. */
-export function readMirrorHost(sourceText: string): string | null {
+/** The address of the tempestas mirror a .sources file reads releases from, ending in a slash; null when it names none. */
+export function readMirrorRoot(sourceText: string): string | null {
   const sourceUri = readSourceUri(sourceText);
   const mirrorRoot = sourceUri ? findMirrorRoot(sourceUri) : null;
-  if (!mirrorRoot || !URL.canParse(mirrorRoot)) {
-    return null;
-  }
-  return new URL(mirrorRoot).hostname.replace(/^\[(.*)\]$/, '$1');
+  return mirrorRoot && URL.canParse(mirrorRoot) ? mirrorRoot : null;
+}
+
+/** The host of the tempestas mirror a .sources file reads releases from; null when it names none. */
+export function readMirrorHost(sourceText: string): string | null {
+  const mirrorRoot = readMirrorRoot(sourceText);
+  return mirrorRoot === null
+    ? null
+    : new URL(mirrorRoot).hostname.replace(/^\[(.*)\]$/, '$1');
 }

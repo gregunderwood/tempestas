@@ -14,7 +14,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import type { BrokerLoginState } from './broker-login-request';
-import { BrokerLoginRequestService } from './broker-login-request.service';
+import {
+  BrokerLoginRequestService,
+  UnsettledBrokerLoginException,
+} from './broker-login-request.service';
 import { BrokerLoginSettings } from './broker-login-settings';
 
 const HELPER_POLL_MILLISECONDS = 5;
@@ -148,6 +151,28 @@ describe('BrokerLoginRequestService', () => {
     expect(requestsSeen[0]).toMatch(/ remove node patji\n$/);
   });
 
+  it('replaces a login that is already there when asked to make or replace one', async () => {
+    runFakeHelper((line) =>
+      line.includes(' make ')
+        ? {
+            state: 'refused',
+            reason: 'patji already has a login; ask to replace it.',
+          }
+        : { state: 'replaced' },
+    );
+
+    await expect(
+      makeService().makeOrReplaceLogin('node', 'patji'),
+    ).resolves.toEqual({ login: 'patji', password: MADE_PASSWORD });
+    expect(requestsSeen[1]).toMatch(/ replace node patji\n$/);
+  });
+
+  it('replaces nothing when a make is refused for any other reason', async () => {
+    runFakeHelper(() => ({ state: 'refused', reason: 'Not a leader.' }));
+    await catchRefusal(makeService().makeOrReplaceLogin('node', 'patji'));
+    expect(requestsSeen).toHaveLength(1);
+  });
+
   it('reports the helper’s refusal in its own words, and keeps no password', async () => {
     runFakeHelper(() => ({
       state: 'refused',
@@ -245,6 +270,22 @@ describe('BrokerLoginRequestService', () => {
       message: expect.stringContaining('did not answer'),
     });
     expect(readdirSync(requestFolder)).toEqual([]);
+    expect(refusal).not.toBeInstanceOf(UnsettledBrokerLoginException);
+  });
+
+  it('says the login is unsettled when the helper took the request and never answered', async () => {
+    const requestFile = join(requestFolder, 'request');
+    helperTimer = setInterval(
+      () => rmSync(requestFile, { force: true }),
+      HELPER_POLL_MILLISECONDS,
+    );
+
+    const refusal = await catchRefusal(
+      makeService(SHORT_WAIT_MILLISECONDS).makeLogin('node', 'patji'),
+    );
+
+    expect(refusal).toBeInstanceOf(UnsettledBrokerLoginException);
+    expect(refusal.getStatus()).toBe(503);
   });
 
   it('waits for the answer to its own request, not one the helper gave before', async () => {

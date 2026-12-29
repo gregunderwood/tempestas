@@ -5,6 +5,7 @@ import {
   AddPinTransitions1789170000000,
   AddSensorCalibrations1797909521564,
   AddStaleSensorPeriods1795905221325,
+  AddWaitingBoxes1798354287919,
   AddZoneRuleChanges1798600000000,
   InitialSchema1788917132521,
 } from '..';
@@ -19,7 +20,8 @@ const STALE_SENSOR_PERIOD_ID = '00000000-0000-4000-8000-000000000007';
 export const NODE_CONFIGURATION_ID = '00000000-0000-4000-8000-000000000008';
 const SENSOR_CALIBRATION_ID = '00000000-0000-4000-8000-000000000009';
 const SENSOR_CALIBRATION_CHANGE_ID = '00000000-0000-4000-8000-00000000000a';
-const ZONE_RULE_CHANGE_ID = '00000000-0000-4000-8000-00000000000b';
+const WAITING_BOX_ID = '00000000-0000-4000-8000-00000000000b';
+const ZONE_RULE_CHANGE_ID = '00000000-0000-4000-8000-00000000000c';
 
 // The greenhouse as it was before the CO2 dead band, so every later down can still express it.
 const GREENHOUSE_RULES_BEFORE_DEAD_BAND = {
@@ -208,6 +210,23 @@ export const ROWS_ADDED_AFTER = new Map<string, Statement[]>([
           -0.33,
           'same-medium',
           '2026-12-21T12:00:00Z',
+        ],
+      },
+    ],
+  ],
+  [
+    AddWaitingBoxes1798354287919.name,
+    [
+      {
+        sql: `INSERT INTO waiting_boxes (id, name, kind, code_hash, created_at, expires_at)
+                VALUES ($1, $2, $3, $4, $5, $6)`,
+        parameters: [
+          WAITING_BOX_ID,
+          'bench-box',
+          'agent',
+          'a-digest',
+          '2026-12-27T12:00:00Z',
+          '2026-12-27T12:15:00Z',
         ],
       },
     ],

@@ -146,9 +146,12 @@ It needs the dev database up, `docker compose up -d`, with at least one zone.
 The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0, so the System
 page has a release to offer. On a side that has rule templates, the `pumphouse` zone has Frost
 protection applied once during setup, so the zones page shows a template applied and logged. The spare relay on `sim-pi` is a `lights` device named `lights`, in
-the greenhouse, with its rules off. Five more apps in the adapter start the same script with one
+the greenhouse, with its rules off. A stand-in
+[broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
+mirror let Add box make a code. `bench-box` is left waiting to join and, for the screenshots, another
+box to take `sim-pi`'s place. Five more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
-(`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
+(`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now and no `/join`), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
 lights switched on once the serving server's nodes are up), `web-up-to-date`
 (`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves), `web-old-unit`
 (`STAND_IN_UPGRADE_UNIT_VERSION=0.4.0`, an upgrade unit that predates release requests) and
@@ -308,6 +311,29 @@ Its scenes are shared with the stack walkthrough `claim-the-relay-lines-on-the-s
 so the stack exercises every step the box's clip records. Disconnect every load before recording
 it: it switches each line on and off once. A chapter that repeats a step plays the repeats fast,
 each with one caption saying what differs from the first.
+
+Chapter 5, `add-a-box`, adds the next box from the leader's Nodes page, so it takes that box's name.
+Its stack walkthrough is `add-a-box-on-the-stack`, and both take their scenes from
+[../apps/web-e2e/src/support/add-a-box.ts](../apps/web-e2e/src/support/add-a-box.ts). The clip ends
+with a live code on screen, so publish it only once that code has been used or has expired:
+
+```bash
+TEMPESTAS_DEMO_JOINING_BOX=<name> ptah walkthrough --local --box http://taldain:7000 add-a-box
+```
+
+`replace-a-box-on-the-stack` shows the same dialog for a box whose card was reflashed.
+
+Chapter 6 is a terminal clip,
+[../tools/demo-box/join-with-one-command.steps](../tools/demo-box/join-with-one-command.steps): a
+freshly flashed Pi runs the command chapter 5 made. Give it that command's code, which the recording
+masks:
+
+```bash
+TEMPESTAS_DEMO_JOIN_SECRET=<code> ptah terminal --local join-with-one-command -- ptah typed-session tools/demo-box/join-with-one-command.steps
+```
+
+It cannot be recorded yet: the adapter refuses every recording on patji, and ptah refuses a session
+that types another listed box's name, as the command does. Both rules are the owner's to change.
 
 Chapter 8 opens with `set-the-dead-man`, which claims the pumphouse's heater and heat tape, on while
 cut off, and sets their node to hold for 10 minutes. That node is another box joined to the dev box's

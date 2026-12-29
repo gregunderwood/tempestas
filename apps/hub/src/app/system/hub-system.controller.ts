@@ -37,6 +37,13 @@ export class HubSystemController {
     return this.system.requestUpgrade(request.release);
   }
 
+  // Answers once every site has been read, or at once when they only just were.
+  @Post('check-sites')
+  @HttpCode(HttpStatus.ACCEPTED)
+  checkSites(): Promise<void> {
+    return this.system.checkSites();
+  }
+
   @Post('sync-now')
   @HttpCode(HttpStatus.ACCEPTED)
   requestSyncNow(): SyncNowAccepted {

@@ -61,6 +61,8 @@ export interface RunningFakeLeader {
   requests: RecordedLeaderRequest[];
   health(): FakeLeaderHealth;
   changeHealth(changes: Partial<FakeLeaderHealth>): void;
+  /** Hangs up on the next health read, as a network that loses it does; the one after is answered. */
+  dropNextHealthRead(): void;
   countConnectedSockets(): number;
   stop(): Promise<void>;
 }
@@ -76,9 +78,15 @@ export async function startFakeLeader(
     answers.set(LEADER_HEALTH_PATH, buildFakeHealthReport(health, new Date()));
   };
   answerHealth();
-  const server = createServer((request, response) =>
-    answer(request, response, answers, options.dashboardDirectory),
-  );
+  let isNextHealthReadDropped = false;
+  const server = createServer((request, response) => {
+    if (isNextHealthReadDropped && request.url === LEADER_HEALTH_PATH) {
+      isNextHealthReadDropped = false;
+      request.socket.destroy();
+      return;
+    }
+    answer(request, response, answers, options.dashboardDirectory);
+  });
   const sockets = new SocketServer(server, {
     path: SOCKET_PATH,
     serveClient: false,
@@ -102,6 +110,9 @@ export async function startFakeLeader(
     changeHealth: (changes) => {
       health = { ...health, ...changes };
       answerHealth();
+    },
+    dropNextHealthRead: () => {
+      isNextHealthReadDropped = true;
     },
     countConnectedSockets: () => sockets.of('/').sockets.size,
     stop: async () => {

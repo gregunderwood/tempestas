@@ -21,6 +21,16 @@
       "clips": ["demos/claim-the-relay-lines/claim-the-relay-lines.mp4"]
     },
     {
+      "card": "Add another box",
+      "narration": "The next box is added from the leader's own page. Give it a name and say what it is, and the page makes one command to paste on it. The command's code works once, for fifteen minutes, and only for that box.",
+      "clips": ["demos/add-a-box/add-a-box.mp4"]
+    },
+    {
+      "card": "Join it with one command",
+      "narration": "Paste the command on the new box. It checks the leader's release key, installs the agent, and hands over the code for the box's own login. The box shows up on the leader, admitted, with no zone and no relay lines until you give it some.",
+      "clips": ["terminal/join-with-one-command"]
+    },
+    {
       "card": "Keep the pumphouse from freezing",
       "narration": "The pumphouse's heater and heat tape are what keep its pipes from freezing, so both come on when their box is cut off from the server. A short Wi-Fi drop should not switch them, though. Set the box to hold them as they are for ten minutes first, read what each one will do, and send it. The page says ten minutes only once the box reports it.",
       "clips": ["demos/set-the-dead-man/set-the-dead-man.mp4"]

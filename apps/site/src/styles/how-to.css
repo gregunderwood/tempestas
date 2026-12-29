@@ -1,0 +1,12 @@
+:root {
+  --sl-font: var(--site-font);
+  --sl-color-accent-low: #0a2a55;
+  --sl-color-accent: #3d7fd6;
+  --sl-color-accent-high: var(--moonlight);
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: var(--moonlight);
+  --sl-color-accent: var(--sky);
+  --sl-color-accent-high: var(--night);
+}
