@@ -9,6 +9,7 @@ import {
   PROBE_SENSOR_ID,
   FAILED_UPGRADE_REASON,
   HUB_SITE_CONTEXT,
+  NO_PROGRESS_HEADLINE,
   STUCK_ON_HEADLINE,
   ZONE_DISPLAY_NAME,
   buildProbeReading,
@@ -17,6 +18,7 @@ import {
   buildSystemStatusAfterFailedUpgrade,
   buildSystemStatusAfterOldUnitRefusal,
   OLD_UNIT_REFUSAL_REASON,
+  buildSystemStatusWithBurnerNotHeating,
   buildSystemStatusWithBurnerStuckOn,
 } from '../fixtures/greenhouse';
 import {
@@ -213,6 +215,21 @@ test.describe('smoke', () => {
         const banner = page.locator('temp-stuck-on-banner .banner');
         await expect(banner.getByRole('alert')).toHaveText(STUCK_ON_HEADLINE);
         await expect(banner).toContainText('CO₂ has risen 46 ppm');
+      });
+    });
+
+    test.describe(`with the burner running but not heating, on ${screen}`, () => {
+      test.use({ viewport });
+
+      test('says the burner is running without warming the zone', async ({
+        page,
+      }) => {
+        await openAppWithLiveFeed(page, buildSystemStatusWithBurnerNotHeating);
+        const banner = page.locator('temp-no-progress-banner .banner');
+        await expect(banner.getByRole('alert')).toHaveText(
+          NO_PROGRESS_HEADLINE,
+        );
+        await expect(banner).toContainText('temperature has fallen 0.3 °C');
       });
     });
   }

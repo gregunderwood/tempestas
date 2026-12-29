@@ -99,6 +99,7 @@ function statusOf(
     quietSensors: [],
     staleControls: [],
     stuckOnControls: [],
+    noProgressControls: [],
     nodesOnline: 2,
     nodesTotal: 2,
     nodesPending: 0,

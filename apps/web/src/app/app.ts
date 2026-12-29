@@ -27,6 +27,7 @@ import { ArrangeMode } from './shared/arrange/card-arrangement';
 import { ActivityLog } from './features/dashboard/activity-log';
 import { QuietSensorBanner } from './shared/quiet-sensors/quiet-sensor-banner';
 import { StuckOnBanner } from './shared/stuck-on/stuck-on-banner';
+import { NoProgressBanner } from './shared/no-progress/no-progress-banner';
 
 interface NavLink {
   path: string;
@@ -85,6 +86,7 @@ const ALL_SITES_GLYPH = 'M19 12H5 M11 6l-6 6 6 6';
     NgTemplateOutlet,
     QuietSensorBanner,
     StuckOnBanner,
+    NoProgressBanner,
   ],
   templateUrl: './app.html',
   styleUrl: './app.scss',

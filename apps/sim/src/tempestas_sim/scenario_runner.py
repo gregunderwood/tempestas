@@ -37,6 +37,8 @@ from .heated_zones import load_heated_zones
 from .scenario import (
     EVENT_BROKER_RESTARTS,
     EVENT_HEATED_ZONE_DROPS_TO,
+    EVENT_LOAD_FAILS,
+    EVENT_LOAD_RECOVERS,
     EVENT_NODE_GOES_OFFLINE,
     EVENT_NODE_RETURNS,
     EVENT_RELAY_FREES,
@@ -215,6 +217,8 @@ def describe_event_request(event: ScenarioEvent) -> tuple[str, dict]:
         EVENT_SENSOR_RECOVERS: ("/faults/sensor", {**settings, "fault": None}),
         EVENT_RELAY_STICKS: ("/faults/relay", {**settings, "is_stuck": True}),
         EVENT_RELAY_FREES: ("/faults/relay", {**settings, "is_stuck": False}),
+        EVENT_LOAD_FAILS: ("/faults/load", {**settings, "is_failed": True}),
+        EVENT_LOAD_RECOVERS: ("/faults/load", {**settings, "is_failed": False}),
     }
     return requests[event.kind]
 

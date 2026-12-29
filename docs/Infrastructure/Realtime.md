@@ -72,9 +72,10 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   database, so the tick costs no scan of the readings. `staleControls` says, per zone and role, what
   the stale policy is doing to which devices, with each dispatch's outcome. A role with no device is
   left out. `stuckOnControls` names each burner the leader turned off whose zone keeps rising as if
-  it still ran, from the [stuck-on check](../Safety.md#layer-3--bounded-run-time-on-the-burner). A
-  follower sends `quietSensors` but no `staleControls` or `stuckOnControls`, since it evaluates
-  nothing.
+  it still ran, from the [stuck-on check](../Safety.md#layer-3--bounded-run-time-on-the-burner), and
+  `noProgressControls` each burner it has kept on while its zone has not risen, from the no-progress
+  check beside it. A follower sends `quietSensors` but no `staleControls`, `stuckOnControls` or
+  `noProgressControls`, since it evaluates nothing.
 - **`system:status` carries `release`, the box's release status**: the version it runs, the
   newest release its tempestas apt source offers with that release's notes and package versions,
   whether it is newer, why the source could not be read, the last sync of the mirror the source
