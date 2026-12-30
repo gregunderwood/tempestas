@@ -401,9 +401,13 @@ interface NamedSource {
                     </li>
                   }
                 </ul>
-                <p>
-                  Switch one on the <a routerLink="/devices">Devices page</a>.
-                </p>
+                @if (isFollower()) {
+                  <p>Switch one on the leader's Devices page.</p>
+                } @else {
+                  <p>
+                    Switch one on the <a routerLink="/devices">Devices page</a>.
+                  </p>
+                }
               </section>
             }
 

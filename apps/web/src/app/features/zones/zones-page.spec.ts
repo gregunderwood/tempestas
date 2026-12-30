@@ -309,6 +309,25 @@ describe('ZonesPage', () => {
     expect(findUnruled()).toBeUndefined();
   });
 
+  it("sends a follower's reader to the leader to switch a device with no rule", () => {
+    const burner = device({
+      id: 'd-burner',
+      name: 'CO2 burner',
+      role: DeviceRole.Co2Generator,
+      isOn: true,
+    });
+    const { page, realtime, render } = renderZonesPage({ devices: [burner] });
+    vi.advanceTimersByTime(1);
+    realtime.status.set(statusWhile(false));
+    render();
+
+    const unruled = page.querySelector('[aria-label="Devices with no rule"]');
+    expect(unruled?.textContent).toContain(
+      "Switch one on the leader's Devices page.",
+    );
+    expect(unruled?.querySelector('a')).toBeNull();
+  });
+
   it('reads the rule changes again when a push moves the zone on', () => {
     const { realtime, render, fetchZoneRuleChanges } = renderZonesPage();
     vi.advanceTimersByTime(1);
