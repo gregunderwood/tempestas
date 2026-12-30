@@ -91,14 +91,13 @@ is the burner as running, above.
 
 - **Applying replaces the zone's whole config** with the template's, keeping only the zone's own
   timezone. A zone whose stored timezone is unreadable starts on the server's own, as a new zone
-  does. The
-  dialog names what it stops driving before anything is saved.
+  does. The dialog names what it stops driving before anything is saved.
 - **A device the template stops driving is switched**, in this order: every heater and heat tape is
   turned on; the new rules are saved; every other device is turned off. Dropped means its role is
   one the zone's rules own now and the template does not, with its rules switched on. The answer
   lists each one in `droppedDevices` with what happened: `switched-off`, `already-off`,
   `switched-on`, `already-on`, `held-by-hand` or `not-confirmed-off`. "Already" needs the box online
-  and the pin's own report to agree; anything less is sent the command.
+  and the pin's own last report to agree; without that, the device counts as not confirmed.
 - **Heat not confirmed on refuses the whole template**: `409 HEAT_NOT_CONFIRMED_ON`, whose details
   name each device, why, and when it may come on. The old rules stay, and heat that did come on
   goes back to them.
