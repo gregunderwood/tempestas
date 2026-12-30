@@ -13,7 +13,10 @@ export const FAVICON_PALETTES = {
   },
 };
 
-export function drawFaviconMark(palette) {
+export const ROUNDED_TILE_CORNER_RADIUS = 14;
+export const SQUARE_TILE_CORNER_RADIUS = 0;
+
+export function drawFaviconMark(palette, tileCornerRadius) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
@@ -21,7 +24,7 @@ export function drawFaviconMark(palette) {
       <stop offset="1" stop-color="${palette.tileEnd}" />
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#tile)" />
+  <rect width="64" height="64" rx="${tileCornerRadius}" fill="url(#tile)" />
   <g fill="${palette.cloud}">
     <circle cx="22" cy="28" r="9" />
     <circle cx="35" cy="22" r="12" />
