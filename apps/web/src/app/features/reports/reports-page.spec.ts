@@ -92,6 +92,13 @@ const SHOWN_REPORT_ELEMENTS: Record<string, string> = {
   'co2-enrichment': 'temp-co2-enrichment-tab',
 };
 
+function loadEveryReportTab(): Promise<unknown> {
+  return Promise.all(REPORT_TABS.map((tab) => tab.loadComponent()));
+}
+
+// Compiling the tabs takes seconds on a busy machine, and only a test's own time counts against its limit.
+await loadEveryReportTab();
+
 describe('ReportsPage', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
