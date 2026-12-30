@@ -32,6 +32,7 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - Pins, polarity, relays, the SCD4x sensor, the boot window → Read [./docs/Hardware.md](./docs/Hardware.md)
 - The Angular dashboard, error handling, the banner → Read [./docs/Web App.md](./docs/Web%20App.md)
 - The hub at tempestas.app, signing in, sessions, the fake OpenID issuer, its host, deploys and rollbacks → Read [./docs/Infrastructure/Hub.md](./docs/Infrastructure/Hub.md)
+- The product site at tempestas.ca, its home page and how-tos → Read [./docs/Infrastructure/Site.md](./docs/Infrastructure/Site.md)
 - Tests (`*.spec.ts`) → Read [./docs/Testing.md](./docs/Testing.md)
 - Starting an issue, or what its PR should show: screenshots, a walkthrough, API examples, a deck → Read [./docs/Showcase.md](./docs/Showcase.md)
 - Two controllers, failover, running on both greenhouse boxes → Read [./docs/Multi-Controller.md](./docs/Multi-Controller.md)
@@ -57,6 +58,7 @@ npx nx test server                    # one project
 npx nx e2e web-e2e                    # Playwright smoke test, stubbed API and socket; not in the gate
 tools/e2e-stack.sh                    # Playwright use cases on a real server with the fake driver; not in the gate
 npx nx record-walkthroughs web-e2e     # paced walkthrough videos on that stack; not in the gate
+tools/server-stop-check.sh            # a real server stopped with its broker or database away; not in the gate
 tools/hub-site-check.sh               # the hub against the newest release's dashboard; the Gate workflow runs it
 npx prettier --write .                # format
 ```
@@ -87,11 +89,11 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
   done. A bug found mid-task becomes its own issue rather than a silent detour.
 - **A branch per issue**, off `main`: `<issue#>-<short-slug>`, e.g. `12-zones-page`.
 - **The cycle comes from [ptah](https://github.com/gregunderwood/ptah)**: its plugin, declared in
-  [.claude/settings.json](.claude/settings.json), gives every session the rules and the four
+  [.claude/settings.json](.claude/settings.json), gives every session the rules and the five
   skills below, and its tools run as `ptah`, configured by [ptah.config.json](ptah.config.json).
   Both are pinned to the same ptah release, moved together. Install both once per machine:
-  `npm install -g github:gregunderwood/ptah#v0.7.1` and
-  `claude plugin install ptah@ptah --scope project`. ptah is private and never runs in CI; its
+  `npm install -g github:gregunderwood/ptah#v0.8.1` and
+  `claude plugin install ptah@ptah --scope project`. ptah never runs in CI; its
   `ptah doctor` runs in the local gate.
   **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).
 - **When an issue starts, plan its showcase** with the `ptah:plan-showcase` skill: the evidence its
@@ -102,6 +104,7 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
 - **Reviewing one follows the `ptah:review-round` skill**: rated rounds, the evidence checked
   against the plan, until only nits remain, then a `Nits addressed` clean-up with no further review.
 - **Then the `ptah:present` skill** builds the PR's deck from its plan and evidence.
+- **Last, the `ptah:handoff` skill** writes where the work stands, so a fresh session can pick it up.
 - **Merging is the user's call.** Do not merge your own PR; do not push to `main`.
 - Deploying to elantris from a branch is fine for a bench test; say so in the PR, because the
   box is then running code `main` does not have.

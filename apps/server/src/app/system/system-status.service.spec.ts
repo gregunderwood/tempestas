@@ -1,4 +1,10 @@
 import { ConfigService } from '@nestjs/config';
+import {
+  READ_INTERVAL_MILLISECONDS,
+  SYNC_WAIT_MILLISECONDS,
+  TICK_MILLISECONDS,
+  type InstalledVersionReader,
+} from '@tempestas/box-upgrade';
 import type {
   AvailableRelease,
   MirrorSync,
@@ -11,14 +17,8 @@ import type { ReleaseSourceReading } from '@tempestas/release-source';
 import { UPGRADE_RUN_LIMIT_MILLISECONDS } from '@tempestas/system-upgrade';
 import { FixedClock } from '../common/clock';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
-import type { InstalledVersionReader } from './dpkg-status';
 import { SystemSettings } from './system-settings';
-import {
-  READ_INTERVAL_MILLISECONDS,
-  SYNC_WAIT_MILLISECONDS,
-  SystemStatusService,
-  TICK_MILLISECONDS,
-} from './system-status.service';
+import { SystemStatusService } from './system-status.service';
 
 const NOW = new Date('2026-12-22T16:00:00.000Z');
 const SOURCE_URI = 'http://127.0.0.1:8642/release/';
@@ -29,6 +29,7 @@ function release(version: string): AvailableRelease {
     signedAt: '2026-12-22T15:00:00.000Z',
     notes: `Notes for ${version}`,
     packages: [{ name: 'tempestas-server', version }],
+    hubContractRange: null,
   };
 }
 
@@ -333,11 +334,11 @@ describe('SystemStatusService', () => {
 
   // Every caller is a timer or the server's start; a reader that throws must not reach either.
   it('never throws when reading the source throws, and keeps what it had', async () => {
-    const { service } = makeService({
+    const { service, clock } = makeService({
       readings: [readingOf(release('0.5.0')), new Error('gpgv went away')],
     });
     await service.refresh();
-    advanceToNextRead(service);
+    advance(clock, READ_INTERVAL_MILLISECONDS);
 
     await expect(service.refresh()).resolves.toBeUndefined();
     expect(service.findReleaseStatus()?.available?.version).toBe('0.5.0');
@@ -385,6 +386,43 @@ describe('SystemStatusService', () => {
     expect(service.findReleaseStatus()?.available?.version).toBe('0.5.0');
   });
 
+  it('never shows a mismatch met while the mirror swaps its index, and offers the synced release on the next read', async () => {
+    const synced = { ...SYNCED, attemptedAt: '2026-12-22T16:00:10Z' };
+    const { service, clock, publishReleaseStatus } = makeService({
+      readings: [
+        readingOf(release('0.4.0')),
+        readingOf(null, {
+          problem:
+            'Packages does not match the hash the signed Release gives for it.',
+          mirrorSync: synced,
+        }),
+        readingOf(release('0.5.0'), { mirrorSync: synced }),
+      ],
+    });
+    await service.refresh();
+    service.noteSyncRequested(clock.now());
+
+    advance(clock, TICK_MILLISECONDS);
+    await service.refresh();
+    expect(service.findReleaseStatus()).toMatchObject({
+      available: { version: '0.4.0' },
+      sourceProblem: null,
+      mirrorSync: SYNCED,
+    });
+
+    advance(clock, TICK_MILLISECONDS);
+    await service.refresh();
+    expect(
+      publishReleaseStatus.mock.calls.map(([status]) => [
+        (status as ReleaseStatus).available?.version,
+        (status as ReleaseStatus).sourceProblem,
+      ]),
+    ).toEqual([
+      ['0.4.0', null],
+      ['0.5.0', null],
+    ]);
+  });
+
   it('stops reading every tick when the mirror never answers a Sync now', async () => {
     const { service, clock, readReleaseSource } = makeService();
     await service.refresh();
@@ -415,9 +453,4 @@ describe('SystemStatusService', () => {
       ),
     ).toEqual(['0.4.0', '0.5.0']);
   });
-
-  function advanceToNextRead(target: SystemStatusService): void {
-    const clock = (target as unknown as { clock: FixedClock }).clock;
-    advance(clock, READ_INTERVAL_MILLISECONDS);
-  }
 });

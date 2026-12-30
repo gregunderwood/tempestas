@@ -13,6 +13,7 @@ from tempestas_mirror.sync import (
     MirrorSettings,
     download_over_http,
     sync_mirror,
+    to_json_file,
     write_served_file,
 )
 
@@ -59,7 +60,7 @@ def write_sync_record(
         "attemptedAt": format_time(attempted_at),
         "lastSyncedAt": last_synced_at,
     }
-    write_served_file(settings, SYNC_RECORD_FILE, json.dumps(sync_record, indent=2) + "\n")
+    write_served_file(settings, SYNC_RECORD_FILE, to_json_file(sync_record))
 
 
 def sync_and_record(

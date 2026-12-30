@@ -9,11 +9,17 @@ import {
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { randomUUID } from 'node:crypto';
-import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  TICK_MILLISECONDS,
+  describeUpgradeUnit,
+  leaveUpgradeRequest,
+  requireNoUpgradeUnderWay,
+  requireUpgradeRequestFolder,
+  type InstalledVersionReader,
+  type UpgradeOutcomeReader,
+} from '@tempestas/box-upgrade';
 import {
   ApiErrorCode,
-  type PendingUpgrade,
   type UnitFirstUpgrade,
   type UpgradeAccepted,
 } from '@tempestas/domain';
@@ -28,27 +34,19 @@ import {
   isRequestablePackageVersion,
   isRequestableRelease,
   isUpgradeRunning,
+  type ReleaseRequest,
 } from '@tempestas/system-upgrade';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import { DevicesService } from '../devices/devices.service';
-import {
-  describeUpgradeUnit,
-  type InstalledVersionReader,
-} from './dpkg-status';
+import { SERVER_APP, answerRefusal } from './request-refusals';
 import { SystemSettings } from './system-settings';
 import {
   SYSTEM_CLOCK,
   SystemStatusService,
-  TICK_MILLISECONDS,
   UPGRADE_OUTCOME_READER,
   UPGRADE_UNIT_READER,
-  type UpgradeOutcomeReader,
 } from './system-status.service';
-
-export const UPGRADE_REQUEST_FILE = 'request';
-const PRIVATE_FILE_MODE = 0o600;
-const READ_ONLY_FILE_SYSTEM = 'EROFS';
 
 /** Leaves the requests the root upgrade unit takes; the server installs and restarts nothing itself. */
 @Injectable()
@@ -79,10 +77,9 @@ export class UpgradeRequestService {
     const unitVersion = isUnitFirst
       ? this.requireUnitVersionFor(release)
       : null;
-    const requestFolder = this.requireRequestFolder();
-    requireNoUpgradeUnderWay(requestFolder, isUpgradeInstalling);
+    const requestFolder = this.requireRequestFolder(isUpgradeInstalling);
     const requestedAt = this.clock.now();
-    const pending: PendingUpgrade = {
+    const pending: ReleaseRequest = {
       request: buildUpgradeRequestId(randomUUID()),
       release,
     };
@@ -141,8 +138,7 @@ export class UpgradeRequestService {
     if (this.systemStatus.findUnitFirstUpgrade() !== unitFirst) {
       return;
     }
-    const requestFolder = this.requireRequestFolder();
-    requireNoUpgradeUnderWay(requestFolder, false);
+    const requestFolder = this.requireRequestFolder(false);
     leaveRequest(
       requestFolder,
       unitFirst.request,
@@ -224,14 +220,12 @@ export class UpgradeRequestService {
     return unitVersion;
   }
 
-  private requireRequestFolder(): string {
+  private requireRequestFolder(isUpgradeInstalling: boolean): string {
     const requestFolder = this.settings.upgradeRequestFolder;
-    if (!existsSync(requestFolder)) {
-      throw new ServiceUnavailableException({
-        code: ApiErrorCode.UpgradeUnavailable,
-        message: `This box has no upgrade unit to take the request: ${requestFolder} is missing. Install tempestas-upgrade.`,
-      });
-    }
+    answerRefusal(() => {
+      requireUpgradeRequestFolder(requestFolder);
+      requireNoUpgradeUnderWay(requestFolder, isUpgradeInstalling);
+    });
     return requestFolder;
   }
 }
@@ -246,7 +240,7 @@ function requireRequestableRelease(release: string): void {
 }
 
 function buildUnitFirstUpgrade(
-  pending: PendingUpgrade,
+  pending: ReleaseRequest,
   unitVersion: string,
 ): UnitFirstUpgrade {
   return {
@@ -269,56 +263,14 @@ function composeUnitStepLine(unitFirst: UnitFirstUpgrade): string {
   });
 }
 
-// One at a time, as the unit runs them: a second would wait behind the first and then move the box again.
-function requireNoUpgradeUnderWay(
-  requestFolder: string,
-  isUpgradeInstalling: boolean,
-): void {
-  if (existsSync(join(requestFolder, UPGRADE_REQUEST_FILE))) {
-    throw new ConflictException({
-      code: ApiErrorCode.UpgradeAlreadyRequested,
-      message: 'An upgrade already waits for the upgrade unit to take it.',
-    });
-  }
-  if (isUpgradeInstalling) {
-    throw new ConflictException({
-      code: ApiErrorCode.UpgradeAlreadyRequested,
-      message: 'The upgrade unit is installing an upgrade now.',
-    });
-  }
-}
-
-// Written beside the request and renamed onto it, so the unit never reads half of one.
 function leaveRequest(
   requestFolder: string,
   request: string,
   line: string,
 ): void {
-  const partialFile = join(
-    requestFolder,
-    `.${UPGRADE_REQUEST_FILE}-${request}`,
+  answerRefusal(() =>
+    leaveUpgradeRequest({ requestFolder, request, line, app: SERVER_APP }),
   );
-  try {
-    writeFileSync(partialFile, line, { flag: 'wx', mode: PRIVATE_FILE_MODE });
-    renameSync(partialFile, join(requestFolder, UPGRADE_REQUEST_FILE));
-  } catch (error: unknown) {
-    rmSync(partialFile, { force: true });
-    throw new ServiceUnavailableException({
-      code: ApiErrorCode.UpgradeUnavailable,
-      message: describeUnwritableFolder(requestFolder, error),
-    });
-  }
-}
-
-// The server's sandbox lets it write this one folder outside its state; an older unit file does not.
-function describeUnwritableFolder(
-  requestFolder: string,
-  error: unknown,
-): string {
-  if ((error as NodeJS.ErrnoException).code === READ_ONLY_FILE_SYSTEM) {
-    return `The server's sandbox does not let it write to ${requestFolder}. Reinstall tempestas-server so its unit allows it, then restart it.`;
-  }
-  return `The server cannot leave an upgrade request in ${requestFolder}: ${describeError(error)}`;
 }
 
 // A guard's own words, such as the lights', say why the release was not asked for.

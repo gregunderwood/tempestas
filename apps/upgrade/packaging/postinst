@@ -2,7 +2,10 @@
 set -e
 
 SERVICE_USER=tempestas
+HUB_GROUP=tempestas-hub
+HUB_UNIT=tempestas-hub.service
 STATE_DIRECTORY=/var/lib/tempestas-upgrade
+REQUEST_DIRECTORY=$STATE_DIRECTORY/requests
 PATH_UNIT=tempestas-upgrade.path
 PREVIOUS_VERSION="${2:-}"
 
@@ -15,7 +18,20 @@ create_service_user() {
 # Root's folder, so the tempestas user cannot swap what root writes through; only requests/ is its own.
 create_state_directory() {
   install -d -m 0755 -o root -g root "$STATE_DIRECTORY"
-  install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIRECTORY/requests"
+  [ -d "$REQUEST_DIRECTORY" ] || is_request_directory_new=yes
+  if getent group "$HUB_GROUP" >/dev/null; then
+    # Sticky, so neither user can take away the other's request.
+    install -d -m 1770 -o "$SERVICE_USER" -g "$HUB_GROUP" "$REQUEST_DIRECTORY"
+  else
+    install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$REQUEST_DIRECTORY"
+  fi
+}
+
+# Its sandbox sees a folder made after it started as read-only; it switches no relay, so it is restarted here.
+restart_a_running_hub_for_its_new_folder() {
+  if [ "${is_request_directory_new:-no}" = yes ]; then
+    systemctl try-restart "$HUB_UNIT" 2>/dev/null || true
+  fi
 }
 
 enable_on_first_install() {
@@ -38,5 +54,6 @@ if [ "$1" = configure ]; then
     systemctl daemon-reload
     enable_on_first_install
     restart_path_unit_if_enabled
+    restart_a_running_hub_for_its_new_folder
   fi
 fi

@@ -25,6 +25,8 @@ export enum ApiErrorCode {
   ConfigurationChanged = 'CONFIGURATION_CHANGED',
   /** The node cannot be sent its configuration now, for the reason given. */
   ConfigurationNotSendable = 'CONFIGURATION_NOT_SENDABLE',
+  /** The node takes no reboot from here, or is already carrying one out. */
+  NodeNotRebootable = 'NODE_NOT_REBOOTABLE',
   ZoneSlugTaken = 'ZONE_SLUG_TAKEN',
   ZoneSlugInvalid = 'ZONE_SLUG_INVALID',
   TimezoneUnknown = 'TIMEZONE_UNKNOWN',
@@ -61,10 +63,28 @@ export enum ApiErrorCode {
   UpgradeUnavailable = 'UPGRADE_UNAVAILABLE',
   /** The box's upgrade unit predates release requests, and the release asked for is not the one its source offers. */
   UpgradeUnitTooOld = 'UPGRADE_UNIT_TOO_OLD',
+  /** The release asked for is not the newer one the source offers. */
+  UpgradeNotOffered = 'UPGRADE_NOT_OFFERED',
+  /** The hub release would lock out a site, or a site could not be asked; the message names each. */
+  UpgradeBlockedBySites = 'UPGRADE_BLOCKED_BY_SITES',
   /** The leader's broker-login helper refused the request; the message gives its reason, and nothing changed. */
   BrokerLoginRefused = 'BROKER_LOGIN_REFUSED',
   /** This box has no broker-login helper to ask, or it did not answer or failed; the message says which. */
   BrokerLoginUnavailable = 'BROKER_LOGIN_UNAVAILABLE',
+  /** A box of that kind cannot be added yet; the message says why. */
+  BoxKindUnavailable = 'BOX_KIND_UNAVAILABLE',
+  /** This leader's mirror does not serve the join command, so there is nothing to paste on a new box. */
+  JoinCommandNotServed = 'JOIN_COMMAND_NOT_SERVED',
+  /** A node already has that name, and the request did not say the box replaces it. */
+  BoxNameTaken = 'BOX_NAME_TAKEN',
+  /** The request says the box replaces a node, and no node has that name. */
+  NoNodeToReplace = 'NO_NODE_TO_REPLACE',
+  /** That name is the leader's own box, whose login only its install changes. */
+  LeadersOwnBox = 'LEADERS_OWN_BOX',
+  /** A box of that name was added and has not joined yet. */
+  BoxAlreadyWaiting = 'BOX_ALREADY_WAITING',
+  /** The code was never made, was used, was cancelled or has expired; the answer never says which. */
+  JoinCodeRefused = 'JOIN_CODE_REFUSED',
   /** An offset that large points to a faulty sensor, not one out of calibration. */
   CalibrationBeyondLimit = 'CALIBRATION_BEYOND_LIMIT',
   ValidationFailed = 'VALIDATION_FAILED',

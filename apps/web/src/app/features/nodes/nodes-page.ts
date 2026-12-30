@@ -22,6 +22,7 @@ import {
   nameLeader,
 } from '../../shared/leadership';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
+import { AddBoxPanel } from './add-box-panel';
 import {
   NODE_ZONE_DIALOG_SIZE,
   NodeZoneDialog,
@@ -46,6 +47,7 @@ const CONTRACT_STANDING_NOTES: Record<
 @Component({
   selector: 'temp-nodes-page',
   imports: [
+    AddBoxPanel,
     FollowerNotice,
     MatCardModule,
     MatButtonModule,
@@ -55,6 +57,7 @@ const CONTRACT_STANDING_NOTES: Record<
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <temp-follower-notice />
+    <temp-add-box-panel [nodes]="nodes()" />
     <div class="temp-cards">
       @for (node of nodes(); track node.id) {
         <mat-card appearance="outlined">

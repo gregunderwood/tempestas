@@ -82,6 +82,8 @@ function buildNode(): Node {
     zoneId: ZONE_ID,
     deviceCount: 0,
     latestReadingAt: null,
+    board: null,
+    lastReboot: null,
   };
 }
 
@@ -168,6 +170,7 @@ function buildReleaseStatus(
           signedAt: RELEASE_SIGNED_AT,
           notes: null,
           packages: [],
+          hubContractRange: null,
         }
       : null,
     isNewerAvailable: health.availableRelease !== null,

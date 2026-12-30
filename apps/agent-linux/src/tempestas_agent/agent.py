@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 import time
 import uuid
@@ -18,6 +19,8 @@ from . import board, contract
 from . import gpio as gpio_backends
 from . import sensor as sensor_backends
 from .apt_installer import AptInstaller
+from .board_report import Board, is_same_report
+from .board_requests import RequestedAction
 from .config import (
     NO_SENSOR_KIND,
     AgentConfig,
@@ -26,7 +29,7 @@ from .config import (
 )
 from .ds18b20 import Ds18b20Sensors, Probe
 from .environment_clock import WallClock, read_system_time
-from .instants import parse_instant
+from .instants import format_instant, parse_instant
 from .node_config import (
     ANSWER_RESULT,
     NodeConfigVerdict,
@@ -35,6 +38,13 @@ from .node_config import (
     read_saved_lines,
     record_removed_lines,
     save_settings,
+)
+from .reboot_command import (
+    RebootAnswer,
+    RebootOrders,
+    explain_too_soon,
+    judge_reboot_command,
+    read_seconds_since_boot,
 )
 from .release_installer import ReleaseInstaller
 from .release_layout import PendingUpdate, ReleaseLayout, ReleaseStore, UpdateOutcome
@@ -86,6 +96,8 @@ UPGRADE_UNIT_ANSWER_SECONDS = 2 * UPGRADE_UNIT_PICKUP_SECONDS
 PENDING_RECORD_LOST = (
     "its pending record was lost before its health gate finished, so {version} stays"
 )
+NO_REBOOT_HELPER = "it has no helper that can reboot it"
+BOARD_SETTINGS_BEING_WRITTEN = "its board settings are still being written"
 STOP_SWITCH_WAIT_S = 10.0
 # Long enough for the server to store a hello, short enough for several tries inside the gate.
 HELLO_REPEAT_S = 20.0
@@ -110,10 +122,6 @@ APT_UPDATES_NEED_NEWER_SYSTEMD = (
 NOT_INSTALLED_FROM_THE_PACKAGE = (
     "this agent was not installed from the tempestas-agent package, so it cannot update through apt"
 )
-
-
-def format_instant(moment: datetime) -> str:
-    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 @dataclass
@@ -210,15 +218,24 @@ class Agent:
         saved_settings_path: str | None = None,
         has_started_from_saved_settings: bool = False,
         is_simulated: bool = False,
-        read_reserved_pins=board.read_reserved_pins,
+        read_reserved_pins=None,
         find_header_chip_label=gpio_backends.find_header_chip_label,
         wall_clock: WallClock = read_system_time,
+        this_board: Board | None = None,
+        reboot_orders: RebootOrders | None = None,
+        read_seconds_since_boot=read_seconds_since_boot,
     ):
         self.config = config
+        # None for a simulated agent, which has no boot file and must never reboot its host.
+        self.board = this_board
+        self.reboot_orders = reboot_orders or RebootOrders()
+        self._read_seconds_since_boot = read_seconds_since_boot
+        self._reported_board: dict | None = None
+        self._temperatures_by_sensor: dict[str, float | None] = {}
         # None under agent.toml or without --saved-config: the leader's settings are then refused.
         self.saved_settings_path = saved_settings_path
         self.is_simulated = is_simulated
-        self._read_reserved_pins = read_reserved_pins
+        self._read_reserved_pins = read_reserved_pins or (this_board or board).read_reserved_pins
         self._find_header_chip_label = find_header_chip_label
         # Told, not read from the revision: a start-up fallback clears that but must keep the limit.
         self.has_started_from_saved_settings = has_started_from_saved_settings
@@ -277,7 +294,7 @@ class Agent:
         return capabilities
 
     def build_hello_payload(self) -> dict:
-        return {
+        hello = {
             **self._envelope("hello"),
             "kind": self.config.kind,
             "agentName": AGENT_NAME,
@@ -289,7 +306,72 @@ class Agent:
             "configId": self.config.config_id,
             "takesConfig": self.saved_settings_path is not None,
             "updatesThrough": self.describe_update_path(),
+            contract.DEADMAN_FIELD: self.describe_deadman(),
         }
+        board_report = self.build_board_report()
+        return {**hello, "board": board_report} if board_report is not None else hello
+
+    def build_board_report(self) -> dict | None:
+        if self.board is None:
+            return None
+        try:
+            return self._describe_board(self.board)
+        # The hello is what gets a node its relays supervised, so it goes out without the board.
+        except Exception:  # noqa: BLE001
+            log.exception("could not describe this board")
+            return None
+
+    def _describe_board(self, this_board: Board) -> dict:
+        report = this_board.build_report(self.config, self.saved_settings_path is not None)
+        report["probes"] = [self._add_named_temperature(probe) for probe in report["probes"]]
+        reboot_answer = self._read_reboot_answer()
+        return {**report, "rebootAnswer": reboot_answer} if reboot_answer else report
+
+    def _add_named_temperature(self, probe: dict) -> dict:
+        sensor_id = self._name_probes().get(probe["rom"])
+        if sensor_id is None:
+            return probe
+        return {**probe, "temperatureC": self._temperatures_by_sensor.get(sensor_id)}
+
+    def _name_probes(self) -> dict[str, str]:
+        return {probe.rom: probe.sensor_id for probe in self.config.sensor.probes}
+
+    def list_named_roms(self) -> set[str]:
+        return set(self._name_probes())
+
+    def _read_reboot_answer(self) -> dict | None:
+        answer = self.reboot_orders.read_last_answer()
+        if answer is None:
+            return None
+        helper_refusal = self.board.read_reboot_refusal(answer.order_id)
+        if helper_refusal is not None:
+            answer = RebootAnswer(answer.order_id, False, helper_refusal)
+        return answer.describe()
+
+    def report_changed_board(self) -> None:
+        """Says hello again when a bus, a probe or the helper's answer is news to the server."""
+        if self.board is None or not self.is_connected:
+            return
+        board_now = self.build_board_report()
+        if board_now is None:
+            return
+        if not is_same_report(self._reported_board, self._without_named_temperatures(board_now)):
+            self.say_hello()
+
+    def _without_named_temperatures(self, report: dict) -> dict:
+        """A named probe's readings travel as its sensor's samples, so they are no news here."""
+        named_roms = self.list_named_roms()
+        return {
+            **report,
+            "probes": [
+                {**probe, "temperatureC": None} if probe["rom"] in named_roms else probe
+                for probe in report["probes"]
+            ],
+        }
+
+    def describe_deadman(self) -> float | None:
+        # An agent.toml may hold inf, which JSON cannot carry: the server would refuse the hello.
+        return self.config.deadman_s if math.isfinite(self.config.deadman_s) else None
 
     def describe_update_path(self) -> str:
         if is_installed_from_a_package():
@@ -309,6 +391,7 @@ class Agent:
         # One counter per node: the server's dedupe key includes the sensor, so it is unique enough.
         self.sample_sequence += 1
         is_measuring = has_any_valid_measurement(reading)
+        self._temperatures_by_sensor[sensor_id] = reading.temperature_c.value
         return {
             **self._envelope("sample"),
             "seq": self.sample_sequence,
@@ -435,9 +518,12 @@ class Agent:
 
     def say_hello(self) -> None:
         topic = contract.build_hello_topic(self.config.node_id)
-        delivery = self.publish("hello", topic, self.build_hello_payload())
+        hello = self.build_hello_payload()
+        delivery = self.publish("hello", topic, hello)
         if not has_left_this_node(delivery):
             return
+        if "board" in hello:
+            self._reported_board = self._without_named_temperatures(hello["board"])
         self.last_hello_at = self._clock()
         # The alarm is not retained, and a hello from a restart clears the leader's copy of it.
         self.report_settings_problem()
@@ -539,6 +625,7 @@ class Agent:
             read_reserved_pins=self._read_reserved_pins,
             header_chip_label=self._read_header_chip_label(),
             now=datetime.now(UTC),
+            **self._describe_board_limits(),
         )
         if not verdict.is_accepted:
             self._report_node_config_refusal(verdict)
@@ -552,13 +639,85 @@ class Agent:
             return
         self._save_and_restart_into(verdict)
 
+    def _describe_board_limits(self) -> dict:
+        if self.board is None:
+            return {}
+        return {
+            "header_pins": self.board.list_header_pins(),
+            "can_write_board_settings": self.board.can_write_settings(),
+        }
+
+    def _ask_helper_to_write_board_settings(self, verdict: NodeConfigVerdict) -> None:
+        # Asked even for settings it already runs: the boot file may never have had them.
+        if verdict.bus_settings is None:
+            return
+        try:
+            self.board.request(RequestedAction.WRITE, verdict.command_id)
+        except OSError as error:
+            log.error("could not ask the helper to write the board settings: %s", error)
+
+    def on_reboot(self, payload: bytes, is_retained: bool) -> None:
+        verdict = judge_reboot_command(
+            payload,
+            is_retained=is_retained,
+            bound_controller=self.bound_controller,
+            now=datetime.now(UTC),
+        )
+        if not verdict.is_accepted:
+            log.warning("refused a reboot: %s", verdict.reason)
+            if verdict.alarm is not None:
+                self.publish_alarm(
+                    verdict.alarm, SEVERITY_CRITICAL, f"refused a reboot: {verdict.reason}"
+                )
+            return
+        if self.reboot_orders.has_judged(verdict.order_id):
+            log.info("ignored a repeat of reboot %s", verdict.order_id)
+            return
+        self._carry_out_reboot(verdict.order_id)
+        self.say_hello()
+
+    def _carry_out_reboot(self, order_id: str) -> None:
+        refusal = self._explain_why_it_cannot_reboot()
+        try:
+            # On the card first, so this order is known after the reboot it asks for.
+            self.reboot_orders.record(RebootAnswer(order_id, refusal is None, refusal))
+            if refusal is None:
+                log.warning("rebooting on order %s", order_id)
+                self.board.request(RequestedAction.REBOOT, order_id)
+        except OSError as error:
+            log.error("could not ask for the reboot %s: %s", order_id, error)
+            self._record_failed_reboot(order_id, error)
+
+    def _record_failed_reboot(self, order_id: str, failure: OSError) -> None:
+        try:
+            self.reboot_orders.record(RebootAnswer(order_id, False, f"could not ask: {failure}"))
+        except OSError as error:
+            log.error("could not record the reboot %s: %s", order_id, error)
+
+    def _explain_why_it_cannot_reboot(self) -> str | None:
+        if self.board is None or not self.board.has_helper():
+            return NO_REBOOT_HELPER
+        if self._is_updating():
+            return ANOTHER_UPDATE_IN_PROGRESS
+        if self.board.is_write_waiting():
+            return BOARD_SETTINGS_BEING_WRITTEN
+        return explain_too_soon(self._read_seconds_since_boot())
+
+    def _is_updating(self) -> bool:
+        return (
+            self._installing_command_id is not None
+            or self.update_gate is not None
+            or self.awaited_switch is not None
+        )
+
     def _read_header_chip_label(self) -> str | None:
         if self.is_simulated:
             return GpioConfig.chip_label
         return self._find_header_chip_label()
 
     def _is_running_settings_of(self, verdict: NodeConfigVerdict) -> bool:
-        return (verdict.sensor, verdict.gpio) == (self.config.sensor, self.config.gpio)
+        asked_for = (verdict.sensor, verdict.gpio, verdict.deadman_s)
+        return asked_for == (self.config.sensor, self.config.gpio, self.config.deadman_s)
 
     def _record_revision_it_already_runs(self, verdict: NodeConfigVerdict) -> None:
         removed_lines = self._find_lines_removed_by(verdict)
@@ -568,7 +727,10 @@ class Agent:
         self.lines_left_to_clear |= removed_lines
         self.clear_removed_lines_state()
         self.config = replace(
-            self.config, config_revision=verdict.revision, config_id=verdict.command_id
+            self.config,
+            config_revision=verdict.revision,
+            config_id=verdict.command_id,
+            bus_settings=verdict.bus_settings,
         )
         # The leader now asks for what it runs, so the start-up problem is settled.
         self.settings_problem = None
@@ -604,6 +766,7 @@ class Agent:
         except OSError as error:
             self._report_node_config_refusal(build_refusal(verdict, f"could not save it: {error}"))
             return False
+        self._ask_helper_to_write_board_settings(verdict)
         return True
 
     def _find_lines_removed_by(self, verdict: NodeConfigVerdict) -> set[int]:

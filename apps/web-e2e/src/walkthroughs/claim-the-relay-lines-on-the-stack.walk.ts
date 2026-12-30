@@ -3,6 +3,7 @@ import {
   listGreenhouseBoardLoads,
 } from '../support/claim-the-relay-lines';
 import {
+  EMPTY_STARTING_STATE,
   SIMULATED_PI,
   readStartingState,
   sendStartingStateBack,
@@ -12,15 +13,15 @@ import { walkthrough } from '../support/walkthrough';
 import { removeDevicesNamedFrom } from '../stack/test-devices';
 import type { StackApi } from '../support/stack';
 
-// The stack's simulated Pi plays the greenhouse board, with the lights off and the fans on while cut off.
+// The stack's simulated Pi plays the greenhouse board, with the lights and the fans off while cut off.
 const LOADS = listGreenhouseBoardLoads({
   hpsLights: 'Off',
   mhLight: 'Off',
-  exhaustFans: 'On',
+  exhaustFans: 'Off',
 });
 const RESTORED_DEVICE_PREFIX = 'Walkthrough';
 
-let startingState: StartingState = { pins: [], sensor: { kind: 'none' } };
+let startingState: StartingState = EMPTY_STARTING_STATE;
 
 async function removeLoads(stackApi: StackApi): Promise<void> {
   for (const load of LOADS) {

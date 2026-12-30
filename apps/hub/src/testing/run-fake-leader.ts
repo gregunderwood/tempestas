@@ -47,14 +47,17 @@ async function runSeededLeaders(): Promise<void> {
   const shared = readSharedOptions();
   const leaders = new Map<string, ControlledLeader>();
   for (const seeded of SEEDED_LEADERS) {
+    const options = {
+      ...shared,
+      host: seeded.address,
+      health: seeded.health,
+      onRequest: logRequestsAs(`${seeded.slug} `),
+    };
     leaders.set(
       seeded.slug,
-      await startControlledLeader({
-        ...shared,
-        host: seeded.address,
-        health: seeded.health,
-        onRequest: logRequestsAs(`${seeded.slug} `),
-      }),
+      seeded.startsStopped
+        ? { options, running: null }
+        : await startControlledLeader(options),
     );
   }
   console.log(

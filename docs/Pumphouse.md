@@ -95,6 +95,10 @@ Two rows deserve a note:
 - **The server row holds.** The agent logs the server's last-will and waits out the dead-man, so a
   deploy restarts the server without touching the heater. A server that stays down is a dead
   controller like any other, and ten minutes later the heater is on.
+- **Set from the web app, the same hold is the node's hold time.** A box that joins with no
+  `agent.toml` holds for the agent's 30 s until its page is set to 10 minutes and the configuration is
+  sent, so set it before the loads are connected. It needs an agent on contract 1.7 or later; an
+  older one keeps 30 s, and its page says so.
 - **The probes row is the one wiring cannot cover, and today's engine gets it wrong.** A stale
   sensor holds last state for every role, so a heater that was off when the probes died would stay
   off however cold it got.
@@ -368,7 +372,9 @@ dtoverlay=w1-gpio            # gpiopin=4 is the default
 gpio=5,6=op,dh               # relays released (loads ON) from ~1 s after power-on
 ```
 
-The `gpio=` line belongs there before the first boot, not after: from then on, the board can
+A box installed from the package can get these from its node's page instead, with one reboot
+([Nodes](Infrastructure/Nodes.md#its-board-and-rebooting-it)); lines written by hand here are left
+alone as long as they agree. By hand, the `gpio=` line belongs there before the first boot, not after: from then on, the board can
 be powered with the relays attached and the loads stay on through every boot.
 
 **3. First boot.** WiFi on a Zero W takes a minute or two, and the first boot resizes the
@@ -476,7 +482,7 @@ Two parts, both needed:
 
 None blocking. To revisit after the first week outside:
 
-1. **Dead-man length.** 600 s is a guess at "longer than a WiFi blip". If the logs show
+1. **Dead-man length.** It can be changed from the node's page, from 30 s to 15 minutes. 600 s is a guess at "longer than a WiFi blip". If the logs show
    `DEADMAN_TRIPPED` often, the link is the problem, not the number.
 2. **Probe placement.** One on the coldest pipe and two in the air. If one
    spot is always the minimum, the others are only backups, which is still worth having.

@@ -10,6 +10,7 @@ import {
   mqttTopics,
   NodeKind,
   NodeStatus,
+  type BoardSettings,
   type NodeCapabilities,
 } from '@tempestas/domain';
 import type { HardwareService, NodeHello } from '../hardware/hardware.service';
@@ -26,11 +27,14 @@ import type { DeviceEntity } from '../devices/models';
 import type { SensorReadingEntity } from '../readings/models';
 import type { ZoneEntity } from '../zones/models';
 import { NodesService, ONLINE_SWEEP_INTERVAL_MS } from './nodes.service';
+import type { NodeRebootsService } from './node-reboots.service';
+import { buildBoardReport } from './board-report.fixtures';
 import type { ZoneDepartureGuard } from './zone-departure-guard';
 import { NODE_OFFLINE_AFTER_MS } from './node-registry';
 import type { NodeEntity } from './models';
 import type { NodeUpdatesService } from './node-updates.service';
 import type { NodeConfigurationsService } from './node-configurations.service';
+import type { JoinedBoxes } from '../boxes/joined-boxes';
 import type { DevicesService } from '../devices/devices.service';
 import { EMPTY, Subject } from 'rxjs';
 import { AgentPackagesService } from '../agent-releases/agent-packages.service';
@@ -55,9 +59,19 @@ const nodeConfigurationsWithNoHistory = {
   summarize: async () => new Map(),
 } as unknown as NodeConfigurationsService;
 
+const nodeRebootsWithNoHistory = {
+  changes$: EMPTY,
+  summarize: async () => new Map(),
+} as unknown as NodeRebootsService;
+
 const departuresAlwaysAllowed = {
   assertAcknowledged: async () => undefined,
 } as unknown as ZoneDepartureGuard;
+
+const noBoxHasJoined = {
+  isJoining: async () => false,
+  finishJoining: vi.fn(),
+} as unknown as JoinedBoxes;
 
 const devicesWithNoChanges = {
   nodeChanges$: EMPTY,
@@ -91,6 +105,8 @@ function hello(overrides: Partial<NodeHello> = {}): NodeHello {
     configId: null,
     takesConfig: false,
     updatesThrough: null,
+    deadManS: null,
+    board: null,
     receivedAt: AT,
     ...overrides,
   };
@@ -127,6 +143,8 @@ interface ServiceCollaborators {
   zoneDepartures?: ZoneDepartureGuard;
   nodeConfigurations?: NodeConfigurationsService;
   devices?: DevicesService;
+  joinedBoxes?: JoinedBoxes;
+  deviceRows?: DeviceEntity[];
 }
 
 function makeService(
@@ -140,6 +158,8 @@ function makeService(
     zoneDepartures = departuresAlwaysAllowed,
     nodeConfigurations = nodeConfigurationsWithNoHistory,
     devices = devicesWithNoChanges,
+    joinedBoxes = noBoxHasJoined,
+    deviceRows = [],
   }: ServiceCollaborators = {},
 ) {
   const rows = [...initial];
@@ -182,6 +202,7 @@ function makeService(
   };
   const deviceRepository = {
     createQueryBuilder: () => aggregate,
+    find: async () => deviceRows,
   } as unknown as Repository<DeviceEntity>;
   const latestReadingAggregate = {
     ...aggregate,
@@ -223,8 +244,10 @@ function makeService(
     ),
     nodeUpdatesWithNoHistory,
     nodeConfigurations,
+    nodeRebootsWithNoHistory,
     devices,
     zoneDepartures,
+    joinedBoxes,
   );
   return {
     service,
@@ -247,6 +270,111 @@ describe('NodesService hello ingest', () => {
       status: NodeStatus.Pending,
       online: true,
       lastSeenAt: AT,
+    });
+  });
+
+  describe('a box whose login Add box made', () => {
+    const LOGIN_MADE_AT = new Date(AT.getTime() - 1000);
+
+    function joinedBox(name: string) {
+      const finishJoining = vi.fn(async () => undefined);
+      return {
+        finishJoining,
+        joinedBoxes: {
+          isJoining: async (nodeName: string, helloAt: Date) =>
+            nodeName === name && helloAt > LOGIN_MADE_AT,
+          finishJoining,
+        } as unknown as JoinedBoxes,
+      };
+    }
+
+    it('is admitted at its first hello with no zone, and creates no device', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('bench-box');
+      const { service, rows, publishNodeState } = makeService([], [], {
+        joinedBoxes,
+      });
+
+      await service.handleHello(hello({ nodeId: 'bench-box' }));
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        slug: 'bench-box',
+        status: NodeStatus.Admitted,
+      });
+      expect(rows[0].zoneId ?? null).toBeNull();
+      expect(publishNodeState).toHaveBeenCalledTimes(1);
+      expect(finishJoining).toHaveBeenCalledWith('bench-box');
+    });
+
+    it('does not let another unknown node in with it', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('bench-box');
+      const { service, rows } = makeService([], [], { joinedBoxes });
+
+      await service.handleHello(hello({ nodeId: 'ghost' }));
+
+      expect(rows[0].status).toBe(NodeStatus.Pending);
+      expect(finishJoining).not.toHaveBeenCalled();
+    });
+
+    it('takes the place of a node, which keeps what a person set and is sent nothing', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('elantris');
+      const replaced = node({
+        zoneId: 'zone-greenhouse',
+        displayName: 'Greenhouse controller',
+        deadManS: 600,
+      });
+      const { service, rows } = makeService([replaced], [], { joinedBoxes });
+
+      await service.handleHello(hello({ bootId: 'a-new-card' }));
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: replaced.id,
+        status: NodeStatus.Admitted,
+        zoneId: 'zone-greenhouse',
+        displayName: 'Greenhouse controller',
+        deadManS: 600,
+        bootId: 'a-new-card',
+      });
+      expect(finishJoining).toHaveBeenCalledWith('elantris');
+    });
+
+    it('is not finished by a hello the replaced box sent before', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('elantris');
+      const { service, rows } = makeService(
+        [node({ status: NodeStatus.Pending })],
+        [],
+        { joinedBoxes },
+      );
+
+      await service.handleHello(hello({ receivedAt: LOGIN_MADE_AT }));
+
+      expect(finishJoining).not.toHaveBeenCalled();
+      expect(rows[0].status).toBe(NodeStatus.Pending);
+    });
+
+    it('admits a node that was still pending', async () => {
+      const { joinedBoxes } = joinedBox('elantris');
+      const { service, rows } = makeService(
+        [node({ status: NodeStatus.Pending })],
+        [],
+        { joinedBoxes },
+      );
+      await service.handleHello(hello());
+      expect(rows[0].status).toBe(NodeStatus.Admitted);
+    });
+
+    it('never re-admits a node an operator disabled', async () => {
+      const { joinedBoxes } = joinedBox('elantris');
+      const { service, rows } = makeService(
+        [node({ status: NodeStatus.Disabled })],
+        [],
+        { joinedBoxes },
+      );
+
+      await service.handleHello(hello());
+
+      expect(rows[0].status).toBe(NodeStatus.Disabled);
     });
   });
 
@@ -571,6 +699,106 @@ describe('NodesService sensor settings', () => {
     await service.update('node-uuid', { sensorSettings: null });
 
     expect(rows[0].sensorSettings).toBeNull();
+  });
+});
+
+describe('NodesService dead-man', () => {
+  const ON_DEAD_MAN_CONTRACT = { ...CAPABILITIES, contractMinor: 7 };
+
+  function configurable(overrides: Partial<NodeEntity> = {}): NodeEntity {
+    return node({
+      takesConfig: true,
+      capabilities: ON_DEAD_MAN_CONTRACT,
+      deadManS: null,
+      ...overrides,
+    });
+  }
+
+  it.each([30, 600, 900])('stores %s s', async (deadManS) => {
+    const { service, rows } = makeService([configurable()]);
+
+    await service.update('node-uuid', { deadManS });
+
+    expect(rows[0].deadManS).toBe(deadManS);
+  });
+
+  it.each([10, 86_400, 60.5, '600'])(
+    'refuses %j before it is saved, naming the bounds',
+    async (deadManS) => {
+      const { service, rows } = makeService([configurable()]);
+
+      await expect(
+        service.update('node-uuid', { deadManS: deadManS as number }),
+      ).rejects.toMatchObject({
+        response: {
+          code: ApiErrorCode.ValidationFailed,
+          message: expect.stringMatching(/from 30 to 900/),
+        },
+      });
+      expect(rows[0].deadManS).toBeNull();
+    },
+  );
+
+  it.each([
+    ['takes no settings from the leader', { takesConfig: false }],
+    [
+      'predates the dead-man',
+      { capabilities: { ...CAPABILITIES, contractMinor: 6 } },
+    ],
+  ])('refuses one for a node that %s', async (_reason, overrides) => {
+    const { service, rows } = makeService([configurable(overrides)]);
+
+    await expect(
+      service.update('node-uuid', { deadManS: 600 }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: ApiErrorCode.ConfigurationNotSendable },
+    });
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('refuses to change one on a follower', async () => {
+    const { service, rows } = makeService([configurable()], [], {
+      isLeader: false,
+    });
+
+    await expect(
+      service.update('node-uuid', { deadManS: 600 }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.ControllerIsFollower },
+    });
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('clears one saved before the node was rolled back', async () => {
+    const { service, rows } = makeService([
+      configurable({
+        capabilities: { ...CAPABILITIES, contractMinor: 6 },
+        deadManS: 600,
+      }),
+    ]);
+
+    await service.update('node-uuid', { deadManS: null });
+
+    expect(rows[0].deadManS).toBeNull();
+  });
+
+  it('stores the one a node reports it runs, apart from the one chosen', async () => {
+    const { service, rows } = makeService([configurable({ deadManS: 600 })]);
+
+    await service.handleHello(hello({ deadManS: 30 }));
+
+    expect(rows[0]).toMatchObject({ deadManS: 600, runningDeadManS: 30 });
+  });
+
+  it('forgets the reported one once the node is rolled back to an agent that says none', async () => {
+    const { service, rows } = makeService([
+      configurable({ runningDeadManS: 600 }),
+    ]);
+
+    await service.handleHello(hello({ deadManS: null }));
+
+    expect(rows[0].runningDeadManS).toBeNull();
   });
 });
 
@@ -1041,5 +1269,86 @@ describe('NodesService online deadline', () => {
     clock.advanceSeconds(PAST_DEADLINE_SECONDS);
     await service.publishLapsedNodes();
     expect(publishNodeState).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('NodesService board settings', () => {
+  const HEATER = { id: 'heater-uuid', name: 'Heater', gpio: 5 } as DeviceEntity;
+
+  function makeBoardService(overrides: Partial<NodeEntity> = {}) {
+    return makeService(
+      [node({ board: buildBoardReport(), ...overrides })],
+      [],
+      {
+        deviceRows: [HEATER],
+      },
+    );
+  }
+
+  it("keeps the board a hello reports, and drops it with an older agent's", async () => {
+    const { service, rows } = makeService([node()]);
+    const board = buildBoardReport({ oneWirePin: 17 });
+
+    await service.handleHello(hello({ board }));
+    expect(rows[0].board).toEqual(board);
+
+    await service.handleHello(hello());
+    expect(rows[0].board).toBeNull();
+  });
+
+  it('never lets a hello change what a person chose', async () => {
+    const boardSettings = { isI2cOn: true, oneWirePin: 17 };
+    const { service, rows } = makeBoardService({ boardSettings });
+
+    await service.handleHello(hello({ board: buildBoardReport() }));
+
+    expect(rows[0].boardSettings).toEqual(boardSettings);
+  });
+
+  it('saves buses on pins nothing uses', async () => {
+    const { service, rows } = makeBoardService();
+    const boardSettings = { isI2cOn: true, oneWirePin: 17 };
+
+    await service.update('node-uuid', { boardSettings });
+
+    expect(rows[0].boardSettings).toEqual(boardSettings);
+  });
+
+  it.each([
+    ['a device already uses the pin', { isI2cOn: false, oneWirePin: 5 }, {}],
+    [
+      'the node takes none',
+      { isI2cOn: false, oneWirePin: 17 },
+      { board: buildBoardReport({ takesSettings: false }) },
+    ],
+    [
+      'the node reports no board',
+      { isI2cOn: false, oneWirePin: 17 },
+      { board: null },
+    ],
+  ])('refuses when %s', async (_case, boardSettings, overrides) => {
+    const { service, rows } = makeBoardService(overrides);
+
+    await expect(
+      service.update('node-uuid', { boardSettings }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(rows[0].boardSettings).toBeUndefined();
+  });
+
+  it.each([
+    [{ isI2cOn: true, oneWirePin: 3 }],
+    [{ isI2cOn: false, oneWirePin: 40 }],
+    [{ isI2cOn: false, oneWirePin: 4.5 }],
+    [{ isI2cOn: 'yes', oneWirePin: null }],
+    [{ isI2cOn: false }],
+    [{ isI2cOn: false, oneWirePin: null, spi: true }],
+  ])('refuses %j as no board setting', async (boardSettings) => {
+    const { service } = makeBoardService();
+
+    await expect(
+      service.update('node-uuid', {
+        boardSettings: boardSettings as BoardSettings,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

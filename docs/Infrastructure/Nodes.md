@@ -49,16 +49,40 @@ and the rest with `409 CONTROLLER_IS_FOLLOWER`; see
 [Multi-Controller](../Multi-Controller.md#a-followers-server-refuses-every-change). Admission is not
 copied between boxes yet, so a follower records only the nodes already admitted in its own database.
 
+**One kind of new node skips `pending`**: a box added with
+[Add box](../Web%20App.md#adding-a-box), whose one-time code this leader exchanged for its broker
+login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone
+and no devices. Every other unknown slug still arrives pending. A box that
+[takes a node's place](#replacing-a-box) is admitted by its first hello too, unless that node is
+disabled. See
+[Add box's join codes](../Safety.md#add-boxs-join-codes).
+
+## Replacing a box
+
+A box whose card was reflashed comes back blank. [Add box](../Web%20App.md#adding-a-box) under its
+old name, confirmed, gives it the same node back:
+
+| What                                                               | What happens to it                                                          |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| The old box                                                        | Cut off from the broker when the code is used, before the new one is let in |
+| `id`, zone, devices, readings, calibration, settings on the leader | Kept                                                                        |
+| Relay lines                                                        | None until a person sends the configuration from the node's page            |
+| `status`                                                           | `admitted` at the new box's hello; a `disabled` node stays disabled         |
+
+Until the code is used the old box works as before, and cancelling leaves it as it was. Only a hello
+that arrives after the new login was made finishes it, so one the old box sent just before it was cut
+off does not. The leader's own node cannot be replaced this way.
+
 ## Who owns what
 
 This split is the whole point of `node-registry.ts`, and `patchFromHello`'s return type enforces it
 by simply not having the other fields:
 
-| Owner                 | Fields                                                        |
-| --------------------- | ------------------------------------------------------------- |
-| The node, via `hello` | `kind`, `capabilities`, `agentName`, `agentVersion`, `bootId` |
-| The node, via its LWT | `online`, `lastSeenAt`                                        |
-| A human, via the API  | `status`, `displayName`, `location`, `zoneId`                 |
+| Owner                 | Fields                                                                           |
+| --------------------- | -------------------------------------------------------------------------------- |
+| The node, via `hello` | `kind`, `capabilities`, `agentName`, `agentVersion`, `bootId`, `board`           |
+| The node, via its LWT | `online`, `lastSeenAt`                                                           |
+| A human, via the API  | `status`, `displayName`, `location`, `zoneId`, `sensorSettings`, `boardSettings` |
 
 A node that re-announces itself therefore cannot admit itself, un-admit itself, undo a rejection, or
 rename what an operator called it.
@@ -118,14 +142,20 @@ file (ESPHome has native MQTT and built-in SCD4x support) rather than a code cha
 ```
 GET    /api/nodes                       # includes deviceCount, latestReadingAt, availableUpdate, updateSummary and configuration
 GET    /api/nodes/:id
-PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings — nothing else
+PUT    /api/nodes/:id                   # displayName, location, zoneId, sensorSettings, deadManS, boardSettings — nothing else
 POST   /api/nodes/:id/admit             # optional { zoneId, displayName, location, sensorSettings }
 POST   /api/nodes/:id/disable
 POST   /api/nodes/:id/update            # { version }: sends the node its availableUpdate
 POST   /api/nodes/:id/roll-back         # { version }: sends the node updateSummary.rollBackVersion
-POST   /api/nodes/:id/configuration     # { sensor, lines }: sends the node its configuration
+POST   /api/nodes/:id/configuration     # { sensor, lines, deadManS, boardSettings }: sends the node its configuration
+POST   /api/nodes/:id/reboot            # orders one reboot of its board
 GET    /api/nodes/:id/configurations    # every configuration sent, newest first
 DELETE /api/nodes/:id                   # pending only
+GET    /api/boxes                       # the boxes added and not joined yet, never with a code
+GET    /api/boxes/kinds                 # what can be added now, with a reason for each that cannot
+POST   /api/boxes                       # { name, kind }: the box, its one-time code and command; no-store
+DELETE /api/boxes/:id                   # cancels it, and removes a login it was given and never used
+POST   /api/boxes/join                  # { code }: the box's name, kind, broker address and nodeLogin, once; no-store
 ```
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The
@@ -221,6 +251,13 @@ line is claimed without a name:
   own fields, types and limits there, including repeated probes. The server cannot see whether the
   agent runs `--simulated`, so a `simulated` sensor on a real node, or a real one in a virtual
   environment, is saved and then refused by the node, and that refusal is recorded.
+- **The node's dead-man** is `deadManS` on `PUT /api/nodes/:id`: how long it holds its lines after losing the
+  controller, a whole number of seconds from 30 to 900, or `null` for the agent's default of 30. Saving
+  sends nothing. It is refused with a `409` on a follower, or for a node that takes no settings or is
+  on a contract before 1.7. One saved before a node went back to an older agent is kept, left out of
+  every send, and does not block one. `configuration.deadMan` carries the three things to tell
+  apart: `chosenS`, `runningS` as the hello last reported it, and `isSettable`. See
+  [Safety](../Safety.md#layer-2--node-side-dead-man).
 - **Every device on the node becomes a line, whatever `enabledRoles` says.** Role ownership
   decides what the rules engine drives, not which pins a node claims: once sent, a device whose
   role tempestas does not own has its pin claimed and held at its failsafe level. Keep a device
@@ -234,17 +271,17 @@ line is claimed without a name:
   `CONFIGURATION_NOT_SENDABLE` for a node that takes no settings or a device with no choice.
   `configuration.cannotSendBecause` says it before anyone presses the button.
 - **Every send is a row in `node_configurations`**, keyed by the command's `id`, with the next
-  revision for that node, above both the last one sent and the one the node reports, the sensor
-  and lines sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
+  revision for that node, above both the last one sent and the one the node reports, the sensor,
+  lines, dead-man and board settings sent, and the outcome: `sent`, then `accepted` or `refused` (with the reason and each
   refused pin) from the node's `config/result`, or `no-answer` after 60 s, which a late answer
   still replaces. A result is matched by `id`, by its revision and by the node it came from. Saved before it is
   published, so a claim the node takes is always recorded. A send the broker does not confirm is
   kept as `no-answer` with that reason, since a publish that timed out may still reach the node,
   and its revision is never reused.
 - **`configuration.isUpToDate`** is true once the node's hello names one of this server's sends by
-  its `configId`, every device has a failsafe choice, and the devices and sensor still match that
-  send. Adding or removing a device, changing a device's pin, `onLevel` or cut-off choice, or
-  changing `sensorSettings` makes it false again; a rename does not. Each database numbers its own sends, so after a
+  its `configId`, every device has a failsafe choice, the devices, sensor, dead-man and board settings still match that
+  send, and the hello reports the dead-man sent. Adding or removing a device, changing a device's pin, `onLevel` or cut-off choice, or
+  changing `sensorSettings`, `deadManS` or `boardSettings` makes it false again; a rename does not. Each database numbers its own sends, so after a
   failover and back the node may run another leader's send under the same revision; the `id` tells
   them apart, and a send whose answer was lost still counts once the node names it.
   `configuration.runningSend` is that send, so the web app can say what a new one changes.
@@ -255,6 +292,42 @@ line is claimed without a name:
 
 Each change republishes that node over `node:state`, and so does any device added, edited or
 removed on it.
+
+## Its board, and rebooting it
+
+A Linux agent from contract 1.8 reports its `board` in its hello: model, header pins, I2C, 1-wire
+and its pin, boot levels, and the probes it found. One installed from the package also takes
+settings for it and can be rebooted.
+
+- **`boardSettings` is what a person chose**, `{ isI2cOn, oneWirePin }`, set with
+  `PUT /api/nodes/:id`. It goes out with the next configuration and comes into force at a reboot.
+  `node.board` is what is running, so the two differ in between.
+- **A bus and a relay never share a pin, whichever comes second.** Choosing a bus pin a device uses
+  is refused with `409 PIN_NOT_AVAILABLE`, naming the device, and so is putting a device on a pin a
+  bus holds: one chosen here, set by hand, or still running. A pin off this board's header, or
+  1-wire on an I2C pin, is a `400`.
+- **A node that takes none is never sent any.** An older agent, a MicroPython one, one run from
+  `agent.toml` or deployed by hand reports no `takesSettings`; saving settings for it is a
+  `409 CONFIGURATION_NOT_SENDABLE`, and `configuration.boardSettings` is `null`.
+- **Every send asks for the boot levels to be written**, so a node whose lines were claimed before
+  this gets them from one more send. Until then `isUpToDate` is false. A send that changes nothing in
+  the boot file, such as one for a new dead-man alone, leaves the file as it is and needs no reboot.
+- **On an agent rolled back to before contract 1.8** the choice is kept but left out of every send,
+  as a dead-man is before 1.7, and does not make the node out of date. The boot file keeps the last
+  block written. `configuration.strandedBootLevels` lists its levels, from the newest send with board
+  settings that the node accepted or names in its hello, and is empty for a node that can write them
+  or was never sent any. The node page warns from it, so see
+  [Safety](../Safety.md#rebooting-a-node-from-the-web) before changing its lines.
+- **`POST /api/nodes/:id/reboot` answers `202`** once the order is on its way. Its body is the
+  `hostBootId` the page showed, `null` when the board named none; without one it answers `400`, and
+  one from an earlier boot is refused with `NODE_NOT_REBOOTABLE`. It is refused too with
+  `CONTROLLER_IS_FOLLOWER`, `NODE_NOT_ADMITTED`, `NODE_OFFLINE`, or `NODE_NOT_REBOOTABLE` for a node
+  whose agent takes no reboot or that has not come back from the last. Each order is a row in
+  `node_reboots`, and `node.lastReboot` says how it went: `ordered`, then `rebooted` once a hello
+  names a new kernel boot, `refused` with the node's reason, or `no-answer` after 5 minutes. A late
+  boot still turns that into `rebooted`. An order that never left the server, because it has no
+  broker connection, is deleted; one the broker did not confirm is kept, since the node may still
+  act on it.
 
 **There is no `POST /api/nodes`.** A node comes into existence by announcing itself; the only thing a
 human does is admit it. That asymmetry keeps the registry a record of what is actually on the
@@ -301,6 +374,8 @@ reject operation, and it keeps the history.
   every hello is silently lost.
 - **Postgres reorders `jsonb` keys**, so comparing `capabilities` with `JSON.stringify` reports a
   capability change on every restart. `node-registry.ts` compares key sets.
+- **`board.hostBootId` is not `bootId`.** The first is the kernel's and changes when the board
+  restarts; the second changes whenever the agent does.
 - **A `null` `bootId`** is a row first seen before the column existed. Do not report a reboot you
   cannot prove — a lie in the log used to diagnose the next outage is worse than a missing line.
 - **Discarded readings are logged once, then rate-limited.** A pending node produces ~8,640 discards

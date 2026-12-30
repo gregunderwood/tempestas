@@ -13,10 +13,12 @@ import type { Node, NodeConfigurationSend } from '@tempestas/domain';
 import { NodesService } from './nodes.service';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { NodeRebootsService } from './node-reboots.service';
 import { NodeConfigurationRequestDto } from './dto/node-configuration-request.dto';
 import { AdmitNodeDto } from './dto/admit-node.dto';
 import { UpdateNodeDto } from './dto/update-node.dto';
 import { NodeUpdateRequestDto } from './dto/node-update-request.dto';
+import { NodeRebootRequestDto } from './dto/node-reboot-request.dto';
 
 // No POST: a node exists by announcing itself on MQTT, and the only thing a human does is admit it.
 @Controller('nodes')
@@ -25,6 +27,7 @@ export class NodesController {
     private readonly nodes: NodesService,
     private readonly nodeUpdates: NodeUpdatesService,
     private readonly nodeConfigurations: NodeConfigurationsService,
+    private readonly nodeReboots: NodeRebootsService,
   ) {}
 
   @Get()
@@ -87,6 +90,16 @@ export class NodesController {
     @Body() confirmed: NodeConfigurationRequestDto,
   ): Promise<Node> {
     await this.nodeConfigurations.send(id, confirmed);
+    return this.nodes.findOne(id);
+  }
+
+  @Post(':id/reboot')
+  @HttpCode(202)
+  async reboot(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() shown: NodeRebootRequestDto,
+  ): Promise<Node> {
+    await this.nodeReboots.order(id, shown.hostBootId);
     return this.nodes.findOne(id);
   }
 

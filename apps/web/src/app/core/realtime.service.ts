@@ -11,6 +11,7 @@ import {
   type EnvironmentName,
   type EnvironmentNotice,
   type SystemStatus,
+  type WaitingBoxesChanged,
   type Zone,
 } from '@tempestas/domain';
 import {
@@ -25,6 +26,11 @@ const SOCKET_TRANSPORTS = ['websocket', 'polling'];
 
 /** Every calibration as one push left them, with when it arrived. */
 export interface PushedCalibrations extends CalibrationsChanged {
+  receivedAt: number;
+}
+
+/** Every box waiting to join as one push left them, with when it arrived. */
+export interface PushedWaitingBoxes extends WaitingBoxesChanged {
   receivedAt: number;
 }
 
@@ -52,6 +58,7 @@ export class RealtimeService implements OnDestroy {
   readonly zonePushes = signal<PushedEntities<Zone>>(new Map());
   readonly latestRulesCycle = signal<RulesCycle | null>(null);
   readonly calibrationsPush = signal<PushedCalibrations | null>(null);
+  readonly waitingBoxesPush = signal<PushedWaitingBoxes | null>(null);
   readonly serverClockOffsetMilliseconds = signal(0);
   // Kept across a disconnect: a virtual environment does not stop being one while its socket is down.
   readonly environmentName = signal<EnvironmentName | null>(null);
@@ -96,6 +103,11 @@ export class RealtimeService implements OnDestroy {
       REALTIME_EVENTS.calibrationChanged,
       (changed: CalibrationsChanged) =>
         this.calibrationsPush.set({ ...changed, receivedAt: Date.now() }),
+    );
+    socket.on(
+      REALTIME_EVENTS.waitingBoxesChanged,
+      (changed: WaitingBoxesChanged) =>
+        this.waitingBoxesPush.set({ ...changed, receivedAt: Date.now() }),
     );
   }
 

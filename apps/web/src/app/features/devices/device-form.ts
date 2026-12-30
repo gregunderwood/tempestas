@@ -1,6 +1,8 @@
 import {
+  BUS_NAMES,
   HIGHEST_HEADER_PIN,
   LOWEST_HEADER_PIN,
+  findBusOnPin,
   type CreateDevicePayload,
   type Device,
   type DeviceRole,
@@ -127,7 +129,9 @@ export function exposesPins(node: Node): boolean {
 
 // A node that takes its settings from the leader claims whichever header pins its devices name.
 function listOfferedPins(node: Node | undefined): readonly number[] {
-  if (node?.configuration.takesConfig) return HEADER_PINS;
+  if (node?.configuration.takesConfig) {
+    return node.board?.headerPins ?? HEADER_PINS;
+  }
   return node?.capabilities.gpio?.pins ?? [];
 }
 
@@ -146,8 +150,15 @@ export function listPinChoices(
     .map((pin) => ({
       pin,
       usedBy:
-        otherDevicesOnNode.find((device) => device.gpio === pin)?.name ?? null,
+        otherDevicesOnNode.find((device) => device.gpio === pin)?.name ??
+        findBusName(node, pin),
     }));
+}
+
+function findBusName(node: Node | undefined, pin: number): string | null {
+  if (!node?.board) return null;
+  const bus = findBusOnPin(pin, node.configuration.boardSettings, node.board);
+  return bus && BUS_NAMES[bus];
 }
 
 export function describeRemapping(

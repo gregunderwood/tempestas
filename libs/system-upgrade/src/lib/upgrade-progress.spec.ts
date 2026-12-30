@@ -7,12 +7,16 @@ import type {
 } from '@tempestas/domain';
 import { UNIT_PREDATES_RELEASE_REQUESTS_REASON } from './release-request';
 import {
+  CONTAINER_HUB_UPGRADE_SUBJECT,
+  LEADER_UPGRADE_SUBJECT,
+} from './upgrade-subject';
+import {
   NEVER_TAKEN_AFTER_MILLISECONDS,
-  NEVER_TAKEN_REASON,
   UNIT_FIRST_LOST_REASON,
   UPGRADE_RUN_LIMIT_MILLISECONDS,
   advanceUpgradeProgress,
   describeUpgradeProgress,
+  didUpgradeEndBadly,
   isRefusedForOldUnit,
   isUpgradeFinished,
   isUpgradeRunning,
@@ -216,7 +220,7 @@ describe('following an upgrade', () => {
     ]);
 
     expect(progress.state).toBe('failed');
-    expect(progress.reason).toBe(NEVER_TAKEN_REASON);
+    expect(progress.reason).toBe(LEADER_UPGRADE_SUBJECT.neverTakenReason);
   });
 
   it('ignores an earlier request’s outcome', () => {
@@ -450,7 +454,7 @@ describe('following an upgrade that upgrades the unit first', () => {
     ]);
 
     expect(progress.state).toBe('failed');
-    expect(progress.reason).toBe(NEVER_TAKEN_REASON);
+    expect(progress.reason).toBe(LEADER_UPGRADE_SUBJECT.neverTakenReason);
   });
 
   it('is picked up by a page opened during the unit step', () => {
@@ -616,5 +620,85 @@ describe('isUpgradeRunning', () => {
       isUpgradeRunning(buildOutcome('failed'), REQUESTED_AT_MILLISECONDS),
     ).toBe(false);
     expect(isUpgradeRunning(null, REQUESTED_AT_MILLISECONDS)).toBe(false);
+  });
+});
+
+describe('following a hub upgrade its container host installs', () => {
+  const PRESSED_AT = '2026-12-23T20:00:00.400Z';
+  const hostOutcome = (
+    state: UpgradeState,
+    updatedAt: string,
+    reason = '',
+  ): UpgradeOutcome =>
+    buildOutcome(state, { request: null, updatedAt, reason, packages: [] });
+
+  function followHub(...outcomes: UpgradeOutcome[]): UpgradeProgress {
+    return outcomes
+      .map((lastUpgrade) => statusEvent(buildRelease({ lastUpgrade })))
+      .reduce(
+        advanceUpgradeProgress,
+        startUpgradeProgress(
+          { ...ACCEPTED, requestedAt: PRESSED_AT },
+          RUNNING_RELEASE,
+          REQUESTED_AT_MILLISECONDS,
+          CONTAINER_HUB_UPGRADE_SUBJECT,
+        ),
+      );
+  }
+
+  it('knows the host’s outcome by its release and time, as it carries no request id', () => {
+    const progress = followHub(
+      hostOutcome('installing', '2026-12-23T20:00:00Z'),
+    );
+
+    expect(progress.state).toBe('installing');
+  });
+
+  it('does not take an earlier try at the same release for this one', () => {
+    const progress = followHub(
+      hostOutcome('rolled-back', '2026-12-23T19:00:00Z', 'unhealthy'),
+    );
+
+    expect(progress.state).toBe('requested');
+    expect(describeUpgradeProgress(progress)).toBe(
+      'Asked for 0.5.0; waiting for the hub’s host to take it',
+    );
+  });
+
+  it('ends with the host’s reason when it puts the old release back', () => {
+    const progress = followHub(
+      hostOutcome('installing', '2026-12-23T20:00:01Z'),
+      hostOutcome('rolled-back', '2026-12-23T20:03:00Z', 'hub never healthy'),
+    );
+
+    expect(isUpgradeFinished(progress)).toBe(true);
+    expect(didUpgradeEndBadly(progress)).toBe(true);
+    expect(describeUpgradeProgress(progress)).toBe(
+      '0.5.0 did not come up, so the hub’s host put 0.4.0 back: hub never healthy',
+    );
+  });
+
+  it('picks up an upgrade the host is already making, and its end', () => {
+    const installing = hostOutcome('installing', '2026-12-23T20:00:01Z');
+    const resumed = resumeUpgradeProgress(
+      buildRelease({ lastUpgrade: installing, isUpgradeRunning: true }),
+      REQUESTED_AT_MILLISECONDS,
+      CONTAINER_HUB_UPGRADE_SUBJECT,
+    );
+    if (!resumed) {
+      throw new Error('The running upgrade was not picked up');
+    }
+    const finished = advanceUpgradeProgress(
+      resumed,
+      statusEvent(
+        buildRelease({
+          runningVersion: NEXT_RELEASE,
+          lastUpgrade: hostOutcome('installed', '2026-12-23T20:01:00Z'),
+        }),
+      ),
+    );
+
+    expect(finished.state).toBe('installed');
+    expect(finished.installedVersion).toBe(NEXT_RELEASE);
   });
 });

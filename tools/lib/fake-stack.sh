@@ -19,6 +19,9 @@ SERVER_SUPERVISOR=()
 CONTROLLER_ROLE="leader"
 RELEASE_SOURCE_PROCESS=""
 RELEASE_SOURCE_FOLDER=""
+BROKER_LOGIN_HELPER_PROCESS=""
+BROKER_LOGIN_FOLDER=""
+STAND_IN_JOIN_COMMAND=1
 
 require_free_port() {
   local port=$1
@@ -71,7 +74,7 @@ copy_zones_from_dev_database() {
 
 start_server() {
   local label=$1
-  say "Starting the server on port $SERVER_PORT with the fake hardware driver"
+  say "Starting the server on port $SERVER_PORT"
   local environment
   mapfile -t environment < <(server_environment)
   # Run where the server finds its agent-releases folder, when the caller gives one.
@@ -107,12 +110,34 @@ start_stand_in_release_source() {
   require_free_port "$port"
   say "Serving a stand-in apt source on port $port, with releases $*"
   RELEASE_SOURCE_FOLDER="$(mktemp -d "$WORK_DIR/release-source.XXXXXX")"
-  setsid node "$REPO_ROOT/tools/lib/stand-in-release-source.mjs" "$RELEASE_SOURCE_FOLDER" "$port" "$@" \
+  setsid env STAND_IN_JOIN_COMMAND="$STAND_IN_JOIN_COMMAND" node "$REPO_ROOT/tools/lib/stand-in-release-source.mjs" "$RELEASE_SOURCE_FOLDER" "$port" "$@" \
     >"$WORK_DIR/release-source.log" 2>&1 &
   RELEASE_SOURCE_PROCESS=$!
   remember_stack_process_group "$RELEASE_SOURCE_PROCESS"
   wait_until_answering "http://127.0.0.1:$port/release/InRelease" "$RELEASE_SOURCE_PROCESS" release-source.log
   mapfile -t -O "${#EXTRA_SERVER_ENVIRONMENT[@]}" EXTRA_SERVER_ENVIRONMENT <"$RELEASE_SOURCE_FOLDER/server-settings.env"
+}
+
+# Add box shows this name in its command, so a capture never shows the host name of the machine it ran on.
+readonly STAND_IN_LAN_HOST_NAME="leader.local"
+
+# Answers the server's broker-login requests as the leader's root helper does, with no broker behind it.
+start_stand_in_broker_login_helper() {
+  say "Answering broker-login requests with a stand-in helper"
+  BROKER_LOGIN_FOLDER="$WORK_DIR/broker-logins"
+  setsid node "$REPO_ROOT/tools/lib/stand-in-broker-login-helper.mjs" "$BROKER_LOGIN_FOLDER" \
+    >"$WORK_DIR/broker-login-helper.log" 2>&1 &
+  BROKER_LOGIN_HELPER_PROCESS=$!
+  remember_stack_process_group "$BROKER_LOGIN_HELPER_PROCESS"
+  wait_until is_broker_login_helper_ready || fail_with_log "the stand-in broker-login helper never started" broker-login-helper.log
+  EXTRA_SERVER_ENVIRONMENT+=(
+    "TEMPESTAS_BROKER_LOGIN_FOLDER=$BROKER_LOGIN_FOLDER"
+    "TEMPESTAS_LAN_HOST_NAME=$STAND_IN_LAN_HOST_NAME"
+  )
+}
+
+is_broker_login_helper_ready() {
+  [[ -d "$BROKER_LOGIN_FOLDER/passwords" ]]
 }
 
 # The server then runs as the stand-in upgrade unit's child, which restarts it onto a release it is asked for.
@@ -243,13 +268,14 @@ list_node_ids() {
     });'
 }
 
+# Watching reloads the page mid-capture once the machine runs out of file watchers.
 start_web() {
   local label=$1
   say "Starting the web app on port $WEB_PORT"
   write_proxy_config
   setsid env NX_WORKSPACE_ROOT_PATH="$CHECKOUT" NX_DAEMON=false \
     bash -c 'cd "$1" && shift && exec npx nx serve web "$@"' _ "$CHECKOUT" \
-    --port "$WEB_PORT" --proxy-config "$WORK_DIR/proxy.json" \
+    --port "$WEB_PORT" --proxy-config "$WORK_DIR/proxy.json" --watch=false --live-reload=false \
     >"$WORK_DIR/$label-web.log" 2>&1 &
   WEB_PROCESS=$!
   remember_stack_process_group "$WEB_PROCESS"

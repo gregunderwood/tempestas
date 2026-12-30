@@ -10,8 +10,8 @@ installs exactly that version, or that release's versions, from the box's apt so
 LAN is the [Apt Mirror](Apt%20Mirror.md), and writes how it went.
 
 The `tempestas` user, which the server and the agent run as, can leave a request and read the
-outcome. It cannot start, stop or restart any unit, and it cannot write anything root reads except
-its own request. apt checks every package against the release key, as for any `apt install`, so the
+outcome. So can the hub's own user, `tempestas-hub`, for a whole release only. Neither can start,
+stop or restart any unit, or write anything root reads except its own request. apt checks every package against the release key, as for any `apt install`, so the
 unit installs nothing the release key did not sign.
 
 `tempestas-agent` and `tempestas-server` depend on the package, so every tempestas box has it, and
@@ -26,9 +26,11 @@ upgrading a unit that predates them.
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
 - [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, release requests, refusals, tampering, what the `tempestas` user cannot do, removal and purge
 - [../../libs/release-source/](../../libs/release-source/) — reads which release a box's apt source offers, from its signed index; shared by the server and the hub
+- [../../libs/box-upgrade/](../../libs/box-upgrade/) — what an app on a box needs to follow and ask for an upgrade: its settings, dpkg's and the unit's status, the request files and their refusals, and the names and addresses the box knows itself by, which Add box reads too; shared by the server and the hub
 - [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, Sync now, and the upgrade request
 - [../../libs/system-upgrade/](../../libs/system-upgrade/) — the release request line, the lights guard and an upgrade's progress, shared by the server, the web app and the hub
-- [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs) — a stand-in for the unit on the e2e stack, which restarts the stack's server, and answers as v0.4.0's unit while the stand-in box has it
+- [../../libs/upgrade-ui/](../../libs/upgrade-ui/) — the progress tracker, the notes and the words both System pages share
+- [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs) — a stand-in for the unit on the e2e stack, which restarts the stack's server or its hub, and answers as v0.4.0's unit while the stand-in box has it
 - [../../packaging/release-notes/](../../packaging/release-notes/) — what a release's notes say ahead of GitHub's, such as how a v0.4.0 box moves to v0.5.0
 
 ## How it works
@@ -96,6 +98,24 @@ this folder and the Sync now folder and nowhere else outside its state, with `Re
 While the unit runs, apt restarts the server and the agent. Each claimed line on this box's agent
 falls to its fail-safe level while the agent restarts, and a node elsewhere holds its lines until
 its dead-man, as for any server restart ([Safety](../Safety.md#layer-2--node-side-dead-man)).
+
+### Asking from the hub
+
+A hub on the box asks in the same folder, as its own `tempestas-hub` user, from
+[its System page](Hub.md#the-system-page). Where that user exists, beside a unit that holds the hub
+to releases, the folder is `1770 tempestas:tempestas-hub`, and elsewhere `0700 tempestas`: whichever
+of the two packages is installed second opens it. It is sticky, so neither user can replace or
+remove the other's request, and the hub's user never joins the server's group. When the upgrade unit
+comes after the hub, its install restarts the hub once, since a sandbox sees a folder made after it
+started as read-only. The hub takes its own request back when the unit has not taken it within 90
+seconds, and leaves the server's alone.
+
+The unit takes only `<request id> release <release>` from the hub's user and refuses one that names
+a package, judging by who owns the file. Its package says so, as `X-Tempestas-Hub-Requests:
+release-only`. The units up to 0.6.0-rc.1's have no such rule, and would take the hub's request for
+a single package, so the hub's install leaves their folder `0700 tempestas`. The hub's page then
+says to upgrade the unit by hand, as it does for one that predates release requests, rather than
+taking that step itself, and installing the newer unit opens the folder.
 
 ### A box whose unit predates release requests
 
@@ -264,6 +284,15 @@ status**, in `GET /api/health` as `release` and pushed over the socket in `syste
 source's is newer by semantic version order; a build from a checkout, such as `0.4.0+3.gec887cd`,
 counts as `0.4.0`.
 
+**A problem is read again before it is reported.** `InRelease` and `Packages` are two requests, so
+a mirror that finishes a sync between them gives a pair that does not match, though both are good.
+When a problem follows a good reading, the status keeps that whole earlier reading and the source is
+read again on each of the next three refreshes. Those come every five seconds, or sooner when an
+upgrade request, or on the hub a change in a site's health, refreshes the status between ticks. A
+problem that outlasts them is reported, and reads go back to every five minutes. With no good
+reading to keep, as just after a start, the problem is reported at once and still read again. Every
+read makes the same checks. The hub does the same.
+
 Reading installs and upgrades nothing. A source that cannot be read, a signature that does not
 check out or a mirror whose sync failed is reported, with the reason in `sourceProblem` or
 `mirrorSync`, and logged once until it clears. It never holds up the server's start or the rules
@@ -284,7 +313,7 @@ serves a listed one on `POST /stand-in/serve/<release>`, and writes a dpkg statu
 `POST /stand-in/old-upgrade-unit` puts back to `0.4.0`.
 The e2e stack runs its server under
 [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs), which takes a
-release request, writes `installing`, restarts the server onto a release the source serves and
+release request, writes `installing`, restarts the server, or on the hub's stack the hub, onto a release the source serves and
 writes `installed`, or refuses one it does not serve. While that dpkg status lists v0.4.0's unit it
 answers as that unit did: it refuses a release request with v0.4.0's reason, and takes
 `<id> tempestas-upgrade <version>`, after which it takes release requests. The showcase app has no

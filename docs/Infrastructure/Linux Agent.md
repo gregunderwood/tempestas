@@ -28,6 +28,11 @@ commit rather than becoming a two-repo dance that will eventually be done wrong 
 - [../../apps/agent-linux/src/tempestas_agent/apt_release_store.py](../../apps/agent-linux/src/tempestas_agent/apt_release_store.py) — the update records, the installed version and the unit's answer, for the gate
 - [../../apps/agent-linux/src/tempestas_agent/roll_back_update.py](../../apps/agent-linux/src/tempestas_agent/roll_back_update.py) — asks for the previous version when an apt update cannot start
 - [../../apps/agent-linux/systemd/tempestas-agent-rollback.py](../../apps/agent-linux/systemd/tempestas-agent-rollback.py) — switches back when a new release cannot start at all
+- [../../apps/agent-linux/src/tempestas_agent/board_report.py](../../apps/agent-linux/src/tempestas_agent/board_report.py) — what the board is and has on, and its probes, for the hello
+- [../../apps/agent-linux/src/tempestas_agent/reboot_command.py](../../apps/agent-linux/src/tempestas_agent/reboot_command.py) — judges a `reboot`, and remembers the ones carried out
+- [../../apps/agent-linux/src/tempestas_agent/board_settings.py](../../apps/agent-linux/src/tempestas_agent/board_settings.py) — renders the boot file's block, and every refusal; pure
+- [../../apps/agent-linux/src/tempestas_agent/apply_board_settings.py](../../apps/agent-linux/src/tempestas_agent/apply_board_settings.py) — the root helper that writes the boot file and reboots
+- [../../tools/board-settings-bench.sh](../../tools/board-settings-bench.sh) — the packaged agent and its helper in a container, on a stand-in boot file
 - [../../tools/deploy-agent-linux.sh](../../tools/deploy-agent-linux.sh) — test, copy into a release, build the venv when its requirements change, switch, restart
 - [../../apps/agent-linux/agent.example.toml](../../apps/agent-linux/agent.example.toml) — every option; the reasoning behind each is on this page
 
@@ -494,6 +499,19 @@ Enforced locally, counting server heartbeats, with no server involvement — it 
 the brain is gone entirely, which is the one case where nobody else can help. On expiry it
 drives every managed line to its **declared** safe level and alarms `DEADMAN_TRIPPED`.
 
+How long it waits is `deadman_s` in `agent.toml`, or `deadManS` in the leader's configuration, 30 s
+when neither says. The agent looks once per sample interval, so the lines move up to that much late.
+Its `hello` reports the time it runs as `deadManS`. The leader's is a whole number of seconds from
+30 to 900, and is saved as `leader_deadman_s`, not `deadman_s`: an agent from before contract 1.7
+knows only the second, so rolled back it runs its default, which is what the leader then says of it.
+A saved file without it, from an older agent, runs the default too.
+
+`tools/dead-man-bench.sh` shows it on simulated GPIO against a throwaway broker: it sends a 60 s
+dead-man, stops the heartbeats, and prints each line's level past the old 30 s, just before 60 s and
+after it, then the same again after a restart from the saved settings. `--full` holds for the
+pumphouse's 600 s and takes about 25 minutes. A simulated line reads unknown until it is driven, so a restart's
+own claim at the cut-off level is held by the GPIO tests, not shown there.
+
 The config **refuses to start** if any managed line has no declared safe level. A line nobody
 has decided about is not acceptable on a board where one of them is a propane burner.
 
@@ -505,6 +523,57 @@ connect is skipped, since the connect has just announced. A follower server cann
 `server/status`, so from contract 1.3 the agent also says `hello` on a live
 `server/hello-request`, and ignores a retained or empty one. The request draws a `hello` and
 nothing else.
+
+## The board helper
+
+The agent runs as its own user, with `ProtectSystem=strict` and `NoNewPrivileges`, so it can
+neither write `/boot/firmware/config.txt` nor reboot. `tempestas-board-settings` does both, as root,
+in the same shape as the upgrade unit:
+
+1. The agent leaves a file named `write` or `reboot` in `/var/lib/tempestas-board/requests`, holding
+   only the command's id.
+2. `tempestas-board-settings.path` starts the helper, which moves the file out of that folder before
+   reading it.
+3. For a write, it reads `node-config.json` without following a link and with a size limit, checks it
+   all again, and refuses unless it is the configuration the request names.
+4. It leaves its answer in `write-status.json` or `reboot-status.json`, which the agent reports in
+   its hello.
+
+- **Its block is the end of the file**, between `# BEGIN tempestas board settings` and
+  `# END tempestas board settings`, under an `[all]` of its own, because `config.txt` may end inside
+  a filter such as `[cm5]`. Lines outside it are never changed or repeated: a bus or level already
+  set by hand is reported as such, and one that disagrees is a refusal naming the line. A file with
+  an `include` line is refused too.
+- **The new file is finished before it takes the old one's name.** The helper writes it beside the
+  old one, syncs it, asks the kernel to forget its copy and reads the file back, then renames it over
+  and syncs the folder. A program that reads `config.txt` meanwhile sees the old file or the new one.
+  A power cut can still damage it: FAT keeps no journal, so the rename is not one step on the card.
+  The kernel may also keep its copy, so the read-back does not prove what the card holds. That is why
+  two backups, each synced before `config.txt` is touched, sit beside it:
+  - `config.txt.before-tempestas`, the file before the first write, never overwritten;
+  - `config.txt.tempestas-previous`, the file before the last write.
+- **A level set by hand counts only when it is sure.** The line must make the pin an output at one
+  level, with nothing beside that but a pull, and no other line by hand may set the pin to anything
+  else. Otherwise the helper refuses the write, and the report leaves the level out. The lines are
+  read as they are now, so one edited since the boot is reported as if this boot had started with it.
+- **Settings already in the file write nothing.** Every configuration asks for a write, so the helper
+  compares first and answers `unchanged`: the file, both backups and "reboot needed" stay as they are.
+- **An older agent leaves the block alone.** Rolled back to before contract 1.8, the agent skips
+  `board_settings` in its saved file and asks for no write, so the block stays as last written.
+- **To put a box right**, copy `config.txt.before-tempestas` over `config.txt` and restart. If the Pi
+  does not start, put its card in another computer: the boot partition is the one any of them can
+  read. That undoes everything tempestas wrote; to undo only the last write, copy
+  `config.txt.tempestas-previous`.
+- **"Reboot needed" compares two blocks**: the one in the file now, and the one this boot started
+  with, kept by the kernel's boot id before the first write of that boot. Changing a setting and
+  changing it back clears it.
+- **It finds the probes itself.** Every 10 s, whatever the sensor setting, the agent lists the
+  DS18B20s on the bus and reads the ones nobody has named, so a node with no sensor shows them.
+- **A hand-deployed agent has no helper**, so its page shows its board but offers no change.
+
+`tools/board-settings-bench.sh` runs the built package under systemd in a container, with a FAT
+image for a boot partition and a stand-in for the reboot, and prints the file's difference at each
+step. It also sends a new dead-man alone, and checks that nothing in the boot partition changed.
 
 ## The sensor
 

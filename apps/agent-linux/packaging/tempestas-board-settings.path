@@ -1,0 +1,16 @@
+# The tempestas user can ask for its boot file or a reboot only by leaving one of these files; it cannot start any unit itself.
+
+[Unit]
+Description=Watch for a boot setting or a reboot the tempestas agent asks for
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md
+
+[Path]
+PathExists=/var/lib/tempestas-board/requests/write
+PathExists=/var/lib/tempestas-board/requests/reboot
+Unit=tempestas-board-settings.service
+# A request root cannot take away would otherwise start the helper without end.
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=20
+
+[Install]
+WantedBy=paths.target

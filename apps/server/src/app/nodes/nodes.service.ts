@@ -13,11 +13,17 @@ import { Repository } from 'typeorm';
 import { Subscription, merge } from 'rxjs';
 import {
   ApiErrorCode,
+  BUS_NAMES,
   describeAgent,
+  describeBoardSettingsProblem,
+  describeDeadManProblem,
   describeSensorSettingsProblem,
   NodeStatus,
   NO_CONFIGURATION_SUMMARY,
   NO_UPDATE_SUMMARY,
+  findBusOnPin,
+  type BoardReport,
+  type BoardSettings,
   type Node,
   type NodeCapabilities,
   type NodeConfigSensor,
@@ -33,6 +39,7 @@ import { AgentUpdateSourcesService } from '../agent-releases/agent-update-source
 import { Clock } from '../common/clock';
 import { assertIsLeader } from '../common/assert-is-leader';
 import { describeError } from '../common/describe-error';
+import { JoinedBoxes } from '../boxes/joined-boxes';
 import { DeviceEntity } from '../devices/models';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { SensorReadingEntity } from '../readings/models';
@@ -40,6 +47,8 @@ import { ZoneEntity } from '../zones/models';
 import { NodeEntity } from './models';
 import { NodeUpdatesService } from './node-updates.service';
 import { NodeConfigurationsService } from './node-configurations.service';
+import { describeWhyNoDeadMan } from './node-configuration-rules';
+import { NodeRebootsService } from './node-reboots.service';
 import { ZoneDepartureGuard } from './zone-departure-guard';
 import { DevicesService } from '../devices/devices.service';
 import type { NodeOperatorFieldsDto } from './dto/node-operator-fields.dto';
@@ -136,8 +145,10 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly updateSources: AgentUpdateSourcesService,
     private readonly nodeUpdates: NodeUpdatesService,
     private readonly nodeConfigurations: NodeConfigurationsService,
+    private readonly nodeReboots: NodeRebootsService,
     private readonly devicesService: DevicesService,
     private readonly zoneDepartures: ZoneDepartureGuard,
+    private readonly joinedBoxes: JoinedBoxes,
   ) {}
 
   onModuleInit(): void {
@@ -164,6 +175,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     this.subscriptions.add(
       merge(
         this.nodeConfigurations.changes$,
+        this.nodeReboots.changes$,
         this.devicesService.nodeChanges$,
       ).subscribe((nodeId) => this.enqueue(() => this.republishNode(nodeId))),
     );
@@ -179,13 +191,15 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       where: { slug: facts.nodeId },
     });
     if (!existing) {
-      await this.registerPendingNode(hello, facts);
+      await this.registerNewNode(hello, facts);
       return;
     }
 
     const previousCapabilities = existing.capabilities;
+    const isJoining = await this.isJoining(facts);
     const { patch, outcomes } = patchFromHello(existing, facts);
     Object.assign(existing, patch);
+    if (isJoining) existing.status = admitUnlessDisabled(existing.status);
     await this.nodes.save(existing);
     this.hardware.recordAcceptedHello(hello);
 
@@ -197,6 +211,12 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       });
     }
     await this.publishNodeState(existing);
+    if (isJoining) {
+      await this.finishJoining(
+        facts,
+        `replaced the box that was there. It is ${existing.status.toUpperCase()}, keeps its zone and settings, and holds no relay lines until its configuration is sent`,
+      );
+    }
   }
 
   async recordSettingsProblem(problem: SettingsProblemReport): Promise<void> {
@@ -365,18 +385,43 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async registerPendingNode(
+  private async registerNewNode(
     hello: NodeHello,
     facts: HelloFacts,
   ): Promise<void> {
+    const isJoining = await this.isJoining(facts);
     const node = await this.nodes.save(
-      this.nodes.create(newNodeFromHello(facts)),
+      this.nodes.create({
+        ...newNodeFromHello(facts),
+        status: isJoining ? NodeStatus.Admitted : NodeStatus.Pending,
+      }),
     );
     this.hardware.recordAcceptedHello(hello);
     await this.publishNodeState(node);
+    if (isJoining) {
+      await this.finishJoining(
+        facts,
+        'is ADMITTED with no zone and no relay lines',
+      );
+      return;
+    }
     this.logger.warn(
       `Node "${facts.nodeId}" announced itself and is PENDING - it receives no commands and ` +
         `its readings are DISCARDED until it is admitted.`,
+    );
+  }
+
+  private isJoining(facts: HelloFacts): Promise<boolean> {
+    return this.joinedBoxes.isJoining(facts.nodeId, facts.receivedAt);
+  }
+
+  private async finishJoining(
+    facts: HelloFacts,
+    outcome: string,
+  ): Promise<void> {
+    await this.joinedBoxes.finishJoining(facts.nodeId);
+    this.logger.log(
+      `Node "${facts.nodeId}" joined with the login Add box made for it, and ${outcome}.`,
     );
   }
 
@@ -497,6 +542,58 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     if (fields.sensorSettings !== undefined) {
       node.sensorSettings = requireSettableSensor(fields.sensorSettings);
     }
+    if (fields.deadManS !== undefined) this.setDeadMan(node, fields.deadManS);
+    if (fields.boardSettings) {
+      node.boardSettings = await this.requireUsableBoardSettings(
+        node,
+        fields.boardSettings,
+      );
+    }
+  }
+
+  private setDeadMan(node: NodeEntity, deadManS: number | null): void {
+    assertIsLeader(this.hardware.isLeader, "sets a node's dead-man");
+    if (deadManS !== null) {
+      requireAllowedDeadMan(deadManS);
+      requireNodeTakesDeadMan(node);
+    }
+    if (node.deadManS === deadManS) return;
+    node.deadManS = deadManS;
+    this.logger.warn(
+      `Node "${node.slug}" dead-man set to ${deadManS === null ? "its agent's default" : `${deadManS} s`}; it is not in force until sent`,
+    );
+  }
+
+  private async requireUsableBoardSettings(
+    node: NodeEntity,
+    settings: BoardSettings,
+  ): Promise<BoardSettings> {
+    const board = requireSettableBoard(node);
+    const problem = describeBoardSettingsProblem(settings, board.headerPins);
+    if (problem !== null) {
+      throw new BadRequestException({
+        code: ApiErrorCode.ValidationFailed,
+        message: problem,
+      });
+    }
+    await this.refuseBusOnADevicePin(node, settings);
+    return settings;
+  }
+
+  private async refuseBusOnADevicePin(
+    node: NodeEntity,
+    settings: BoardSettings,
+  ): Promise<void> {
+    const devices = await this.devices.find({ where: { nodeId: node.id } });
+    for (const device of devices) {
+      const bus = findBusOnPin(device.gpio, settings, null);
+      if (bus === null) continue;
+      throw new ConflictException({
+        code: ApiErrorCode.PinNotAvailable,
+        message: `BCM ${device.gpio} on "${node.slug}" is used by ${device.name}, so it cannot carry ${BUS_NAMES[bus]}`,
+        details: { usedBy: device.id },
+      });
+    }
   }
 
   private async findZoneId(zoneId: string): Promise<string> {
@@ -531,6 +628,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     const updateSummaries = await this.nodeUpdates.summarize(candidates);
     const configurationSummaries =
       await this.nodeConfigurations.summarize(candidates);
+    const lastReboots = await this.nodeReboots.summarize(nodes);
 
     return candidates.map(({ node, isOnline }) => {
       const latestReadingAt = latestReadings.get(node.id) ?? null;
@@ -552,6 +650,8 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
         updateSummary: updateSummaries.get(node.id) ?? NO_UPDATE_SUMMARY,
         configuration:
           configurationSummaries.get(node.id) ?? NO_CONFIGURATION_SUMMARY,
+        board: node.board,
+        lastReboot: lastReboots.get(node.id) ?? null,
         capabilities: node.capabilities,
         zoneId: node.zoneId,
         deviceCount: deviceCounts.get(node.id) ?? 0,
@@ -600,6 +700,10 @@ function parseInstant(isoInstant: string | null): Date | null {
   return isoInstant === null ? null : new Date(isoInstant);
 }
 
+function admitUnlessDisabled(status: NodeStatus): NodeStatus {
+  return status === NodeStatus.Disabled ? status : NodeStatus.Admitted;
+}
+
 function rejectionFor(status: NodeStatus): SampleRejection {
   return status === NodeStatus.Disabled ? 'disabled' : 'pending';
 }
@@ -616,8 +720,18 @@ function toHelloFacts(hello: NodeHello): HelloFacts {
     configId: hello.configId,
     takesConfig: hello.takesConfig,
     updatesThrough: hello.updatesThrough,
+    runningDeadManS: hello.deadManS,
+    board: hello.board,
     receivedAt: hello.receivedAt,
   };
+}
+
+function requireSettableBoard(node: NodeEntity): BoardReport {
+  if (node.board?.takesSettings) return node.board;
+  throw new ConflictException({
+    code: ApiErrorCode.ConfigurationNotSendable,
+    message: `"${node.slug}" takes no board settings from here: its agent is older, is not on Linux, or is configured on the node itself.`,
+  });
 }
 
 function requireSettableSensor(
@@ -629,6 +743,24 @@ function requireSettableSensor(
   throw new BadRequestException({
     code: ApiErrorCode.ValidationFailed,
     message: problem,
+  });
+}
+
+function requireAllowedDeadMan(deadManS: number): void {
+  const problem = describeDeadManProblem(deadManS);
+  if (problem === null) return;
+  throw new BadRequestException({
+    code: ApiErrorCode.ValidationFailed,
+    message: problem,
+  });
+}
+
+function requireNodeTakesDeadMan(node: NodeEntity): void {
+  const reason = describeWhyNoDeadMan(node);
+  if (reason === null) return;
+  throw new ConflictException({
+    code: ApiErrorCode.ConfigurationNotSendable,
+    message: reason,
   });
 }
 

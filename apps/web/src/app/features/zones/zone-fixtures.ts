@@ -117,6 +117,8 @@ export function node(slug: string, zoneId: string | null): Node {
     zoneId,
     deviceCount: 0,
     latestReadingAt: null,
+    board: null,
+    lastReboot: null,
   };
 }
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { HUB_PAGE_PATHS, SITE_CONTEXT_PATH } from '@tempestas/domain';
-import { actAsOwner, revokeVisitor } from '../support/hub-owner';
+import { actAsOwner, revokeViewer } from '../support/hub-owner';
 
 const SITE_SLUG = 'north-greenhouse';
 const SITE_DISPLAY_NAME = 'North greenhouse';
@@ -81,7 +81,7 @@ test.describe.serial('a site opened through the hub', () => {
     browser,
   }) => {
     await actAsOwner(browser, hubAddress, (owner) =>
-      revokeVisitor(owner, hubAddress, SITE_SLUG),
+      revokeViewer(owner, hubAddress, SITE_SLUG),
     );
     await expect(page.locator('main')).toContainText('Offline', {
       timeout: DISCONNECT_WAIT_MILLISECONDS,

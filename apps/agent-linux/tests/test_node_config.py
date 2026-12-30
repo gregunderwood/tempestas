@@ -23,7 +23,14 @@ from tempestas_agent.__main__ import (
     start_backends,
 )
 from tempestas_agent.agent import Agent, build_backends
-from tempestas_agent.board import BoardPaths, read_one_wire_pin, read_reserved_pins
+from tempestas_agent.board import (
+    BoardPaths,
+    BusSettings,
+    read_one_wire_pin,
+    read_reserved_pins,
+)
+from tempestas_agent.board_report import Board, BoardPlaces
+from tempestas_agent.board_requests import BoardFolder
 from tempestas_agent.config import AgentConfig, ConfigError, load
 from tempestas_agent.node_config import (
     ANSWER_RESULT,
@@ -66,7 +73,7 @@ def judge(body: dict | bytes, reserved_pins: dict[int, str] | None = None, **con
         "takes_settings_from_leader": True,
         "current_config": BARE_CONFIG,
         "is_simulated": False,
-        "read_reserved_pins": lambda sensor_kind: reserved_pins or {},
+        "read_reserved_pins": lambda sensor_kind, chosen_buses: reserved_pins or {},
         "header_chip_label": PI_4_HEADER_CHIP,
         "now": NOW,
         **context,
@@ -238,7 +245,7 @@ class TestJudging:
 class TestBoard:
     def test_reserves_nothing_while_the_buses_are_off(self, tmp_path):
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
-        assert read_reserved_pins("none", paths) == {}
+        assert read_reserved_pins("none", paths=paths) == {}
 
     def test_reserves_the_i2c_and_one_wire_pins_while_they_are_on(self, tmp_path):
         (tmp_path / "i2c-1").touch()
@@ -246,12 +253,12 @@ class TestBoard:
         boot_config = tmp_path / "config.txt"
         boot_config.write_text("dtparam=i2c_arm=on\ndtoverlay=w1-gpio,gpiopin=17\n")
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), (str(boot_config),))
-        assert sorted(read_reserved_pins("none", paths)) == [2, 3, 17]
+        assert sorted(read_reserved_pins("none", paths=paths)) == [2, 3, 17]
 
     def test_reserves_the_bus_a_sensor_needs_before_it_is_on(self, tmp_path):
         paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
-        assert sorted(read_reserved_pins("scd4x", paths)) == [2, 3]
-        assert sorted(read_reserved_pins("ds18b20", paths)) == [4]
+        assert sorted(read_reserved_pins("scd4x", paths=paths)) == [2, 3]
+        assert sorted(read_reserved_pins("ds18b20", paths=paths)) == [4]
 
     @pytest.mark.parametrize(
         ("chips", "header_chip"),
@@ -320,7 +327,7 @@ def make_agent(
         clock=clock or FakeClock(),
         saved_settings_path=saved_settings_path,
         has_started_from_saved_settings=has_started_from_saved_settings,
-        read_reserved_pins=lambda sensor_kind: I2C_RESERVED,
+        read_reserved_pins=lambda sensor_kind, chosen_buses: I2C_RESERVED,
         find_header_chip_label=lambda: PI_4_HEADER_CHIP,
     )
     agent.bound_controller = LEADER
@@ -627,6 +634,87 @@ def save_and_load(tmp_path, body: dict) -> tuple[AgentConfig, ConfigSource]:
     return load(saved_file, environment=NODE_ENVIRONMENT), source
 
 
+class TestDeadman:
+    def test_saves_and_boots_into_the_deadman_the_leader_chose(self, tmp_path):
+        config, _ = save_and_load(tmp_path, build_config_body(deadManS=600))
+        assert config.deadman_s == 600
+        assert make_agent(tmp_path, config).build_hello_payload()["deadManS"] == 600
+
+    def test_settings_without_a_deadman_leave_the_default(self, tmp_path):
+        config, _ = save_and_load(tmp_path, build_config_body())
+        assert config.deadman_s == 30
+
+    @pytest.mark.parametrize("deadman_s", [30, 900])
+    def test_takes_a_deadman_at_either_bound(self, deadman_s):
+        assert judge(build_config_body(deadManS=deadman_s)).deadman_s == deadman_s
+
+    @pytest.mark.parametrize(
+        "deadman_s", [29, 901, 0, -600, 86_400, 60.5, 600.0, "600", True, None, math.inf, math.nan]
+    )
+    def test_refuses_a_bad_deadman_with_a_reason(self, deadman_s):
+        verdict = judge(build_config_body(deadManS=deadman_s))
+        assert verdict.answer == ANSWER_RESULT
+        assert "dead-man" in verdict.reason
+        assert "from 30 to 900" in verdict.reason
+
+    @pytest.mark.parametrize(("running_s", "sent"), [(30, {"deadManS": 600}), (600, {})])
+    def test_restarts_when_only_the_deadman_changes(self, tmp_path, running_s, sent):
+        clock = FakeClock()
+        already_sent = {} if running_s == 30 else {"deadManS": running_s}
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, clock=clock, **already_sent)
+        assert agent.config.deadman_s == running_s
+        clock.advance(75)
+
+        deliver(agent, build_config_body(revision=2, lines=TWO_LINES, **sent))
+
+        assert results_published(agent)[0]["accepted"] is True
+        assert agent.restart_requested.is_set()
+        assert restart(tmp_path, agent).config.deadman_s == sent.get("deadManS", 30)
+
+    def test_the_deadman_it_already_runs_costs_no_restart(self, tmp_path):
+        agent = start_from_saved_settings(tmp_path, TWO_LINES, deadManS=600)
+        deliver(agent, build_config_body(revision=2, lines=TWO_LINES, deadManS=600))
+        assert results_published(agent)[0]["accepted"] is True
+        assert not agent.restart_requested.is_set()
+
+    # An agent before contract 1.7 reads deadman_s from this file, and its page says it runs 30 s.
+    def test_an_agent_rolled_back_finds_no_deadman_it_would_run(self):
+        document = judge(build_config_body(deadManS=600)).document
+        assert document["leader_deadman_s"] == 600
+        assert "deadman_s" not in document
+
+    @pytest.mark.parametrize("deadman_s", [5, 86_400, "600", None])
+    def test_a_bad_saved_deadman_starts_it_bare(self, tmp_path, monkeypatch, deadman_s):
+        monkeypatch.setenv("TEMPESTAS_NODE_ID", "bench")
+        saved_file = tmp_path / "node-config.json"
+        document = judge(build_config_body()).document
+        save_settings(saved_file, {**document, "leader_deadman_s": deadman_s})
+        config, problem = load_or_start_bare(ConfigSource(str(saved_file), str(saved_file)))
+        assert (config.has_gpio, config.deadman_s) == (False, 30)
+        assert "dead-man" in problem
+
+    def test_a_bare_fallback_goes_back_to_the_default_deadman(self, tmp_path, monkeypatch):
+        config, source = save_and_load(
+            tmp_path, build_config_body(sensor={"kind": "none"}, deadManS=600)
+        )
+        monkeypatch.setattr(gpio_backends, "build", lambda *arguments: UnclaimableGpio())
+        assert start_backends(config, source, is_simulated=True).config.deadman_s == 30
+
+    def test_lines_kept_without_their_sensor_keep_their_deadman(self, tmp_path, monkeypatch):
+        config, source = save_and_load(tmp_path, build_config_body(deadManS=600))
+        monkeypatch.setattr(agent_module, "_build_sensor_set", lambda *arguments: FailingSensor())
+        started = start_backends(config, source, is_simulated=True)
+        assert started.config.has_gpio is True
+        assert started.config.deadman_s == 600
+
+    # No hand-deployed box may stop starting after an upgrade.
+    @pytest.mark.parametrize("deadman_s", [5.0, 45.5, 3600.0])
+    def test_agent_toml_keeps_a_deadman_the_leader_could_not_send(self, tmp_path, deadman_s):
+        hand_written = tmp_path / "agent.toml"
+        hand_written.write_text(f'node_id = "bench"\ndeadman_s = {deadman_s}\n')
+        assert load(hand_written, environment={}).deadman_s == deadman_s
+
+
 class TestSettingsThatCannotRun:
     def test_saved_lines_it_cannot_claim_start_it_bare_and_reachable(self, tmp_path, monkeypatch):
         config, source = save_and_load(tmp_path, build_config_body(sensor={"kind": "none"}))
@@ -740,3 +828,148 @@ class TestSettingsThatCannotRun:
         )
         with pytest.raises(ConfigError, match="dead-man"):
             load(hand_written, environment={})
+
+
+BOARD_SETTINGS = {"isI2cOn": True, "oneWirePin": 17}
+
+
+def judge_board_settings(settings, other_fields: dict | None = None, **context):
+    body = build_config_body(
+        boardSettings=settings, sensor={"kind": "none"}, **(other_fields or {})
+    )
+    paths = BoardPaths("/nonexistent/i2c-1", "/nonexistent/w1", ())
+    return judge(
+        body,
+        **{
+            "can_write_board_settings": True,
+            "read_reserved_pins": partial(read_reserved_pins, paths=paths),
+            **context,
+        },
+    )
+
+
+class TestBoardSettings:
+    def test_saves_them_under_a_key_of_their_own(self):
+        verdict = judge_board_settings(BOARD_SETTINGS)
+        assert verdict.is_accepted
+        assert verdict.document["board_settings"] == {"is_i2c_on": True, "one_wire_pin": 17}
+
+    @pytest.mark.parametrize(
+        ("settings", "context", "reason"),
+        [
+            (BOARD_SETTINGS, {"can_write_board_settings": False}, "no helper"),
+            ([], {}, "not an object"),
+            ({**BOARD_SETTINGS, "spi": True}, {}, "unknown fields: spi"),
+            ({"isI2cOn": 1, "oneWirePin": None}, {}, "true or false"),
+            ({"isI2cOn": False, "oneWirePin": 40}, {}, "not a GPIO"),
+            ({"isI2cOn": False, "oneWirePin": "17"}, {}, "not a GPIO"),
+            ({"isI2cOn": True, "oneWirePin": 3}, {}, "both I2C and 1-wire"),
+            ({"isI2cOn": False, "oneWirePin": 26}, {"header_pins": (4, 17)}, "not a GPIO"),
+        ],
+    )
+    def test_refuses(self, settings, context, reason):
+        verdict = judge_board_settings(settings, **context)
+        assert not verdict.is_accepted
+        assert verdict.answer == ANSWER_RESULT
+        assert reason in verdict.reason
+
+    @pytest.mark.parametrize("pin", [16, 20])
+    def test_refuses_a_line_on_the_1_wire_pin_it_would_turn_on(self, pin):
+        verdict = judge_board_settings({"isI2cOn": False, "oneWirePin": pin})
+        assert [refused["pin"] for refused in verdict.refused_pins] == [pin]
+
+    def test_the_chosen_1_wire_pin_frees_the_usual_one_for_a_line(self, tmp_path):
+        chosen = BusSettings(one_wire_pin=17)
+        paths = BoardPaths(str(tmp_path / "i2c-1"), str(tmp_path / "w1"), ())
+        assert set(read_reserved_pins("ds18b20", chosen, paths)) == {17}
+
+    def test_an_order_without_them_leaves_the_boot_file_alone(self, tmp_path):
+        agent, requests = make_agent_with_a_helper(tmp_path)
+        deliver(agent, build_config_body(sensor={"kind": "none"}))
+        assert list(requests.iterdir()) == []
+
+    def test_asks_the_helper_to_write_what_it_saved_and_nothing_more(self, tmp_path):
+        agent, requests = make_agent_with_a_helper(tmp_path)
+        deliver(agent, build_config_body(boardSettings=BOARD_SETTINGS, sensor={"kind": "none"}))
+        assert (requests / "write").read_text() == "config-1\n"
+        assert agent.restart_requested.is_set()
+
+    # A node whose lines were claimed before this release gets its boot levels from one more send.
+    def test_settings_it_already_runs_are_still_written(self, tmp_path):
+        agent, requests = make_agent_with_a_helper(tmp_path)
+        deliver(
+            agent,
+            build_config_body(boardSettings=BOARD_SETTINGS, sensor={"kind": "none"}, lines=[]),
+        )
+        assert not agent.restart_requested.is_set()
+        assert (requests / "write").read_text() == "config-1\n"
+        assert agent.config.bus_settings == BusSettings(True, 17)
+
+    def test_another_hold_time_restarts_it_and_keeps_its_board_settings(self, tmp_path):
+        clock = FakeClock()
+        agent, requests = make_agent_with_a_helper(tmp_path, clock=clock)
+        settings = {"boardSettings": BOARD_SETTINGS, "sensor": {"kind": "none"}, "lines": []}
+        deliver(agent, build_config_body(**settings))
+        clock.advance(75)
+        deliver(agent, build_config_body(id="config-2", revision=2, deadManS=900, **settings))
+        assert results_published(agent)[-1]["accepted"] is True
+        assert agent.restart_requested.is_set()
+        assert (requests / "write").read_text() == "config-2\n"
+        saved = load(tmp_path / "node-config.json", environment=NODE_ENVIRONMENT)
+        assert (saved.deadman_s, saved.bus_settings) == (900, BusSettings(True, 17))
+
+    def test_a_refused_configuration_asks_for_nothing(self, tmp_path):
+        agent, requests = make_agent_with_a_helper(tmp_path)
+        deliver(agent, build_config_body(boardSettings=BOARD_SETTINGS, lines=[{"pin": 17}]))
+        assert list(requests.iterdir()) == []
+
+
+def make_agent_with_a_helper(tmp_path, **options):
+    folder = BoardFolder(tmp_path / "board")
+    folder.requests_folder.mkdir(parents=True)
+    boot_file = tmp_path / "config.txt"
+    boot_file.write_bytes(b"")
+    agent = make_agent(tmp_path, **options)
+    agent.board = Board(
+        BoardPlaces(folder=folder, boot_file=boot_file),
+        find_chip_label=lambda: PI_4_HEADER_CHIP,
+        read_model=lambda: None,
+    )
+    return agent, folder.requests_folder
+
+
+# The settings every earlier agent reads; it skips any other key at the top.
+KEYS_AN_OLDER_AGENT_READS = {
+    "config_revision",
+    "config_id",
+    "removed_lines",
+    "sensor",
+    "gpio",
+}
+
+
+class TestRollingBack:
+    def test_the_new_settings_sit_beside_what_an_older_agent_reads_unchanged(self):
+        with_both = judge_board_settings(BOARD_SETTINGS, {"deadManS": 900}).document
+        without = judge(build_config_body(sensor={"kind": "none"})).document
+        new_keys = {"board_settings", "leader_deadman_s"}
+        assert set(with_both) - KEYS_AN_OLDER_AGENT_READS == new_keys
+        assert {key: with_both[key] for key in KEYS_AN_OLDER_AGENT_READS & set(with_both)} == {
+            key: without[key] for key in KEYS_AN_OLDER_AGENT_READS & set(without)
+        }
+
+    @pytest.mark.parametrize(
+        "unknown_to_the_agent", [{"a_newer_agents_key": {"x": 1}}, {"board_settings": "damaged"}]
+    )
+    def test_a_key_it_cannot_read_does_not_cost_its_lines_or_its_hold_time(
+        self, tmp_path, monkeypatch, unknown_to_the_agent
+    ):
+        monkeypatch.setenv("TEMPESTAS_NODE_ID", "bench")
+        saved_file = tmp_path / "node-config.json"
+        document = judge(build_config_body(sensor={"kind": "none"}, deadManS=900)).document
+        save_settings(saved_file, {**document, **unknown_to_the_agent})
+        config, problem = load_or_start_bare(ConfigSource(str(saved_file), str(saved_file)))
+        assert problem is None
+        assert config.gpio.lines == (16, 20)
+        assert config.deadman_s == 900
+        assert config.bus_settings is None

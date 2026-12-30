@@ -36,11 +36,15 @@ export const SNAPSHOT_TABLES: readonly SnapshotTable[] = [
       'last_seen_at',
       'zone_id',
       'sensor_settings',
+      'board_settings',
+      'board',
       'takes_config',
       'updates_through',
       'config_revision',
       'config_id',
       'settings_problem',
+      'dead_man_s',
+      'running_dead_man_s',
       'created_at',
       'updated_at',
     ],
@@ -136,8 +140,12 @@ export const TABLES_LEFT_OUT: Readonly<Record<string, string>> = {
     'agent update history, which a virtual environment never replays',
   node_configurations:
     'what was sent to real nodes, which a virtual environment never replays',
+  node_reboots:
+    'reboots ordered of real nodes, which a virtual environment never replays',
   stale_sensor_periods:
     'derived by the rules, which a virtual environment runs itself',
+  waiting_boxes:
+    'boxes being added to the real broker, with a digest of each unused join code',
 };
 
 const SECRET_LOOKING_NAME =

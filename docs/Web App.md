@@ -21,17 +21,18 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/dashboard/activity-log.ts](../apps/web/src/app/features/dashboard/activity-log.ts) — rules decisions and relay switches, newest first
 - [../apps/web/src/app/core/live-nodes.ts](../apps/web/src/app/core/live-nodes.ts) — the nodes, fetched and patched from `node:state`
 - [../apps/web/src/app/features/nodes/nodes-page.ts](../apps/web/src/app/features/nodes/nodes-page.ts) — every node, with admit and disable
+- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add box, the boxes waiting to join, and the one-time command
 - [../apps/web/src/app/shared/pinboard/pinboard.ts](../apps/web/src/app/shared/pinboard/pinboard.ts) — the card board, with drag and drop and the move buttons
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
 - [../apps/web/src/app/features/nodes/node-configuration-card.ts](../apps/web/src/app/features/nodes/node-configuration-card.ts) / [node-configuration-view.ts](../apps/web/src/app/features/nodes/node-configuration-view.ts) — a node's sensor and relay lines, the confirmed send, and its words, pure
+- [../apps/web/src/app/features/nodes/hold-time-dialog.ts](../apps/web/src/app/features/nodes/hold-time-dialog.ts) / [hold-time-words.ts](../apps/web/src/app/features/nodes/hold-time-words.ts) — how long a node holds its relays after losing the server, and its words, pure
 - [../apps/web/src/app/features/nodes/sensor-settings-dialog.ts](../apps/web/src/app/features/nodes/sensor-settings-dialog.ts) / [sensor-settings-form.ts](../apps/web/src/app/features/nodes/sensor-settings-form.ts) — a node's sensor settings, showing only what the chosen sensor reads
 - [../apps/web/src/app/features/sensors/sensors-page.ts](../apps/web/src/app/features/sensors/sensors-page.ts) — every sensor's offsets, set by hand, cleared, and the recent changes
 - [../apps/web/src/app/features/sensors/calibration-flow.ts](../apps/web/src/app/features/sensors/calibration-flow.ts) — calibrating in one medium: choose, average, review, confirm
 - [../apps/web/src/app/core/live-calibrations.ts](../apps/web/src/app/core/live-calibrations.ts) — the calibrations, fetched and replaced by `calibration:changed`
 - [../apps/web/src/app/features/system/system-page.ts](../apps/web/src/app/features/system/system-page.ts) / [system-words.ts](../apps/web/src/app/features/system/system-words.ts) — what the box runs, the release its mirror offers, Upgrade and Sync now
-- [../apps/web/src/app/features/system/upgrade-tracker.ts](../apps/web/src/app/features/system/upgrade-tracker.ts) — one upgrade followed from the socket, through the server's restart
-- [../apps/web/src/app/features/system/release-notes.ts](../apps/web/src/app/features/system/release-notes.ts) / [release-notes-text.ts](../apps/web/src/app/features/system/release-notes-text.ts) — GitHub's markdown notes read into blocks and rendered as text
+- [../libs/upgrade-ui/](../libs/upgrade-ui/) — one upgrade followed from the socket through a restart, GitHub's markdown notes read into blocks and rendered as text, and the words both apps use; shared with hub-web
 - [../libs/system-upgrade/](../libs/system-upgrade/) — the release request, the lights guard and the upgrade's progress, shared with the server and the hub
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
 - [../apps/web/src/app/features/reports/reports-page.ts](../apps/web/src/app/features/reports/reports-page.ts) — the reports screen: a tab per report, and the last one viewed
@@ -172,6 +173,15 @@ LAN-only app and a Google Fonts link is a network fetch that a greenhouse Pi can
 Dropping `MatIconModule` also took **19 kB off the initial bundle** — more than the whole gauge
 feature added.
 
+## The tab icon
+
+**The icon files in `apps/web/public` and `apps/hub-web/public` are generated, so never edit one by
+hand.** Both apps show one mark, a storm cloud with a lightning bolt: on a dark azure tile for a
+box, and on a light azure tile for the hub, so the two can be told apart in a row of tabs. The mark
+and the two palettes live in [../tools/lib/favicon-mark.mjs](../tools/lib/favicon-mark.mjs). After
+changing either, run `node tools/build-favicons.mjs` and commit what it writes: `favicon.svg`,
+`favicon.ico` for browsers that take no SVG icon, and `apple-touch-icon.png` for a phone home screen.
+
 ## The gauge
 
 Ranges, bands and `pickGaugeColor` come from `@tempestas/domain`, not from the component, because the
@@ -205,6 +215,44 @@ zone. A node in none is offered "No zone yet", and with exactly one zone it star
 no zones it admits straight away. Admit waits until the zones have loaded, so an empty list on the
 way in never reads as "no zone exists". A follower offers no Admit, no Disable and no zone, since
 the system changes on the leader only; see [On a follower](#on-a-follower).
+
+### Adding a box
+
+**Add box** asks for the new box's name and kind, and answers with one command to paste on it. The
+command carries a one-time code that works for 15 minutes. The dialog then follows the box: the
+command goes as soon as its code is used, and a box that says hello is admitted, in no zone and
+with no relay lines. The code is shown only there, so losing it means cancelling the box and adding
+it again.
+
+- **Boxes waiting to join** are listed above the nodes, with their name, kind and when their code
+  stops working, never the code. The list follows `boxes:waiting` over the socket. **Cancel** takes
+  the code out of use at once, and removes the broker login of a box that used its code but never
+  said hello. A box that shows its code as used when nobody ran the command means someone else used
+  it: cancel it.
+- **A name a node has asks first.** A box whose card was reflashed can take its old node's place.
+  The dialog says what is cut off, what is kept, and that the new box holds no relay lines until its
+  configuration is sent, and makes no command until **Replace … with this box** is ticked. A
+  disabled node stays disabled, and the dialog says so. The leader's own node cannot be replaced.
+- **A box that uses its code and never connects** is taken off the list after 15 minutes, with its
+  broker login. The list shows when. Add it again for a new code.
+- **A login left on the broker under a name no node has** is
+  taken over when the code is used; see [Add box's join codes](Safety.md#add-boxs-join-codes).
+- **A kind that cannot be added says why.** An agent needs this leader's own mirror to serve
+  [`/join`](Infrastructure/Apt%20Mirror.md#the-join-command); the server asks the mirror each time.
+  An agent with its own web app waits for
+  [#428](https://github.com/gregunderwood/tempestas/issues/428), and a Pico for
+  [#224](https://github.com/gregunderwood/tempestas/issues/224). With no kind to add, the button is
+  disabled beside the reason, and no code is ever made.
+- **The command names the leader as `<host name>.local`**, never the address in the browser, which
+  can be a tunnel or the hub.
+- **On a follower, and through the hub**, there is no button: the page says to use the leader's own
+  dashboard. The server and the hub refuse the request too.
+
+What the command does on the new box is in
+[Joining with one command](Infrastructure/Packages.md#joining-with-one-command).
+
+⚠ The code and the box's broker password cross the LAN in clear; see
+[Add box's join codes](Safety.md#add-boxs-join-codes).
 
 ## The sensors screen
 
@@ -323,6 +371,18 @@ line claimed, changed, kept or released, and warns:
   as chosen, and a load turned off waits out its on delay. Each device with rules off is named with
   the state the restart leaves it in, since nothing switches it back.
 
+**Hold time**, beside the relay lines, is the node's dead-man: how long it keeps each relay as it is
+after losing the server. The time shown is only ever the one the node reports, or the 30 s an agent
+too old to report one is known to run. Under it the card says when nobody has chosen a time, when
+one is chosen but not sent, and when one was sent but the node refused it, did not answer or does
+not report it yet. When no time is chosen here and the node reports another, it says the next send
+puts the node back to the default. **Set hold time** opens a dialog in minutes and seconds, both
+blank for the default, and saves `deadManS` without sending. The confirmation gives the new time and
+the old one, names what each load then does, and the restart warning above still applies: any send,
+this one too, passes every line through its cut-off level. A follower cannot set it, and an agent
+before contract 1.7 is offered no button, only what it will really do and that it needs updating.
+Each send in the list says the time it carried.
+
 The request carries exactly what the card showed, and the confirmation goes away if that changes,
 so the server's `409 CONFIGURATION_CHANGED` is a backstop, not the usual path. Then the card says
 "Sending…", then waits for the node's answer. Below, the newest five sends show their revision,
@@ -331,6 +391,28 @@ outcome and time, and a refusal's reason and each refused pin, fetched again fro
 server would refuse, the button is disabled and `cannotSendBecause` says why; on a follower the card
 is read-only. A node configured on the node itself says so instead. See
 [Nodes](Infrastructure/Nodes.md#configuring-a-node-from-the-web).
+
+Under Configuration, **Board** shows what the Pi is and has on: its model, I2C, 1-wire and its pin,
+the probes found with their temperatures, and for each relay whether the Pi holds its cut-off level
+while it boots, will from the next reboot, or does not. **Edit board** opens a dialog that saves
+`boardSettings`, offering the pins this board's header has, with a pin a relay or I2C holds shown
+but not selectable; a bus set by hand in `config.txt` cannot be changed there. Saving sends nothing.
+The Configuration card's confirmation then lists each change to the boot settings, and warns that a
+released line loses its boot level. A level set by hand is never taken out, so it is not listed, and
+a send that changes only the hold time lists none and needs no reboot. When the node reports that its new settings are written, the card
+says a reboot is needed. **Reboot** asks first: the relays are unsupervised until the agent is back
+and puts each at its cut-off state, the hold time does not cover a reboot, and each load whose boot
+level is not in place is named. For the box tempestas itself runs on, it says every other node holds
+its relays as they are for its own hold time, up to 15 minutes, and then cuts them off. When the node's helper refused, the card
+says why and does not say a reboot is needed. On a node that takes none of this, such as a MicroPython
+one or an older agent, it says so. When such a node was given boot levels before, as after a roll back
+of its agent, this card and the send's confirmation warn that the Pi keeps them, and name each line
+that differs from them. See [Nodes](Infrastructure/Nodes.md#its-board-and-rebooting-it).
+
+For DS18B20 probes the sensor dialog lists the probes the node found, by id and with a live
+temperature, to be named: warming one in the hand shows which it is. One left with no name is not
+read, and a named one that is no longer on the bus is kept and said to be missing. A node that
+reports no board still asks for ids, one a line.
 
 **Zone** says which zone the node is in, and so whose rules its readings count for. For a pending or
 disabled node it says instead that its readings are dropped, so they count for no zone's rules.
@@ -687,8 +769,8 @@ The created zone arrives in every open zones page over `zone:state`. See
 through `POST /api/devices` and `PUT /api/devices/:id`. Saving switches nothing. Its limits are the
 server's: a whole, positive BTU/hr rating up to `MAX_INPUT_BTU_PER_HOUR` (blank means none), a whole
 on delay of 0 or more, and only the pins the node exposes that no other device uses. On a node that
-takes its settings from the leader, which exposes no pins until it is sent some, that is any header
-pin, BCM 2–27.
+takes its settings from the leader, which exposes no pins until it is sent some, that is any pin on
+its board's header, BCM 2–27 on most, with one that carries I2C or 1-wire shown but not selectable.
 
 It also asks what the load does **while the node is cut off from the server**, off or on, with no
 default. A device can be saved without it, but its node's configuration cannot be sent until every

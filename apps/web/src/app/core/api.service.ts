@@ -3,7 +3,10 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { buildRequestContext, type RequestOptions } from './background-request';
 import type {
+  AddBoxPayload,
+  AddedBox,
   AdmitNodePayload,
+  BoxKindOffer,
   CalibrationChange,
   CalibrationProposal,
   CalibrationProposalRequest,
@@ -24,6 +27,7 @@ import type {
   NodeConfigurationSend,
   NodeHealthQuery,
   NodeHealthReport,
+  NodeRebootRequest,
   NodeUpdateRequest,
   NewZoneDefaults,
   Reading,
@@ -40,6 +44,7 @@ import type {
   UpdateNodePayload,
   UpgradeAccepted,
   UpgradeRequest,
+  WaitingBox,
   Zone,
   ZoneHistoryReport,
 } from '@tempestas/domain';
@@ -78,6 +83,10 @@ export class ApiService {
     return this.postToApi<Node>(`/nodes/${id}/roll-back`, request);
   }
 
+  rebootNode(id: string, shown: NodeRebootRequest): Observable<Node> {
+    return this.postToApi<Node>(`/nodes/${id}/reboot`, shown);
+  }
+
   editNode(id: string, payload: UpdateNodePayload): Observable<Node> {
     return this.http.put<Node>(`${API_ROOT}/nodes/${id}`, payload);
   }
@@ -93,6 +102,22 @@ export class ApiService {
     return this.getFromApi<NodeConfigurationSend[]>(
       `/nodes/${id}/configurations`,
     );
+  }
+
+  fetchWaitingBoxes(options: RequestOptions = {}): Observable<WaitingBox[]> {
+    return this.getFromApi<WaitingBox[]>('/boxes', options);
+  }
+
+  fetchBoxKinds(options: RequestOptions = {}): Observable<BoxKindOffer[]> {
+    return this.getFromApi<BoxKindOffer[]>('/boxes/kinds', options);
+  }
+
+  addBox(box: AddBoxPayload): Observable<AddedBox> {
+    return this.postToApi<AddedBox>('/boxes', box);
+  }
+
+  cancelBox(id: string): Observable<void> {
+    return this.http.delete<void>(`${API_ROOT}/boxes/${id}`);
   }
 
   fetchDevices(options: RequestOptions = {}): Observable<Device[]> {

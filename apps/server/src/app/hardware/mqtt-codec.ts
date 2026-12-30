@@ -1,8 +1,10 @@
 import {
+  BOARD_SETTINGS_CONTRACT,
   MQTT_CONTRACT_MAJOR,
   MQTT_ROOT,
   MQTT_SCHEMAS,
   PRODUCTION_ENVIRONMENT,
+  isOnContract,
   readSchemaMajor,
   isUpdateStatusPayload,
   type AlarmPayload,
@@ -18,6 +20,7 @@ import {
   type NodeConfigPayload,
   type NodeConfigResultPayload,
   type NodeId,
+  type RebootCommandPayload,
   type SamplePayload,
   type StatusPayload,
   type UpdateCommandPayload,
@@ -35,6 +38,8 @@ import type {
   SensorSample,
   UpdateOrder,
 } from './hardware.service';
+
+import { decodeBoardReport } from './decode-board-report';
 
 // A message that cannot be fully understood is dropped, never partially applied.
 
@@ -56,15 +61,17 @@ export type NodeTopicKind =
   | 'update-status'
   | 'node-config'
   | 'node-config-result'
+  | 'reboot'
   | 'unknown';
 
 /** Topics only this server may publish; anything else on them is a controller conflict. */
-export type CommandTopicKind = 'gpio-set' | 'update' | 'node-config';
+export type CommandTopicKind = 'gpio-set' | 'update' | 'node-config' | 'reboot';
 
 const COMMAND_ISSUER_FIELDS: Record<CommandTopicKind, string> = {
   'gpio-set': 'issuedBy',
   update: 'issuedBy',
   'node-config': 'issuedBy',
+  reboot: 'issuedBy',
 };
 
 const COMMAND_TOPIC_KINDS: ReadonlySet<NodeTopicKind> = new Set(
@@ -106,6 +113,7 @@ const FIXED_SUBTOPIC_KINDS = new Map<string, NodeTopicKind>([
   ['update/status', 'update-status'],
   ['config', 'node-config'],
   ['config/result', 'node-config-result'],
+  ['reboot', 'reboot'],
 ]);
 
 /** `tempestas/v1/node/elantris/sensor/scd4x-0/sample` -> its parts, or null. */
@@ -240,6 +248,11 @@ export function decodeHello(
       updatesThrough: isUpdatesThrough(payload.updatesThrough)
         ? payload.updatesThrough
         : null,
+      deadManS: readDeadMan(payload.deadManS),
+      // Believed only from the contract that added it, so an older node is never sent board settings or a reboot.
+      board: isOnContract(payload.capabilities, BOARD_SETTINGS_CONTRACT)
+        ? decodeBoardReport(payload.board)
+        : null,
       receivedAt,
     },
   };
@@ -247,6 +260,12 @@ export function decodeHello(
 
 function readConfigRevision(revision: unknown): number | null {
   return isPositiveWholeNumber(revision) ? revision : null;
+}
+
+function readDeadMan(deadManS: unknown): number | null {
+  const isDuration =
+    typeof deadManS === 'number' && Number.isFinite(deadManS) && deadManS >= 0;
+  return isDuration ? deadManS : null;
 }
 
 function readConfigId(configId: unknown): string | null {
@@ -539,6 +558,24 @@ export function buildNodeConfig(
     revision: order.revision,
     sensor: order.sensor,
     lines: order.lines,
+    ...(order.deadManS === null ? {} : { deadManS: order.deadManS }),
+    ...(order.boardSettings ? { boardSettings: order.boardSettings } : {}),
+  };
+}
+
+export function buildReboot(
+  seed: EnvelopeSeed,
+  issuedBy: string,
+  orderId: string,
+  ttlMs: number,
+): RebootCommandPayload {
+  return {
+    schema: MQTT_SCHEMAS.reboot,
+    node: seed.nodeId,
+    ts: seed.now.toISOString(),
+    id: orderId,
+    issuedBy,
+    expiresAt: new Date(seed.now.getTime() + ttlMs).toISOString(),
   };
 }
 

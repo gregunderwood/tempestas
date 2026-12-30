@@ -20,6 +20,14 @@ import {
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
 } from '@tempestas/domain';
+import { listBoardChanges } from './node-board-view';
+import {
+  describeHoldTimeInForce,
+  describeHoldTimeNote,
+  describeHoldTimeSend,
+  describeSentHoldTime,
+  describeUnusedHoldTime,
+} from './hold-time-words';
 import {
   SEND_OUTCOME_LABELS,
   buildConfigurationRequest,
@@ -36,6 +44,7 @@ import {
   listRunsWhileUnclaimedNames,
   runsSettingsFromElsewhere,
 } from './node-configuration-view';
+import { StrandedBootLevels } from './stranded-boot-levels';
 
 interface PendingConfirmation {
   nodeId: string;
@@ -52,6 +61,7 @@ export const SHOWN_SEND_COUNT = 5;
     MatButtonModule,
     MatCardModule,
     MatProgressBarModule,
+    StrandedBootLevels,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -65,6 +75,9 @@ export const SHOWN_SEND_COUNT = 5;
           <p class="quiet">
             This node's sensor and relay lines are set on the node itself.
           </p>
+          @if (holdTimeInForce(); as inForce) {
+            <p class="quiet">{{ inForce }}</p>
+          }
         } @else {
           @if (summary().settingsProblem; as problem) {
             <p class="problem" role="alert">
@@ -106,6 +119,26 @@ export const SHOWN_SEND_COUNT = 5;
             </ul>
           </section>
 
+          <section class="part hold-time">
+            <div class="part__head">
+              <h3>Hold time</h3>
+              @if (canSetHoldTime()) {
+                <button mat-button (click)="holdTimeEditRequested.emit()">
+                  Set hold time
+                </button>
+              }
+            </div>
+            <p class="hold-time__in-force">
+              {{
+                holdTimeInForce() ??
+                  'This node has not reported how long it holds its relays.'
+              }}
+            </p>
+            @if (holdTimeNote(); as note) {
+              <p class="hold-time__note">{{ note }}</p>
+            }
+          </section>
+
           @if (isSending()) {
             <p class="progress" role="status">Sending…</p>
             <mat-progress-bar mode="indeterminate" />
@@ -124,7 +157,17 @@ export const SHOWN_SEND_COUNT = 5;
                 @for (change of lineChanges(); track change.pin) {
                   <li>{{ describeLineChange(change) }}</li>
                 }
+                @for (change of boardChanges(); track change) {
+                  <li>{{ change }}</li>
+                }
+                @if (holdTimeSend(); as holdTime) {
+                  <li>{{ holdTime }}</li>
+                }
               </ul>
+              <temp-stranded-boot-levels [node]="node()" />
+              @if (unusedHoldTime(); as unused) {
+                <p class="caution">{{ unused }}</p>
+              }
               @if (isFromElsewhere()) {
                 <p class="caution">
                   {{ node().displayName }} runs settings this server did not
@@ -175,7 +218,8 @@ export const SHOWN_SEND_COUNT = 5;
               @for (send of shownSends(); track send.id) {
                 <li class="send" [class.send--bad]="isBadOutcome(send)">
                   Revision {{ send.revision }}: {{ labelOutcome(send) }},
-                  {{ send.answeredAt ?? send.sentAt | date: 'MMM d, HH:mm' }}
+                  {{ send.answeredAt ?? send.sentAt | date: 'MMM d, HH:mm' }},
+                  {{ describeSentHoldTime(send) }}
                   @if (send.reason) {
                     <span class="reason">{{ send.reason }}</span>
                   }
@@ -217,7 +261,9 @@ export const SHOWN_SEND_COUNT = 5;
       justify-content: space-between;
       gap: 0.5rem;
     }
-    .sensor {
+    .sensor,
+    .hold-time__in-force,
+    .hold-time__note {
       margin: 0.25rem 0 0;
     }
     .lines,
@@ -245,6 +291,10 @@ export const SHOWN_SEND_COUNT = 5;
     .line--undecided .line__facts {
       color: var(--temp-gauge-orange);
       opacity: 1;
+    }
+    .hold-time__note {
+      font-size: 0.85rem;
+      opacity: 0.8;
     }
     .confirm ul {
       margin: 0.25rem 0 0.5rem;
@@ -295,6 +345,7 @@ export class NodeConfigurationCard {
   readonly isSending = input(false);
   readonly confirmed = output<NodeConfigurationRequest>();
   readonly sensorEditRequested = output<void>();
+  readonly holdTimeEditRequested = output<void>();
 
   protected readonly confirmation = signal<PendingConfirmation | null>(null);
 
@@ -317,8 +368,26 @@ export class NodeConfigurationCard {
   protected readonly isSensorChanging = computed(() =>
     hasSensorChanged(this.summary()),
   );
+  protected readonly canSetHoldTime = computed(
+    () => !this.isFollower() && this.summary().deadMan.isSettable,
+  );
+  protected readonly holdTimeInForce = computed(() =>
+    describeHoldTimeInForce(this.summary()),
+  );
+  protected readonly holdTimeNote = computed(() =>
+    describeHoldTimeNote(this.summary()),
+  );
+  protected readonly holdTimeSend = computed(() =>
+    describeHoldTimeSend(this.summary()),
+  );
+  protected readonly unusedHoldTime = computed(() =>
+    describeUnusedHoldTime(this.summary()),
+  );
   protected readonly runsWhileUnclaimedNames = computed(() =>
-    listRunsWhileUnclaimedNames(this.summary()),
+    listRunsWhileUnclaimedNames(this.summary(), this.node().board),
+  );
+  protected readonly boardChanges = computed(() =>
+    listBoardChanges(this.summary(), this.node().board),
   );
   protected readonly rulesOffHolds = computed(() =>
     findRulesOffHolds(this.summary(), this.devices()),
@@ -353,6 +422,7 @@ export class NodeConfigurationCard {
     Math.max(0, this.allSends().length - SHOWN_SEND_COUNT),
   );
 
+  protected readonly describeSentHoldTime = describeSentHoldTime;
   protected readonly describeLineChange = describeLineChange;
   protected readonly describeLineFailsafe = describeLineFailsafe;
   protected readonly describePolarity = describePolarity;

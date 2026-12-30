@@ -16,6 +16,7 @@ import {
   ApiErrorCode,
   NodeConfigurationOutcome,
   isSameConfiguration,
+  type BoardSettings,
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
   type NodeConfigurationSummary,
@@ -37,12 +38,15 @@ import {
   buildIntendedConfiguration,
   findRunningSend,
   findSendRefusal,
+  findStrandedBootLevels,
   isAwaitedAnswer,
   isUnanswered,
   isUpToDate,
   markUnanswered,
   markUnconfirmed,
   nextRevision,
+  readBoardSettings,
+  readDeadMan,
   readSensorSettings,
   toNodeConfigurationSend,
 } from './node-configuration-rules';
@@ -57,6 +61,7 @@ export interface ConfigurationCandidate {
 
 interface SendHistory {
   lastSend: NodeConfigurationEntity | null;
+  /** Newest first. */
   sendsById: Map<string, NodeConfigurationEntity>;
 }
 
@@ -115,7 +120,7 @@ export class NodeConfigurationsService
       const send = await this.recordSent(node, order);
       await this.publishOrMarkUnanswered(node, order, send);
       this.logger.warn(
-        `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind} (${order.id})`,
+        `Sent "${node.slug}" configuration revision ${order.revision}: ${order.lines.length} lines, sensor ${order.sensor.kind}, dead-man ${describeOrderedDeadMan(order)}, ${describeBoardSettings(order.boardSettings)} (${order.id})`,
       );
       this.changes.next(node.id);
     });
@@ -140,16 +145,18 @@ export class NodeConfigurationsService
       candidates.map(({ node, isOnline }) => {
         const lines = buildConfigurationLines(devicesByNode.get(node.id) ?? []);
         const history = histories.get(node.id);
-        const runningSend = findRunningSend(
-          node,
-          history?.sendsById ?? new Map(),
-        );
+        const sendsById: SendHistory['sendsById'] =
+          history?.sendsById ?? new Map();
+        const runningSend = findRunningSend(node, sendsById);
         const summary: NodeConfigurationSummary = {
           takesConfig: node.takesConfig,
           runningRevision: node.configRevision,
           settingsProblem: node.settingsProblem,
           sensor: readSensorSettings(node),
           lines,
+          deadMan: readDeadMan(node),
+          boardSettings: readBoardSettings(node),
+          strandedBootLevels: findStrandedBootLevels(node, sendsById.values()),
           cannotSendBecause:
             findSendRefusal(node, lines, {
               isLeader: this.hardware.isLeader,
@@ -177,7 +184,7 @@ export class NodeConfigurationsService
 
   private async buildSendable(
     node: NodeEntity,
-  ): Promise<NodeConfigurationRequest> {
+  ): Promise<Required<NodeConfigurationRequest>> {
     const lines = buildConfigurationLines(
       await this.devices.find({ where: { nodeId: node.id } }),
     );
@@ -201,6 +208,8 @@ export class NodeConfigurationsService
         revision: order.revision,
         sensor: order.sensor,
         lines: order.lines,
+        deadManS: order.deadManS,
+        boardSettings: order.boardSettings,
         outcome: NodeConfigurationOutcome.Sent,
         reason: null,
         refusedPins: [],
@@ -352,6 +361,18 @@ export class NodeConfigurationsService
       this.logger.error(`Could not ${action}: ${describeError(error)}`);
     });
   }
+}
+
+function describeOrderedDeadMan({ deadManS }: NodeConfigOrder): string {
+  return deadManS === null ? "the agent's default" : `${deadManS} s`;
+}
+
+// Its lines decide the levels written into the boot file, so the log names both.
+function describeBoardSettings(settings: BoardSettings | null): string {
+  if (!settings) return 'no board settings';
+  const oneWire =
+    settings.oneWirePin === null ? 'off' : `on BCM ${settings.oneWirePin}`;
+  return `I2C ${settings.isI2cOn ? 'on' : 'off'}, 1-wire ${oneWire}, a boot level for each line`;
 }
 
 // What the page showed can change while the confirmation is open, by another browser or a device edit.

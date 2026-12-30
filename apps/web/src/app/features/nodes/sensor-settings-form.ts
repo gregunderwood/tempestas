@@ -26,6 +26,25 @@ export function readSensorSettingsForm(
   };
 }
 
+/** Named where the node found them; a probe with a blank name is not read. */
+export function writeProbeLines(
+  namesByRom: ReadonlyMap<string, string>,
+): string {
+  return [...namesByRom]
+    .map(([rom, name]) => ({ rom, name: name.trim() }))
+    .filter(({ name }) => name !== '')
+    .map(({ rom, name }) => `${rom} ${name}`)
+    .join('\n');
+}
+
+export function readProbeNames(
+  sensor: NodeConfigSensor,
+): ReadonlyMap<string, string> {
+  return new Map(
+    (sensor.probes ?? []).map((probe) => [probe.rom, probe.sensorId]),
+  );
+}
+
 export type SensorSetting = Exclude<keyof SensorSettingsFormValue, 'kind'>;
 
 /** What the agent reads for each sensor; it accepts the rest and ignores them. */

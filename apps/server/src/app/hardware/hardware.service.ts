@@ -2,6 +2,8 @@ import type { Observable } from 'rxjs';
 import {
   ApiErrorCode,
   type AgentApp,
+  type BoardReport,
+  type BoardSettings,
   type GpioLevel,
   type NodeCapabilities,
   type NodeConfigLine,
@@ -23,6 +25,9 @@ export class HardwareError extends Error {
     this.name = 'HardwareError';
   }
 }
+
+/** The command was published but not confirmed, so the node may still act on it. */
+export class UnconfirmedCommandError extends HardwareError {}
 
 export interface SensorSample {
   nodeId: NodeId;
@@ -64,6 +69,10 @@ export interface NodeHello {
   takesConfig: boolean;
   /** How the agent installs an update; null for one older than contract 1.6, which takes bundles. */
   updatesThrough: UpdatesThrough | null;
+  /** The dead-man the node runs, in seconds; null for an agent older than contract 1.7. */
+  deadManS: number | null;
+  /** The board's own report; null for an agent older than contract 1.8, or with no real board. */
+  board: BoardReport | null;
   receivedAt: Date;
 }
 
@@ -114,6 +123,10 @@ export interface NodeConfigOrder {
   revision: number;
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
+  /** Null sends none. The caller leaves it out for a node older than contract 1.7. */
+  deadManS: number | null;
+  /** Null sends none, and the node's boot file is then left alone. The caller leaves it out for a node that takes none. */
+  boardSettings: BoardSettings | null;
 }
 
 export interface NodeConfigResultReport {
@@ -154,6 +167,9 @@ export abstract class HardwareService {
     nodeId: NodeId,
     order: NodeConfigOrder,
   ): Promise<void>;
+
+  /** Resolves once the broker has the command, and rejects with `UnconfirmedCommandError` when it may have it. The node answers in its next hellos. */
+  abstract sendReboot(nodeId: NodeId, orderId: string): Promise<void>;
 
   /** Called once the hello is stored, so heartbeats name a version only the registry has taken. */
   abstract recordAcceptedHello(hello: NodeHello): void;

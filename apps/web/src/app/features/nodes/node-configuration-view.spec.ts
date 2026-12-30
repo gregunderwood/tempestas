@@ -17,6 +17,7 @@ import {
   runsSettingsFromElsewhere,
 } from './node-configuration-view';
 import {
+  boardReport,
   configurationLine,
   configurationSend,
   configurationSummary,
@@ -43,6 +44,8 @@ describe('the request a configuration card sends', () => {
     expect(buildConfigurationRequest(summary)).toEqual({
       sensor: { kind: 'scd4x' },
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: null,
+      boardSettings: null,
     });
   });
 });
@@ -164,8 +167,35 @@ describe('the words on a configuration card', () => {
             LIGHT,
           ],
         }),
+        null,
       ),
     ).toEqual(['Heater', 'Exhaust Fan']);
+  });
+
+  it('leaves out a load the firmware already holds off while the Pi boots', () => {
+    const heldFromPowerOn = boardReport({
+      bootLevels: [{ pin: 20, level: 1 }],
+      nextBootLevels: [{ pin: 20, level: 1 }],
+    });
+
+    expect(
+      listRunsWhileUnclaimedNames(configurationSummary(), heldFromPowerOn),
+    ).toEqual([]);
+    expect(
+      listRunsWhileUnclaimedNames(configurationSummary(), boardReport()),
+    ).toEqual(['Exhaust Fan']);
+  });
+
+  it('sends the board settings it showed, and none for a node that takes none', () => {
+    const boardSettings = { isI2cOn: false, oneWirePin: 17 };
+    expect(
+      buildConfigurationRequest(configurationSummary({ boardSettings }))
+        .boardSettings,
+    ).toEqual(boardSettings);
+    expect(buildConfigurationRequest(configurationSummary())).toHaveProperty(
+      'boardSettings',
+      null,
+    );
   });
 
   it('says how a load runs while unclaimed, and who stays at failsafe with rules off', () => {

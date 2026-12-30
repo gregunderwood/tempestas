@@ -16,6 +16,7 @@ interface RenderedDevicesPage {
   pressAndRender(buttonText: string): void;
   pushAndRender(pushed: Device): void;
   showStatus(status: Partial<SystemStatus>): void;
+  advanceAndRender(milliseconds: number): void;
 }
 
 function renderDevicesPage(
@@ -63,6 +64,11 @@ function renderDevicesPage(
       TestBed.tick();
       fixture.detectChanges();
     },
+    advanceAndRender: (milliseconds) => {
+      vi.advanceTimersByTime(milliseconds);
+      TestBed.tick();
+      fixture.detectChanges();
+    },
     pushAndRender: (pushed) => {
       vi.advanceTimersByTime(1);
       pushDevice(realtime, pushed);
@@ -71,6 +77,9 @@ function renderDevicesPage(
     },
   };
 }
+
+const coolingDownHeater = (canTurnOnAt: string): Device =>
+  device({ canTurnOn: false, canTurnOnAt });
 
 const offline = (): Observable<Device[]> =>
   throwError(() => new Error('offline'));
@@ -154,6 +163,29 @@ describe('DevicesPage', () => {
 
     expect(page.textContent).not.toContain('follower');
     expect(findButton(page, 'Turn on').disabled).toBe(false);
+  });
+
+  it('counts a cooldown down to zero, then drops the line', () => {
+    vi.setSystemTime(new Date('2026-12-27T07:05:20.506Z'));
+    const { page, advanceAndRender } = renderDevicesPage([
+      of([coolingDownHeater('2026-12-27T07:08:32.506Z')]),
+    ]);
+    expect(page.textContent).toContain('can restart in 3:12');
+    expect(page.textContent).not.toContain('2026-12-27');
+
+    advanceAndRender(1_000);
+    expect(page.textContent).toContain('can restart in 3:11');
+
+    advanceAndRender(191_000);
+    expect(page.textContent).not.toContain('can restart');
+  });
+
+  it('shows no cooldown for an energised device', () => {
+    vi.setSystemTime(new Date('2026-12-27T07:05:20.506Z'));
+    const { page } = renderDevicesPage([
+      of([device({ isOn: true, canTurnOnAt: '2026-12-27T07:08:32.506Z' })]),
+    ]);
+    expect(page.textContent).not.toContain('can restart');
   });
 
   it('shows a device added from another page without a reload', () => {

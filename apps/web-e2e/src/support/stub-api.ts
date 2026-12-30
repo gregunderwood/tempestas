@@ -1,5 +1,7 @@
 import type { Page, Route } from '@playwright/test';
+import type { Node } from '@tempestas/domain';
 import {
+  buildBoxKindOffers,
   buildEmptyDayNightStats,
   buildEmptyZoneHistory,
   buildNode,
@@ -9,10 +11,17 @@ import {
 const API_URLS = '/api/**';
 const UNSTUBBED_STATUS_CODE = 501;
 
-function buildResponsesByPath(): ReadonlyMap<string, unknown> {
+function buildResponsesByPath(nodes: Node[]): ReadonlyMap<string, unknown> {
   return new Map<string, unknown>([
-    ['/api/nodes', [buildNode()]],
+    ['/api/nodes', nodes],
+    ...nodes.map((node): [string, unknown] => [
+      `/api/nodes/${node.id}/configurations`,
+      [],
+    ]),
     ['/api/devices', []],
+    ['/api/boxes', []],
+    ['/api/boxes/kinds', buildBoxKindOffers()],
+    ['/api/calibrations', []],
     ['/api/zones', [buildZone()]],
     ['/api/zone-history', buildEmptyZoneHistory()],
     ['/api/readings/latest', []],
@@ -25,9 +34,13 @@ function buildResponsesByPath(): ReadonlyMap<string, unknown> {
 // Readings come only over the socket, so a card on the dashboard proves the socket stub delivered.
 export async function stubApi(
   page: Page,
+  nodes: Node[] = [buildNode()],
   ownResponses: readonly (readonly [string, unknown])[] = [],
 ): Promise<void> {
-  const responsesByPath = new Map([...buildResponsesByPath(), ...ownResponses]);
+  const responsesByPath = new Map([
+    ...buildResponsesByPath(nodes),
+    ...ownResponses,
+  ]);
   await page.route(API_URLS, (route) => answer(route, responsesByPath));
 }
 

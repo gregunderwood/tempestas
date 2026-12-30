@@ -144,7 +144,7 @@ class EnvironmentProcesses:
         return process.pid
 
     def record_pid(self, name: str, pid: int) -> None:
-        """One line per name: down.sh signals every listed pid, and a dead one may be reused."""
+        """One line per name: down.sh names what it stops by it, and a dead one may be reused."""
         pids_file = self.run_dir / PIDS_FILE
         other_lines = [
             line for line in pids_file.read_text().splitlines() if line.partition(" ")[0] != name

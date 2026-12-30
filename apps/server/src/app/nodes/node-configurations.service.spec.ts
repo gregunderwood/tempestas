@@ -5,22 +5,31 @@ import {
   ApiErrorCode,
   NodeConfigurationOutcome,
   NodeStatus,
+  type BoardReport,
+  type NodeCapabilities,
   type NodeConfigurationRequest,
 } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
 import type { DeviceEntity } from '../devices/models';
+import { buildHelloPayload } from '../hardware/fake-broker-client.fixtures';
 import {
   HardwareError,
   type HardwareService,
   type NodeConfigResultReport,
 } from '../hardware/hardware.service';
+import { decodeHello } from '../hardware/mqtt-codec';
 import type { SensorReadingEntity } from '../readings/models';
+import { buildBoardReport } from './board-report.fixtures';
 import type { NodeConfigurationEntity, NodeEntity } from './models';
 import { NODE_CONFIGURATION_ANSWER_TIMEOUT_MS } from './node-configuration-rules';
 import { NodeConfigurationsService } from './node-configurations.service';
 
 const NOW = new Date('2026-12-01T12:00:00Z');
 const SENSOR = { kind: 'scd4x' as const, sampleIntervalS: 10 };
+
+function capabilitiesOnMinor(contractMinor: number): NodeCapabilities {
+  return { contractVersion: 1, contractMinor, sensors: [], hasRtc: true };
+}
 
 function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
   return {
@@ -34,6 +43,9 @@ function taldain(overrides: Partial<NodeEntity> = {}): NodeEntity {
     configId: null,
     settingsProblem: null,
     sensorSettings: SENSOR,
+    capabilities: capabilitiesOnMinor(7),
+    deadManS: null,
+    runningDeadManS: 30,
     ...overrides,
   } as NodeEntity;
 }
@@ -218,6 +230,8 @@ describe('NodeConfigurationsService.send', () => {
       revision: 1,
       sensor: SENSOR,
       lines: [{ pin: 20, failsafe: 1 }],
+      deadManS: null,
+      boardSettings: null,
     });
     expect(sendRows[0]).toMatchObject({
       nodeId: 'taldain-uuid',
@@ -404,6 +418,119 @@ describe('NodeConfigurationsService.send', () => {
       expect.objectContaining({ lines: [{ pin: 5, failsafe: 1 }] }),
     );
   });
+});
+
+describe("NodeConfigurationsService and a node's dead-man", () => {
+  const CONFIRMED_WITH_DEAD_MAN = { ...CONFIRMED, deadManS: 600 };
+
+  it('sends the dead-man chosen and confirmed, and records it with the send', async () => {
+    const { service, sendRows, sendNodeConfig } = makeService({
+      nodes: [taldain({ deadManS: 600 })],
+    });
+
+    await service.send('taldain-uuid', CONFIRMED_WITH_DEAD_MAN);
+
+    expect(sendNodeConfig).toHaveBeenCalledWith(
+      'taldain',
+      expect.objectContaining({ deadManS: 600 }),
+    );
+    expect(sendRows[0].deadManS).toBe(600);
+  });
+
+  it.each([
+    ['another time', { ...CONFIRMED, deadManS: 120 }],
+    ['none', { ...CONFIRMED, deadManS: null }],
+    ['a page older than the dead-man', CONFIRMED],
+  ])(
+    'sends nothing when the confirmation named %s',
+    async (_name, confirmed) => {
+      const { service, sendNodeConfig } = makeService({
+        nodes: [taldain({ deadManS: 600 })],
+      });
+
+      await expectConflict(
+        service.send('taldain-uuid', confirmed),
+        ApiErrorCode.ConfigurationChanged,
+      );
+      expect(sendNodeConfig).not.toHaveBeenCalled();
+    },
+  );
+
+  // Those agents ignore the field and answer accepted, still running 30 s.
+  it.each([5, 6])(
+    'still sends a node on contract 1.%s its sensor and lines, without a dead-man saved before a rollback',
+    async (contractMinor) => {
+      const { service, sendRows, sendNodeConfig, nodes } = makeService({
+        nodes: [
+          taldain({
+            capabilities: capabilitiesOnMinor(contractMinor),
+            deadManS: 600,
+            runningDeadManS: null,
+          }),
+        ],
+      });
+
+      await service.send('taldain-uuid', CONFIRMED);
+
+      expect(sendNodeConfig).toHaveBeenCalledWith(
+        'taldain',
+        expect.objectContaining({
+          sensor: SENSOR,
+          lines: CONFIRMED.lines,
+          deadManS: null,
+        }),
+      );
+      expect(sendRows[0].deadManS).toBeNull();
+      const summary = (
+        await service.summarize([{ node: nodes[0], isOnline: true }])
+      ).get('taldain-uuid');
+      expect(summary?.deadMan).toEqual({
+        chosenS: 600,
+        runningS: null,
+        isSettable: false,
+      });
+    },
+  );
+
+  it('is not up to date while the node runs another dead-man than the one chosen', async () => {
+    const { service, answer, nodes, reportRunningFirstSend } = makeService();
+    await service.send('taldain-uuid', CONFIRMED);
+    await answer();
+    reportRunningFirstSend();
+    nodes[0].deadManS = 600;
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary?.isUpToDate).toBe(false);
+    expect(summary?.deadMan).toEqual({
+      chosenS: 600,
+      runningS: 30,
+      isSettable: true,
+    });
+  });
+
+  it.each([
+    [30, false],
+    [600, true],
+  ])(
+    'with 600 s sent and the node reporting %s s, up to date is %s',
+    async (runningDeadManS, isUpToDate) => {
+      const { service, answer, nodes, reportRunningFirstSend } = makeService({
+        nodes: [taldain({ deadManS: 600, runningDeadManS })],
+      });
+      await service.send('taldain-uuid', CONFIRMED_WITH_DEAD_MAN);
+      await answer();
+      reportRunningFirstSend();
+
+      const summary = (
+        await service.summarize([{ node: nodes[0], isOnline: true }])
+      ).get('taldain-uuid');
+
+      expect(summary?.isUpToDate).toBe(isUpToDate);
+    },
+  );
 });
 
 describe('NodeConfigurationsService results', () => {
@@ -623,5 +750,233 @@ describe('NodeConfigurationsService.findHistory', () => {
       [2, NodeConfigurationOutcome.Sent],
       [1, NodeConfigurationOutcome.Accepted],
     ]);
+  });
+});
+
+describe('NodeConfigurationsService board settings', () => {
+  const BUSES = { isI2cOn: true, oneWirePin: 17 };
+
+  function makeBoardService(node: Partial<NodeEntity> = {}) {
+    return makeService({
+      nodes: [
+        taldain({
+          capabilities: capabilitiesOnMinor(8),
+          board: buildBoardReport(),
+          boardSettings: BUSES,
+          ...node,
+        }),
+      ],
+    });
+  }
+
+  function readBoardFromHello(contractMinor: number): BoardReport | null {
+    const decoded = decodeHello(
+      buildHelloPayload({
+        capabilities: capabilitiesOnMinor(contractMinor),
+        board: buildBoardReport(),
+      }),
+      'taldain',
+      NOW,
+    );
+    return decoded.ok ? decoded.value.board : null;
+  }
+
+  // As a rollback leaves it: both settings saved, whatever the agent there now can take.
+  it.each([
+    [6, { deadManS: null, boardSettings: null }],
+    [7, { deadManS: 600, boardSettings: null }],
+    [8, { deadManS: 600, boardSettings: BUSES }],
+  ])(
+    'sends a node on contract 1.%s only what that contract carries, with both settings saved',
+    async (contractMinor, carried) => {
+      const { service, sendRows, sendNodeConfig } = makeBoardService({
+        capabilities: capabilitiesOnMinor(contractMinor),
+        board: readBoardFromHello(contractMinor),
+        deadManS: 600,
+      });
+
+      await service.send('taldain-uuid', { ...CONFIRMED, ...carried });
+
+      expect(sendNodeConfig).toHaveBeenCalledWith(
+        'taldain',
+        expect.objectContaining({ lines: CONFIRMED.lines, ...carried }),
+      );
+      expect(sendRows[0]).toMatchObject(carried);
+    },
+  );
+
+  it('stays up to date when an agent rolled back to 1.7 still runs the send that carried both', async () => {
+    const { service, nodes, reportRunningFirstSend } = makeBoardService({
+      deadManS: 600,
+      runningDeadManS: 600,
+    });
+    await service.send('taldain-uuid', {
+      ...CONFIRMED,
+      deadManS: 600,
+      boardSettings: BUSES,
+    });
+    reportRunningFirstSend();
+    nodes[0].capabilities = capabilitiesOnMinor(7);
+    nodes[0].board = readBoardFromHello(7);
+
+    const summary = (
+      await service.summarize([{ node: nodes[0], isOnline: true }])
+    ).get('taldain-uuid');
+
+    expect(summary).toMatchObject({ isUpToDate: true, boardSettings: null });
+  });
+
+  describe('boot levels a node can no longer change', () => {
+    const GIVEN_LEVELS = [{ pin: 20, level: 1 }];
+
+    async function sendWithBuses(node?: Partial<NodeEntity>) {
+      const board = makeBoardService(node);
+      await board.service.send('taldain-uuid', {
+        ...CONFIRMED,
+        boardSettings: BUSES,
+      });
+      const [rolledBackNode] = board.nodes;
+      return {
+        ...board,
+        rollBackTo(contractMinor: number) {
+          rolledBackNode.capabilities = capabilitiesOnMinor(contractMinor);
+          rolledBackNode.board = readBoardFromHello(contractMinor);
+        },
+        readStrandedLevels: async () =>
+          (
+            await board.service.summarize([
+              { node: rolledBackNode, isOnline: true },
+            ])
+          ).get('taldain-uuid')?.strandedBootLevels,
+      };
+    }
+
+    it('names what an accepted send gave the boot file, once the agent rolls itself back to 1.7', async () => {
+      const { answer, rollBackTo, readStrandedLevels } = await sendWithBuses();
+      await answer();
+      expect(await readStrandedLevels()).toEqual([]);
+
+      rollBackTo(7);
+
+      expect(await readStrandedLevels()).toEqual(GIVEN_LEVELS);
+    });
+
+    it('still names them after a send that carried no board settings', async () => {
+      const { service, sendRows, answer, rollBackTo, readStrandedLevels } =
+        await sendWithBuses();
+      await answer();
+      rollBackTo(7);
+
+      await service.send('taldain-uuid', CONFIRMED);
+
+      expect(sendRows).toHaveLength(2);
+      expect(await readStrandedLevels()).toEqual(GIVEN_LEVELS);
+    });
+
+    it('counts a send whose answer was lost when the node names it', async () => {
+      const { reportRunningFirstSend, rollBackTo, readStrandedLevels } =
+        await sendWithBuses();
+      rollBackTo(7);
+      expect(await readStrandedLevels()).toEqual([]);
+
+      reportRunningFirstSend();
+
+      expect(await readStrandedLevels()).toEqual(GIVEN_LEVELS);
+    });
+
+    it('names none from a send the node refused', async () => {
+      const { answer, rollBackTo, readStrandedLevels } = await sendWithBuses();
+      await answer({ accepted: false, reason: 'no such pin' });
+
+      rollBackTo(7);
+
+      expect(await readStrandedLevels()).toEqual([]);
+    });
+
+    it('names none for a node that never had board settings', async () => {
+      const { service, nodes, answer } = makeBoardService({
+        capabilities: capabilitiesOnMinor(7),
+        board: null,
+      });
+      await service.send('taldain-uuid', CONFIRMED);
+      await answer();
+
+      const summary = (
+        await service.summarize([{ node: nodes[0], isOnline: true }])
+      ).get('taldain-uuid');
+
+      expect(summary?.strandedBootLevels).toEqual([]);
+    });
+  });
+
+  it('sends the buses a person confirmed, and keeps them with the send', async () => {
+    const { service, sendRows, sendNodeConfig } = makeBoardService();
+
+    await service.send('taldain-uuid', { ...CONFIRMED, boardSettings: BUSES });
+
+    expect(sendNodeConfig).toHaveBeenCalledWith(
+      'taldain',
+      expect.objectContaining({ boardSettings: BUSES }),
+    );
+    expect(sendRows[0].boardSettings).toEqual(BUSES);
+  });
+
+  it.each([
+    ['other buses', { isI2cOn: false, oneWirePin: null }],
+    ['none at all', undefined],
+  ])(
+    'sends nothing when the page confirmed %s',
+    async (_case, boardSettings) => {
+      const { service, sendNodeConfig } = makeBoardService();
+
+      await expectConflict(
+        service.send('taldain-uuid', { ...CONFIRMED, boardSettings }),
+        ApiErrorCode.ConfigurationChanged,
+      );
+      expect(sendNodeConfig).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never sends the field to a node that cannot write them', async () => {
+    const { service, sendNodeConfig } = makeBoardService({ board: null });
+
+    await service.send('taldain-uuid', CONFIRMED);
+
+    expect(sendNodeConfig).toHaveBeenCalledWith(
+      'taldain',
+      expect.objectContaining({ boardSettings: null }),
+    );
+  });
+
+  it('calls a node out of date until one confirmed send gives it its boot levels', async () => {
+    const { service, nodes, reportRunningFirstSend } = makeBoardService({
+      board: null,
+      boardSettings: null,
+    });
+    const isUpToDate = async () =>
+      (await service.summarize([{ node: nodes[0], isOnline: true }])).get(
+        'taldain-uuid',
+      )?.isUpToDate;
+    await service.send('taldain-uuid', CONFIRMED);
+    reportRunningFirstSend();
+    expect(await isUpToDate()).toBe(true);
+
+    nodes[0].board = buildBoardReport();
+
+    expect(await isUpToDate()).toBe(false);
+  });
+
+  it.each([
+    ['chosen', { boardSettings: { isI2cOn: false, oneWirePin: 20 } }],
+    ['set by hand', { board: buildBoardReport({ oneWirePinSetByHand: 20 }) }],
+    ['still running', { board: buildBoardReport({ oneWirePin: 20 }) }],
+  ])('refuses while a device is on a 1-wire pin %s', async (_case, node) => {
+    const { service } = makeBoardService(node);
+
+    await expectConflict(
+      service.send('taldain-uuid', CONFIRMED),
+      ApiErrorCode.ConfigurationNotSendable,
+      /Exhaust Fan is on BCM 20, which carries 1-wire/,
+    );
   });
 });

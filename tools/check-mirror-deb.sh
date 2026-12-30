@@ -3,8 +3,8 @@
 # Installs the mirror on bookworm under systemd beside a stand-in for GitHub, then proves bookworm and trixie boxes with
 # no route out install, upgrade and go back with apt from it, refuse a mirror serving a tampered file, and that the
 # mirror refuses a release the key did not sign; then serves a bench build, and takes the package through being turned
-# off, removed and purged, and proves Sync now starts only the sync, from a request root checks. Releases are signed
-# with a throwaway key.
+# off, removed and purged, and proves Sync now starts only the sync, from a request root checks. It also serves the join
+# command from the first install, an upgrade and a sync, naming its leader. Releases are signed with a throwaway key.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -28,8 +28,11 @@ PROBE_PACKAGE=tempestas-agent
 MIRROR_UNITS=(tempestas-mirror-sync.timer tempestas-mirror-http.service)
 SYNC_REQUEST_STATE=/var/lib/tempestas-mirror-sync
 SYNC_REQUEST_FOLDER="$SYNC_REQUEST_STATE/requests"
+HUB_USER=tempestas-hub
 SYNC_REQUEST_UNIT=tempestas-mirror-sync-request.service
 REQUEST_WAIT_SECONDS=20
+SERVER_SETTINGS=/etc/tempestas/server.env
+SERVER_SECRET=server-database-password
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/systemd-container.sh"
@@ -181,6 +184,50 @@ start_mirror() {
     fail "systemd could not read a line of the mirror's units"
   wait_for_port "$MIRROR_PORT"
   echo "  It installs its user and units, and serves on port $MIRROR_PORT from /etc/default/tempestas-mirror"
+}
+
+read_served_setting() {
+  local setting="$1"
+  in_mirror "python3 -c \"import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:$MIRROR_PORT/join').read().decode())\" | sed -n 's/^$setting=//p'"
+}
+
+expect_join_command_for() {
+  local leader_url="$1" when="$2" leader_host
+  leader_host="${leader_url#http://}"
+  leader_host="${leader_host%:*}"
+  [ "$(in_mirror "python3 -c \"import urllib.request; print(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:$MIRROR_PORT/join', method='HEAD')).status)\"")" = 200 ] ||
+    fail "/join does not answer HEAD $when"
+  [ "$(read_served_setting LEADER_URL)" = "$leader_url" ] || fail "/join names $(read_served_setting LEADER_URL) $when, not $leader_url"
+  [ "$(read_served_setting MIRROR_URL)" = "http://$leader_host:$MIRROR_PORT" ] || fail "/join does not name this mirror $when"
+  [ "$(read_served_setting ARCHIVE_KEY_SHA256)" = "$(sha256sum "$WORK/keyring.gpg" | cut -d ' ' -f 1)" ] ||
+    fail "/join does not name the key this mirror trusts $when"
+}
+
+name_leader() {
+  in_mirror "mkdir -p /etc/tempestas && install -m 0600 /dev/null $SERVER_SETTINGS
+    printf 'CONTROLLER_ROLE=leader\nPORT=7100\nTEMPESTAS_LAN_HOST_NAME=attic.local\nDATABASE_PASSWORD=$SERVER_SECRET\n' >$SERVER_SETTINGS"
+}
+
+check_join_command() {
+  local default_leader_url
+  say "Serving the join command, which names this leader"
+  default_leader_url="http://$(in_mirror "uname -n").local:7000"
+  expect_join_command_for "$default_leader_url" "after the first install"
+  echo "  From the first install, before any sync, /join answers HEAD and names $default_leader_url"
+
+  in_mirror "rm $MIRROR_STATE/www/join $MIRROR_STATE/www/tempestas-archive-keyring.gpg"
+  reinstall_mirror
+  wait_for_port "$MIRROR_PORT"
+  expect_join_command_for "$default_leader_url" "after an upgrade"
+  echo "  An upgrade writes it for a mirror that never served it"
+
+  name_leader
+  sync_mirror
+  expect_join_command_for http://attic.local:7100 "after a sync"
+  ! in_mirror "grep -rqF $SERVER_SECRET $MIRROR_STATE /proc/\$(systemctl show --value --property MainPID tempestas-mirror-http.service)/environ" ||
+    fail "the mirror was handed the server's settings"
+  echo "  A sync follows the leader to TEMPESTAS_LAN_HOST_NAME and its PORT, and hands the mirror nothing else from server.env"
+  in_mirror "rm -r /etc/tempestas"
 }
 
 start_box() {
@@ -432,9 +479,21 @@ check_turning_off_removing_and_purging() {
     ! test -e /etc/systemd/system/timers.target.wants/tempestas-mirror-sync.timer &&
     ! test -e $SYNC_REQUEST_STATE && ! test -e /etc/systemd/system/paths.target.wants/tempestas-mirror-sync-request.path" ||
     fail "purging it left its state, settings or units behind"
-  in_mirror "dpkg -i $CHECK_FOLDER/$(basename "$MIRROR_PACKAGE_FILE") >/dev/null"
+  in_mirror "useradd --system --user-group --no-create-home --shell /usr/sbin/nologin $HUB_USER
+    dpkg -i $CHECK_FOLDER/$(basename "$MIRROR_PACKAGE_FILE") >/dev/null"
   expect_mirror_units enabled "after installing it again over a purge"
   echo "  Purged, it leaves nothing behind; installed fresh, it is on again"
+}
+
+check_sync_now_from_a_hub() {
+  say "A mirror installed beside a hub, whose user can leave a Sync now too"
+  [ "$(in_mirror "stat -c '%a %U %G' $SYNC_REQUEST_FOLDER")" = "1770 tempestas $HUB_USER" ] ||
+    fail "$SYNC_REQUEST_FOLDER is not the tempestas user's and the hub's alone"
+  in_mirror "runuser -u $HUB_USER -- bash -c 'cd $SYNC_REQUEST_FOLDER && echo sync-now-9 >hub-partial && mv hub-partial request'"
+  wait_for_request_taken
+  [[ "$(read_last_sync_request_line)" == "Sync now sync-now-9: started tempestas-mirror-sync.service." ]] ||
+    fail "root did not take the hub's Sync now"
+  echo "  Root took it and started the sync"
 }
 
 # Keys apart from the shared folder, which the containers read and gpg would call unsafe.
@@ -465,10 +524,12 @@ chmod -R a+rX "$WORK"
 
 docker network create --internal "$NETWORK" >/dev/null
 start_mirror
+check_join_command
 check_install_upgrade_and_going_back
 check_tampered_mirror_is_refused
 check_mirror_refuses_unsigned_release
 check_sync_now
 check_bench_builds
 check_turning_off_removing_and_purging
+check_sync_now_from_a_hub
 echo "$(basename "$MIRROR_PACKAGE_FILE") mirrors signed releases to boxes with no route to GitHub, and every tampering is refused"

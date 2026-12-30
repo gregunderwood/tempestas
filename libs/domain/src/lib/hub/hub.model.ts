@@ -30,6 +30,7 @@ export const HUB_PAGE_PATHS = {
   home: '/',
   sites: '/sites',
   access: '/access',
+  system: '/system',
   signIn: '/sign-in',
   refused: '/refused',
 } as const;
@@ -99,6 +100,8 @@ export const HUB_LIVE_SOCKET_PATH = '/api/live/';
 export const HUB_LIVE_EVENTS = {
   /** The whole list the signed-in person may see, sent on connect and after every change. */
   sites: 'hub:sites',
+  /** HubSystemStatus, sent to the owner only, on connect and after every change. */
+  system: 'hub:system',
 } as const;
 
 /** A site as its owner manages it. */

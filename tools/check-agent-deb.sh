@@ -2,8 +2,9 @@
 # tools/check-agent-deb.sh <tempestas-agent .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
 # Installs the package in clean bookworm and trixie containers, checks its user, units and imports,
 # starts it bare, takes settings from a stand-in leader and boots from them, asks for a rollback, then
-# removes it; then runs the units under systemd on trixie: the real lgpio loads in the agent's sandbox,
-# and the agent goes through the same settings and an apt order.
+# removes it; then runs the units under systemd on trixie: the real lgpio loads in the agent's sandbox, the
+# agent goes through the same settings and an apt order, and the boot file's helper writes the file and
+# really reboots the container.
 
 set -euo pipefail
 
@@ -36,6 +37,12 @@ getent passwd tempestas >/dev/null
 test -f /usr/share/keyrings/tempestas-archive-keyring.gpg
 test -f /usr/lib/systemd/system/tempestas-agent.service
 test -f /usr/lib/systemd/system/tempestas-agent-update-rollback.service
+test -f /usr/lib/systemd/system/tempestas-board-settings.path
+test -f /usr/lib/systemd/system/tempestas-board-settings.service
+grep -qx i2c-dev /usr/lib/modules-load.d/tempestas-agent.conf
+test "$(stat -c '%U %a' /var/lib/tempestas-board)" = "root 755"
+test "$(stat -c '%U %a' /var/lib/tempestas-board/requests)" = "tempestas 700"
+test ! -e /boot/firmware
 test -d /etc/tempestas
 test ! -e /etc/tempestas/agent.toml
 cd /
@@ -132,6 +139,7 @@ test ! -e /usr/lib/tempestas/agent
 test -e "$SAVED_SETTINGS"
 apt-get purge -y -qq tempestas-agent >/dev/null
 test ! -e /var/lib/tempestas/agent
+test ! -e /var/lib/tempestas-board
 echo "  A remove keeps the saved settings and a purge removes them"
 IN_CONTAINER
 }
@@ -139,6 +147,7 @@ IN_CONTAINER
 SYSTEMD_RELEASE=trixie
 SYSTEMD_IMAGE="tempestas-agent-check-systemd:$SYSTEMD_RELEASE"
 SYSTEMD_CONTAINER="tempestas-agent-check-$$"
+REBOOT_WAIT_SECONDS=60
 # Debian has no lgpio; Raspberry Pi's archive builds the Pi's own version for amd64 too.
 RASPBERRY_PI_ARCHIVE=https://archive.raspberrypi.com/debian
 RASPBERRY_PI_KEYRING_PACKAGE=pool/main/r/raspberrypi-archive-keyring/raspberrypi-archive-keyring_2025.1+rpt1_all.deb
@@ -197,6 +206,14 @@ has_restarted_into_saved_settings() {
 }
 
 wait_until 90 is_system_up || fail "systemd did not finish booting"
+BOOT_FILE=/boot/firmware/config.txt
+mkdir -p /boot/firmware
+mount -t tmpfs tmpfs /boot/firmware
+printf 'dtparam=audio=on\n' >"$BOOT_FILE"
+cp "$BOOT_FILE" /root/config.txt
+is_boot_file_untouched() {
+  cmp "$BOOT_FILE" /root/config.txt && test "$(ls /boot/firmware)" = config.txt
+}
 apt-get update -qq
 apt-get install -y -qq mosquitto python3-lgpio /srv/tempestas-agent.deb /srv/tempestas-archive-keyring.deb /srv/tempestas-upgrade.deb >/dev/null
 # The image's policy-rc.d keeps an install from starting services.
@@ -292,7 +309,54 @@ grep -q "\"state\": \"failed\", \"reason\": \"the upgrade unit did not install $
   fail "the agent did not pass on the upgrade unit's answer: $(cat /tmp/update-status.json)"
 is_agent_active || fail "the agent did not carry on after the upgrade unit installed nothing"
 echo "  An apt order reaches the upgrade unit from the sandboxed agent, which reports what the unit said"
+
+is_boot_file_untouched || fail "installing or running the agent changed the boot file"
+systemctl is-active --quiet tempestas-board-settings.path || fail "nothing watches for the agent's board requests"
+systemctl is-enabled --quiet tempestas-board-settings.path || fail "a reboot would stop the watch for board requests"
+apt-get install -y -qq --reinstall /srv/tempestas-agent.deb >/dev/null
+wait_until 20 is_agent_active || fail "the agent did not start after the package was installed again"
+is_boot_file_untouched || fail "installing the package again changed the boot file"
+systemctl is-active --quiet tempestas-board-settings.path || fail "an upgrade stopped the watch for board requests"
+echo "  Installing, upgrading and running the agent leave the boot file alone"
+
+STATUS_FILE=/var/lib/tempestas-board/write-status.json
+has_helper_answered() { grep -q "\"request\": \"$1\"" "$STATUS_FILE" 2>/dev/null; }
+save_settings_of() {
+  printf '{"config_id": "%s", "gpio": {"lines": [5], "failsafe": {"5": 1}}, "board_settings": {"is_i2c_on": true, "one_wire_pin": 17}}' "$1" |
+    runuser -u tempestas -- tee "$SAVED_SETTINGS" >/dev/null
+}
+ask_helper_for() { runuser -u tempestas -- sh -c "echo $2 >/var/lib/tempestas-board/requests/$1"; }
+
+systemctl stop tempestas-agent
+save_settings_of bench-board
+ask_helper_for write bench-board
+wait_until 20 has_helper_answered bench-board || fail "the helper did not answer: $(journalctl -u tempestas-board-settings --no-pager | tail -n 20)"
+grep -q '"state": "written"' "$STATUS_FILE" || fail "the helper did not write: $(cat "$STATUS_FILE")"
+grep -qx "gpio=5=op,dh" "$BOOT_FILE" || fail "the boot file holds no boot level: $(cat "$BOOT_FILE")"
+cp "$BOOT_FILE" /root/config.txt.written
+apt-get remove -y -qq tempestas-agent >/dev/null
+cmp "$BOOT_FILE" /root/config.txt.written || fail "a remove changed the boot file"
+if systemctl is-active --quiet tempestas-board-settings.path; then fail "a remove left the watch for board requests running"; fi
+apt-get purge -y -qq tempestas-agent >/dev/null
+cmp "$BOOT_FILE" /root/config.txt.written || fail "a purge changed the boot file"
+echo "  The helper writes the boot file only when asked, and a remove and a purge leave it as it is"
+
+apt-get install -y -qq /srv/tempestas-agent.deb >/dev/null
+ask_helper_for reboot bench-reboot
 UNDER_SYSTEMD
+  wait_until_container_stops || fail_with_helper_log "the helper's reboot did not restart the container"
+  echo "  The sandboxed helper can restart the system it runs on"
+}
+
+# A container cannot start again by itself, so a reboot leaves it stopped.
+wait_until_container_stops() {
+  timeout "$REBOOT_WAIT_SECONDS" docker wait "$SYSTEMD_CONTAINER" >/dev/null
+}
+
+fail_with_helper_log() {
+  echo "FAILED: $1" >&2
+  docker exec "$SYSTEMD_CONTAINER" journalctl --unit tempestas-board-settings.service --no-pager >&2 || true
+  exit 1
 }
 
 for debian_release in "${DEBIAN_RELEASES[@]}"; do

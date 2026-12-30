@@ -13,6 +13,8 @@ import {
   NodeKind,
   NodeStatus,
   type AgentApp,
+  type BoardReport,
+  type BoardSettings,
   type NodeCapabilities,
   type NodeConfigLine,
   type NodeConfigSensor,
@@ -71,6 +73,14 @@ export class NodeEntity {
   @Column({ type: 'jsonb', name: 'sensor_settings', nullable: true })
   sensorSettings!: NodeConfigSensor | null;
 
+  /** What a person chose for its buses; null means none was chosen yet. */
+  @Column({ type: 'jsonb', name: 'board_settings', nullable: true })
+  boardSettings!: BoardSettings | null;
+
+  /** From the hello since contract 1.8; null for a node that reports no board. */
+  @Column({ type: 'jsonb', nullable: true })
+  board!: BoardReport | null;
+
   // From the hello: a node run from agent.toml refuses every configuration.
   @Column({ type: 'boolean', name: 'takes_config', default: false })
   takesConfig!: boolean;
@@ -88,6 +98,18 @@ export class NodeEntity {
   /** The node's last SETTINGS_NOT_APPLIED message, cleared by a hello naming a revision or from a restarted agent. */
   @Column({ type: 'text', name: 'settings_problem', nullable: true })
   settingsProblem!: string | null;
+
+  /** What a person chose, in whole seconds; null means the agent's default. */
+  @Column({ type: 'integer', name: 'dead_man_s', nullable: true })
+  deadManS!: number | null;
+
+  /** From the hello since contract 1.7; an agent.toml may hold a fraction. */
+  @Column({
+    type: 'double precision',
+    name: 'running_dead_man_s',
+    nullable: true,
+  })
+  runningDeadManS!: number | null;
 
   @Index()
   @Column({ type: 'uuid', name: 'zone_id', nullable: true })
@@ -180,6 +202,12 @@ export class NodeConfigurationEntity {
   @Column({ type: 'jsonb' })
   lines!: NodeConfigLine[];
 
+  @Column({ type: 'integer', name: 'dead_man_s', nullable: true })
+  deadManS!: number | null;
+
+  @Column({ type: 'jsonb', name: 'board_settings', nullable: true })
+  boardSettings!: BoardSettings | null;
+
   @Column({ type: 'text' })
   outcome!: NodeConfigurationOutcome;
 
@@ -194,4 +222,29 @@ export class NodeConfigurationEntity {
 
   @Column({ type: 'timestamptz', name: 'answered_at', nullable: true })
   answeredAt!: Date | null;
+}
+
+/** Whether it came back is read from the node's hello, not kept here. */
+@Entity({ name: 'node_reboots' })
+@Index('ix_node_reboots_node_ordered', ['nodeId', 'orderedAt'])
+export class NodeRebootEntity {
+  /** Also the `reboot` command's id, which the node acts on once. */
+  @PrimaryColumn({ type: 'uuid' })
+  id!: string;
+
+  @Column({ type: 'uuid', name: 'node_id' })
+  nodeId!: string;
+
+  @ManyToOne(() => NodeEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({
+    name: 'node_id',
+    foreignKeyConstraintName: 'fk_node_reboots_node',
+  })
+  node!: NodeEntity;
+
+  @Column({ type: 'timestamptz', name: 'ordered_at' })
+  orderedAt!: Date;
+
+  @Column({ type: 'text', name: 'host_boot_id_before', nullable: true })
+  hostBootIdBefore!: string | null;
 }

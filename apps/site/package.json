@@ -1,0 +1,17 @@
+{
+  "name": "@tempestas/site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "BUSL-1.1",
+  "description": "The product site at tempestas.ca, kept apart from the workspace so none of its packages reach the controller's",
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource-variable/schibsted-grotesk": "^6.0.1",
+    "astro": "^7.5.4",
+    "sharp": "^0.35.6",
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
+  }
+}

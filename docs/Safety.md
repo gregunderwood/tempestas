@@ -40,6 +40,17 @@ kill, or a network drop — and not an orderly shutdown. Anything that stops cle
 own retained `status: offline` first, or it is left looking online forever while nothing is driving
 its pins. The server does this in `onModuleDestroy`; every node must do the same.
 
+The server waits at most 3 s for the broker to acknowledge that status, long enough for one
+reconnect, so a broker that is only restarting still hears it. If the wait runs out, it drops the
+connection **without** a DISCONNECT, so a broker that is there but not answering still holds the
+will. A broker that has crashed has lost the will, and may keep a retained `online` until a server
+connects again. No node switches a relay on that status, and each one's dead-man counts from the
+last heartbeat either way. A node trying a new release does read it: its update gate counts time
+only while the server is `online`, so a wrong `online` can make it roll back a good release.
+Whatever else is still open 6 s after the signal, such as a web request waiting on a silent
+database, the server exits. A stop never publishes a `gpio/set`. `tools/server-stop-check.sh` stops
+a real server in each of these states.
+
 Found by testing: a virtual node calling `client.end()` fired no will at all, and the registry went
 on reporting it as online.
 
@@ -236,9 +247,11 @@ the leader's login can do, so the node holds these lines itself:
 - **No line without a chosen failsafe level.** There is no default, because a heater or exhaust fan
   failing on or off is a real choice in winter.
 - **No setting that weakens the node's own guards.** The sample interval is the main loop's tick,
-  where the dead-man is checked, so it must be from 5 to 15 s; offsets and altitudes are bounded
+  where the dead-man is checked, so it must be from 5 to 15 s; a dead-man sent from the leader must
+  be a whole number of seconds from 30 to 900; offsets and altitudes are bounded
   and finite; a simulated sensor is refused on a production node, whose rules would act on its
-  invented readings. `agent.toml` is held to the same limits.
+  invented readings. `agent.toml` is held to the same limits, except for its dead-man, which loads
+  as it always has: that file is written on the box by a person.
 - **`agent.toml` wins.** A box configured by hand refuses every configuration from the leader.
 - **Applied whole, kept locally, never in a loop at start.** An accepted configuration is saved
   before the agent restarts into it, and a reboot with the server down claims the saved lines at
@@ -254,20 +267,37 @@ the leader's login can do, so the node holds these lines itself:
   claimed line passes through its failsafe level, not only those the change touches. As after a
   node reboot, a device whose `rulesEnabled` is off stays there: adding a fan line turns off a
   heater run by hand whose failsafe is 0. The leader's confirmation has to say so.
+- **Its boot file is written by a root helper that trusts nobody.** From contract 1.8 a
+  configuration may carry `boardSettings`, I2C and the 1-wire pin, and every claimed line's failsafe
+  level goes into `/boot/firmware/config.txt` beside them. The agent cannot write that file: it
+  leaves a request that names only the action, and `tempestas-board-settings` reads the saved
+  configuration, which the agent's user owns, as untrusted input and checks it again. It writes
+  `dtparam=i2c_arm=on`, `dtoverlay=w1-gpio,gpiopin=<pin>` and `gpio=<pin>=op,dh` or `op,dl`, between
+  its own markers at the end of the file, and keeps every other byte. It refuses, changing nothing,
+  a pin off the header, a bus on a claimed line, a line with no level, damaged or repeated markers,
+  and any line set by hand that disagrees or may not hold its level, which it names. A bus set by
+  hand under a filter such as `[pi4]` counts as on, since the filter may match this board. See
+  [the board helper](Infrastructure/Linux%20Agent.md#the-board-helper).
+- **Only a confirmed configuration writes it.** An install, an upgrade and an agent start never do,
+  so a node whose lines were claimed before this release gets its boot levels from one more send. A
+  box configured by `agent.toml` is never written. Every configuration carries the board settings, so
+  the helper compares first: when the file already says all of it, as when only the dead-man changed,
+  it touches neither the file nor its backups, and no reboot is needed.
 - **Lines go to this board's header chip.** The leader names pins, not chips; the agent finds the
   chip behind the 40-pin header (`pinctrl-rp1` on a Pi 5, `pinctrl-bcm2711` on a Pi 4,
   `pinctrl-bcm2835` on a Pi 3 or Zero) and refuses lines on a board where it finds none.
 
 Removing a line from a node's configuration does not make its load safe. The agent stops driving
 it, but the pad keeps its last level until the board restarts, and then takes its power-on
-default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
-`gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
+default, which for BCM 9–27 is a pull-down that energises an active-low relay. Its firmware
+`gpio=` line in `config.txt` goes with it, so nothing holds the pin through the next boot, and the
+send's confirmation warns of that; see [the boot-window hazard](#the-boot-window-hazard).
 Once it has restarted without the line, the agent clears that line's retained `gpio/state`, so
 no one is shown a level for a relay nothing drives; it clears only lines it no longer claims, and
 touches no pin to do it. That changes what is shown, not the pad.
 
 Only the leader server publishes `config`, and only for `POST /api/nodes/:id/configuration`,
-which names the sensor and lines the operator confirmed and is refused if the server would now
+which names the sensor, lines, dead-man and board settings the operator confirmed and is refused if the server would now
 send anything else. Each line comes from a device, whose failsafe choice has no default, and every
 send is kept with the node's answer in `node_configurations`; see
 [Configuring a node from the web](Infrastructure/Nodes.md#configuring-a-node-from-the-web). The
@@ -280,7 +310,9 @@ with rules off and whether that leaves it on or off; see
 
 ## The boot-window hazard
 
-⚠ **This is the most dangerous property of the physical build and it is not yet mitigated.**
+⚠ **This is the most dangerous property of the physical build. The firmware mitigation is built,
+but it is in force only on a node that was sent its configuration since and has rebooted, and the
+external pull-ups are still needed: nothing holds a line for about the first second after power-on.**
 
 BCM 9–27 default to **pull-down** on the BCM2711. Four of the five relays are **active-LOW**:
 
@@ -302,7 +334,10 @@ has its own input pull-up — **but nobody has measured it.** Measuring it is a 
 Three mitigations, all required, because each covers a window the others do not:
 
 1. **Firmware** — `gpio=12,16,20,21=op,dh` and `gpio=26=op,dl` in `/boot/firmware/config.txt`.
-   VideoCore applies this ~1 s after power-on, before the kernel. Closes the boot window.
+   VideoCore applies this ~1 s after power-on, before the kernel, so it closes the boot window from
+   then on, not that first second. A configuration sent from the node's page writes a line for each
+   claimed device at its failsafe level, and the page says for each whether it is in place. A
+   relay with no device, such as BCM 12, gets none, and still needs its line written by hand.
 2. **Hardware** — external 10 kΩ pull-ups to 3V3 on each active-low relay input. The only
    mitigation that works when no software is running.
 3. **Software** — claim each line with a bias pulling toward its **declared failsafe level**
@@ -336,6 +371,47 @@ Two related deletions, both carried from the old system:
   repeated ignition attempts. It also proves little — a readback verifies the GPIO pad, not the
   relay coil. Replace it with an on-demand `gpio-click <pin>` that refuses hazardous lines by
   default. Same for the old readiness test that claims and writes **BCM 18**, an unmanaged pin.
+
+### Rebooting a node from the web
+
+A reboot opens that window on purpose, so ordering one is guarded like a command that moves a relay:
+
+- **One order, one reboot.** `reboot` is QoS 1 and never retained. The node refuses a retained one,
+  an expired one, one from a controller it is not bound to and any before it is bound. It records the
+  order's id on disk before it asks for the reboot, and never acts on that id again, so a message
+  that is delivered twice or replayed cannot start a loop. The helper keeps the last id too.
+- **Not twice in a row.** The node refuses a reboot within 120 s of its last boot, while an update
+  is being installed, and while its boot file is still to be written.
+- **Only the leader, for a node that can.** The server orders one for an admitted, online node whose
+  hello says `takesReboot`, once at a time, and only the leader server's broker role may publish it.
+- **Only for the boot the person saw.** The order names the boot id the page showed. The server
+  refuses one for an earlier boot, so a page left open cannot restart a board that is back already.
+- **Lines are left as they are.** Nothing is freed first, as freeing a line can energise its relay.
+- **The dead-man does not cover it.** A node's dead-man runs in its agent, which stops with the
+  board. However long it is, that node's own lines go from their boot level, if one is in place, to
+  their failsafe when the agent starts.
+- **The person is told.** The confirmation says so, says the relays are unsupervised until the agent
+  starts, and names each load whose boot level is not in place. It also says what happens when the
+  box is the leader's own: the server, the broker and the page stop with it, and every other node goes
+  without a leader until it is back. Each holds its lines as they are for its own dead-man, 30 s by
+  default and up to 15 minutes, and only then fails them safe. So a node with a long one rides out
+  the reboot, and its loads stay on or off with nobody in control until then.
+- **The leader's own box remembers the order.** It is saved before it is published. As the box goes
+  down the server says `offline` and stops within seconds, which trips no node early, and the server
+  that starts again takes the order up and learns of the reboot from the node's next hello.
+
+**After a roll back**, an agent before contract 1.8 takes no board settings and no reboot from here,
+and the leader sends it neither. It never reads the saved ones, and its lines and dead-man load as
+before; before 1.7 the dead-man is the default too. What the helper wrote stays in `config.txt`,
+which nothing then keeps in step. If a line's failsafe changes on such a node, its boot level is the
+old one until the agent is updated and the configuration sent again, so update it first. The node page
+says so on the Board card and before each send, and names every line whose pin or cut-off level is not
+what the boot file was last given, a removed or moved one too. Two limits:
+
+- **A leader that was itself rolled back cannot warn.** It runs the older code, which knows nothing of
+  boot levels, so a line changed there is a boot level left wrong with no word on any page.
+- **A leader knows only the sends in its own database.** A promoted follower, or a server whose
+  database was rebuilt, cannot warn of levels another one had written.
 
 ## Three layers of run-time protection
 
@@ -386,6 +462,22 @@ The burner wears two hats. By day it is enrichment and failing it off costs noth
 the heat source and failing it off on a cold night is how plants die. The dead-man cannot tell which
 mode it is in without the brain that just died — but it _can_ read a clock, so it applies the same
 night window locally and holds longer at night before dropping the line.
+
+**One time per node, set from the web app.** A Linux node on the leader's settings runs the dead-man
+its last accepted configuration carried, or the agent's default of 30 s when it carried none. The
+node's page calls it the hold time. It bounds one thing only: how long lines stay as they were with
+nobody in control. So it has a ceiling, 15 minutes, past which a load left on is unattended rather
+than riding out an outage, and a floor of the agent's default, under which a server restart would
+switch loads. The sample interval is when the agent looks, so the lines move up to one interval after the
+time is up.
+
+- **The page shows only what the node reports it runs.** The time chosen, the time sent and the time in
+  force are told apart, and the first two are never shown as the third.
+- **An agent before contract 1.7 is never sent one.** It would ignore the field, answer `accepted`
+  and still act after 30 s. The leader refuses to save one for such a node
+  (`409`), and leaves out one saved before a rollback, and the page says 30 s is what the node will do.
+- **A rolled-back agent runs its default.** The saved settings keep the dead-man under a name an older
+  agent does not read, so it runs the 30 s the page then shows, never a time it does not report.
 
 The server's own `offline` status does **not** trip it early. Every deploy restarts the server, and
 failing safe on each one cycled the heaters and left a divergence in the morning report. A node
@@ -589,11 +681,83 @@ the `tempestas` user alone, and the server deletes it as soon as it has read it.
 log line carries it. The bench's `leak-check` looks for every password it was handed in the
 journal and `/var/log` after a run.
 
-⚠ **The broker password crosses the LAN in clear when a box later fetches it** with its join code,
-as every MQTT login on the plain listener already does. That is the posture of
+## Add box's join codes
+
+[Add box](Web%20App.md#adding-a-box) makes a one-time code on the leader, and a new box exchanges
+it at `POST /api/boxes/join` for its own broker login. A stranger who got a login could publish as
+that box, so:
+
+- **Only the leader makes or exchanges a code**, and the hub passes neither request. There is no
+  write token yet, so on the LAN anyone who can open the dashboard can add a box, as they can admit
+  a node.
+- **A code is 60 bits from a cryptographic source**, works once, for the one box named when it was
+  made, and for 15 minutes. `TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS` can shorten that for a test,
+  never lengthen it.
+- **It is claimed by one conditional update**, so two exchanges at once give one login. An
+  exchange that fails before a login is made lets the same code be tried again until it expires.
+- **Unknown, used, cancelled and expired codes get one answer**, `403 JOIN_CODE_REFUSED`, and an
+  address gets ten exchanges a minute before `429`, so guessing learns nothing.
+- **The login is made at the exchange, never when the code is made.** An unused, expired or
+  cancelled code leaves the broker as it was. Cancelling a box that used its code but never said
+  hello removes its login.
+- **A login no box connects with is removed.** A box has 15 minutes from using its code to say
+  hello; then the leader removes the login and the box needs a new code. The leader looks again
+  after a restart, and first gives every box 90 s to say hello.
+  `TEMPESTAS_UNUSED_LOGIN_LIFETIME_SECONDS` can shorten the 15 minutes for a test, never lengthen
+  them.
+- **An exchange takes over a login left under a name no node holds**, such as one whose pending
+  node was deleted: its password is replaced, so whoever held the old one is disconnected. From
+  then on the login is the added box's. If the helper took the request and never said how it went,
+  or the server restarted meanwhile, the login under that name is replaced at the next try, and
+  removed on cancel or at expiry, even if it was there before.
+- **The login of a name a node holds is replaced only when the owner confirmed it**, as for a box
+  whose card was reflashed. Without that, the name is refused with `409 BOX_NAME_TAKEN`. With it,
+  nothing happens to the node until the code is used. Then one call to the helper replaces that one
+  login, which disconnects the old box before the new one has a password, so the two are never both
+  let in; no other box's login is touched. The new box says the old one is offline and clears the
+  relay levels it last reported, since a box cut off this way leaves no last word. **The leader's
+  own node can never be replaced** (`409 LEADERS_OWN_BOX`), and the helper refuses the system's own
+  logins too.
+- **The code is shown once and the password is handed out once.** The database keeps the code's
+  SHA-256 digest, until it is used; the password is kept nowhere on the leader. Neither is in a log
+  line, a socket event or any `GET`, all of which a hub viewer could otherwise read.
+- **Only a box whose code was exchanged is admitted at its first hello**, with no zone. Any other
+  new node still arrives pending, and an existing node's status never changes, but for a node the
+  added box replaces: its next hello admits it, unless it is disabled, which it then stays.
+- **Joining moves no relay.** It claims no line, creates no device and sends no configuration. A box
+  that replaces a node keeps the node's zone, devices, readings and calibration on the leader, and
+  holds none of its lines until a person sends the configuration.
+
+[../tools/check-join-code.sh](../tools/check-join-code.sh) shows all of this by direct calls, and
+[../tools/check-server-deb.sh](../tools/check-server-deb.sh) shows it with the real helper and
+Mosquitto. [../tools/check-join-command.sh](../tools/check-join-command.sh) shows it from the new
+box's side, with a leader installed from the packages.
+
+**What the join command does to a box**, in [this order](Infrastructure/Packages.md#joining-with-one-command):
+
+- **It changes nothing on a box that leads, that has an `agent.toml`, or that already runs with a
+  leader's configuration.** Taking such a box over would leave two leaders, or relays nobody
+  supervises.
+- **It trusts the release key only when it is the one the script names**, and installs only what
+  that key signed. A key already on the box that differs stops it.
+- **The code is spent last**, once the agent is installed and its settings file can be written, so
+  a failure before that costs nothing but pasting the command again.
+- **The box writes only `agent.env`**, mode 0600 and root's, in one rename. The password is never an
+  argument, printed or logged. The code is an argument of the one line a person pastes, so it stays
+  in the shell's history and in `sudo`'s log. While the command runs, any user of that box can also
+  read it in the process list. It works until the exchange at the end spends it, or it expires.
+
+⚠ **The code and the broker password cross the LAN in clear**, the code in the join command's
+request and the password in its answer, as every MQTT login on the plain listener already does.
+Someone watching the LAN could take either. That is the posture of
 [Authentication is an interlock](#authentication-is-an-interlock-not-security): a home LAN, not
-security against someone already on it. What a box installs stays protected by the signed apt
-index.
+security against someone already on it.
+
+⚠ **The join command itself comes over the same plain HTTP as the release key it checks.** So the
+check catches a wrong or damaged key, not someone who can change both on the way. After that, what
+a box installs is protected by the signed apt index. On a LAN you do not trust, install the
+[keyring package by hand](Infrastructure/Packages.md#installing-it-on-a-box) first: the command then
+stops if its key is not that one.
 
 ## The hub's way in from the internet
 
@@ -662,14 +826,19 @@ The policy is changed by hand: after `remove-site`, the retired box's grant stay
 [takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves to the
 test's `deny`. Until then only the hub's own code keeps it from that box.
 
-**The hub's own health read only looks, and carries nobody.** Every few minutes the hub asks each
-leader `GET /api/health` on its own account, to show the site's version on the sites list. That
-request carries only `Host` and `Accept`: no person's cookie, no `Authorization`, no role or person
-header, no body. It is the only request the hub makes of a leader that no viewer asked for, and
-nothing in it can start an upgrade, a Sync now or any other change. An answer the hub cannot read
-as a health report counts as not reaching the site. Proven by
-[site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts), against the
-fake leader's request log.
+**The hub's own health read only looks, and carries nobody.** Every few minutes, when its owner
+presses Check again, and before it takes an upgrade, the hub asks each leader `GET /api/health` on
+its own account, to show the site's version and to judge whether an upgrade would lock it out. It
+asks once more when an answer is lost. Only the owner can press Check again, from the hub's own
+pages: a press during a round of reads joins it, and once a press has started a check, no other
+press starts one until three seconds after it ends. The request carries only `Host` and `Accept`: no
+person's cookie, no `Authorization`, no role or person header, no body. It is the only request the
+hub makes of a site's leader that no viewer asked for, and nothing in it can start an upgrade, a
+Sync now or any other change. An answer the hub cannot read as a health report counts as not
+reaching the site. Proven by
+[site-health.service.spec.ts](../apps/hub/src/app/sites/site-health.service.spec.ts) and
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), against the fake leader's request
+log.
 
 ⚠ **Adding a handler for an incoming socket message to the leader's realtime gateway opens a
 write path through the hub.** The viewer rule lets the socket through because the gateway only
@@ -687,6 +856,31 @@ for the context's sites, the [hand-off](../apps/hub/src/app/sites/site-hand-off.
 [grants](../apps/hub/src/app/sites/grants.service.spec.ts) specs, and
 [run-locally.sh](../deploy/hub/run-locally.sh), which runs the release's own images and
 Caddyfile, checks the leader's log for the refused change, and removes a site.
+
+### An upgrade asked for by the hub
+
+The hub's owner can upgrade it from [its System page](Infrastructure/Hub.md#the-system-page). On
+tempestas.app that reaches no greenhouse. On a box that also runs a controller, the release moves
+every tempestas package there, so the server and this box's agent restart, and relays go to their
+fail-safe levels as for any upgrade. The hub gains no way to switch anything:
+
+- **The controller's guard holds.** The hub reads `GET /api/devices` from the controller on its own
+  box, at `127.0.0.1`, and refuses while a `lights` device is on. A controller that is installed but
+  does not answer refuses too, since a light might be on. It sends that controller nothing else.
+- **It leaves a request, and starts nothing.** Its user may write the request folders of the upgrade
+  unit and the mirror and nothing else of theirs. The folders are sticky, so it cannot replace or
+  remove a request the server left. The unit takes only a whole release from the hub's user, never
+  one package, and the hub's package leaves the folder of an older unit, which has no such rule,
+  shut to it. Its own refusals are unchanged: it takes no server back to an older version.
+- **It asks for no release that would lock a site out**, checked by a read of every site that begins
+  after the press, never one from before it. A request nobody takes within 90 seconds is taken back,
+  so none installs later on an old check.
+
+Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),
+[upgrade-guard.spec.ts](../apps/hub/src/app/system/upgrade-guard.spec.ts) and
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), and on a box under systemd by
+[check-hub-deb.sh](../tools/check-hub-deb.sh), beside a running server, and
+[check-upgrade-deb.sh](../tools/check-upgrade-deb.sh).
 
 ## Only production reaches real equipment
 
@@ -838,6 +1032,7 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - What a follower's server refuses, or an endpoint it exempts, changes
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
-- What a node refuses in a configuration from the leader changes
+- What a node refuses in a configuration from the leader changes, what its board helper may write to
+  the boot file, or when it may reboot
 - What a hub viewer may send to a leader, who the hub lets through, or what the hub may reach on
   the tailnet changes

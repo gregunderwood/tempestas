@@ -26,6 +26,7 @@ zones ──┬── nodes ──┬── devices                     UNIQUE (
         │           ├── sensor_calibrations         UNIQUE (node_id, sensor_id, metric)
         │           └── sensor_calibration_changes
         └── devices (zone_id)
+waiting_boxes                                       UNIQUE (name), UNIQUE (code_hash)
 ```
 
 FK creation order is `zones → nodes → devices → sensor_readings`.
@@ -53,17 +54,29 @@ across a restart of the _server_ too.
 
 `sensor_settings` (jsonb) is the sensor the leader sends the node, checked against the agent's own
 limits before it is saved. `takes_config` says whether the node takes settings from the leader.
+`dead_man_s` is the dead-man a person chose, null for the agent's default, and `running_dead_man_s`
+the one the node's hello last reported, null from an agent before contract 1.7.
 `config_revision` and `config_id` are the revision and command id of the leader's configuration
 its hello last named, both null when it runs none. `config_id` is what ties the node to a row of
 `node_configurations`, since each database numbers its own revisions. `settings_problem` is its
 last `SETTINGS_NOT_APPLIED`. See [Nodes](Nodes.md#configuring-a-node-from-the-web).
 
+`board` (jsonb) is what the node last reported of its board, or null for one that reports none, and
+`board_settings` (jsonb) the I2C and 1-wire choice a person made for it. See
+[Nodes](Nodes.md#its-board-and-rebooting-it).
+
 ### `node_configurations`
 
 Every configuration sent to a node, keyed by the command's `id`: the revision, the sensor and lines
-sent, and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
+sent, `dead_man_s` and `board_settings` (each null when it carried none), and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
 `no-answer`) with when it was sent and answered. `UNIQUE (node_id, revision)`, and it cascades
 with its node. Kept whole, never pruned: a node gains a row only when a person confirms a send.
+
+### `node_reboots`
+
+Every reboot ordered, keyed by the command's `id`, with when it was ordered and the kernel boot id
+the node had then. How it went is read from the node's `board` rather than stored. It cascades with
+its node.
 
 ### `devices`
 
@@ -171,6 +184,20 @@ writes nothing): `node_id`, `sensor_id`, `metric`, `old_offset` and
 in the same transaction as the row it describes, which is locked `FOR UPDATE` first so two writes
 to one sensor cannot both read the same old offset. `ON DELETE CASCADE` from `nodes`. Like `pin_transitions`, not covered by the
 readings retention job: a change happened once.
+
+### `waiting_boxes`
+
+A box added on the leader and not joined yet: `name`, `kind`, `created_at`, `expires_at`. Its row
+goes when its node first says hello, its code expires unused, its login goes 15 minutes without a hello or it is cancelled, so the table is
+usually empty and has no link to `nodes`.
+
+- `code_hash` is the SHA-256 of the one-time code, and null once the code is used. The code itself
+  and the broker password are never stored; see
+  [Add box's join codes](../Safety.md#add-boxs-join-codes).
+- `code_used_at` claims the code, `login_made_at` records that the box has its broker login, and
+  `is_login_unsettled` that an exchange failed without saying whether a login was made.
+
+- `replaces_node` is the owner's confirmation that the box takes the place of the node with its name.
 
 ## Patterns to follow
 

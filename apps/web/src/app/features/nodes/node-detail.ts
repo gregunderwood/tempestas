@@ -35,6 +35,7 @@ import {
   type Device,
   type Node,
   type NodeConfigurationRequest,
+  type NodeRebootRequest,
   type NodeConfigurationSend,
   type Reading,
   type SegmentStats,
@@ -65,6 +66,17 @@ import { LONGEST_TIMEOUT_MILLISECONDS } from '../../shared/time';
 import { FollowerNotice } from '../../shared/follower-notice';
 import { isFollowing } from '../../shared/leadership';
 import { isHeldOffByInterlock } from '../devices/device-hold';
+import { NodeBoardCard } from './node-board-card';
+import {
+  BOARD_SETTINGS_DIALOG_SIZE,
+  BoardSettingsDialog,
+  type BoardSettingsDialogData,
+} from './board-settings-dialog';
+import {
+  HOLD_TIME_DIALOG_SIZE,
+  HoldTimeDialog,
+  type HoldTimeDialogData,
+} from './hold-time-dialog';
 import { NodeConfigurationCard } from './node-configuration-card';
 import { NodeUpdateCard, type UpdateConfirmation } from './node-update-card';
 import { buildNodeSensors, countQuietSensors } from './node-sensors';
@@ -95,6 +107,11 @@ const NO_FETCHED_SENDS: FetchedSends = { nodeId: null, sends: [] };
 interface SentConfiguration {
   nodeId: string;
   lastSendIdBefore: string | null;
+}
+
+interface SentReboot {
+  nodeId: string;
+  lastRebootIdBefore: string | null;
 }
 
 // Each refresh is three periods of aggregates on an SD card; a reading arrives every 10 s.
@@ -162,6 +179,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
     RouterLink,
     FollowerNotice,
     Gauge,
+    NodeBoardCard,
     NodeConfigurationCard,
     NodeUpdateCard,
     RelayStatePipe,
@@ -293,6 +311,14 @@ function describeNodeHeading(slug: string, node: Node | null) {
         [isSending]="isSendingConfiguration(shownNode)"
         (confirmed)="sendConfiguration(shownNode, $event)"
         (sensorEditRequested)="editSensor(shownNode)"
+        (holdTimeEditRequested)="editHoldTime(shownNode)"
+      />
+      <temp-node-board-card
+        [node]="shownNode"
+        [isFollower]="isFollower()"
+        [isSendingReboot]="isSendingReboot(shownNode)"
+        (settingsEditRequested)="editBoard(shownNode)"
+        (rebootConfirmed)="sendReboot(shownNode, $event)"
       />
     }
 
@@ -659,6 +685,7 @@ export class NodeDetail {
   protected readonly stats = signal<DayNightStats | null>(null);
   private readonly sentUpdate = signal<SentUpdate | null>(null);
   private readonly sentConfiguration = signal<SentConfiguration | null>(null);
+  private readonly sentReboot = signal<SentReboot | null>(null);
   private readonly fetchedSends = signal<FetchedSends>(NO_FETCHED_SENDS);
   // Keyed by node, so moving to another node never shows the last one's sends while its own load.
   protected readonly configurationSends = computed(() => {
@@ -793,12 +820,65 @@ export class NodeDetail {
     this.dialog
       .open<SensorSettingsDialog, SensorSettingsDialogData, Node>(
         SensorSettingsDialog,
-        { ...SENSOR_SETTINGS_DIALOG_SIZE, data: { node } },
+        {
+          ...SENSOR_SETTINGS_DIALOG_SIZE,
+          data: { node: computed(() => this.node() ?? node) },
+        },
       )
       .afterClosed()
       .subscribe((saved) => {
         if (saved) this.liveNodes.refresh();
       });
+  }
+
+  protected editBoard(node: Node): void {
+    if (!node.board) return;
+    this.dialog
+      .open<BoardSettingsDialog, BoardSettingsDialogData, Node>(
+        BoardSettingsDialog,
+        {
+          ...BOARD_SETTINGS_DIALOG_SIZE,
+          data: { node, board: node.board, devices: this.devices() },
+        },
+      )
+      .afterClosed()
+      .subscribe((saved) => {
+        if (saved) this.liveNodes.refresh();
+      });
+  }
+
+  protected editHoldTime(node: Node): void {
+    this.dialog
+      .open<HoldTimeDialog, HoldTimeDialogData, Node>(HoldTimeDialog, {
+        ...HOLD_TIME_DIALOG_SIZE,
+        data: { node },
+      })
+      .afterClosed()
+      .subscribe((saved) => {
+        if (saved) this.liveNodes.refresh();
+      });
+  }
+
+  protected sendReboot(node: Node, shown: NodeRebootRequest): void {
+    this.sentReboot.set({
+      nodeId: node.id,
+      lastRebootIdBefore: node.lastReboot?.id ?? null,
+    });
+    refreshAfterSuccess(
+      this.api
+        .rebootNode(node.id, shown)
+        .pipe(tap({ error: () => this.sentReboot.set(null) })),
+      this.liveNodes.refresh,
+    );
+  }
+
+  // Until the node shows the order, or the button would come back before it goes.
+  protected isSendingReboot(node: Node): boolean {
+    const sent = this.sentReboot();
+    return (
+      sent?.nodeId === node.id &&
+      (node.lastReboot?.id ?? null) === sent.lastRebootIdBefore
+    );
   }
 
   protected changeZone(node: Node): void {

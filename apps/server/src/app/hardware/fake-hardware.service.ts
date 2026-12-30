@@ -8,12 +8,15 @@ import { NEVER, Subject, type Observable } from 'rxjs';
 import {
   AgentApp,
   ApiErrorCode,
+  DEFAULT_DEAD_MAN_S,
   MQTT_CONTRACT_MINOR,
   NodeKind,
   UpdateState,
+  type FoundProbe,
   type MetricKey,
   type NodeCapabilities,
   type NodeId,
+  type SensorCapability,
   type UpdatesThrough,
 } from '@tempestas/domain';
 import {
@@ -34,6 +37,7 @@ import {
 import { Clock, SystemClock } from '../common/clock';
 import type { ControllerRole } from '../common/controller-role';
 import { MINUTES_PER_DAY } from '../common/time-units';
+import { FakeBoard } from './fake-board';
 import { toPinKey } from './pin-key';
 
 const SIM_PI_NODE_ID = 'sim-pi';
@@ -53,6 +57,8 @@ const SIM_LINUX_AGENT_VERSION = '1.2.0';
 const SIM_MICROPYTHON_CONTRACT_MINOR = 0;
 const SIM_MICROPYTHON_AGENT_VERSION = '1.0.8';
 const UPDATE_STEP_MS = 1_500;
+/** Long enough to see the node go offline and come back; a real Pi takes over a minute. */
+const REBOOT_STEPS = 4;
 const STATES_BEFORE_RESTART = [
   UpdateState.Downloading,
   UpdateState.Verifying,
@@ -75,6 +81,7 @@ const FAN_CLEAR_FRACTION_PER_MINUTE = 0.25;
 const FAN_COOLING_DEG_C_PER_MINUTE = 0.4;
 const CO2_CEILING_PPM = 2500;
 const CO2_NOISE_PPM = 4;
+const PROBE_NOISE_DEG_C = 0.06;
 
 const START_MINUTE_OF_DAY = 6 * 60;
 const DIURNAL_MEAN_DEG_C = 18;
@@ -112,8 +119,15 @@ export interface FakeNodeSpec {
   sensorBias?: Partial<Record<MetricKey, number>>;
   /** Takes its settings from the leader, as a Linux agent with no agent.toml does. */
   takesConfig?: boolean;
+  /** Has a boot file and a helper, as a packaged Linux agent on a Pi does. */
+  hasBoard?: boolean;
   /** How it installs an update; absent says nothing, as an agent older than contract 1.6. */
   updatesThrough?: UpdatesThrough;
+}
+
+interface NamedProbe {
+  sensorId: string;
+  probe: FoundProbe | null;
 }
 
 export interface FakeStartingClimate {
@@ -134,6 +148,7 @@ export const DEFAULT_FAKE_NODES: FakeNodeSpec[] = [
     sensorId: 'scd4x-0',
     sensorBias: { temperature: SIM_PI_TEMPERATURE_BIAS_DEG_C },
     takesConfig: true,
+    hasBoard: true,
   },
   // Sensor-only, no GPIO: proves the multi-node path and the capability model.
   {
@@ -159,6 +174,8 @@ export class FakeHardwareService
   private readonly nodeConfigResults = new Subject<NodeConfigResultReport>();
   private readonly settingsProblems = new Subject<SettingsProblemReport>();
   private readonly appliedConfigByNode = new Map<NodeId, NodeConfigOrder>();
+  private readonly boardByNode: ReadonlyMap<NodeId, FakeBoard>;
+  private readonly rebootingNodes = new Set<NodeId>();
   private readonly agentVersionByNode = new Map<NodeId, string>();
   private readonly scheduledTimers = new Set<NodeJS.Timeout>();
   private readonly levelByPin = new Map<string, number>();
@@ -183,6 +200,11 @@ export class FakeHardwareService
     private readonly role: ControllerRole = 'leader',
   ) {
     super();
+    this.boardByNode = new Map(
+      nodes
+        .filter((node) => node.hasBoard)
+        .map((node) => [node.nodeId, new FakeBoard()]),
+    );
     this.co2 = startingClimate.co2Ppm;
     this.burnerMinutes = startingClimate.burnerMinutes;
   }
@@ -246,8 +268,21 @@ export class FakeHardwareService
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
     this.refuseIfFollower('set a pin');
-    const node = this.requireExposedPin(nodeId, command.pin);
-    const pinKey = toPinKey(node.nodeId, command.pin);
+    this.requireExposedPin(nodeId, command.pin);
+    this.refuseWhileRebooting(nodeId);
+    this.reportLevel(nodeId, command);
+  }
+
+  private refuseWhileRebooting(nodeId: NodeId): void {
+    if (!this.rebootingNodes.has(nodeId)) return;
+    throw new HardwareError(
+      ApiErrorCode.NodeOffline,
+      `Simulated node ${nodeId} is rebooting`,
+    );
+  }
+
+  private reportLevel(nodeId: NodeId, command: PinCommand): void {
+    const pinKey = toPinKey(nodeId, command.pin);
     this.levelByPin.set(pinKey, command.level);
     const report: PinStateReport = {
       nodeId,
@@ -287,8 +322,48 @@ export class FakeHardwareService
       });
       if (!node.takesConfig) return;
       this.appliedConfigByNode.set(nodeId, order);
+      this.boardByNode.get(nodeId)?.write(order);
       this.hello.next(this.helloFor(node));
     });
+  }
+
+  async sendReboot(nodeId: NodeId, orderId: string): Promise<void> {
+    this.refuseIfFollower('reboot a node');
+    const node = this.requireNode(nodeId);
+    const board = this.boardByNode.get(nodeId);
+    if (!board) {
+      throw new HardwareError(
+        ApiErrorCode.NodeNotRebootable,
+        `Simulated node ${nodeId} has no board to reboot`,
+      );
+    }
+    board.acceptReboot(orderId);
+    this.scheduleAfterSteps(1, () => this.goOffline(nodeId));
+    this.scheduleAfterSteps(1 + REBOOT_STEPS, () => this.comeBack(node, board));
+  }
+
+  private goOffline(nodeId: NodeId): void {
+    this.rebootingNodes.add(nodeId);
+    this.announceAvailability(nodeId, false);
+  }
+
+  private comeBack(node: FakeNodeSpec, board: FakeBoard): void {
+    board.startUp();
+    this.rebootingNodes.delete(node.nodeId);
+    this.hello.next(this.helloFor(node));
+    this.announceAvailability(node.nodeId, true);
+    this.claimLinesAtFailsafe(node.nodeId);
+  }
+
+  private announceAvailability(nodeId: NodeId, online: boolean): void {
+    this.availability.next({ nodeId, online, at: this.clock.now() });
+  }
+
+  private claimLinesAtFailsafe(nodeId: NodeId): void {
+    const lines = this.appliedConfigByNode.get(nodeId)?.lines ?? [];
+    for (const line of lines) {
+      this.reportLevel(nodeId, { pin: line.pin, level: line.failsafe });
+    }
   }
 
   // The simulated agents never wait on a heartbeat, so there is nothing to record.
@@ -372,6 +447,14 @@ export class FakeHardwareService
       : spec.pins;
   }
 
+  // Only the Linux agent's stand-in reports one: the MicroPython agent is on an older contract.
+  private findRunningDeadMan(spec: FakeNodeSpec): number | null {
+    if (!spec.takesConfig) return null;
+    return (
+      this.appliedConfigByNode.get(spec.nodeId)?.deadManS ?? DEFAULT_DEAD_MAN_S
+    );
+  }
+
   private helloFor(spec: FakeNodeSpec): NodeHello {
     const isEsp32 = spec.nodeId === SIM_ESP32_NODE_ID;
     const capabilities: NodeCapabilities = {
@@ -382,16 +465,7 @@ export class FakeHardwareService
       ...(this.listExposedPins(spec).length
         ? { gpio: { pins: this.listExposedPins(spec), supportsReadback: true } }
         : {}),
-      sensors: spec.sensorId
-        ? [
-            {
-              sensorId: spec.sensorId,
-              kind: 'scd4x',
-              metrics: ['temperature', 'humidity', 'co2'],
-              sampleIntervalMs: this.tickMs,
-            },
-          ]
-        : [],
+      sensors: this.listSensors(spec),
       hasRtc: !isEsp32,
     };
     return {
@@ -408,8 +482,42 @@ export class FakeHardwareService
       configId: this.appliedConfigByNode.get(spec.nodeId)?.id ?? null,
       takesConfig: spec.takesConfig === true,
       updatesThrough: spec.updatesThrough ?? null,
+      deadManS: this.findRunningDeadMan(spec),
+      board: this.boardByNode.get(spec.nodeId)?.describe() ?? null,
       receivedAt: this.clock.now(),
     };
+  }
+
+  private listSensors(spec: FakeNodeSpec): SensorCapability[] {
+    const namedProbes = this.listNamedProbes(spec.nodeId);
+    if (namedProbes.length > 0) {
+      return namedProbes.map(({ sensorId }) => ({
+        sensorId,
+        kind: 'ds18b20',
+        metrics: ['temperature'],
+        sampleIntervalMs: this.tickMs,
+      }));
+    }
+    if (!spec.sensorId) return [];
+    return [
+      {
+        sensorId: spec.sensorId,
+        kind: 'scd4x',
+        metrics: ['temperature', 'humidity', 'co2'],
+        sampleIntervalMs: this.tickMs,
+      },
+    ];
+  }
+
+  /** The probes the leader named, whether or not each is on the bus. */
+  private listNamedProbes(nodeId: NodeId): NamedProbe[] {
+    const sensor = this.appliedConfigByNode.get(nodeId)?.sensor;
+    if (sensor?.kind !== 'ds18b20') return [];
+    const found = this.boardByNode.get(nodeId)?.findProbes() ?? [];
+    return (sensor.probes ?? []).map(({ rom, sensorId }) => ({
+      sensorId,
+      probe: found.find((candidate) => candidate.rom === rom) ?? null,
+    }));
   }
 
   private advanceTemperature(
@@ -473,6 +581,12 @@ export class FakeHardwareService
 
   private emitSamples(): void {
     for (const node of this.nodes) {
+      if (this.rebootingNodes.has(node.nodeId)) continue;
+      const namedProbes = this.listNamedProbes(node.nodeId);
+      if (namedProbes.length > 0) {
+        this.emitProbeSamples(node.nodeId, namedProbes);
+        continue;
+      }
       if (!node.sensorId) continue;
       const nodeSeq = (this.sequenceByNode.get(node.nodeId) ?? 0) + 1;
       this.sequenceByNode.set(node.nodeId, nodeSeq);
@@ -486,6 +600,23 @@ export class FakeHardwareService
           node.sensorBias?.humidity,
         ),
         co2: addBias(this.co2, node.sensorBias?.co2),
+        nodeSeq,
+      });
+    }
+  }
+
+  private emitProbeSamples(nodeId: NodeId, namedProbes: NamedProbe[]): void {
+    for (const { sensorId, probe } of namedProbes) {
+      if (probe?.temperatureC == null) continue;
+      const nodeSeq = (this.sequenceByNode.get(nodeId) ?? 0) + 1;
+      this.sequenceByNode.set(nodeId, nodeSeq);
+      this.samples.next({
+        nodeId,
+        sensorId,
+        receivedAt: this.clock.now(),
+        temperature: addBias(probe.temperatureC, jitter(PROBE_NOISE_DEG_C)),
+        humidity: null,
+        co2: null,
         nodeSeq,
       });
     }

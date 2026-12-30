@@ -13,13 +13,13 @@ import {
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ApiErrorCode } from '@tempestas/domain';
-import { FixedClock } from '../common/clock';
 import {
   MIRROR_SYNC_TIMER_LINK,
   MIRROR_SYNC_WATCHER_LINK,
-  SyncNowService,
-} from './sync-now.service';
+} from '@tempestas/box-upgrade';
+import { ApiErrorCode } from '@tempestas/domain';
+import { FixedClock } from '../common/clock';
+import { SyncNowService } from './sync-now.service';
 import { SystemSettings } from './system-settings';
 import type { SystemStatusService } from './system-status.service';
 
