@@ -103,13 +103,14 @@ This happens when a branch stays open while another releases.
 
 The check compares the server's and the hub's migration files with those in the highest `v*` release
 tag, pre-releases included, whether or not the branch contains it. It reads only that tag's file
-list. A checkout with no release tags fetches the latest from origin, and fails if there is none. A
+list. A release tagged on the commit being checked is also compared with the release before it, so
+the release gate still refuses. A checkout with no release tags fetches the latest from origin, and fails if there is none. A
 checkout whose tags are behind origin's compares with the newest it has, so `git fetch --tags`
 first. CI has every tag.
 
 It refuses by naming each file. Give it a later timestamp in the file name, the class name and its
-`name` property, then update whatever imports or keys it by the old name: the folder's `index.ts`
-and the `round-trip/` rows.
+`name` property, move its line in the folder's `index.ts` so the list stays in timestamp order, then
+update whatever else imports or keys it by the old name, such as the `round-trip/` rows.
 
 ### ✅ Let the gate prove the round trip
 
@@ -141,7 +142,8 @@ puts back the wrong value, fails and names that migration. The first failure sto
 - **It needs Docker.** It is its own target because each migration builds on the one before.
 
 A unit test also checks that [index.ts](../../apps/server/src/migrations/index.ts) lists every
-migration file. The bundle on elantris runs only what that file lists.
+migration file in timestamp order, and the hub has the same check beside its own. The bundle on
+elantris runs only what that file lists.
 
 ### ✅ Mark a migration that cannot be undone
 

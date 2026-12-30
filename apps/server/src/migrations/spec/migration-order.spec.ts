@@ -181,6 +181,45 @@ describe('the migration order check', () => {
     expect(checkOrder(repository).status).toBe(expectedStatus);
   });
 
+  it.each([
+    ['refuses', 'a late', '1000', 1],
+    ['passes', 'a newer', '3000', 0],
+  ])(
+    '%s a release tagged on the commit that adds %s migration',
+    (_verb, _age, timestamp, expectedStatus) => {
+      const repository = createReleasedRepository();
+      writeMigration(repository, `${SERVER_MIGRATIONS}/${timestamp}-Cut.ts`);
+      commitAll(repository);
+      git(repository, 'tag', 'v1.1.0');
+
+      expect(checkOrder(repository).status).toBe(expectedStatus);
+    },
+  );
+
+  it('compares a shallow checkout of a release tag with the release before it', () => {
+    const origin = createReleasedRepository();
+    writeMigration(origin, `${SERVER_MIGRATIONS}/1000-Late.ts`);
+    commitAll(origin);
+    git(origin, 'tag', '--annotate', '--message', 'release', 'v1.1.0');
+    const checkout = createScratchFolder();
+    git(
+      checkout,
+      'clone',
+      '--quiet',
+      '--depth=1',
+      '--branch=v1.1.0',
+      `file://${origin}`,
+      '.',
+    );
+
+    const result = checkOrder(checkout);
+
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(
+      `must come after ${RELEASED_SERVER}, released in v1.0.0`,
+    );
+  });
+
   it('fetches the latest release into a shallow clone with no tags', () => {
     const origin = createReleasedRepository();
     commitAll(origin);

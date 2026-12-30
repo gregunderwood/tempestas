@@ -13,30 +13,41 @@ readonly PRE_RELEASE_SORTS_FIRST='versionsort.suffix=-'
 
 main() {
   cd "$REPO_ROOT"
-  local release_tag late_migrations
-  release_tag="$(find_latest_release_tag)"
-  late_migrations="$(list_all_late_migrations "$release_tag")"
+  local newest_release earlier_release late_migrations
+  newest_release="$(find_latest_release_tag)"
+  [[ -n "$newest_release" ]] ||
+    fail "found no release tag here or on origin, so the order cannot be checked: run git fetch --tags, then try again"
+  # A release's own tag lists everything it adds, so those are also compared with the release before it.
+  earlier_release="$(find_latest_release_tag "$(git rev-parse HEAD)")"
+  late_migrations="$(list_all_late_migrations "$newest_release" "$earlier_release")"
   [[ -z "$late_migrations" ]] || refuse "$late_migrations"
-  echo "check-migration-order: every migration added since $release_tag is newer than the ones it released."
+  echo "check-migration-order: every migration added since ${earlier_release:-$newest_release} is newer than the ones it released."
 }
 
 find_latest_release_tag() {
-  local release_tag
-  release_tag="$(find_latest_local_tag)"
-  [[ -n "$release_tag" ]] || release_tag="$(fetch_latest_origin_tag)"
-  [[ -n "$release_tag" ]] ||
-    fail "found no release tag here or on origin, so the order cannot be checked: run git fetch --tags, then try again"
+  local skipped_commit="${1:-}" release_tag
+  release_tag="$(find_latest_local_tag "$skipped_commit")"
+  [[ -n "$release_tag" ]] || release_tag="$(fetch_latest_origin_tag "$skipped_commit")"
   echo "$release_tag"
 }
 
 find_latest_local_tag() {
-  git -c "$PRE_RELEASE_SORTS_FIRST" tag --list --sort=-version:refname "$RELEASE_TAG_PATTERN" | sed -n 1p
+  local skipped_commit="$1"
+  git -c "$PRE_RELEASE_SORTS_FIRST" tag --list --sort=-version:refname "$RELEASE_TAG_PATTERN" |
+    { grep -vxF -f <(list_tags_on "$skipped_commit") || true; } |
+    sed -n 1p
+}
+
+list_tags_on() {
+  [[ -z "$1" ]] || git tag --points-at "$1"
 }
 
 fetch_latest_origin_tag() {
-  local release_tag depth_option=()
-  release_tag="$(git -c "$PRE_RELEASE_SORTS_FIRST" ls-remote --tags --refs --sort=-version:refname origin "$RELEASE_TAG_PATTERN" |
-    sed -n '1s|.*refs/tags/||p')" || return 0
+  local skipped_commit="$1" origin_tags release_tag depth_option=()
+  git remote get-url origin >/dev/null 2>&1 || return 0
+  origin_tags="$(git -c "$PRE_RELEASE_SORTS_FIRST" ls-remote --tags --sort=-version:refname origin "$RELEASE_TAG_PATTERN")" ||
+    fail "could not read the release tags on origin, so the order cannot be checked"
+  release_tag="$(pick_newest_tag_not_on "$skipped_commit" <<<"$origin_tags")"
   [[ -n "$release_tag" ]] || return 0
   # A depth limit on a full clone would cut its history short.
   if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
@@ -46,11 +57,30 @@ fetch_latest_origin_tag() {
   echo "$release_tag"
 }
 
+# Reads ls-remote lines, where an annotated tag's commit is on its "^{}" line.
+pick_newest_tag_not_on() {
+  awk -v skipped_commit="$1" '
+    NF == 2 {
+      tag = $2
+      sub(/^refs\/tags\//, "", tag)
+      sub(/\^\{\}$/, "", tag)
+      if (!(tag in is_listed)) { is_listed[tag] = 1; listed[++listed_count] = tag }
+      if ($1 == skipped_commit) is_skipped[tag] = 1
+    }
+    END {
+      for (position = 1; position <= listed_count; position++)
+        if (!(listed[position] in is_skipped)) { print listed[position]; exit }
+    }'
+}
+
 list_all_late_migrations() {
-  local release_tag="$1" folder
-  for folder in "${MIGRATION_FOLDERS[@]}"; do
-    list_late_migrations "$folder" "$release_tag"
-  done
+  local release_tag folder
+  for release_tag in "$@"; do
+    [[ -n "$release_tag" ]] || continue
+    for folder in "${MIGRATION_FOLDERS[@]}"; do
+      list_late_migrations "$folder" "$release_tag"
+    done
+  done | sort -u -k1,1
 }
 
 list_late_migrations() {
@@ -98,7 +128,7 @@ read_timestamp() {
 refuse() {
   local late_migrations="$1"
   sed 's/^/check-migration-order: /' <<<"$late_migrations" >&2
-  fail "give each a later timestamp in its file name, its class name and its name property, and wherever else it is imported or keyed by that name"
+  fail "give each a later timestamp in its file name, its class name and its name property, move its line in index.ts to keep timestamp order, and rename it wherever else it is imported or keyed"
 }
 
 fail() {
