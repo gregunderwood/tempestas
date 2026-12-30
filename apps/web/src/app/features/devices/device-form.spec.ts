@@ -1,3 +1,4 @@
+import { boardReport } from '../nodes/node-configuration-fixtures';
 import { DeviceRole, NO_CONFIGURATION_SUMMARY } from '@tempestas/domain';
 import { device, heatTape, node } from '../zones/zone-fixtures';
 import {
@@ -99,6 +100,26 @@ describe('the pins a device form offers', () => {
     expect(pins[0]).toBe(2);
     expect(pins[pins.length - 1]).toBe(27);
     expect(pins).toHaveLength(26);
+  });
+
+  it('offers only the pins its board has, and none that carries a bus', () => {
+    const board = boardReport({ headerPins: [2, 3, 4, 17], isI2cOn: true });
+    const shortHeader = {
+      ...patji,
+      board,
+      configuration: {
+        ...NO_CONFIGURATION_SUMMARY,
+        takesConfig: true,
+        boardSettings: { isI2cOn: true, oneWirePin: 17 },
+      },
+    };
+
+    expect(listPinChoices(shortHeader, [], null)).toEqual([
+      { pin: 2, usedBy: 'I2C' },
+      { pin: 3, usedBy: 'I2C' },
+      { pin: 4, usedBy: null },
+      { pin: 17, usedBy: '1-wire' },
+    ]);
   });
 
   it('offers nothing until a node is chosen', () => {

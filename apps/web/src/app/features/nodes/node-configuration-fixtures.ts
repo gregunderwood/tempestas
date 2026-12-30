@@ -1,7 +1,10 @@
 import {
+  HIGHEST_HEADER_PIN,
+  LOWEST_HEADER_PIN,
   NO_CONFIGURATION_SUMMARY,
   NodeConfigurationOutcome,
   NodeStatus,
+  type BoardReport,
   type Node,
   type NodeConfigurationLine,
   type NodeConfigurationSend,
@@ -31,6 +34,7 @@ export function configurationSend(
     sensor: { kind: 'scd4x' },
     lines: [{ pin: 20, failsafe: 1 }],
     deadManS: null,
+    boardSettings: null,
     outcome: NodeConfigurationOutcome.Accepted,
     reason: null,
     refusedPins: [],
@@ -65,6 +69,34 @@ export function configurableNode(
     online: true,
     configuration: configurationSummary(configuration),
     capabilities: {},
+    board: null,
+    lastReboot: null,
     ...overrides,
   } as unknown as Node;
+}
+
+export function boardReport(overrides: Partial<BoardReport> = {}): BoardReport {
+  return {
+    model: 'Raspberry Pi Zero W Rev 1.1',
+    headerChip: 'pinctrl-bcm2835',
+    headerPins: Array.from(
+      { length: HIGHEST_HEADER_PIN - LOWEST_HEADER_PIN + 1 },
+      (_unused, index) => LOWEST_HEADER_PIN + index,
+    ),
+    takesSettings: true,
+    takesReboot: true,
+    hostBootId: 'host-boot-1',
+    isI2cOn: false,
+    oneWirePin: null,
+    isI2cSetByHand: false,
+    oneWirePinSetByHand: null,
+    bootLevels: [],
+    nextBootLevels: [],
+    bootLevelPinsSetByHand: [],
+    isRebootNeeded: false,
+    missingBuses: [],
+    isWriting: false,
+    probes: [],
+    ...overrides,
+  };
 }

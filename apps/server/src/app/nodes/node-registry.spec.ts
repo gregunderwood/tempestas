@@ -51,6 +51,7 @@ function hello(overrides: Partial<HelloFacts> = {}): HelloFacts {
     takesConfig: false,
     updatesThrough: null,
     runningDeadManS: null,
+    board: null,
     receivedAt: AT,
     ...overrides,
   };

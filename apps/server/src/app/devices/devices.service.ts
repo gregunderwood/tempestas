@@ -11,6 +11,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
   ApiErrorCode,
+  BUS_NAMES,
+  findBusOnPin,
   type Device,
   type DeviceRole,
   type GpioLevel,
@@ -468,6 +470,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
 
 // A node that takes its settings from the leader claims whatever header pin its devices name.
 function assertPinAvailable(node: NodeEntity, pin: number): void {
+  assertPinCarriesNoBus(node, pin);
   const pins = node.capabilities?.gpio?.pins ?? [];
   if (pins.includes(pin)) return;
   if (node.takesConfig && isHeaderPin(pin)) return;
@@ -475,6 +478,16 @@ function assertPinAvailable(node: NodeEntity, pin: number): void {
     code: ApiErrorCode.PinNotAvailable,
     message: `Node "${node.slug}" does not expose GPIO pin ${pin}`,
     details: { availablePins: pins },
+  });
+}
+
+function assertPinCarriesNoBus(node: NodeEntity, pin: number): void {
+  const bus = findBusOnPin(pin, node.boardSettings, node.board);
+  if (bus === null) return;
+  throw new ConflictException({
+    code: ApiErrorCode.PinNotAvailable,
+    message: `BCM ${pin} on "${node.slug}" carries ${BUS_NAMES[bus]}, so no device can use it`,
+    details: { bus },
   });
 }
 

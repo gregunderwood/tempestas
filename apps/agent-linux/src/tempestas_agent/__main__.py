@@ -24,6 +24,7 @@ from .apt_installer import (
     can_roll_back_a_version_that_cannot_start,
 )
 from .apt_release_store import AptReleaseStore
+from .board_report import Board, ProbeFinder
 from .config import (
     DEFAULT_DEADMAN_S,
     AgentConfig,
@@ -105,6 +106,7 @@ def main() -> int:
         has_started_from_saved_settings=config_source.is_from_saved_settings,
         is_simulated=arguments.simulated,
         wall_clock=wall_clock,
+        this_board=None if arguments.simulated else Board(),
     )
     agent.settings_problem = unreadable_settings_problem or started.settings_problem
     agent.settle_update()
@@ -114,6 +116,7 @@ def main() -> int:
     agent.client = client
     wire(agent, client)
 
+    look_for_probes(agent)
     start(agent, config)
     sd_notify("READY=1")
     try:
@@ -128,6 +131,11 @@ def main() -> int:
     finally:
         shut_down_without_raising(agent, lock)
     return EXIT_RESTART_FOR_UPDATE if agent.restart_requested.is_set() else EXIT_OK
+
+
+def look_for_probes(agent: Agent) -> None:
+    if agent.board is not None:
+        ProbeFinder(agent.board, agent.list_named_roms).start()
 
 
 def choose_how_to_update() -> tuple[ReleaseStore | None, AptInstaller | None]:
@@ -315,6 +323,7 @@ def build_subscriptions(node_id: str) -> list[tuple[str, int]]:
         (contract.build_heartbeat_topic(node_id), contract.QOS["heartbeat"][0]),
         (contract.build_update_topic(node_id), contract.QOS["update"][0]),
         (contract.build_node_config_topic(node_id), contract.QOS["nodeConfig"][0]),
+        (contract.build_reboot_topic(node_id), contract.QOS["reboot"][0]),
         (contract.SERVER_STATUS_TOPIC, contract.QOS["serverStatus"][0]),
         (contract.HELLO_REQUEST_TOPIC, contract.QOS["helloRequest"][0]),
     ]
@@ -329,6 +338,7 @@ def wire(agent: Agent, client: mqtt.Client) -> None:
         contract.build_gpio_set_topic(config.node_id): handle_gpio_set,
         contract.build_update_topic(config.node_id): handle_update,
         contract.build_node_config_topic(config.node_id): handle_node_config,
+        contract.build_reboot_topic(config.node_id): handle_reboot,
     }
 
     def on_connect(_client, _userdata, _flags, reason_code, _properties=None):
@@ -390,6 +400,10 @@ def handle_node_config(agent: Agent, message) -> None:
     agent.on_node_config(message.payload, is_retained=bool(message.retain))
 
 
+def handle_reboot(agent: Agent, message) -> None:
+    agent.on_reboot(message.payload, is_retained=bool(message.retain))
+
+
 def handle_server_status(agent: Agent, message) -> None:
     agent.on_server_status(message.payload, is_retained=bool(message.retain))
 
@@ -426,6 +440,7 @@ def run_until_signalled(agent: Agent, config: AgentConfig) -> None:
         publish_samples(agent)
         agent.check_deadman()
         agent.tend_update()
+        agent.report_changed_board()
         wait_for_next_tick(agent, config.sensor.sample_interval_s, ping_interval_s, stop)
 
 

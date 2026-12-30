@@ -1,6 +1,7 @@
 import {
   MQTT_CONTRACT_MINOR,
   NodeStatus,
+  type BoardReport,
   type ContractStanding,
   type NodeCapabilities,
   type NodeId,
@@ -20,6 +21,7 @@ export interface HelloFacts {
   takesConfig: boolean;
   updatesThrough: UpdatesThrough | null;
   runningDeadManS: number | null;
+  board: BoardReport | null;
   receivedAt: Date;
 }
 
@@ -47,6 +49,7 @@ export interface NewNodeFields {
   takesConfig: boolean;
   updatesThrough: UpdatesThrough | null;
   runningDeadManS: number | null;
+  board: BoardReport | null;
   online: boolean;
   lastSeenAt: Date;
 }
@@ -63,6 +66,7 @@ export interface HelloPatch {
   takesConfig: boolean;
   updatesThrough: UpdatesThrough | null;
   runningDeadManS: number | null;
+  board: BoardReport | null;
   /** Cleared by a hello naming a revision or from a restarted agent: a node still on its fallback says hello with none. */
   settingsProblem?: null;
   online: boolean;
@@ -120,6 +124,7 @@ export function newNodeFromHello(hello: HelloFacts): NewNodeFields {
     takesConfig: hello.takesConfig,
     updatesThrough: hello.updatesThrough,
     runningDeadManS: hello.runningDeadManS,
+    board: hello.board,
     online: true,
     lastSeenAt: hello.receivedAt,
   };
@@ -141,6 +146,7 @@ export function patchFromHello(
       takesConfig: hello.takesConfig,
       updatesThrough: hello.updatesThrough,
       runningDeadManS: hello.runningDeadManS,
+      board: hello.board,
       ...(shouldClearSettingsProblem(existing, hello)
         ? { settingsProblem: null }
         : {}),

@@ -18,10 +18,12 @@ import {
   HELLO_WAIT_BEFORE_ASKING_AGAIN_MS,
   MqttHardwareService,
 } from './mqtt-hardware.service';
-import type {
-  NodeAvailability,
-  NodeConfigOrder,
-  UpdateOrder,
+import {
+  HardwareError,
+  UnconfirmedCommandError,
+  type NodeAvailability,
+  type NodeConfigOrder,
+  type UpdateOrder,
 } from './hardware.service';
 import {
   buildHelloPayload,
@@ -304,9 +306,12 @@ describe('MqttHardwareService updates', () => {
     const service = startService('leader');
     brokerClient.deliver(mqttTopics.hello('patji'), buildHelloPayload());
 
-    await expect(service.sendUpdate('patji', ORDER)).rejects.toMatchObject({
-      code: ApiErrorCode.HardwareUnreachable,
-    });
+    await expect(service.sendUpdate('patji', ORDER)).rejects.toSatisfy(
+      (error) =>
+        error instanceof HardwareError &&
+        !(error instanceof UnconfirmedCommandError) &&
+        error.code === ApiErrorCode.HardwareUnreachable,
+    );
     expect(brokerClient.publishAsync).not.toHaveBeenCalled();
     await service.onModuleDestroy();
   });
@@ -321,10 +326,12 @@ describe('MqttHardwareService updates', () => {
     );
 
     const sending = service.sendUpdate('patji', ORDER);
-    const refused = expect(sending).rejects.toMatchObject({
-      code: ApiErrorCode.HardwareUnreachable,
-      message: expect.stringContaining('did not acknowledge'),
-    });
+    const refused = expect(sending).rejects.toSatisfy(
+      (error) =>
+        error instanceof UnconfirmedCommandError &&
+        error.code === ApiErrorCode.HardwareUnreachable &&
+        error.message.includes('did not acknowledge'),
+    );
     await vi.advanceTimersByTimeAsync(5_000);
 
     await refused;
@@ -360,6 +367,7 @@ const CONFIG_ORDER: NodeConfigOrder = {
   sensor: { kind: 'scd4x', sampleIntervalS: 10 },
   lines: [{ pin: 20, failsafe: 1 }],
   deadManS: 600,
+  boardSettings: { isI2cOn: true, oneWirePin: 17 },
 };
 
 describe('MqttHardwareService node configuration', () => {
@@ -401,12 +409,13 @@ describe('MqttHardwareService node configuration', () => {
       revision: 2,
       lines: [{ pin: 20, failsafe: 1 }],
       deadManS: 600,
+      boardSettings: { isI2cOn: true, oneWirePin: 17 },
     });
     await service.onModuleDestroy();
   });
 
-  // Exactly what a node on contract 1.5 or 1.6 was sent before the dead-man existed.
-  it('publishes no dead-man field for an order that carries none', async () => {
+  // Exactly what a node on contract 1.5 or 1.6 was sent before the dead-man and the board settings existed.
+  it('publishes neither field for an order that carries neither', async () => {
     const service = startService('leader');
     brokerClient.connected = true;
     brokerClient.deliver(
@@ -417,6 +426,7 @@ describe('MqttHardwareService node configuration', () => {
     await service.sendNodeConfig('taldain', {
       ...CONFIG_ORDER,
       deadManS: null,
+      boardSettings: null,
     });
 
     const [, body] = brokerClient.publishAsync.mock

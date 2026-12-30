@@ -14,7 +14,9 @@ INSTALL_DIRECTORY=usr/lib/tempestas/agent
 UNIT_DIRECTORY=usr/lib/systemd/system
 DOCUMENT_DIRECTORY="usr/share/doc/$PACKAGE_NAME"
 MAINTAINER_SCRIPTS=(postinst prerm postrm)
-UNIT_FILES=(tempestas-agent.service tempestas-agent-update-rollback.service)
+UNIT_FILES=(tempestas-agent.service tempestas-agent-update-rollback.service
+  tempestas-board-settings.path tempestas-board-settings.service)
+MODULES_LOAD_DIRECTORY=usr/lib/modules-load.d
 OLDEST_SUPPORTED_PYTHON=3.11
 
 source "$HERE/tools/lib/debian-version.sh"
@@ -43,12 +45,13 @@ vendor_dependencies() {
   fi
 }
 
-copy_unit_and_example_config() {
+copy_system_files() {
   local package_root="$1"
-  mkdir -p "$package_root/$UNIT_DIRECTORY" "$package_root/$DOCUMENT_DIRECTORY"
+  mkdir -p "$package_root/$UNIT_DIRECTORY" "$package_root/$DOCUMENT_DIRECTORY" "$package_root/$MODULES_LOAD_DIRECTORY"
   for unit_file in "${UNIT_FILES[@]}"; do
     cp "$PACKAGING_DIRECTORY/$unit_file" "$package_root/$UNIT_DIRECTORY/"
   done
+  cp "$PACKAGING_DIRECTORY/modules-load.conf" "$package_root/$MODULES_LOAD_DIRECTORY/$PACKAGE_NAME.conf"
   cp "$AGENT_DIRECTORY/agent.example.toml" "$package_root/$DOCUMENT_DIRECTORY/"
 }
 
@@ -93,7 +96,7 @@ PACKAGE_ROOT="$STAGING/root"
 
 copy_agent_code "$PACKAGE_ROOT" "$AGENT_VERSION"
 vendor_dependencies "$PACKAGE_ROOT" "$STAGING/requirements.txt"
-copy_unit_and_example_config "$PACKAGE_ROOT"
+copy_system_files "$PACKAGE_ROOT"
 normalise_modes "$PACKAGE_ROOT"
 write_control "$PACKAGE_ROOT" "$DEBIAN_VERSION"
 

@@ -97,6 +97,8 @@ function node(slug: string, sensors: Record<string, MetricKey[]>): Node {
     zoneId: null,
     deviceCount: 0,
     latestReadingAt: null,
+    board: null,
+    lastReboot: null,
   };
 }
 

@@ -1,3 +1,4 @@
+import { buildBoardReport } from '../nodes/board-report.fixtures';
 import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { DivergenceLog } from '../common/divergence-log';
@@ -365,6 +366,39 @@ describe('DevicesService.create', () => {
       });
     },
   );
+
+  it.each([
+    [
+      'chosen for 1-wire',
+      17,
+      { boardSettings: { isI2cOn: false, oneWirePin: 17 } },
+    ],
+    [
+      'chosen for I2C',
+      3,
+      { boardSettings: { isI2cOn: true, oneWirePin: null } },
+    ],
+    [
+      'given to 1-wire by hand',
+      17,
+      { board: buildBoardReport({ oneWirePinSetByHand: 17 }) },
+    ],
+  ])('refuses a pin %s', async (_case, gpio, overrides) => {
+    const onABus = { ...NODE, takesConfig: true, ...overrides } as NodeEntity;
+    const { service, mocks } = makeService(burner(), undefined, onABus);
+    await expect(
+      service.create({
+        nodeId: 'elantris',
+        name: 'Heater on the probe pin',
+        gpio,
+        onDelayDuration: 0,
+        onLevel: 1,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: ApiErrorCode.PinNotAvailable },
+    });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
 
   it('leaves the failsafe choice unmade until a person makes it', async () => {
     const { service, mocks } = makeService(burner());

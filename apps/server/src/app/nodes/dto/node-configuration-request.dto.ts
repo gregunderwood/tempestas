@@ -8,6 +8,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import type {
+  BoardSettings,
   GpioLevel,
   NodeConfigLine,
   NodeConfigSensor,
@@ -36,4 +37,8 @@ export class NodeConfigurationRequestDto implements NodeConfigurationRequest {
   @IsOptional()
   @IsInt()
   deadManS?: number | null;
+
+  @IsOptional()
+  @IsObject()
+  boardSettings?: BoardSettings | null;
 }

@@ -21,11 +21,12 @@ SCHEMAS = {
     "helloRequest": "helloRequest/1",
     "nodeConfig": "nodeConfig/1",
     "nodeConfigResult": "nodeConfigResult/1",
+    "reboot": "reboot/1",
 }
 
 SUPPORTED_MAJOR = 1
 # May trail the TypeScript minor, never lead it.
-MQTT_CONTRACT_MINOR = 7
+MQTT_CONTRACT_MINOR = 8
 # Added in 1.2, so a heartbeat without it comes from an older server.
 HEARTBEAT_ACCEPTED_VERSION_FIELD = "agentVersion"
 # Added in 1.7, to both the config command and the hello.
@@ -97,6 +98,10 @@ def build_node_config_result_topic(node_id: str) -> str:
     return f"{build_node_root(node_id)}/config/result"
 
 
+def build_reboot_topic(node_id: str) -> str:
+    return f"{build_node_root(node_id)}/reboot"
+
+
 SERVER_STATUS_TOPIC = f"{MQTT_ROOT}/server/status"
 HELLO_REQUEST_TOPIC = f"{MQTT_ROOT}/server/hello-request"
 
@@ -114,6 +119,7 @@ QOS = {
     "updateStatus": (1, False),
     "nodeConfig": (1, False),
     "nodeConfigResult": (1, False),
+    "reboot": (1, False),
     "serverStatus": (1, True),
     "helloRequest": (1, False),
 }

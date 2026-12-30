@@ -1,0 +1,56 @@
+# The full install's chapter on purging a hand-deployed box in place, typed against the rehearsal container.
+# Before it: tools/demo-box/rehearse-hand-deployed-purge.sh up, and run it through that script's with-box. The login's
+# password is REHEARSAL_PASSWORD, the same for both. It really purges the container, so bring a new one up for each recording.
+say This box was set up by hand, and its card can't be reached. It is cleared in place.
+type ssh rehearsal-box systemctl is-active tempestas-server tempestas-agent mosquitto postgresql
+wait active
+pause 2
+say First, a fresh backup of its database.
+type ssh rehearsal-box sudo -n systemctl start tempestas-backup.service
+wait $
+pause 2
+say Copy the newest backup to this laptop.
+type ssh -t rehearsal-box 'sudo sh -c "cat \$(ls /var/backups/tempestas/*.dump | tail -n 1) > backups/newest.dump"'
+wait password for
+type-secret REHEARSAL_PASSWORD
+wait $
+type scp -q rehearsal-box:backups/newest.dump /tmp/rehearsal-box.dump && ls -l /tmp/rehearsal-box.dump
+wait rehearsal-box.dump
+pause 2
+say And keep a second copy in S3.
+type aws s3 cp /tmp/rehearsal-box.dump s3://grow-history/rehearsal-box.dump
+wait upload:
+pause 2
+timeout 120
+say A plain run lists everything the purge would take, and changes nothing.
+type tools/demo-box/purge-box.sh --hand-deployed rehearsal-box
+wait password for
+type-secret REHEARSAL_PASSWORD
+wait Nothing changed.
+pause 5
+timeout 600
+say Purging needs the dump, here and in S3. Both copies are checked first.
+type tools/demo-box/purge-box.sh --hand-deployed --yes --dump /tmp/rehearsal-box.dump --dump-in-s3 s3://grow-history/rehearsal-box.dump rehearsal-box
+timelapse password for
+type-secret REHEARSAL_PASSWORD
+wait to purge it:
+say The dump is the box's own newest backup, and every relay is off. It asks for the box's name before it touches anything.
+pause 5
+type rehearsal-box
+timelapse Blank:
+say The box is blank: nothing of tempestas, its broker or its database is left.
+wait Restart rehearsal-box
+pause 4
+say Restart it, and it still answers over SSH, with its network and login as they were.
+type ssh -t rehearsal-box sudo reboot
+wait password for
+type-secret REHEARSAL_PASSWORD
+pause 5
+type until ssh -o ConnectTimeout=2 rehearsal-box 'systemctl show --property=UserspaceTimestamp; date' 2>/dev/null; do sleep 1; done
+timelapse UserspaceTimestamp=
+pause 2
+type ssh rehearsal-box 'ls /etc/tempestas ~/tempestas; systemctl list-unit-files "tempestas*"'
+wait 0 unit files
+say Nothing of tempestas is there. It is ready to join the new system.
+pause 4
+type exit 0
