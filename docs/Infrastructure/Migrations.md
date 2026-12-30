@@ -104,9 +104,10 @@ This happens when a branch stays open while another releases.
 The check compares the server's and the hub's migration files with those in the highest `v*` release
 tag, pre-releases included, whether or not the branch contains it. It reads only that tag's file
 list. A release tagged on the commit being checked is also compared with the release before it, so
-the release gate still refuses. A checkout with no release tags fetches the latest from origin, and fails if there is none. A
-checkout whose tags are behind origin's compares with the newest it has, so `git fetch --tags`
-first. CI has every tag.
+the release gate still refuses. Delete a refused tag, here and on origin, before trying again: left
+in place, it counts as released and hides the late migration from every later run. A checkout with
+no release tags fetches the latest from origin, and fails if there is none. A checkout whose tags
+are behind origin's compares with the newest it has, so `git fetch --tags` first. CI has every tag.
 
 It refuses by naming each file. Give it a later timestamp in the file name, the class name and its
 `name` property, move its line in the folder's `index.ts` so the list stays in timestamp order, then
