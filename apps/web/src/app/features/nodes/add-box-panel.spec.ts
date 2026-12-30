@@ -89,13 +89,17 @@ describe('AddBoxPanel', () => {
   });
 
   it.each([
-    ['a follower', { isFollower: true }, 'on the leader’s dashboard'],
-    ['the hub', { isThroughHub: true }, 'on its LAN'],
-  ])('offers nothing to press through %s', (_where, options, note) => {
+    ['on a follower', { isFollower: true }],
+    ['through the hub', { isThroughHub: true }],
+  ])('shows the waiting boxes but nothing to press %s', (_where, options) => {
     const { panel } = renderPanel({ ...options, boxes: [waitingBox()] });
-    expect(panel.textContent).toContain(note);
     expect(panel.textContent).toContain('bench-box');
     expect(panel.querySelector('button')).toBeNull();
+  });
+
+  it('says through the hub where boxes are added', () => {
+    const { panel } = renderPanel({ isThroughHub: true });
+    expect(panel.textContent).toContain('on its LAN');
   });
 
   it('follows the waiting boxes without a reload', () => {

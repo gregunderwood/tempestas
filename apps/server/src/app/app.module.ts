@@ -12,6 +12,7 @@ import { BoxesModule } from './boxes/boxes.module';
 import { BrokerLoginsModule } from './broker-logins/broker-logins.module';
 import { CalibrationsModule } from './calibrations/calibrations.module';
 import { CommonModule } from './common/common.module';
+import { LeaderOnlyGuard } from './common/leader-only.guard';
 import { postgresConnectionOptions } from './common/postgres-connection';
 import { DevicesModule } from './devices/devices.module';
 import { ENTITIES } from './entities';
@@ -65,7 +66,10 @@ const RUNAWAY_CLIENT_LIMIT = { ttl: 60_000, limit: 300 };
     BoxesModule,
     BrokerLoginsModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: LeaderOnlyGuard },
+  ],
 })
 export class AppModule {}
 

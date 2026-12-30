@@ -1,5 +1,6 @@
 import type { Reading, RulesCycle, SystemStatus } from '@tempestas/domain';
 import { READING_QUIET_AFTER_SECONDS } from '../../shared/freshness';
+import { isFollowing } from '../../shared/leadership';
 import { secondsSince } from '../../shared/time';
 import {
   chooseDecisionTone,
@@ -46,14 +47,26 @@ function listConnectionProblems(facts: AttentionFacts): AttentionItem[] {
 function listWaitingNodes(status: SystemStatus | null): AttentionItem[] {
   const waiting = status?.nodesPending ?? 0;
   if (waiting === 0) return [];
-  const waitingNodes = waiting === 1 ? '1 node is' : `${waiting} nodes are`;
   return [
     {
       key: 'pending',
-      text: `${waitingNodes} waiting to be admitted.`,
+      text: isFollowing(status)
+        ? describeUnrecordedNodes(waiting)
+        : describeNodesToAdmit(waiting),
       link: '/nodes',
     },
   ];
+}
+
+function describeNodesToAdmit(count: number): string {
+  const nodes = count === 1 ? '1 node is' : `${count} nodes are`;
+  return `${nodes} waiting to be admitted.`;
+}
+
+// The leader may have admitted them already, so a follower asks nobody to.
+function describeUnrecordedNodes(count: number): string {
+  const nodes = count === 1 ? '1 node' : `${count} nodes`;
+  return `This controller does not record the readings of ${nodes} yet.`;
 }
 
 function listQuietProbes(

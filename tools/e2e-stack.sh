@@ -2,6 +2,7 @@
 # tools/e2e-stack.sh [playwright test options...]
 # Runs the Playwright specs in apps/web-e2e/src/stack against a throwaway server with the fake driver.
 # E2E_STACK_PLAYWRIGHT_CONFIG runs another config on the same stack, such as the walkthroughs.
+# E2E_STACK_FOLLOWER=1 sets the stack up as a leader, then serves it as a follower.
 # When and how to use it: docs/Testing.md.
 
 set -euo pipefail
@@ -49,8 +50,19 @@ main() {
   copy_zones_from_dev_database
   start_server stack
   admit_simulated_nodes
+  follow_when_asked
   start_web stack
   run_stack_specs "$@"
+}
+
+follow_when_asked() {
+  [[ "${E2E_STACK_FOLLOWER:-0}" == 1 ]] || return 0
+  create_devices_on_simulated_pins
+  wait_for_readings_and_rules_cycle
+  stop_stack
+  serve_as_follower
+  start_server stack-follower
+  wait_for_readings
 }
 
 require_database_absent() {

@@ -7,6 +7,7 @@ import {
   Post,
 } from '@nestjs/common';
 import type { SyncNowAccepted, UpgradeAccepted } from '@tempestas/domain';
+import { ChangesOnlyThisBox } from '../common/leader-only.guard';
 import { UpgradeRequestDto } from './dto/upgrade-request.dto';
 import { SyncNowService } from './sync-now.service';
 import { UpgradeRequestService } from './upgrade-request.service';
@@ -22,6 +23,7 @@ export class SystemController {
 
   // Accepted, not done: the mirror's root unit takes the request and runs the sync on its own time.
   @Post('sync-now')
+  @ChangesOnlyThisBox()
   @HttpCode(HttpStatus.ACCEPTED)
   requestSyncNow(): SyncNowAccepted {
     return this.syncNow.requestSync();
@@ -29,6 +31,7 @@ export class SystemController {
 
   // Accepted, not done: the root upgrade unit installs, restarts this server, and writes the outcome.
   @Post('upgrade')
+  @ChangesOnlyThisBox()
   @HttpCode(HttpStatus.ACCEPTED)
   requestUpgrade(@Body() request: UpgradeRequestDto): Promise<UpgradeAccepted> {
     return this.upgradeRequests.requestUpgrade(

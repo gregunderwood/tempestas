@@ -216,7 +216,32 @@ that starts a combustion burner. Paired with **per-node Mosquitto credentials an
 each node to `tempestas/v1/node/{its own slug}/#` — any MQTT client can otherwise publish as any
 node. Neither layer is optional once something other than a Pi is on the network.
 
+Only the leader admits. A follower's server refuses that, like every other change to the system,
+before the request reaches its handler; see
+[Commands come from the leader only](#commands-come-from-the-leader-only).
+
 Full lifecycle in [Infrastructure/Nodes.md](Infrastructure/Nodes.md).
+
+## Commands come from the leader only
+
+A follower never publishes a command, a node configuration, an update or a heartbeat: the one thing
+it publishes is the hello request. Three layers hold that, each on its own:
+
+1. **`LeaderOnlyGuard`** refuses every HTTP request that is not `GET`, `HEAD` or `OPTIONS` with
+   `409 CONTROLLER_IS_FOLLOWER`. The two exemptions, `POST /api/system/upgrade` and
+   `POST /api/system/sync-now`, act on the follower's own box. **An upgrade there can still move a
+   relay**: it restarts that box's agent, and each line the agent claims falls to its fail-safe
+   level while it does. `UPGRADE_BLOCKED_BY_LIGHTS` does not fully cover that on a follower: it
+   reads the devices in the follower's own database, which are not copied from the leader, so a
+   light added on the leader since is not seen. Before upgrading a follower whose agent drives
+   relays, look at the leader's Devices page for a light that is on.
+2. **The hardware driver** refuses to set a pin, send an update, send a configuration or reboot a node.
+3. **The broker login** of a follower's server may publish nothing but the hello request.
+
+Turning a device **off** at a follower is refused with the rest. Stop it on the leader or at the
+relay. The node's dead-man is no substitute: it does not act while the leader heartbeats. The role
+comes only from `CONTROLLER_ROLE`, read at boot. See
+[Multi-Controller](Multi-Controller.md#a-followers-server-refuses-every-change).
 
 ## Who may claim a pin
 
@@ -1026,6 +1051,7 @@ precondition. It also stress-tests the node abstraction against a node that spea
   "not yet mitigated")
 - The dead-man timings are decided
 - A device's polarity or pin assignment changes
+- What a follower's server refuses, or an endpoint it exempts, changes
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
 - What a node refuses in a configuration from the leader changes, what its board helper may write to

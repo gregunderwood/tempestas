@@ -207,19 +207,49 @@ describe('NodesPage', () => {
     expect(findButton(page, 'Admit').disabled).toBe(true);
   });
 
-  it('admits into no zone on a follower, which may not choose one', () => {
-    const greenhouse = { id: 'z1', slug: 'greenhouse' } as Zone;
-    const rendered = renderNodesPage(
-      [node({ id: 'braize-id', status: NodeStatus.Pending })],
-      [greenhouse],
+  it('offers no change on a follower, and says which box to make it on', () => {
+    const { page, realtime, render } = renderNodesPage([
+      node({ id: 'braize-id', status: NodeStatus.Pending }),
+      node(),
+    ]);
+    realtime.status.set({
+      isLeading: false,
+      leaderName: 'north-leader',
+    } as SystemStatus);
+    render();
+
+    expect(cardTexts(page)).toHaveLength(2);
+    expect(page.querySelectorAll('button')).toHaveLength(0);
+    expect(page.textContent).toContain('changes are made, on north-leader.');
+  });
+
+  it('says of a pending node on a follower only what this box knows', () => {
+    const { page, realtime, render } = renderNodesPage([
+      node({ id: 'braize-id', status: NodeStatus.Pending }),
+    ]);
+    expect(cardTexts(page)[0]).toContain('Receiving no commands');
+
+    realtime.status.set({
+      isLeading: false,
+      leaderName: 'north-leader',
+    } as SystemStatus);
+    render();
+
+    const [braize] = cardTexts(page);
+    expect(braize).toContain(
+      "This controller does not record this node's readings yet. Whether it is admitted is decided on north-leader.",
     );
-    rendered.realtime.status.set({ isLeading: false } as SystemStatus);
-    rendered.render();
+    expect(braize).not.toContain('Receiving no commands');
+    expect(page.querySelector('.temp-warn')).toBeNull();
+  });
 
-    rendered.pressAndRender('Admit');
+  it('says nothing of following on the leader', () => {
+    const { page, realtime, render } = renderNodesPage();
+    realtime.status.set({ isLeading: true } as SystemStatus);
+    render();
 
-    expect(rendered.openDialog).not.toHaveBeenCalled();
-    expect(rendered.admittedNodeIds).toEqual(['braize-id']);
+    expect(page.textContent).not.toContain('follower');
+    expect(findButton(page, 'Disable').disabled).toBe(false);
   });
 
   it('disables an admitted node, then fetches the nodes again', () => {

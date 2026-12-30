@@ -7,6 +7,8 @@ readonly DATABASE_USER="tempestas"
 readonly DEV_DATABASE="tempestas"
 readonly STARTUP_ATTEMPTS=240
 readonly FAKE_NODE_COUNT=2
+# Names the leader on a follower's pages; the fake driver connects to no broker.
+readonly STAND_IN_LEADER="north-leader"
 
 CREATED_DATABASES=()
 SERVER_PROCESS=""
@@ -14,6 +16,7 @@ WEB_PROCESS=""
 SERVER_DIRECTORY=""
 EXTRA_SERVER_ENVIRONMENT=()
 SERVER_SUPERVISOR=()
+CONTROLLER_ROLE="leader"
 RELEASE_SOURCE_PROCESS=""
 RELEASE_SOURCE_FOLDER=""
 BROKER_LOGIN_HELPER_PROCESS=""
@@ -87,6 +90,7 @@ server_environment() {
   echo NODE_ENV=development
   echo PORT="$SERVER_PORT"
   echo HARDWARE_DRIVER=fake
+  echo CONTROLLER_ROLE="$CONTROLLER_ROLE"
   echo TEMPESTAS_TZ=America/Vancouver
   echo DATABASE_HOST=127.0.0.1
   echo DATABASE_PORT="$DATABASE_PORT"
@@ -218,13 +222,29 @@ have_all_simulated_nodes_said_hello() {
   [[ "$(list_node_ids | wc -l)" -ge "$FAKE_NODE_COUNT" ]]
 }
 
+# A follower admits nothing and makes no device, so the stack is set up while its server still leads.
+serve_as_follower() {
+  say "Following $STAND_IN_LEADER from here on"
+  CONTROLLER_ROLE="follower"
+  EXTRA_SERVER_ENVIRONMENT+=("MQTT_URL=mqtt://$STAND_IN_LEADER:1883")
+}
+
+wait_for_readings() {
+  say "Waiting for the first readings"
+  wait_until has_readings || fail "no readings arrived"
+}
+
 wait_for_readings_and_rules_cycle() {
   say "Waiting for the first readings and rules cycle, so pages show more than empty states"
   wait_until has_readings_and_rules_cycle || fail "no readings or rules cycle arrived"
 }
 
+has_readings() {
+  [[ "$(fetch_api readings/latest)" == '[{'* ]]
+}
+
 has_readings_and_rules_cycle() {
-  [[ "$(fetch_api readings/latest)" == '[{'* ]] && [[ "$(fetch_api rules/latest-cycle)" == '{"cycle":{'* ]]
+  has_readings && [[ "$(fetch_api rules/latest-cycle)" == '{"cycle":{'* ]]
 }
 
 wait_until() {

@@ -39,6 +39,11 @@
       "card": "Keep the pumphouse from freezing",
       "narration": "The pumphouse's heater and heat tape are what keep its pipes from freezing, so both come on when their box is cut off from the server. A short Wi-Fi drop should not switch them, though. Set the box to hold them as they are for ten minutes first, read what each one will do, and send it. The page says ten minutes only once the box reports it.",
       "clips": ["demos/set-the-dead-man/set-the-dead-man.mp4"]
+    },
+    {
+      "card": "The follower's web app",
+      "narration": "The second box has a web app of its own. It keeps its own copy of the history and shows the live readings, the zones, the relays and the nodes. It cannot change any of them: every page says which box leads, and changes are made there. Its server refuses them too, so nobody can believe they switched a heater when nothing happened.",
+      "clips": ["demos/a-followers-web-app/a-followers-web-app.mp4"]
     }
   ]
 }

@@ -35,6 +35,7 @@ import {
   type UpdateStatusReport,
 } from './hardware.service';
 import { Clock, SystemClock } from '../common/clock';
+import type { ControllerRole } from '../common/controller-role';
 import { MINUTES_PER_DAY } from '../common/time-units';
 import { FakeBoard } from './fake-board';
 import { toPinKey } from './pin-key';
@@ -164,8 +165,6 @@ export class FakeHardwareService
   extends HardwareService
   implements OnApplicationBootstrap, OnModuleDestroy
 {
-  readonly isLeader = true;
-
   private readonly logger = new Logger(FakeHardwareService.name);
   private readonly samples = new Subject<SensorSample>();
   private readonly availability = new Subject<NodeAvailability>();
@@ -198,6 +197,7 @@ export class FakeHardwareService
     private readonly tickMs = DEFAULT_TICK_MS,
     startingClimate: FakeStartingClimate = DEFAULT_STARTING_CLIMATE,
     private readonly clock: Clock = new SystemClock(),
+    private readonly role: ControllerRole = 'leader',
   ) {
     super();
     this.boardByNode = new Map(
@@ -207,6 +207,10 @@ export class FakeHardwareService
     );
     this.co2 = startingClimate.co2Ppm;
     this.burnerMinutes = startingClimate.burnerMinutes;
+  }
+
+  get isLeader(): boolean {
+    return this.role === 'leader';
   }
 
   readonly samples$: Observable<SensorSample> = this.samples.asObservable();
@@ -263,6 +267,7 @@ export class FakeHardwareService
   }
 
   async setPin(nodeId: NodeId, command: PinCommand): Promise<void> {
+    this.refuseIfFollower('set a pin');
     this.requireExposedPin(nodeId, command.pin);
     this.refuseWhileRebooting(nodeId);
     this.reportLevel(nodeId, command);
@@ -296,11 +301,13 @@ export class FakeHardwareService
   }
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
+    this.refuseIfFollower('update a node');
     this.playUpdateThrough(this.requireNode(nodeId), order);
   }
 
   // Answered with the Linux agent's messages: accepted, then a hello with its revision. Its restart, dropping each line to failsafe, is not played.
   async sendNodeConfig(nodeId: NodeId, order: NodeConfigOrder): Promise<void> {
+    this.refuseIfFollower('configure a node');
     const node = this.requireNode(nodeId);
     this.scheduleAfterSteps(1, () => {
       this.nodeConfigResults.next({
@@ -321,6 +328,7 @@ export class FakeHardwareService
   }
 
   async sendReboot(nodeId: NodeId, orderId: string): Promise<void> {
+    this.refuseIfFollower('reboot a node');
     const node = this.requireNode(nodeId);
     const board = this.boardByNode.get(nodeId);
     if (!board) {

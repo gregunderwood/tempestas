@@ -24,6 +24,7 @@ import {
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
+import { FollowedLeader } from '../common/followed-leader';
 import { HardwareService } from '../hardware/hardware.service';
 import { DevicesService } from '../devices/devices.service';
 import { NodesService } from '../nodes/nodes.service';
@@ -90,6 +91,7 @@ export class RulesService implements OnApplicationBootstrap {
     private readonly staleSensorPeriods: StaleSensorPeriodLog,
     private readonly quietSensors: QuietSensors,
     private readonly stuckOnCheck: StuckOnCheck,
+    private readonly followedLeader: FollowedLeader,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -241,8 +243,14 @@ export class RulesService implements OnApplicationBootstrap {
       nodesTotal: counts.total,
       nodesPending: counts.pending,
       isLeading: this.hardware.isLeader,
+      leaderName: this.findFollowedLeaderName(),
       lastEvaluationAt: lastEvaluationAt ?? null,
     });
+  }
+
+  private findFollowedLeaderName(): string | undefined {
+    if (this.hardware.isLeader) return undefined;
+    return this.followedLeader.name ?? undefined;
   }
 
   // The alarm must not wait on the detail that describes it: sensorStale goes out regardless.
