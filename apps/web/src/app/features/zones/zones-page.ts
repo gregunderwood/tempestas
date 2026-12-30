@@ -389,8 +389,10 @@ interface NamedSource {
             }
 
             @if (zone.unruledDevices.length > 0) {
-              <section class="alert" aria-label="Devices with no rule">
-                <p>No rule switches these. They stay as they are:</p>
+              <section class="unruled" aria-label="Devices with no rule">
+                <p class="alert">
+                  No rule switches these. They stay as they are:
+                </p>
                 <ul>
                   @for (device of zone.unruledDevices; track device.id) {
                     <li>
@@ -461,6 +463,13 @@ interface NamedSource {
     .alert::before,
     .probe--quiet .probe__age::before {
       content: '⚠ ' / '';
+    }
+    .unruled {
+      margin-top: 0.75rem;
+    }
+    .unruled ul,
+    .unruled p {
+      margin: 0 0 0.35rem;
     }
     .muted {
       opacity: 0.7;
