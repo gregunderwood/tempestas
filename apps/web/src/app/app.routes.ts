@@ -73,7 +73,7 @@ export const appRoutes: Route[] = [
     title: 'Hardware - tempestas',
     data: {
       heading: 'Hardware',
-      subtitle: 'Every controller and agent that has announced itself',
+      subtitle: 'Every controller and agent',
     },
     loadComponent: () =>
       import('./features/nodes/nodes-page').then((module) => module.NodesPage),
@@ -83,7 +83,7 @@ export const appRoutes: Route[] = [
     title: 'System - tempestas',
     data: {
       heading: 'System',
-      subtitle: 'What this controller runs, and upgrading it to a release',
+      subtitle: 'What this controller runs, and upgrading it',
     },
     loadComponent: () =>
       import('./features/system/system-page').then(
