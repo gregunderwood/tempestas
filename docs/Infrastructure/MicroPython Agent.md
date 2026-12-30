@@ -5,7 +5,7 @@
 `apps/agent-micropython` — the MicroPython agent, for a microcontroller with Wi-Fi. It runs on a
 Raspberry Pi Pico W today, and another board is a file in `device/boards/`, not a fork. It speaks
 the same MQTT contract as the [Linux Agent](Linux%20Agent.md), so the server cannot tell the two
-apart beyond `kind` and `capabilities`. It is for a box that only needs a probe and a couple of
+apart beyond `kind` and `capabilities`. It is for an agent that only needs a probe and a couple of
 relays, where a Pi would need an SD card, an OS and updates.
 
 The first one is `braize`, the crawlspace node: one DS18B20, a heater and a heat tape, both wired

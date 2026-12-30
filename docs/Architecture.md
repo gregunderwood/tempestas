@@ -2,8 +2,8 @@
 
 ## What it is
 
-A multi-node greenhouse controller. One box is both the first node and the brain: `taldain` in the
-new system, and `elantris` in the old one until it [joins taldain's](Rebuilding%20the%20greenhouse.md). It
+A multi-node greenhouse controller. One controller is both the first node and the brain: `taldain`
+in the new system, and `elantris` in the old one until it [joins taldain's](Rebuilding%20the%20greenhouse.md). It
 runs Postgres, the NestJS API, the Angular app, the Mosquitto broker and a Python agent driving its
 own sensor and relays. Every other node — another Pi, an ESP32 — is a thin agent that speaks the
 same MQTT contract and owns nothing but its own hardware.
@@ -29,8 +29,8 @@ Zone "greenhouse"  ── rules_config: a rule per role, enabledRoles, sensorPol
    └── Node "north-end"       esp32   · sensor only
 ```
 
-**Rules scope to the zone, not the node.** A node is a _wiring and transport_ identity: which box
-owns this pin, which box holds this sensor. A rule operates on an _airspace_ — one greenhouse, one
+**Rules scope to the zone, not the node.** A node is a _wiring and transport_ identity: which agent
+owns this pin, which agent holds this sensor. A rule operates on an _airspace_ — one greenhouse, one
 temperature, one CO2 concentration, with sensors at each end and relays wherever the wiring landed.
 Scoping rules to nodes would mean the node holding the burner cannot see the thermometer at the
 other end.
@@ -121,7 +121,7 @@ few seconds and says hello again on the new version, so the node page can be tri
   `nodes.service.spec.ts`, which runs a `hello` through the real registry and MQTT driver to the
   next heartbeat.
 - `HARDWARE_DRIVER=fake` binds the simulator; anything else that is not `mqtt` throws at boot.
-  Failing loudly beats silently falling back to a simulator on a box that controls a burner.
+  Failing loudly beats silently falling back to a simulator on a controller that controls a burner.
 - The fake driver is a **closed loop**, not a random number generator: the burner raises temperature
   and CO2, the fan lowers them. So "burner on → CO2 climbs → rule turns it off" is observable with
   no hardware, and the rules engine is genuinely exercised.
@@ -199,9 +199,9 @@ every DTO between its API and its app. That is the specific mistake this layout 
 - **Entities are listed explicitly** in `app.module.ts`, not discovered by glob: a webpack bundle
   has no directory to scan. Add a new entity in both `app.module.ts` and its feature module's
   `TypeOrmModule.forFeature`.
-- **The API serves the built web bundle itself**, not a reverse proxy: one process on the box, and
-  the socket.io upgrade stays inside Nest, so the `map $http_upgrade` mistake in the old
-  greenhouse's `nginx.conf` cannot be made. It is registered only when the bundle exists, because a
+- **The API serves the built web bundle itself**, not a reverse proxy: one process on the
+  controller, and the socket.io upgrade stays inside Nest, so the `map $http_upgrade` mistake in the
+  old greenhouse's `nginx.conf` cannot be made. It is registered only when the bundle exists, because a
   static root that does not exist turns every unmatched route into a 500. `/api` and `/socket.io`
   are excluded from the SPA fallback; without that an unknown API path returns `index.html` with a
   200, and a client cannot tell a missing route from a working one.

@@ -12,11 +12,11 @@ offset instead is in [Hardware](Hardware.md#the-chips-offset-or-a-server-calibra
 
 - **Waterproof probes only.** A DS18B20 in a sealed stainless tube can go in water. An SCD4x board
   cannot: calibrate those against each other in still air, side by side, in the shade, with the
-  boxes closed.
+  enclosures closed.
 - **Fix each SCD4x's own offset first**, as in
   [Hardware](Hardware.md#calibrating-the-scd41s-temperature-offset). A server offset is for the
   last few tenths, not for self-heating.
-- **Do it on the leader**, the box whose web app runs the rules. A follower refuses.
+- **Do it on the leader**, the controller whose web app runs the rules. A follower refuses.
 - **Expect the heater to change.** The rules act on the corrected reading from the next sample on.
   Do it when a step of a few tenths of a degree in the heater's input is safe, not on the coldest
   night.

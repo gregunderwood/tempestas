@@ -2,8 +2,8 @@
 
 ## What it is
 
-**`tempestas-network-watchdog`** brings a Linux box's WiFi back by itself after an outage, however
-long the outage lasts. It is its own package, so any box can install it, with or without the agent
+**`tempestas-network-watchdog`** brings a Linux machine's WiFi back by itself after an outage, however
+long the outage lasts. It is its own package, so any machine can install it, with or without the agent
 or the server. Both of those recommend it, so apt installs it beside them unless told not to.
 
 Without it, a headless Pi can stay off the network until someone power-cycles it. NetworkManager
@@ -19,7 +19,7 @@ needs its driver reloaded, which NetworkManager never does.
 - [../../tools/build-network-watchdog-deb.sh](../../tools/build-network-watchdog-deb.sh) — builds `tempestas-network-watchdog_<version>_all.deb`
 - [../../tools/check-network-watchdog-deb.sh](../../tools/check-network-watchdog-deb.sh) — installs, runs, removes and purges it under systemd on bookworm and trixie
 - [../../tools/install-network-watchdog.sh](../../tools/install-network-watchdog.sh) — installs it on hand-deployed hosts over ssh
-- [../../tools/demo-wifi-outage.sh](../../tools/demo-wifi-outage.sh) — breaks a dev box's WiFi twice and shows it come back
+- [../../tools/demo-wifi-outage.sh](../../tools/demo-wifi-outage.sh) — breaks a dev machine's WiFi twice and shows it come back
 
 ## How it works
 
@@ -33,7 +33,7 @@ leaves them at their default:
 **A timer runs a check every 2 minutes.** The check looks at the WiFi interface's own default
 gateway, so an ethernet link beside it changes nothing. The gateway answers when it replies to ping,
 or when it resolves over ARP after the ping, so a router that ignores ping never sets the steps off
-while the WiFi works. On a box that uses WiFi, no WiFi interface, or no default route on it, counts
+while the WiFi works. On a machine that uses WiFi, no WiFi interface, or no default route on it, counts
 as not answering. While the gateway does not answer, each check takes the next step:
 
 | Failed checks | Step                                                                                             |
@@ -48,19 +48,19 @@ Reconnecting turns the device's autoconnect back on, so a WiFi taken down on pur
 `nmcli device disconnect` comes back within minutes. To keep it down, stop the timer first:
 `sudo systemctl stop tempestas-network-watchdog.timer`.
 
-The count starts over when the gateway answers, and at boot. A box gets back on within a few minutes
-of its network returning, whatever broke. Each step is logged:
+The count starts over when the gateway answers, and at boot. A machine gets back on within a few
+minutes of its network returning, whatever broke. Each step is logged:
 
 ```bash
 journalctl -u tempestas-network-watchdog
 ```
 
-**It never reboots the box, and never touches a tempestas service.** elantris and patji run
+**It never reboots the machine, and never touches a tempestas service.** elantris and patji run
 failsafes, and the agent keeps running them through an outage. A router that is down for hours
-must not turn into a reboot loop. A box whose WiFi chip will not come back with a driver reload
+must not turn into a reboot loop. A machine whose WiFi chip will not come back with a driver reload
 waits for a person.
 
-A box that does not use WiFi is left alone, whatever its gateway does: one with no WiFi profile set
+A machine that does not use WiFi is left alone, whatever its gateway does: one with no WiFi profile set
 to autoconnect in NetworkManager, such as a Pi on ethernet with an idle `wlan0`, or one with no WiFi
 chip. Whether it uses WiFi is saved in `/var/lib/tempestas-network-watchdog/` each time
 NetworkManager answers, so a NetworkManager wedged from boot onwards still gets restarted. The
@@ -70,13 +70,13 @@ starts it over. Purging the package removes the saved folder.
 
 ## Installing it
 
-A box installed from the packages gets it with the agent or the server. On a hand-deployed host:
+A machine installed from the packages gets it with the agent or the server. On a hand-deployed host:
 
 ```bash
 tools/install-network-watchdog.sh elantris patji      # sudo asks for a password where it needs one
 ```
 
-To see it work on a dev box, which loses its network twice for a few minutes each:
+To see it work on a dev machine, which loses its network twice for a few minutes each:
 
 ```bash
 tools/demo-wifi-outage.sh taldain

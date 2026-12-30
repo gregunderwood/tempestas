@@ -199,7 +199,7 @@ happens to each device it stops driving, and the dialog says so before anything 
 
 - **Heat ends on, never off.** A heater or heat tape the template stops driving is switched on, and
   runs until somebody changes it. All of it is checked before any of it is switched: if any could not
-  come on, because its box is offline or it is inside its minimum off time, nothing is switched or
+  come on, because its agent is offline or it is inside its minimum off time, nothing is switched or
   applied and the old rules keep driving it (`409 HEAT_NOT_CONFIRMED_ON`). Only a command that then
   fails can leave some of that heat switched on by an apply that is refused. The refusal names it, and
   the old rules drive it again.
@@ -209,14 +209,14 @@ happens to each device it stops driving, and the dialog says so before anything 
 - **The new rules are saved last.** No rules cycle runs during an apply, so the old rules cannot
   switch a device back in between. If the server stops, or the save fails, before then, the old rules
   are still in charge of everything.
-- **A device left with no rule stays on the zone's card** for as long as it is on, or its box is
+- **A device left with no rule stays on the zone's card** for as long as it is on, or its agent is
   offline and so not known to be off, whoever opens the page and however the apply's answer was lost.
 - **A device held by hand is left exactly as it is**, heat included, and named as held, even when the
   hold is made while the template is being applied.
 
 Each switch is an ordinary [device command](#3-publish-first-persist-only-on-success): never retained, saved only once
 published, and refused by the minimum off time rather than forced. Heat left on this way has no rule
-behind it, so when its box restarts or its dead-man fires it goes to its own cut-off position and
+behind it, so when its machine restarts or its dead-man fires it goes to its own cut-off position and
 stays there. Templates change what
 a zone is written with, never how a written zone runs: the engine and its stale handling are not
 changed by them. A role a template owns that has no sensor is decided by its `onStale` as any
@@ -248,8 +248,8 @@ it publishes is the hello request. Three layers hold that, each on its own:
 
 1. **`LeaderOnlyGuard`** refuses every HTTP request that is not `GET`, `HEAD` or `OPTIONS` with
    `409 CONTROLLER_IS_FOLLOWER`. The two exemptions, `POST /api/system/upgrade` and
-   `POST /api/system/sync-now`, act on the follower's own box. **An upgrade there can still move a
-   relay**: it restarts that box's agent, and each line the agent claims falls to its fail-safe
+   `POST /api/system/sync-now`, act on the follower itself. **An upgrade there can still move a
+   relay**: it restarts the follower's agent, and each line the agent claims falls to its fail-safe
    level while it does. `UPGRADE_BLOCKED_BY_LIGHTS` does not fully cover that on a follower: it
    reads the devices in the follower's own database, which are not copied from the leader, so a
    light added on the leader since is not seen. Before upgrading a follower whose agent drives
@@ -266,7 +266,7 @@ comes only from `CONTROLLER_ROLE`, read at boot. See
 
 Claiming a line decides what a load does whenever nobody drives it: during every restart, every
 cut-off from the server, and every boot until the agent runs. It used to take a human edit of
-`agent.toml`, a root-owned file on the box, so a compromised server or broker login could drive
+`agent.toml`, a root-owned file on the machine, so a compromised server or broker login could drive
 only lines a person had already claimed there.
 
 The rule is now: **claiming a line, or changing its failsafe level, is a confirmed, logged act on
@@ -292,8 +292,8 @@ the leader's login can do, so the node holds these lines itself:
   be a whole number of seconds from 30 to 900; offsets and altitudes are bounded
   and finite; a simulated sensor is refused on a production node, whose rules would act on its
   invented readings. `agent.toml` is held to the same limits, except for its dead-man, which loads
-  as it always has: that file is written on the box by a person.
-- **`agent.toml` wins.** A box configured by hand refuses every configuration from the leader.
+  as it always has: that file is written on the machine by a person.
+- **`agent.toml` wins.** A machine configured by hand refuses every configuration from the leader.
 - **Applied whole, kept locally, never in a loop at start.** An accepted configuration is saved
   before the agent restarts into it, and a reboot with the server down claims the saved lines at
   their failsafe levels at once, as `agent.toml`'s would be. What decides a restart is whether the
@@ -321,9 +321,9 @@ the leader's login can do, so the node holds these lines itself:
   [the board helper](Infrastructure/Linux%20Agent.md#the-board-helper).
 - **Only a confirmed configuration writes it.** An install, an upgrade and an agent start never do,
   so a node whose lines were claimed before this release gets its boot levels from one more send. A
-  box configured by `agent.toml` is never written. Every configuration carries the board settings, so
-  the helper compares first: when the file already says all of it, as when only the dead-man changed,
-  it touches neither the file nor its backups, and no reboot is needed.
+  machine configured by `agent.toml` is never written. Every configuration carries the board
+  settings, so the helper compares first: when the file already says all of it, as when only the
+  dead-man changed, it touches neither the file nor its backups, and no reboot is needed.
 - **Lines go to this board's header chip.** The leader names pins, not chips; the agent finds the
   chip behind the 40-pin header (`pinctrl-rp1` on a Pi 5, `pinctrl-bcm2711` on a Pi 4,
   `pinctrl-bcm2835` on a Pi 3 or Zero) and refuses lines on a board where it finds none.
@@ -437,13 +437,14 @@ A reboot opens that window on purpose, so ordering one is guarded like a command
   their failsafe when the agent starts.
 - **The person is told.** The confirmation says so, says the relays are unsupervised until the agent
   starts, and names each load whose boot level is not in place. It also says what happens when the
-  box is the leader's own: the server, the broker and the page stop with it, and every other node goes
-  without a leader until it is back. Each holds its lines as they are for its own dead-man, 30 s by
-  default and up to 15 minutes, and only then fails them safe. So a node with a long one rides out
-  the reboot, and its loads stay on or off with nobody in control until then.
-- **The leader's own box remembers the order.** It is saved before it is published. As the box goes
-  down the server says `offline` and stops within seconds, which trips no node early, and the server
-  that starts again takes the order up and learns of the reboot from the node's next hello.
+  machine is the leader's own: the server, the broker and the page stop with it, and every other
+  node goes without a leader until it is back. Each holds its lines as they are for its own
+  dead-man, 30 s by default and up to 15 minutes, and only then fails them safe. So a node with a
+  long one rides out the reboot, and its loads stay on or off with nobody in control until then.
+- **The leader's own machine remembers the order.** It is saved before it is published. As the
+  machine goes down the server says `offline` and stops within seconds, which trips no node early,
+  and the server that starts again takes the order up and learns of the reboot from the node's next
+  hello.
 
 **After a roll back**, an agent before contract 1.8 takes no board settings and no reboot from here,
 and the leader sends it neither. It never reads the saved ones, and its lines and dead-man load as
@@ -637,9 +638,9 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    below matters less than this line.
 
    The posture, in [../apps/broker/mosquitto/](../apps/broker/mosquitto/): `allow_anonymous false`,
-   a listener bound by **interface** (`bind_interface wlan0`, not a hardcoded address — this box is
+   a listener bound by **interface** (`bind_interface wlan0`, not a hardcoded address — this machine is
    on DHCP and a lease change would otherwise stop the broker), an explicit loopback listener
-   alongside it, and one identity per box or role, each scoped by ACL.
+   alongside it, and one identity per machine or role, each scoped by ACL.
 
    ⚠ **The Mosquitto 2.x trap:** shipping no `listener` directive gives you a local-only listener
    that also **allows anonymous connections**. Adding a listener to reach the LAN silently inherits
@@ -653,8 +654,8 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    | `braize`             | the same, for its own subtree                | the same                                              | The crawlspace Pico; its password is in plain text on the board               |
    | `tempestas-observer` | **nothing**                                  | the whole tree                                        | The node credential cannot read its own samples, so a logger cannot borrow it |
 
-   A box set up as a new system by the server package keeps these identities in Mosquitto's dynamic
-   security plugin instead, made by
+   A controller set up as a new system by the server package keeps these identities in Mosquitto's
+   dynamic security plugin instead, made by
    [its postinst](../apps/server/packaging/postinst), which must stay in step with this table.
    `tempestas-server` holds the role `tempestas-leader-server`, which also reads every node
    topic, commands included, so it sees one published by anyone else. It is the only role that may
@@ -665,8 +666,8 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
    [Packages](Infrastructure/Packages.md) says or by the
    [broker-login helper](#the-broker-login-helper). That role reads the whole tree and publishes
    **only** the hello request, so promoting a follower takes a credential change as well as config.
-   A packaged box does not know its interface's name, so its listener is on every interface, with
-   `allow_anonymous false` still ahead of it.
+   A packaged controller does not know its interface's name, so its listener is on every interface,
+   with `allow_anonymous false` still ahead of it.
 
    Authentication says who a client is; only the ACL says whose relays it may command. Both halves
    were verified against the live broker with QoS-1 publishes, since **a denied QoS-0 publish is
@@ -684,26 +685,26 @@ locks you out of your own greenhouse at 2 a.m. In priority order:
 
 ## The broker-login helper
 
-A box that joins needs its own broker login, made by the leader while it runs. The broker's admin
+A machine that joins needs its own broker login, made by the leader while it runs. The broker's admin
 login can make any login with any role, so it stays root's alone, in
 `/etc/tempestas/broker-admin.options`, `0600 root`. **The server never holds it.** It asks a narrow
 root helper instead, the same shape as the upgrade unit: a request file in a folder only the
 `tempestas` user and root can write, a path unit, and a oneshot service. How it runs is in
-[Packages](Infrastructure/Packages.md#making-a-boxs-login-while-the-leader-runs).
+[Packages](Infrastructure/Packages.md#making-a-machines-login-while-the-leader-runs).
 
-The helper does exactly three things, for one named box: make a login, replace its password, or
-remove it, as a node's login with the box's own `tempestas-node-<box>` role, or as a follower
-server's `<box>-server` login with the shared, read-only `tempestas-follower-server` role.
+The helper does exactly three things, for one named machine: make a login, replace its password, or
+remove it, as a node's login with the machine's own `tempestas-node-<name>` role, or as a follower
+server's `<name>-server` login with the shared, read-only `tempestas-follower-server` role.
 
 It refuses, and changes nothing in the broker, when:
 
 - **the kind is anything but `node` or `follower`**, so no request can ask for the leader server's
   role, the admin role or any other;
-- **the box's name is not lower-case letters, digits and `-`**, at most 63 characters, or **is or
+- **the machine's name is not lower-case letters, digits and `-`**, at most 63 characters, or **is or
   begins with `tempestas`**, which covers `tempestas-admin`, `tempestas-server` and a follower
   `tempestas` whose login would be `tempestas-server`, or **ends in `-server`**, which a follower's
   login uses;
-- **the login is this box's own**: its agent's or its server's, which only its install changes;
+- **the login is this controller's own**: its agent's or its server's, which only its install changes;
 - **make finds the login already there**, unless the request is to replace it, and **replace or
   remove finds none**;
 - **the login holds any role or group but its kind's**, so a login made by hand with more rights
@@ -711,7 +712,7 @@ It refuses, and changes nothing in the broker, when:
 - **the role holds any permission but its kind's**, so a role widened by hand never reaches a new
   login, though one an older release made with fewer is filled in, or **a node's role is held by
   any other client or group**, so it is never shared or deleted from under them;
-- **the box does not lead on its own broker**, or that broker was set up by hand;
+- **the controller does not lead on its own broker**, or that broker was set up by hand;
 - **the request is not one plain file of one printable line** in the expected form, at most 256
   bytes. It is moved out of the `tempestas` user's folder before it is read, so it cannot be
   swapped as the helper reads it.
@@ -726,16 +727,16 @@ the `tempestas` user alone, and the server deletes it as soon as it has read it.
 log line carries it. The bench's `leak-check` looks for every password it was handed in the
 journal and `/var/log` after a run.
 
-## Add box's join codes
+## Join codes
 
-[Add box](Web%20App.md#adding-a-box) makes a one-time code on the leader, and a new box exchanges
+[Add box](Web%20App.md#adding-a-machine) makes a one-time code on the leader, and a new machine exchanges
 it at `POST /api/boxes/join` for its own broker login. A stranger who got a login could publish as
-that box, so:
+that machine, so:
 
 - **Only the leader makes or exchanges a code**, and the hub passes neither request. There is no
-  write token yet, so on the LAN anyone who can open the dashboard can add a box, as they can admit
+  write token yet, so on the LAN anyone who can open the dashboard can add a machine, as they can admit
   a node.
-- **A code is 60 bits from a cryptographic source**, works once, for the one box named when it was
+- **A code is 60 bits from a cryptographic source**, works once, for the one machine named when it was
   made, and for 15 minutes. `TEMPESTAS_JOIN_CODE_LIFETIME_SECONDS` can shorten that for a test,
   never lengthen it.
 - **It is claimed by one conditional update**, so two exchanges at once give one login. An
@@ -743,54 +744,55 @@ that box, so:
 - **Unknown, used, cancelled and expired codes get one answer**, `403 JOIN_CODE_REFUSED`, and an
   address gets ten exchanges a minute before `429`, so guessing learns nothing.
 - **The login is made at the exchange, never when the code is made.** An unused, expired or
-  cancelled code leaves the broker as it was. Cancelling a box that used its code but never said
+  cancelled code leaves the broker as it was. Cancelling a machine that used its code but never said
   hello removes its login.
-- **A login no box connects with is removed.** A box has 15 minutes from using its code to say
-  hello; then the leader removes the login and the box needs a new code. The leader looks again
-  after a restart, and first gives every box 90 s to say hello.
+- **A login no machine connects with is removed.** A machine has 15 minutes from using its code to say
+  hello; then the leader removes the login and the machine needs a new code. The leader looks again
+  after a restart, and first gives every machine 90 s to say hello.
   `TEMPESTAS_UNUSED_LOGIN_LIFETIME_SECONDS` can shorten the 15 minutes for a test, never lengthen
   them.
 - **An exchange takes over a login left under a name no node holds**, such as one whose pending
   node was deleted: its password is replaced, so whoever held the old one is disconnected. From
-  then on the login is the added box's. If the helper took the request and never said how it went,
+  then on the login is the added machine's. If the helper took the request and never said how it went,
   or the server restarted meanwhile, the login under that name is replaced at the next try, and
   removed on cancel or at expiry, even if it was there before.
-- **The login of a name a node holds is replaced only when the owner confirmed it**, as for a box
+- **The login of a name a node holds is replaced only when the owner confirmed it**, as for a machine
   whose card was reflashed. Without that, the name is refused with `409 BOX_NAME_TAKEN`. With it,
   nothing happens to the node until the code is used. Then one call to the helper replaces that one
-  login, which disconnects the old box before the new one has a password, so the two are never both
-  let in; no other box's login is touched. The new box says the old one is offline and clears the
-  relay levels it last reported, since a box cut off this way leaves no last word. **The leader's
-  own node can never be replaced** (`409 LEADERS_OWN_BOX`), and the helper refuses the system's own
-  logins too.
+  login, which disconnects the old machine before the new one has a password, so the two are never both
+  let in; no other machine's login is touched. The new machine says the old one is offline and
+  clears the relay levels it last reported, since a machine cut off this way leaves no last word.
+  **The leader's own node can never be replaced** (`409 LEADERS_OWN_BOX`), and the helper refuses
+  the system's own logins too.
 - **The code is shown once and the password is handed out once.** The database keeps the code's
   SHA-256 digest, until it is used; the password is kept nowhere on the leader. Neither is in a log
   line, a socket event or any `GET`, all of which a hub viewer could otherwise read.
-- **Only a box whose code was exchanged is admitted at its first hello**, with no zone. Any other
+- **Only a machine whose code was exchanged is admitted at its first hello**, with no zone. Any other
   new node still arrives pending, and an existing node's status never changes, but for a node the
-  added box replaces: its next hello admits it, unless it is disabled, which it then stays.
-- **Joining moves no relay.** It claims no line, creates no device and sends no configuration. A box
-  that replaces a node keeps the node's zone, devices, readings and calibration on the leader, and
-  holds none of its lines until a person sends the configuration.
+  added machine replaces: its next hello admits it, unless it is disabled, which it then stays.
+- **Joining moves no relay.** It claims no line, creates no device and sends no configuration. A
+  machine that replaces a node keeps the node's zone, devices, readings and calibration on the
+  leader, and holds none of its lines until a person sends the configuration.
 
 [../tools/check-join-code.sh](../tools/check-join-code.sh) shows all of this by direct calls, and
 [../tools/check-server-deb.sh](../tools/check-server-deb.sh) shows it with the real helper and
 Mosquitto. [../tools/check-join-command.sh](../tools/check-join-command.sh) shows it from the new
-box's side, with a leader installed from the packages.
+machine's side, with a leader installed from the packages.
 
-**What the join command does to a box**, in [this order](Infrastructure/Packages.md#joining-with-one-command):
+**What the join command does to a machine**, in [this order](Infrastructure/Packages.md#joining-with-one-command):
 
-- **It changes nothing on a box that leads, that has an `agent.toml`, or that already runs with a
-  leader's configuration.** Taking such a box over would leave two leaders, or relays nobody
+- **It changes nothing on a machine that leads, that has an `agent.toml`, or that already runs with a
+  leader's configuration.** Taking such a machine over would leave two leaders, or relays nobody
   supervises.
 - **It trusts the release key only when it is the one the script names**, and installs only what
-  that key signed. A key already on the box that differs stops it.
+  that key signed. A key already on the machine that differs stops it.
 - **The code is spent last**, once the agent is installed and its settings file can be written, so
   a failure before that costs nothing but pasting the command again.
-- **The box writes only `agent.env`**, mode 0600 and root's, in one rename. The password is never an
-  argument, printed or logged. The code is an argument of the one line a person pastes, so it stays
-  in the shell's history and in `sudo`'s log. While the command runs, any user of that box can also
-  read it in the process list. It works until the exchange at the end spends it, or it expires.
+- **The machine writes only `agent.env`**, mode 0600 and root's, in one rename. The password is
+  never an argument, printed or logged. The code is an argument of the one line a person pastes, so
+  it stays in the shell's history and in `sudo`'s log. While the command runs, any user of that
+  machine can also read it in the process list. It works until the exchange at the end spends it, or
+  it expires.
 
 ⚠ **The code and the broker password cross the LAN in clear**, the code in the join command's
 request and the password in its answer, as every MQTT login on the plain listener already does.
@@ -800,9 +802,9 @@ security against someone already on it.
 
 ⚠ **The join command itself comes over the same plain HTTP as the release key it checks.** So the
 check catches a wrong or damaged key, not someone who can change both on the way. After that, what
-a box installs is protected by the signed apt index. On a LAN you do not trust, install the
-[keyring package by hand](Infrastructure/Packages.md#installing-it-on-a-box) first: the command then
-stops if its key is not that one.
+a machine installs is protected by the signed apt index. On a LAN you do not trust, install the
+[keyring package by hand](Infrastructure/Packages.md#installing-it-on-a-machine) first: the command
+then stops if its key is not that one.
 
 ## The hub's way in from the internet
 
@@ -867,9 +869,9 @@ leader answers can set a cookie on the site.
 the policy in [Hub](Infrastructure/Hub.md#the-tailnet) grants `tag:hub` only `tcp:7000` on the
 leader of each site it serves: not the broker on 1883, not SSH, not Postgres, not the apt mirror.
 Nothing may reach `tag:hub`. The policy's own tests refuse to save a change that breaks either half.
-The policy is changed by hand: after `remove-site`, the retired box's grant stays until the owner
-[takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves to the
-test's `deny`. Until then only the hub's own code keeps it from that box.
+The policy is changed by hand: after `remove-site`, the retired leader's grant stays until the
+owner [takes it out](Infrastructure/Hub.md#taking-a-site-out-of-the-policy), and its `:7000` moves
+to the test's `deny`. Until then only the hub's own code keeps it from that leader.
 
 **The hub's own health read only looks, and carries nobody.** Every few minutes, when its owner
 presses Check again, and before it takes an upgrade, the hub asks each leader `GET /api/health` on
@@ -905,13 +907,13 @@ Caddyfile, checks the leader's log for the refused change, and removes a site.
 ### An upgrade asked for by the hub
 
 The hub's owner can upgrade it from [its System page](Infrastructure/Hub.md#the-system-page). On
-tempestas.app that reaches no greenhouse. On a box that also runs a controller, the release moves
-every tempestas package there, so the server and this box's agent restart, and relays go to their
+tempestas.app that reaches no greenhouse. On a machine that also runs a controller, the release moves
+every tempestas package there, so the server and this machine's agent restart, and relays go to their
 fail-safe levels as for any upgrade. The hub gains no way to switch anything:
 
 - **The controller's guard holds.** The hub reads `GET /api/devices` from the controller on its own
-  box, at `127.0.0.1`, and refuses while a `lights` device is on. A controller that is installed but
-  does not answer refuses too, since a light might be on. It sends that controller nothing else.
+  machine, at `127.0.0.1`, and refuses while a `lights` device is on. A controller that is installed
+  but does not answer refuses too, since a light might be on. It sends that controller nothing else.
 - **It leaves a request, and starts nothing.** Its user may write the request folders of the upgrade
   unit and the mirror and nothing else of theirs. The folders are sticky, so it cannot replace or
   remove a request the server left. The unit takes only a whole release from the hub's user, never
@@ -923,7 +925,7 @@ fail-safe levels as for any upgrade. The hub gains no way to switch anything:
 
 Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),
 [upgrade-guard.spec.ts](../apps/hub/src/app/system/upgrade-guard.spec.ts) and
-[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), and on a box under systemd by
+[hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), and on a machine under systemd by
 [check-hub-deb.sh](../tools/check-hub-deb.sh), beside a running server, and
 [check-upgrade-deb.sh](../tools/check-upgrade-deb.sh).
 
@@ -941,11 +943,11 @@ on its own:
 
 1. **Every process knows its name.** `TEMPESTAS_ENVIRONMENT` holds it: lowercase letters, digits
    and hyphens, starting with a letter, at most 32 characters. Unset means `production`, so every
-   box configured before environments existed is unchanged. The server, the Linux agent
+   machine configured before environments existed is unchanged. The server, the Linux agent
    (`TEMPESTAS_ENVIRONMENT` or `environment` in `agent.toml`) and the MicroPython agent
    (`ENVIRONMENT` in `settings.py`) all read it. The server and the Linux agent refuse an invalid
    name at startup rather than guess. Real or virtual is decided from the name alone, with no
-   second flag that could disagree with it, so a real box misnamed `prod` is virtual and fails
+   second flag that could disagree with it, so a real machine misnamed `prod` is virtual and fails
    safe: its server refuses its broker and its agent refuses its GPIO.
 2. **A virtual server starts only on its own broker.** Before its real connection, a virtual
    server opens a separate probe with **no will and no publish**, subscribes to the retained
@@ -1017,7 +1019,7 @@ on its own:
    server or agent whose environment is `production`, set or unset, **refuses to start** with that
    setting, before it ever reads the world, because command lifetimes, heartbeat timeouts and stale
    windows are judged by that clock. Refusing rather than ignoring matches an invalid name: a real
-   box carrying a sandbox's setting is misconfigured and should say so at its deploy. A virtual
+   machine carrying a sandbox's setting is misconfigured and should say so at its deploy. A virtual
    server or agent that cannot read the world's clock at startup refuses to start too, rather than
    run on the host's time beside processes that follow the world. Once started, each polls the
    world's `GET /clock` every 5 s, carries on from its last reading while the world is away, and
@@ -1032,7 +1034,7 @@ on its own:
    copy of a production node's block in the virtual broker's ACL only.
 9. **Only a virtual environment replays a recording.** A replay's readings are recorded, so they
    do not answer its relays, and its pages say so. A server refuses to start with
-   `TEMPESTAS_REPLAY=1` when its environment is `production`, so a real box never presents a
+   `TEMPESTAS_REPLAY=1` when its environment is `production`, so a real controller never presents a
    real reading as a recording.
 
 `tools/lib/fake-stack.sh`, behind the PR screenshots and the e2e stack, is **not** a virtual
@@ -1059,7 +1061,7 @@ barely overlap (fan at 30 °C, night heat below 3 °C).
 
 ## Pitfalls
 
-- **The OOM killer is a safety hazard on this box.** It can take out the burner controller. Set
+- **The OOM killer is a safety hazard on this machine.** It can take out the burner controller. Set
   `OOMScoreAdjust=-900` and `MemoryMin=64M` on the sidecar unit, `-500` on Postgres and Mosquitto —
   and never run an Angular dev server or a production build on the Pi.
 - **`LOGLEVEL=DEBUG` must not be permanently settable.** Expose it as a command with a mandatory

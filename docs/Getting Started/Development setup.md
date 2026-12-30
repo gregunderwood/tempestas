@@ -187,7 +187,7 @@ Full dev speed, real hardware, zero Pi RAM cost.
 
 ⚠ **Never run `nx serve` or a production build on the Pi.** VS Code Remote-SSH plus tsserver on an
 Nx monorepo is 1–2 GiB, and an Angular dev server another 1.5–2.5 GiB, against 3.7 GiB total. That
-puts Postgres and the sidecar in reach of the OOM killer, and on this box the OOM killer can take
+puts Postgres and the sidecar in reach of the OOM killer, and on this machine the OOM killer can take
 out the burner controller. It is a safety problem wearing a performance costume.
 
 **Remote-SSH is still fine, scoped:** open `apps/agent-linux/` as the Remote-SSH folder rather than the

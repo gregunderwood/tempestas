@@ -228,9 +228,9 @@ policy applied and is never recorded.
   that first evaluation. The server ingests the readings too, so nothing could have been learned
   while it was down, and the period includes the downtime.
 - **The leader alone writes.** Only the leader evaluates, so only it held anything. A follower asked
-  to evaluate by hand records nothing. Each box keeps its own database (see
-  [Multi-Controller](../Multi-Controller.md)), and a box that boots as a follower closes any period
-  it left open while it led, at its boot, because it holds nothing now; a follower's report
+  to evaluate by hand records nothing. Each controller keeps its own database (see
+  [Multi-Controller](../Multi-Controller.md)), and a controller that boots as a follower closes any
+  period it left open while it led, at its boot, because it holds nothing now; a follower's report
   therefore lists only what it held while it led.
 - **An invalid `rules_config` leaves a period open.** A zone whose config stops parsing during an
   outage is not evaluated, so its open period stays "Still stale" until the config is fixed, even

@@ -2,13 +2,13 @@
 
 ## What it is
 
-The plan for running tempestas on **both** greenhouse boxes — elantris at the entrance and
+The plan for running tempestas on **both** greenhouse controllers — elantris at the entrance and
 `taldain`, the Pi 5 at the far end — so each owns its own hardware, keeps its
 own history, serves its own UI, and can take over the other's job.
 
 > [!note] Status
-> Designed, not built. Today the two boxes run separate systems on separate buses, each its own leader,
-> until elantris [joins taldain's](Rebuilding%20the%20greenhouse.md). The one prerequisite — epoch fencing — is a gap in the agent today.
+> Designed, not built. Today the two controllers run separate systems on separate buses, each its
+> own leader, until elantris [joins taldain's](Rebuilding%20the%20greenhouse.md). The one prerequisite — epoch fencing — is a gap in the agent today.
 
 ## What is actually at each end
 
@@ -28,13 +28,14 @@ Four things fall out of that table, and each one shapes the design:
 
 - **The far end has no spare capacity worth planning around.** Four board channels: two for
   the HPS lights and fans, one dark (BCM 16) and one empty — plus the MH light, already off-board on its own relay module. A failover story in which elantris's CO2 generator gets re-driven from the far end is not
-  physically available — nothing is wired between them. Failover means _the other box keeps running
-  its own loads_, not that either can assume the other's wiring.
+  physically available — nothing is wired between them. Failover means _the other controller keeps
+  running its own loads_, not that either can assume the other's wiring.
 - **The CO2 channel at the far end goes dark, and stays wired.** CO2 is on elantris, so BCM 16
   keeps its relay and has lost its job. Leaving a de-energised channel in place is cheaper than
   rewiring, but it is exactly the sort of thing that gets rediscovered in two years by somebody
   who assumes it still works.
-- **Each box holds history the other does not.** Which is an argument for per-box databases.
+- **Each controller holds history the other does not.** Which is an argument for per-controller
+  databases.
 - **The far end mixes relay polarities.** Its HPS lights are active-LOW through the board, its MH
   light active-HIGH through a separate module. Device rows carry `onLevel` individually for exactly
   this reason, and provisioning config as code has to preserve it per device — a board-wide default
@@ -81,7 +82,7 @@ This is why the rest of the design can be simple.
 
 ## The database is a historian, not the source of truth
 
-The instinct is to replicate Postgres so either box can take over. Don't — that turns one hard
+The instinct is to replicate Postgres so either controller can take over. Don't — that turns one hard
 problem into two. Ask instead what **control** actually needs, and where it already lives:
 
 | What                                  | Where it belongs                                                                            |
@@ -90,17 +91,17 @@ problem into two. Ask instead what **control** actually needs, and where it alre
 | Current relay state                   | already on the bus — retained `gpio/state`                                                  |
 | Latest readings                       | already on the bus                                                                          |
 | Anti-short-cycle timestamps           | the only genuinely shared operational state — see below                                     |
-| Reading history, stats                | per box, and needs no agreement at all                                                      |
+| Reading history, stats                | per controller, and needs no agreement at all                                               |
 
-A box's history is not a cache to be rebuilt from a leader. Any design that makes one database
-authoritative has to answer what happens to the other box's history each time leadership moves.
-Per-box historians make the question disappear. And history kept on one box only is lost with it: the
-legacy app's year of readings went when its box was reimaged on 2026-11-22.
+A controller's history is not a cache to be rebuilt from a leader. Any design that makes one database
+authoritative has to answer what happens to the other controller's history each time leadership moves.
+Per-controller historians make the question disappear. And history kept on one controller only is
+lost with it: the legacy app's year of readings went when its machine was reimaged on 2026-11-22.
 
-**Both boxes ingest everything, always. Only the leader commands.** A follower is fully subscribed,
-persisting every reading and tracking every `gpio/state`, so it is never behind — takeover is
-instant because there is nothing to catch up on. Two independent historians that happen to agree,
-rather than one replicated one that has to.
+**Both controllers ingest everything, always. Only the leader commands.** A follower is fully
+subscribed, persisting every reading and tracking every `gpio/state`, so it is never behind —
+takeover is instant because there is nothing to catch up on. Two independent historians that happen
+to agree, rather than one replicated one that has to.
 
 The exception is the interlock. `onAt`/`offAt` drive the 300 s minimum-off, and a successor that
 does not know when the burner last stopped could relight it too soon. Two options, in preference
@@ -113,33 +114,33 @@ order:
 ## Configuration: two tiers, split by who can know
 
 > [!note] This replaces an earlier answer
-> This document used to say config lived **in the repo**, provisioned to both boxes. That was
+> This document used to say config lived **in the repo**, provisioned to both controllers. That was
 > dodging the problem, not solving it: it means a deploy to two machines to change a CO2 setpoint
 > from 1500 to 1450 ppm, for a value that wants tuning seasonally. The intent is a UI that creates
 > zones, assigns nodes, configures devices and writes rules.
 
 The difficulty is that config then has **two legitimate writers with different rights**, and the
-split is not a preference — it follows from what each box is physically able to know.
+split is not a preference — it follows from what each controller is physically able to know.
 
-| Tier          | Holds                                      | Written by                           | Why it must be that way                                                                  |
-| ------------- | ------------------------------------------ | ------------------------------------ | ---------------------------------------------------------------------------------------- |
-| **Inventory** | What exists and how to reach it            | **Each box, for what it can reach**  | Only the box holding a Zigbee dongle can enumerate its own paired devices                |
-| **Policy**    | Zones, roles, thresholds, schedules, rules | **The leader only**, fenced by epoch | Anything that can energise something needs one writer, and the epoch already provides it |
+| Tier          | Holds                                      | Written by                                 | Why it must be that way                                                                  |
+| ------------- | ------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| **Inventory** | What exists and how to reach it            | **Each controller, for what it can reach** | Only the controller holding a Zigbee dongle can enumerate its own paired devices         |
+| **Policy**    | Zones, roles, thresholds, schedules, rules | **The leader only**, fenced by epoch       | Anything that can energise something needs one writer, and the epoch already provides it |
 
-Both tiers are published as **versioned retained documents** and materialised by every box into its
-own Postgres. Neither is merged: ownership partitions the keyspace, so there is no conflict to
+Both tiers are published as **versioned retained documents** and materialised by every controller
+into its own Postgres. Neither is merged: ownership partitions the keyspace, so there is no conflict to
 resolve and no merge semantics to define.
 
 ### Single writer, not single holder
 
-The point that is easy to misread. **Every box holds a complete, current copy of the policy at all
-times** — the leader is merely the only one allowed to _change_ it. Promotion therefore involves no
-setup and no catch-up: the successor already has the policy, in two independent places.
+The point that is easy to misread. **Every controller holds a complete, current copy of the policy
+at all times** — the leader is merely the only one allowed to _change_ it. Promotion therefore
+involves no setup and no catch-up: the successor already has the policy, in two independent places.
 
 1. **Retained on its own broker.** Brokers are bridged, so the document sits on the local mosquitto.
 2. **Materialised in its own Postgres**, applied version by version as it arrived.
 
-A follower's UI shows policy read-only and says so — _"following elantris — promote this box to
+A follower's UI shows policy read-only and says so — _"following elantris — promote this controller to
 edit"_ — rather than silently accepting edits it cannot publish.
 
 ### Publish the whole document, not per-entity topics
@@ -167,12 +168,12 @@ per device"_ a schema constraint rather than a rule somebody has to remember.
 
 Promoting the far end hands over every rule and threshold intact. It does **not** hand over:
 
-- **Devices wired to the box that is gone.** The CO2 generator is on elantris's relay 6 / BCM 5.
+- **Devices wired to the controller that is gone.** The CO2 generator is on elantris's relay 6 / BCM 5.
   A successor has authority over it and no copper to it.
 - **A pinned sensor source.** `"sensor": { "source": "node:elantris" }` on the burner's rule dangles.
   [Safety](Safety.md) rule 4 turns the missing reading into `+Infinity`, so the burner stays off —
   it fails safe, but it fails _silently useless_. Make that degrade loudly.
-- **Radio-bound devices.** Paired to one box's dongle, gone with it.
+- **Radio-bound devices.** Paired to one controller's dongle, gone with it.
 - **Sensor calibrations.** Offsets are written on the leader only and are not copied to a follower,
   so after a promotion the rules act on **uncalibrated** readings until each offset is set again on
   the new leader. A probe calibrated down by 0.3 °C then reads 0.3 °C warm, the direction that runs
@@ -183,17 +184,17 @@ Promoting the far end hands over every rule and threshold intact. It does **not*
 Which is why the device row should record its **reachability class**, because it decides what
 failover can even mean:
 
-| Class                | Example                   | Commandable by                 | On failover                                                         |
-| -------------------- | ------------------------- | ------------------------------ | ------------------------------------------------------------------- |
-| **Pin**              | relay 6 · BCM 5           | only its own node              | Node keeps driving it; control moves, wiring does not               |
-| **Broker-reachable** | Tasmota / ESPHome plug    | any box that reaches a broker  | Clean — but `issuedBy` does not exist, so the ACL is the only guard |
-| **Radio-bound**      | Zigbee / BLE via a dongle | only the box holding the radio | **None.** A per-device single point of failure                      |
+| Class                | Example                   | Commandable by                        | On failover                                                         |
+| -------------------- | ------------------------- | ------------------------------------- | ------------------------------------------------------------------- |
+| **Pin**              | relay 6 · BCM 5           | only its own node                     | Node keeps driving it; control moves, wiring does not               |
+| **Broker-reachable** | Tasmota / ESPHome plug    | any controller that reaches a broker  | Clean — but `issuedBy` does not exist, so the ACL is the only guard |
+| **Radio-bound**      | Zigbee / BLE via a dongle | only the controller holding the radio | **None.** A per-device single point of failure                      |
 
 With that recorded, promotion can state plainly which devices the operator is _not_ getting.
 
 ### Foundations to lay before there are rows
 
-Cheap now, expensive later, and all of them matter even with a single box:
+Cheap now, expensive later, and all of them matter even with a single controller:
 
 1. **Split config from runtime state on `devices`.** `onAt`/`offAt` change every cycle and sit on the
    same row as `gpio`, `onLevel` and `role`. Config cannot be replicated until they are separated.
@@ -203,7 +204,7 @@ Cheap now, expensive later, and all of them matter even with a single box:
 3. **Record reachability class and owner** per device, per the table above.
 4. **Treat a device's own dead-man as _verified_ config.** It is the only layer that survives a
    partition, and a factory reset clears it silently. Config must be reconciled
-   against the device, not merely replicated between boxes.
+   against the device, not merely replicated between controllers.
 5. **Inventory is not devices.** A discovered thing is a proposal until adopted.
 6. **Verify `onLevel` by driving it, not by typing it.** It is the field that lights the MH lamp if
    wrong. A device with `supportsReadback` can confirm itself, so the config discovery wrote is also
@@ -244,21 +245,21 @@ What a follower's server does today, in `MqttHardwareService`:
   announces `online`, and may drop its samples until then. See
   [MQTT Contract](Infrastructure/MQTT%20Contract.md#payloads).
 - **Promotion and demotion are a restart with the other `CONTROLLER_ROLE`.** The role is read once
-  at boot. A promoted box connects as leader and announces `online`. A demoted box stops as leader,
-  so its last word is a truthful `offline`, and comes back as a follower that leaves the topic
-  alone: it does not clear it, because it cannot tell whether the retained status is already a
-  new leader's `online`. So demote before promoting: the other way round, the old leader's
+  at boot. A promoted controller connects as leader and announces `online`. A demoted controller
+  stops as leader, so its last word is a truthful `offline`, and comes back as a follower that
+  leaves the topic alone: it does not clear it, because it cannot tell whether the retained status
+  is already a new leader's `online`. So demote before promoting: the other way round, the old leader's
   shutdown `offline` covers the new leader's `online` until the new leader next reconnects.
 - **It refuses `setPin`, `sendUpdate`, `sendNodeConfig` and `sendReboot` locally** with
   `CONTROLLER_IS_FOLLOWER`. The node would deny the command anyway, but as a `CONTROLLER_CONFLICT`
   alarm, and a click on a follower's UI must not manufacture a real incident signal.
 - **It says so to browsers**, from `RulesService`: `system:status` carries `isLeading: false`
-  from boot, and `leaderName`, the host its `MQTT_URL` names. Its pages say which box leads and
+  from boot, and `leaderName`, the host its `MQTT_URL` names. Its pages say which controller leads and
   [offer no change](Web%20App.md#on-a-follower).
 
 ### A follower's server refuses every change
 
-Without this, a change made at a follower would alter only that box's own database and the
+Without this, a change made at a follower would alter only that controller's own database and the
 greenhouse would never hear of it, while the page said it worked.
 
 `LeaderOnlyGuard`
@@ -270,9 +271,9 @@ it refuses nothing.
 - **A new endpoint is covered without anyone listing it.** A handler is let through only when it is
   marked `@ChangesOnlyThisBox()`.
 - **Two handlers are marked**: `POST /api/system/upgrade` and `POST /api/system/sync-now`, because
-  they act on the box they are sent to and each box is upgraded on its own. An upgrade still
-  restarts that box's agent, which drops the relays it claims to their fail-safe levels, and its
-  lights check knows only the devices in that box's own database: see
+  they act on the controller they are sent to and each controller is upgraded on its own. An upgrade
+  still restarts that controller's agent, which drops the relays it claims to their fail-safe
+  levels, and its lights check knows only the devices in that controller's own database: see
   [Safety](Safety.md#commands-come-from-the-leader-only).
   [changing-endpoints.spec.ts](../apps/server/src/app/changing-endpoints.spec.ts) finds every
   changing route of the real `AppModule`, expects each refused, and pins those two, so an exemption
@@ -284,20 +285,20 @@ it refuses nothing.
 - **The refusals in `MqttHardwareService` and the services stay behind it**, as a second layer.
 
 ⚠ **A follower records readings only from nodes already admitted in its own database**, because
-admission is not copied from the leader yet and a follower cannot admit. A box that is to follow
+admission is not copied from the leader yet and a follower cannot admit. A controller that is to follow
 needs its nodes admitted while it still leads.
 
 That is enough for "take over if wanted", it cannot split-brain, and it needs no consensus library.
 Automatic failover can come later, and when it does the honest way to get it is a **third witness**
-— a Mac, or a cheap third box — not two machines trying to agree.
+— a Mac, or a cheap third machine — not two machines trying to agree.
 
 ## The broker is the real single point of failure
 
-A system has one broker, on its leader. If that box is the thing that dies, there is no bus at all, and
-the other box cannot command anything no matter which of them thinks it is leader. Controller failover
-over a single broker is theatre.
+A system has one broker, on its leader. If that controller is the thing that dies, there is no bus
+at all, and the other controller cannot command anything no matter which of them thinks it is
+leader. Controller failover over a single broker is theatre.
 
-So: **a broker on each box**, bridged for `tempestas/v1/#`, with each agent connecting to its
+So: **a broker on each controller**, bridged for `tempestas/v1/#`, with each agent connecting to its
 **local** broker. A partition then degrades into two halves that each still control their own
 hardware, which is the behaviour worth having. Bridging needs care over retained messages and loop
 prevention, and that is the main new operational risk this design introduces.
@@ -322,18 +323,18 @@ Two consequences:
 - **Calibrate the canopy sensor before any rule is allowed to depend on it.** It was in the state
   elantris was in when it read ~3 °C warm, and a CO2 or temperature threshold read off it then
   would have been enforcing the wrong number.
-- **The unit of leadership may not be the greenhouse at all.** Each box owns its own zone and its
-  own relays by default, and can **assume the other's zone** when asked. The normal case then
+- **The unit of leadership may not be the greenhouse at all.** Each controller owns its own zone and
+  its own relays by default, and can **assume the other's zone** when asked. The normal case then
   involves no election whatsoever, the failure case is a deliberate widening of scope, and it
   matches both the physical layout and the wiring — which, given that nothing is cross-wired
-  between the two boxes, is the only kind of takeover the hardware actually permits.
+  between the two controllers, is the only kind of takeover the hardware actually permits.
 
 ## What this does not replace
 
 > [!warning] Failover is control quality, not life safety
 > Stage A of the [Roadmap](Roadmap.md) — an off-system bimetal thermostat and a small heater at
 > ~2 °C — is the real answer to "the controller died on a January night". It is cheap, depends on
-> no software, and survives a failure that takes out both boxes, the broker and
+> no software, and survives a failure that takes out both controllers, the broker and
 > the network together. Build it first. Every decision here gets less fraught once "don't freeze" is
 > decoupled from "the software is healthy".
 
@@ -344,15 +345,15 @@ Two consequences:
 2. **Calibrate the canopy SCD41**, a prerequisite for trusting anything the far end reports — it
    had no offset set in September. No software needed.
 3. **Schema foundations** — split config from runtime state, make the address re-bindable, record
-   reachability and owner. Single box, no distribution, but everything below depends on it.
+   reachability and owner. Single controller, no distribution, but everything below depends on it.
 4. **Policy as a versioned document** with an append-only change log, written through the UI. Still
-   one box; this is where the repo-config answer is actually replaced.
+   one controller; this is where the repo-config answer is actually replaced.
 5. **Explicit "sync config from leader"** with a visible diff — the manual form of replication, worth
    shipping before the automatic one because it is a few hours' work and the same mental model.
 6. **Follower ingest** — a non-leader still persists readings and tracks pin state.
 7. **Promote / demote**, with the epoch bumped on promotion and a refusal if a higher one is seen.
 8. **Replicate both config tiers as retained documents**; follower UI goes read-only for policy.
-9. **Broker bridging**, once there is a second box to bridge to.
+9. **Broker bridging**, once there is a second controller to bridge to.
 10. Automatic failover with a witness — only if still wanted by then.
 
 ## When to update this file

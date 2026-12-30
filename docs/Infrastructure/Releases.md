@@ -4,9 +4,9 @@
 
 A **release** is a GitHub Release made from a version tag. Pushing `vX.Y.Z` runs the gate, builds
 every package, lists their checksums in `SHA256SUMS`, signs that list with the **release key**, and
-publishes it all. A box trusts a release only when `SHA256SUMS` is signed by that key and every
+publishes it all. A machine trusts a release only when `SHA256SUMS` is signed by that key and every
 package matches it. The key's public half ships in `tempestas-archive-keyring`, which the agent and
-server packages both depend on, so every box that runs tempestas already holds it.
+server packages both depend on, so every machine that runs tempestas already holds it.
 
 These are not the server releases `tools/deploy.sh` makes on elantris; those are in
 [Deploys](Deploys.md).
@@ -16,7 +16,7 @@ These are not the server releases `tools/deploy.sh` makes on elantris; those are
 - [../../.github/workflows/release.yml](../../.github/workflows/release.yml) — the tag, branch-build and pull-request runs
 - [../../tools/build-release.sh](../../tools/build-release.sh) — builds every package into one folder and writes `SHA256SUMS`
 - [../../tools/sign-release.sh](../../tools/sign-release.sh) — signs `SHA256SUMS`, then checks the signature against the committed public key
-- [../../tools/verify-release.sh](../../tools/verify-release.sh) — the check a box runs: the signature, then every file
+- [../../tools/verify-release.sh](../../tools/verify-release.sh) — the check a machine runs: the signature, then every file
 - [../../tools/check-release-tampering.sh](../../tools/check-release-tampering.sh) — proves the check refuses a changed package, a rewritten `SHA256SUMS`, a package it does not list and a changed `Packages`
 - [../../tools/publish-release.sh](../../tools/publish-release.sh) — publishes the signed folder as a draft, verifies the draft as downloaded, then makes it public
 - [../../tools/lib/release-files.sh](../../tools/lib/release-files.sh) — the file and key names the release scripts share
@@ -53,7 +53,7 @@ only the file's; dpkg reads the version from inside the package.
 The agent package carries the agent's contract version, not the product version, as
 [Packages](Packages.md) describes. The notes are GitHub's, from the pull requests merged since the
 last final release, so `v0.2.0`'s notes include what its release candidates had. A release that
-needs more said, such as how a box on the last release moves to it, has
+needs more said, such as how a machine on the last release moves to it, has
 `packaging/release-notes/v<version>.md`, which `tools/publish-release.sh` puts ahead of GitHub's
 notes for the release and each of its candidates. The mirror keeps the notes, so the System page
 shows that text too.
@@ -95,21 +95,21 @@ Push the next tag only once the previous release is public. A release's index li
 earlier releases of its kind, so `build` refuses while one of those is tagged but not yet public,
 such as two tags pushed together; run the refused job again once the earlier release is out.
 
-### Checking one on a box
+### Checking one on a machine
 
 ```bash
 gh release download v0.1.0 --dir release-v0.1.0     # or copy the files over
 tools/verify-release.sh release-v0.1.0              # against /usr/share/keyrings/tempestas-archive-keyring.gpg
-tools/verify-release.sh release-v0.1.0 packaging/keyring/tempestas-release-key.asc   # a box with no tempestas yet
+tools/verify-release.sh release-v0.1.0 packaging/keyring/tempestas-release-key.asc   # a machine with no tempestas yet
 ```
 
 It needs `gpgv` and coreutils, not `gpg`: it unwraps an armoured key with `base64`. Trixie's apt
-checks signatures with `sqv`, so a minimal trixie box may lack `gpgv`; the keyring package depends
+checks signatures with `sqv`, so a minimal trixie machine may lack `gpgv`; the keyring package depends
 on it, and the script names it when it is missing. It stops with `REFUSED:` and a non-zero exit
 when the signature or a listed file does not match, or a `.deb` in the folder is not listed, since
 an install of `./*.deb` would take that too. When the release has an apt index it also checks
 `InRelease` against the key, `Packages` against `InRelease`, and that every package is in
-`Packages`. The first install on a box has no key to check
+`Packages`. The first install on a machine has no key to check
 against yet, so it trusts the one in this repository.
 
 ### A branch build
@@ -117,7 +117,7 @@ against yet, so it trusts the one in this repository.
 **Actions → Release → Run workflow** on any branch builds the same packages, versioned as a dev
 build (`0.1.0+4.g1a2b3c4`), and keeps them as the `packages-<commit>` workflow artifact for 14
 days. They are unsigned:
-only a tag is signed. Install them on a bench box such as taldain by hand.
+only a tag is signed. Install them on a bench machine such as taldain by hand.
 
 ### Pull requests
 
@@ -156,24 +156,24 @@ repository-wide key.
 token bypasses the ruleset. A required reviewer on the `release` environment would make every
 signing wait for a person's approval in the Actions page.
 
-**A pre-release is signed by the same key**, so a box that checks signatures trusts it as much as
+**A pre-release is signed by the same key**, so a machine that checks signatures trusts it as much as
 a final release. Whatever installs releases takes only final ones unless told otherwise: the
 [Apt Mirror](Apt%20Mirror.md) serves pre-releases only with `TEMPESTAS_MIRROR_PRERELEASES=yes`.
 
 `sign-release.sh` checks every signature against the committed public half before publishing, so a
-secret that does not match the key the boxes trust stops the release.
+secret that does not match the key the machines trust stops the release.
 
 ## Pitfalls
 
-- **Replacing the key strands every box.** A box trusts only the key its keyring package holds, so
-  a release signed by a new key is refused until the box installs a keyring with both. The script
-  refuses to run while the public half exists.
+- **Replacing the key strands every machine.** A machine trusts only the key its keyring package
+  holds, so a release signed by a new key is refused until the machine installs a keyring with both.
+  The script refuses to run while the public half exists.
 - **gpgv reads only a binary keyring.** The keyring package holds the key dearmoured; the
   verify script dearmours an `.asc` itself. apt's `signed-by=` takes either.
 - **Two packages cannot install the same file.** dpkg refuses even an identical one, and elantris
   installs both the agent and the server. That is why the key is a package of its own.
 - **GitHub renames some characters in an uploaded file's name**, `~` to `.` among them, and the
-  signed `SHA256SUMS` must list the names a box downloads. `build-release.sh` names the packages
+  signed `SHA256SUMS` must list the names a machine downloads. `build-release.sh` names the packages
   as GitHub serves them and refuses any other unusual character; the publish step checks the
   draft as downloaded, so a mismatch never goes public.
 - **A stale Nx daemon writes the server a lock with only its direct dependencies.** After
@@ -184,5 +184,5 @@ secret that does not match the key the boxes trust stops the release.
 
 ## When to update this file
 
-When a release gains or loses a file, when the key or how it is kept changes, or when what a box
+When a release gains or loses a file, when the key or how it is kept changes, or when what a machine
 runs to check a release changes.

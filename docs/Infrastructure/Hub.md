@@ -3,8 +3,8 @@
 ## What it is
 
 The hub is the app at `tempestas.app`: the one place to sign in and open the sites you have been
-given, read-only. Every release also carries it as the `tempestas-hub` package, which any box
-installs from its apt source ([On a box of your own](#on-a-box-of-your-own)). It is two apps in
+given, read-only. Every release also carries it as the `tempestas-hub` package, which any machine
+installs from its apt source ([On a machine of your own](#on-a-machine-of-your-own)). It is two apps in
 this monorepo:
 
 - **`apps/hub`**, NestJS with its own PostgreSQL database. It signs people in, keeps their
@@ -33,7 +33,7 @@ The proxy is the system's first route from the internet, and
 - [../../apps/hub/src/app/sites/sites-feed.ts](../../apps/hub/src/app/sites/sites-feed.ts): the hub's own socket, which pushes each person their sites list
 - [../../apps/hub/src/app/system/hub-system.service.ts](../../apps/hub/src/app/system/hub-system.service.ts): what the hub runs and can move to, and the one place an upgrade is asked for
 - [../../apps/hub/src/app/system/upgrade-guard.ts](../../apps/hub/src/app/system/upgrade-guard.ts): which sites hold an upgrade up, and why
-- [../../apps/hub/src/app/system/upgrade-path.ts](../../apps/hub/src/app/system/upgrade-path.ts): where releases come from and who installs them, as [a box](../../apps/hub/src/app/system/box-upgrade-path.ts) or [a container](../../apps/hub/src/app/system/nuwa-upgrade-path.ts) does it
+- [../../apps/hub/src/app/system/upgrade-path.ts](../../apps/hub/src/app/system/upgrade-path.ts): where releases come from and who installs them, as [a machine](../../apps/hub/src/app/system/box-upgrade-path.ts) or [a container](../../apps/hub/src/app/system/nuwa-upgrade-path.ts) does it
 - [../../tools/mark-hub-staged.sh](../../tools/mark-hub-staged.sh): tells every hub in a container that a release is ready to install
 - [../../apps/hub/src/app/proxy/viewer-rule.ts](../../apps/hub/src/app/proxy/viewer-rule.ts): the only requests a viewer may send a leader
 - [../../apps/hub/src/app/proxy/site-request-handler.ts](../../apps/hub/src/app/proxy/site-request-handler.ts): everything on a site's subdomain, in order
@@ -104,10 +104,10 @@ URLs. A site's subdomain gets its own cookie from a single-use ticket instead; s
 
 ### Sites and grants
 
-A site is a slug, which becomes its subdomain, a display name and its leader's tailnet address.
-The owner enters each one from a shell. A grant gives one invited person one role on one site,
-and the only role is `viewer`: the `site_grants` table refuses any other, as does the API. Nobody
-can change anything at a site through the hub; the owner does that over Tailscale directly.
+The hub keeps each site as a slug, which becomes its subdomain, a display name and its leader's
+tailnet address. The owner enters each one from a shell. A grant gives one invited person one role
+on one site, and the only role is `viewer`: the `site_grants` table refuses any other, as does the
+API. Nobody can change anything at a site through the hub; the owner does that over Tailscale directly.
 
 - **Every grant and revoke** writes a line to `site_grant_events`, in the same transaction, with
   who did it and when. Revoking deletes the live grant and any unredeemed ticket for that person
@@ -124,14 +124,14 @@ can change anything at a site through the hub; the owner does that over Tailscal
 
 ### Removing a site
 
-For a box that is retired, or about to be purged and installed as something else. `remove-site`
+For a leader that is retired, or about to be purged and installed as something else. `remove-site`
 runs where `add-site` does, and in this order, so the hub stops asking for the leader before its
 path there closes:
 
 1. **Remove the site from the hub.**
 
    ```bash
-   sudo tempestas-hub remove-site <slug>                                  # a box's own hub
+   sudo tempestas-hub remove-site <slug>                                  # a machine's own hub
    sudo docker exec tempestas-hub-hub-1 node main.js remove-site <slug>   # tempestas.app's host
    ```
 
@@ -140,7 +140,7 @@ path there closes:
    who could see the site.
 
 2. **Take its path out of the tailnet policy**, for a hub on the tailnet, as
-   [below](#taking-a-site-out-of-the-policy). Until then the hub's host could still reach the box,
+   [below](#taking-a-site-out-of-the-policy). Until then the hub's host could still reach the leader,
    though the hub no longer asks for it.
 
 In one transaction it deletes the site, every grant on it, their history, its unused tickets and its
@@ -187,7 +187,7 @@ none) and, from `release`, the newer release its apt source offers. A shell comm
   leader, which reports its contract but not yet its release, "Version not known · release unknown"
   for one with no version, or "Not seen since 23 Dec, 09:00" for a site the last read did not reach,
   with no version, since one from before it went quiet would read as current. A viewer sees it only
-  for the sites they hold a grant on, and nothing here offers an upgrade: that is started on the box
+  for the sites they hold a grant on, and nothing here offers an upgrade: that is started on the leader
   itself.
 - **An answer that is not a 200, not JSON, over 64 KiB, or a contract that is not `major.minor`**
   counts as not reaching the site. A version that could not be a Debian version is dropped.
@@ -359,12 +359,12 @@ and through a session it has to renew.
 **Only the owner.** Every endpoint answers 401 signed out and 403 to an invited person, and the
 three that act also answer 403 to a page that is not the hub's own, a site's subdomain included:
 
-| Endpoint                       | Answers                                                                           |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `GET /api/system/release`      | what the page shows: `upgrader`, `release`, `blockers`, `siteCheck` and `caution` |
-| `POST /api/system/upgrade`     | 202 once a request for `{ "release": "0.6.0" }` is left, or why it was not        |
-| `POST /api/system/check-sites` | 202 once every site has been read again, or at once when they only just were      |
-| `POST /api/system/sync-now`    | 202 once the box's mirror is asked to sync; 503 in a container, which has none    |
+| Endpoint                       | Answers                                                                            |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| `GET /api/system/release`      | what the page shows: `upgrader`, `release`, `blockers`, `siteCheck` and `caution`  |
+| `POST /api/system/upgrade`     | 202 once a request for `{ "release": "0.6.0" }` is left, or why it was not         |
+| `POST /api/system/check-sites` | 202 once every site has been read again, or at once when they only just were       |
+| `POST /api/system/sync-now`    | 202 once the machine's mirror is asked to sync; 503 in a container, which has none |
 
 **An upgrade never locks a site out.** A release says which contracts its hub serves
 ([above](#the-hubsite-contract)), and the hub reads that range only from the release's
@@ -389,18 +389,18 @@ health afresh before it leaves the request, and answers 409 `UPGRADE_BLOCKED_BY_
 words. It takes only the release on offer, so going back is done from a shell. A site that is gone
 for good holds every upgrade up until it is removed with `remove-site` ([below](#owner-commands)).
 
-**A leader's own System page does not make this check.** On a box that has both, pressing Upgrade
-there moves the hub too, whatever its sites report, so upgrade such a box from the hub's page.
+**A leader's own System page does not make this check.** On a machine that has both, pressing Upgrade
+there moves the hub too, whatever its sites report, so upgrade such a machine from the hub's page.
 
 Where the releases come from, and who installs them, is `HUB_UPGRADER`:
 
-|                    | `tempestas-upgrade`, the default                            | `nuwa`                                                             |
-| ------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------ |
-| The hub runs       | from its package, on a box                                  | in a container, as on tempestas.app                                |
-| Set by             | nothing                                                     | `deploy/hub/docker-compose.release-requests.yml`, in each release  |
-| Reads releases     | from the box's apt source, as a leader does                 | from the project's newest final GitHub Release, every five minutes |
-| Leaves a request   | `<id> release 0.6.0`, for [tempestas-upgrade](Upgrades.md)  | `v0.6.0`, for nuwa on the host                                     |
-| What else restarts | every tempestas package on the box moves to the release too | nothing: the hub, Caddy and its database, on their own host        |
+|                    | `tempestas-upgrade`, the default                                | `nuwa`                                                             |
+| ------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| The hub runs       | from its package, on a machine                                  | in a container, as on tempestas.app                                |
+| Set by             | nothing                                                         | `deploy/hub/docker-compose.release-requests.yml`, in each release  |
+| Reads releases     | from the machine's apt source, as a leader does                 | from the project's newest final GitHub Release, every five minutes |
+| Leaves a request   | `<id> release 0.6.0`, for [tempestas-upgrade](Upgrades.md)      | `v0.6.0`, for nuwa on the host                                     |
+| What else restarts | every tempestas package on the machine moves to the release too | nothing: the hub, Caddy and its database, on their own host        |
 
 - **Both check the signature.** `gpgv` checks the release's `InRelease` against the release key, and
   that file vouches for `Packages`. The hub's image carries `gpgv` and the key for this alone.
@@ -416,8 +416,8 @@ Where the releases come from, and who installs them, is `HUB_UPGRADER`:
   can be pressed again. Left there, it would install whenever the watcher came back, on a site
   check long out of date. A request someone else left, such as `hub-deploy.yml`'s, is not the
   hub's to remove.
-- **On a box that also runs a controller**, the upgrade restarts that too, so the hub keeps the
-  controller's own guard: it reads the devices of the controller on the same box and refuses while
+- **On a machine that also runs a controller**, the upgrade restarts that too, so the hub keeps the
+  controller's own guard: it reads the devices of the controller on the same machine and refuses while
   a light is on, or when the controller does not answer. The page warns that relays go to their
   fail-safe levels. See [Safety](../Safety.md#an-upgrade-asked-for-by-the-hub).
 
@@ -472,9 +472,9 @@ and the newcomer; `--without-grants` leaves the visitor with no grant, as the gr
 expects. It only accepts the redirect addresses it was
 started with, and the hub only allows plain HTTP to an issuer on this machine.
 
-### On a box of your own
+### On a machine of your own
 
-`sudo apt install tempestas-hub` puts a hub on any box, beside a controller or on its own, as
+`sudo apt install tempestas-hub` puts a hub on any machine, beside a controller or on its own, as
 [Packages](Packages.md#the-hub) describes. It serves the LAN and the tailnet on port 7100 and
 serves hub-web's pages itself, so it needs nothing from AWS and no web server in front of it.
 
@@ -484,14 +484,14 @@ Every rule above still holds there, and they decide where sign-in works:
   and `Secure`, which a browser keeps over plain http only on `localhost`. Google, too, accepts a
   plain-http callback on `localhost` alone.
 - So the package sets `HUB_PUBLIC_ORIGIN=http://localhost:7100`, and **people sign in at
-  `http://localhost:7100`**: on the box itself, or from another machine through
-  `ssh -L 7100:127.0.0.1:7100 <box>`. Add `http://localhost:7100/api/auth/callback` to the Google
+  `http://localhost:7100`**: on that machine itself, or from another one through
+  `ssh -L 7100:127.0.0.1:7100 <machine>`. Add `http://localhost:7100/api/auth/callback` to the Google
   client's redirect URIs ([Setting up Google](#setting-up-google)).
 - **Each site opens at `http://<slug>.localhost:7100`**, which browsers send to the same tunnel. A
-  site on the box's own controller is entered at `127.0.0.1`.
+  site on the machine's own controller is entered at `127.0.0.1`.
 - From any other LAN or tailnet address the pages load, but signing in is refused.
 
-Signing in at the box's own address is not built: it needs https on the tailnet, where Tailscale
+Signing in at the machine's own address is not built: it needs https on the tailnet, where Tailscale
 gives no certificate for a site's subdomain, or cookie rules relaxed for the LAN. Public access
 stays with tempestas.app.
 
@@ -514,15 +514,15 @@ read their health every two seconds; the walkthrough stack also builds the dashb
 serve, serves each site at `http://<slug>.localhost:<hub port>`, so a walkthrough can open a site
 through the hub, and hands Playwright the fake leaders' control as `HUB_FAKE_LEADER_CONTROL_URL`
 and the hub's shell commands as `HUB_COMMAND_FILE`. Its hub runs release 0.5.0 on a stand-in host, `tools/lib/stand-in-hub-host.mjs`, which starts as
-tempestas.app's and becomes a box, or starts again with a longer health interval, when a walkthrough
-asks; a stand-in source offers 0.6.0, signed
+tempestas.app's and becomes a machine of its own, or starts again with a longer health interval,
+when a walkthrough asks; a stand-in source offers 0.6.0, signed
 with a throwaway key and no longer serving contract 1.0. The walkthroughs live in
 `apps/web-e2e/src/hub-walkthroughs/`, apart from the controller's, since they record on that
 stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How the captures work is
 in [Showcase](../Showcase.md).
 
-A box's own hub records against the real box instead, through an SSH tunnel and with the owner's
-real Google sign-in: `tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain`, as
+A hub on a machine of your own records against the real machine instead, through an SSH tunnel and
+with the owner's real Google sign-in: `tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain`, as
 [Showcase](../Showcase.md#a-hub-demo-through-a-tunnel) describes.
 
 ### Setting up Google
@@ -561,7 +561,7 @@ a greenhouse leader, and nothing else may sit on that machine.
 
 On the host, Docker Compose runs three containers from `deploy/hub/`. Both images are built from
 the release's signed `tempestas-hub` package, never from source, so tempestas.app runs byte for
-byte what a box on the LAN installs:
+byte what a machine on the LAN installs:
 
 - **`caddy`**: `deploy/hub/caddy-from-release.Dockerfile`, Caddy with `hub-web`'s files taken out
   of the package as static files. It serves them, sends `/api/*` to the hub, and gets the
@@ -687,7 +687,7 @@ it. That holds only when no rule lets
 everyone reach everything, so the policy file must keep neither default allow-all: the
 `{ "src": ["*"], "dst": ["*"], "ip": ["*"] }` grant, nor, in an older tailnet, the
 `{ "action": "accept", "src": ["*"], "dst": ["*:*"] }` entry under `"acls"`. Replace them with the
-grants your own devices and the greenhouse boxes need, none of which may have `*` as its source or
+grants your own devices and the greenhouse machines need, none of which may have `*` as its source or
 name `tag:hub` as a destination. The whole policy then reads:
 
 ```jsonc
@@ -699,7 +699,7 @@ name `tag:hub` as a destination. The whole policy then reads:
     "leader": "<taldain's tailnet IP, the leader today>",
   },
   "grants": [
-    // Your own devices and the greenhouse boxes, among themselves; adjust to what they need.
+    // Your own devices and the greenhouse machines, among themselves; adjust to what they need.
     { "src": ["autogroup:member"], "dst": ["autogroup:member"], "ip": ["*"] },
     // The hub reaches the leader's API and nothing else.
     { "src": ["tag:hub"], "dst": ["leader"], "ip": ["tcp:7000"] },
@@ -728,7 +728,7 @@ policy in one save, here for a site whose alias is `<slug>`:
 ```diff
    "hosts": {
      "leader": "<the leader's tailnet IP>",
-     "<slug>": "<the retired box's tailnet IP>",
+     "<slug>": "<the retired leader's tailnet IP>",
    },
    "grants": [
      { "src": ["tag:hub"], "dst": ["leader"], "ip": ["tcp:7000"] },
@@ -745,10 +745,10 @@ policy in one save, here for a site whose alias is `<slug>`:
    ],
 ```
 
-If one grant lists both boxes in `dst`, take only `<slug>` out of it. **Keep the alias under `hosts`
+If one grant lists both leaders in `dst`, take only `<slug>` out of it. **Keep the alias under `hosts`
 while the test names it**: Tailscale refuses a policy whose test names a host it does not know. The
-test then refuses any later change that would give the hub its path back. When the box leaves the
-tailnet or its address changes, take out the alias and its test entries together.
+test then refuses any later change that would give the hub its path back. When the retired leader
+leaves the tailnet or its address changes, take out the alias and its test entries together.
 
 Replacing the host joins a new machine, so remove the old one in the admin console.
 

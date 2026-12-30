@@ -10,6 +10,7 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 
 - **Anything that can energise a relay, or any GPIO / dead-man / retain / failsafe question** → Read [./docs/Safety.md](./docs/Safety.md) **first**. Non-negotiable.
 - **Any code changes** → Read [./docs/Code Quality.md](./docs/Code%20Quality.md) (TS strict, explicit return types, DTO/interface split, comments policy)
+- Which word to use: controller, host, agent, machine or site → Read [./docs/Glossary.md](./docs/Glossary.md)
 - Where a thing belongs / zones vs nodes vs devices / the hardware seam → Read [./docs/Architecture.md](./docs/Architecture.md)
 - The MQTT topics, payloads, QoS or retain flags → Read [./docs/Infrastructure/MQTT Contract.md](./docs/Infrastructure/MQTT%20Contract.md)
 - Node registration, admission, capabilities, `pending` → Read [./docs/Infrastructure/Nodes.md](./docs/Infrastructure/Nodes.md)
@@ -25,8 +26,8 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - Deploying, releases, rolling back → Read [./docs/Infrastructure/Deploys.md](./docs/Infrastructure/Deploys.md)
 - Packages, `.deb`s, installing with apt → Read [./docs/Infrastructure/Packages.md](./docs/Infrastructure/Packages.md)
 - Version tags, signed GitHub Releases, the release key → Read [./docs/Infrastructure/Releases.md](./docs/Infrastructure/Releases.md)
-- The LAN apt mirror, a box's apt source, bench builds → Read [./docs/Infrastructure/Apt Mirror.md](./docs/Infrastructure/Apt%20Mirror.md)
-- The root upgrade unit, asking a box to install a version → Read [./docs/Infrastructure/Upgrades.md](./docs/Infrastructure/Upgrades.md)
+- The LAN apt mirror, a machine's apt source, bench builds → Read [./docs/Infrastructure/Apt Mirror.md](./docs/Infrastructure/Apt%20Mirror.md)
+- The root upgrade unit, asking a machine to install a version → Read [./docs/Infrastructure/Upgrades.md](./docs/Infrastructure/Upgrades.md)
 - WiFi that does not come back, the network watchdog, NetworkManager settings → Read [./docs/Infrastructure/Network Watchdog.md](./docs/Infrastructure/Network%20Watchdog.md)
 - Thresholds, hysteresis, the control law, DST → Read [./docs/Rules and Climate.md](./docs/Rules%20and%20Climate.md)
 - Pins, polarity, relays, the SCD4x sensor, the boot window → Read [./docs/Hardware.md](./docs/Hardware.md)
@@ -35,7 +36,7 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - The product site at tempestas.ca, its home page and how-tos → Read [./docs/Infrastructure/Site.md](./docs/Infrastructure/Site.md)
 - Tests (`*.spec.ts`) → Read [./docs/Testing.md](./docs/Testing.md)
 - Starting an issue, or what its PR should show: screenshots, a walkthrough, API examples, a deck → Read [./docs/Showcase.md](./docs/Showcase.md)
-- Two controllers, failover, running on both greenhouse boxes → Read [./docs/Multi-Controller.md](./docs/Multi-Controller.md)
+- Two controllers, failover, running on both greenhouse controllers → Read [./docs/Multi-Controller.md](./docs/Multi-Controller.md)
 - "What's next" / "where were we" → Read [./docs/Roadmap.md](./docs/Roadmap.md)
 - First time in the repo, or nothing runs → Read [./docs/Getting Started/Development setup.md](./docs/Getting%20Started/Development%20setup.md)
 
@@ -51,7 +52,7 @@ npx nx test server --coverage         # also the gate: thresholds are checked ON
 npx nx test hub --coverage            # and the hub's sign-in and session thresholds
                                       # GitHub Actions runs both on every PR: .github/workflows/gate.yml
 tools/typecheck-ptah-scripts.sh       # local gate only: the walkthrough and demo scripts that import ptah
-tools/check-demo-box-rule.sh          # local gate only: the demo config refuses every refused host, lists on the dev box
+tools/check-demo-box-rule.sh          # local gate only: the demo config refuses every refused host, lists on the dev machine
 tools/check-demo-names.sh             # also the gate: no demo shares its name with a walkthrough
 tools/check-migration-order.sh        # also the gate: no new migration is older than a released one
 ptah doctor                           # local gate only: no local copy of a ptah skill or tool
@@ -108,7 +109,7 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
 - **Last, the `ptah:handoff` skill** writes where the work stands, so a fresh session can pick it up.
 - **Merging is the user's call.** Do not merge your own PR; do not push to `main`.
 - Deploying to elantris from a branch is fine for a bench test; say so in the PR, because the
-  box is then running code `main` does not have.
+  controller is then running code `main` does not have.
 
 ## Who owns what right now
 
@@ -117,7 +118,8 @@ and until the rebuild is finished **two independent tempestas systems, elantris'
 share one airspace** — keep it current or somebody wires a second controller onto a live relay.
 Owning a role does not mean its load is running. The notes say what is wired, as of 2026-12-28 for
 taldain and 2026-12-26 for the rest, and
-[docs/Rebuilding the greenhouse.md](docs/Rebuilding%20the%20greenhouse.md) says where each box stands.
+[docs/Rebuilding the greenhouse.md](docs/Rebuilding%20the%20greenhouse.md) says where each
+controller and agent stands.
 
 | Role            | Owner today              | Notes                                                                                    |
 | --------------- | ------------------------ | ---------------------------------------------------------------------------------------- |
@@ -141,7 +143,7 @@ sending that node's configuration claims every device's pin, owned role or not. 
 See [docs/Architecture.md](docs/Architecture.md) for full details.
 
 - **Multi-node greenhouse controller.** A _zone_ is an airspace and owns the rules; a _node_ is a
-  wiring identity (which box holds this pin); a _device_ is a relay-controlled thing on a node.
+  wiring identity (which agent holds this pin); a _device_ is a relay-controlled thing on a node.
 - **Rules scope to the zone, not the node** — a rule reads a sensor at one end of the greenhouse
   and actuates a relay at the other.
 - **Nx monorepo**: `apps/server` (NestJS), `apps/web` (Angular), `libs/domain` (shared contract),

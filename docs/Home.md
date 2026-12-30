@@ -19,6 +19,7 @@ the greenhouse for three years.
 
 - [[Development setup|Getting Started]]
 - [[Safety]] — the invariants, the failure modes, the dead-man
+- [[Glossary]] — controller, host, agent, machine and site: what each word means here
 - [[Architecture]] — zones, nodes, devices, and where code belongs
 - [[Code Quality]]
 - [[Testing]]
@@ -26,7 +27,7 @@ the greenhouse for three years.
 - [[Hardware]] — pins, polarity, relays, the SCD4x
 - [[Calibrating sensors]] — bring probes into agreement in one glass of water
 - [[Crawlspace]] — braize, the Pico W keeping the pipes under the house from freezing
-- [[Rebuilding the greenhouse]] — moving every box from elantris's old system to the new install, stage by stage
+- [[Rebuilding the greenhouse]] — moving every controller and agent from elantris's old system to the new install, stage by stage
 - [[Roadmap]] — phases, what is done, open questions
 - [[Web App]] — the dashboard, error handling, the stale-sensor banner
 
@@ -37,7 +38,7 @@ the greenhouse for three years.
 - [[Home Assistant]] — the observer/controller boundary, and why the rules stay here
 - [[Migrations]]
 - [[MQTT Contract]]
-- [[Linux Agent]] — the CPython agent on each Linux box: guards, dead-man, the sensor driver
+- [[Linux Agent]] — the CPython agent on each Linux machine: guards, dead-man, the sensor driver
 - [[Nodes]]
 - [[MicroPython Agent]] — the agent on a microcontroller: braize, the crawlspace node
 - [[Off-the-shelf devices]] — smart plugs and vendor sensors: the bridge, and what `off` decides

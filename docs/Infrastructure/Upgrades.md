@@ -2,11 +2,11 @@
 
 ## What it is
 
-An **upgrade** is the app asking a box to install one version of a tempestas package, or to move
+An **upgrade** is the app asking a machine to install one version of a tempestas package, or to move
 every tempestas package it has to one release. The server restarts partway through its own
 upgrade, and installing a package runs as root, so neither the server nor the agent installs
 anything itself. They leave a request, and a root unit from the **`tempestas-upgrade`** package
-installs exactly that version, or that release's versions, from the box's apt sources, which on the
+installs exactly that version, or that release's versions, from the machine's apt sources, which on the
 LAN is the [Apt Mirror](Apt%20Mirror.md), and writes how it went.
 
 The `tempestas` user, which the server and the agent run as, can leave a request and read the
@@ -14,9 +14,9 @@ outcome. So can the hub's own user, `tempestas-hub`, for a whole release only. N
 stop or restart any unit, or write anything root reads except its own request. apt checks every package against the release key, as for any `apt install`, so the
 unit installs nothing the release key did not sign.
 
-`tempestas-agent` and `tempestas-server` depend on the package, so every tempestas box has it, and
+`tempestas-agent` and `tempestas-server` depend on the package, so every tempestas machine has it, and
 the server at a version that takes release requests. The Nodes-page button is built on the one-package
-request; the System pages on a leader and on the hub move a whole box with a release request, first
+request; the System pages on a leader and on the hub move a whole machine with a release request, first
 upgrading a unit that predates them.
 
 ## Key files
@@ -25,13 +25,13 @@ upgrading a unit that predates them.
 - [../../apps/upgrade/packaging/](../../apps/upgrade/packaging/) — the unit, the path unit that starts it, and the install scripts
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
 - [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, release requests, refusals, tampering, what the `tempestas` user cannot do, removal and purge
-- [../../libs/release-source/](../../libs/release-source/) — reads which release a box's apt source offers, from its signed index; shared by the server and the hub
-- [../../libs/box-upgrade/](../../libs/box-upgrade/) — what an app on a box needs to follow and ask for an upgrade: its settings, dpkg's and the unit's status, the request files and their refusals, and the names and addresses the box knows itself by, which Add box reads too; shared by the server and the hub
+- [../../libs/release-source/](../../libs/release-source/) — reads which release a host's apt source offers, from its signed index; shared by the server and the hub
+- [../../libs/box-upgrade/](../../libs/box-upgrade/) — what an app on a host needs to follow and ask for an upgrade: its settings, dpkg's and the unit's status, the request files and their refusals, and the names and addresses the host knows itself by, which Add box reads too; shared by the server and the hub
 - [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, Sync now, and the upgrade request
 - [../../libs/system-upgrade/](../../libs/system-upgrade/) — the release request line, the lights guard and an upgrade's progress, shared by the server, the web app and the hub
 - [../../libs/upgrade-ui/](../../libs/upgrade-ui/) — the progress tracker, the notes and the words both System pages share
-- [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs) — a stand-in for the unit on the e2e stack, which restarts the stack's server or its hub, and answers as v0.4.0's unit while the stand-in box has it
-- [../../packaging/release-notes/](../../packaging/release-notes/) — what a release's notes say ahead of GitHub's, such as how a v0.4.0 box moves to v0.5.0
+- [../../tools/lib/stand-in-upgrade-unit.mjs](../../tools/lib/stand-in-upgrade-unit.mjs) — a stand-in for the unit on the e2e stack, which restarts the stack's server or its hub, and answers as v0.4.0's unit while the stand-in machine has it
+- [../../packaging/release-notes/](../../packaging/release-notes/) — what a release's notes say ahead of GitHub's, such as how a v0.4.0 machine moves to v0.5.0
 
 ## How it works
 
@@ -42,7 +42,7 @@ The request is one line, written as the `tempestas` user to
 
 - **`<request id> <package> <version>`** installs one version of one package, as the Nodes page
   asks for an agent;
-- **`<request id> release <release>`** moves every tempestas package already on the box to the
+- **`<request id> release <release>`** moves every tempestas package already on the machine to the
   versions that release lists, such as `system-7 release 0.4.0`, in one apt run, so the server
   never restarts between two packages of one release.
 
@@ -70,17 +70,17 @@ it and renamed into place, and answers:
   the unit would refuse for its form, and nothing with a space or a path, is ever written.
 - **409** `UPGRADE_BLOCKED_BY_LIGHTS` while any `lights` device is on, naming each one: an HPS
   lamp that drops out during the restart needs about 15 minutes to restrike. It is checked on the
-  server when the request comes, not only in the page. It reads this box's own devices, so on a
+  server when the request comes, not only in the page. It reads this controller's own devices, so on a
   follower it misses a light added on the leader since
   ([Safety](../Safety.md#commands-come-from-the-leader-only)).
 - **409** `UPGRADE_ALREADY_REQUESTED` while a request waits in the folder, whoever left it, or while
   `status.json` says `installing`. An `installing` older than 35 minutes, a little past the unit's
   30-minute limit, was left by a power cut, and does not hold up a new request. The server judges
   that by its own clock and says so in the release status's `isUpgradeRunning`, so a browser whose
-  clock differs from the box's never decides it.
+  clock differs from the controller's never decides it.
 - **503** `UPGRADE_UNAVAILABLE` when the folder is missing or the server cannot write to it.
 
-On a box whose unit predates release requests the first line it leaves is the unit step instead,
+On a machine whose unit predates release requests the first line it leaves is the unit step instead,
 as the next section says, and it answers 202 with that step's id in `unitRequest`, or:
 
 - **409** `UPGRADE_UNIT_TOO_OLD` for a release other than the one the source offers, the only one
@@ -95,13 +95,13 @@ this folder and the Sync now folder and nowhere else outside its state, with `Re
 `tools/check-server-deb.sh` checks both that and the answers above from inside the sandbox. The
 `tempestas` user still cannot start, stop or restart a unit, or name a package in a release request.
 
-While the unit runs, apt restarts the server and the agent. Each claimed line on this box's agent
-falls to its fail-safe level while the agent restarts, and a node elsewhere holds its lines until
+While the unit runs, apt restarts the server and the agent. Each claimed line on this controller's
+agent falls to its fail-safe level while the agent restarts, and a node elsewhere holds its lines until
 its dead-man, as for any server restart ([Safety](../Safety.md#layer-2--node-side-dead-man)).
 
 ### Asking from the hub
 
-A hub on the box asks in the same folder, as its own `tempestas-hub` user, from
+A hub on the machine asks in the same folder, as its own `tempestas-hub` user, from
 [its System page](Hub.md#the-system-page). Where that user exists, beside a unit that holds the hub
 to releases, the folder is `1770 tempestas:tempestas-hub`, and elsewhere `0700 tempestas`: whichever
 of the two packages is installed second opens it. It is sticky, so neither user can replace or
@@ -117,23 +117,23 @@ a single package, so the hub's install leaves their folder `0700 tempestas`. The
 says to upgrade the unit by hand, as it does for one that predates release requests, rather than
 taking that step itself, and installing the newer unit opens the folder.
 
-### A box whose unit predates release requests
+### A machine whose unit predates release requests
 
 v0.4.0's unit, and every one before it, reads `system-7 release 0.5.0` as a request for a package
 named `release`, and refuses it with "Only a tempestas package can be upgraded." before apt runs,
 so nothing changes. The first unit that takes a release request is `0.5.0~rc.1`, and
 `tempestas-server` depends on at least that one, so installing it brings the unit up in the same
 apt run. The agent's dependency stays unversioned: v0.5.0 ships the same agent, 1.6.1, as v0.4.0,
-and a box running only an agent is moved by the Nodes page's one-package requests, which every
+and a machine running only an agent is moved by the Nodes page's one-package requests, which every
 unit takes.
 
-The server reads the box's `tempestas-upgrade` from dpkg's status, `/var/lib/dpkg/status`, which
+The server reads the machine's `tempestas-upgrade` from dpkg's status, `/var/lib/dpkg/status`, which
 it only reads, again only once dpkg has rewritten it, and reports it in the release status as
 `upgradeUnit`: its version and whether it `predatesReleaseRequests`. A version it cannot read
 counts as new. For a unit older than `0.5.0~rc.1`, `POST /api/system/upgrade`:
 
 1. checks the request's form, the lights and that no upgrade is under way, as for any request;
-2. leaves **`<id>-unit tempestas-upgrade <version>`**, with the version the box's signed index
+2. leaves **`<id>-unit tempestas-upgrade <version>`**, with the version the machine's signed index
    lists for the release, which every unit takes. The unit upgrades itself and restarts no
    tempestas service, so relays never pass through their fail-safe levels for this step;
 3. keeps the release to ask for in memory, shown as `unitFirstUpgrade` in the release status, and
@@ -146,14 +146,14 @@ counts as new. For a unit older than `0.5.0~rc.1`, `POST /api/system/upgrade`:
    keeps. When lights came on, or another request was left meanwhile, it holds: the release is not
    asked for, and `unitFirstUpgrade.heldReason` says why, until the next press.
 
-A server restarted between the steps forgets the second one. The box is then left with the new
+A server restarted between the steps forgets the second one. The machine is then left with the new
 unit and the release it ran, and the next press asks for the release at once. The `body`'s
 `shouldUpgradeUnitFirst: true` asks for the unit step when the server could not read the unit's
 version, which is what the System page sends after a unit refused a release request with v0.4.0's
 reason. A version it can read decides instead, so a unit upgraded by hand since then gets the
 release request at once.
 
-By hand, on a box whose server has no System page, the same two requests move it, one after the
+By hand, on a controller whose server has no System page, the same two requests move it, one after the
 other, each written as the `tempestas` user and renamed into place as above:
 
 ```bash
@@ -178,7 +178,7 @@ The unit refuses, before apt runs:
 - a request id other than letters, digits and dashes;
 - a package other than `tempestas-agent`, `tempestas-server`, `tempestas-mirror`, `tempestas-hub`,
   `tempestas-network-watchdog`, `tempestas-upgrade` and `tempestas-archive-keyring`, or one not
-  installed on the box: an upgrade installs nothing new, and a package removed but not purged
+  installed on the machine: an upgrade installs nothing new, and a package removed but not purged
   counts as not installed. One apt left part-way, half-configured or unpacked, still counts as
   installed, so a failed install can be replaced or gone back from;
 - a version that is not a tempestas version, which `dpkg --validate-version` must also accept: no
@@ -192,8 +192,8 @@ The unit refuses, before apt runs:
 A release request is refused, too, for:
 
 - a release that is not a release version (one looks like `0.4.0` or `0.4.0-rc.1`);
-- a release the box's tempestas source does not list;
-- a release with no version of a package the box has, or of a tempestas package its versions need;
+- a release the machine's tempestas source does not list;
+- a release with no version of a package the machine has, or of a tempestas package its versions need;
 - a release that would take any package but `tempestas-agent` back to an older version. An older
   release is refused this way, by the first package it would take back, the server first.
 
@@ -205,15 +205,15 @@ release that leaves a package unchanged lists the earlier release's file, as v0.
 `tempestas-agent` 1.6.1 only under `pool/v0.3.0/`. So a release's version of a package is its
 newest version under that release's folder or an earlier one's, where a final release counts only
 final ones, as the mirror keeps them. The unit reads these from the tempestas source's `Packages`
-only after `apt-get update` has checked it against `InRelease`. A package installed on the box but
-not in the tempestas packages above is left alone. A tempestas package not on the box is added
+only after `apt-get update` has checked it against `InRelease`. A package installed on the machine but
+not in the tempestas packages above is left alone. A tempestas package not on the machine is added
 only when one of the release's versions depends on it, and then at the release's version, not the
 source's newest: the unit asks apt with `--simulate` what it would install, pins each such package
 to the release, and lists it in `status.json` with an empty `previousVersion`.
 
 ### What it runs
 
-It refreshes only `/etc/apt/sources.list.d/tempestas.sources`, so a box whose only way out is the
+It refreshes only `/etc/apt/sources.list.d/tempestas.sources`, so a machine whose only way out is the
 mirror does not fail on Debian's sources, and stops on any error there. Another apt, such as
 `apt-daily` or unattended-upgrades, may hold apt's locks; the unit waits up to ten minutes in all
 for them. Then it runs `apt-get install --no-remove --allow-downgrades <package>=<version>`, with
@@ -264,21 +264,21 @@ first error, or the run was stopped, timed out after 30 minutes or was killed) o
 the file never repeats what was refused. `journalctl -u tempestas-upgrade` shows apt's full
 output. Only a power cut mid-run leaves `installing` behind, until the next request.
 
-### What a box can upgrade to
+### What a host can upgrade to
 
-A release on GitHub that the box's mirror has not synced yet cannot be installed, so the server
+A release on GitHub that the host's mirror has not synced yet cannot be installed, so the server
 learns what is available from the source apt installs from, never from GitHub. Every five minutes
 it reads its tempestas apt source, `/etc/apt/sources.list.d/tempestas.sources`:
 
 1. `InRelease` from the source's URI, checked with `gpgv` against
    `/usr/share/keyrings/tempestas-archive-keyring.gpg`, as apt checks it;
 2. `Packages`, checked against the hash the signed `InRelease` gives;
-3. the newest release tag under `pool/`, and for each package the highest version for this box's
+3. the newest release tag under `pool/`, and for each package the highest version for this machine's
    architecture, which is what apt would install;
 4. beside a mirror's `release/`, its `release-notes.json` and `sync-status.json`, described in
-   [Apt Mirror](Apt%20Mirror.md#what-a-box-reads-beside-the-release).
+   [Apt Mirror](Apt%20Mirror.md#what-a-host-reads-beside-the-release).
 
-With the version it runs and the last outcome in `status.json`, that is the box's **release
+With the version it runs and the last outcome in `status.json`, that is the host's **release
 status**, in `GET /api/health` as `release` and pushed over the socket in `system:status` (see
 [Realtime](Realtime.md)). `isNewerAvailable` is true only when both versions are known and the
 source's is newer by semantic version order; a build from a checkout, such as `0.4.0+3.gec887cd`,
@@ -322,7 +322,7 @@ unit in the dpkg status.
 
 ### Sync now
 
-`POST /api/system/sync-now` asks this box's mirror to sync at once rather than at its next timer,
+`POST /api/system/sync-now` asks this host's mirror to sync at once rather than at its next timer,
 so a release tagged a minute ago can be offered now. Like an upgrade, the server only leaves a
 request, `/var/lib/tempestas-mirror-sync/requests/request`, and a root unit from the mirror package
 takes it, as described in [Apt Mirror](Apt%20Mirror.md#sync-now). It answers:
@@ -330,7 +330,7 @@ takes it, as described in [Apt Mirror](Apt%20Mirror.md#sync-now). It answers:
 - **202** with `requestedAt` once the request is left. The server then reads its source every five
   seconds until the mirror records a sync that started after it, for up to three minutes.
 - **409** `SYNC_ALREADY_REQUESTED` while an earlier request still waits to be taken.
-- **503** `SYNC_NOW_UNAVAILABLE` on a box with no mirror, or whose apt source reads another box's
+- **503** `SYNC_NOW_UNAVAILABLE` on a host with no mirror, or whose apt source reads another machine's
   mirror, such as a follower, rather than leaving a request nothing will read. Also while the
   mirror's timer or its Sync now watcher is turned off by hand, which the server reads from their
   links in `/etc/systemd/system`, so turning them back on with `systemctl enable --now` is enough;
@@ -352,9 +352,9 @@ npx nx run upgrade:package
 ```
 
 It builds the package and runs `tools/check-upgrade-deb.sh` on bookworm and trixie under systemd,
-with no route out but a repository on the box signed by a throwaway key. To check a request left during
-a run, it holds the first run's install open with a file on the box until the second request is in
-place, so the check does not depend on how long an install takes.
+with no route out but a repository on the machine signed by a throwaway key. To check a request left
+during a run, it holds the first run's install open with a file on the machine until the second
+request is in place, so the check does not depend on how long an install takes.
 
 ## Pitfalls
 
@@ -366,9 +366,9 @@ place, so the check does not depend on how long an install takes.
   quick refusals would otherwise leave the path unit failed until someone restarted it.
 - **apt keeps an index it has verified.** A mirror serving a changed `Packages` under an unchanged
   `InRelease` is not refused, it is never fetched: apt installs from the index it already checked.
-- **A box with the bench source can be upgraded to a bench build.** The unit installs from every
-  source the box has, and the [bench source](Apt%20Mirror.md#bench-builds) is unsigned. Only bench
-  boxes have it.
+- **A machine with the bench source can be upgraded to a bench build.** The unit installs from every
+  source the machine has, and the [bench source](Apt%20Mirror.md#bench-builds) is unsigned. Only bench
+  machines have it.
 - **It upgrades itself.** A request for `tempestas-upgrade`, or a release that moves it, runs from
   the old copy to the end; the new copy answers the next request.
 - **A release that fails partway leaves apt's usual state.** apt unpacks every package before it

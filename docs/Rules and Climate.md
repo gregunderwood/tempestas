@@ -96,7 +96,7 @@ is the burner as running, above.
   turned on; every other device is turned off; the new rules are saved. Dropped means its role is
   one the zone's rules own now and the template does not, with its rules switched on. The answer
   lists each one in `droppedDevices` with what happened: `switched-off`, `already-off`,
-  `switched-on`, `already-on`, `held-by-hand` or `not-confirmed-off`. "Already" needs the box online
+  `switched-on`, `already-on`, `held-by-hand` or `not-confirmed-off`. "Already" needs the agent online
   and the pin's own last report to agree; without that, the device counts as not confirmed.
 - **Heat not confirmed on refuses the whole template**: `409 HEAT_NOT_CONFIRMED_ON`, whose details
   name each device, why, and when it may come on. Every one is checked before any is switched on, so
@@ -113,7 +113,7 @@ is the burner as running, above.
 - **Leader only.** A follower answers `409 CONTROLLER_IS_FOLLOWER` and writes nothing. An unknown
   template is `400 RULE_TEMPLATE_UNKNOWN`, an unknown zone `404 NOT_FOUND`.
 - **Logged.** Each apply writes one `zone_rule_changes` row with the config before and after, when,
-  and the request's source address, since the box has no sign-in to name a person by. An apply
+  and the request's source address, since the controller has no sign-in to name a person by. An apply
   through the hub logs the hub's own address, since the hub withholds `X-Forwarded-For`.
   `GET /api/zones/:id/rule-changes` lists them, newest first. See
   [Database](Infrastructure/Database.md#zone_rule_changes).

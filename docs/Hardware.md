@@ -2,14 +2,14 @@
 
 ## What it is
 
-The physical facts: which box, which pin, which polarity, which sensor, and the quirks that have
+The physical facts: which machine, which pin, which polarity, which sensor, and the quirks that have
 already caused bugs. None of this is discoverable from the code, and several items contradict the
 old repo's `CLAUDE.md` — where the light pins are reversed and the thresholds are stale. **Trust
 this file over that one.**
 
 ⚠ Read [Safety](Safety.md) before wiring or energising anything.
 
-## The boxes
+## The machines
 
 | Host       | Board                           | OS                                   | Role                                                                                                                                                                                                                                             |
 | ---------- | ------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -28,18 +28,18 @@ Mosquitto for their own system, on two separate buses.
 be expensive. The table further down is the **greenhouse Pi 5's** (now `taldain`) hardwired loads, which are
 disconnected from it today. elantris gets its own purpose-built panel, photographed 2026-09-09.
 
-A plywood panel carrying: two 2-gang metal outlet boxes (four outlets), a blue 8-channel relay
-board, two barrier terminal blocks, a mains inlet box, and an empty set of standoffs where the Pi
+A plywood panel carrying: two 2-gang metal outlet enclosures (four outlets), a blue 8-channel relay
+board, two barrier terminal blocks, a mains inlet enclosure, and an empty set of standoffs where the Pi
 mounts. Three channels are wired:
 
 **As actually wired on the panel** (2026-09-09):
 
-| Relay channel | `In`        | Pi pin | BCM | Switches                                                |
-| ------------- | ----------- | ------ | --- | ------------------------------------------------------- |
-| **6**         | `In6`       | 29     | 5   | **both** outlets of one box, ganged — **CO2 generator** |
-| **7**         | `In7`       | 31     | 6   | one outlet — ⚠ load side unproven                       |
-| **8**         | `In8`       | 7      | 4   | one outlet — ⚠ load side unproven                       |
-| 1–5           | `In1`–`In5` | —      | —   | **unwired** — free for bench use                        |
+| Relay channel | `In`        | Pi pin | BCM | Switches                                                      |
+| ------------- | ----------- | ------ | --- | ------------------------------------------------------------- |
+| **6**         | `In6`       | 29     | 5   | **both** outlets of one enclosure, ganged — **CO2 generator** |
+| **7**         | `In7`       | 31     | 6   | one outlet — ⚠ load side unproven                             |
+| **8**         | `In8`       | 7      | 4   | one outlet — ⚠ load side unproven                             |
+| 1–5           | `In1`–`In5` | —      | —   | **unwired** — free for bench use                              |
 
 The three BCM pins are unchanged from the recommendation — 4, 5 and 6, all of which default to
 pull-up at reset — but they landed on a different permutation of the channels. Electrically that is
@@ -63,16 +63,16 @@ output side of those two channels and is not yet diagnosed; the likeliest candid
 landing on `NC` instead of `NO`, which a continuity check across each screw block will settle. Both
 channels are sound from the controller's point of view, so nothing in software is blocked by it.
 
-⚠ **Channel 6 gangs both outlets of its box, and the burner is now on it.** That is the shape this
-document previously argued against, so the mitigation has to be explicit: **only one of the two
+⚠ **Channel 6 gangs both outlets of its enclosure, and the burner is now on it.** That is the shape
+this document previously argued against, so the mitigation has to be explicit: **only one of the two
 outlets is ever occupied.** Anything plugged into the second is energised whenever the burner is.
 That is a procedural control where a physical one would be better — fit a blank insert or tape over
-the unused half, and label the box. The moment a second appliance appears there, it is being
+the unused half, and label the enclosure. The moment a second appliance appears there, it is being
 switched by a combustion controller that knows nothing about it.
 
 Once 7 or 8 is fixed, move the burner to a single outlet and this caveat goes away.
 
-⚠ **Label the ganged box.** Two outlets that switch together look exactly like two independent
+⚠ **Label the ganged enclosure.** Two outlets that switch together look exactly like two independent
 outlets. Anything plugged into the second one is controlled by whatever the first one is for.
 
 **Loads plug in rather than being hardwired**, and that changes bring-up for the better. Stage C's
@@ -99,7 +99,7 @@ at all, which is exactly what the boot-window measurement needs.
 The relay contacts are **10 A**; the outlets they feed are 15 A. Nothing stops someone plugging in a
 space heater and asking the contacts for more than they can break. The load side is now limited by
 the relay, not by the receptacle, and that is not visible to anyone looking at the wall plate. Label
-the box.
+the enclosure.
 
 ### Drive the logic side at 5 V, jumper fitted
 
@@ -198,7 +198,7 @@ pins anyway - it costs nothing and removes one way to be wrong.
 ## The greenhouse Pi 5's relay board
 
 A different board from elantris's, with a different channel count and a **contactor in the lights
-path**. Confirmed against the running system 2026-09-10, when the box was `greenhouse`; it is now
+path**. Confirmed against the running system 2026-09-10, when the machine was `greenhouse`; it is now
 `taldain`.
 
 ⚠ **No load is connected to this board.** As of 2026-12-28 taldain claims BCM 16, 20, 21 and 26, each
@@ -274,7 +274,7 @@ trap — a pin resting HIGH would mean the MH lamp is lit.
 
 ## The devices
 
-Read from the legacy app's Postgres before the box was reimaged on 2026-11-22; the pins, polarities
+Read from the legacy app's Postgres before the machine was reimaged on 2026-11-22; the pins, polarities
 and delays still hold, and "rules then" is history.
 
 | name          | gpio | on_delay (s) | on level               | rules then | goes where                                |
@@ -383,15 +383,16 @@ The canopy sensor measures **what the plants are actually in**. The entrance sen
 airspace nearest the door, which is the first air disturbed whenever the greenhouse is opened and
 the first to track outdoor temperature. For a question like "is the canopy too hot" or "did the
 enrichment reach the plants", the far-end sensor is the better instrument and the entrance one is a
-proxy — even though the entrance box is the one with the calibrated sensor and the CO2 generator.
+proxy — even though the entrance controller is the one with the calibrated sensor and the CO2
+generator.
 
-That matters to the [Multi-Controller](Multi-Controller.md) design. The leader is whichever box holds
-the heartbeat, and **the best measurement of the growing environment lives on taldain**, so whenever
-elantris leads, the leader is controlling partly on a proxy. Two consequences worth
-holding onto:
+That matters to the [Multi-Controller](Multi-Controller.md) design. The leader is whichever
+controller holds the heartbeat, and **the best measurement of the growing environment lives on
+taldain**, so whenever elantris leads, the leader is controlling partly on a proxy. Two consequences
+worth holding onto:
 
 - **Readings must cross the bus regardless of who leads.** This is already how the design works —
-  both boxes ingest everything — but it is load-bearing, not merely tidy.
+  both controllers ingest everything — but it is load-bearing, not merely tidy.
 - **Calibrate the canopy sensor before trusting it for control.** In September it was running on the SCD4x
   factory default offset with no compensation for its mounting or self-heating, the same state
   elantris was in when it was reading ~3 °C warm.
@@ -499,7 +500,7 @@ and python3-dev are already present. Verified working: `import board` reports bo
   on elantris that is `/home/gunderwood/.nvm/versions/node/v22.23.2/bin/node`.
 - **`sudo -S` consumes stdin, so `echo config | sudo tee /etc/thing` writes the PASSWORD into the
   file.** Not hypothetical: it put a sudo password into `/etc/fstab` and a journald drop-in on this
-  box. Stage privileged writes as the normal user and then `sudo install -m 644 /tmp/staged
+  machine. Stage privileged writes as the normal user and then `sudo install -m 644 /tmp/staged
 /etc/thing`, which takes no stdin — and validate afterwards, since `findmnt --verify` catches
   fstab damage immediately.
 - **Check `.conf.d/` before concluding a setting is unset.** Reading only
@@ -519,7 +520,7 @@ The SCD4x **subtracts** its stored offset from the raw internal temperature, so 
 `temperature_offset_c` in the node's `agent.toml` at every startup and never trusted to persist,
 because the chip's value has almost certainly been reset by some power cycle since anyone set it.
 
-Tune it at the **installed self-heating equilibrium**, never in open air and never while the box is
+Tune it at the **installed self-heating equilibrium**, never in open air and never while the machine is
 still warming. After the panel was mounted the SCD41 climbed ~19.1 → 21.8 °C over twenty minutes
 while the greenhouse itself was also warming, so a single snapshot was worthless. Take two or three
 **simultaneous** pairs — a co-located reference meter plus the sensor at that timestamp — spaced

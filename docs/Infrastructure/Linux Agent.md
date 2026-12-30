@@ -2,7 +2,7 @@
 
 ## What it is
 
-`apps/agent-linux` — one Python process per node. It owns that box's sensor and (later)
+`apps/agent-linux` — one Python process per node. It owns its machine's sensor and (later)
 its relays, and speaks the MQTT contract. Everything else in the system talks to hardware
 only through it.
 
@@ -62,7 +62,7 @@ node belongs to: `production` (the default) or a virtual one such as `staging`. 
 carries it, and an invalid name stops the agent at startup. Any name but `production` refuses to
 start with GPIO lines and no `world.url`, or with an `scd4x` or `ds18b20` sensor, unless run
 `--simulated`: a virtual environment drives the shared world or a simulation, never a chip. A real
-box misnamed `prod` therefore refuses its own relays. See
+agent misnamed `prod` therefore refuses its own relays. See
 [Safety](../Safety.md#only-production-reaches-real-equipment).
 
 With `sensor.kind = "world"`, the agent reads one SCD4x-like sensor at `world.position`, or, when
@@ -141,7 +141,7 @@ Each one contradicts what was assumed, and each has a test and a comment next to
 
 ## Deployment
 
-A box can instead install the agent as the `tempestas-agent` package, which is where every node is
+A machine can instead install the agent as the `tempestas-agent` package, which is where every node is
 headed: see [Packages](Packages.md). The rest of this section is the hand deploy that elantris and
 patji still use.
 
@@ -279,7 +279,7 @@ actually in effect with `systemctl show tempestas-agent -p StartLimitIntervalUSe
   for it, and i2c is not one, so `After=dev-i2c\x2d1.device` looks like ordering while doing
   nothing. The agent opens the bus, fails fast, and the restart retries.
 
-### Verified on the box, not just configured
+### Verified on the machine, not just configured
 
 | Check                                             | Result                                                              |
 | ------------------------------------------------- | ------------------------------------------------------------------- |
@@ -398,7 +398,7 @@ reason.
 ### Through apt
 
 A packaged agent asks the root upgrade unit ([Upgrades](Upgrades.md)) for the version, from the
-box's apt sources, normally its leader's LAN mirror:
+machine's apt sources, normally its leader's LAN mirror:
 
 1. **`installing`.** It records the update in `/var/lib/tempestas/agent/pending.json` (the order's
    id, the version asked for and the one running), then writes the request
@@ -560,9 +560,9 @@ in the same shape as the upgrade unit:
   compares first and answers `unchanged`: the file, both backups and "reboot needed" stay as they are.
 - **An older agent leaves the block alone.** Rolled back to before contract 1.8, the agent skips
   `board_settings` in its saved file and asks for no write, so the block stays as last written.
-- **To put a box right**, copy `config.txt.before-tempestas` over `config.txt` and restart. If the Pi
-  does not start, put its card in another computer: the boot partition is the one any of them can
-  read. That undoes everything tempestas wrote; to undo only the last write, copy
+- **To put a machine right**, copy `config.txt.before-tempestas` over `config.txt` and restart. If
+  the Pi does not start, put its card in another computer: the boot partition is the one any of them
+  can read. That undoes everything tempestas wrote; to undo only the last write, copy
   `config.txt.tempestas-previous`.
 - **"Reboot needed" compares two blocks**: the one in the file now, and the one this boot started
   with, kept by the kernel's boot id before the first write of that boot. Changing a setting and
