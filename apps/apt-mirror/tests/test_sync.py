@@ -105,9 +105,8 @@ def publish_good_then_bad(tmp_path, settings, fake_github, release_key, signing_
 
 def flip_last_byte(file):
     original = file.read_bytes()
-    changed = original[:-1] + bytes([original[-1] ^ 0xFF])
-    assert changed != original
-    file.write_bytes(changed)
+    file.write_bytes(original[:-1] + bytes([original[-1] ^ 0xFF]))
+    assert file.read_bytes() != original
 
 
 def assert_still_serving_the_good_release(settings):
