@@ -321,21 +321,107 @@ describe('DroppedDevices', () => {
       },
     );
 
-    it('names only the heat that is not confirmed when some of it is', async () => {
-      const heatTape = buildDevice({
-        id: 'heat tape',
-        role: DeviceRole.HeatTape,
-        gpio: HEAT_TAPE_PIN,
-        ...RESTING,
-      });
-      const { ending } = endHeatOn([buildHeater(), heatTape], {
-        failuresByPin: new Map([[HEAT_TAPE_PIN, OFFLINE]]),
+    describe('with two heat devices', () => {
+      function buildHeatTape(
+        overrides: Partial<DeviceEntity> = {},
+      ): DeviceEntity {
+        return buildDevice({
+          id: 'heat tape',
+          role: DeviceRole.HeatTape,
+          gpio: HEAT_TAPE_PIN,
+          ...RESTING,
+          ...overrides,
+        });
+      }
+
+      it.each([
+        ['is inside its minimum off time', WITHIN_MINIMUM_OFF_TIME],
+        ['is on an offline box', { node: buildNode({ online: false }) }],
+        [
+          'is on a box not admitted',
+          { node: buildNode({ status: NodeStatus.Pending }) },
+        ],
+        [
+          'is on by its row, on an offline box',
+          { ...RUNNING, node: buildNode({ online: false }) },
+        ],
+      ])(
+        'switches neither on when one %s',
+        async (_description, heatTapeOverrides) => {
+          const { ending, setPin } = endHeatOn([
+            buildHeater(),
+            buildHeatTape(heatTapeOverrides),
+          ]);
+
+          await expect(ending).rejects.toMatchObject({
+            response: {
+              details: {
+                devices: [{ deviceName: 'heat tape' }],
+                switchedOn: [],
+              },
+            },
+          });
+          expect(setPin).not.toHaveBeenCalled();
+        },
+      );
+
+      it('switches neither on when the node does not report one that is on by its row', async () => {
+        const { ending, setPin } = endHeatOn(
+          [buildHeater(), buildHeatTape(RUNNING)],
+          { reportedLevels: new Map([[HEAT_TAPE_PIN, null]]) },
+        );
+
+        await expect(ending).rejects.toMatchObject({
+          response: {
+            details: {
+              devices: [{ reason: 'Its node does not report it on now' }],
+            },
+          },
+        });
+        expect(setPin).not.toHaveBeenCalled();
       });
 
-      await expect(ending).rejects.toMatchObject({
-        response: { details: { devices: [{ deviceName: 'heat tape' }] } },
+      it('names the heat it did switch on when the other command then fails', async () => {
+        const { ending } = endHeatOn([buildHeater(), buildHeatTape()], {
+          failuresByPin: new Map([[HEAT_TAPE_PIN, OFFLINE]]),
+        });
+
+        await expect(ending).rejects.toMatchObject({
+          response: {
+            message: expect.stringContaining(
+              "back under the zone's rules: heater.",
+            ),
+            details: {
+              devices: [{ deviceName: 'heat tape' }],
+              switchedOn: ['heater'],
+            },
+          },
+        });
       });
     });
+  });
+
+  it('leaves a device alone that a person took off the rules after it was found', async () => {
+    const burner = buildBurner();
+    const heater = buildHeater();
+    const { droppedDevices, setPin } = buildDroppedDevicesBench([
+      burner,
+      heater,
+    ]);
+    const found = [{ ...burner }, { ...heater }];
+    burner.rulesEnabled = false;
+    heater.rulesEnabled = false;
+
+    const dropped = [
+      ...(await droppedDevices.switchOff([found[0]], DROPS_THE_BURNER)),
+      ...(await droppedDevices.endHeatOn([found[1]], DROPS_THE_HEAT)),
+    ];
+
+    expect(dropped.map(({ outcome }) => outcome)).toEqual([
+      'held-by-hand',
+      'held-by-hand',
+    ]);
+    expect(setPin).not.toHaveBeenCalled();
   });
 
   it('switches nothing a person holds, and says it is held', () => {

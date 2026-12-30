@@ -26,8 +26,8 @@ export const A_MINUTE_AGO = new Date('2026-12-27T20:14:00Z');
 export const MINIMUM_OFF_ENDS = '2026-12-27T20:19:00.000Z';
 const TWO_HOURS_AGO = new Date('2026-12-27T18:15:00Z');
 const MINIMUM_OFF_SECONDS = 300;
-const ON_LEVEL = 0;
-const OFF_LEVEL = 1;
+export const ON_LEVEL = 0;
+export const OFF_LEVEL = 1;
 
 export const FROST_PROTECTION = requireTemplate('frost-protection');
 export const GREENHOUSE_CO2 = requireTemplate('greenhouse-co2');

@@ -388,6 +388,23 @@ interface NamedSource {
               }
             }
 
+            @if (zone.unruledDevices.length > 0) {
+              <section class="alert" aria-label="Devices with no rule">
+                <p>No rule switches these. They stay as they are:</p>
+                <ul>
+                  @for (device of zone.unruledDevices; track device.id) {
+                    <li>
+                      <strong>{{ device.label }}</strong
+                      >: {{ device.state }}
+                    </li>
+                  }
+                </ul>
+                <p>
+                  Switch one on the <a routerLink="/devices">Devices page</a>.
+                </p>
+              </section>
+            }
+
             <footer class="source">
               @if (isFollower()) {
                 <p class="muted">

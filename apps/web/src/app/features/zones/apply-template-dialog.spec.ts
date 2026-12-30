@@ -288,7 +288,9 @@ describe('ApplyTemplateDialog', () => {
 
   it('stays open and lets the person try again when the server refuses', () => {
     const { choose, findApply, close } = renderDialog({
-      apply: throwError(() => new Error('follower')),
+      apply: throwError(() => ({
+        error: { code: ApiErrorCode.ControllerIsFollower },
+      })),
     });
 
     choose('Frost protection');
@@ -384,6 +386,7 @@ describe('ApplyTemplateDialog', () => {
                   canTurnOnAt: '2026-12-27T20:19:30.000Z',
                 },
               ],
+              switchedOn: ['Pumphouse heat tape'],
             },
           },
         })),
@@ -400,6 +403,9 @@ describe('ApplyTemplateDialog', () => {
     expect(refusal).toContain('within its minimum-off time');
     expect(refusal).toMatch(/It can come on from \d\d:19:30/);
     expect(refusal).toContain('The zone keeps its rules');
+    expect(refusal?.replace(/\s+/g, ' ')).toContain(
+      "driven by the zone's rules again: Pumphouse heat tape.",
+    );
     expect(close).not.toHaveBeenCalled();
     expect(dialogRef.disableClose).toBe(false);
     expect(findApply()?.disabled).toBe(false);
@@ -407,6 +413,37 @@ describe('ApplyTemplateDialog', () => {
     choose('Frost protection');
     expect(dialog.textContent).not.toContain('Not applied.');
   });
+
+  it.each([
+    ['the phone lost its connection', new ProgressEvent('error')],
+    [
+      'the hub lost the site',
+      { code: ApiErrorCode.SiteUnreachable, message: 'no answer' },
+    ],
+    [
+      'the server failed part way',
+      { statusCode: 500, message: 'Internal server error' },
+    ],
+  ])(
+    'says the template may have been applied, and where to look, when %s',
+    (_description, errorBody) => {
+      const { dialog, dialogRef, choose, apply, findApply } = renderDialog({
+        zone: DRIVES_THE_BURNER,
+        apply: throwError(() => ({ error: errorBody })),
+      });
+
+      choose('Frost protection');
+      apply('Frost protection');
+
+      const notice = dialog.querySelector('[aria-label="No answer came back"]');
+      expect(notice?.textContent).toContain('may have been applied');
+      expect(notice?.textContent).toContain("read the zone's card");
+      expect(dialog.textContent).not.toContain('will be switched off');
+      expect(findApply()).toBeUndefined();
+      expect(dialogRef.disableClose).toBe(false);
+      expect(findButton(dialog, 'Close').disabled).toBe(false);
+    },
+  );
 
   it('cannot be dismissed while it applies, so what was not confirmed is never missed', () => {
     const { dialog, dialogRef, choose, apply } = renderDialog({ apply: NEVER });

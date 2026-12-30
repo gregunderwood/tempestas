@@ -10,6 +10,7 @@ import {
   findDialogButton,
   findDroppedDevicesOutcome,
   findDroppedDevicesPreview,
+  findDevicesWithNoRule,
   findRuleChanges,
   findTemplateChoice,
 } from '../support/zone-templates';
@@ -38,7 +39,7 @@ async function startBurner(stackApi: StackApi): Promise<void> {
   );
   if (burner.isOn) return;
   throw new Error(
-    "the greenhouse's rule switched the burner off, as it does at night; record between 06:30 and 18:30 Vancouver time",
+    "the greenhouse's rule switched the burner off, as it does at night; record while it is between 06:30 and 18:30 in the zone, or set E2E_STACK_ZONE_TIMEZONE",
   );
 }
 
@@ -102,6 +103,11 @@ walkthrough({
         caption('It is on now, and runs until somebody changes it.'),
         emphasis(findDroppedDevicesOutcome),
         click(findDialogButton('Close')),
+        waitFor(findDevicesWithNoRule(PUMPHOUSE.name), `${HEATER_NAME}: ON`),
+        caption(
+          'The zone’s card keeps naming it, because no rule watches it now.',
+        ),
+        emphasis(findDevicesWithNoRule(PUMPHOUSE.name)),
       ],
     ),
   ],

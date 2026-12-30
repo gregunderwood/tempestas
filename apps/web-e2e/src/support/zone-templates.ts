@@ -67,6 +67,11 @@ export function findZoneRule(zoneName: string, roleLabel: string): Target {
     findZoneCard(zoneName)(page).locator(`[aria-label="${roleLabel} rule"]`);
 }
 
+export function findDevicesWithNoRule(zoneName: string): Target {
+  return (page) =>
+    findZoneCard(zoneName)(page).locator('[aria-label="Devices with no rule"]');
+}
+
 export function findRuleChanges(zoneName: string): Target {
   return (page) =>
     findZoneCard(zoneName)(page).locator('[aria-label="Rule changes"]');

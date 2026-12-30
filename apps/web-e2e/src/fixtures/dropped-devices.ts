@@ -165,6 +165,7 @@ export function buildHeatNotConfirmedOnRefusal(now: Date): ApiError {
         canTurnOnAt: findRestEnd(now),
       },
     ],
+    switchedOn: [],
   };
   return {
     code: ApiErrorCode.HeatNotConfirmedOn,

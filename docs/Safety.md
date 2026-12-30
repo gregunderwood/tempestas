@@ -198,14 +198,21 @@ logged with the config it replaced and the address it came from. A template also
 happens to each device it stops driving, and the dialog says so before anything is saved:
 
 - **Heat ends on, never off.** A heater or heat tape the template stops driving is switched on, and
-  runs until somebody changes it. This comes before the new rules are saved. If any of that heat is
-  not confirmed on, because its box is offline or it is inside its minimum off time, nothing is
-  applied and the old rules keep driving it (`409 HEAT_NOT_CONFIRMED_ON`).
-- **Everything else goes off**, the burner included, after the new rules are saved. In a greenhouse
-  the burner is also the night heat, and the dialog says so. A device not confirmed off is named with
-  the reason, in the dialog and in the server's log as an error: it may still be running, and
-  nothing tries again.
-- **A device held by hand is left exactly as it is**, heat included, and named as held.
+  runs until somebody changes it. All of it is checked before any of it is switched: if any could not
+  come on, because its box is offline or it is inside its minimum off time, nothing is switched or
+  applied and the old rules keep driving it (`409 HEAT_NOT_CONFIRMED_ON`). Only a command that then
+  fails can leave some of that heat switched on by an apply that is refused. The refusal names it, and
+  the old rules drive it again.
+- **Everything else goes off**, the burner included. In a greenhouse the burner is also the night
+  heat, and the dialog says so. A device not confirmed off is named with the reason, in the dialog and
+  in the server's log as an error: it may still be running, and nothing tries again.
+- **The new rules are saved last.** No rules cycle runs during an apply, so the old rules cannot
+  switch a device back in between. If the server stops, or the save fails, before then, the old rules
+  are still in charge of everything.
+- **A device left with no rule stays on the zone's card** for as long as it is on, or its box is
+  offline and so not known to be off, whoever opens the page and however the apply's answer was lost.
+- **A device held by hand is left exactly as it is**, heat included, and named as held, even when the
+  hold is made while the template is being applied.
 
 Each switch is an ordinary [device command](#3-publish-first-persist-only-on-success): never retained, saved only once
 published, and refused by the minimum off time rather than forced. Heat left on this way has no rule

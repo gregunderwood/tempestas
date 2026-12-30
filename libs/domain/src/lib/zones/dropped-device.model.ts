@@ -36,6 +36,8 @@ export interface HeatNotConfirmedOn {
 /** The `details` of a `HEAT_NOT_CONFIRMED_ON` refusal. */
 export interface HeatNotConfirmedOnDetails {
   devices: HeatNotConfirmedOn[];
+  /** Names of heat this attempt did switch on before another failed; the zone's rules drive it again. */
+  switchedOn: string[];
 }
 
 // Left off with no rule, either of these lets pipes freeze.

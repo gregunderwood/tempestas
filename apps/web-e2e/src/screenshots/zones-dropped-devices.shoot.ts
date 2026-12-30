@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { Device, Zone } from '@tempestas/domain';
+import type { Device, Node, Zone } from '@tempestas/domain';
 import {
   buildAppliedWithBurnerNotConfirmedOff,
   buildGreenhouseDrivingItsBurner,
@@ -24,6 +24,7 @@ import {
 import { stubApi, type StubOptions } from '../support/stub-api';
 import {
   findApplyTemplateButton,
+  findDevicesWithNoRule,
   findDialogButton,
   findDroppedDevicesOutcome,
   findHeatNotConfirmed,
@@ -40,15 +41,15 @@ const CONFLICT_STATUS_CODE = 409;
 interface ZoneToShoot {
   zone: Zone;
   device: Device;
-  applyTemplateAnswer: StubOptions['applyTemplateAnswer'];
+  applyTemplateAnswer?: StubOptions['applyTemplateAnswer'];
 }
 
-async function applyTemplate(
+async function openZones(
   page: Page,
+  node: Node,
   { zone, device, applyTemplateAnswer }: ZoneToShoot,
-  templateName: string,
 ): Promise<void> {
-  await stubApi(page, [buildNode()], {
+  await stubApi(page, [node], {
     responses: new Map<string, unknown>([
       ['/api/zones', [zone]],
       ['/api/devices', [device]],
@@ -62,7 +63,15 @@ async function applyTemplate(
     { event: REALTIME_EVENTS.readingLatest, payload: buildReading(now) },
   ]);
   await page.goto('/zones');
-  await findApplyTemplateButton(zone.displayName)(page).click();
+}
+
+async function applyTemplate(
+  page: Page,
+  zoneToShoot: ZoneToShoot,
+  templateName: string,
+): Promise<void> {
+  await openZones(page, buildNode(), zoneToShoot);
+  await findApplyTemplateButton(zoneToShoot.zone.displayName)(page).click();
   await findTemplateChoice(templateName)(page).click();
   await findDialogButton(`Apply ${templateName}`)(page).click();
 }
@@ -92,6 +101,24 @@ for (const [formFactorName, formFactor] of Object.entries(FORM_FACTORS)) {
         page,
         SCREENSHOTS_FOLDER,
         `unconfirmed-device-named-${formFactorName}`,
+      );
+    });
+
+    test('unconfirmed-device-kept-on-card', async ({ page }) => {
+      const now = new Date();
+      const { zone } = buildAppliedWithBurnerNotConfirmedOff(now);
+      await openZones(
+        page,
+        { ...buildNode(), online: false },
+        { zone, device: buildRunningBurner(now) },
+      );
+      const devicesWithNoRule = findDevicesWithNoRule(zone.displayName)(page);
+      await devicesWithNoRule.scrollIntoViewIfNeeded();
+      await expect(devicesWithNoRule).toContainText('not known to be off');
+      await shootFullPage(
+        page,
+        SCREENSHOTS_FOLDER,
+        `unconfirmed-device-kept-on-card-${formFactorName}`,
       );
     });
 

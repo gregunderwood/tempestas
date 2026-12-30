@@ -17,14 +17,16 @@ import {
 import { MatRadioModule } from '@angular/material/radio';
 import type {
   AppliedRuleTemplate,
-  HeatNotConfirmedOn,
+  HeatNotConfirmedOnDetails,
   RuleTemplate,
   RuleTemplateId,
   Zone,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
+import { AnswerLost } from './answer-lost';
 import {
   buildDroppedDevicesView,
+  isRefusal,
   readHeatNotConfirmedOn,
   type RelaysByRole,
 } from './dropped-device-words';
@@ -62,6 +64,7 @@ function describeZoneTimezone(zone: Zone): string {
     DroppedDevicesPreview,
     DroppedDevicesOutcome,
     HeatNotConfirmed,
+    AnswerLost,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -69,6 +72,8 @@ function describeZoneTimezone(zone: Zone): string {
     <mat-dialog-content>
       @if (applied(); as result) {
         <temp-dropped-devices-outcome [devices]="result.droppedDevices" />
+      } @else if (isAnswerLost()) {
+        <temp-answer-lost />
       } @else {
         <p class="temp-muted">
           A template replaces this zone's rules with reviewed ones. Nothing
@@ -128,6 +133,8 @@ function describeZoneTimezone(zone: Zone): string {
         <button mat-flat-button type="button" (click)="close(result)">
           Close
         </button>
+      } @else if (isAnswerLost()) {
+        <button mat-flat-button type="button" mat-dialog-close>Close</button>
       } @else {
         <button
           mat-button
@@ -215,9 +222,9 @@ export class ApplyTemplateDialog {
   protected readonly isSaving = signal(false);
   /** Set once applied with devices dropped, so the person reads what happened to each. */
   protected readonly applied = signal<AppliedRuleTemplate | null>(null);
-  protected readonly heatNotConfirmed = signal<HeatNotConfirmedOn[] | null>(
-    null,
-  );
+  protected readonly heatNotConfirmed =
+    signal<HeatNotConfirmedOnDetails | null>(null);
+  protected readonly isAnswerLost = signal(false);
 
   protected readonly chosen = computed(
     () =>
@@ -267,6 +274,7 @@ export class ApplyTemplateDialog {
         next: (applied) => this.finish(applied),
         error: (error: HttpErrorResponse) => {
           this.setSaving(false);
+          this.isAnswerLost.set(!isRefusal(error.error));
           this.heatNotConfirmed.set(readHeatNotConfirmedOn(error.error));
         },
       });

@@ -15,6 +15,8 @@ import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import {
   buildDevice,
   buildDroppedDevicesBench,
+  OFF_LEVEL,
+  ON_LEVEL,
   RESTING,
   RUNNING,
   WITHIN_MINIMUM_OFF_TIME,
@@ -596,7 +598,7 @@ describe('ZonesService', () => {
       });
     }
 
-    it('switches the burner off once the new rules are saved, and answers with it', async () => {
+    it('switches the burner off before the new rules are saved, so a restart between leaves the old ones in charge', async () => {
       const rulesWhenCommanded: unknown[] = [];
       const made = makeZoneDriving(OWNS_THE_BURNER, {
         devices: [buildBurner()],
@@ -620,7 +622,10 @@ describe('ZonesService', () => {
           outcome: 'switched-off',
         }),
       ]);
-      expect(rulesWhenCommanded).toEqual([applied.zone.rulesConfig]);
+      expect(rulesWhenCommanded).toEqual([OWNS_THE_BURNER]);
+      expect(made.ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID)).toEqual(
+        applied.zone.rulesConfig,
+      );
     });
 
     it('switches resting heat on while the old rules still drive it', async () => {
@@ -721,22 +726,39 @@ describe('ZonesService', () => {
       expect(setPin).not.toHaveBeenCalled();
     });
 
-    it('leaves the burner to its old rules when the save fails', async () => {
-      const { service, ruleChanges, setPin } = makeZoneDriving(
+    it.each([
+      [
+        'the burner off',
         OWNS_THE_BURNER,
-        { devices: [buildBurner()] },
-      );
-      ruleChanges.saveError = new Error('connection lost');
+        buildBurner(),
+        'frost-protection',
+        OFF_LEVEL,
+      ],
+      ['heat on', CONFIG, buildHeater(), 'greenhouse-co2', ON_LEVEL],
+    ])(
+      'leaves %s and the old rules driving it when the save fails',
+      async (_description, rulesConfig, device, templateId, level) => {
+        const { service, ruleChanges, publishZoneState, setPin } =
+          makeZoneDriving(rulesConfig, { devices: [device] });
+        ruleChanges.saveError = new Error('connection lost');
 
-      await expect(
-        service.applyRuleTemplate(
-          GREENHOUSE_ID,
-          'frost-protection',
-          WORKSHOP_ADDRESS,
-        ),
-      ).rejects.toThrow('connection lost');
-      expect(setPin).not.toHaveBeenCalled();
-    });
+        await expect(
+          service.applyRuleTemplate(
+            GREENHOUSE_ID,
+            templateId,
+            WORKSHOP_ADDRESS,
+          ),
+        ).rejects.toThrow('connection lost');
+        expect(setPin).toHaveBeenCalledExactlyOnceWith(
+          'sim-pi',
+          expect.objectContaining({ level }),
+        );
+        expect(ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID)).toBe(
+          rulesConfig,
+        );
+        expect(publishZoneState).not.toHaveBeenCalled();
+      },
+    );
 
     it.each([
       ['on a follower', { isLeader: false }, GREENHOUSE_ID, 'greenhouse-co2'],

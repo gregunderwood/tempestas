@@ -112,7 +112,7 @@ export class ZonesService {
     return this.ruleChanges.findChanges(zoneId);
   }
 
-  // Heat is on before its rules go, and the rest goes off only once no rule can switch it back on.
+  // Saved last: a stop or failure before then leaves the old rules driving everything. No cycle can run meanwhile.
   private async applyInTurn(
     zoneId: string,
     template: RuleTemplate,
@@ -127,12 +127,12 @@ export class ZonesService {
       dropped['end-on'],
       apply,
     );
-    const replaced = await this.saveTemplate(zoneId, template, changedFrom);
     const switchedOff = await this.droppedDevices.switchOff(
       dropped['switch-off'],
       apply,
     );
     const held = this.droppedDevices.reportHeld(dropped['leave-held'], apply);
+    const replaced = await this.saveTemplate(zoneId, template, changedFrom);
     return {
       ...replaced,
       droppedDevices: [...switchedOff, ...heatLeftOn, ...held],

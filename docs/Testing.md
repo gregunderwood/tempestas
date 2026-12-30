@@ -114,6 +114,8 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
   zones copied from the dev database, the server with `HARDWARE_DRIVER=fake`, both simulated nodes
   admitted, and `nx serve web` proxied to it. Ports 7030 and 4230, or `E2E_STACK_SERVER_PORT` and
   `E2E_STACK_WEB_PORT`. It tears everything down, even on failure.
+- **`E2E_STACK_ZONE_TIMEZONE=Asia/Tokyo` moves the stack's zones to that timezone**, so a walkthrough
+  that needs a zone's daytime rules can be recorded at night.
 - **It waits its turn for the e2e stack**, which the walkthroughs and the PR video share, instead
   of refusing while another run holds it. It takes ptah's stack lock, so under `ptah walkthrough`
   or `ptah video` it runs inside their turn.

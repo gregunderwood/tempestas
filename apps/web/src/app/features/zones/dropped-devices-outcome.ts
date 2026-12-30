@@ -20,7 +20,8 @@ import { describeOutcome, labelDroppedDevice } from './dropped-device-words';
       </ul>
       @if (hasUnconfirmed()) {
         <p class="unconfirmed">
-          Go and check each device that is not confirmed off.
+          Go and check each device that is not confirmed off. The zone's card
+          keeps naming it until it is known to be off.
         </p>
       }
       <p>

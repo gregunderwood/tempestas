@@ -753,8 +753,14 @@ no relay. Nothing is saved until
 
 When the template stopped driving any device, the dialog stays open after Apply and says what
 happened to each, a device not confirmed off with the reason. When heat could not be confirmed on,
-it says nothing was applied, and names the heat, why, and when it may come on. What is switched and
-in what order is in [Rules and Climate](Rules%20and%20Climate.md#rule-templates).
+it says nothing was applied, and names the heat, why, and when it may come on. When no answer comes
+back, it says the template may have been applied, and offers only to close.
+
+A zone's card names each device in the zone that no rule on the card covers and that is on, or whose
+box is offline so it is not known to be off. So a device a template left running is still named after
+the dialog has closed.
+
+What a template switches, and in what order, is in [Rules and Climate](Rules%20and%20Climate.md#rule-templates).
 
 The new rules reach every open zones page over `zone:state`. Each card lists its last three rule
 changes from `GET /api/zones/:id/rule-changes`, naming the template and the address it came from,

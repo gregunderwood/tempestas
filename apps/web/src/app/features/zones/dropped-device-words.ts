@@ -7,7 +7,6 @@ import {
   type DroppedDevice,
   type DroppedDeviceOutcome,
   type DroppedDevicePlan,
-  type HeatNotConfirmedOn,
   type HeatNotConfirmedOnDetails,
   type RuleTemplate,
 } from '@tempestas/domain';
@@ -58,8 +57,8 @@ export function buildDroppedDevicesView(
   relaysByRole: RelaysByRole,
 ): DroppedDevicesView {
   const roles = findDroppedRoles(rulesConfigNow, template);
-  const mayDo = (role: DeviceRole, plan: DroppedDevicePlan): boolean =>
-    mayAnyRelayBe(role, plan, relaysByRole.get(role));
+  const hasRelayTo = (plan: DroppedDevicePlan, role: DeviceRole): boolean =>
+    hasRelayPlanned(role, plan, relaysByRole.get(role));
   return {
     roles: roles.map((role) => ({
       role,
@@ -71,9 +70,10 @@ export function buildDroppedDevicesView(
     })),
     roleNames: roles.map(labelRole).join(', '),
     switchesBurnerOff: roles.some(
-      (role) => role === DeviceRole.Co2Generator && mayDo(role, 'switch-off'),
+      (role) =>
+        role === DeviceRole.Co2Generator && hasRelayTo('switch-off', role),
     ),
-    leavesHeatOn: roles.some((role) => mayDo(role, 'end-on')),
+    leavesHeatOn: roles.some((role) => hasRelayTo('end-on', role)),
   };
 }
 
@@ -92,16 +92,25 @@ export function labelDroppedDevice({
 /** Null when the server refused for any other reason, which the error snackbar already says. */
 export function readHeatNotConfirmedOn(
   errorBody: unknown,
-): HeatNotConfirmedOn[] | null {
+): HeatNotConfirmedOnDetails | null {
   const apiError = errorBody as Partial<ApiError> | null | undefined;
   if (apiError?.code !== ApiErrorCode.HeatNotConfirmedOn) return null;
   const details = apiError.details as
     Partial<HeatNotConfirmedOnDetails> | undefined;
-  return details?.devices ?? [];
+  return {
+    devices: details?.devices ?? [],
+    switchedOn: details?.switchedOn ?? [],
+  };
+}
+
+/** The server's every refusal carries a code. Without one, or when the hub lost the site, the template may be saved. */
+export function isRefusal(errorBody: unknown): boolean {
+  const code = (errorBody as Partial<ApiError> | null | undefined)?.code;
+  return typeof code === 'string' && code !== ApiErrorCode.SiteUnreachable;
 }
 
 // Relays the page cannot read are still switched, so they are warned about as if present.
-function mayAnyRelayBe(
+function hasRelayPlanned(
   role: DeviceRole,
   plan: DroppedDevicePlan,
   relays: readonly DeviceLine[] | undefined,

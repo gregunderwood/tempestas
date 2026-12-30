@@ -107,6 +107,22 @@ describe('apiErrorInterceptor', () => {
     expect(opened).toEqual([]);
   });
 
+  it('stays quiet about heat not confirmed on, which the dialog names itself', () => {
+    let failed: unknown = null;
+    http
+      .post('/api/zones/x/template', {})
+      .subscribe({ error: (error) => (failed = error) });
+    controller
+      .expectOne('/api/zones/x/template')
+      .flush(
+        { code: ApiErrorCode.HeatNotConfirmedOn, message: 'not applied' },
+        { status: 409, statusText: 'Conflict' },
+      );
+
+    expect(opened).toEqual([]);
+    expect(failed).toBeInstanceOf(HttpErrorResponse);
+  });
+
   // A cooldown message that vanishes before it is read is a bug report waiting to happen.
   it('keeps an unexpected failure on screen longer than an expected refusal', () => {
     http.post('/api/devices/x/on', {}).subscribe({ error: () => undefined });

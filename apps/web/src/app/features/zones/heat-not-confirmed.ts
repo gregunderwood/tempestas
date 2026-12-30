@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { HeatNotConfirmedOn } from '@tempestas/domain';
+import type { HeatNotConfirmedOnDetails } from '@tempestas/domain';
 import { labelDroppedDevice } from './dropped-device-words';
 
 @Component({
@@ -15,7 +15,7 @@ import { labelDroppedDevice } from './dropped-device-words';
         not confirmed on, and heat left off could let things freeze:
       </p>
       <ul>
-        @for (device of heat(); track device.deviceId) {
+        @for (device of heat().devices; track device.deviceId) {
           <li>
             <strong>{{ label(device) }}</strong
             >: {{ device.reason }}.
@@ -25,6 +25,12 @@ import { labelDroppedDevice } from './dropped-device-words';
           </li>
         }
       </ul>
+      @if (heat().switchedOn.length > 0) {
+        <p>
+          Switched on before that, and driven by the zone's rules again:
+          {{ heat().switchedOn.join(', ') }}.
+        </p>
+      }
       <p>
         The zone keeps its rules, and they still look after its heat. Try again
         once the heat can come on, or take the device off the rules on the
@@ -47,6 +53,6 @@ import { labelDroppedDevice } from './dropped-device-words';
   `,
 })
 export class HeatNotConfirmed {
-  readonly heat = input.required<HeatNotConfirmedOn[]>();
+  readonly heat = input.required<HeatNotConfirmedOnDetails>();
   protected readonly label = labelDroppedDevice;
 }
