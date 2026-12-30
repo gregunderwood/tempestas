@@ -31,10 +31,10 @@ page parts, the demos, and the scenario comparison.
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the
   `gregunderwood/ptah` repo.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.8.1`, which puts `ptah` on your `PATH`. ptah
+  `npm install -g github:gregunderwood/ptah#v0.9.0`, which puts `ptah` on your `PATH`. ptah
   stays out of CI, so no workflow installs or runs it. Run it as `ptah`, not `npx ptah`: without
   the global install, `npx` fetches an unrelated package of that name.
-- **Both are pinned to the same ptah release**, `v0.8.1`: the tools by the tag you install, and the
+- **Both are pinned to the same ptah release**, `v0.9.0`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
   the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
   in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
@@ -46,6 +46,9 @@ page parts, the demos, and the scenario comparison.
   `typecheck` skips the scripts that import ptah;
   [../tools/typecheck-ptah-scripts.sh](../tools/typecheck-ptah-scripts.sh) checks them in the
   local gate.
+- **Narration is spoken by a free voice.** `narration.provider` in `ptah.config.json` is `auto`,
+  which uses a voice the machine can run itself and never a paid one. Where none can run, the
+  video is silent and the run says so.
 - **Change the process in ptah, never here.** A fix to a skill or a capture tool is a ptah issue and
   PR, then a pin bump here. `ptah doctor`, in the local gate, fails on any copy of a ptah skill or
   tool, and on settings that do not enable the plugin.

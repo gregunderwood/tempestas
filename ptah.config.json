@@ -698,6 +698,9 @@
   "doctor": {
     "allowedCopies": ["tools/lib/console.sh", "tools/lib/failure.sh"]
   },
+  "narration": {
+    "provider": "auto"
+  },
   "media": {
     "stackName": "tempestas-pr-media",
     "region": "ca-central-1",
