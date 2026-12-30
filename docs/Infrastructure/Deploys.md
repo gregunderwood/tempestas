@@ -183,8 +183,8 @@ reports a rollback that did not happen.
   Rolling back twice reverts two deploys' migrations, newest first.
 - **A unit change ships only with `tools/install-deploy-privileges.sh`.** The deploy ships
   releases, not `apps/server/systemd/`; rerun the installer after changing a unit there.
-- **greenhouse** runs Postgres in Docker and has no backup unit, so the deploy stops there at the
-  privilege check. It is for elantris.
+- **It is for elantris.** On a host with no backup unit, such as one whose Postgres runs in Docker, the
+  deploy stops at the privilege check.
 
 ## When to update this file
 

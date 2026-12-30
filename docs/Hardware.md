@@ -11,22 +11,22 @@ this file over that one.**
 
 ## The boxes
 
-| Host         | Board                           | OS                                   | Role                                                                                                                                                                               |
-| ------------ | ------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `elantris`   | Raspberry Pi 4B, arm64          | Debian 13 (trixie), headless         | The first node **and** the brain. `192.168.10.70`, user `gunderwood`, Wi-Fi (`wlan0`)                                                                                              |
-| `greenhouse` | Raspberry Pi 5                  | 32-bit userland                      | Runs the legacy Flask app on lights + fans. Later reflashed to arm64 and demoted to a node                                                                                         |
-| `patji`      | Raspberry Pi Zero W v1.1, ARMv6 | Raspberry Pi OS Lite 32-bit (trixie) | The [pumphouse](Pumphouse.md) node: DS18B20s, heater, heat tape. `192.168.10.40` by DHCP reservation                                                                               |
-| `braize`     | Raspberry Pi Pico W (RP2040)    | MicroPython                          | The crawlspace node: one DS18B20, heater, heat tape. `192.168.10.60` by DHCP reservation (MAC `28:cd:c1:0b:6d:8f`). See [MicroPython Agent](Infrastructure/MicroPython%20Agent.md) |
+| Host       | Board                           | OS                                   | Role                                                                                                                                                                                                                                             |
+| ---------- | ------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `elantris` | Raspberry Pi 4B, arm64          | Debian 13 (trixie), headless         | The first node **and** the brain of the old system, until it [joins taldain's](Rebuilding%20the%20greenhouse.md). `192.168.10.70`, user `gunderwood`, Wi-Fi (`wlan0`)                                                                            |
+| `taldain`  | Raspberry Pi 5, arm64           | Raspberry Pi OS 64-bit (trixie)      | The leader of the new system, installed from the [packages](Infrastructure/Packages.md). `192.168.10.50`. Its lights and fans are disconnected. It was `greenhouse`, running the legacy Flask app on 32-bit, until it was reimaged on 2026-11-22 |
+| `patji`    | Raspberry Pi Zero W v1.1, ARMv6 | Raspberry Pi OS Lite 32-bit (trixie) | The [pumphouse](Pumphouse.md) node: DS18B20s, heater, heat tape. `192.168.10.40` by DHCP reservation                                                                                                                                             |
+| `braize`   | Raspberry Pi Pico W (RP2040)    | MicroPython                          | The crawlspace node: one DS18B20, heater, heat tape. `192.168.10.60` by DHCP reservation (MAC `28:cd:c1:0b:6d:8f`). See [MicroPython Agent](Infrastructure/MicroPython%20Agent.md)                                                               |
 
-Node-to-node TCP works (ports 22 and 80 open from elantris to greenhouse). **ICMP is filtered on
-both greenhouse and the Mac, so `ping` fails misleadingly** — that is not a connectivity problem.
-There is no MQTT broker anywhere else on the LAN; Mosquitto on elantris is a clean install.
+Node-to-node TCP works. **ICMP is filtered on the Mac, and was on `greenhouse` before its reimage,
+so `ping` can fail misleadingly** — that is not a connectivity problem. elantris and taldain each run
+Mosquitto for their own system, on two separate buses.
 
 ## elantris's own relay board
 
 ⚠ **This is a different board from the greenhouse's existing wiring**, and confusing the two would
-be expensive. The table further down is the **greenhouse Pi 5's** hardwired loads, which stay where
-they are. elantris gets its own purpose-built panel, photographed 2026-09-09.
+be expensive. The table further down is the **greenhouse Pi 5's** (now `taldain`) hardwired loads, which are
+disconnected from it today. elantris gets its own purpose-built panel, photographed 2026-09-09.
 
 A plywood panel carrying: two 2-gang metal outlet boxes (four outlets), a blue 8-channel relay
 board, two barrier terminal blocks, a mains inlet box, and an empty set of standoffs where the Pi
@@ -198,7 +198,13 @@ pins anyway - it costs nothing and removes one way to be wrong.
 ## The greenhouse Pi 5's relay board
 
 A different board from elantris's, with a different channel count and a **contactor in the lights
-path**. Confirmed against the running system 2026-09-10.
+path**. Confirmed against the running system 2026-09-10, when the box was `greenhouse`; it is now
+`taldain`.
+
+⚠ **No load is connected to this board.** As of 2026-12-28 taldain claims BCM 16, 20, 21 and 26, each
+with its cut-off level off and no rule driving it. BCM 12 is unclaimed, so its relay is commanded on
+and switches nothing. **Reconnect no load until its line is claimed with a chosen cut-off level and
+its [boot-window levels](Safety.md#the-boot-window-hazard) are applied.**
 
 **4 channels, 10 A each**
 ([B07DN8DTRW](https://www.amazon.ca/dp/B07DN8DTRW)) — not the 8-channel board elantris uses. Four
@@ -209,7 +215,7 @@ hangs off a separate relay module on its own pin.
 | --- | ------------------ | -------------------------------------------------------- |
 | 21  | **HPS lights** (2) | 4-ch board → **contactor** — the board carries no load   |
 | 20  | Exhaust fans       | 4-ch board directly — the only load it switches itself   |
-| 16  | CO2 generator      | 4-ch board — **going dark**, CO2 moves to elantris       |
+| 16  | nothing now        | 4-ch board — **dark**; the CO2 generator is on elantris  |
 | 12  | nothing            | 4-ch board, no outlet on the other end                   |
 | 26  | **MH light** (1)   | **Its own relay module**, not the 4-ch board — see below |
 
@@ -255,7 +261,7 @@ is the single best argument in the system for `onLevel` being per-device data ra
 constant — one greenhouse, one Pi, two lights, two conventions. A migration that assumed "the
 greenhouse board is active-low" would light the MH lamp the moment the pin was claimed.
 
-Read live, BCM 26 is the only one of the five pins resting LOW:
+Read live on 2026-09-10, BCM 26 was the only one of the five pins resting LOW:
 
 ```
 12: op dh pd | hi     16: op dh pd | hi     20: op dh pd | hi
@@ -263,28 +269,29 @@ Read live, BCM 26 is the only one of the five pins resting LOW:
 ```
 
 That is **correct and expected**, not an anomaly: LOW on an active-high line is off, exactly as HIGH
-on the four active-low lines is off. All five loads are currently de-energised. The inverse is the
+on the four active-low lines is off. All five loads were de-energised. The inverse is the
 trap — a pin resting HIGH would mean the MH lamp is lit.
 
 ## The devices
 
-Verified live from the greenhouse Postgres. These get re-entered by hand into the fresh database.
+Read from the legacy app's Postgres before the box was reimaged on 2026-11-22; the pins, polarities
+and delays still hold, and "rules then" is history.
 
-| name          | gpio | on_delay (s) | on level               | rules today | goes where                                |
-| ------------- | ---- | ------------ | ---------------------- | ----------- | ----------------------------------------- |
-| CO2 Generator | 16   | 300          | **LOW** (active-low)   | disabled    | → **elantris**; channel goes dark         |
-| Exhaust Fan   | 20   | 60           | LOW                    | enabled     | stays at the far end                      |
-| Lights        | 21   | 900          | LOW                    | enabled     | stays at the far end, via contactor       |
-| Single Light  | 26   | 900          | **HIGH** (active-high) | enabled     | ⚠ **no channel** — trace before migrating |
-| Extra Relay   | 12   | 0            | LOW                    | disabled    | spare, drives nothing                     |
+| name          | gpio | on_delay (s) | on level               | rules then | goes where                                |
+| ------------- | ---- | ------------ | ---------------------- | ---------- | ----------------------------------------- |
+| CO2 Generator | 16   | 300          | **LOW** (active-low)   | disabled   | → **elantris**; channel goes dark         |
+| Exhaust Fan   | 20   | 60           | LOW                    | enabled    | stays at the far end                      |
+| Lights        | 21   | 900          | LOW                    | enabled    | stays at the far end, via contactor       |
+| Single Light  | 26   | 900          | **HIGH** (active-high) | enabled    | ⚠ **no channel** — trace before migrating |
+| Extra Relay   | 12   | 0            | LOW                    | disabled   | spare, drives nothing                     |
 
 Two things this table settles:
 
 - **Active-high vs active-low is per-device data, not a constant.** Four relays are active-LOW
   (the 4-channel opto-isolated board); `MH Light` is active-HIGH on its own module. That is why `onLevel` is a column
   and why a node receives explicit electrical levels rather than "on"/"off".
-- **The CO2 handover is clean.** `CO2 Generator` already has automation disabled on the old system,
-  so moving it is a wiring change plus enabling the rule here — not two controllers contending for
+- **The CO2 handover was clean.** `CO2 Generator` already had automation disabled on the old system,
+  so moving it was a wiring change plus enabling the rule here — not two controllers contending for
   one device.
 
 ### The device row to create on elantris
@@ -312,8 +319,8 @@ Verified on elantris: `gpiodetect` reports only `gpiochip0 [pinctrl-bcm2711]` (5
 compatibility symlink to `gpiochip0`.
 
 The old code probes `[4, 0, 1, 2, 3]` and opens chip 4 first because a **Pi 5's** RP1 bank _is_
-chip 4. On elantris that works only by the accident of the symlink. Since the Pi 5 will eventually
-run the _same_ sidecar, the node selects its chip by **label** — `pinctrl-bcm2711` on a Pi 4,
+chip 4. On elantris that works only by the accident of the symlink. Since the Pi 5 runs
+the _same_ sidecar, the node selects its chip by **label** — `pinctrl-bcm2711` on a Pi 4,
 `pinctrl-rp1` on a Pi 5 — and fails loudly if neither is found. One sidecar build, correct on both
 boards, instead of a probe order that happens to work.
 
@@ -332,7 +339,8 @@ the capability model allows several.
 ### Where the three sensors sit
 
 The greenhouse runs roughly north-south. Not surveyed, but close enough that
-the compass points mean something.
+the compass points mean something. This is September 2026's layout: `greenhouse` is now `taldain`,
+and patji has since left to become the [pumphouse](Pumphouse.md) node.
 
 | Node         | Position                    | Air                                                     |
 | ------------ | --------------------------- | ------------------------------------------------------- |
@@ -365,11 +373,11 @@ untrustworthy until it is replaced.
 
 There are two SCD41s, and they are **not interchangeable**:
 
-|        | `elantris`                     | `greenhouse`                         |
-| ------ | ------------------------------ | ------------------------------------ |
-| Where  | By the greenhouse **entrance** | **Directly under the plant canopy**  |
-| Air    | Ventilated, near the door      | Sheltered, at the grow site          |
-| Offset | Tuned: **3.2 °C** (see below)  | **Never set** — factory default only |
+|        | `elantris`                     | `taldain` (then `greenhouse`)       |
+| ------ | ------------------------------ | ----------------------------------- |
+| Where  | By the greenhouse **entrance** | **Directly under the plant canopy** |
+| Air    | Ventilated, near the door      | Sheltered, at the grow site         |
+| Offset | Tuned: **3.2 °C** (see below)  | **Never set** as of 2026-09-10      |
 
 The canopy sensor measures **what the plants are actually in**. The entrance sensor measures the
 airspace nearest the door, which is the first air disturbed whenever the greenhouse is opened and
@@ -377,15 +385,15 @@ the first to track outdoor temperature. For a question like "is the canopy too h
 enrichment reach the plants", the far-end sensor is the better instrument and the entrance one is a
 proxy — even though the entrance box is the one with the calibrated sensor and the CO2 generator.
 
-That inverts the obvious reading of the [Multi-Controller](Multi-Controller.md) design. The leader is
-whichever box holds the heartbeat, but **the best measurement of the growing environment lives on the
-follower**, so a leader at the entrance is controlling partly on a proxy. Two consequences worth
+That matters to the [Multi-Controller](Multi-Controller.md) design. The leader is whichever box holds
+the heartbeat, and **the best measurement of the growing environment lives on taldain**, so whenever
+elantris leads, the leader is controlling partly on a proxy. Two consequences worth
 holding onto:
 
 - **Readings must cross the bus regardless of who leads.** This is already how the design works —
   both boxes ingest everything — but it is load-bearing, not merely tidy.
-- **Calibrate the canopy sensor before trusting it for control.** It is running on the SCD4x factory
-  default offset with no compensation for its mounting or self-heating, which is the same state
+- **Calibrate the canopy sensor before trusting it for control.** In September it was running on the SCD4x
+  factory default offset with no compensation for its mounting or self-heating, the same state
   elantris was in when it was reading ~3 °C warm.
 
 #### One paired sample, 2 s apart (2026-09-10 18:43)
@@ -496,7 +504,7 @@ and python3-dev are already present. Verified working: `import board` reports bo
   fstab damage immediately.
 - **Check `.conf.d/` before concluding a setting is unset.** Reading only
   `/etc/systemd/journald.conf` reported an uncapped journal that a drop-in had already capped.
-- **`ping` to greenhouse or the Mac fails by design** (ICMP filtered). Test with `nc -z host port`.
+- **`ping` to the Mac fails by design** (ICMP filtered). Test with `nc -z host port`.
 - **SD card endurance.** ~150–250 MB/day of writes before erase-block amplification.
   `synchronous_commit = off` (which is _not_ `fsync=off` — worst case is losing under a second of
   sensor rows), batched inserts, `wal_compression`, capped journald. **Booting from a USB3 SSD is
@@ -519,7 +527,7 @@ about 30 minutes apart; when the derived error stops changing, it has equilibrat
 
 Two rules that come out of doing it wrong once:
 
-- **Pair only with a co-located reference.** The legacy controller's sensor is at the other end of
+- **Pair only with a co-located reference.** taldain's sensor is at the other end of
   the greenhouse in different air — see [Roadmap](Roadmap.md#the-two-boards-are-not-in-the-same-air).
 - **Under-correcting is the safer error.** A sensor reading cold makes the heater run _more_.
 

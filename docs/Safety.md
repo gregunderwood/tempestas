@@ -350,7 +350,7 @@ A line is unclaimed during the **entire boot window**, **every crash-restart gap
 `gpio_free()`, and **forever if the agent fails to start**. In all of those windows a gas burner is
 being commanded on with nothing supervising it.
 
-The old system has run a year like this. The likely reason nothing happened is that the relay board
+The old system ran a year like this. The likely reason nothing happened is that the relay board
 has its own input pull-up — **but nobody has measured it.** Measuring it is a gating step.
 
 Three mitigations, all required, because each covers a window the others do not:
@@ -1019,20 +1019,20 @@ environment to see the banner on purpose.
 
 ## The transition interaction
 
-During the side-by-side period the legacy Flask app runs the exhaust fan on its own thresholds while
-tempestas runs the burner. Neither knows the other exists, and no cross-system interlock is possible
-in software.
+Until elantris [joins taldain's system](Rebuilding%20the%20greenhouse.md), two tempestas systems share
+the greenhouse's air: elantris's has the burner, and taldain's has the lines for the exhaust fan and
+the lights. They run on separate buses, neither knows the other exists, and no rule in one can see a
+device in the other.
 
-This is a **waste-and-control problem, not a safety one**: burner on while the vent is open means
-gas burned straight out the vent and a setpoint never reached. Annoying and expensive rather than
-dangerous, since the greenhouse's leakiness is what keeps concentrations low in the first place. It
-matters more at night, when the fan would be fighting the heat — though in practice the thresholds
+As of 2026-12-28 nothing can interact: the burner's rules are off on elantris, and no load is
+connected to taldain. **Reconnect none until its line is claimed with a chosen cut-off level and its
+[boot-window levels](#the-boot-window-hazard) are applied.**
+
+If the fan ran on taldain's thresholds while elantris ran the burner, it would be a **waste-and-control
+problem, not a safety one**: burner on while the vent is open means gas burned straight out the vent
+and a setpoint never reached. Annoying and expensive rather than dangerous, since the greenhouse's
+leakiness is what keeps concentrations low in the first place. It matters more at night, when the fan would be fighting the heat — though in practice the thresholds
 barely overlap (fan at 30 °C, night heat below 3 °C).
-
-Mitigation: add the legacy system as a `kind: 'virtual'` node — an HTTP poller hits the legacy
-`GET /devices` every 30 s and records exhaust-fan state as node `greenhouse-legacy`. The dashboard
-then shows vent state beside burner state, and the burner rule can gain a cross-system
-precondition. It also stress-tests the node abstraction against a node that speaks no MQTT at all.
 
 ## Pitfalls
 

@@ -9,7 +9,7 @@ three years of accumulated fixes on one Pi) as an Nx monorepo with a multi-node 
 ```
 Zone "greenhouse"  ── rules: thresholds, enabledRoles, sensor policy
    ├── Node "elantris"        rpi     · SCD-4x + relays · CO2 generator · runs the brain
-   ├── Node "greenhouse-pi5"  rpi     · lights + fans (legacy Flask app, for now)
+   ├── Node "taldain"         rpi     · SCD-4x + relays · lights + fans (disconnected; leads its own system for now)
    └── Node "north-end"       esp32   · sensor only (future)
 ```
 

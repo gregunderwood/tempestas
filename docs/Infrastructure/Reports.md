@@ -266,8 +266,8 @@ Nights are left out: at night the burner is frost protection and never consults 
   is known off, so one device's gap reads as unknown.
 - **Exhaust while on** is the exhaust fan's hours within the generator's hours on: fan known on, and
   fan unknown, apart. That is the CO2 the burner made going straight out. A zone with no
-  `exhaust_fan` device shows no column. While the legacy app still runs the fan, tempestas has no
-  history for it, so those hours read as unknown rather than as off.
+  `exhaust_fan` device shows no column. Hours when another system ran the fan are not in
+  this one's history, so they read as unknown rather than as off.
 - **A device's history before its row was created** is unknown, not off; the report does not trim to
   when the device was added as equipment runtime does.
 

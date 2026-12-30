@@ -1,7 +1,7 @@
 # tempestas Docs
 
 Documentation for tempestas — the greenhouse control system: an Nx monorepo (Angular + NestJS) with
-a thin Python agent per node and MQTT in between, replacing the Flask/Angular-16 pair that has run
+a thin Python agent per node and MQTT in between, replacing the Flask/Angular-16 pair that ran
 the greenhouse for three years.
 
 > [!info] About the name

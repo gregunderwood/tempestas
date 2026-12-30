@@ -2,30 +2,14 @@
 
 ## What it is
 
-Turning a bare Pi into a tempestas box, and the things that differ between the
-two we have. Written from doing it to `greenhouse` on 2026-09-10; `elantris` was
-done earlier by hand.
+Turning a bare Pi into a tempestas box by hand, as `elantris` was. A new box is installed from the
+[packages](Packages.md) instead.
 
 > [!note] Status
-> This is the hand provisioning, kept for elantris and as history. `greenhouse` was reimaged on
-> 2026-11-22 and renamed `taldain`, which since 2026-12-08 runs its own system installed from the
-> packages. Its identities are no longer on elantris's broker.
-
-## The two boxes are not the same
-
-|          | `elantris`                         | `greenhouse`                                  |
-| -------- | ---------------------------------- | --------------------------------------------- |
-| Board    | Pi 4B, arm64 trixie                | Pi 5, **armhf** userland on an aarch64 kernel |
-| Node     | nvm, symlinked to `/usr/local/bin` | same, `linux-armv7l` build                    |
-| Postgres | bare metal                         | **Docker**, `postgres:17`                     |
-| Broker   | mosquitto, local                   | none - points at elantris                     |
-| Role     | `leader`                           | **`follower`**                                |
-
-The 32-bit userland costs less than it looks. Node publishes `linux-armv7l`
-through 22, the official Postgres image publishes `linux/arm/v7`, and every
-runtime dependency of the server is pure JS. `lgpio`, `paho-mqtt` and `smbus2`
-all build on armhf, and the agent needs only Python >= 3.11 against the 3.11.2
-Raspbian ships.
+> This is kept for elantris until it is purged and joins taldain's system. `greenhouse`, which these
+> steps were written from on 2026-09-10, was reimaged on 2026-11-22 and renamed `taldain`, which since
+> 2026-12-08 runs its own system installed from the packages. Its identities are no longer on
+> elantris's broker.
 
 ## Steps
 
@@ -48,20 +32,7 @@ Raspbian ships.
    `npm`, whose shebang is `#!/usr/bin/env node`. Verify the way systemd will
    see it, with no profile: `env -i PATH=/usr/local/bin:/usr/bin:/bin node -v`.
 
-2. **Postgres.** On greenhouse, in Docker with a named volume and a restart
-   policy, because Raspbian armhf has only Postgres 15 and the official image
-   has `linux/arm/v7`:
-
-   ```bash
-   sudo docker run -d --name tempestas-db --restart unless-stopped \
-     --env-file /etc/tempestas/db.env \
-     -e POSTGRES_USER=tempestas -e POSTGRES_DB=tempestas \
-     -v tempestas-pgdata:/var/lib/postgresql/data \
-     -p 127.0.0.1:5433:5432 postgres:17
-   ```
-
-   Bound to **127.0.0.1**, and on 5433 because the legacy stack still holds 5432. `--env-file` is read by the docker _client_, so a 0600-root secret
-   needs `sudo docker`, not just membership of the `docker` group.
+2. **Postgres 17**, native from apt, as [Roadmap](../Roadmap.md#deployment) explains.
 
 3. **Ship the code**, the first time only: step 8 moves it into a release, and
    `tools/deploy.sh` ships every one after (see [Deploys](Deploys.md)). Built on the
@@ -85,8 +56,8 @@ Raspbian ships.
    workstation. It builds the release and the venv, then prints the one-time unit install from
    [Linux Agent](Linux%20Agent.md#once-per-host).
 
-5. **Secrets**, all `0600 root` under `/etc/tempestas/`: `db.env`,
-   `server.env`, `agent.env`. Credentials never go in `agent.toml`, and the
+5. **Secrets**, all `0600 root` under `/etc/tempestas/`: `server.env`,
+   `agent.env`. Credentials never go in `agent.toml`, and the
    agent refuses to start with an `mqtt.password` there; systemd
    reads the env files as root before dropping privileges, which a hand-typed
    command cannot do without putting a password in shell history or `ps`.
@@ -140,25 +111,6 @@ Raspbian ships.
 
    The deploy reads the migrate unit's journal, so the deploy user must be in
    `adm` or `systemd-journal`. On Raspberry Pi OS the first user already is.
-
-## ⚠ `Requires=postgresql.service` has to be edited, not dropped in
-
-The shipped units hard-require `postgresql.service`. greenhouse has no such
-unit, and `Requires=` on a missing unit makes the service fail to start.
-
-A drop-in **does not fix this on systemd 252**. The documented reset - an empty
-`Requires=` followed by the replacement - loads (it shows in `DropInPaths`) and
-the old dependency survives anyway:
-
-```
-Requires: sysinit.target -.mount postgresql.service docker.service
-```
-
-So on greenhouse the installed copies of `tempestas-server.service` and
-`tempestas-migrate@.service` are edited in place to require `docker.service`,
-with a comment saying why. Re-installing those units from the repo will undo it,
-and the symptom is a service that refuses to start with "Unit
-postgresql.service not found".
 
 ## A sensor-only node on ARMv6 (`patji`, Pi Zero W v1.1)
 
@@ -278,5 +230,4 @@ denial-only test.
 ## When to update this file
 
 - A box is provisioned, reflashed, or its OS changes
-- The node, Postgres or broker layout on either box changes
-- A unit gains or loses a dependency that differs between the boxes
+- The node, Postgres or broker layout on elantris changes

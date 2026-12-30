@@ -12,12 +12,12 @@ being written as a guide in [#312](https://github.com/gregunderwood/tempestas/is
 
 As of 2026-12-26:
 
-| Box      | Runs today                                                                             | System today             | State                                                                                                                                                             | Becomes, and how                                                                              |
-| -------- | -------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| taldain  | v0.5.0 packages: server, broker, mirror, network watchdog; agent 1.6.1                 | **new**, its own leader  | Stage 1 in progress: upgraded from its own System page, its SCD4x in the Greenhouse zone, health `ok`. No devices or relay lines yet.                             | The leader, unchanged                                                                         |
-| patji    | agent 1.5.9                                                                            | old, led by elantris     | **On the test bench**, offline, last reading 2026-12-24.                                                                                                          | **Agent only** in taldain's system: **reflashed**, then joins from Add box                    |
-| elantris | server `0.4.0+4.g28e5576` (a `tools/deploy.sh` release), broker, its own agent `1.5.9` | **old**, the live leader | Mounted in the greenhouse; reads its SCD4x. Health `degraded`: the pumphouse and crawlspace heater and heat tape have stale sensors, because their nodes are off. | **Agent and a follower web app** in taldain's system: **purged in place**, joins from Add box |
-| braize   | agent-micropython 1.4.3                                                                | old, led by elantris     | **On the test bench**, offline since 2026-12-22, with a probe fault since its RJ9 rewiring.                                                                       | **Agent** (MicroPython) in taldain's system: joins from Add box over USB                      |
+| Box      | Runs today                                                                             | System today             | State                                                                                                                                                                         | Becomes, and how                                                                              |
+| -------- | -------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| taldain  | v0.5.0 packages: server, broker, mirror, network watchdog; agent 1.6.1                 | **new**, its own leader  | Stage 1 in progress: upgraded from its own System page, its SCD4x in the Greenhouse zone, health `ok`. Its four relay lines were claimed by 2026-12-28; no load is connected. | The leader, unchanged                                                                         |
+| patji    | agent 1.5.9                                                                            | old, led by elantris     | **On the test bench**, offline, last reading 2026-12-24.                                                                                                                      | **Agent only** in taldain's system: **reflashed**, then joins from Add box                    |
+| elantris | server `0.4.0+4.g28e5576` (a `tools/deploy.sh` release), broker, its own agent `1.5.9` | **old**, the live leader | Mounted in the greenhouse; reads its SCD4x. Health `degraded`: the pumphouse and crawlspace heater and heat tape have stale sensors, because their nodes are off.             | **Agent and a follower web app** in taldain's system: **purged in place**, joins from Add box |
+| braize   | agent-micropython 1.4.3                                                                | old, led by elantris     | **On the test bench**, offline since 2026-12-22, with a probe fault since its RJ9 rewiring.                                                                                   | **Agent** (MicroPython) in taldain's system: joins from Add box over USB                      |
 
 > [!warning] Nothing protects the pipes yet
 > patji and braize are on the bench and offline, not installed in the pumphouse or the
@@ -82,8 +82,9 @@ contactor (BCM 21), the MH light on its own relay (BCM 26), the exhaust fans (BC
 on 2026-12-21 that taldain drives only fans and lights; its CO₂ channel stays wired but dark.
 
 > [!warning] Unclaimed lines sit energised
-> taldain's agent claims no line yet, and an unclaimed line on its active-low four-channel board
-> (BCM 12, 16, 20 and 21) commands its relay **on**, the boot-window hazard in [[Safety]]. The MH
+> taldain's agent claims BCM 16, 20, 21 and 26, but an unclaimed line on its active-low four-channel
+> board (BCM 12, 16, 20 and 21) commands its relay **on**: BCM 12 always, and the others whenever the
+> agent has not claimed them, as during a boot, the boot-window hazard in [[Safety]]. The MH
 > light's own relay on BCM 26 is active-high and rests off. Its loads are not connected, so nothing is
 > driven today. **No load is reconnected until its line is claimed with a chosen failsafe level and
 > the boot-window levels from [#234](https://github.com/gregunderwood/tempestas/issues/234) are applied.**
@@ -153,10 +154,12 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
   rc.2 from its own System page.
 - **2026-12-26: v0.5.0, from its own System page.** All its packages moved to v0.5.0 (the agent
   stayed 1.6.1) and health is `ok`. It still has no devices or relay lines.
+- **By 2026-12-28: its relay lines claimed.** BCM 16, 20, 21 and 26 were claimed from the web app, each
+  with its cut-off level off and no rule driving it. Every load is still disconnected.
 
 ### Next, in this order
 
-1. **Claim its relay lines and test each failsafe**
+1. **Test each failsafe**, now its relay lines are claimed
    ([#253](https://github.com/gregunderwood/tempestas/issues/253)): a device per load, each with
    its failsafe level, sent from the node page, then each level checked by stopping the agent.
    Stopping the agent needs `sudo` and someone at the box. The CO₂ channel, BCM 16, is claimed
