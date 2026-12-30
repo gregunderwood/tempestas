@@ -11,7 +11,7 @@ this file over that one.**
 
 ## The machines
 
-| Host       | Board                           | OS                                   | Role                                                                                                                                                                                                                                             |
+| Name       | Board                           | OS                                   | Role                                                                                                                                                                                                                                             |
 | ---------- | ------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `elantris` | Raspberry Pi 4B, arm64          | Debian 13 (trixie), headless         | The first node **and** the brain of the old system, until it [joins taldain's](Rebuilding%20the%20greenhouse.md). `192.168.10.70`, user `gunderwood`, Wi-Fi (`wlan0`)                                                                            |
 | `taldain`  | Raspberry Pi 5, arm64           | Raspberry Pi OS 64-bit (trixie)      | The leader of the new system, installed from the [packages](Infrastructure/Packages.md). `192.168.10.50`. Its lights and fans are disconnected. It was `greenhouse`, running the legacy Flask app on 32-bit, until it was reimaged on 2026-11-22 |

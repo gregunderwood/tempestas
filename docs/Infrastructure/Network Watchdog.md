@@ -70,7 +70,7 @@ starts it over. Purging the package removes the saved folder.
 
 ## Installing it
 
-A machine installed from the packages gets it with the agent or the server. On a hand-deployed host:
+A machine installed from the packages gets it with the agent or the server. On a hand-deployed machine:
 
 ```bash
 tools/install-network-watchdog.sh elantris patji      # sudo asks for a password where it needs one

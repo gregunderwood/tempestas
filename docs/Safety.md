@@ -907,7 +907,7 @@ Caddyfile, checks the leader's log for the refused change, and removes a site.
 ### An upgrade asked for by the hub
 
 The hub's owner can upgrade it from [its System page](Infrastructure/Hub.md#the-system-page). On
-tempestas.app that reaches no greenhouse. On a machine that also runs a controller, the release moves
+tempestas.app that reaches no greenhouse. On a controller that also runs a hub, the release moves
 every tempestas package there, so the server and this machine's agent restart, and relays go to their
 fail-safe levels as for any upgrade. The hub gains no way to switch anything:
 

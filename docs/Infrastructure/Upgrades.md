@@ -25,7 +25,7 @@ upgrading a unit that predates them.
 - [../../apps/upgrade/packaging/](../../apps/upgrade/packaging/) — the unit, the path unit that starts it, and the install scripts
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
 - [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, release requests, refusals, tampering, what the `tempestas` user cannot do, removal and purge
-- [../../libs/release-source/](../../libs/release-source/) — reads which release a host's apt source offers, from its signed index; shared by the server and the hub
+- [../../libs/release-source/](../../libs/release-source/) — reads which release a machine's apt source offers, from its signed index; shared by the server and the hub
 - [../../libs/box-upgrade/](../../libs/box-upgrade/) — what an app on a host needs to follow and ask for an upgrade: its settings, dpkg's and the unit's status, the request files and their refusals, and the names and addresses the host knows itself by, which Add box reads too; shared by the server and the hub
 - [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, Sync now, and the upgrade request
 - [../../libs/system-upgrade/](../../libs/system-upgrade/) — the release request line, the lights guard and an upgrade's progress, shared by the server, the web app and the hub
@@ -264,9 +264,9 @@ first error, or the run was stopped, timed out after 30 minutes or was killed) o
 the file never repeats what was refused. `journalctl -u tempestas-upgrade` shows apt's full
 output. Only a power cut mid-run leaves `installing` behind, until the next request.
 
-### What a host can upgrade to
+### What a machine can upgrade to
 
-A release on GitHub that the host's mirror has not synced yet cannot be installed, so the server
+A release on GitHub that the machine's mirror has not synced yet cannot be installed, so the server
 learns what is available from the source apt installs from, never from GitHub. Every five minutes
 it reads its tempestas apt source, `/etc/apt/sources.list.d/tempestas.sources`:
 
@@ -276,9 +276,9 @@ it reads its tempestas apt source, `/etc/apt/sources.list.d/tempestas.sources`:
 3. the newest release tag under `pool/`, and for each package the highest version for this machine's
    architecture, which is what apt would install;
 4. beside a mirror's `release/`, its `release-notes.json` and `sync-status.json`, described in
-   [Apt Mirror](Apt%20Mirror.md#what-a-host-reads-beside-the-release).
+   [Apt Mirror](Apt%20Mirror.md#what-a-machine-reads-beside-the-release).
 
-With the version it runs and the last outcome in `status.json`, that is the host's **release
+With the version it runs and the last outcome in `status.json`, that is the machine's **release
 status**, in `GET /api/health` as `release` and pushed over the socket in `system:status` (see
 [Realtime](Realtime.md)). `isNewerAvailable` is true only when both versions are known and the
 source's is newer by semantic version order; a build from a checkout, such as `0.4.0+3.gec887cd`,

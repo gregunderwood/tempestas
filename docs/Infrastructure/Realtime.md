@@ -90,7 +90,7 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   The gateway
   sends `system:status` again as soon as anything in them changes, without waiting for the next
   cycle. `release` is null until the source has first been read. How the source is read is in
-  [Upgrades](Upgrades.md#what-a-host-can-upgrade-to).
+  [Upgrades](Upgrades.md#what-a-machine-can-upgrade-to).
 - **An upgrade is followed from the socket alone.** The System page reads its progress from
   `system:status` and from the socket itself: it drops while apt restarts the server, and the
   first status after it reconnects carries the outcome the restarted server read from

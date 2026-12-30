@@ -21,6 +21,8 @@ defined here and nowhere else, so another doc uses a word rather than explaining
   controller".
 - **A node is not one of these.** It is what announces itself to the broker, as
   [Nodes](Infrastructure/Nodes.md) describes.
+- **A host name, or the host in an address, keeps its ordinary meaning**, whatever kind of machine
+  answers to it.
 - **A name in the code is quoted as it is**, whatever word it uses: a button, a command, a file, an
   API path or an identifier.
 

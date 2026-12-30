@@ -93,10 +93,10 @@ can read the mirror's folder but not write to it.
 /var/lib/tempestas-mirror-sync/requests/            where the tempestas user, and a hub's, leaves a Sync now
 ```
 
-### What a host reads beside the release
+### What a machine reads beside the release
 
-A host's server reads which release its source offers from the signed index, as
-[Upgrades](Upgrades.md#what-a-host-can-upgrade-to) describes, and two records the mirror serves
+A machine's server reads which release its source offers from the signed index, as
+[Upgrades](Upgrades.md#what-a-machine-can-upgrade-to) describes, and two records the mirror serves
 beside `release/`:
 
 ```json
@@ -114,7 +114,7 @@ with the run's own words in `message`. `lastSyncedAt` is the last run that worke
 failures, and null until one has, so a mirror stuck on an old release never looks up to date.
 
 `release-notes.json` holds the served release's `tag`, its `notes` as GitHub gives them, cut at
-64 KiB, and `publishedAt`. They are not signed: a host shows them as text, only when their tag is the
+64 KiB, and `publishedAt`. They are not signed: a server shows them as text, only when their tag is the
 release its signed index offers, and installs nothing on their word.
 
 ### The join command

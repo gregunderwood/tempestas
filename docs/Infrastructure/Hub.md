@@ -416,7 +416,7 @@ Where the releases come from, and who installs them, is `HUB_UPGRADER`:
   can be pressed again. Left there, it would install whenever the watcher came back, on a site
   check long out of date. A request someone else left, such as `hub-deploy.yml`'s, is not the
   hub's to remove.
-- **On a machine that also runs a controller**, the upgrade restarts that too, so the hub keeps the
+- **On a controller that also runs a hub**, the upgrade restarts its server too, so the hub keeps the
   controller's own guard: it reads the devices of the controller on the same machine and refuses while
   a light is on, or when the controller does not answer. The page warns that relays go to their
   fail-safe levels. See [Safety](../Safety.md#an-upgrade-asked-for-by-the-hub).

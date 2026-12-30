@@ -397,9 +397,9 @@ which `tempestas-server` does not install.
    `0600 tempestas`, before the status. The server reads it once and deletes it at once, and
    deletes any password left there by a request it stopped waiting for.
 
-A node's login is the machine's name, with the role `tempestas-node-<name>`. A follower server's is
-`<name>-server`, with the shared role `tempestas-follower-server`. The helper makes either role
-when it is missing, with the permissions the install would give it, from
+A node's login is the machine's name, the request's `<box>`, with the role `tempestas-node-<name>`.
+A follower server's is `<name>-server`, with the shared role `tempestas-follower-server`. The helper
+makes either role when it is missing, with the permissions the install would give it, from
 `/usr/lib/tempestas/broker-logins/broker-roles.sh`, which the install reads too. Removing a node's
 login deletes its client and its role; removing a follower's keeps the shared role. Deleting a
 client disconnects it, and replacing a password disconnects whoever holds the old one.

@@ -286,7 +286,7 @@ here.
 `system:status`, so it is live with no polling: a newer release's version, when its index was
 signed and its notes, or that the controller is up to date. Below it, the mirror's last sync and
 outcome with **Sync now**. How the server reads these is in
-[Upgrades](Infrastructure/Upgrades.md#what-a-host-can-upgrade-to).
+[Upgrades](Infrastructure/Upgrades.md#what-a-machine-can-upgrade-to).
 
 When the source offers a newer release, **Upgrade to X** asks once more, then sends
 `POST /api/system/upgrade` and follows that one request with the shared progress from
