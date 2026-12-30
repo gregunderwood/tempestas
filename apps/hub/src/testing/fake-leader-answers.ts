@@ -82,6 +82,8 @@ function buildNode(): Node {
     zoneId: ZONE_ID,
     deviceCount: 0,
     latestReadingAt: null,
+    board: null,
+    lastReboot: null,
   };
 }
 

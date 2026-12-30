@@ -81,6 +81,7 @@ publishClientSend $MQTT_ROOT/node/+/gpio/set
 publishClientSend $MQTT_ROOT/node/+/control/heartbeat
 publishClientSend $MQTT_ROOT/node/+/update
 publishClientSend $MQTT_ROOT/node/+/config
+publishClientSend $MQTT_ROOT/node/+/reboot
 subscribePattern $MQTT_ROOT/node/+/#
 PERMISSIONS
 }
@@ -109,6 +110,7 @@ subscribeLiteral $node_root/gpio/set
 subscribeLiteral $node_root/control/heartbeat
 subscribeLiteral $node_root/update
 subscribeLiteral $node_root/config
+subscribeLiteral $node_root/reboot
 subscribeLiteral $MQTT_ROOT/server/status
 subscribeLiteral $MQTT_ROOT/server/hello-request
 PERMISSIONS

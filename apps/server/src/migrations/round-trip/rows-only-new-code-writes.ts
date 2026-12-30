@@ -1,4 +1,5 @@
 import {
+  AddBoardSettings1798700000000,
   AddCo2DeadBand1789087500000,
   AddDeviceInputBtuPerHour1795488489699,
   AddNodeConfigurations1796083200000,
@@ -380,6 +381,34 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               '2026-12-28T12:00:00Z',
               '2026-12-28T12:15:00Z',
             ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddBoardSettings1798700000000.name,
+      {
+        statements: [
+          {
+            sql: `UPDATE nodes SET board_settings = $1, board = $2 WHERE id = $3`,
+            parameters: [
+              { isI2cOn: true, oneWirePin: 17 },
+              { model: 'Raspberry Pi Zero W Rev 1.1', takesSettings: true },
+              NODE_ID,
+            ],
+          },
+          {
+            sql: `UPDATE node_configurations SET board_settings = $1 WHERE id = $2`,
+            parameters: [
+              { isI2cOn: true, oneWirePin: 17 },
+              NODE_CONFIGURATION_ID,
+            ],
+          },
+          {
+            sql: `INSERT INTO node_reboots (id, node_id, ordered_at, host_boot_id_before)
+                    VALUES (gen_random_uuid(), $1, $2, $3)`,
+            parameters: [NODE_ID, '2026-12-26T12:00:00Z', 'host-boot-1'],
           },
         ],
         revert: REVERTS,

@@ -17,6 +17,7 @@ SCHEMAS = {
     "helloRequest": "helloRequest/1",
     "nodeConfig": "nodeConfig/1",
     "nodeConfigResult": "nodeConfigResult/1",
+    "reboot": "reboot/1",
 }
 
 SUPPORTED_MAJOR = 1
@@ -93,6 +94,7 @@ QOS = {
     "updateStatus": (1, False),
     "nodeConfig": (1, False),
     "nodeConfigResult": (1, False),
+    "reboot": (1, False),
     "serverStatus": (1, True),
     "helloRequest": (1, False),
 }

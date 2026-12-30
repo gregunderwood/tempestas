@@ -1,4 +1,9 @@
 import type { GpioLevel } from '../devices/device.model';
+import {
+  isSameBoardSettings,
+  type BoardSettings,
+  type BootLevel,
+} from './board-settings.model';
 import type {
   NodeConfigLine,
   NodeConfigSensor,
@@ -42,6 +47,8 @@ export interface NodeConfigurationSend {
   lines: NodeConfigLine[];
   /** Null when it carried none, which leaves the node on its default. */
   deadManS: number | null;
+  /** Null for a send to a node that takes no board settings. */
+  boardSettings: BoardSettings | null;
   outcome: NodeConfigurationOutcome;
   reason: string | null;
   refusedPins: RefusedPin[];
@@ -69,6 +76,10 @@ export interface NodeConfigurationSummary {
   sensor: NodeConfigSensor;
   lines: NodeConfigurationLine[];
   deadMan: NodeDeadMan;
+  /** Null for a node that takes no board settings. */
+  boardSettings: BoardSettings | null;
+  /** Levels the boot file was last given and the node can no longer change, as after a roll back; empty otherwise. */
+  strandedBootLevels: BootLevel[];
   /** Why the configuration cannot be sent now; null when it can. */
   cannotSendBecause: string | null;
   lastSend: NodeConfigurationSend | null;
@@ -78,12 +89,13 @@ export interface NodeConfigurationSummary {
   isUpToDate: boolean;
 }
 
-/** The sensor, lines and dead-man the operator confirmed, so the server never sends one they did not see. */
+/** The settings the operator confirmed, so the server never sends one they did not see. */
 export interface NodeConfigurationRequest {
   sensor: NodeConfigSensor;
   lines: NodeConfigLine[];
   /** Null, or absent from a page older than the dead-man, sends none. */
   deadManS?: number | null;
+  boardSettings?: BoardSettings | null;
 }
 
 export const NO_CONFIGURATION_SUMMARY: NodeConfigurationSummary = {
@@ -93,6 +105,8 @@ export const NO_CONFIGURATION_SUMMARY: NodeConfigurationSummary = {
   sensor: NO_SENSOR,
   lines: [],
   deadMan: { chosenS: null, runningS: null, isSettable: false },
+  boardSettings: null,
+  strandedBootLevels: [],
   cannotSendBecause: null,
   lastSend: null,
   runningSend: null,
@@ -125,7 +139,8 @@ export function isSameConfiguration(
   return (
     isSameSensorSettings(first.sensor, second.sensor) &&
     describeLines(first.lines) === describeLines(second.lines) &&
-    (first.deadManS ?? null) === (second.deadManS ?? null)
+    (first.deadManS ?? null) === (second.deadManS ?? null) &&
+    isSameBoardSettings(first.boardSettings, second.boardSettings)
   );
 }
 

@@ -145,7 +145,8 @@ It needs the dev database up, `docker compose up -d`, with at least one zone.
 
 The server is told it runs release 0.4.0, and a stand-in apt source offers 0.5.0, so the System
 page has a release to offer. The spare relay on `sim-pi` is a `lights` device named `lights`, in
-the greenhouse, with its rules off. A stand-in
+the greenhouse, with its rules off. Each of its devices is off while cut off, and the serving server
+sends it that configuration, so its lines are claimed. A stand-in
 [broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
 mirror let Add box make a code. `bench-box` is left waiting to join and, for the screenshots, another
 box to take `sim-pi`'s place. Five more apps in the adapter start the same script with one

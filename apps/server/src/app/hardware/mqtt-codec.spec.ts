@@ -1,6 +1,7 @@
 import {
   AgentApp,
   MQTT_SCHEMAS,
+  mqttQos,
   NodeKind,
   UpdatesThrough,
   UpdateState,
@@ -10,6 +11,7 @@ import {
   buildGpioSet,
   buildHelloRequest,
   buildNodeConfig,
+  buildReboot,
   buildStatus,
   buildUpdate,
   decodeAlarm,
@@ -88,6 +90,7 @@ describe('parseNodeTopic', () => {
     ['tempestas/v1/node/elantris/update/status', 'update-status'],
     ['tempestas/v1/node/elantris/config/result', 'node-config-result'],
     ['tempestas/v1/node/elantris/config', 'node-config'],
+    ['tempestas/v1/node/elantris/reboot', 'reboot'],
   ])('parses %s as %s', (topic, kind) => {
     expect(parseNodeTopic(topic)).toEqual({ nodeId: 'elantris', kind });
   });
@@ -343,6 +346,37 @@ describe('decodeHello', () => {
       value: { deadManS },
     });
   });
+
+  it.each([
+    [undefined, false],
+    [7, false],
+    [8, true],
+    [9, true],
+  ])(
+    'with a board in a hello on contract minor %s, believes it: %s',
+    (contractMinor, isBelieved) => {
+      const decoded = decodeHello(
+        helloPayload({
+          capabilities: {
+            contractVersion: 1,
+            contractMinor,
+            sensors: [],
+            hasRtc: true,
+          },
+          board: { takesSettings: true, takesReboot: true },
+        }),
+        'elantris',
+        NOW,
+      );
+
+      expect(decoded).toMatchObject({
+        ok: true,
+        value: {
+          board: isBelieved ? { takesSettings: true, takesReboot: true } : null,
+        },
+      });
+    },
+  );
 
   it.each([
     [{ updatesThrough: 'apt' }, 'apt'],
@@ -653,6 +687,7 @@ describe('builders', () => {
         sensor: { kind: 'scd4x', sampleIntervalS: 10 },
         lines: [{ pin: 20, failsafe: 1 }],
         deadManS: 600,
+        boardSettings: { isI2cOn: false, oneWirePin: 17 },
       },
       30_000,
     );
@@ -667,10 +702,11 @@ describe('builders', () => {
       sensor: { kind: 'scd4x', sampleIntervalS: 10 },
       lines: [{ pin: 20, failsafe: 1 }],
       deadManS: 600,
+      boardSettings: { isI2cOn: false, oneWirePin: 17 },
     });
   });
 
-  it('leaves the dead-man field out when none is to be sent', () => {
+  it('leaves the dead-man and the board settings out when none are to be sent', () => {
     const payload = buildNodeConfig(
       { nodeId: 'taldain', now: NOW },
       'nestjs-1',
@@ -680,10 +716,31 @@ describe('builders', () => {
         sensor: { kind: 'none' },
         lines: [],
         deadManS: null,
+        boardSettings: null,
       },
       30_000,
     );
     expect(payload).not.toHaveProperty('deadManS');
+    expect(payload).not.toHaveProperty('boardSettings');
+  });
+
+  it('builds a reboot order that expires, names its issuer and carries nothing else', () => {
+    expect(
+      buildReboot(
+        { nodeId: 'taldain', now: NOW },
+        'nestjs-1',
+        'reboot-1',
+        30_000,
+      ),
+    ).toEqual({
+      schema: MQTT_SCHEMAS.reboot,
+      node: 'taldain',
+      ts: NOW.toISOString(),
+      id: 'reboot-1',
+      issuedBy: 'nestjs-1',
+      expiresAt: '2026-01-10T12:00:30.000Z',
+    });
+    expect(mqttQos.reboot).toEqual({ qos: 1, retain: false });
   });
 
   it('builds the server status the LWT uses', () => {
@@ -819,6 +876,7 @@ describe('the command topics', () => {
     expect(isCommandTopicKind('gpio-set')).toBe(true);
     expect(isCommandTopicKind('update')).toBe(true);
     expect(isCommandTopicKind('node-config')).toBe(true);
+    expect(isCommandTopicKind('reboot')).toBe(true);
     expect(isCommandTopicKind('alarm')).toBe(false);
     expect(isCommandTopicKind('unknown')).toBe(false);
   });
@@ -829,6 +887,7 @@ describe('the command topics', () => {
     expect(readCommandIssuer('gpio-set', command)).toBe('laptop');
     expect(readCommandIssuer('update', command)).toBe('laptop');
     expect(readCommandIssuer('node-config', command)).toBe('laptop');
+    expect(readCommandIssuer('reboot', command)).toBe('laptop');
   });
 });
 

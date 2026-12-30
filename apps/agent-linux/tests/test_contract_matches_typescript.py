@@ -61,6 +61,7 @@ def test_every_topic_builder_matches(source: str):
         "updateStatus": (contract.build_update_status_topic("n"), {"nodeId": "n"}),
         "nodeConfig": (contract.build_node_config_topic("n"), {"nodeId": "n"}),
         "nodeConfigResult": (contract.build_node_config_result_topic("n"), {"nodeId": "n"}),
+        "reboot": (contract.build_reboot_topic("n"), {"nodeId": "n"}),
         "sample": (contract.build_sample_topic("n", "s"), {"nodeId": "n", "sensorId": "s"}),
         "gpioState": (contract.build_gpio_state_topic("n", 16), {"nodeId": "n", "pin": "16"}),
     }
@@ -164,7 +165,7 @@ def test_the_deadman_bounds_and_default_match():
 
 
 def test_commands_are_never_retained():
-    for command in ("gpioSet", "update", "nodeConfig"):
+    for command in ("gpioSet", "update", "nodeConfig", "reboot"):
         _, retain = contract.QOS[command]
         assert retain is False, f"{command} must never be retained"
 

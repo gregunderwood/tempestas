@@ -13,6 +13,7 @@ import {
   SHOWN_SEND_COUNT,
 } from './node-configuration-card';
 import {
+  boardReport,
   configurableNode,
   configurationLine,
   configurationSend,
@@ -90,8 +91,26 @@ describe('NodeConfigurationCard', () => {
         sensor: { kind: 'scd4x' },
         lines: [{ pin: 20, failsafe: 1 }],
         deadManS: null,
+        boardSettings: null,
       },
     ]);
+  });
+
+  it('warns before a send that will not change the boot levels an older agent left', () => {
+    const { card, findButton, render, setInput } = renderCard(
+      configurableNode({ strandedBootLevels: [{ pin: 21, level: 1 }] }),
+    );
+    expect(card.textContent).not.toContain('keeps the boot levels it was');
+
+    findButton('Send to node')?.click();
+    render();
+
+    expect(card.textContent).toContain('keeps the boot levels it was');
+    expect(card.textContent).toContain('BCM 21: still held high at every boot');
+
+    setInput('node', configurableNode());
+    expect(card.textContent).toContain('Send this to Greenhouse?');
+    expect(card.textContent).not.toContain('keeps the boot levels it was');
   });
 
   it('warns that an active-low line runs while unclaimed, and that the agent restarts', () => {
@@ -398,6 +417,36 @@ describe('NodeConfigurationCard', () => {
 
       findButton('Send')?.click();
       expect(confirmed[0].deadManS).toBe(600);
+    });
+
+    it('names only the time when the board already has its settings, and still sends both', () => {
+      const boardSettings = { isI2cOn: true, oneWirePin: 17 };
+      const { card, confirmed, findButton, render } = renderCard(
+        configurableNode(
+          {
+            boardSettings,
+            runningSend: configurationSend({ boardSettings }),
+            deadMan: { chosenS: 600, runningS: 30, isSettable: true },
+          },
+          {
+            board: boardReport({
+              nextBootLevels: [{ pin: 20, level: 1 }],
+              bootLevels: [{ pin: 20, level: 1 }],
+            }),
+          },
+        ),
+      );
+
+      findButton('Send to node')?.click();
+      render();
+
+      const question = card.querySelector('.confirm')?.textContent;
+      expect(question).toContain('for 10 min after losing the server');
+      expect(question).not.toContain('next reboot');
+      expect(question).not.toContain('boot settings');
+
+      findButton('Send')?.click();
+      expect(confirmed[0]).toMatchObject({ deadManS: 600, boardSettings });
     });
 
     it('drops the question when the time changes under it', () => {

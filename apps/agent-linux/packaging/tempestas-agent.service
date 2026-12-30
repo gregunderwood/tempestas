@@ -40,6 +40,8 @@ StateDirectory=tempestas/agent
 StateDirectoryMode=0750
 # Where it asks the upgrade unit for a version; the unit's package makes it.
 ReadWritePaths=-/var/lib/tempestas-upgrade/requests
+# Where it asks this package's root helper for its boot settings or a reboot.
+ReadWritePaths=-/var/lib/tempestas-board/requests
 
 # A hung loop fails the run; 6x the longest pass.
 WatchdogSec=60

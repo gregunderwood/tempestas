@@ -25,3 +25,4 @@ export { AddSensorCalibrations1797909521564 } from './1797909521564-AddSensorCal
 export { AddNodeDeadMan1798344765354 } from './1798344765354-AddNodeDeadMan';
 export { AddWaitingBoxes1798354287919 } from './1798354287919-AddWaitingBoxes';
 export { AddWaitingBoxReplacesNode1798521600000 } from './1798521600000-AddWaitingBoxReplacesNode';
+export { AddBoardSettings1798700000000 } from './1798700000000-AddBoardSettings';

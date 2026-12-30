@@ -372,7 +372,9 @@ dtoverlay=w1-gpio            # gpiopin=4 is the default
 gpio=5,6=op,dh               # relays released (loads ON) from ~1 s after power-on
 ```
 
-The `gpio=` line belongs there before the first boot, not after: from then on, the board can
+A box installed from the package can get these from its node's page instead, with one reboot
+([Nodes](Infrastructure/Nodes.md#its-board-and-rebooting-it)); lines written by hand here are left
+alone as long as they agree. By hand, the `gpio=` line belongs there before the first boot, not after: from then on, the board can
 be powered with the relays attached and the loads stay on through every boot.
 
 **3. First boot.** WiFi on a Zero W takes a minute or two, and the first boot resizes the
