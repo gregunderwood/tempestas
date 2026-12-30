@@ -20,6 +20,7 @@ import type { SensorReadingEntity } from '../readings/models';
 import type { NodesService } from '../nodes/nodes.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { ZoneEntity } from '../zones/models';
+import type { FollowedLeader } from '../common/followed-leader';
 import { RulesService } from './rules.service';
 import { StaleSensorPeriodLog } from './stale-sensor-period-log.service';
 import { StuckOnCheck } from './stuck-on-check';
@@ -127,6 +128,7 @@ interface Setup {
   now?: Date;
   clock?: Clock;
   isLeader?: boolean;
+  leaderName?: string;
   staleSensorPeriodTable?: FakeStaleSensorPeriodTable;
   staleSensorPeriodLog?: StaleSensorPeriodLog;
   rulesTurn?: RulesTurn;
@@ -237,6 +239,7 @@ function makeService(setup: Setup = {}) {
       } as unknown as Repository<NodeEntity>),
     new StuckOnCheck(),
     setup.rulesTurn ?? new RulesTurn(),
+    { name: setup.leaderName ?? null } as FollowedLeader,
   );
   return {
     service,
@@ -1265,6 +1268,25 @@ describe('publishing each rules cycle', () => {
         lastEvaluationAt: null,
       }),
     );
+  });
+
+  it('names the leader to make changes on, when its address names one', async () => {
+    const { service, publishSystemStatus } = makeService({
+      isLeader: false,
+      leaderName: 'north-leader',
+    });
+    await service.tick();
+    expect(publishSystemStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ leaderName: 'north-leader' }),
+    );
+  });
+
+  it('names no leader while it leads', async () => {
+    const { service, publishSystemStatus } = makeService({
+      leaderName: 'north-leader',
+    });
+    await service.tick();
+    expect(publishSystemStatus.mock.lastCall?.[0].leaderName).toBeUndefined();
   });
 
   it('survives a database error on the timer, as follower or leader', async () => {

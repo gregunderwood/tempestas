@@ -13,7 +13,7 @@ import {
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
-import { FOLLOWER_NOTICE } from '../../shared/leadership';
+import { describeFollowing } from '../../shared/leadership';
 import {
   createFakeRealtime,
   pushDevice,
@@ -175,6 +175,8 @@ function zoneSubtitleText(page: HTMLElement): string {
 function countFollowerNotices(page: HTMLElement): number {
   return (page.textContent ?? '').split(FOLLOWER_NOTICE).length - 1;
 }
+
+const FOLLOWER_NOTICE = describeFollowing('the leader');
 
 const FROST_PROTECTION_APPLIED: ZoneRuleChange = {
   id: 'change-1',
@@ -448,7 +450,7 @@ describe('ZonesPage', () => {
     realtime.status.set(statusWhile(false));
     vi.advanceTimersByTime(61_000);
     render();
-    expect(page.textContent).toContain(`${FOLLOWER_NOTICE}.`);
+    expect(page.textContent).toContain(FOLLOWER_NOTICE);
     expect(alertText(page)).toBeUndefined();
   });
 
@@ -456,7 +458,7 @@ describe('ZonesPage', () => {
     const { page, realtime, render } = renderZonesPage({ firstCycle: null });
     realtime.status.set(statusWhile(false));
     render();
-    expect(page.textContent).toContain(`${FOLLOWER_NOTICE}.`);
+    expect(page.textContent).toContain(FOLLOWER_NOTICE);
     expect(alertText(page)).toBeUndefined();
   });
 

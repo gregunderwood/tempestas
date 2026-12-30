@@ -204,7 +204,7 @@ export const SHOWN_SEND_COUNT = 5;
           @if (summary().cannotSendBecause; as reason) {
             <p class="blocked">{{ reason }}</p>
           }
-          @if (hasUndecidedLine()) {
+          @if (hasUndecidedLine() && !isFollower()) {
             <p class="quiet">
               Set each on the <a routerLink="/devices">devices page</a>.
             </p>
@@ -375,7 +375,8 @@ export class NodeConfigurationCard {
     describeHoldTimeInForce(this.summary()),
   );
   protected readonly holdTimeNote = computed(() =>
-    describeHoldTimeNote(this.summary()),
+    // What was chosen is known only on the leader; this box's copy may differ.
+    this.isFollower() ? null : describeHoldTimeNote(this.summary()),
   );
   protected readonly holdTimeSend = computed(() =>
     describeHoldTimeSend(this.summary()),

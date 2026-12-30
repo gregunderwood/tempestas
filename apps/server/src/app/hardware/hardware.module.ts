@@ -1,6 +1,7 @@
 import { Global, Module, type Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Clock } from '../common/clock';
+import { resolveControllerRole } from '../common/controller-role';
 import { EnvironmentSetting } from '../common/environment-setting';
 import {
   DEFAULT_FAKE_NODES,
@@ -23,12 +24,13 @@ type DriverFactory = (
 const DRIVER_FACTORIES = new Map<string, DriverFactory>([
   [
     'fake',
-    (_config, clock) =>
+    (config, clock) =>
       new FakeHardwareService(
         DEFAULT_FAKE_NODES,
         DEFAULT_TICK_MS,
         DEFAULT_STARTING_CLIMATE,
         clock,
+        resolveControllerRole(config.get<string>('CONTROLLER_ROLE'), false),
       ),
   ],
   [

@@ -337,6 +337,55 @@ describe('FakeHardwareService node configuration', () => {
   });
 });
 
+describe('FakeHardwareService as a follower', () => {
+  function makeFollower(): FakeHardwareService {
+    return new FakeHardwareService(
+      DEFAULT_FAKE_NODES,
+      TICK_MS,
+      DEFAULT_STARTING_CLIMATE,
+      new FixedClock(new Date('2026-12-27T12:00:00Z')),
+      'follower',
+    );
+  }
+
+  it('leads unless told otherwise', () => {
+    expect(new FakeHardwareService().isLeader).toBe(true);
+    expect(makeFollower().isLeader).toBe(false);
+  });
+
+  it('refuses every command, as the MQTT driver does, and switches nothing', async () => {
+    const follower = makeFollower();
+    const refusal = { code: ApiErrorCode.ControllerIsFollower };
+
+    await expect(follower.setPin('sim-pi', BURNER)).rejects.toMatchObject(
+      refusal,
+    );
+    await expect(
+      follower.sendUpdate('sim-pi', {
+        id: 'update-1',
+        app: AgentApp.Linux,
+        version: '1.2.1',
+        manifestUrl: 'http://north-leader:7000/manifest.json',
+        manifestSha256: 'b'.repeat(64),
+      }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      follower.sendNodeConfig('sim-pi', {
+        id: 'config-1',
+        revision: 1,
+        sensor: { kind: 'scd4x', sampleIntervalS: 10 },
+        lines: [],
+        deadManS: 60,
+        boardSettings: null,
+      }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      follower.sendReboot('sim-pi', 'reboot-1'),
+    ).rejects.toMatchObject(refusal);
+    expect(follower.getPin('sim-pi', BURNER.pin)).toBeUndefined();
+  });
+});
+
 describe('FakeHardwareService board', () => {
   const ONE_WIRE_ORDER = {
     id: 'config-1',

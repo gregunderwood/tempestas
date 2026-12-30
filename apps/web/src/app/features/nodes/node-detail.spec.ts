@@ -421,14 +421,34 @@ describe('NodeDetail zone', () => {
       zones: [zone()],
     });
 
-    realtime.status.set({ isLeading: false } as SystemStatus);
+    realtime.status.set({
+      isLeading: false,
+      leaderName: 'north-leader',
+    } as SystemStatus);
     await TestBed.inject(ApplicationRef).whenStable();
 
+    expect(page.textContent).toContain('changes are made, on north-leader.');
+    expect(page.textContent).not.toContain('Calibrate on the Sensors page');
     expect(findZoneCard(page).textContent).toContain('In Greenhouse');
     expect(findZoneCard(page).textContent).toContain(
       'Only the leader moves a node between zones.',
     );
     expect(findZoneCard(page).textContent).not.toContain('Change zone');
+  });
+
+  it('does not say on a follower that a node pending here waits to be admitted', async () => {
+    const page = renderNodeDetail({
+      node: node({ zoneId: 'z1', status: NodeStatus.Pending }),
+      zones: [zone()],
+    });
+
+    realtime.status.set({ isLeading: false } as SystemStatus);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(findZoneCard(page).textContent).toContain(
+      'this controller does not record its readings.',
+    );
+    expect(findZoneCard(page).textContent).not.toContain('admitted');
   });
 
   it('opens the zone choice for this node, to move it', () => {

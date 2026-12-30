@@ -100,13 +100,24 @@ set_up_app() {
 serve_app() {
   stop_stack
   SERVER_PORT="$SERVING_PORT"
-  start_server "$SIDE-serving"
-  wait_for_readings_and_rules_cycle
-  claim_configured_lines
-  switch_lights_on_when_asked
-  leave_boxes_waiting
+  if is_follower_wanted; then
+    serve_as_follower
+    start_server "$SIDE-serving"
+    wait_for_readings
+  else
+    start_server "$SIDE-serving"
+    wait_for_readings_and_rules_cycle
+    claim_configured_lines
+    switch_lights_on_when_asked
+    leave_boxes_waiting
+  fi
   start_web "$SIDE"
   wait
+}
+
+# SHOWCASE_FOLLOWER=1 serves as a follower, which runs no rules, so there is no cycle to wait for.
+is_follower_wanted() {
+  [[ "${SHOWCASE_FOLLOWER:-0}" == 1 ]]
 }
 
 stop_app() {

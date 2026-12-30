@@ -113,7 +113,8 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
   [../tools/lib/fake-stack.sh](../tools/lib/fake-stack.sh): a database `tempestas_e2e_stack`, the
   zones copied from the dev database, the server with `HARDWARE_DRIVER=fake`, both simulated nodes
   admitted, and `nx serve web` proxied to it. Ports 7030 and 4230, or `E2E_STACK_SERVER_PORT` and
-  `E2E_STACK_WEB_PORT`. It tears everything down, even on failure.
+  `E2E_STACK_WEB_PORT`. It tears everything down, even on failure. `E2E_STACK_FOLLOWER=1` then
+  restarts that server as a follower, which `npx nx record-follower-walkthroughs web-e2e` uses.
 - **`E2E_STACK_ZONE_TIMEZONE=Asia/Tokyo` moves the stack's zones to that timezone**, so a walkthrough
   that needs a zone's daytime rules can be recorded at night.
 - **It waits its turn for the e2e stack**, which the walkthroughs and the PR video share, instead
@@ -232,9 +233,10 @@ are one such state: `holdReportRequests` in `apps/web-e2e/src/support/held-repor
 leaves every report request unanswered, and `playwright.screenshots.config.ts` runs
 `src/screenshots/held-report-loading.shoot.ts` to shoot each report tab at both widths. Another,
 `dashboard-quiet-probes.shoot.ts`, shoots the dashboard with the fixture's two quiet probes on its
-status banner, and `node-dead-man-older-agent.shoot.ts` the page of a node whose agent is too old to be
-sent a dead-man. `zones-dropped-devices.shoot.ts` shoots what the zones page says when a rule template
-cannot switch a device: a burner not confirmed off, and heat still resting. Name the script to run only one:
+status banner, `node-dead-man-older-agent.shoot.ts` the page of a node whose agent is too old to be
+sent a dead-man, and `follower-pages.shoot.ts` a follower's Devices, Nodes, node and Zones pages.
+`zones-dropped-devices.shoot.ts` shoots what the zones page says when a rule template cannot switch a
+device: a burner not confirmed off, and heat still resting. Name the script to run only one:
 
 ```bash
 cd apps/web-e2e
@@ -355,8 +357,8 @@ node tools/seed-reading-history.mjs tempestas
   already has a real reading at the window start gets none, and one with no real reading in the
   window is skipped, so a long-dead sensor never looks alive.
 
-A screenshot cannot show interaction, and the fake driver always leads. For a state reached by
-clicking (an open menu, a drag) or one the fake driver cannot produce (a follower), take the
+A screenshot cannot show interaction. For a state reached by clicking (an open menu, a drag) or one
+the fake driver cannot produce (a follower with a node still pending), take the
 screenshots with Playwright against the e2e test's stubbed API and fake socket, on the base and on the
 branch, and add them to the same branch the same way.
 

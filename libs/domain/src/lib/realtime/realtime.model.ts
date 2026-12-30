@@ -91,6 +91,8 @@ export interface SystemStatus {
   nodesPending: number;
   /** False on a follower, which runs no rules and switches nothing. */
   isLeading: boolean;
+  /** On a follower, the box to make changes on; absent when its address gives no name. */
+  leaderName?: string;
   lastEvaluationAt: string | null;
   /** Null until the server has first read its apt source. */
   release: ReleaseStatus | null;

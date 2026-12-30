@@ -50,11 +50,11 @@ async function openZones(
   { zone, device, applyTemplateAnswer }: ZoneToShoot,
 ): Promise<void> {
   await stubApi(page, [node], {
-    responses: new Map<string, unknown>([
+    ownResponses: [
       ['/api/zones', [zone]],
       ['/api/devices', [device]],
       ['/api/zones/templates', [FROST_PROTECTION, GREENHOUSE_CO2]],
-    ]),
+    ],
     applyTemplateAnswer,
   });
   const now = new Date();

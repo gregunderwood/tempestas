@@ -5,6 +5,7 @@ import {
   NodeStatus,
   type BoxKindOffer,
   type DayNightStats,
+  type Device,
   type HubSiteContext,
   type Node,
   type Reading,
@@ -115,6 +116,57 @@ export function buildNodeOnOlderAgent(chosenDeadManS: number | null): Node {
   };
 }
 
+export function buildPendingNode(): Node {
+  return {
+    ...buildNode(),
+    id: 'node-south-pi',
+    slug: 'south-pi',
+    displayName: 'south-pi',
+    location: null,
+    status: NodeStatus.Pending,
+    zoneId: null,
+  };
+}
+
+const RUNNING_DEVICE_ON_AT = '2026-12-27T08:00:00.000Z';
+const IDLE_DEVICE_OFF_AT = '2026-12-27T07:30:00.000Z';
+
+export function buildRunningDevice(): Device {
+  return {
+    ...buildIdleDevice(),
+    id: 'device-exhaust-fan',
+    name: 'Exhaust fan',
+    gpio: 20,
+    role: DeviceRole.ExhaustFan,
+    onAt: RUNNING_DEVICE_ON_AT,
+    offAt: null,
+    isOn: true,
+    canTurnOn: false,
+  };
+}
+
+export function buildIdleDevice(): Device {
+  return {
+    id: 'device-heater',
+    nodeId: NODE_SLUG,
+    zoneId: 'zone-greenhouse',
+    name: 'Heater',
+    description: null,
+    gpio: 21,
+    onDelayDuration: 300,
+    onAt: null,
+    offAt: IDLE_DEVICE_OFF_AT,
+    onLevel: 0,
+    isOnWhenCutOff: false,
+    rulesEnabled: true,
+    role: DeviceRole.Heater,
+    inputBtuPerHour: null,
+    isOn: false,
+    canTurnOn: true,
+    canTurnOnAt: null,
+  };
+}
+
 export function buildReading(now: Date): Reading {
   return {
     id: 'reading-1',
@@ -177,6 +229,18 @@ export function buildSystemStatus(now: Date): SystemStatus {
     lastEvaluationAt: null,
     release: buildReleaseStatus(now),
     sentAt: now.toISOString(),
+  };
+}
+
+// No quiet probes, so the pages show what a follower leaves out and nothing else.
+export function buildFollowerStatus(now: Date): SystemStatus {
+  return {
+    ...buildSystemStatus(now),
+    quietSensors: [],
+    nodesTotal: 2,
+    nodesPending: 1,
+    isLeading: false,
+    leaderName: 'north-leader',
   };
 }
 
