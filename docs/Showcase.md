@@ -31,14 +31,17 @@ page parts, the demos, and the scenario comparison.
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the
   `gregunderwood/ptah` repo.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.9.0`, which puts `ptah` on your `PATH`. ptah
+  `npm install -g github:gregunderwood/ptah#v0.10.0`, which puts `ptah` on your `PATH`. ptah
   stays out of CI, so no workflow installs or runs it. Run it as `ptah`, not `npx ptah`: without
   the global install, `npx` fetches an unrelated package of that name.
-- **Both are pinned to the same ptah release**, `v0.9.0`: the tools by the tag you install, and the
+- **Both are pinned to the same ptah release**, `v0.10.0`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
-  the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
-  in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
-  [Development setup](Getting%20Started/Development%20setup.md).
+  the pin moves, move both in a PR of their own. On that PR's branch, `ptah upgrade <tag>` lists
+  what would move, and `--apply` moves it: the tools, your own plugin and its pin in
+  `~/.claude/settings.json`, and the project's pin. The `ref` in `.claude/settings.json` is the
+  project's pin; the tag is also written in AGENTS.md, this file and
+  [Development setup](Getting%20Started/Development%20setup.md). `ptah doctor` fails while any of
+  them is on another release.
 - **tempestas's own code that uses ptah finds it through the global install.**
   [../tools/lib/ptah-install.sh](../tools/lib/ptah-install.sh) finds it for the stack tools, and
   [../tools/with-ptah.sh](../tools/with-ptah.sh) runs a walkthrough's or demo's Playwright with
@@ -118,6 +121,8 @@ page parts, the demos, and the scenario comparison.
 - **How to record**: the controller's walkthroughs and video through `tools/e2e-stack.sh` on 7030
   and 4230, the hub's walkthroughs through `tools/hub-e2e-stack.sh` on 7330 and 4330; red-green
   specs by the Nx project holding them, found by its `project.json`.
+- **How to play one scenario**: `tools/sandbox/scenario.sh <name>`, as `scenarios.runCommand`. A
+  safety item in a plan counts a scenario as its proof only when it names it by that command.
 - **Which hosts a terminal recording may never name**: elantris, patji and braize.
 - **The dev box**: taldain, which only a recording under `--local` may reach.
 - **Where media goes**: the `tempestas-pr-media` stack in `ca-central-1`, through the `wayfinder`

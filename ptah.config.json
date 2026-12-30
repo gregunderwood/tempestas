@@ -658,6 +658,7 @@
     "folder": "tools/sandbox/scenarios",
     "suffix": ".toml",
     "capture": "tools/scenario-comparison/compare.sh",
+    "runCommand": "tools/sandbox/scenario.sh",
     "safetySet": [
       "stale-co2",
       "cold-snap",
