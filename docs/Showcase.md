@@ -118,7 +118,8 @@ page parts, the demos, and the scenario comparison.
 - **How to start each app**: `web` through `tools/showcase-app.sh`, on ports 7020 and 4220 for
   screenshots and 7050 and 4250 for API examples, with curl lines shown against `localhost:7000`;
   `hub` through `tools/hub-showcase-app.sh`, on 7320 and 4320 for screenshots and 7350 and 4350 for
-  API examples, with curl lines against `localhost:7100`.
+  API examples, with curl lines against `localhost:7100`; `site` through
+  `tools/site-showcase-app.sh`, on 7420 and 4420 for screenshots.
 - **How to record**: the controller's walkthroughs and video through `tools/e2e-stack.sh` on 7030
   and 4230, the hub's walkthroughs through `tools/hub-e2e-stack.sh` on 7330 and 4330; red-green
   specs by the Nx project holding them, found by its `project.json`.
@@ -147,8 +148,8 @@ database, starts the server with the fake hardware driver, admits the two simula
 device on each simulated relay pin, waits for the first readings and rules cycle, and seeds 30
 days of history when the screenshots asked for `--history` or a plan item has `history`. All of
 that runs on a setup port, 100 above the one ptah gave, so nothing answers on ptah's ports until
-the app is set up. The server is then restarted on ptah's port and the web app started, and ptah
-waits for both. No relay is real: the fake driver only records what it is
+the app is set up. The server is then restarted on ptah's port and the web app started. ptah waits
+for the web app, and for API examples the server too. No relay is real: the fake driver only records what it is
 told. A side gets a second app when the plan has screenshots items both with and without history.
 ptah stops each app as soon as it is done with it, and `tools/showcase-app.sh stop` drops that
 app's database.
@@ -486,4 +487,4 @@ other form stops the proof, a pass in the comparison included.
 - How `tools/showcase-app.sh` or `tools/e2e-stack.sh` sets up its stack changes
 - The walkthroughs' page parts or the demos' box rule change
 - What the scenario comparison plays, measures or posts changes
-- ptah gains one of the features above, and tempestas uses it
+- A ptah release changes something this file describes
