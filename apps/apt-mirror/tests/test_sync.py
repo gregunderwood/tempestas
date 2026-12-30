@@ -103,6 +103,12 @@ def publish_good_then_bad(tmp_path, settings, fake_github, release_key, signing_
     return bad
 
 
+def flip_last_byte(file):
+    original = file.read_bytes()
+    file.write_bytes(original[:-1] + bytes([original[-1] ^ 0xFF]))
+    assert file.read_bytes() != original
+
+
 def assert_still_serving_the_good_release(settings):
     assert "tempestas-agent_1.0.0" in read_served_packages(settings)
     assert "tempestas-agent_1.1.0" not in read_served_packages(settings)
@@ -133,7 +139,7 @@ def test_refuses_a_changed_packages_file(tmp_path, settings, fake_github, releas
 def test_refuses_a_changed_package(tmp_path, settings, fake_github, release_key):
     bad = publish_good_then_bad(tmp_path, settings, fake_github, release_key, release_key)
     package = bad / "tempestas-agent_1.1.0_all.deb"
-    package.write_bytes(package.read_bytes()[:-1] + b"\0")
+    flip_last_byte(package)
     fake_github.publish("v0.1.1", bad)
 
     with pytest.raises(MirrorRefusal, match="does not match the hash Packages gives"):
