@@ -51,7 +51,7 @@ page parts, the demos, and the scenario comparison.
   that voice, Chatterbox, once per machine, and `ptah voice check` says whether it can run. Where
   it cannot, walkthrough and terminal videos and `--local` renders are silent and say so, but
   publishing a deck, reel or demo fails. `auto` also refuses more than 20 minutes of voicing, about
-  4 minutes of speech on a CPU, which the full-install demo is likely to pass. Put
+  4 minutes of speech, which the full-install demo is likely to pass. Put
   `PTAH_NARRATION_PROVIDER=chatterbox` before the command to voice it with no limit.
 - **Change the process in ptah, never here.** A fix to a skill or a capture tool is a ptah issue and
   PR, then a pin bump here. `ptah doctor`, in the local gate, fails on any copy of a ptah skill or
