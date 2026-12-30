@@ -494,6 +494,22 @@ describe('NodeConfigurationCard', () => {
       expect(card.textContent).toContain('holds each relay as it is for 30 s');
     });
 
+    it.each([null, 300])(
+      'says only what the node reports on a follower, whose own choice of %s is not the leader’s',
+      (chosenS) => {
+        const { card, setInput } = renderCard(
+          configurableNode({
+            deadMan: { chosenS, runningS: 600, isSettable: true },
+          }),
+        );
+        setInput('isFollower', true);
+
+        const holdTime = card.querySelector('.hold-time')?.textContent;
+        expect(holdTime).toContain('holds each relay as it is for 10 min');
+        expect(holdTime).not.toContain('chosen');
+      },
+    );
+
     it('lists the time each send carried', () => {
       const { card, setInput } = renderCard(configurableNode());
       setInput('sends', [

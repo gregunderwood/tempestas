@@ -248,6 +248,7 @@ describe('MqttHardwareService server status by role', () => {
       service.setPin('patji', { pin: 5, level: 1 }),
       service.sendUpdate('patji', ORDER),
       service.sendNodeConfig('patji', CONFIG_ORDER),
+      service.sendReboot('patji', 'reboot-1'),
     ]);
     await service.onModuleDestroy();
     vi.useRealTimers();

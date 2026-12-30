@@ -375,7 +375,8 @@ export class NodeConfigurationCard {
     describeHoldTimeInForce(this.summary()),
   );
   protected readonly holdTimeNote = computed(() =>
-    describeHoldTimeNote(this.summary()),
+    // What was chosen is known only on the leader; this box's copy may differ.
+    this.isFollower() ? null : describeHoldTimeNote(this.summary()),
   );
   protected readonly holdTimeSend = computed(() =>
     describeHoldTimeSend(this.summary()),

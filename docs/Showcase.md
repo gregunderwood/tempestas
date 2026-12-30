@@ -162,7 +162,7 @@ left in `status.json`, on a box whose dpkg status names no unit) and `web-follow
 (`SHOWCASE_FOLLOWER=1`).
 
 `web-follower` is set up as a leader, since a follower admits and creates nothing, then serves as a
-follower of a made-up `north-leader`. Its walkthroughs are apart, in
+follower of a made-up `north-leader`, with no lines claimed and no box left waiting to join. Its walkthroughs are apart, in
 `apps/web-e2e/src/follower-walkthroughs`, recorded by `tools/e2e-stack.sh` with
 `E2E_STACK_FOLLOWER=1`, so no walkthrough that changes the system runs on a follower. A base from
 before the fake driver knew its role leads there all the same.

@@ -235,7 +235,7 @@ it publishes is the hello request. Three layers hold that, each on its own:
    reads the devices in the follower's own database, which are not copied from the leader, so a
    light added on the leader since is not seen. Before upgrading a follower whose agent drives
    relays, look at the leader's Devices page for a light that is on.
-2. **The hardware driver** refuses to set a pin, send an update or send a configuration.
+2. **The hardware driver** refuses to set a pin, send an update, send a configuration or reboot a node.
 3. **The broker login** of a follower's server may publish nothing but the hello request.
 
 Turning a device **off** at a follower is refused with the rest. Stop it on the leader or at the

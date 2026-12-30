@@ -24,8 +24,6 @@ import { describeWaitingBox, findNoKindReason } from './add-box-view';
 
 const THROUGH_HUB_NOTE =
   'Boxes are added on the leader’s own dashboard, on its LAN: this one only shows the site.';
-const FOLLOWER_NOTE =
-  'This controller is a follower. Boxes are added on the leader’s dashboard.';
 
 @Component({
   selector: 'temp-add-box-panel',
@@ -33,9 +31,9 @@ const FOLLOWER_NOTE =
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="temp-add-box" aria-label="Add a box">
-      @if (elsewhereNote(); as note) {
-        <p class="temp-muted">{{ note }}</p>
-      } @else {
+      @if (isThroughHub()) {
+        <p class="temp-muted">{{ throughHubNote }}</p>
+      } @else if (!isFollower()) {
         <div class="temp-add-box-start">
           <button
             mat-flat-button
@@ -58,7 +56,7 @@ const FOLLOWER_NOTE =
                 <strong>{{ box.name }}</strong> · {{ labelKind(box) }}
                 <div class="temp-muted">{{ describeWaitingBox(box) }}</div>
               </div>
-              @if (elsewhereNote() === null) {
+              @if (!isThroughHub() && !isFollower()) {
                 <button
                   mat-button
                   [attr.aria-label]="'Cancel ' + box.name"
@@ -132,10 +130,11 @@ export class AddBoxPanel {
   protected readonly canAddBox = computed(
     () => this.offers().length > 0 && this.noKindReason() === null,
   );
-  protected readonly elsewhereNote = computed(() => {
-    if (this.hubContext() !== null) return THROUGH_HUB_NOTE;
-    return isFollowing(this.realtime.status()) ? FOLLOWER_NOTE : null;
-  });
+  protected readonly throughHubNote = THROUGH_HUB_NOTE;
+  protected readonly isThroughHub = computed(() => this.hubContext() !== null);
+  protected readonly isFollower = computed(() =>
+    isFollowing(this.realtime.status()),
+  );
 
   protected readonly describeWaitingBox = describeWaitingBox;
 

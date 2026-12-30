@@ -549,13 +549,15 @@ and changes are made, on elantris."
   pages say "the leader".
 - **Devices** shows no Add device and no Turn on, Turn off or Edit, and its Automation
   switch is disabled, so it still says whether the rules drive the device.
-- **Nodes** shows no Admit or Disable. **A node's page** shows no Change zone, and its
-  configuration and update cards cannot send.
+- **Nodes** shows no Admit, Disable or Add box, and no Cancel on a box waiting to join. **A node's
+  page** shows no Change zone, Edit board, Reboot or Set hold time, and its configuration and update
+  cards cannot send. Its Hold time says only what the node reports, since the time chosen on the
+  leader is not copied.
 - **A node pending on a follower may be admitted on the leader**, since admission is not copied
   between them. So the Nodes page, the node's page and the dashboard's "Needs attention" say only
   that this controller does not record its readings, never that it receives no commands or waits to
   be admitted.
-- **Zones** shows no New zone, and **Sensors** no calibration.
+- **Zones** shows no New zone or Apply a template, and **Sensors** no calibration.
 - **The server is what protects.** A page does not know its role until the first `system:status`
   arrives, and a refused request shows the server's message. See
   [Multi-Controller](Multi-Controller.md#a-followers-server-refuses-every-change).
