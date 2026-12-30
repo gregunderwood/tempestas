@@ -771,12 +771,24 @@ Each zone card on the leader has **Apply a template**, which opens
 `features/zones/apply-template-dialog.ts`. It lists the templates from `GET /api/zones/templates`
 and, for the one chosen, shows every role with its setpoints and what it does when its sensors go
 quiet, the sensor policy, the daylight window, the timezone it keeps, and any role the zone drives
-now that the template would stop driving, whose relays are left as they are. For each such role
-it names every relay and whether it is on right now, read live from the zones page, and points to
-the Devices page to switch one off. While a zones page source is loading or has failed, or the
+now that the template would stop driving. For each such role it names every relay, whether it is on
+right now, read live from the zones page, and what applying would do to it: switched off, left on or
+switched on for heat, or left alone because it is held by hand. It says when the burner it switches
+off is also the zone's night heat. While a zones page source is loading or has failed, or the
 zone's card cannot be drawn, it says the role's relay state is unknown rather than that it has
 no relay. Nothing is saved until
 **Apply**, which posts `POST /api/zones/:id/template`. Cancel changes nothing.
+
+When the template stopped driving any device, the dialog stays open after Apply and says what
+happened to each, a device not confirmed off with the reason. When heat could not be confirmed on,
+it says nothing was applied, and names the heat, why, and when it may come on. When no answer comes
+back, it says the template may have been applied, and offers only to close.
+
+A zone's card names each device in the zone that no rule on the card covers and that is on, or whose
+box is offline so it is not known to be off. So a device a template left running is still named after
+the dialog has closed.
+
+What a template switches, and in what order, is in [Rules and Climate](Rules%20and%20Climate.md#rule-templates).
 
 The new rules reach every open zones page over `zone:state`. Each card lists its last three rule
 changes from `GET /api/zones/:id/rule-changes`, naming the template and the address it came from,

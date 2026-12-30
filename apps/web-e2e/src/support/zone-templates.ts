@@ -43,8 +43,18 @@ export function findTemplatePreview(page: Page): Locator {
   return findDialog(page).locator('[aria-label="What it sets"]');
 }
 
-export function findRolesTurnedOff(page: Page): Locator {
+export function findDroppedDevicesPreview(page: Page): Locator {
   return findTemplatePreview(page).locator('[role="alert"]');
+}
+
+export function findDroppedDevicesOutcome(page: Page): Locator {
+  return findDialog(page).locator(
+    '[aria-label="What happened to each device"]',
+  );
+}
+
+export function findHeatNotConfirmed(page: Page): Locator {
+  return findDialog(page).locator('[aria-label="Why it was not applied"]');
 }
 
 export function findDialogButton(label: string): Target {
@@ -55,6 +65,11 @@ export function findDialogButton(label: string): Target {
 export function findZoneRule(zoneName: string, roleLabel: string): Target {
   return (page) =>
     findZoneCard(zoneName)(page).locator(`[aria-label="${roleLabel} rule"]`);
+}
+
+export function findDevicesWithNoRule(zoneName: string): Target {
+  return (page) =>
+    findZoneCard(zoneName)(page).locator('[aria-label="Devices with no rule"]');
 }
 
 export function findRuleChanges(zoneName: string): Target {

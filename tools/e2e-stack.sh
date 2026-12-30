@@ -11,6 +11,7 @@ readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly SERVER_PORT="${E2E_STACK_SERVER_PORT:-7030}"
 readonly WEB_PORT="${E2E_STACK_WEB_PORT:-4230}"
 readonly PLAYWRIGHT_CONFIG="${E2E_STACK_PLAYWRIGHT_CONFIG:-apps/web-e2e/playwright.stack.config.ts}"
+readonly ZONE_TIMEZONE="${E2E_STACK_ZONE_TIMEZONE:-}"
 readonly OFFERED_AGENT_APP="agent-linux"
 # The simulated Pi runs the first, so the page offers the second, then a roll back to the first.
 readonly OFFERED_AGENT_VERSIONS=(1.2.0 1.2.1)
@@ -48,6 +49,7 @@ main() {
   create_database
   build_and_migrate_server stack
   copy_zones_from_dev_database
+  move_zones_to_timezone_when_asked
   start_server stack
   admit_simulated_nodes
   follow_when_asked
@@ -77,6 +79,13 @@ offer_agent_releases() {
   node "$REPO_ROOT/tools/lib/write-fake-agent-releases.mjs" \
     "$SERVER_DIRECTORY/agent-releases" "$OFFERED_AGENT_APP" "${OFFERED_AGENT_VERSIONS[@]}"
   EXTRA_SERVER_ENVIRONMENT=("AGENT_RELEASES_URL=http://127.0.0.1:$SERVER_PORT")
+}
+
+# A burner's rule differs by day and night, so a script that needs one can run at any hour.
+move_zones_to_timezone_when_asked() {
+  [[ -n "$ZONE_TIMEZONE" ]] || return 0
+  say "Moving every zone on the stack to $ZONE_TIMEZONE"
+  run_sql "$DATABASE_NAME" "update zones set rules_config = jsonb_set(rules_config, '{timezone}', to_jsonb('$ZONE_TIMEZONE'::text))"
 }
 
 run_stack_specs() {

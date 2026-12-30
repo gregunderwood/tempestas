@@ -20,13 +20,19 @@ const EXPECTED_REFUSAL_CODES: ReadonlySet<ApiErrorCode> = new Set([
   ApiErrorCode.ZoneMoveLeavesRolesWithoutSensor,
 ]);
 
+// The dialog that asked names each device itself, so a snackbar would only cover it.
+const CODES_SAID_ON_THE_PAGE: ReadonlySet<ApiErrorCode> = new Set([
+  ApiErrorCode.HeatNotConfirmedOn,
+]);
+
 export const apiErrorInterceptor: HttpInterceptorFn = (request, next) => {
   const snackBar = inject(MatSnackBar);
 
   return next(request).pipe(
     catchError((error: HttpErrorResponse) => {
       // A background retry fails every few seconds while the Pi is down; the page already says so.
-      if (!request.context.get(IS_BACKGROUND_REQUEST)) {
+      const isBackground = request.context.get(IS_BACKGROUND_REQUEST);
+      if (!isBackground && !hasCodeIn(error, CODES_SAID_ON_THE_PAGE)) {
         snackBar.open(describeRequestFailure(error), DISMISS_ACTION, {
           duration: chooseShownDuration(error),
           panelClass: ERROR_SNACK_CLASS,
@@ -69,12 +75,15 @@ function hasServerMessage(
 }
 
 function chooseShownDuration(error: HttpErrorResponse): number {
-  return isExpectedRefusal(error)
+  return hasCodeIn(error, EXPECTED_REFUSAL_CODES)
     ? EXPECTED_REFUSAL_SHOWN_MILLISECONDS
     : UNEXPECTED_FAILURE_SHOWN_MILLISECONDS;
 }
 
-function isExpectedRefusal(error: HttpErrorResponse): boolean {
+function hasCodeIn(
+  error: HttpErrorResponse,
+  codes: ReadonlySet<ApiErrorCode>,
+): boolean {
   const code = (error.error as Partial<ApiError> | null)?.code;
-  return code !== undefined && EXPECTED_REFUSAL_CODES.has(code);
+  return code !== undefined && codes.has(code);
 }

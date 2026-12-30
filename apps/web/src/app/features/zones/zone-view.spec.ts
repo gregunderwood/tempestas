@@ -153,6 +153,45 @@ describe('buildZoneCards', () => {
   });
 });
 
+describe('buildZoneCards names what is running with no rule', () => {
+  const burner = device({
+    id: 'd-burner',
+    name: 'CO2 burner',
+    role: DeviceRole.Co2Generator,
+    isOn: true,
+  });
+  const offlineBox = { ...node('patji', 'z-pump'), online: false };
+
+  it('names a burner a template left on, and no device a rule covers', () => {
+    const heater = device({ isOn: true });
+    expect(onlyCard({ devices: [heater, burner] }).unruledDevices).toEqual([
+      { id: 'd-burner', label: 'CO2 burner', state: 'ON' },
+    ]);
+  });
+
+  it('never calls a device off whose box is offline', () => {
+    const states = [true, false].map(
+      (isOn) =>
+        onlyCard({ nodes: [offlineBox], devices: [{ ...burner, isOn }] })
+          .unruledDevices[0].state,
+    );
+    expect(states).toEqual([
+      'not known to be off. It was ON when its box went offline',
+      'not known to be off, because its box is offline',
+    ]);
+  });
+
+  it.each([
+    ['is off and its box is online', { isOn: false }],
+    ['is in another zone', { zoneId: 'z-green' }],
+    ['has no role', { role: null }],
+  ])('leaves out a device that %s', (_description, overrides) => {
+    expect(
+      onlyCard({ devices: [{ ...burner, ...overrides }] }).unruledDevices,
+    ).toEqual([]);
+  });
+});
+
 describe('buildZoneCards with a config it cannot draw', () => {
   it('keeps the other rules when one has a kind it does not know', () => {
     const zone = zoneWith({ heater: { kind: 'pid', onStale: 'on' } });

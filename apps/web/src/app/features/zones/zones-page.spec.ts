@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import {
   DeviceRole,
+  type Device,
   type RulesCycle,
   type SystemStatus,
   type Zone,
@@ -52,6 +53,7 @@ interface RenderOptions {
   pendingRequests?: ApiRequest[];
   browserClockAheadSeconds?: number;
   ruleChanges?: ZoneRuleChange[];
+  devices?: Device[];
 }
 
 type ApiRequest =
@@ -107,7 +109,11 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
               probe('air', 19.4),
             ]),
           fetchDevices: () =>
-            respondTo('fetchDevices', options, [device(), heatTape()]),
+            respondTo(
+              'fetchDevices',
+              options,
+              options.devices ?? [device(), heatTape()],
+            ),
           fetchZoneRuleChanges,
           fetchZoneHistory: () => {
             historyFetches += 1;
@@ -281,6 +287,45 @@ describe('ZonesPage', () => {
     expect(
       page.querySelector('[aria-label="Rule changes"]')?.textContent,
     ).toContain('Frost protection applied from 192.168.10.20');
+  });
+
+  it('names a burner still on with no rule until it is off', () => {
+    const burner = device({
+      id: 'd-burner',
+      name: 'CO2 burner',
+      role: DeviceRole.Co2Generator,
+      isOn: true,
+    });
+    const findUnruled = (): string | undefined =>
+      page
+        .querySelector('[aria-label="Devices with no rule"]')
+        ?.textContent?.replace(/\s+/g, ' ');
+    const { page, realtime, render } = renderZonesPage({ devices: [burner] });
+    vi.advanceTimersByTime(1);
+    expect(findUnruled()).toContain('CO2 burner: ON');
+
+    pushDevice(realtime, { ...burner, isOn: false });
+    render();
+    expect(findUnruled()).toBeUndefined();
+  });
+
+  it("sends a follower's reader to the leader to switch a device with no rule", () => {
+    const burner = device({
+      id: 'd-burner',
+      name: 'CO2 burner',
+      role: DeviceRole.Co2Generator,
+      isOn: true,
+    });
+    const { page, realtime, render } = renderZonesPage({ devices: [burner] });
+    vi.advanceTimersByTime(1);
+    realtime.status.set(statusWhile(false));
+    render();
+
+    const unruled = page.querySelector('[aria-label="Devices with no rule"]');
+    expect(unruled?.textContent).toContain(
+      "Switch one on the leader's Devices page.",
+    );
+    expect(unruled?.querySelector('a')).toBeNull();
   });
 
   it('reads the rule changes again when a push moves the zone on', () => {

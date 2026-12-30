@@ -2,19 +2,19 @@ import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { of, throwError, type Observable } from 'rxjs';
+import { NEVER, of, throwError, type Observable } from 'rxjs';
 import {
+  ApiErrorCode,
   DeviceRole,
   type AppliedRuleTemplate,
+  type DroppedDevice,
   type RuleTemplate,
   type Zone,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { findButton } from '../../testing/find-button';
-import {
-  ApplyTemplateDialog,
-  type RelaysByRole,
-} from './apply-template-dialog';
+import { ApplyTemplateDialog } from './apply-template-dialog';
+import type { RelaysByRole } from './dropped-device-words';
 import type { DeviceLine } from './zone-view';
 import { RULE_TEMPLATES } from './rule-template-fixtures';
 import { PUMPHOUSE } from './zone-fixtures';
@@ -41,16 +41,39 @@ const GREENHOUSE: Zone = {
   },
 };
 
-const APPLIED = { zone: GREENHOUSE } as AppliedRuleTemplate;
+const APPLIED = {
+  zone: GREENHOUSE,
+  droppedDevices: [],
+} as unknown as AppliedRuleTemplate;
 
-function buildRelay(name: string, isOn: boolean): DeviceLine {
+const DRIVES_THE_BURNER: Zone = {
+  ...GREENHOUSE,
+  rulesConfig: {
+    ...GREENHOUSE.rulesConfig,
+    enabledRoles: [DeviceRole.Co2Generator],
+  },
+};
+
+const BURNER_SWITCHED_OFF: DroppedDevice = {
+  deviceId: 'burner',
+  deviceName: 'CO2 burner',
+  role: DeviceRole.Co2Generator,
+  outcome: 'switched-off',
+  reason: null,
+};
+
+function buildApplied(droppedDevices: DroppedDevice[]): AppliedRuleTemplate {
+  return { ...APPLIED, droppedDevices };
+}
+
+function buildRelay(name: string, isOn: boolean, isManual = false): DeviceLine {
   return {
     id: `relay-${name}`,
     name,
     nodeId: 'node-elantris',
     where: 'elantris · BCM 17',
     isOn,
-    isManual: false,
+    isManual,
     cooldownSeconds: null,
     outcome: null,
     hasFailed: false,
@@ -66,6 +89,7 @@ interface DialogOptions {
 
 function renderDialog(options: DialogOptions = {}) {
   const close = vi.fn();
+  const dialogRef = { close, disableClose: false };
   const applyRuleTemplate = vi.fn(() => options.apply ?? of(APPLIED));
   TestBed.configureTestingModule({
     imports: [ApplyTemplateDialog],
@@ -79,7 +103,7 @@ function renderDialog(options: DialogOptions = {}) {
           fetchRuleTemplates: () => options.templates ?? of(RULE_TEMPLATES),
         },
       },
-      { provide: MatDialogRef, useValue: { close } },
+      { provide: MatDialogRef, useValue: dialogRef },
       {
         provide: MAT_DIALOG_DATA,
         useValue: {
@@ -94,6 +118,7 @@ function renderDialog(options: DialogOptions = {}) {
   const dialog = fixture.nativeElement as HTMLElement;
   return {
     dialog,
+    dialogRef,
     close,
     applyRuleTemplate,
     choose(templateName: string) {
@@ -103,6 +128,10 @@ function renderDialog(options: DialogOptions = {}) {
       const input = option?.querySelector('input');
       if (!input) throw new Error(`No ${templateName} option`);
       input.click();
+      fixture.detectChanges();
+    },
+    apply(templateName: string) {
+      findButton(dialog, `Apply ${templateName}`).click();
       fixture.detectChanges();
     },
     findApply: () =>
@@ -149,24 +178,66 @@ describe('ApplyTemplateDialog', () => {
     );
   });
 
-  it('says whether each relay the template stops driving is on now, and where to switch it off', () => {
+  it('says what happens to each relay the template stops driving', () => {
     const { dialog, choose } = renderDialog({
       relaysByRole: new Map([
         [
           DeviceRole.Lights,
-          [buildRelay('Grow lights', true), buildRelay('Bench lights', false)],
+          [
+            buildRelay('Grow lights', true),
+            buildRelay('Bench lights', false),
+            buildRelay('Spare lights', true, true),
+          ],
         ],
       ]),
     });
 
     choose('Frost protection');
 
-    const warning = dialog.querySelector('[role="alert"]');
-    expect(warning?.textContent).toContain('Grow lights (Lights) is ON now');
-    expect(warning?.textContent).toContain('Bench lights (Lights) is off now');
-    expect(warning?.querySelector('a[href="/devices"]')?.textContent).toContain(
-      'Devices page',
+    const lines = [...dialog.querySelectorAll('[role="alert"] li')].map(
+      (line) => line.textContent?.replace(/\s+/g, ' ').trim(),
     );
+    expect(lines).toEqual([
+      'Grow lights (Lights), ON now, will be switched off',
+      'Bench lights (Lights), off now, stays off',
+      'Spare lights (Lights), ON now, is held by hand, so it stays ON',
+    ]);
+    expect(
+      dialog.querySelector('[role="alert"] a[href="/devices"]')?.textContent,
+    ).toContain('Devices page');
+  });
+
+  it('warns that a dropped burner takes the zone’s night heat away', () => {
+    const { dialog, choose } = renderDialog({
+      zone: DRIVES_THE_BURNER,
+      relaysByRole: new Map([
+        [DeviceRole.Co2Generator, [buildRelay('CO2 burner', true)]],
+      ]),
+    });
+
+    choose('Frost protection');
+
+    const warning = dialog.querySelector('[role="alert"]')?.textContent;
+    expect(warning).toContain("also this zone's heat at night");
+    expect(warning).not.toContain('Heat is left ON');
+  });
+
+  it('says heat ends on, and that no rule watches it afterwards', () => {
+    const { dialog, choose } = renderDialog({
+      zone: PUMPHOUSE,
+      relaysByRole: new Map([
+        [DeviceRole.Heater, [buildRelay('Heater', false)]],
+        [DeviceRole.HeatTape, [buildRelay('Heat tape', true)]],
+      ]),
+    });
+
+    choose('Greenhouse CO₂');
+
+    const warning = dialog.querySelector('[role="alert"]')?.textContent;
+    expect(warning).toContain('will be switched ON');
+    expect(warning).toContain('stays ON');
+    expect(warning).toContain('runs until somebody changes it');
+    expect(warning).not.toContain('heat at night');
   });
 
   it('says so when a role the template stops driving has no relay', () => {
@@ -188,7 +259,7 @@ describe('ApplyTemplateDialog', () => {
 
     const warning = dialog.querySelector('[role="alert"]')?.textContent ?? '';
     expect(warning).toContain(
-      'Lights: relay state unknown, check the Devices page',
+      'Lights: relay state unknown here; what the rules drive will be switched off',
     );
     expect(warning).not.toContain('has no relay');
   });
@@ -217,7 +288,9 @@ describe('ApplyTemplateDialog', () => {
 
   it('stays open and lets the person try again when the server refuses', () => {
     const { choose, findApply, close } = renderDialog({
-      apply: throwError(() => new Error('follower')),
+      apply: throwError(() => ({
+        error: { code: ApiErrorCode.ControllerIsFollower },
+      })),
     });
 
     choose('Frost protection');
@@ -225,6 +298,164 @@ describe('ApplyTemplateDialog', () => {
 
     expect(close).not.toHaveBeenCalled();
     expect(findApply()?.disabled).toBe(false);
+  });
+
+  it('stays open to name what it switched off, and closes with it only when told to', () => {
+    const applied = buildApplied([BURNER_SWITCHED_OFF]);
+    const { dialog, dialogRef, choose, apply, close } = renderDialog({
+      zone: DRIVES_THE_BURNER,
+      apply: of(applied),
+    });
+
+    choose('Frost protection');
+    apply('Frost protection');
+
+    expect(dialog.querySelector('[role="status"]')?.textContent).toContain(
+      'CO2 burner (CO₂ generator): switched off.',
+    );
+    expect(dialog.textContent).not.toContain('not confirmed off');
+    expect(dialogRef.disableClose).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+
+    findButton(dialog, 'Close').click();
+    expect(close).toHaveBeenCalledWith(applied);
+  });
+
+  it('never calls a burner off that is not confirmed off, and says to check it', () => {
+    const { dialog, choose, apply } = renderDialog({
+      zone: DRIVES_THE_BURNER,
+      apply: of(
+        buildApplied([
+          {
+            ...BURNER_SWITCHED_OFF,
+            outcome: 'not-confirmed-off',
+            reason: 'Node "sim-pi" is offline',
+          },
+        ]),
+      ),
+    });
+
+    choose('Frost protection');
+    apply('Frost protection');
+
+    const outcome = dialog.querySelector('[role="status"]')?.textContent;
+    expect(outcome).toContain('NOT confirmed off');
+    expect(outcome).toContain('nothing tries again. Node "sim-pi" is offline.');
+    expect(outcome).toContain('Go and check');
+    expect(outcome).toMatch(
+      /names it only while it is on\s+or its box is offline/,
+    );
+    expect(outcome).not.toContain('switched off');
+  });
+
+  it('says heat it switched on runs until somebody changes it', () => {
+    const { dialog, choose, apply } = renderDialog({
+      zone: PUMPHOUSE,
+      apply: of(
+        buildApplied([
+          {
+            deviceId: 'heater',
+            deviceName: 'Pumphouse heater',
+            role: DeviceRole.Heater,
+            outcome: 'switched-on',
+            reason: null,
+          },
+        ]),
+      ),
+    });
+
+    choose('Greenhouse CO₂');
+    apply('Greenhouse CO₂');
+
+    expect(dialog.querySelector('[role="status"]')?.textContent).toContain(
+      'Pumphouse heater (Heater): switched ON. It runs until somebody changes it',
+    );
+  });
+
+  it('names the heat that kept a template from being applied, and lets the person try again', () => {
+    const { dialog, dialogRef, choose, apply, findApply, close } = renderDialog(
+      {
+        zone: PUMPHOUSE,
+        apply: throwError(() => ({
+          error: {
+            code: ApiErrorCode.HeatNotConfirmedOn,
+            details: {
+              devices: [
+                {
+                  deviceId: 'heater',
+                  deviceName: 'Pumphouse heater',
+                  role: DeviceRole.Heater,
+                  reason: 'Pumphouse heater is within its minimum-off time',
+                  canTurnOnAt: '2026-12-27T20:19:30.000Z',
+                },
+              ],
+              switchedOn: ['Pumphouse heat tape'],
+            },
+          },
+        })),
+      },
+    );
+
+    choose('Greenhouse CO₂');
+    apply('Greenhouse CO₂');
+
+    const refusal = dialog.querySelector(
+      '[aria-label="Why it was not applied"]',
+    )?.textContent;
+    expect(refusal).toContain('Not applied.');
+    expect(refusal).toContain('within its minimum-off time');
+    expect(refusal).toMatch(/It can come on from \d\d:19:30/);
+    expect(refusal).toContain('The zone keeps its rules');
+    expect(refusal?.replace(/\s+/g, ' ')).toContain(
+      "driven by the zone's rules again: Pumphouse heat tape.",
+    );
+    expect(close).not.toHaveBeenCalled();
+    expect(dialogRef.disableClose).toBe(false);
+    expect(findApply()?.disabled).toBe(false);
+
+    choose('Frost protection');
+    expect(dialog.textContent).not.toContain('Not applied.');
+  });
+
+  it.each([
+    ['the phone lost its connection', new ProgressEvent('error')],
+    [
+      'the hub lost the site',
+      { code: ApiErrorCode.SiteUnreachable, message: 'no answer' },
+    ],
+    [
+      'the server failed part way',
+      { statusCode: 500, message: 'Internal server error' },
+    ],
+  ])(
+    'says the template may have been applied, and where to look, when %s',
+    (_description, errorBody) => {
+      const { dialog, dialogRef, choose, apply, findApply } = renderDialog({
+        zone: DRIVES_THE_BURNER,
+        apply: throwError(() => ({ error: errorBody })),
+      });
+
+      choose('Frost protection');
+      apply('Frost protection');
+
+      const notice = dialog.querySelector('[aria-label="No answer came back"]');
+      expect(notice?.textContent).toContain('may have been applied');
+      expect(notice?.textContent).toContain("read the zone's card");
+      expect(dialog.textContent).not.toContain('will be switched off');
+      expect(findApply()).toBeUndefined();
+      expect(dialogRef.disableClose).toBe(false);
+      expect(findButton(dialog, 'Close').disabled).toBe(false);
+    },
+  );
+
+  it('cannot be dismissed while it applies, so what was not confirmed is never missed', () => {
+    const { dialog, dialogRef, choose, apply } = renderDialog({ apply: NEVER });
+
+    choose('Frost protection');
+    apply('Frost protection');
+
+    expect(dialogRef.disableClose).toBe(true);
+    expect(findButton(dialog, 'Cancel').disabled).toBe(true);
   });
 
   it('says so when the templates cannot be loaded, and applies nothing', () => {

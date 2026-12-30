@@ -21,6 +21,7 @@ import {
 } from '@tempestas/domain';
 import { assertIsLeader } from '../common/assert-is-leader';
 import { Clock } from '../common/clock';
+import { RulesTurn } from '../common/rules-turn';
 import { HardwareService } from '../hardware/hardware.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { resolveDefaultTimezone } from '../readings/zone-daylight';
@@ -33,11 +34,15 @@ import {
   parseZoneRulesConfig,
   type ParsedRulesConfig,
 } from '../rules/rules-config';
+import { DroppedDevices } from './dropped-devices';
 import type { CreateZoneDto } from './dto/create-zone.dto';
 import { resolveIanaTimezone } from './iana-timezone';
 import { ZoneEntity } from './models';
 import { buildRulesOffConfig } from './new-zone-config';
-import { ZoneRuleChangeStore } from './zone-rule-change-store';
+import {
+  ZoneRuleChangeStore,
+  type ReplacedRulesConfig,
+} from './zone-rule-change-store';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -53,6 +58,8 @@ export class ZonesService {
     private readonly config: ConfigService,
     private readonly ruleChanges: ZoneRuleChangeStore,
     private readonly clock: Clock,
+    private readonly rulesTurn: RulesTurn,
+    private readonly droppedDevices: DroppedDevices,
   ) {}
 
   async findAll(): Promise<Zone[]> {
@@ -93,23 +100,9 @@ export class ZonesService {
   ): Promise<AppliedRuleTemplate> {
     assertIsLeader(this.hardware.isLeader, 'applies rule templates');
     const template = requireRuleTemplate(templateId);
-    const applied = await this.ruleChanges.replaceRulesConfig({
-      zoneId,
-      template: template.id,
-      changedFrom,
-      changedAt: this.clock.now(),
-      buildRulesConfig: (rulesConfigBefore) =>
-        requireParsedConfig(
-          parseTemplateRulesConfig(
-            template,
-            this.keepZoneTimezone(rulesConfigBefore),
-          ),
-          `The ${template.displayName} template's rules would not parse`,
-        ),
-    });
-    if (applied === null) throw buildZoneNotFoundError(zoneId);
-    this.realtime.publishZoneState(applied.zone);
-    return applied;
+    return this.rulesTurn.run(() =>
+      this.applyInTurn(zoneId, template, changedFrom),
+    );
   }
 
   async findRuleChanges(zoneId: string): Promise<ZoneRuleChange[]> {
@@ -117,6 +110,70 @@ export class ZonesService {
       throw buildZoneNotFoundError(zoneId);
     }
     return this.ruleChanges.findChanges(zoneId);
+  }
+
+  // Saved last: a stop or failure before then leaves the old rules driving everything. No cycle can run meanwhile.
+  private async applyInTurn(
+    zoneId: string,
+    template: RuleTemplate,
+    changedFrom: string,
+  ): Promise<AppliedRuleTemplate> {
+    const zone = await this.requireZone(zoneId);
+    this.buildCheckedTemplateConfig(template, zone.rulesConfig);
+
+    const apply = { zone, template };
+    const dropped = await this.droppedDevices.findByPlan(apply);
+    const heatLeftOn = await this.droppedDevices.endHeatOn(
+      dropped['end-on'],
+      apply,
+    );
+    const switchedOff = await this.droppedDevices.switchOff(
+      dropped['switch-off'],
+      apply,
+    );
+    const held = this.droppedDevices.reportHeld(dropped['leave-held'], apply);
+    const replaced = await this.saveTemplate(zoneId, template, changedFrom);
+    return {
+      ...replaced,
+      droppedDevices: [...switchedOff, ...heatLeftOn, ...held],
+    };
+  }
+
+  private async requireZone(zoneId: string): Promise<ZoneEntity> {
+    const zone = await this.zones.findOneBy({ id: zoneId });
+    if (!zone) throw buildZoneNotFoundError(zoneId);
+    return zone;
+  }
+
+  private async saveTemplate(
+    zoneId: string,
+    template: RuleTemplate,
+    changedFrom: string,
+  ): Promise<ReplacedRulesConfig> {
+    const replaced = await this.ruleChanges.replaceRulesConfig({
+      zoneId,
+      template: template.id,
+      changedFrom,
+      changedAt: this.clock.now(),
+      buildRulesConfig: (rulesConfigBefore) =>
+        this.buildCheckedTemplateConfig(template, rulesConfigBefore),
+    });
+    if (replaced === null) throw buildZoneNotFoundError(zoneId);
+    this.realtime.publishZoneState(replaced.zone);
+    return replaced;
+  }
+
+  private buildCheckedTemplateConfig(
+    template: RuleTemplate,
+    rulesConfigBefore: unknown,
+  ): ZoneRulesConfig {
+    return requireParsedConfig(
+      parseTemplateRulesConfig(
+        template,
+        this.keepZoneTimezone(rulesConfigBefore),
+      ),
+      `The ${template.displayName} template's rules would not parse`,
+    );
   }
 
   // A zone whose stored timezone is unreadable starts again on the server's own, as a new zone does.

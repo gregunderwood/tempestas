@@ -36,8 +36,8 @@ import {
   APPLY_TEMPLATE_DIALOG_SIZE,
   ApplyTemplateDialog,
   type ApplyTemplateDialogData,
-  type RelaysByRole,
 } from './apply-template-dialog';
+import type { RelaysByRole } from './dropped-device-words';
 import { ZoneRuleChanges } from './zone-rule-changes';
 import type {
   AppliedRuleTemplate,
@@ -388,6 +388,29 @@ interface NamedSource {
               }
             }
 
+            @if (zone.unruledDevices.length > 0) {
+              <section class="unruled" aria-label="Devices with no rule">
+                <p class="alert">
+                  No rule switches these. They stay as they are:
+                </p>
+                <ul>
+                  @for (device of zone.unruledDevices; track device.id) {
+                    <li>
+                      <strong>{{ device.label }}</strong
+                      >: {{ device.state }}
+                    </li>
+                  }
+                </ul>
+                @if (isFollower()) {
+                  <p>Switch one on the leader's Devices page.</p>
+                } @else {
+                  <p>
+                    Switch one on the <a routerLink="/devices">Devices page</a>.
+                  </p>
+                }
+              </section>
+            }
+
             <footer class="source">
               @if (isFollower()) {
                 <p class="muted">
@@ -440,6 +463,13 @@ interface NamedSource {
     .alert::before,
     .probe--quiet .probe__age::before {
       content: '⚠ ' / '';
+    }
+    .unruled {
+      margin-top: 0.75rem;
+    }
+    .unruled ul,
+    .unruled p {
+      margin: 0 0 0.35rem;
     }
     .muted {
       opacity: 0.7;

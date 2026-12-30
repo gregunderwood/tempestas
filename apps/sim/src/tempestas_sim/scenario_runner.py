@@ -44,6 +44,7 @@ from .scenario import (
     EVENT_SENSOR_DROPS_OUT,
     EVENT_SENSOR_FLATLINES,
     EVENT_SENSOR_RECOVERS,
+    EVENT_TEMPLATE_APPLIED,
     Scenario,
     ScenarioError,
     ScenarioEvent,
@@ -60,6 +61,8 @@ from .world import Model
 REAL_ENVIRONMENT = "production"
 POLL_SECONDS = 5.0
 REQUEST_TIMEOUT_SECONDS = 5.0
+# An apply waits out a rules cycle, then up to two command timeouts.
+APPLY_TEMPLATE_TIMEOUT_SECONDS = 30.0
 SETTLE_TIMEOUT_SECONDS = 120.0
 SETTLE_POLL_SECONDS = 2.0
 SECONDS_PER_MINUTE = 60.0
@@ -120,6 +123,24 @@ class EnvironmentClient:
             return None
         return read_latest_pin_states(transitions)
 
+    def apply_template(self, zone_slug: str, template: str) -> dict:
+        zones = request_json("GET", f"{self.leader_url}/api/zones")
+        zone_id = next((zone["id"] for zone in zones if zone["slug"] == zone_slug), None)
+        if zone_id is None:
+            raise ScenarioError(f"the leader has no zone {zone_slug!r}")
+        try:
+            return request_json(
+                "POST",
+                f"{self.leader_url}/api/zones/{zone_id}/template",
+                {"template": template},
+                timeout_seconds=APPLY_TEMPLATE_TIMEOUT_SECONDS,
+            )
+        except urllib.error.HTTPError as error:
+            body = error.read().decode(errors="replace").strip()
+            raise ScenarioError(
+                f"the leader refused {template!r} on {zone_slug} with {error.code}: {body}"
+            ) from error
+
     def read_rules_evaluation(self) -> RulesSighting | None:
         try:
             cycle = request_json("GET", f"{self.leader_url}/api/rules/latest-cycle")["cycle"]
@@ -164,12 +185,17 @@ def read_rules_sighting(cycle: dict | None) -> RulesSighting | None:
     )
 
 
-def request_json(method: str, url: str, payload: dict | None = None) -> dict:
+def request_json(
+    method: str,
+    url: str,
+    payload: dict | None = None,
+    timeout_seconds: float = REQUEST_TIMEOUT_SECONDS,
+) -> dict:
     body = json.dumps(payload).encode() if payload is not None else None
     request = urllib.request.Request(
         url, data=body, method=method, headers={"Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+    with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
         return json.loads(response.read())
 
 
@@ -346,17 +372,14 @@ class ScenarioRun:
     def apply_event(self, event: ScenarioEvent) -> dict:
         if event.is_process_event:
             return self.apply_process_event(event)
+        if event.kind == EVENT_TEMPLATE_APPLIED:
+            return self.apply_template_event(event)
         return self.environment.post_world(*describe_event_request(event))
 
     def apply_process_event(self, event: ScenarioEvent) -> dict:
         if self.processes is None:
             raise ScenarioError(NEEDS_RUN_DIR)
-        health = self.environment.read_health()
-        if health is None:
-            raise ScenarioError(
-                f"the leader did not answer before {event.name!r}, so its environment is unknown"
-            )
-        self.refuse_unless_expected_environment(health)
+        self.confirm_own_environment_before(event)
         settings = event.settings
         if event.kind == EVENT_NODE_GOES_OFFLINE:
             return {"stopped": self.processes.stop_node(settings["node"], settings["how"])}
@@ -365,6 +388,20 @@ class ScenarioRun:
         if event.kind == EVENT_BROKER_RESTARTS:
             return {"restarted": self.processes.restart_broker()}
         raise ScenarioError(f"no process event {event.kind!r}")
+
+    def apply_template_event(self, event: ScenarioEvent) -> dict:
+        self.confirm_own_environment_before(event)
+        settings = event.settings
+        applied = self.environment.apply_template(settings["zone"], settings["template"])
+        return {device["deviceName"]: device["outcome"] for device in applied["droppedDevices"]}
+
+    def confirm_own_environment_before(self, event: ScenarioEvent) -> None:
+        health = self.environment.read_health()
+        if health is None:
+            raise ScenarioError(
+                f"the leader did not answer before {event.name!r}, so its environment is unknown"
+            )
+        self.refuse_unless_expected_environment(health)
 
     def observe(self, minute: float, is_after_event: bool) -> None:
         observation = read_observation(

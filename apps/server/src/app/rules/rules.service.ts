@@ -1,9 +1,4 @@
-import {
-  HttpException,
-  Injectable,
-  Logger,
-  OnApplicationBootstrap,
-} from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -25,6 +20,7 @@ import {
 import { Clock } from '../common/clock';
 import { describeError } from '../common/describe-error';
 import { FollowedLeader } from '../common/followed-leader';
+import { RulesTurn } from '../common/rules-turn';
 import { HardwareService } from '../hardware/hardware.service';
 import { DevicesService } from '../devices/devices.service';
 import { NodesService } from '../nodes/nodes.service';
@@ -32,6 +28,7 @@ import { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { DeviceEntity } from '../devices/models';
 import { SensorReadingEntity } from '../readings/models';
 import { ZoneEntity } from '../zones/models';
+import { readErrorCode, readErrorDetail } from '../common/api-error-body';
 import { resolveClimate } from './climate-resolver';
 import { findLatestSamplesForZone } from './latest-zone-samples';
 import { evaluateRules } from './rules.engine';
@@ -91,6 +88,7 @@ export class RulesService implements OnApplicationBootstrap {
     private readonly staleSensorPeriods: StaleSensorPeriodLog,
     private readonly quietSensors: QuietSensors,
     private readonly stuckOnCheck: StuckOnCheck,
+    private readonly rulesTurn: RulesTurn,
     private readonly followedLeader: FollowedLeader,
   ) {}
 
@@ -148,7 +146,12 @@ export class RulesService implements OnApplicationBootstrap {
     }
   }
 
-  async evaluateAll(): Promise<RulesEvaluation[]> {
+  // The zones are read inside the turn, so no cycle acts on rules a template has since replaced.
+  evaluateAll(): Promise<RulesEvaluation[]> {
+    return this.rulesTurn.run(() => this.evaluateEveryZone());
+  }
+
+  private async evaluateEveryZone(): Promise<RulesEvaluation[]> {
     const zones = await this.zones.find({ order: { slug: 'ASC' } });
     const evaluations: RulesEvaluation[] = [];
 
@@ -549,9 +552,7 @@ export class RulesService implements OnApplicationBootstrap {
     desired: 'on' | 'off',
     error: unknown,
   ): DeviceDispatch {
-    const responseBody =
-      error instanceof HttpException ? error.getResponse() : null;
-    const code = readErrorCode(responseBody);
+    const code = readErrorCode(error);
 
     // The common case at 8,640 evaluations a day: the device is already where the rule wants it.
     if (code !== null && ALREADY_IN_STATE_CODES.has(code)) {
@@ -560,7 +561,7 @@ export class RulesService implements OnApplicationBootstrap {
 
     // The anti-short-cycle interlock doing its job; debug, so it cannot bury a real failure.
     if (code === ApiErrorCode.DeviceCooldown) {
-      const canTurnOnAt = readDetail(responseBody, 'canTurnOnAt');
+      const canTurnOnAt = readErrorDetail(error, 'canTurnOnAt') ?? undefined;
       this.logger.debug(
         `${device.name} in cooldown until ${canTurnOnAt ?? 'unknown'}`,
       );
@@ -622,29 +623,4 @@ function recordOutcome(
     outcome,
     ...(detail ? { detail } : {}),
   };
-}
-
-function readErrorCode(responseBody: unknown): ApiErrorCode | null {
-  if (
-    responseBody &&
-    typeof responseBody === 'object' &&
-    'code' in responseBody
-  ) {
-    return (responseBody as { code: ApiErrorCode }).code;
-  }
-  return null;
-}
-
-function readDetail(responseBody: unknown, key: string): string | undefined {
-  if (
-    !responseBody ||
-    typeof responseBody !== 'object' ||
-    !('details' in responseBody)
-  ) {
-    return undefined;
-  }
-  const details = (responseBody as { details?: Record<string, unknown> })
-    .details;
-  const value = details?.[key];
-  return typeof value === 'string' ? value : undefined;
 }

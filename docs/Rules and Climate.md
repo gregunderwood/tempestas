@@ -91,8 +91,22 @@ is the burner as running, above.
 
 - **Applying replaces the zone's whole config** with the template's, keeping only the zone's own
   timezone. A zone whose stored timezone is unreadable starts on the server's own, as a new zone
-  does. A role the zone owned that the template does not is no longer driven: its relays stay as
-  they are, and the dialog names each such role before anything is saved.
+  does. The dialog names what it stops driving before anything is saved.
+- **A device the template stops driving is switched**, in this order: every heater and heat tape is
+  turned on; every other device is turned off; the new rules are saved. Dropped means its role is
+  one the zone's rules own now and the template does not, with its rules switched on. The answer
+  lists each one in `droppedDevices` with what happened: `switched-off`, `already-off`,
+  `switched-on`, `already-on`, `held-by-hand` or `not-confirmed-off`. "Already" needs the box online
+  and the pin's own last report to agree; without that, the device counts as not confirmed.
+- **Heat not confirmed on refuses the whole template**: `409 HEAT_NOT_CONFIRMED_ON`, whose details
+  name each device, why, and when it may come on. Every one is checked before any is switched on, so
+  a refusal normally switches nothing. When a command then fails, `switchedOn` names the heat that did
+  come on, which goes back to the old rules.
+- **A device not confirmed off does not undo the template.** It is `not-confirmed-off` with the
+  reason, and logged as an error. Nothing tries again.
+- **A device held by hand is not switched**, whatever its role.
+- **An apply and a rules cycle take turns**, so a cycle that read the old rules cannot switch a
+  device back after the template has.
 - **The same parser the engine reads the zone through**, `parseZoneRulesConfig`, checks the result
   before it is written. A config it would refuse is never saved, and the request fails with
   `VALIDATION_FAILED`.

@@ -3,7 +3,6 @@ import type {
   RoleRule,
   RuleTemplate,
   ZoneRuleChange,
-  ZoneRulesConfig,
 } from '@tempestas/domain';
 import {
   describeSensorPolicy,
@@ -18,22 +17,15 @@ export interface TemplateRoleLine {
   whenStale: string;
 }
 
-export interface RoleTurnedOff {
-  role: DeviceRole;
-  label: string;
-}
-
 export interface TemplatePreview {
   sensorPolicy: string;
   daylight: string | null;
   roles: TemplateRoleLine[];
-  rolesTurnedOff: RoleTurnedOff[];
   timezone: string;
 }
 
 export function buildTemplatePreview(
   template: RuleTemplate,
-  zoneRulesConfig: Partial<ZoneRulesConfig> | undefined,
   zoneTimezone: string,
 ): TemplatePreview {
   const { rulesConfig } = template;
@@ -45,24 +37,8 @@ export function buildTemplatePreview(
     roles: rulesConfig.enabledRoles.flatMap((role) =>
       describeTemplateRole(role, rulesConfig.rules[role]),
     ),
-    rolesTurnedOff: findRolesTurnedOff(zoneRulesConfig, template).map(
-      (role) => ({ role, label: labelRole(role) }),
-    ),
     timezone: zoneTimezone,
   };
-}
-
-// Owned today and not by the template: their relays are left as they are, and no rule drives them.
-export function findRolesTurnedOff(
-  zoneRulesConfig: Partial<ZoneRulesConfig> | undefined,
-  template: RuleTemplate,
-): DeviceRole[] {
-  const ownedNow = Array.isArray(zoneRulesConfig?.enabledRoles)
-    ? zoneRulesConfig.enabledRoles
-    : [];
-  return ownedNow.filter(
-    (role) => !template.rulesConfig.enabledRoles.includes(role),
-  );
 }
 
 export function describeSetpoints(rule: RoleRule): string {

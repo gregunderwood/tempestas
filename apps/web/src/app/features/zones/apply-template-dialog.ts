@@ -6,6 +6,7 @@ import {
   signal,
   type Signal,
 } from '@angular/core';
+import type { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import {
@@ -14,21 +15,25 @@ import {
   MatDialogRef,
 } from '@angular/material/dialog';
 import { MatRadioModule } from '@angular/material/radio';
-import { RouterLink } from '@angular/router';
 import type {
   AppliedRuleTemplate,
-  DeviceRole,
+  HeatNotConfirmedOnDetails,
   RuleTemplate,
   RuleTemplateId,
   Zone,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
-import { RelayStatePipe } from '../../shared/relay-state';
+import { AnswerLost } from './answer-lost';
+import {
+  buildDroppedDevicesView,
+  isRefusal,
+  readHeatNotConfirmedOn,
+  type RelaysByRole,
+} from './dropped-device-words';
+import { DroppedDevicesOutcome } from './dropped-devices-outcome';
+import { DroppedDevicesPreview } from './dropped-devices-preview';
+import { HeatNotConfirmed } from './heat-not-confirmed';
 import { buildTemplatePreview } from './rule-template-words';
-import type { DeviceLine } from './zone-view';
-
-// A role missing from the map has no rule row to read, so its relays are unknown, not absent.
-export type RelaysByRole = ReadonlyMap<DeviceRole, readonly DeviceLine[]>;
 
 export interface ApplyTemplateDialogData {
   zone: Zone;
@@ -56,102 +61,98 @@ function describeZoneTimezone(zone: Zone): string {
     MatDialogModule,
     MatButtonModule,
     MatRadioModule,
-    RouterLink,
-    RelayStatePipe,
+    DroppedDevicesPreview,
+    DroppedDevicesOutcome,
+    HeatNotConfirmed,
+    AnswerLost,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>Apply a template to {{ zone.displayName }}</h2>
     <mat-dialog-content>
-      <p class="temp-muted">
-        A template replaces this zone's rules with reviewed ones. Nothing
-        changes until you confirm.
-      </p>
-
-      @if (templatesState() === 'loading') {
-        <p class="temp-muted">Loading the templates…</p>
-      } @else if (templatesState() === 'failed') {
-        <p class="temp-problem" role="alert">Could not load the templates.</p>
+      @if (applied(); as result) {
+        <temp-dropped-devices-outcome [devices]="result.droppedDevices" />
+      } @else if (isAnswerLost()) {
+        <temp-answer-lost />
       } @else {
-        <mat-radio-group
-          class="choices"
-          aria-label="Template"
-          [value]="chosenId()"
-          (change)="choose($event.value)"
-        >
-          @for (template of templates(); track template.id) {
-            <mat-radio-button [value]="template.id">
-              <span class="choice__name">{{ template.displayName }}</span>
-              <span class="choice__summary">{{ template.summary }}</span>
-            </mat-radio-button>
-          }
-        </mat-radio-group>
-      }
+        <p class="temp-muted">
+          A template replaces this zone's rules with reviewed ones. Nothing
+          changes until you confirm.
+        </p>
 
-      @if (preview(); as shown) {
-        <section class="preview" aria-label="What it sets">
-          <p>{{ shown.sensorPolicy }}</p>
-          @if (shown.daylight) {
-            <p>{{ shown.daylight }}</p>
-          }
-          <ul class="roles">
-            @for (line of shown.roles; track line.role) {
-              <li class="role">
-                <strong>{{ line.label }}</strong>
-                <span>{{ line.setpoints }}</span>
-                <span class="role__stale">{{ line.whenStale }}</span>
-              </li>
+        @if (templatesState() === 'loading') {
+          <p class="temp-muted">Loading the templates…</p>
+        } @else if (templatesState() === 'failed') {
+          <p class="temp-problem" role="alert">Could not load the templates.</p>
+        } @else {
+          <mat-radio-group
+            class="choices"
+            aria-label="Template"
+            [value]="chosenId()"
+            (change)="choose($event.value)"
+          >
+            @for (template of templates(); track template.id) {
+              <mat-radio-button [value]="template.id">
+                <span class="choice__name">{{ template.displayName }}</span>
+                <span class="choice__summary">{{ template.summary }}</span>
+              </mat-radio-button>
             }
-          </ul>
-          @if (rolesTurnedOff().length > 0) {
-            <div class="temp-problem" role="alert">
-              <p>
-                No longer driven by tempestas: {{ rolesTurnedOffNames() }}.
-                Their relays stay as they are when you confirm, with no rule and
-                nothing watching their sensors.
-              </p>
-              <ul class="dropped" aria-label="Relays left as they are">
-                @for (dropped of rolesTurnedOff(); track dropped.role) {
-                  @if (dropped.relays; as relays) {
-                    @for (relay of relays; track relay.id) {
-                      <li [class.dropped--on]="relay.isOn">
-                        {{ relay.name }} ({{ dropped.label }}) is
-                        <strong>{{ relay.isOn | relayState }}</strong> now
-                      </li>
-                    } @empty {
-                      <li>{{ dropped.label }} has no relay in this zone</li>
-                    }
-                  } @else {
-                    <li class="dropped--unknown">
-                      {{ dropped.label }}: relay state unknown, check the
-                      Devices page
-                    </li>
-                  }
-                }
-              </ul>
-              <p>
-                Switch one off on the
-                <a routerLink="/devices">Devices page</a>, before or after you
-                apply.
-              </p>
-            </div>
-          }
-          <p class="temp-muted">
-            Keeps the zone's timezone, {{ shown.timezone }}.
-          </p>
-        </section>
+          </mat-radio-group>
+        }
+
+        @if (preview(); as shown) {
+          <section class="preview" aria-label="What it sets">
+            <p>{{ shown.sensorPolicy }}</p>
+            @if (shown.daylight) {
+              <p>{{ shown.daylight }}</p>
+            }
+            <ul class="roles">
+              @for (line of shown.roles; track line.role) {
+                <li class="role">
+                  <strong>{{ line.label }}</strong>
+                  <span>{{ line.setpoints }}</span>
+                  <span class="role__stale">{{ line.whenStale }}</span>
+                </li>
+              }
+            </ul>
+            @if (dropped(); as droppedDevices) {
+              <temp-dropped-devices-preview [dropped]="droppedDevices" />
+            }
+            <p class="temp-muted">
+              Keeps the zone's timezone, {{ shown.timezone }}.
+            </p>
+          </section>
+        }
+        @if (heatNotConfirmed(); as heat) {
+          <temp-heat-not-confirmed [heat]="heat" />
+        }
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button mat-button type="button" mat-dialog-close>Cancel</button>
-      <button
-        mat-flat-button
-        type="button"
-        [disabled]="!chosen() || isSaving()"
-        (click)="confirm()"
-      >
-        {{ confirmLabel() }}
-      </button>
+      @if (applied(); as result) {
+        <button mat-flat-button type="button" (click)="close(result)">
+          Close
+        </button>
+      } @else if (isAnswerLost()) {
+        <button mat-flat-button type="button" mat-dialog-close>Close</button>
+      } @else {
+        <button
+          mat-button
+          type="button"
+          mat-dialog-close
+          [disabled]="isSaving()"
+        >
+          Cancel
+        </button>
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="!chosen() || isSaving()"
+          (click)="confirm()"
+        >
+          {{ confirmLabel() }}
+        </button>
+      }
     </mat-dialog-actions>
   `,
   styles: `
@@ -200,14 +201,6 @@ function describeZoneTimezone(zone: Zone): string {
     .temp-muted {
       opacity: 0.7;
     }
-    .dropped {
-      margin: 0 0 0.5rem;
-      padding-left: 1.25rem;
-    }
-    .dropped--on strong,
-    .dropped--unknown {
-      color: var(--mat-sys-error);
-    }
     .temp-problem {
       margin: 0 0 0.5rem;
       padding: 0.5rem 0.75rem;
@@ -227,6 +220,11 @@ export class ApplyTemplateDialog {
   protected readonly templatesState = signal<TemplatesState>('loading');
   protected readonly chosenId = signal<RuleTemplateId | null>(null);
   protected readonly isSaving = signal(false);
+  /** Set once applied with devices dropped, so the person reads what happened to each. */
+  protected readonly applied = signal<AppliedRuleTemplate | null>(null);
+  protected readonly heatNotConfirmed =
+    signal<HeatNotConfirmedOnDetails | null>(null);
+  protected readonly isAnswerLost = signal(false);
 
   protected readonly chosen = computed(
     () =>
@@ -237,26 +235,19 @@ export class ApplyTemplateDialog {
   protected readonly preview = computed(() => {
     const template = this.chosen();
     if (!template) return null;
-    return buildTemplatePreview(
-      template,
+    return buildTemplatePreview(template, describeZoneTimezone(this.zone));
+  });
+
+  protected readonly dropped = computed(() => {
+    const template = this.chosen();
+    if (!template) return null;
+    const view = buildDroppedDevicesView(
       this.zone.rulesConfig,
-      describeZoneTimezone(this.zone),
+      template,
+      this.data.relaysByRole(),
     );
+    return view.roles.length > 0 ? view : null;
   });
-
-  protected readonly rolesTurnedOff = computed(() => {
-    const relaysByRole = this.data.relaysByRole();
-    return (this.preview()?.rolesTurnedOff ?? []).map((dropped) => ({
-      ...dropped,
-      relays: relaysByRole.get(dropped.role),
-    }));
-  });
-
-  protected readonly rolesTurnedOffNames = computed(() =>
-    this.rolesTurnedOff()
-      .map((dropped) => dropped.label)
-      .join(', '),
-  );
 
   protected readonly confirmLabel = computed(() => {
     const template = this.chosen();
@@ -269,18 +260,42 @@ export class ApplyTemplateDialog {
 
   protected choose(templateId: RuleTemplateId): void {
     this.chosenId.set(templateId);
+    this.heatNotConfirmed.set(null);
   }
 
   confirm(): void {
     const template = this.chosen();
     if (!template || this.isSaving()) return;
-    this.isSaving.set(true);
+    this.heatNotConfirmed.set(null);
+    this.setSaving(true);
     this.api
       .applyRuleTemplate(this.zone.id, { template: template.id })
       .subscribe({
-        next: (applied) => this.dialogRef.close(applied),
-        error: () => this.isSaving.set(false),
+        next: (applied) => this.finish(applied),
+        error: (error: HttpErrorResponse) => {
+          this.setSaving(false);
+          this.isAnswerLost.set(!isRefusal(error.error));
+          this.heatNotConfirmed.set(readHeatNotConfirmedOn(error.error));
+        },
       });
+  }
+
+  protected close(applied: AppliedRuleTemplate): void {
+    this.dialogRef.close(applied);
+  }
+
+  private finish(applied: AppliedRuleTemplate): void {
+    if (applied.droppedDevices.length === 0) {
+      this.close(applied);
+      return;
+    }
+    this.applied.set(applied);
+  }
+
+  // Dismissed while it applies, the dialog could not say what was not confirmed off.
+  private setSaving(isSaving: boolean): void {
+    this.isSaving.set(isSaving);
+    this.dialogRef.disableClose = isSaving;
   }
 
   private loadTemplates(): void {

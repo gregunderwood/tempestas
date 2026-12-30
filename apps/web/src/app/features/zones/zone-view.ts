@@ -98,6 +98,13 @@ export interface RuleRow {
   problem: string | null;
 }
 
+/** A device no rule on the card covers, and which is on or not known to be off. */
+export interface UnruledDevice {
+  id: string;
+  label: string;
+  state: string;
+}
+
 export interface DaylightStrip {
   windowLabel: string;
   segments: { fromPercent: number; widthPercent: number }[];
@@ -118,6 +125,7 @@ export interface ZoneCard {
   probes: ProbeLine[];
   daylight: DaylightStrip | null;
   rules: RuleRow[];
+  unruledDevices: UnruledDevice[];
   updatedAt: string;
 }
 
@@ -199,7 +207,37 @@ function buildZoneCard(
     rules: sortOwnedRolesFirst(config, ownedRoles).map((role) =>
       buildRuleRow(zone, role, ownedRoles.has(role), evaluation, input),
     ),
+    unruledDevices: findUnruledDevices(zone, input),
   };
+}
+
+// The rows only know their own roles, so a role a template dropped would otherwise vanish while it runs.
+function findUnruledDevices(zone: Zone, input: ZonesInput): UnruledDevice[] {
+  const rules = zone.rulesConfig.rules ?? {};
+  const onlineNodeSlugs = new Set(
+    input.nodes.filter((node) => node.online).map((node) => node.slug),
+  );
+  return input.devices.flatMap((device): UnruledDevice[] => {
+    const isUnruled =
+      device.zoneId === zone.id && device.role !== null && !rules[device.role];
+    const isBoxOnline = onlineNodeSlugs.has(device.nodeId);
+    const isKnownOff = !device.isOn && isBoxOnline;
+    if (!isUnruled || isKnownOff) return [];
+    return [
+      {
+        id: device.id,
+        label: device.name,
+        state: describeUnruledState(device.isOn, isBoxOnline),
+      },
+    ];
+  });
+}
+
+function describeUnruledState(isOn: boolean, isBoxOnline: boolean): string {
+  if (isBoxOnline) return 'ON';
+  return isOn
+    ? 'not known to be off. It was ON when its box went offline'
+    : 'not known to be off, because its box is offline';
 }
 
 function findRulesRanAt(
@@ -252,6 +290,7 @@ function buildEmptyZoneCard(zone: Zone, failure: string | null): ZoneCard {
     probes: [],
     daylight: null,
     rules: [],
+    unruledDevices: [],
     updatedAt: zone.updatedAt,
   };
 }

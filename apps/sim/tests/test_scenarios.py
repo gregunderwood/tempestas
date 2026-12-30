@@ -1096,3 +1096,81 @@ def test_a_report_marks_the_daylight_saving_change_and_a_node_shown_offline(
     page = report.read_text()
     assert "clocks go forward" in page
     assert "offline: north-pi" in page
+
+
+FROST_PROTECTION_APPLIED = {
+    "name": "greenhouse-drops-the-burner", "kind": "template-applied", "at_minutes": 2,
+    "zone": "greenhouse", "template": "frost-protection",
+}  # fmt: skip
+
+
+def read_template_scenario() -> Scenario:
+    return read_scenario(
+        "template",
+        build_scenario(events=[FROST_PROTECTION_APPLIED], expectations=[NO_RETAINED]),
+    )
+
+
+def test_a_template_event_applies_it_to_the_zone_through_the_leader(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    environment = FakeEnvironment()
+    applied: list[tuple[str, str]] = []
+
+    def apply_template(zone_slug: str, template: str) -> dict:
+        applied.append((zone_slug, template))
+        return {"droppedDevices": [{"deviceName": "CO2 burner", "outcome": "switched-off"}]}
+
+    environment.apply_template = apply_template
+    ScenarioRun(read_template_scenario(), environment, FakeBroker(), "scenario-test").play()
+
+    assert applied == [("greenhouse", "frost-protection")]
+    assert '{"CO2 burner": "switched-off"}' in capsys.readouterr().out
+
+
+def test_a_template_event_is_refused_once_the_leader_names_another_environment() -> None:
+    environment = LeaderTurnedProduction()
+    applied: list[tuple[str, str]] = []
+    environment.apply_template = lambda zone, template: applied.append((zone, template))
+    run = ScenarioRun(read_template_scenario(), environment, FakeBroker(), "scenario-test")
+
+    with pytest.raises(ScenarioError, match="only ever plays against its own"):
+        run.play()
+    assert applied == []
+
+
+def answer_with_one_zone(monkeypatch: pytest.MonkeyPatch, answer_apply) -> None:
+    def request_json(method: str, url: str, payload: dict | None = None, **_timeouts) -> object:
+        if method == "GET":
+            return [{"id": "zone-1", "slug": "greenhouse"}]
+        return answer_apply(url, payload)
+
+    monkeypatch.setattr(scenario_runner, "request_json", request_json)
+
+
+def test_the_leader_is_asked_for_the_template_by_the_zones_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answer_with_one_zone(monkeypatch, lambda url, payload: {"url": url, "payload": payload})
+    client = scenario_runner.EnvironmentClient("http://world", "http://leader")
+
+    assert client.apply_template("greenhouse", "frost-protection") == {
+        "url": "http://leader/api/zones/zone-1/template",
+        "payload": {"template": "frost-protection"},
+    }
+    with pytest.raises(ScenarioError, match="the leader has no zone 'attic'"):
+        client.apply_template("attic", "frost-protection")
+
+
+def test_a_template_the_leader_refuses_stops_the_scenario_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(url: str, _payload: dict | None) -> dict:
+        body = io.BytesIO(b'{"code": "HEAT_NOT_CONFIRMED_ON"}')
+        raise urllib.error.HTTPError(url, 409, "Conflict", Message(), body)
+
+    answer_with_one_zone(monkeypatch, refuse)
+    client = scenario_runner.EnvironmentClient("http://world", "http://leader")
+
+    with pytest.raises(ScenarioError, match="with 409: .*HEAT_NOT_CONFIRMED_ON"):
+        client.apply_template("greenhouse", "frost-protection")

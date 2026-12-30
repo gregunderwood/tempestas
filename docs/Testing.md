@@ -115,6 +115,8 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
   admitted, and `nx serve web` proxied to it. Ports 7030 and 4230, or `E2E_STACK_SERVER_PORT` and
   `E2E_STACK_WEB_PORT`. It tears everything down, even on failure. `E2E_STACK_FOLLOWER=1` then
   restarts that server as a follower, which `npx nx record-follower-walkthroughs web-e2e` uses.
+- **`E2E_STACK_ZONE_TIMEZONE=Asia/Tokyo` moves the stack's zones to that timezone**, so a walkthrough
+  that needs a zone's daytime rules can be recorded at night.
 - **It waits its turn for the e2e stack**, which the walkthroughs and the PR video share, instead
   of refusing while another run holds it. It takes ptah's stack lock, so under `ptah walkthrough`
   or `ptah video` it runs inside their turn.
@@ -232,8 +234,9 @@ leaves every report request unanswered, and `playwright.screenshots.config.ts` r
 `src/screenshots/held-report-loading.shoot.ts` to shoot each report tab at both widths. Another,
 `dashboard-quiet-probes.shoot.ts`, shoots the dashboard with the fixture's two quiet probes on its
 status banner, `node-dead-man-older-agent.shoot.ts` the page of a node whose agent is too old to be
-sent a dead-man, and `follower-pages.shoot.ts` a follower's Devices, Nodes, node and Zones pages. Name
-the script to run only one:
+sent a dead-man, and `follower-pages.shoot.ts` a follower's Devices, Nodes, node and Zones pages.
+`zones-dropped-devices.shoot.ts` shoots what the zones page says when a rule template cannot switch a
+device: a burner not confirmed off, and heat still resting. Name the script to run only one:
 
 ```bash
 cd apps/web-e2e

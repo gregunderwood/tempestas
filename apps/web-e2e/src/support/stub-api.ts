@@ -19,6 +19,8 @@ export interface StubOptions {
   isFollower?: boolean;
   /** Answers by path, in place of the stub's own. */
   ownResponses?: readonly (readonly [string, unknown])[];
+  /** What the server answers when any template is applied to any zone. */
+  applyTemplateAnswer?: { status: number; json: unknown };
 }
 
 function buildResponsesByPath(nodes: Node[]): ReadonlyMap<string, unknown> {
@@ -71,6 +73,10 @@ async function answer(
   }
   if (options.isFollower && APPLY_TEMPLATE_PATH.test(path)) {
     await refuseAsFollower(route);
+    return;
+  }
+  if (options.applyTemplateAnswer && APPLY_TEMPLATE_PATH.test(path)) {
+    await route.fulfill(options.applyTemplateAnswer);
     return;
   }
   const isStubbed = isGet && responsesByPath.has(path);

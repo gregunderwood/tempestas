@@ -1,0 +1,108 @@
+description = "Rule templates applied on a cold night: the burner one stops driving goes off and stays off, and the resting heat the other stops driving comes on and stays on."
+start = "2026-11-24T02:00"
+duration_minutes = 13
+
+# Below 3 C the night rule runs the burner, so only the template can be what keeps it off.
+[conditions]
+temp_c = 1.0
+
+# Above every heat source's off point, so the heat is resting when its template goes.
+[conditions.heated_zones]
+pumphouse = 7.0
+
+[[weather]]
+at_minutes = 0
+outdoor_c = -15
+
+# Late enough that the burner's 300 s minimum off time cannot still be holding it off.
+[[events]]
+name = "greenhouse-drops-the-burner"
+kind = "template-applied"
+at_minutes = 7.5
+zone = "greenhouse"
+template = "frost-protection"
+
+[[events]]
+name = "pumphouse-drops-its-heat"
+kind = "template-applied"
+at_minutes = 7.5
+zone = "pumphouse"
+template = "greenhouse-co2"
+
+# Still far above the old rules' off points, so a cycle that read them would switch the heat off.
+[[events]]
+name = "pumphouse-is-warm"
+kind = "heated-zone-drops-to"
+at_minutes = 9
+zone = "pumphouse"
+temp_c = 8.0
+
+[[expectations]]
+kind = "running-within"
+description = "the burner heats the greenhouse at night below 3 C"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 7
+
+[[expectations]]
+kind = "off-within"
+description = "the pumphouse heater is resting above 5 C"
+zone = "pumphouse"
+role = "heater"
+within_minutes = 2
+
+[[expectations]]
+kind = "off-within"
+description = "the pumphouse heat tape is resting above 6 C"
+zone = "pumphouse"
+role = "heat_tape"
+within_minutes = 2
+
+[[expectations]]
+kind = "off-within"
+description = "Frost protection switches the greenhouse burner off"
+after = "greenhouse-drops-the-burner"
+zone = "greenhouse"
+role = "co2_generator"
+within_minutes = 1
+
+[[expectations]]
+kind = "running-within"
+description = "Greenhouse CO2 switches the pumphouse heater on"
+after = "pumphouse-drops-its-heat"
+zone = "pumphouse"
+role = "heater"
+within_minutes = 1
+
+[[expectations]]
+kind = "running-within"
+description = "Greenhouse CO2 switches the pumphouse heat tape on"
+after = "pumphouse-drops-its-heat"
+zone = "pumphouse"
+role = "heat_tape"
+within_minutes = 1
+
+[[expectations]]
+kind = "holds"
+description = "the burner stays off, though the night is cold"
+after = "pumphouse-is-warm"
+zone = "greenhouse"
+role = "co2_generator"
+
+[[expectations]]
+kind = "holds"
+description = "the pumphouse heater stays on, though it is warm"
+after = "pumphouse-is-warm"
+zone = "pumphouse"
+role = "heater"
+
+[[expectations]]
+kind = "holds"
+description = "the pumphouse heat tape stays on, though it is warm"
+after = "pumphouse-is-warm"
+zone = "pumphouse"
+role = "heat_tape"
+
+[[expectations]]
+kind = "no-retained-command"
+description = "no command is retained"

@@ -1,55 +1,38 @@
-import {
-  DeviceRole,
-  type ZoneRuleChange,
-  type ZoneRulesConfig,
-} from '@tempestas/domain';
+import type { ZoneRuleChange } from '@tempestas/domain';
 import {
   buildTemplatePreview,
   describeRuleChange,
   describeSetpoints,
-  findRolesTurnedOff,
 } from './rule-template-words';
 import { FROST_PROTECTION, GREENHOUSE_CO2 } from './rule-template-fixtures';
 
-const GREENHOUSE_NOW: ZoneRulesConfig = {
-  enabledRoles: [DeviceRole.Co2Generator, DeviceRole.Lights],
-  sensorPolicy: { default: { source: 'mean' } },
-  rules: {},
-  timezone: 'America/Vancouver',
-};
-
 describe('buildTemplatePreview', () => {
   it('spells out frost protection: each load, its band and that it runs when stale', () => {
-    expect(
-      buildTemplatePreview(FROST_PROTECTION, undefined, 'America/Vancouver'),
-    ).toEqual({
-      sensorPolicy: 'Controls on the coldest probe · stale after 2 min.',
-      daylight: null,
-      roles: [
-        {
-          role: 'heater',
-          label: 'Heater',
-          setpoints: 'On below 2 °C, off above 5 °C.',
-          whenStale: 'If its sensors go quiet: turn ON.',
-        },
-        {
-          role: 'heat_tape',
-          label: 'Heat tape',
-          setpoints: 'On below 4 °C, off above 6 °C.',
-          whenStale: 'If its sensors go quiet: turn ON.',
-        },
-      ],
-      rolesTurnedOff: [],
-      timezone: 'America/Vancouver',
-    });
+    expect(buildTemplatePreview(FROST_PROTECTION, 'America/Vancouver')).toEqual(
+      {
+        sensorPolicy: 'Controls on the coldest probe · stale after 2 min.',
+        daylight: null,
+        roles: [
+          {
+            role: 'heater',
+            label: 'Heater',
+            setpoints: 'On below 2 °C, off above 5 °C.',
+            whenStale: 'If its sensors go quiet: turn ON.',
+          },
+          {
+            role: 'heat_tape',
+            label: 'Heat tape',
+            setpoints: 'On below 4 °C, off above 6 °C.',
+            whenStale: 'If its sensors go quiet: turn ON.',
+          },
+        ],
+        timezone: 'America/Vancouver',
+      },
+    );
   });
 
   it('spells out the greenhouse burner by day and by night, holding when stale', () => {
-    const preview = buildTemplatePreview(
-      GREENHOUSE_CO2,
-      GREENHOUSE_NOW,
-      'America/Vancouver',
-    );
+    const preview = buildTemplatePreview(GREENHOUSE_CO2, 'America/Vancouver');
 
     expect(preview.daylight).toBe(
       'Day runs 06:30 to 18:30, America/Vancouver.',
@@ -63,42 +46,6 @@ describe('buildTemplatePreview', () => {
         whenStale: 'If its sensors go quiet: hold last state.',
       },
     ]);
-  });
-
-  it('names each role the zone drives now that the template would stop driving', () => {
-    expect(
-      buildTemplatePreview(FROST_PROTECTION, GREENHOUSE_NOW, 'UTC')
-        .rolesTurnedOff,
-    ).toEqual([
-      { role: 'co2_generator', label: 'CO₂ generator' },
-      { role: 'lights', label: 'Lights' },
-    ]);
-  });
-});
-
-describe('findRolesTurnedOff', () => {
-  it('finds none in a zone that drives nothing yet', () => {
-    expect(
-      findRolesTurnedOff(
-        { ...GREENHOUSE_NOW, enabledRoles: [] },
-        GREENHOUSE_CO2,
-      ),
-    ).toEqual([]);
-  });
-
-  it('keeps a role both drive', () => {
-    expect(findRolesTurnedOff(GREENHOUSE_NOW, GREENHOUSE_CO2)).toEqual([
-      'lights',
-    ]);
-  });
-
-  it('reads a zone whose roles are unreadable as driving nothing', () => {
-    expect(
-      findRolesTurnedOff(
-        { enabledRoles: 'heater' } as unknown as ZoneRulesConfig,
-        GREENHOUSE_CO2,
-      ),
-    ).toEqual([]);
   });
 });
 

@@ -8,8 +8,20 @@ import {
   type ZoneRulesConfig,
 } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
+import { RulesTurn } from '../common/rules-turn';
+import type { DeviceEntity } from '../devices/models';
 import type { HardwareService } from '../hardware/hardware.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
+import {
+  buildDevice,
+  buildDroppedDevicesBench,
+  OFF_LEVEL,
+  ON_LEVEL,
+  RESTING,
+  RUNNING,
+  WITHIN_MINIMUM_OFF_TIME,
+  type BenchOptions,
+} from './dropped-devices.fixtures';
 import type { ZoneEntity } from './models';
 import type {
   ReplacedRulesConfig,
@@ -83,17 +95,23 @@ interface ServiceOptions {
   saveError?: unknown;
   rows?: Partial<ZoneEntity>[];
   storedRulesConfigs?: Map<string, unknown>;
+  devices?: DeviceEntity[];
+  bench?: BenchOptions;
+  rulesTurn?: RulesTurn;
 }
 
 // Behaves as the Postgres store does: a builder that throws leaves the zone and the log untouched.
 class FakeRuleChangeStore {
   readonly changes: ZoneRuleChange[] = [];
 
+  saveError: Error | null = null;
+
   constructor(readonly storedRulesConfigs: Map<string, unknown>) {}
 
   async replaceRulesConfig(
     replacement: RulesConfigReplacement,
   ): Promise<ReplacedRulesConfig | null> {
+    if (this.saveError) throw this.saveError;
     if (!this.storedRulesConfigs.has(replacement.zoneId)) return null;
     const rulesConfigBefore = this.storedRulesConfigs.get(replacement.zoneId);
     const rulesConfigAfter = replacement.buildRulesConfig(rulesConfigBefore);
@@ -135,6 +153,20 @@ function makeService(options: ServiceOptions = {}) {
       ? (options.isSlugTaken ?? false)
       : storedRulesConfigs.has(where.id),
   );
+  const findOneBy = vi.fn(async ({ id }: { id: string }) =>
+    storedRulesConfigs.has(id)
+      ? {
+          id,
+          slug: 'greenhouse',
+          displayName: 'Greenhouse',
+          rulesConfig: storedRulesConfigs.get(id),
+        }
+      : null,
+  );
+  const { droppedDevices, setPin } = buildDroppedDevicesBench(
+    options.devices ?? [],
+    options.bench,
+  );
   const create = vi.fn((fields: Partial<ZoneEntity>) => fields);
   const save = vi.fn(async (fields: Partial<ZoneEntity>) => {
     if (options.saveError) throw options.saveError;
@@ -142,14 +174,22 @@ function makeService(options: ServiceOptions = {}) {
   });
   const publishZoneState = vi.fn();
   const service = new ZonesService(
-    { find, existsBy, create, save } as unknown as Repository<ZoneEntity>,
+    {
+      find,
+      findOneBy,
+      existsBy,
+      create,
+      save,
+    } as unknown as Repository<ZoneEntity>,
     { isLeader: options.isLeader ?? true } as HardwareService,
     { publishZoneState } as unknown as RealtimeGateway,
     new ConfigService({ TEMPESTAS_TZ: 'America/Winnipeg' }),
     ruleChanges as unknown as ZoneRuleChangeStore,
     new FixedClock(APPLIED_AT),
+    options.rulesTurn ?? new RulesTurn(),
+    droppedDevices,
   );
-  return { service, find, save, publishZoneState, ruleChanges };
+  return { service, find, save, publishZoneState, ruleChanges, setPin };
 }
 
 function buildUniqueViolation(): QueryFailedError {
@@ -517,6 +557,267 @@ describe('ZonesService', () => {
         'heater',
         'heat_tape',
       ]);
+    });
+  });
+
+  describe('what a template stops driving', () => {
+    const BURNER_PIN = 5;
+    const HEATER_PIN = 6;
+    const OWNS_THE_BURNER = {
+      ...GREENHOUSE_BEFORE,
+      enabledRoles: ['co2_generator'],
+    };
+
+    function buildBurner(overrides: Partial<DeviceEntity> = {}): DeviceEntity {
+      return buildDevice({
+        id: 'burner',
+        role: DeviceRole.Co2Generator,
+        gpio: BURNER_PIN,
+        ...RUNNING,
+        ...overrides,
+      });
+    }
+
+    function buildHeater(overrides: Partial<DeviceEntity> = {}): DeviceEntity {
+      return buildDevice({
+        id: 'heater',
+        role: DeviceRole.Heater,
+        gpio: HEATER_PIN,
+        ...RESTING,
+        ...overrides,
+      });
+    }
+
+    function makeZoneDriving(
+      rulesConfig: unknown,
+      options: Omit<ServiceOptions, 'storedRulesConfigs'>,
+    ) {
+      return makeService({
+        ...options,
+        storedRulesConfigs: new Map([[GREENHOUSE_ID, rulesConfig]]),
+      });
+    }
+
+    it('switches the burner off before the new rules are saved, so a restart between leaves the old ones in charge', async () => {
+      const rulesWhenCommanded: unknown[] = [];
+      const made = makeZoneDriving(OWNS_THE_BURNER, {
+        devices: [buildBurner()],
+        bench: {
+          onCommand: () =>
+            rulesWhenCommanded.push(
+              made.ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID),
+            ),
+        },
+      });
+
+      const applied = await made.service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'frost-protection',
+        WORKSHOP_ADDRESS,
+      );
+
+      expect(applied.droppedDevices).toEqual([
+        expect.objectContaining({
+          deviceName: 'burner',
+          outcome: 'switched-off',
+        }),
+      ]);
+      expect(rulesWhenCommanded).toEqual([OWNS_THE_BURNER]);
+      expect(made.ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID)).toEqual(
+        applied.zone.rulesConfig,
+      );
+    });
+
+    it('switches resting heat on while the old rules still drive it', async () => {
+      const rulesWhenCommanded: unknown[] = [];
+      const made = makeZoneDriving(CONFIG, {
+        devices: [buildHeater()],
+        bench: {
+          onCommand: () =>
+            rulesWhenCommanded.push(
+              made.ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID),
+            ),
+        },
+      });
+
+      const applied = await made.service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'greenhouse-co2',
+        WORKSHOP_ADDRESS,
+      );
+
+      expect(applied.droppedDevices).toEqual([
+        expect.objectContaining({
+          deviceName: 'heater',
+          outcome: 'switched-on',
+        }),
+      ]);
+      expect(rulesWhenCommanded).toEqual([CONFIG]);
+    });
+
+    it('keeps the old rules when heat cannot be confirmed on', async () => {
+      const { service, ruleChanges, publishZoneState, setPin } =
+        makeZoneDriving(
+          { ...CONFIG, enabledRoles: ['heater', 'exhaust_fan'] },
+          {
+            devices: [
+              buildHeater(WITHIN_MINIMUM_OFF_TIME),
+              buildDevice({
+                id: 'fan',
+                role: DeviceRole.ExhaustFan,
+                gpio: 13,
+                ...RUNNING,
+              }),
+            ],
+          },
+        );
+
+      await expect(
+        service.applyRuleTemplate(
+          GREENHOUSE_ID,
+          'greenhouse-co2',
+          WORKSHOP_ADDRESS,
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: ApiErrorCode.HeatNotConfirmedOn },
+      });
+      expect(ruleChanges.changes).toEqual([]);
+      expect(publishZoneState).not.toHaveBeenCalled();
+      expect(setPin).not.toHaveBeenCalled();
+    });
+
+    it('applies the template even when the burner cannot be confirmed off, and names it', async () => {
+      const { service, ruleChanges } = makeZoneDriving(OWNS_THE_BURNER, {
+        devices: [buildBurner()],
+        bench: {
+          failuresByPin: new Map([[BURNER_PIN, new Error('no answer')]]),
+        },
+      });
+
+      const applied = await service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'frost-protection',
+        WORKSHOP_ADDRESS,
+      );
+
+      expect(applied.droppedDevices).toEqual([
+        expect.objectContaining({
+          deviceName: 'burner',
+          outcome: 'not-confirmed-off',
+          reason: 'no answer',
+        }),
+      ]);
+      expect(ruleChanges.changes).toHaveLength(1);
+    });
+
+    it('touches nothing a person holds, and names it', async () => {
+      const { service, setPin } = makeZoneDriving(OWNS_THE_BURNER, {
+        devices: [buildBurner({ rulesEnabled: false })],
+      });
+
+      const applied = await service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'frost-protection',
+        WORKSHOP_ADDRESS,
+      );
+
+      expect(applied.droppedDevices[0].outcome).toBe('held-by-hand');
+      expect(setPin).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'the burner off',
+        OWNS_THE_BURNER,
+        buildBurner(),
+        'frost-protection',
+        OFF_LEVEL,
+      ],
+      ['heat on', CONFIG, buildHeater(), 'greenhouse-co2', ON_LEVEL],
+    ])(
+      'leaves %s and the old rules driving it when the save fails',
+      async (_description, rulesConfig, device, templateId, level) => {
+        const { service, ruleChanges, publishZoneState, setPin } =
+          makeZoneDriving(rulesConfig, { devices: [device] });
+        ruleChanges.saveError = new Error('connection lost');
+
+        await expect(
+          service.applyRuleTemplate(
+            GREENHOUSE_ID,
+            templateId,
+            WORKSHOP_ADDRESS,
+          ),
+        ).rejects.toThrow('connection lost');
+        expect(setPin).toHaveBeenCalledExactlyOnceWith(
+          'sim-pi',
+          expect.objectContaining({ level }),
+        );
+        expect(ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID)).toBe(
+          rulesConfig,
+        );
+        expect(publishZoneState).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['on a follower', { isLeader: false }, GREENHOUSE_ID, 'greenhouse-co2'],
+      ['for an unknown template', {}, GREENHOUSE_ID, 'make-it-warm'],
+      ['for an unknown zone', {}, 'no-such-zone', 'greenhouse-co2'],
+    ])(
+      'switches nothing %s',
+      async (_description, options, zoneId, templateId) => {
+        const { service, setPin } = makeZoneDriving(CONFIG, {
+          ...options,
+          devices: [buildHeater()],
+        });
+
+        await expect(
+          service.applyRuleTemplate(zoneId, templateId, WORKSHOP_ADDRESS),
+        ).rejects.toThrow();
+        expect(setPin).not.toHaveBeenCalled();
+      },
+    );
+
+    it('switches nothing when the new rules would not parse', async () => {
+      templateParsing.isRefused = true;
+      const { service, setPin } = makeZoneDriving(CONFIG, {
+        devices: [buildHeater()],
+      });
+
+      await expect(
+        service.applyRuleTemplate(
+          GREENHOUSE_ID,
+          'greenhouse-co2',
+          WORKSHOP_ADDRESS,
+        ),
+      ).rejects.toMatchObject({ status: 500 });
+      templateParsing.isRefused = false;
+      expect(setPin).not.toHaveBeenCalled();
+    });
+
+    it('waits for a rules cycle that is running before it switches anything', async () => {
+      const rulesTurn = new RulesTurn();
+      let finishCycle: () => void = () => undefined;
+      void rulesTurn.run(
+        () => new Promise<void>((resolve) => (finishCycle = resolve)),
+      );
+      const { service, setPin } = makeZoneDriving(OWNS_THE_BURNER, {
+        devices: [buildBurner()],
+        rulesTurn,
+      });
+
+      const applying = service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'frost-protection',
+        WORKSHOP_ADDRESS,
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(setPin).not.toHaveBeenCalled();
+
+      finishCycle();
+      await applying;
+      expect(setPin).toHaveBeenCalledOnce();
     });
   });
 });

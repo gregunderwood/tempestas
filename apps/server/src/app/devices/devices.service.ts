@@ -43,7 +43,7 @@ import { findDeviceOnPin } from './find-device-on-pin';
 import { NodeBoots } from './node-boots';
 import { PerDeviceQueue } from './per-device-queue';
 
-type Direction = 'on' | 'off';
+export type RelayDirection = 'on' | 'off';
 type Correction = Extract<Reconciliation, { action: 'correct' }>;
 
 interface ReportArrival {
@@ -178,10 +178,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
 
   turnOn(id: string): Promise<Device> {
     return this.deviceWrites.runInTurn(id, async () => {
-      const device = await this.findOneEntity(id);
-      assertIsOff(device);
-      assertCooldownOver(device, this.clock.now());
-      return this.drive(device, device.onLevel, 'on');
+      return this.switchOn(await this.findOneEntity(id));
     });
   }
 
@@ -196,10 +193,42 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
 
   turnOff(id: string): Promise<Device> {
     return this.deviceWrites.runInTurn(id, async () => {
-      const device = await this.findOneEntity(id);
-      assertIsOn(device);
-      return this.drive(device, offLevelOf(device), 'off');
+      return this.switchOff(await this.findOneEntity(id));
     });
+  }
+
+  /** False, with nothing switched, once a person has taken it off the rules: read in its own turn, so a hold just made counts. */
+  switchUnlessHeld(id: string, direction: RelayDirection): Promise<boolean> {
+    return this.deviceWrites.runInTurn(id, async () => {
+      const device = await this.findOneEntity(id);
+      if (!device.rulesEnabled) return false;
+      await (direction === 'on'
+        ? this.switchOn(device)
+        : this.switchOff(device));
+      return true;
+    });
+  }
+
+  /** Rejects, sending nothing, when this relay is not known to be on and could not be switched on now. */
+  assertCanEndOn(id: string): Promise<void> {
+    return this.deviceWrites.runInTurn(id, async () => {
+      const device = await this.findOneEntity(id);
+      if (!device.rulesEnabled) return;
+      assertNodeAcceptsCommands(device.node);
+      assertNodeIsOnline(device.node);
+      if (isOn(device)) {
+        this.assertReportedOn(device);
+        return;
+      }
+      assertCooldownOver(device, this.clock.now());
+    });
+  }
+
+  /** Whether the node, online and admitted, last reported this relay in that state. Unknown is neither. */
+  isReportedAs(id: string, direction: RelayDirection): Promise<boolean> {
+    return this.deviceWrites.runInTurn(id, async () =>
+      this.hasReported(await this.findOneEntity(id), direction),
+    );
   }
 
   toDto(row: DeviceEntity): Device {
@@ -224,6 +253,35 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
       canTurnOn: canTurnOn(row, now),
       canTurnOnAt: earliest?.toISOString() ?? null,
     };
+  }
+
+  private async switchOn(device: DeviceEntity): Promise<Device> {
+    assertIsOff(device);
+    assertCooldownOver(device, this.clock.now());
+    return this.drive(device, device.onLevel, 'on');
+  }
+
+  private async switchOff(device: DeviceEntity): Promise<Device> {
+    assertIsOn(device);
+    return this.drive(device, offLevelOf(device), 'off');
+  }
+
+  private hasReported(
+    device: DeviceEntity,
+    direction: RelayDirection,
+  ): boolean {
+    if (!device.node.online || !canAcceptCommands(device.node.status)) {
+      return false;
+    }
+    const report = this.hardware.lastPinReport(device.node.slug, device.gpio);
+    const wantedLevel =
+      direction === 'on' ? device.onLevel : offLevelOf(device);
+    return report?.known === true && report.level === wantedLevel;
+  }
+
+  private assertReportedOn(device: DeviceEntity): void {
+    if (this.hasReported(device, 'on')) return;
+    throw new Error('Its node does not report it on now');
   }
 
   private async rememberStoredBootIds(): Promise<void> {
@@ -420,7 +478,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
   private async drive(
     device: DeviceEntity,
     level: GpioLevel,
-    direction: Direction,
+    direction: RelayDirection,
   ): Promise<Device> {
     assertNodeAcceptsCommands(device.node);
 
@@ -531,13 +589,21 @@ function assertNodeAcceptsCommands(node: NodeEntity): void {
   });
 }
 
+function assertNodeIsOnline(node: NodeEntity): void {
+  if (node.online) return;
+  throw new ConflictException({
+    code: ApiErrorCode.NodeOffline,
+    message: `Node "${node.slug}" is offline`,
+  });
+}
+
 function offLevelOf(device: DeviceEntity): GpioLevel {
   return (1 - device.onLevel) as GpioLevel;
 }
 
 function stampTransition(
   device: DeviceEntity,
-  direction: Direction,
+  direction: RelayDirection,
   now: Date,
 ): void {
   if (direction === 'on') {

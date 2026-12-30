@@ -194,11 +194,30 @@ above 6 °C, read from the coldest probe, **both on when stale**; greenhouse CO2
 running, holding its last state when stale. Applying one is confirmed in the browser after it shows
 every role, setpoint and stale behaviour and every role it stops driving, is refused on a follower
 (`CONTROLLER_IS_FOLLOWER`), is checked by `parseZoneRulesConfig` before it is written, and is
-logged with the config it replaced and the address it came from. A role the template stops
-driving is left as it is, neither switched off nor on, so the dialog names each of its relays,
-says whether it is on right now, or that its state is unknown when the zones page cannot read the
-zone's relays, and points to the Devices page to switch it off: Frost protection
-applied to a greenhouse whose burner is on leaves the burner on with no rule. Templates change what
+logged with the config it replaced and the address it came from. A template also decides what
+happens to each device it stops driving, and the dialog says so before anything is saved:
+
+- **Heat ends on, never off.** A heater or heat tape the template stops driving is switched on, and
+  runs until somebody changes it. All of it is checked before any of it is switched: if any could not
+  come on, because its box is offline or it is inside its minimum off time, nothing is switched or
+  applied and the old rules keep driving it (`409 HEAT_NOT_CONFIRMED_ON`). Only a command that then
+  fails can leave some of that heat switched on by an apply that is refused. The refusal names it, and
+  the old rules drive it again.
+- **Everything else goes off**, the burner included. In a greenhouse the burner is also the night
+  heat, and the dialog says so. A device not confirmed off is named with the reason, in the dialog and
+  in the server's log as an error: it may still be running, and nothing tries again.
+- **The new rules are saved last.** No rules cycle runs during an apply, so the old rules cannot
+  switch a device back in between. If the server stops, or the save fails, before then, the old rules
+  are still in charge of everything.
+- **A device left with no rule stays on the zone's card** for as long as it is on, or its box is
+  offline and so not known to be off, whoever opens the page and however the apply's answer was lost.
+- **A device held by hand is left exactly as it is**, heat included, and named as held, even when the
+  hold is made while the template is being applied.
+
+Each switch is an ordinary [device command](#3-publish-first-persist-only-on-success): never retained, saved only once
+published, and refused by the minimum off time rather than forced. Heat left on this way has no rule
+behind it, so when its box restarts or its dead-man fires it goes to its own cut-off position and
+stays there. Templates change what
 a zone is written with, never how a written zone runs: the engine and its stale handling are not
 changed by them. A role a template owns that has no sensor is decided by its `onStale` as any
 owned role is (see [Layer 1](#layer-1--server-side-stale-sensor)), so Frost protection
