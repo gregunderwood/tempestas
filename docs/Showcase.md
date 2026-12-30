@@ -9,7 +9,7 @@ state the fake driver cannot reach.
 
 The cycle and its tools are not kept here. They come from
 [ptah](https://github.com/gregunderwood/ptah), shared by every project, so a change to the process
-is made once, in ptah, and reaches tempestas with its next pin. Four skills from the ptah plugin
+is made once, in ptah, and reaches tempestas with its next pin. These skills from the ptah plugin
 run it:
 
 1. **Plan**, when the issue starts: `ptah:plan-showcase` posts one plan comment on the issue.
@@ -31,14 +31,17 @@ page parts, the demos, and the scenario comparison.
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the
   `gregunderwood/ptah` repo.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.9.0`, which puts `ptah` on your `PATH`. ptah
+  `npm install -g github:gregunderwood/ptah#v0.10.0`, which puts `ptah` on your `PATH`. ptah
   stays out of CI, so no workflow installs or runs it. Run it as `ptah`, not `npx ptah`: without
   the global install, `npx` fetches an unrelated package of that name.
-- **Both are pinned to the same ptah release**, `v0.9.0`: the tools by the tag you install, and the
+- **Both are pinned to the same ptah release**, `v0.10.0`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
-  the pin moves, move both in a PR of their own, and reinstall the tools at the new tag. The `ref`
-  in `.claude/settings.json` is the pin; the tag is also written in AGENTS.md, this file and
-  [Development setup](Getting%20Started/Development%20setup.md).
+  the pin moves, move both in a PR of their own. On that PR's branch, `ptah upgrade <tag>` lists
+  what would move, and `--apply` moves it: the tools, your own plugin and its pin in
+  `~/.claude/settings.json`, the project's pin, which is the `ref` in `.claude/settings.json`, and
+  the tag where AGENTS.md, this file and
+  [Development setup](Getting%20Started/Development%20setup.md) write it. `ptah doctor` fails while
+  the tools, the plugin and the pins are on different releases; it does not read the docs.
 - **tempestas's own code that uses ptah finds it through the global install.**
   [../tools/lib/ptah-install.sh](../tools/lib/ptah-install.sh) finds it for the stack tools, and
   [../tools/with-ptah.sh](../tools/with-ptah.sh) runs a walkthrough's or demo's Playwright with
@@ -105,19 +108,23 @@ page parts, the demos, and the scenario comparison.
 - **What tempestas asks of two evidence kinds**: an `event-timeline` names the MQTT topics with their
   retain flag and QoS, before and after; `api-examples` cover the happy path and each
   `ApiErrorCode` the endpoint can answer.
-- **Two apps**, under `apps`: `web`, the controller's server and web app, and `hub`, the hub and
-  hub-web. `web` comes first, so it is the default: a plan item that names no `app` shows the
-  controller. A hub item says `"app": "hub"`.
+- **Three apps**, under `apps`: `web`, the controller's server and web app, `hub`, the hub and
+  hub-web, and `site`, the product site. The rest are `web` with one setting changed. `web` comes
+  first, so it is the default: a plan item that names no `app` shows the controller. A hub item
+  says `"app": "hub"`.
 - **What exists**: for `web`, pages read from `app.routes.ts` and the report tabs and API routes
   from the server's controllers; for `hub`, pages from hub-web's `app.routes.ts` and API routes
   from the hub's controllers; scenarios from `tools/sandbox/scenarios`.
 - **How to start each app**: `web` through `tools/showcase-app.sh`, on ports 7020 and 4220 for
   screenshots and 7050 and 4250 for API examples, with curl lines shown against `localhost:7000`;
   `hub` through `tools/hub-showcase-app.sh`, on 7320 and 4320 for screenshots and 7350 and 4350 for
-  API examples, with curl lines against `localhost:7100`.
+  API examples, with curl lines against `localhost:7100`; `site` through
+  `tools/site-showcase-app.sh`, on 7420 and 4420 for screenshots.
 - **How to record**: the controller's walkthroughs and video through `tools/e2e-stack.sh` on 7030
   and 4230, the hub's walkthroughs through `tools/hub-e2e-stack.sh` on 7330 and 4330; red-green
   specs by the Nx project holding them, found by its `project.json`.
+- **How to play one scenario**: `tools/sandbox/scenario.sh <name>`, as `scenarios.runCommand`. A
+  safety item in a plan counts a scenario as its proof only when it names it by that command.
 - **Which hosts a terminal recording may never name**: elantris, patji and braize.
 - **The dev box**: taldain, which only a recording under `--local` may reach.
 - **Where media goes**: the `tempestas-pr-media` stack in `ca-central-1`, through the `wayfinder`
@@ -140,10 +147,9 @@ It creates a database for the side, builds and migrates the server, copies zones
 database, starts the server with the fake hardware driver, admits the two simulated nodes, puts a
 device on each simulated relay pin, waits for the first readings and rules cycle, and seeds 30
 days of history when the screenshots asked for `--history` or a plan item has `history`. All of
-that runs on a setup port, 100 above the one ptah gave, since `ptah api-examples` sends its
-requests as soon as the server answers
-([ptah#20](https://github.com/gregunderwood/ptah/issues/20)). The server is then restarted on
-ptah's port and the web app started. No relay is real: the fake driver only records what it is
+that runs on a setup port, 100 above the one ptah gave, so nothing answers on ptah's ports until
+the app is set up. The server is then restarted on ptah's port and the web app started. ptah waits
+for the web app, and for API examples the server too. No relay is real: the fake driver only records what it is
 told. A side gets a second app when the plan has screenshots items both with and without history.
 ptah stops each app as soon as it is done with it, and `tools/showcase-app.sh stop` drops that
 app's database.
@@ -158,15 +164,16 @@ Each of its devices is off while cut off, and the serving server sends it that c
 lines are claimed. A stand-in
 [broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
 mirror let Add box make a code. `bench-box` is left waiting to join and, for the screenshots, another
-box to take `sim-pi`'s place. Six more apps in the adapter start the same script with one
+box to take `sim-pi`'s place. Seven more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
 (`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now and no `/join`), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
 lights switched on once the serving server's nodes are up), `web-up-to-date`
 (`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves), `web-old-unit`
 (`STAND_IN_UPGRADE_UNIT_VERSION=0.4.0`, an upgrade unit that predates release requests),
 `web-old-unit-refused` (`SHOWCASE_OLD_UNIT_REFUSED=1`, v0.4.0's unit's refusal of a release request
-left in `status.json`, on a box whose dpkg status names no unit) and `web-follower`
-(`SHOWCASE_FOLLOWER=1`).
+left in `status.json`, on a box whose dpkg status names no unit), `web-pumphouse-no-sensor`
+(`SHOWCASE_PUMPHOUSE_NO_SENSOR=1`, the pumphouse's relays driven with no sensor left in the zone)
+and `web-follower` (`SHOWCASE_FOLLOWER=1`).
 
 `web-follower` is set up as a leader, since a follower admits and creates nothing, then serves as a
 follower of a made-up `north-leader`, with no lines claimed and no box left waiting to join. Its walkthroughs are apart, in
@@ -470,18 +477,9 @@ since each checks a promise in [Safety.md](Safety.md) that such a change could b
 keeps burning after the leader turned it off. Add it once that check exists.
 
 A safety proof that names `tools/sandbox/scenario.sh <name>` is proven by that scenario passing at
-head in the comparison, or by a Verified locally bullet that opens `**Scenario run: <name>.**`.
-ptah's `present` does not read either yet, so its deck shows such a proof as planned:
-[ptah#23](https://github.com/gregunderwood/ptah/issues/23).
-
-## What ptah does not do yet
-
-tempestas dropped its copies of the tools when it moved to ptah, including changes made here
-while ptah was being extracted. Each is a ptah issue rather than a copy kept here:
-
-- A review answer's bare or linked lead, read by `present`: [ptah#15](https://github.com/gregunderwood/ptah/issues/15)
-- A scenario run proving a safety item, in `present` (#325): [ptah#23](https://github.com/gregunderwood/ptah/issues/23)
-- Waiting for the app's own setup before sending API requests: [ptah#20](https://github.com/gregunderwood/ptah/issues/20)
+head in a current comparison, or by a Verified locally bullet that opens
+`**Scenario run of <name>: passed.**` and then says what was seen. A run by hand reported in any
+other form stops the proof, a pass in the comparison included.
 
 ## When to update this file
 
@@ -489,4 +487,4 @@ while ptah was being extracted. Each is a ptah issue rather than a copy kept her
 - How `tools/showcase-app.sh` or `tools/e2e-stack.sh` sets up its stack changes
 - The walkthroughs' page parts or the demos' box rule change
 - What the scenario comparison plays, measures or posts changes
-- ptah gains one of the features above, and tempestas uses it
+- A ptah release changes something this file describes

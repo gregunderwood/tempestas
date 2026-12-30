@@ -16,7 +16,7 @@ source "$REPO_ROOT/tools/lib/fake-stack.sh"
 readonly TOOL_NAME="showcase-app"
 readonly PORT_VARIABLES="app.ports in ptah.config.json"
 readonly SERVING_PORT="${PTAH_SERVER_PORT:?$USAGE}"
-# ptah sends API requests as soon as the server answers, so the app is set up on another port first.
+# ptah takes an answer on its own ports to mean the app is ready, so the app is set up on another port first.
 readonly SETUP_PORT_OFFSET=100
 readonly RELEASE_SOURCE_PORT_OFFSET=400
 # A checkout knows no release of its own, so the server is told it runs one, and the source offers the next.
