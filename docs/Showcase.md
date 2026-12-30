@@ -16,8 +16,8 @@ run it:
 2. **Capture**, before review: `ptah:open-pr` runs the tool for each planned item, which posts it
    on the PR. A planned item that was not captured is named in the PR body with the reason.
 3. **Review**: `ptah:review-round` checks the evidence against the plan, in rated rounds.
-4. **Present**, after review: `ptah:present` builds a deck from the plan and the evidence and posts
-   its link on the PR.
+4. **Present**, after review: `ptah:present` builds a deck from the plan and the evidence and puts
+   its link in the PR's description.
 
 The evidence kinds, the plan format, the manifest, every `ptah` command and the deck are
 described in the plugin's showcase reference, `plugins/ptah/reference/showcase.md` in ptah. This
@@ -47,8 +47,12 @@ page parts, the demos, and the scenario comparison.
   [../tools/typecheck-ptah-scripts.sh](../tools/typecheck-ptah-scripts.sh) checks them in the
   local gate.
 - **Narration is spoken by a free voice.** `narration.provider` in `ptah.config.json` is `auto`,
-  which uses a voice the machine can run itself and never a paid one. Where none can run, the
-  video is silent and the run says so.
+  which uses a voice the machine can run itself and never a paid one. `ptah voice setup` installs
+  that voice, Chatterbox, once per machine, and `ptah voice check` says whether it can run. Where
+  it cannot, walkthrough and terminal videos and `--local` renders are silent and say so, but
+  publishing a deck, reel or demo fails. `auto` also refuses more than 20 minutes of voicing, about
+  4 minutes of speech on a CPU, which the full-install demo is likely to pass. Put
+  `PTAH_NARRATION_PROVIDER=chatterbox` before the command to voice it with no limit.
 - **Change the process in ptah, never here.** A fix to a skill or a capture tool is a ptah issue and
   PR, then a pin bump here. `ptah doctor`, in the local gate, fails on any copy of a ptah skill or
   tool, and on settings that do not enable the plugin.
@@ -475,7 +479,6 @@ ptah's `present` does not read either yet, so its deck shows such a proof as pla
 tempestas dropped its copies of the tools when it moved to ptah, including changes made here
 while ptah was being extracted. Each is a ptah issue rather than a copy kept here:
 
-- apt's pinned progress bar in a terminal recording: [ptah#14](https://github.com/gregunderwood/ptah/issues/14)
 - A review answer's bare or linked lead, read by `present`: [ptah#15](https://github.com/gregunderwood/ptah/issues/15)
 - A scenario run proving a safety item, in `present` (#325): [ptah#23](https://github.com/gregunderwood/ptah/issues/23)
 - Waiting for the app's own setup before sending API requests: [ptah#20](https://github.com/gregunderwood/ptah/issues/20)

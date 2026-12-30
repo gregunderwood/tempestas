@@ -54,6 +54,7 @@ installed once per machine rather than by `npm ci`:
 ```bash
 npm install -g github:gregunderwood/ptah#v0.9.0     # the tag .claude/settings.json pins
 claude plugin install ptah@ptah --scope project      # after trusting the folder in Claude Code
+ptah voice setup                                     # the free voice PR videos speak with; needs uv
 ```
 
 See [Showcase.md](../Showcase.md#setting-it-up) for why both are pinned to one release.
