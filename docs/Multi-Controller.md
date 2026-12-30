@@ -26,8 +26,8 @@ Not hypothetical. This is the inventory as of 2026-12-28 — see
 
 Four things fall out of that table, and each one shapes the design:
 
-- **The far end has no spare capacity worth planning around.** Four board channels, three in use,
-  one empty — plus a fifth load, the MH light, already off-board on its own relay module. A failover story in which elantris's CO2 generator gets re-driven from the far end is not
+- **The far end has no spare capacity worth planning around.** Four board channels: two for
+  the HPS lights and fans, one dark (BCM 16) and one empty — plus the MH light, already off-board on its own relay module. A failover story in which elantris's CO2 generator gets re-driven from the far end is not
   physically available — nothing is wired between them. Failover means _the other box keeps running
   its own loads_, not that either can assume the other's wiring.
 - **The CO2 channel at the far end goes dark, and stays wired.** CO2 is on elantris, so BCM 16

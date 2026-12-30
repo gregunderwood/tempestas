@@ -406,7 +406,8 @@ is the other cheap independent device worth having near a burner.
 self-test. Bring the agent up in **sim mode** first and verify the whole topic tree with
 `mosquitto_sub -v`. Then switch to the real sensor with **`gpio.lines` empty** — the agent
 physically cannot touch a pin. Run 48 h against greenhouse's live stream; different rooms, so expect
-an offset, but the shape and CO2 baseline should track. Tune `temperature_offset_c`.
+an offset, but the shape and CO2 baseline should track. Tune `temperature_offset_c`. (Done
+2026-09-10; that stream went with the legacy app on 2026-11-22.)
 
 **Stage C — relays on the bench, nothing connected to the greenhouse.** This stage exists to answer
 the boot-window hazard empirically. Do not skip a step:

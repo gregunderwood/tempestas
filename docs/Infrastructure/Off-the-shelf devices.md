@@ -103,8 +103,9 @@ failure, and no independent backstop exists for a propane appliance's job.
 ### The fan is the case worth doing first
 
 `exhaust_fan` is on nobody: the fan is disconnected from taldain's relay board, and reconnecting it
-is mains work. On a smart plug tempestas can run it **without a relay channel at all**. It decouples
-the fan from the physical rewire, on the one role whose safe state is unambiguous.
+is mains work. Once a bridge is built, a smart plug could let tempestas run it **without a relay
+channel at all**. That would decouple the fan from the physical rewire, on the one role whose safe
+state is unambiguous.
 
 ## Sensors are cheaper, but a CO2 sensor is not harmless
 

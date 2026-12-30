@@ -475,7 +475,7 @@ Two parts, both needed:
 ### H. Housekeeping
 
 - [x] Delete the stage-B soak logger and its unit. Its job, tuning elantris's temperature offset,
-      was done on 2026-09-10, and the legacy controller it read from is off for the season.
+      was done on 2026-09-10, and the legacy controller it read from was reimaged on 2026-11-22.
 
 ## Open questions
 

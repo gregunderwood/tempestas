@@ -8,8 +8,8 @@ three years of accumulated fixes on one Pi) as an Nx monorepo with a multi-node 
 
 ```
 Zone "greenhouse"  ── rules: thresholds, enabledRoles, sensor policy
-   ├── Node "elantris"        rpi     · SCD-4x + relays · CO2 generator · runs the brain
-   ├── Node "taldain"         rpi     · SCD-4x + relays · lights + fans (disconnected; leads its own system for now)
+   ├── Node "elantris"        rpi     · SCD-4x + relays · CO2 generator · leads the old system until it joins taldain's
+   ├── Node "taldain"         rpi     · SCD-4x + relays · lights + fans (disconnected for now) · leads the new system
    └── Node "north-end"       esp32   · sensor only (future)
 ```
 
