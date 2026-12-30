@@ -29,7 +29,7 @@ from .config import (
 )
 from .ds18b20 import Ds18b20Sensors, Probe
 from .environment_clock import WallClock, read_system_time
-from .instants import parse_instant
+from .instants import format_instant, parse_instant
 from .node_config import (
     ANSWER_RESULT,
     NodeConfigVerdict,
@@ -122,10 +122,6 @@ APT_UPDATES_NEED_NEWER_SYSTEMD = (
 NOT_INSTALLED_FROM_THE_PACKAGE = (
     "this agent was not installed from the tempestas-agent package, so it cannot update through apt"
 )
-
-
-def format_instant(moment: datetime) -> str:
-    return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 @dataclass

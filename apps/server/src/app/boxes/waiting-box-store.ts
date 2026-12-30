@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   IsNull,
+  LessThan,
   MoreThan,
   Not,
   QueryFailedError,
@@ -16,6 +17,7 @@ const UNIQUE_VIOLATION = '23505';
 export interface NewWaitingBox {
   name: string;
   kind: BoxKind;
+  replacesNode: boolean;
   codeHash: string;
   createdAt: Date;
   expiresAt: Date;
@@ -126,8 +128,9 @@ export class WaitingBoxStore {
     await this.boxes.delete({ id });
   }
 
-  async hasLoginMadeFor(name: string): Promise<boolean> {
-    return this.boxes.existsBy({ name, loginMadeAt: Not(IsNull()) });
+  /** A hello from before the login was made is the old box's, not this one's. */
+  hasLoginMadeBefore(name: string, helloAt: Date): Promise<boolean> {
+    return this.boxes.existsBy({ name, loginMadeAt: LessThan(helloAt) });
   }
 
   async deleteByName(name: string): Promise<void> {

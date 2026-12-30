@@ -15,7 +15,7 @@ UNIT_DIRECTORY=usr/lib/systemd/system
 SETTINGS_FILE=etc/default/tempestas-mirror
 UNITS=(tempestas-mirror-sync.service tempestas-mirror-sync.timer tempestas-mirror-http.service
   tempestas-mirror-sync-request.path tempestas-mirror-sync-request.service)
-SYNC_REQUEST_SCRIPT=take-sync-request
+ROOT_SCRIPTS=(take-sync-request write-join-command)
 MAINTAINER_SCRIPTS=(postinst prerm postrm)
 OLDEST_SUPPORTED_PYTHON=3.11
 
@@ -23,13 +23,15 @@ source "$HERE/tools/lib/debian-version.sh"
 source "$HERE/tools/lib/release-files.sh"
 
 copy_mirror_code() {
-  local package_root="$1"
+  local package_root="$1" script
   mkdir -p "$package_root/$INSTALL_DIRECTORY" "$package_root/usr/bin"
   cp -r "$MIRROR_DIRECTORY/src/tempestas_mirror" "$package_root/$INSTALL_DIRECTORY/"
   find "$package_root/$INSTALL_DIRECTORY" -name __pycache__ -prune -exec rm -r {} +
   cp "$PACKAGING_DIRECTORY/tempestas-mirror" "$package_root/usr/bin/"
   cp "$HERE/packaging/apt-source/apt-source.sh" "$package_root/$INSTALL_DIRECTORY/"
-  cp "$PACKAGING_DIRECTORY/$SYNC_REQUEST_SCRIPT" "$package_root/$INSTALL_DIRECTORY/"
+  for script in "${ROOT_SCRIPTS[@]}"; do
+    cp "$PACKAGING_DIRECTORY/$script" "$package_root/$INSTALL_DIRECTORY/"
+  done
 }
 
 copy_units_and_settings() {
@@ -46,7 +48,7 @@ normalise_modes() {
   local package_root="$1"
   find "$package_root" -path "$package_root/DEBIAN" -prune -o -type d -exec chmod 0755 {} +
   find "$package_root" -path "$package_root/DEBIAN" -prune -o -type f -exec chmod 0644 {} +
-  chmod 0755 "$package_root/usr/bin/tempestas-mirror" "$package_root/$INSTALL_DIRECTORY/$SYNC_REQUEST_SCRIPT"
+  chmod 0755 "$package_root/usr/bin/tempestas-mirror" "${ROOT_SCRIPTS[@]/#/$package_root/$INSTALL_DIRECTORY/}"
 }
 
 write_control() {

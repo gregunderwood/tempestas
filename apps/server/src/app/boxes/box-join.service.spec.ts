@@ -263,6 +263,105 @@ describe('BoxJoinService', () => {
     expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
   });
 
+  describe('when the owner confirmed it replaces a node', () => {
+    beforeEach(() => {
+      bench.store.nodeNames.add(BOX);
+      bench.brokerLogins.held.add(BOX);
+      bench.brokerLogins.held.add('other-box');
+    });
+
+    function addReplacement(): Promise<AddedBox> {
+      return bench.boxes.add({
+        name: BOX,
+        kind: BoxKind.Agent,
+        replacesNode: true,
+      });
+    }
+
+    it('replaces that login only when the code is used, and no other', async () => {
+      const { code } = await addReplacement();
+      expect(bench.brokerLogins.replaced).toEqual([]);
+
+      await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
+        nodeId: BOX,
+        nodeLogin: { username: BOX, password: MADE_PASSWORD },
+      });
+      expect(bench.brokerLogins.replaced).toEqual([BOX]);
+      expect(bench.brokerLogins.held).toEqual(new Set([BOX, 'other-box']));
+    });
+
+    it.each(['cancel', 'expiry'])(
+      'leaves the old box its login on %s before the code is used',
+      async (ending) => {
+        const { box, code } = await addReplacement();
+        if (ending === 'cancel') {
+          await bench.boxes.cancel(box.id);
+        } else {
+          bench.clock.advanceSeconds(CODE_LIFETIME_SECONDS);
+          await bench.waitingBoxes.sweep();
+        }
+
+        await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual(
+          CODE_REFUSED,
+        );
+        expect(bench.store.rows).toEqual([]);
+        expect(bench.brokerLogins.replaced).toEqual([]);
+        expect(bench.brokerLogins.held).toContain(BOX);
+      },
+    );
+
+    it('leaves the old box its login when an exchange fails and is then cancelled', async () => {
+      const { box, code } = await addReplacement();
+      bench.brokerLogins.makeFailure = new UnsettledBrokerLoginException(
+        'did not answer',
+      );
+      await catchRefusal(bench.boxJoins.join(code));
+      await bench.boxes.cancel(box.id);
+      expect(bench.brokerLogins.held).toContain(BOX);
+      expect(bench.store.rows).toEqual([]);
+    });
+
+    it('removes the new login when it is cancelled before the new box says hello', async () => {
+      const { box, code } = await addReplacement();
+      await bench.boxJoins.join(code);
+      await bench.boxes.cancel(box.id);
+      expect(bench.brokerLogins.held).toEqual(new Set(['other-box']));
+    });
+
+    it('hands over nothing when it is cancelled mid-exchange', async () => {
+      const { box, code } = await addReplacement();
+      bench.brokerLogins.beforeMaking = () => bench.boxes.cancel(box.id);
+      await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual(
+        CODE_REFUSED,
+      );
+      expect(bench.brokerLogins.held).toEqual(new Set(['other-box']));
+    });
+
+    it('joins as a new box when the node was removed meanwhile', async () => {
+      const { code } = await addReplacement();
+      bench.store.nodeNames.delete(BOX);
+      await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
+        nodeId: BOX,
+      });
+    });
+
+    it('takes only a hello from after the login was made as the new box’s', async () => {
+      const { code } = await addReplacement();
+      bench.clock.advanceSeconds(5);
+      await bench.boxJoins.join(code);
+      const madeAt = bench.clock.now();
+      const isJoiningAt = (offsetMilliseconds: number) =>
+        bench.joinedBoxes.isJoining(
+          BOX,
+          new Date(madeAt.getTime() + offsetMilliseconds),
+        );
+
+      await expect(isJoiningAt(-1)).resolves.toBe(false);
+      await expect(isJoiningAt(0)).resolves.toBe(false);
+      await expect(isJoiningAt(1)).resolves.toBe(true);
+    });
+  });
+
   it('keeps the code and the password out of every log line, row and event', async () => {
     const { code } = await addBox();
     await bench.boxJoins.join(code);

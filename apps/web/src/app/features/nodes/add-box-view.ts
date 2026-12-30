@@ -19,9 +19,15 @@ export function findNoKindReason(
 }
 
 export function describeWaitingBox(box: WaitingBox): string {
-  return box.state === WaitingBoxState.AwaitingCommand
-    ? `Waiting for its command to be run. Its code works until ${formatClockTime(box.expiresAt)}.`
-    : 'Its code was used, and its login is made. Waiting for its first hello. If nobody ran its command, cancel it.';
+  const time = formatClockTime(box.expiresAt);
+  if (box.state === WaitingBoxState.AwaitingHello) {
+    const cutOff = box.replacesNode ? ` The old ${box.name} is cut off.` : '';
+    return `Its code was used, and its login is made.${cutOff} Waiting for its first hello: its login is removed if it has not connected by ${time}. If nobody ran its command, cancel it.`;
+  }
+  const replaced = box.replacesNode
+    ? ` It replaces the node ${box.name}, which stays as it is until then.`
+    : '';
+  return `Waiting for its command to be run.${replaced} Its code works until ${time}.`;
 }
 
 export function formatClockTime(instant: string): string {
@@ -35,23 +41,33 @@ export interface JoinFacts {
   added: AddedBox;
   waitingBoxes: readonly WaitingBox[];
   nodes: readonly Node[];
-  /** The answer to Add box can arrive before the list that holds the box. */
-  hasBeenListed: boolean;
+  /** Null at first: the answer to Add box can arrive before the list that holds the box. */
+  lastListed: WaitingBox | null;
 }
 
 export function findJoinProgress(facts: JoinFacts): JoinProgress {
   const { box } = facts.added;
   const node = facts.nodes.find(({ slug }) => slug === box.name);
-  if (node !== undefined) {
+  if (node !== undefined && !box.replacesNode) {
     return node.status === NodeStatus.Admitted ? 'joined' : 'name-taken';
   }
   const listed = facts.waitingBoxes.find((waiting) => waiting.id === box.id);
-  if (listed === undefined) {
-    return facts.hasBeenListed ? 'ended' : 'awaiting-command';
+  if (listed !== undefined) {
+    return listed.state === WaitingBoxState.AwaitingCommand
+      ? 'awaiting-command'
+      : 'awaiting-hello';
   }
-  return listed.state === WaitingBoxState.AwaitingCommand
-    ? 'awaiting-command'
-    : 'awaiting-hello';
+  if (facts.lastListed === null) return 'awaiting-command';
+  return hasReplacementSaidHello(node, facts.lastListed) ? 'joined' : 'ended';
+}
+
+// The old box was cut off when the code was used, so only the new one can have been seen since.
+function hasReplacementSaidHello(
+  node: Node | undefined,
+  { codeUsedAt }: WaitingBox,
+): boolean {
+  if (!node?.lastSeenAt || codeUsedAt === null) return false;
+  return new Date(node.lastSeenAt) > new Date(codeUsedAt);
 }
 
 /** The command without its code, so the page can keep the code on one line. */

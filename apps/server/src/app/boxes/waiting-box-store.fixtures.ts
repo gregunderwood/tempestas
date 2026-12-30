@@ -95,9 +95,12 @@ export class InMemoryWaitingBoxStore implements Pick<
     this.rows = this.rows.filter((row) => row.id !== id);
   }
 
-  async hasLoginMadeFor(name: string): Promise<boolean> {
+  async hasLoginMadeBefore(name: string, helloAt: Date): Promise<boolean> {
     return this.rows.some(
-      (row) => row.name === name && row.loginMadeAt !== null,
+      (row) =>
+        row.name === name &&
+        row.loginMadeAt !== null &&
+        row.loginMadeAt < helloAt,
     );
   }
 

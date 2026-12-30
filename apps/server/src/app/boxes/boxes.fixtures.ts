@@ -19,6 +19,7 @@ import { InMemoryWaitingBoxStore } from './waiting-box-store.fixtures';
 
 export const ADDED_AT = new Date('2026-12-27T12:00:00Z');
 export const CODE_LIFETIME_SECONDS = 15 * 60;
+export const UNUSED_LOGIN_LIFETIME_SECONDS = 15 * 60;
 export const MADE_PASSWORD = 'Abcdefghijklmnopqrstuvwxyz012345';
 export const JOIN_URL = 'http://leader.local:8642/join';
 
@@ -74,12 +75,25 @@ export interface BoxesBench {
   joinedBoxes: JoinedBoxes;
 }
 
-export function makeBoxesBench(): BoxesBench {
-  const store = new InMemoryWaitingBoxStore();
+type WhatOutlivesTheServer = Pick<
+  BoxesBench,
+  'store' | 'brokerLogins' | 'clock'
+>;
+
+/** The same database, broker and time, under a server that remembers nothing. */
+export function restartServer(before: WhatOutlivesTheServer): BoxesBench {
+  return makeBoxesBench(before);
+}
+
+export function makeBoxesBench(
+  { store, brokerLogins, clock }: WhatOutlivesTheServer = {
+    store: new InMemoryWaitingBoxStore(),
+    brokerLogins: new FakeBrokerLogins(),
+    clock: new FixedClock(ADDED_AT),
+  },
+): BoxesBench {
   const waitingBoxStore = store as unknown as WaitingBoxStore;
-  const brokerLogins = new FakeBrokerLogins();
   const loginService = brokerLogins as unknown as BrokerLoginRequestService;
-  const clock = new FixedClock(ADDED_AT);
   const published: WaitingBoxesChanged[] = [];
   const realtime = {
     publishWaitingBoxes: (changed: WaitingBoxesChanged) =>
@@ -97,6 +111,7 @@ export function makeBoxesBench(): BoxesBench {
     waitingBoxStore,
     loginService,
     realtime,
+    settings,
     clock,
   );
   return {

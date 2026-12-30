@@ -26,6 +26,11 @@
       "clips": ["demos/add-a-box/add-a-box.mp4"]
     },
     {
+      "card": "Join it with one command",
+      "narration": "Paste the command on the new box. It checks the leader's release key, installs the agent, and hands over the code for the box's own login. The box shows up on the leader, admitted, with no zone and no relay lines until you give it some.",
+      "clips": ["terminal/join-with-one-command"]
+    },
+    {
       "card": "Turn on 1-wire, name and calibrate the probes",
       "narration": "Temperature probes share one data wire, and the Pi has to be told which pin it is on. Choose it on the box's page and send it, with nothing typed on the box itself. The box writes its own boot settings, with each relay's cut-off level beside them, and says it needs a reboot. Reboot it from the page. When it is back it lists the probes it found, each with its temperature, so warm one in your hand to see which it is, and give it a name. The Sensors page then calibrates them together, in one glass of water.",
       "clips": ["demos/turn-on-one-wire/turn-on-one-wire.mp4"]

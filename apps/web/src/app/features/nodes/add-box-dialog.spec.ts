@@ -53,6 +53,13 @@ function renderDialog() {
     TestBed.tick();
     fixture.detectChanges();
   };
+  const typeName = (typed: string): void => {
+    const name = dialog.querySelector('input');
+    if (!name) throw new Error('No name field');
+    name.value = typed;
+    name.dispatchEvent(new Event('input'));
+    render();
+  };
   render();
   return {
     dialog,
@@ -63,12 +70,9 @@ function renderDialog() {
     cancelBox,
     copy,
     render,
+    typeName,
     addBench: () => {
-      const name = dialog.querySelector('input');
-      if (!name) throw new Error('No name field');
-      name.value = 'bench-box';
-      name.dispatchEvent(new Event('input'));
-      render();
+      typeName('bench-box');
       findButton(dialog, MAKE_COMMAND).click();
       render();
     },
@@ -94,6 +98,7 @@ describe('AddBoxDialog', () => {
     expect(addBox).toHaveBeenCalledWith({
       name: 'bench-box',
       kind: BoxKind.Agent,
+      replacesNode: false,
     });
     expect(dialog.querySelector('pre')?.textContent).toBe(COMMAND);
     expect(dialogRef.disableClose).toBe(true);
@@ -130,6 +135,91 @@ describe('AddBoxDialog', () => {
     expect(dialog.textContent).toContain('not admitted');
     expect(dialog.textContent).not.toContain('joined');
     expect(dialog.querySelector('pre')).toBeNull();
+  });
+
+  describe('under a name a node has', () => {
+    const REPLACED = {
+      slug: 'bench-box',
+      status: NodeStatus.Admitted,
+      lastSeenAt: '2026-12-27T11:59:00.000Z',
+    } as Node;
+    const REPLACEMENT = waitingBox({ replacesNode: true });
+
+    function renderNamedAsNode(node = REPLACED) {
+      const rendered = renderDialog();
+      rendered.nodes.set([node]);
+      rendered.typeName(node.slug);
+      const confirm = (): void => {
+        const checkbox =
+          rendered.dialog.querySelector<HTMLInputElement>('mat-checkbox input');
+        checkbox?.click();
+        rendered.render();
+      };
+      return { ...rendered, confirm };
+    }
+
+    it('makes no command until the replacement is confirmed, and says what is kept', () => {
+      const { dialog, addBox, confirm } = renderNamedAsNode();
+      expect(dialog.textContent).toContain('already named bench-box');
+      expect(dialog.textContent).toContain('until you send its');
+      expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(true);
+
+      confirm();
+      findButton(dialog, MAKE_COMMAND).click();
+      expect(addBox).toHaveBeenCalledWith({
+        name: 'bench-box',
+        kind: BoxKind.Agent,
+        replacesNode: true,
+      });
+    });
+
+    it('asks again when the name changes to another node', () => {
+      const { dialog, nodes, typeName, confirm } = renderNamedAsNode();
+      confirm();
+      nodes.set([REPLACED, { ...REPLACED, slug: 'other-box' }]);
+      typeName('other-box');
+      expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(true);
+    });
+
+    it('says a disabled node stays disabled', () => {
+      const { dialog } = renderNamedAsNode({
+        ...REPLACED,
+        status: NodeStatus.Disabled,
+      });
+      expect(dialog.textContent).toContain('Still disabled');
+    });
+
+    it.each([
+      [
+        'joined once the new box says hello',
+        '2026-12-27T12:06:00.000Z',
+        'joined in place',
+      ],
+      ['ended when it never does', REPLACED.lastSeenAt, 'no longer works'],
+    ])('is %s', (_ending, lastSeenAt, words) => {
+      const { dialog, addBox, waitingBoxes, nodes, confirm, render } =
+        renderNamedAsNode();
+      addBox.mockReturnValue(of({ ...ADDED, box: REPLACEMENT }));
+      confirm();
+      findButton(dialog, MAKE_COMMAND).click();
+      render();
+      expect(dialog.querySelector('pre')?.textContent).toBe(COMMAND);
+
+      waitingBoxes.set([
+        {
+          ...REPLACEMENT,
+          state: WaitingBoxState.AwaitingHello,
+          codeUsedAt: '2026-12-27T12:05:00.000Z',
+        },
+      ]);
+      render();
+      expect(dialog.textContent).toContain('The box it replaces is cut off');
+
+      nodes.set([{ ...REPLACED, lastSeenAt }]);
+      waitingBoxes.set([]);
+      render();
+      expect(dialog.textContent).toContain(words);
+    });
   });
 
   it('says the code no longer works once the box leaves the list', () => {

@@ -69,7 +69,7 @@ const departuresAlwaysAllowed = {
 } as unknown as ZoneDepartureGuard;
 
 const noBoxHasJoined = {
-  isJoined: async () => false,
+  isJoining: async () => false,
   finishJoining: vi.fn(),
 } as unknown as JoinedBoxes;
 
@@ -274,12 +274,15 @@ describe('NodesService hello ingest', () => {
   });
 
   describe('a box whose login Add box made', () => {
+    const LOGIN_MADE_AT = new Date(AT.getTime() - 1000);
+
     function joinedBox(name: string) {
       const finishJoining = vi.fn(async () => undefined);
       return {
         finishJoining,
         joinedBoxes: {
-          isJoined: async (nodeName: string) => nodeName === name,
+          isJoining: async (nodeName: string, helloAt: Date) =>
+            nodeName === name && helloAt > LOGIN_MADE_AT,
           finishJoining,
         } as unknown as JoinedBoxes,
       };
@@ -311,6 +314,54 @@ describe('NodesService hello ingest', () => {
 
       expect(rows[0].status).toBe(NodeStatus.Pending);
       expect(finishJoining).not.toHaveBeenCalled();
+    });
+
+    it('takes the place of a node, which keeps what a person set and is sent nothing', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('elantris');
+      const replaced = node({
+        zoneId: 'zone-greenhouse',
+        displayName: 'Greenhouse controller',
+        deadManS: 600,
+      });
+      const { service, rows } = makeService([replaced], [], { joinedBoxes });
+
+      await service.handleHello(hello({ bootId: 'a-new-card' }));
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: replaced.id,
+        status: NodeStatus.Admitted,
+        zoneId: 'zone-greenhouse',
+        displayName: 'Greenhouse controller',
+        deadManS: 600,
+        bootId: 'a-new-card',
+      });
+      expect(finishJoining).toHaveBeenCalledWith('elantris');
+    });
+
+    it('is not finished by a hello the replaced box sent before', async () => {
+      const { joinedBoxes, finishJoining } = joinedBox('elantris');
+      const { service, rows } = makeService(
+        [node({ status: NodeStatus.Pending })],
+        [],
+        { joinedBoxes },
+      );
+
+      await service.handleHello(hello({ receivedAt: LOGIN_MADE_AT }));
+
+      expect(finishJoining).not.toHaveBeenCalled();
+      expect(rows[0].status).toBe(NodeStatus.Pending);
+    });
+
+    it('admits a node that was still pending', async () => {
+      const { joinedBoxes } = joinedBox('elantris');
+      const { service, rows } = makeService(
+        [node({ status: NodeStatus.Pending })],
+        [],
+        { joinedBoxes },
+      );
+      await service.handleHello(hello());
+      expect(rows[0].status).toBe(NodeStatus.Admitted);
     });
 
     it('never re-admits a node an operator disabled', async () => {

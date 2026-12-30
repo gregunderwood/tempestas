@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 
 import paho.mqtt.client as mqtt
 
-from . import contract, roll_back_update
+from . import contract, join, roll_back_update
 from .agent import Agent, build_backends
 from .apt_installer import (
     MINIMUM_SYSTEMD_FOR_APT_UPDATES,
@@ -63,6 +63,8 @@ MICROSECONDS_PER_SECOND = 1_000_000
 def main() -> int:
     if sys.argv[1:] == [roll_back_update.COMMAND_NAME]:
         return roll_back_update.main()
+    if sys.argv[1:2] == [join.COMMAND_NAME]:
+        return join.main(sys.argv[2:])
     arguments = parse_arguments()
     configure_logging(arguments.log_level)
     # The watchdog's SIGABRT then logs where the agent hung.
@@ -154,7 +156,9 @@ def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="tempestas-agent",
         epilog=f"{roll_back_update.COMMAND_NAME}: ask the upgrade unit for the agent "
-        "a failing apt update replaced, as the packaged rollback unit does",
+        "a failing apt update replaced, as the packaged rollback unit does; "
+        f"{join.COMMAND_NAME} <leader url>: exchange the join code on stdin for this box's "
+        "broker login, as the leader's join command does",
     )
     config_choice = parser.add_mutually_exclusive_group()
     config_choice.add_argument("--config", help="path to agent.toml, which must exist")

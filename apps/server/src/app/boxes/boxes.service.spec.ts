@@ -1,5 +1,6 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ApiErrorCode, BoxKind, WaitingBoxState } from '@tempestas/domain';
+import { readShortHostName } from '@tempestas/box-upgrade';
 import {
   ADDED_AT,
   CODE_LIFETIME_SECONDS,
@@ -20,6 +21,10 @@ beforeEach(() => {
 
 function refusal(code: ApiErrorCode) {
   return { response: expect.objectContaining({ code }) };
+}
+
+function isJoiningNow(): Promise<boolean> {
+  return bench.joinedBoxes.isJoining(BOX, bench.clock.now());
 }
 
 describe('BoxesService', () => {
@@ -62,6 +67,31 @@ describe('BoxesService', () => {
     await expect(bench.boxes.add(AGENT_BOX)).rejects.toMatchObject(
       refusal(ApiErrorCode.BoxNameTaken),
     );
+  });
+
+  it('refuses the leader’s own box, replaced or new', async () => {
+    const ownBox = { ...AGENT_BOX, name: readShortHostName() };
+    await expect(bench.boxes.add(ownBox)).rejects.toMatchObject(
+      refusal(ApiErrorCode.LeadersOwnBox),
+    );
+    bench.store.nodeNames.add(ownBox.name);
+    await expect(
+      bench.boxes.add({ ...ownBox, replacesNode: true }),
+    ).rejects.toMatchObject(refusal(ApiErrorCode.LeadersOwnBox));
+  });
+
+  it('adds a box under a node’s name once its replacement is confirmed', async () => {
+    bench.store.nodeNames.add(BOX);
+    const { box } = await bench.boxes.add({ ...AGENT_BOX, replacesNode: true });
+    expect(box).toMatchObject({ name: BOX, replacesNode: true });
+    await bench.waitingBoxes.sweep();
+    await expect(bench.boxes.list()).resolves.toEqual([box]);
+  });
+
+  it('refuses to replace a node that is not there', async () => {
+    await expect(
+      bench.boxes.add({ ...AGENT_BOX, replacesNode: true }),
+    ).rejects.toMatchObject(refusal(ApiErrorCode.NoNodeToReplace));
   });
 
   it('refuses a name already waiting until its code expires', async () => {
@@ -119,8 +149,6 @@ describe('BoxesService', () => {
     it('removes the login of a box that used its code and never said hello', async () => {
       const { box, code } = await bench.boxes.add(AGENT_BOX);
       await bench.boxJoins.join(code);
-      bench.clock.advanceSeconds(CODE_LIFETIME_SECONDS * 2);
-      await bench.waitingBoxes.sweep();
       expect(await bench.boxes.list()).toHaveLength(1);
 
       await bench.boxes.cancel(box.id);
@@ -175,9 +203,10 @@ describe('BoxesService', () => {
 
   it('forgets a joined box, and tells every viewer', async () => {
     const { code } = await bench.boxes.add(AGENT_BOX);
-    await expect(bench.joinedBoxes.isJoined(BOX)).resolves.toBe(false);
+    await expect(isJoiningNow()).resolves.toBe(false);
     await bench.boxJoins.join(code);
-    await expect(bench.joinedBoxes.isJoined(BOX)).resolves.toBe(true);
+    bench.clock.advanceSeconds(1);
+    await expect(isJoiningNow()).resolves.toBe(true);
 
     await bench.joinedBoxes.finishJoining(BOX);
 

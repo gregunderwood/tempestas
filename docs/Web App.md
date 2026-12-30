@@ -220,12 +220,17 @@ it again.
   the code out of use at once, and removes the broker login of a box that used its code but never
   said hello. A box that shows its code as used when nobody ran the command means someone else used
   it: cancel it.
-- **A name a node has cannot be added.** A login left on the broker under a name no node has is
+- **A name a node has asks first.** A box whose card was reflashed can take its old node's place.
+  The dialog says what is cut off, what is kept, and that the new box holds no relay lines until its
+  configuration is sent, and makes no command until **Replace … with this box** is ticked. A
+  disabled node stays disabled, and the dialog says so. The leader's own node cannot be replaced.
+- **A box that uses its code and never connects** is taken off the list after 15 minutes, with its
+  broker login. The list shows when. Add it again for a new code.
+- **A login left on the broker under a name no node has** is
   taken over when the code is used; see [Add box's join codes](Safety.md#add-boxs-join-codes).
 - **A kind that cannot be added says why.** An agent needs this leader's own mirror to serve
-  `/join`, which it does not until
-  [#187](https://github.com/gregunderwood/tempestas/issues/187); the server asks the mirror each
-  time. An agent with its own web app waits for
+  [`/join`](Infrastructure/Apt%20Mirror.md#the-join-command); the server asks the mirror each time.
+  An agent with its own web app waits for
   [#428](https://github.com/gregunderwood/tempestas/issues/428), and a Pico for
   [#224](https://github.com/gregunderwood/tempestas/issues/224). With no kind to add, the button is
   disabled beside the reason, and no code is ever made.
@@ -233,6 +238,9 @@ it again.
   can be a tunnel or the hub.
 - **On a follower, and through the hub**, there is no button: the page says to use the leader's own
   dashboard. The server and the hub refuse the request too.
+
+What the command does on the new box is in
+[Joining with one command](Infrastructure/Packages.md#joining-with-one-command).
 
 ⚠ The code and the box's broker password cross the LAN in clear; see
 [Add box's join codes](Safety.md#add-boxs-join-codes).
