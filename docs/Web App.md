@@ -173,6 +173,15 @@ LAN-only app and a Google Fonts link is a network fetch that a greenhouse Pi can
 Dropping `MatIconModule` also took **19 kB off the initial bundle** — more than the whole gauge
 feature added.
 
+## The tab icon
+
+**The icon files in `apps/web/public` and `apps/hub-web/public` are generated, so never edit one by
+hand.** Both apps show one mark, a storm cloud with a lightning bolt: on a dark azure tile for a
+box, and on a light azure tile for the hub, so the two can be told apart in a row of tabs. The mark
+and the two palettes live in [../tools/lib/favicon-mark.mjs](../tools/lib/favicon-mark.mjs). After
+changing either, run `node tools/build-favicons.mjs` and commit what it writes: `favicon.svg`,
+`favicon.ico` for browsers that take no SVG icon, and `apple-touch-icon.png` for a phone home screen.
+
 ## The gauge
 
 Ranges, bands and `pickGaugeColor` come from `@tempestas/domain`, not from the component, because the

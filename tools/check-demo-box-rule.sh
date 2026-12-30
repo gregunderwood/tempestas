@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-demo-box-rule.sh
-# Lists the browser demos against every host the adapter names: each refused host, and each dev box given only in the old DEMO_BOX_URL, must be refused before a browser opens, and each dev box must list the demos, localhost only as the near end of a checked tunnel. The dev-box purge and the hub tunnel must refuse each refused host, and this machine, before they reach ssh.
+# Lists the browser demos against every host the adapter names: each refused host, and each dev box given only in the old DEMO_BOX_URL, must be refused before a browser opens, and each dev box must list the demos, localhost only as the near end of a checked tunnel. The dev-box purge and the hub tunnel must refuse each refused host, and this machine, before they reach ssh. The hand-deployed purge must refuse every box but the one it names, and that one without its dump, before it reaches ssh.
 
 set -euo pipefail
 
@@ -11,6 +11,8 @@ readonly DEMO_PORT=7000
 readonly REFUSAL_MARK="refusing to record:"
 readonly PURGE_SCRIPT="tools/demo-box/purge-box.sh"
 readonly PURGE_REFUSAL_MARK="refusing to purge:"
+readonly HAND_DEPLOYED_OPTION="--hand-deployed"
+readonly HAND_DEPLOYED_BOX="elantris"
 readonly TUNNEL_SCRIPT="tools/demo-box/record-through-hub-tunnel.sh"
 readonly TUNNELLED_BOX_VARIABLE="TEMPESTAS_DEMO_TUNNEL_BOX"
 readonly ASK_PTAH_IF_LOOPBACK="import(require('node:url').pathToFileURL(require.resolve('ptah/config')).href).then((config) => process.exit(config.isLoopbackName(process.argv[1]) ? 0 : 1))"
@@ -37,11 +39,35 @@ main() {
     expect_refused "$host given only as DEMO_BOX_URL" DEMO_BOX_URL="$(box_address "$host")" ||
       failures=$((failures + 1))
   done
+  check_hand_deployed_purge || failures=$((failures + 1))
   ((failures == 0)) || {
     echo "check-demo-box-rule: $failures check(s) failed against $DEMO_CONFIG, $PURGE_SCRIPT and $TUNNEL_SCRIPT" >&2
     exit 1
   }
-  echo "check-demo-box-rule: the demo config refuses every refused host and the old DEMO_BOX_URL, lists the demos on every dev box, and on localhost only through a tunnel to a dev box; the purge and the hub tunnel refuse every refused host and this machine before they reach ssh."
+  echo "check-demo-box-rule: the demo config refuses every refused host and the old DEMO_BOX_URL, lists the demos on every dev box, and on localhost only through a tunnel to a dev box; the purge and the hub tunnel refuse every refused host and this machine before they reach ssh; the hand-deployed purge reaches ssh only for $HAND_DEPLOYED_BOX, and refuses it too without its dump."
+}
+
+check_hand_deployed_purge() {
+  local host failures=0
+  for host in $(read_hosts '.terminal.refusedHosts, .demos.devBoxes'); do
+    [[ $host != "$HAND_DEPLOYED_BOX" ]] || continue
+    expect_refused_before_ssh "$PURGE_SCRIPT" "$PURGE_REFUSAL_MARK" "$HAND_DEPLOYED_OPTION" "$host" ||
+      failures=$((failures + 1))
+  done
+  expect_refused_before_ssh "$PURGE_SCRIPT" "$PURGE_REFUSAL_MARK" "$HAND_DEPLOYED_OPTION" --yes "$HAND_DEPLOYED_BOX" ||
+    failures=$((failures + 1))
+  expect_plain_run_reaches_ssh "$HAND_DEPLOYED_BOX" || failures=$((failures + 1))
+  ((failures == 0))
+}
+
+expect_plain_run_reaches_ssh() {
+  local host="$1" output
+  output="$(PATH="$FAKE_SSH_FOLDER:$PATH" "$PURGE_SCRIPT" "$HAND_DEPLOYED_OPTION" "$host" 2>&1)" || true
+  grep -q "$FAKE_SSH_MARK" <<<"$output" || {
+    echo "check-demo-box-rule: a plain hand-deployed run should reach $host over ssh, but did not:" >&2
+    echo "$output" >&2
+    return 1
+  }
 }
 
 is_loopback() {
