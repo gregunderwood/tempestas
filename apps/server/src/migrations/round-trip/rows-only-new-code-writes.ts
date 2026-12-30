@@ -15,6 +15,7 @@ import {
   AddStaleSensorPeriods1795905221325,
   AddWaitingBoxes1798354287919,
   AddWaitingBoxReplacesNode1798521600000,
+  AddZoneRuleChanges1798600000000,
   HumidityIsOptional1794977000000,
   InitialSchema1788917132521,
   RuleKindsPerRole1794975900000,
@@ -327,6 +328,26 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
               1200,
               2,
               '2026-12-21T13:00:10Z',
+            ],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      AddZoneRuleChanges1798600000000.name,
+      {
+        statements: [
+          {
+            sql: `INSERT INTO zone_rule_changes (zone_id, template, rules_config_before, rules_config_after, changed_from, changed_at)
+                    VALUES ($1, $2, $3, $4, $5, $6)`,
+            parameters: [
+              ZONE_ID,
+              'greenhouse-co2',
+              { enabledRoles: [] },
+              { enabledRoles: ['co2_generator'] },
+              '::1',
+              '2026-12-27T13:00:00Z',
             ],
           },
         ],

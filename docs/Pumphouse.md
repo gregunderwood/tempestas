@@ -244,9 +244,12 @@ sensor-only one. The credential was generated on elantris and is kept at
 It was verified with MQTT v5: own topics RC:0, another node's sample and its own `gpio/set`
 RC:135. (For one day the identity was called `pumphouse`; on 2026-11-18 it was renamed back
 to `patji`, with the password unchanged, and `pumphouse` is now refused.) The
-zone came from [tools/frost-protection-zone.sql](../tools/frost-protection-zone.sql) and evaluated as
-`no-sensor` until the node existed. A zone with no sensor for a role it owns now applies the role's
-`onStale` and raises the banner; see [Rules and Climate](Rules%20and%20Climate.md#the-no-ops-and-the-stale-cases).
+zone came from a reviewed SQL script, `tools/frost-protection-zone.sql`, and evaluated as
+`no-sensor` until the node existed. That script is gone: the same rules are now the **Frost
+protection** template, applied from the zones page (see
+[Rules and Climate](Rules%20and%20Climate.md#rule-templates)). A zone with no sensor for a role it
+owns now applies the role's `onStale` and raises the banner, so Frost protection applied before the
+node exists runs both loads; see [Rules and Climate](Rules%20and%20Climate.md#the-no-ops-and-the-stale-cases).
 
 Two things were found on the way. `tools/deploy.sh` refused to deploy because a browser tab
 held a client socket on :7000; it now checks listeners only. And the Provisioning advice to
@@ -265,17 +268,13 @@ refuses to start with until they are read off the bus. The plan as written follo
   generated **on elantris** and verified with MQTT v5, both per Provisioning.
 - The agent unit: the repo's own, unchanged. Its `SupplementaryGroups=i2c gpio` works here
   because Raspberry Pi OS creates both groups; 1-wire sysfs needs neither.
-- Pumphouse zone, via SQL in a script under `tools/`. There is no zones API, and data for one
-  installation does not belong in a migration every dev database runs. It is idempotent:
-  re-running it on elantris resets the rules, which is how a setpoint is changed, by review
-  rather than through a form. The crawlspace runs the same script with its own slug, so a changed
-  setpoint applies to both zones: re-run it for each, or split the script once the two need to
-  differ.
-
-  ```bash
-  sudo -u postgres psql -d tempestas -v ON_ERROR_STOP=1 \
-    -v slug=pumphouse -v display_name=Pumphouse -f tools/frost-protection-zone.sql
-  ```
+- Pumphouse zone: **New zone** on the leader's zones page, then **Apply a template**, **Frost
+  protection**, checking its setpoints before confirming. The template is code, so a setpoint is
+  changed by review rather than through a form, then applied again to each zone that runs it. The
+  crawlspace runs the same template, so a changed setpoint applies to both zones once each is
+  applied again. The apply is logged, with what it replaced, in
+  `GET /api/zones/<id>/rule-changes`. (Until the templates existed this was a SQL script,
+  `tools/frost-protection-zone.sql`, run by hand on the leader.)
 
   ```
   enabledRoles: ['heater', 'heat_tape'], sensorPolicy.default: { source: 'min', maxAgeMs: 120000 }

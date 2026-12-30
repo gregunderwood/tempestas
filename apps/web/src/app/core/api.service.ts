@@ -6,6 +6,8 @@ import type {
   AddBoxPayload,
   AddedBox,
   AdmitNodePayload,
+  AppliedRuleTemplate,
+  ApplyRuleTemplatePayload,
   BoxKindOffer,
   CalibrationChange,
   CalibrationProposal,
@@ -33,6 +35,7 @@ import type {
   Reading,
   ReadingStats,
   ReadingsQuery,
+  RuleTemplate,
   RulesEvaluation,
   RulesCycle,
   SensorCalibration,
@@ -47,6 +50,7 @@ import type {
   WaitingBox,
   Zone,
   ZoneHistoryReport,
+  ZoneRuleChange,
 } from '@tempestas/domain';
 
 const API_ROOT = '/api';
@@ -242,6 +246,30 @@ export class ApiService {
 
   createZone(payload: CreateZonePayload): Observable<Zone> {
     return this.postToApi<Zone>('/zones', payload);
+  }
+
+  fetchRuleTemplates(): Observable<RuleTemplate[]> {
+    return this.getFromApi<RuleTemplate[]>('/zones/templates');
+  }
+
+  applyRuleTemplate(
+    zoneId: string,
+    payload: ApplyRuleTemplatePayload,
+  ): Observable<AppliedRuleTemplate> {
+    return this.postToApi<AppliedRuleTemplate>(
+      `/zones/${encodeURIComponent(zoneId)}/template`,
+      payload,
+    );
+  }
+
+  fetchZoneRuleChanges(
+    zoneId: string,
+    options: RequestOptions = {},
+  ): Observable<ZoneRuleChange[]> {
+    return this.getFromApi<ZoneRuleChange[]>(
+      `/zones/${encodeURIComponent(zoneId)}/rule-changes`,
+      options,
+    );
   }
 
   fetchZoneHistory(

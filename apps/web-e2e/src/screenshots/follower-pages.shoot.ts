@@ -52,11 +52,9 @@ async function openFollowerPage(
   { path, shows }: FollowerPage,
 ): Promise<void> {
   const now = new Date();
-  await stubApi(
-    page,
-    [buildNode(), buildPendingNode()],
-    [['/api/devices', [buildRunningDevice(), buildIdleDevice()]]],
-  );
+  await stubApi(page, [buildNode(), buildPendingNode()], {
+    ownResponses: [['/api/devices', [buildRunningDevice(), buildIdleDevice()]]],
+  });
   await installFakeRealtimeServer(page, [
     { event: REALTIME_EVENTS.systemStatus, payload: buildFollowerStatus(now) },
     { event: REALTIME_EVENTS.readingLatest, payload: buildReading(now) },

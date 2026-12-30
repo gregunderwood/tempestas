@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { findDialog, findField } from '../support/dialog';
-import { SIMULATED_PI } from '../support/simulated-pi';
+import {
+  findFreePinOnSimulatedPi,
+  findSimulatedPi,
+  type NodeSummary,
+  SIMULATED_PI,
+} from '../support/simulated-pi';
 import type { StackApi } from '../support/stack';
 import { removeDevicesNamedFrom } from '../stack/test-devices';
 import {
@@ -17,57 +22,23 @@ import { walkthrough } from '../support/walkthrough';
 const NEW_ZONE_NAME = 'Seed room';
 const WALKTHROUGH_RELAY_PREFIX = 'Walkthrough';
 
-interface NodeZone {
-  id: string;
-  slug: string;
-  zoneId: string | null;
-  capabilities: { gpio?: { pins: number[] } };
-}
-
-interface DevicePin {
-  nodeId: string;
-  gpio: number;
-}
-
 let startingZoneId: string | null = null;
-
-async function findSimulatedPi(stackApi: StackApi): Promise<NodeZone> {
-  const nodes = await stackApi.get<NodeZone[]>('/api/nodes');
-  const simulatedPi = nodes.find((node) => node.slug === SIMULATED_PI);
-  if (!simulatedPi) throw new Error(`${SIMULATED_PI} is not admitted`);
-  return simulatedPi;
-}
 
 // A role with no relay under rules drives nothing, so the dialog warns only for one that has a relay.
 async function addHeaterRelayToSimulatedPi(
   stackApi: StackApi,
-  simulatedPi: NodeZone,
+  simulatedPi: NodeSummary,
 ): Promise<void> {
   await stackApi.post('/api/devices', {
     nodeId: simulatedPi.slug,
     zoneId: simulatedPi.zoneId,
     name: `${WALKTHROUGH_RELAY_PREFIX} heater`,
-    gpio: await findFreePin(stackApi, simulatedPi),
+    gpio: await findFreePinOnSimulatedPi(stackApi),
     onLevel: 1,
     onDelayDuration: 0,
     rulesEnabled: true,
     role: 'heater',
   });
-}
-
-async function findFreePin(
-  stackApi: StackApi,
-  simulatedPi: NodeZone,
-): Promise<number> {
-  const devices = await stackApi.get<DevicePin[]>('/api/devices');
-  const takenPins = devices
-    .filter((device) => device.nodeId === simulatedPi.slug)
-    .map((device) => device.gpio);
-  const freePin = (simulatedPi.capabilities.gpio?.pins ?? []).find(
-    (pin) => !takenPins.includes(pin),
-  );
-  if (freePin === undefined) throw new Error(`${SIMULATED_PI} has no free pin`);
-  return freePin;
 }
 
 // The new zone stays, since nothing deletes a zone; the stack's database is thrown away after the run.

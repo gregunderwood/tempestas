@@ -3,26 +3,41 @@ import {
   ConflictException,
   Injectable,
   InternalServerErrorException,
+  NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
 import {
   ApiErrorCode,
+  isRuleTemplateId,
   ZONE_SLUG_PATTERN,
+  type AppliedRuleTemplate,
   type NewZoneDefaults,
+  type RuleTemplate,
   type Zone,
+  type ZoneRuleChange,
   type ZoneRulesConfig,
 } from '@tempestas/domain';
 import { assertIsLeader } from '../common/assert-is-leader';
+import { Clock } from '../common/clock';
 import { HardwareService } from '../hardware/hardware.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { resolveDefaultTimezone } from '../readings/zone-daylight';
-import { parseZoneRulesConfig } from '../rules/rules-config';
+import {
+  findRuleTemplate,
+  parseTemplateRulesConfig,
+  RULE_TEMPLATES,
+} from '../rules/rule-templates';
+import {
+  parseZoneRulesConfig,
+  type ParsedRulesConfig,
+} from '../rules/rules-config';
 import type { CreateZoneDto } from './dto/create-zone.dto';
 import { resolveIanaTimezone } from './iana-timezone';
 import { ZoneEntity } from './models';
 import { buildRulesOffConfig } from './new-zone-config';
+import { ZoneRuleChangeStore } from './zone-rule-change-store';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -36,6 +51,8 @@ export class ZonesService {
     private readonly hardware: HardwareService,
     private readonly realtime: RealtimeGateway,
     private readonly config: ConfigService,
+    private readonly ruleChanges: ZoneRuleChangeStore,
+    private readonly clock: Clock,
   ) {}
 
   async findAll(): Promise<Zone[]> {
@@ -63,6 +80,52 @@ export class ZonesService {
     const zone = toZone(saved);
     this.realtime.publishZoneState(zone);
     return zone;
+  }
+
+  listRuleTemplates(): RuleTemplate[] {
+    return structuredClone([...RULE_TEMPLATES]);
+  }
+
+  async applyRuleTemplate(
+    zoneId: string,
+    templateId: string,
+    changedFrom: string,
+  ): Promise<AppliedRuleTemplate> {
+    assertIsLeader(this.hardware.isLeader, 'applies rule templates');
+    const template = requireRuleTemplate(templateId);
+    const applied = await this.ruleChanges.replaceRulesConfig({
+      zoneId,
+      template: template.id,
+      changedFrom,
+      changedAt: this.clock.now(),
+      buildRulesConfig: (rulesConfigBefore) =>
+        requireParsedConfig(
+          parseTemplateRulesConfig(
+            template,
+            this.keepZoneTimezone(rulesConfigBefore),
+          ),
+          `The ${template.displayName} template's rules would not parse`,
+        ),
+    });
+    if (applied === null) throw buildZoneNotFoundError(zoneId);
+    this.realtime.publishZoneState(applied.zone);
+    return applied;
+  }
+
+  async findRuleChanges(zoneId: string): Promise<ZoneRuleChange[]> {
+    if (!(await this.zones.existsBy({ id: zoneId }))) {
+      throw buildZoneNotFoundError(zoneId);
+    }
+    return this.ruleChanges.findChanges(zoneId);
+  }
+
+  // A zone whose stored timezone is unreadable starts again on the server's own, as a new zone does.
+  private keepZoneTimezone(rulesConfigBefore: unknown): string {
+    const stored = readStoredTimezone(rulesConfigBefore);
+    return (
+      (stored === null ? null : resolveIanaTimezone(stored)) ??
+      resolveDefaultTimezone(this.config)
+    );
   }
 
   // Checked first so the usual clash is a clear 409; the unique constraint still catches a race.
@@ -109,11 +172,44 @@ function requireIanaTimezone(name: string): string {
 
 // The same check the rules engine applies, so a zone it would refuse is never written.
 function buildCheckedRulesConfig(timezone: string): ZoneRulesConfig {
-  const parsed = parseZoneRulesConfig(buildRulesOffConfig(timezone));
+  return requireParsedConfig(
+    parseZoneRulesConfig(buildRulesOffConfig(timezone)),
+    "A new zone's rules would not parse",
+  );
+}
+
+function requireParsedConfig(
+  parsed: ParsedRulesConfig,
+  refusal: string,
+): ZoneRulesConfig {
   if (parsed.ok) return parsed.config;
   throw new InternalServerErrorException({
     code: ApiErrorCode.ValidationFailed,
-    message: `A new zone's rules would not parse: ${parsed.errors.join('; ')}`,
+    message: `${refusal}: ${parsed.errors.join('; ')}`,
+  });
+}
+
+function requireRuleTemplate(templateId: string): RuleTemplate {
+  const template = isRuleTemplateId(templateId)
+    ? findRuleTemplate(templateId)
+    : undefined;
+  if (template) return template;
+  throw new BadRequestException({
+    code: ApiErrorCode.RuleTemplateUnknown,
+    message: `"${templateId}" is not a rule template: use one of ${RULE_TEMPLATES.map((known) => known.id).join(', ')}.`,
+  });
+}
+
+function readStoredTimezone(rulesConfig: unknown): string | null {
+  if (typeof rulesConfig !== 'object' || rulesConfig === null) return null;
+  const timezone = (rulesConfig as { timezone?: unknown }).timezone;
+  return typeof timezone === 'string' ? timezone : null;
+}
+
+function buildZoneNotFoundError(zoneId: string): NotFoundException {
+  return new NotFoundException({
+    code: ApiErrorCode.NotFound,
+    message: `No zone has the id ${zoneId}.`,
   });
 }
 

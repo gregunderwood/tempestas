@@ -758,10 +758,30 @@ has every rule off: no owned role, no rule, the default sensor policy (`mean`, t
 chosen timezone, so it drives nothing, and its card says so. The server refuses a slug taken
 (`ZONE_SLUG_TAKEN`), a slug that is not kebab-case (`ZONE_SLUG_INVALID`) and a timezone that is not
 an IANA name (`TIMEZONE_UNKNOWN`), and a follower refuses with `CONTROLLER_IS_FOLLOWER`, so a
-follower shows no New zone. A zone's rules still change only through reviewed SQL.
+follower shows no New zone. Its rules then come from a reviewed template, below.
 
 The created zone arrives in every open zones page over `zone:state`. See
 [Realtime](Infrastructure/Realtime.md).
+
+## Applying a rule template
+
+Each zone card on the leader has **Apply a template**, which opens
+`features/zones/apply-template-dialog.ts`. It lists the templates from `GET /api/zones/templates`
+and, for the one chosen, shows every role with its setpoints and what it does when its sensors go
+quiet, the sensor policy, the daylight window, the timezone it keeps, and any role the zone drives
+now that the template would stop driving, whose relays are left as they are. For each such role
+it names every relay and whether it is on right now, read live from the zones page, and points to
+the Devices page to switch one off. While a zones page source is loading or has failed, or the
+zone's card cannot be drawn, it says the role's relay state is unknown rather than that it has
+no relay. Nothing is saved until
+**Apply**, which posts `POST /api/zones/:id/template`. Cancel changes nothing.
+
+The new rules reach every open zones page over `zone:state`. Each card lists its last three rule
+changes from `GET /api/zones/:id/rule-changes`, naming the template and the address it came from,
+and reads them again whenever a push moves the zone's `updatedAt` on. A follower offers no template
+and says rules are changed on the leader. There is no free rule editor (#5): a template is the only
+way a zone's rules change from the web app. See
+[Rules and Climate](Rules%20and%20Climate.md#rule-templates).
 
 ## Adding and editing a device
 
