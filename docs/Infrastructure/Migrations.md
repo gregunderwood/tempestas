@@ -90,6 +90,27 @@ public async up(queryRunner: QueryRunner): Promise<void> {
 One column, no surprises. A generated migration that also drops an index or rewrites an enum is
 telling you the entities and the database had drifted — understand it before you run it.
 
+### ✅ Keep a new migration newer than the released ones
+
+```bash
+tools/check-migration-order.sh             # part of the gate
+```
+
+A box upgraded release by release applies migrations in the order the releases bring them, while a
+site snapshot names only the last one applied and loads by timestamp order. A migration older than
+one already released breaks that: the upgrade works, and the box's snapshot later refuses to load.
+This happens when a branch stays open while another releases.
+
+The check compares the server's and the hub's migration files with those in the highest `v*` release
+tag, pre-releases included, whether or not the branch contains it. It reads only that tag's file
+list. A checkout with no release tags fetches the latest from origin, and fails if there is none. A
+checkout whose tags are behind origin's compares with the newest it has, so `git fetch --tags`
+first. CI has every tag.
+
+It refuses by naming each file. Give it a later timestamp in the file name, the class name and its
+`name` property, then update whatever imports or keys it by the old name: the folder's `index.ts`
+and the `round-trip/` rows.
+
 ### ✅ Let the gate prove the round trip
 
 ```bash

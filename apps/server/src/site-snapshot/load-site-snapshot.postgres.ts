@@ -6,15 +6,17 @@ import { postgresConnectionOptions } from '../app/common/postgres-connection';
 import { runAsSuperuser } from '../migrations/round-trip/throwaway-postgres';
 import {
   ALL_MIGRATIONS,
+  ROWS_PER_INSERT,
   SnapshotLoadRefused,
   loadSiteSnapshot,
   type SiteSnapshotLoadResult,
 } from './load-site-snapshot';
-import type {
-  SiteSnapshotEnd,
-  SiteSnapshotHeader,
-  SiteSnapshotLine,
-  SiteSnapshotRow,
+import {
+  exportSiteSnapshot,
+  type SiteSnapshotEnd,
+  type SiteSnapshotHeader,
+  type SiteSnapshotLine,
+  type SiteSnapshotRow,
 } from './site-snapshot';
 import { readSnapshotLines } from './snapshot-lines';
 
@@ -29,6 +31,7 @@ const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 const OLDER_SCHEMA_MIGRATION = 'AddNodeUpdates1795546658688';
 const MIGRATION_AFTER_THE_OLDER_SCHEMA = 'AddStaleSensorPeriods1795905221325';
 const VIRTUAL_ENVIRONMENT = 'sandbox';
+const MIGRATIONS_PER_RELEASE = 3;
 
 let databaseCount = 0;
 
@@ -117,6 +120,69 @@ function withHeaderRepeatedBeforeEnd(): AsyncGenerator<SiteSnapshotLine> {
   });
 }
 
+async function withSource<Result>(
+  database: string,
+  migrationCount: number,
+  use: (source: DataSource) => Promise<Result>,
+): Promise<Result> {
+  const source = await new DataSource({
+    ...postgresConnectionOptions(settingsFor(database)),
+    migrations: ALL_MIGRATIONS.slice(0, migrationCount),
+  }).initialize();
+  try {
+    return await use(source);
+  } finally {
+    await source.destroy();
+  }
+}
+
+async function upgradeReleaseByRelease(database: string): Promise<void> {
+  for (
+    let shipped = MIGRATIONS_PER_RELEASE;
+    shipped < ALL_MIGRATIONS.length + MIGRATIONS_PER_RELEASE;
+    shipped += MIGRATIONS_PER_RELEASE
+  ) {
+    await withSource(database, shipped, (source) =>
+      source.runMigrations({ transaction: 'all' }),
+    );
+  }
+}
+
+async function takeSnapshotOfOneReading(
+  database: string,
+): Promise<SiteSnapshotLine[]> {
+  const writtenLines: string[] = [];
+  await withSource(database, ALL_MIGRATIONS.length, async (source) => {
+    await source.query(
+      `WITH node AS (
+         INSERT INTO nodes (slug, display_name, status, capabilities)
+         VALUES ('upgraded', 'Upgraded', 'admitted', '{"pins": []}') RETURNING id)
+       INSERT INTO sensor_readings (node_id, sensor_id, temperature)
+       SELECT id, 'entrance', 21.5 FROM node`,
+    );
+    await exportSiteSnapshot(
+      source,
+      {
+        sourceBox: 'upgraded',
+        serverVersion: null,
+        historyDays: 14,
+        clock: new FixedClock(LOADED_AT),
+        rowsPerPage: ROWS_PER_INSERT,
+      },
+      async (pageLines) => {
+        writtenLines.push(...pageLines);
+      },
+    );
+  });
+  return writtenLines.map((line) => JSON.parse(line) as SiteSnapshotLine);
+}
+
+async function* streamLines(
+  lines: SiteSnapshotLine[],
+): AsyncGenerator<SiteSnapshotLine> {
+  yield* lines;
+}
+
 async function countReadingsLeft(database: string): Promise<number> {
   const [{ count }] = await query<{ count: string }>(
     database,
@@ -194,6 +260,17 @@ describe('loadSiteSnapshot on Postgres', () => {
       'SELECT name FROM migrations',
     );
     expect(applied).toHaveLength(ALL_MIGRATIONS.length);
+  });
+
+  it('loads the snapshot of a database upgraded release by release', async () => {
+    const upgradedDatabase = createFreshDatabase();
+    await upgradeReleaseByRelease(upgradedDatabase);
+    const snapshot = await takeSnapshotOfOneReading(upgradedDatabase);
+
+    const result = await load(createFreshDatabase(), streamLines(snapshot));
+
+    expect(result.rowCounts).toEqual({ nodes: 1, sensor_readings: 1 });
+    expect(result.migratedForward).toEqual([]);
   });
 
   it('leaves no rows behind from a snapshot cut short', async () => {
