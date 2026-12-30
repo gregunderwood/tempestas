@@ -22,6 +22,7 @@ readonly SCENARIOS_LOCK_WAIT_SECONDS=14400
 
 source "$REPO_ROOT/tools/lib/console.sh"
 source "$REPO_ROOT/tools/lib/failure.sh"
+source "$REPO_ROOT/tools/scenario-comparison/report-dirs.sh"
 source "$REPO_ROOT/tools/lib/ptah-libraries.sh"
 source "$TOOLS_ROOT/tools/lib/pull-request-media.sh"
 source "$TOOLS_ROOT/tools/lib/base-checkout.sh"
@@ -103,15 +104,6 @@ play_scenario() {
 describe_side() {
   if [[ "$1" == base ]]; then echo "merge-base"; else echo "head"; fi
 }
-
-# Only a report written since this side started, so an earlier run's report is never mistaken for this one.
-find_new_report_dir() {
-  local checkout=$1 environment_name=$2 scenario=$3 started_marker=$4
-  find "$(runs_dir_of "$checkout")/$environment_name/scenarios" -mindepth 1 -maxdepth 1 -type d \
-    -name "$scenario-*" -newer "$started_marker" 2>/dev/null | sort | tail -n 1
-}
-
-runs_dir_of() { echo "${TEMPESTAS_SANDBOX_RUNS:-$1/tools/sandbox/run}"; }
 
 stage_side_files() {
   local report_dir=$1 scenario=$2 label=$3
