@@ -114,8 +114,8 @@ with the run's own words in `message`. `lastSyncedAt` is the last run that worke
 failures, and null until one has, so a mirror stuck on an old release never looks up to date.
 
 `release-notes.json` holds the served release's `tag`, its `notes` as GitHub gives them, cut at
-64 KiB, and `publishedAt`. They are not signed: a server shows them as text, only when their tag is the
-release its signed index offers, and installs nothing on their word.
+64 KiB, and `publishedAt`. They are not signed: a server or a hub shows them as text, only when their
+tag is the release its signed index offers, and installs nothing on their word.
 
 ### The join command
 
