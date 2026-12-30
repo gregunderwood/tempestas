@@ -18,6 +18,7 @@
       "tools/typecheck-ptah-scripts.sh",
       "tools/check-demo-box-rule.sh",
       "tools/check-demo-names.sh",
+      "tools/check-migration-order.sh",
       "ptah doctor"
     ],
     "checkName": "gate"

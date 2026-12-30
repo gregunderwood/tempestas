@@ -90,6 +90,29 @@ public async up(queryRunner: QueryRunner): Promise<void> {
 One column, no surprises. A generated migration that also drops an index or rewrites an enum is
 telling you the entities and the database had drifted — understand it before you run it.
 
+### ✅ Keep a new migration newer than the released ones
+
+```bash
+tools/check-migration-order.sh             # part of the gate
+```
+
+A box upgraded release by release applies migrations in the order the releases bring them, while a
+site snapshot names only the last one applied and loads by timestamp order. A migration older than
+one already released breaks that: the upgrade works, and the box's snapshot later refuses to load.
+This happens when a branch stays open while another releases.
+
+The check compares the server's and the hub's migration files with those in the highest `v*` release
+tag, pre-releases included, whether or not the branch contains it. It reads only that tag's file
+list. A release tagged on the commit being checked is also compared with the release before it, so
+the release gate still refuses. Delete a refused tag, here and on origin, before trying again: left
+in place, it counts as released and hides the late migration from every later run. A checkout with
+no release tags fetches the latest from origin, and fails if there is none. A checkout whose tags
+are behind origin's compares with the newest it has, so `git fetch --tags` first. CI has every tag.
+
+It refuses by naming each file. Give it a later timestamp in the file name, the class name and its
+`name` property, move its line in the folder's `index.ts` so the list stays in timestamp order, then
+update whatever else imports or keys it by the old name, such as the `round-trip/` rows.
+
 ### ✅ Let the gate prove the round trip
 
 ```bash
@@ -120,7 +143,8 @@ puts back the wrong value, fails and names that migration. The first failure sto
 - **It needs Docker.** It is its own target because each migration builds on the one before.
 
 A unit test also checks that [index.ts](../../apps/server/src/migrations/index.ts) lists every
-migration file. The bundle on elantris runs only what that file lists.
+migration file in timestamp order, and the hub has the same check beside its own. The bundle on
+elantris runs only what that file lists.
 
 ### ✅ Mark a migration that cannot be undone
 

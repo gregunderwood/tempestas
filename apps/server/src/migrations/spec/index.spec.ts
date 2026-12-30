@@ -10,15 +10,16 @@ const byNumber = (first: number, second: number) => first - second;
 
 // The shipped bundle runs only what the barrel lists, while the dev CLI globs the directory.
 describe('the migrations barrel', () => {
-  it('lists every migration file in the directory', () => {
+  // A site snapshot builds the schema by cutting this list after its last migration.
+  it('lists every migration file in the directory, in timestamp order', () => {
     const timestampsOnDisk = readdirSync(join(__dirname, '..'))
       .map((fileName) => MIGRATION_FILE.exec(fileName)?.[1])
       .filter((timestamp) => timestamp !== undefined)
       .map(Number)
       .sort(byNumber);
-    const timestampsListed = Object.values(migrations)
-      .map((migrationClass) => readMigrationTimestamp(migrationClass.name))
-      .sort(byNumber);
+    const timestampsListed = Object.values(migrations).map((migrationClass) =>
+      readMigrationTimestamp(migrationClass.name),
+    );
 
     expect(timestampsListed).toEqual(timestampsOnDisk);
   });

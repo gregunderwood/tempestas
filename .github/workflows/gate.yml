@@ -44,6 +44,9 @@ jobs:
       - name: No demo shares its name with a walkthrough
         run: tools/check-demo-names.sh
 
+      - name: Every new migration is newer than the released ones
+        run: tools/check-migration-order.sh
+
       - name: Lint, typecheck, test, build and migration round trip
         run: npx nx run-many -t lint,typecheck,test,build,migration-round-trip
 

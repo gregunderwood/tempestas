@@ -71,6 +71,7 @@
       "inputs": [
         "default",
         "^production",
+        "{workspaceRoot}/tools/check-migration-order.sh",
         {
           "externalDependencies": ["vitest"]
         },
