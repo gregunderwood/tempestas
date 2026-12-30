@@ -8,13 +8,18 @@ build_systemd_image() {
   docker build --quiet --tag "tempestas-check-systemd:$debian_release" - >/dev/null <<DOCKERFILE
 FROM debian:$debian_release
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
+RUN systemctl mask getty@.service getty-static.service autovt@.service console-getty.service
 CMD ["/lib/systemd/systemd"]
 DOCKERFILE
 }
 
-# Without dbus, a privileged container's systemd takes over this machine's own terminals.
-require_dbus_in_systemd_image() {
-  docker run --rm "tempestas-check-systemd:$1" test -x /usr/bin/dbus-daemon
+# Without dbus, or with a getty to start, a privileged container's systemd takes over this machine's own terminals.
+require_image_leaves_terminals_alone() {
+  docker run --rm "tempestas-check-systemd:$1" bash -euo pipefail -c '
+    test -x /usr/bin/dbus-daemon
+    for unit in getty@ getty-static autovt@ console-getty; do
+      test "$(readlink "/etc/systemd/system/$unit.service")" = /dev/null
+    done'
 }
 
 # Its own cgroup namespace, not the host's: on GitHub's runners systemd never finishes booting in the host's.

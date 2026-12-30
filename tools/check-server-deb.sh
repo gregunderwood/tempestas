@@ -16,6 +16,7 @@ build_systemd_image() {
   docker build --quiet --tag "$IMAGE" - >/dev/null <<DOCKERFILE
 FROM debian:$DEBIAN_RELEASE
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
+RUN systemctl mask getty@.service getty-static.service autovt@.service console-getty.service
 CMD ["/lib/systemd/systemd"]
 DOCKERFILE
 }
