@@ -264,20 +264,37 @@ the leader's login can do, so the node holds these lines itself:
   claimed line passes through its failsafe level, not only those the change touches. As after a
   node reboot, a device whose `rulesEnabled` is off stays there: adding a fan line turns off a
   heater run by hand whose failsafe is 0. The leader's confirmation has to say so.
+- **Its boot file is written by a root helper that trusts nobody.** From contract 1.8 a
+  configuration may carry `boardSettings`, I2C and the 1-wire pin, and every claimed line's failsafe
+  level goes into `/boot/firmware/config.txt` beside them. The agent cannot write that file: it
+  leaves a request that names only the action, and `tempestas-board-settings` reads the saved
+  configuration, which the agent's user owns, as untrusted input and checks it again. It writes
+  `dtparam=i2c_arm=on`, `dtoverlay=w1-gpio,gpiopin=<pin>` and `gpio=<pin>=op,dh` or `op,dl`, between
+  its own markers at the end of the file, and keeps every other byte. It refuses, changing nothing,
+  a pin off the header, a bus on a claimed line, a line with no level, damaged or repeated markers,
+  and any line set by hand that disagrees or may not hold its level, which it names. A bus set by
+  hand under a filter such as `[pi4]` counts as on, since the filter may match this board. See
+  [the board helper](Infrastructure/Linux%20Agent.md#the-board-helper).
+- **Only a confirmed configuration writes it.** An install, an upgrade and an agent start never do,
+  so a node whose lines were claimed before this release gets its boot levels from one more send. A
+  box configured by `agent.toml` is never written. Every configuration carries the board settings, so
+  the helper compares first: when the file already says all of it, as when only the dead-man changed,
+  it touches neither the file nor its backups, and no reboot is needed.
 - **Lines go to this board's header chip.** The leader names pins, not chips; the agent finds the
   chip behind the 40-pin header (`pinctrl-rp1` on a Pi 5, `pinctrl-bcm2711` on a Pi 4,
   `pinctrl-bcm2835` on a Pi 3 or Zero) and refuses lines on a board where it finds none.
 
 Removing a line from a node's configuration does not make its load safe. The agent stops driving
 it, but the pad keeps its last level until the board restarts, and then takes its power-on
-default, which for BCM 9–27 is a pull-down that energises an active-low relay. Only a firmware
-`gpio=` line in `config.txt` holds such a pin through boot; see [the boot-window hazard](#the-boot-window-hazard).
+default, which for BCM 9–27 is a pull-down that energises an active-low relay. Its firmware
+`gpio=` line in `config.txt` goes with it, so nothing holds the pin through the next boot, and the
+send's confirmation warns of that; see [the boot-window hazard](#the-boot-window-hazard).
 Once it has restarted without the line, the agent clears that line's retained `gpio/state`, so
 no one is shown a level for a relay nothing drives; it clears only lines it no longer claims, and
 touches no pin to do it. That changes what is shown, not the pad.
 
 Only the leader server publishes `config`, and only for `POST /api/nodes/:id/configuration`,
-which names the sensor and lines the operator confirmed and is refused if the server would now
+which names the sensor, lines, dead-man and board settings the operator confirmed and is refused if the server would now
 send anything else. Each line comes from a device, whose failsafe choice has no default, and every
 send is kept with the node's answer in `node_configurations`; see
 [Configuring a node from the web](Infrastructure/Nodes.md#configuring-a-node-from-the-web). The
@@ -290,7 +307,9 @@ with rules off and whether that leaves it on or off; see
 
 ## The boot-window hazard
 
-⚠ **This is the most dangerous property of the physical build and it is not yet mitigated.**
+⚠ **This is the most dangerous property of the physical build. The firmware mitigation is built,
+but it is in force only on a node that was sent its configuration since and has rebooted, and the
+external pull-ups are still needed: nothing holds a line for about the first second after power-on.**
 
 BCM 9–27 default to **pull-down** on the BCM2711. Four of the five relays are **active-LOW**:
 
@@ -312,7 +331,10 @@ has its own input pull-up — **but nobody has measured it.** Measuring it is a 
 Three mitigations, all required, because each covers a window the others do not:
 
 1. **Firmware** — `gpio=12,16,20,21=op,dh` and `gpio=26=op,dl` in `/boot/firmware/config.txt`.
-   VideoCore applies this ~1 s after power-on, before the kernel. Closes the boot window.
+   VideoCore applies this ~1 s after power-on, before the kernel, so it closes the boot window from
+   then on, not that first second. A configuration sent from the node's page writes a line for each
+   claimed device at its failsafe level, and the page says for each whether it is in place. A
+   relay with no device, such as BCM 12, gets none, and still needs its line written by hand.
 2. **Hardware** — external 10 kΩ pull-ups to 3V3 on each active-low relay input. The only
    mitigation that works when no software is running.
 3. **Software** — claim each line with a bias pulling toward its **declared failsafe level**
@@ -346,6 +368,47 @@ Two related deletions, both carried from the old system:
   repeated ignition attempts. It also proves little — a readback verifies the GPIO pad, not the
   relay coil. Replace it with an on-demand `gpio-click <pin>` that refuses hazardous lines by
   default. Same for the old readiness test that claims and writes **BCM 18**, an unmanaged pin.
+
+### Rebooting a node from the web
+
+A reboot opens that window on purpose, so ordering one is guarded like a command that moves a relay:
+
+- **One order, one reboot.** `reboot` is QoS 1 and never retained. The node refuses a retained one,
+  an expired one, one from a controller it is not bound to and any before it is bound. It records the
+  order's id on disk before it asks for the reboot, and never acts on that id again, so a message
+  that is delivered twice or replayed cannot start a loop. The helper keeps the last id too.
+- **Not twice in a row.** The node refuses a reboot within 120 s of its last boot, while an update
+  is being installed, and while its boot file is still to be written.
+- **Only the leader, for a node that can.** The server orders one for an admitted, online node whose
+  hello says `takesReboot`, once at a time, and only the leader server's broker role may publish it.
+- **Only for the boot the person saw.** The order names the boot id the page showed. The server
+  refuses one for an earlier boot, so a page left open cannot restart a board that is back already.
+- **Lines are left as they are.** Nothing is freed first, as freeing a line can energise its relay.
+- **The dead-man does not cover it.** A node's dead-man runs in its agent, which stops with the
+  board. However long it is, that node's own lines go from their boot level, if one is in place, to
+  their failsafe when the agent starts.
+- **The person is told.** The confirmation says so, says the relays are unsupervised until the agent
+  starts, and names each load whose boot level is not in place. It also says what happens when the
+  box is the leader's own: the server, the broker and the page stop with it, and every other node goes
+  without a leader until it is back. Each holds its lines as they are for its own dead-man, 30 s by
+  default and up to 15 minutes, and only then fails them safe. So a node with a long one rides out
+  the reboot, and its loads stay on or off with nobody in control until then.
+- **The leader's own box remembers the order.** It is saved before it is published. As the box goes
+  down the server says `offline` and stops within seconds, which trips no node early, and the server
+  that starts again takes the order up and learns of the reboot from the node's next hello.
+
+**After a roll back**, an agent before contract 1.8 takes no board settings and no reboot from here,
+and the leader sends it neither. It never reads the saved ones, and its lines and dead-man load as
+before; before 1.7 the dead-man is the default too. What the helper wrote stays in `config.txt`,
+which nothing then keeps in step. If a line's failsafe changes on such a node, its boot level is the
+old one until the agent is updated and the configuration sent again, so update it first. The node page
+says so on the Board card and before each send, and names every line whose pin or cut-off level is not
+what the boot file was last given, a removed or moved one too. Two limits:
+
+- **A leader that was itself rolled back cannot warn.** It runs the older code, which knows nothing of
+  boot levels, so a line changed there is a boot level left wrong with no word on any page.
+- **A leader knows only the sends in its own database.** A promoted follower, or a server whose
+  database was rebuilt, cannot warn of levels another one had written.
 
 ## Three layers of run-time protection
 
@@ -965,6 +1028,7 @@ precondition. It also stress-tests the node abstraction against a node that spea
 - A device's polarity or pin assignment changes
 - The auth posture changes, or the system stops being LAN-only
 - A way into a virtual environment, or out of one, is added or closed
-- What a node refuses in a configuration from the leader changes
+- What a node refuses in a configuration from the leader changes, what its board helper may write to
+  the boot file, or when it may reboot
 - What a hub viewer may send to a leader, who the hub lets through, or what the hub may reach on
   the tailnet changes

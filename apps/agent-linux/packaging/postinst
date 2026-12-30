@@ -6,6 +6,8 @@ CONFIG_DIRECTORY=/etc/tempestas
 UNIT=tempestas-agent.service
 ROLLBACK_UNIT=tempestas-agent-update-rollback.service
 PENDING_UPDATE_RECORD=/var/lib/tempestas/agent/pending.json
+BOARD_SETTINGS_FOLDER=/var/lib/tempestas-board
+BOARD_SETTINGS_PATH_UNIT=tempestas-board-settings.path
 
 create_service_user() {
   if ! getent passwd "$SERVICE_USER" >/dev/null; then
@@ -29,6 +31,12 @@ create_config_directory() {
   fi
 }
 
+# Root's folder, so the tempestas user cannot swap what root writes through; only requests/ is its own.
+create_board_settings_folder() {
+  install -d -m 0755 -o root -g root "$BOARD_SETTINGS_FOLDER"
+  install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$BOARD_SETTINGS_FOLDER/requests"
+}
+
 is_systemd_running() {
   [ -d /run/systemd/system ]
 }
@@ -36,6 +44,14 @@ is_systemd_running() {
 # A version that kept failing leaves the unit at its start limit, which refuses even this restart.
 forget_failed_runs() {
   systemctl reset-failed "$UNIT" "$ROLLBACK_UNIT" 2>/dev/null || true
+}
+
+# Before the agent, so the first request it leaves is seen.
+start_board_settings_watcher() {
+  systemctl daemon-reload
+  systemctl enable "$BOARD_SETTINGS_PATH_UNIT" >/dev/null
+  systemctl restart "$BOARD_SETTINGS_PATH_UNIT" ||
+    echo "tempestas-board-settings.path did not start, so this node's page cannot write its boot settings or reboot it." >&2
 }
 
 # A version that cannot start must still install, so the unit's OnFailure can ask for the one before it.
@@ -59,7 +75,9 @@ if [ "$1" = configure ]; then
   create_service_user
   join_hardware_groups
   create_config_directory
+  create_board_settings_folder
   if is_systemd_running; then
+    start_board_settings_watcher
     start_agent
   fi
 fi

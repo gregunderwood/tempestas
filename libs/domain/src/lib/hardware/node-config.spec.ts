@@ -20,3 +20,13 @@ describe('the config topics', () => {
     expect(MQTT_SCHEMAS.nodeConfigResult).toBe('nodeConfigResult/1');
   });
 });
+
+describe('the reboot topic', () => {
+  it('sits under the node and is never retained, so a broker cannot replay a reboot', () => {
+    expect(mqttTopics.reboot('taldain')).toBe(
+      'tempestas/v1/node/taldain/reboot',
+    );
+    expect(mqttQos.reboot).toEqual({ qos: 1, retain: false });
+    expect(MQTT_SCHEMAS.reboot).toBe('reboot/1');
+  });
+});

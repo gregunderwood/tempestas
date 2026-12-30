@@ -8,6 +8,10 @@ from pathlib import Path
 
 # BCM 0 and 1 carry the HAT ID EEPROM; 28 and up are not on the 40-pin header.
 HEADER_PINS = range(2, 28)
+# The first Pis have a 26-pin header, which carries fewer of them.
+SHORT_HEADER_PINS = (2, 3, 4, 7, 8, 9, 10, 11, 14, 15, 17, 18, 22, 23, 24, 25, 27)
+SHORT_HEADER_MODEL = re.compile(r"^Raspberry Pi Model [AB] Rev")
+BOARD_MODEL_FILE = "/proc/device-tree/model"
 I2C_PINS = (2, 3)
 DEFAULT_ONE_WIRE_PIN = 4
 I2C_DEVICE = "/dev/i2c-1"
@@ -25,6 +29,14 @@ ONE_WIRE_REASON = "it carries the 1-wire bus"
 
 
 @dataclass(frozen=True)
+class BusSettings:
+    """The buses the leader asked for, which need a reboot before they are on."""
+
+    is_i2c_on: bool = False
+    one_wire_pin: int | None = None
+
+
+@dataclass(frozen=True)
 class BoardPaths:
     i2c_device: str = I2C_DEVICE
     one_wire_devices: str = ONE_WIRE_DEVICES
@@ -34,14 +46,19 @@ class BoardPaths:
 THIS_BOARD = BoardPaths()
 
 
-def read_reserved_pins(sensor_kind: str, paths: BoardPaths = THIS_BOARD) -> dict[int, str]:
-    """The bus pins in use now, and those the sensor will need once its bus is turned on."""
+def read_reserved_pins(
+    sensor_kind: str, chosen_buses: BusSettings | None = None, paths: BoardPaths = THIS_BOARD
+) -> dict[int, str]:
+    """The bus pins in use now, and those chosen or needed once a bus is turned on."""
+    chosen = chosen_buses or BusSettings()
     reserved: dict[int, str] = {}
-    if Path(paths.i2c_device).exists() or sensor_kind in SENSORS_ON_I2C:
-        for pin in I2C_PINS:
-            reserved[pin] = I2C_REASON
-    if has_one_wire_master(paths.one_wire_devices) or sensor_kind in SENSORS_ON_ONE_WIRE:
+    if Path(paths.i2c_device).exists() or sensor_kind in SENSORS_ON_I2C or chosen.is_i2c_on:
+        reserved.update(dict.fromkeys(I2C_PINS, I2C_REASON))
+    needs_the_boot_files_pin = sensor_kind in SENSORS_ON_ONE_WIRE and chosen.one_wire_pin is None
+    if has_one_wire_master(paths.one_wire_devices) or needs_the_boot_files_pin:
         reserved[read_one_wire_pin(paths.boot_config_files)] = ONE_WIRE_REASON
+    if chosen.one_wire_pin is not None:
+        reserved[chosen.one_wire_pin] = ONE_WIRE_REASON
     return reserved
 
 
@@ -89,8 +106,26 @@ def read_following_gpio_pin(following_lines: list[str]) -> int:
     return DEFAULT_ONE_WIRE_PIN
 
 
-def explain_pin_refusal(pin: int, reserved_pins: dict[int, str]) -> str | None:
+def read_board_model(model_file: str = BOARD_MODEL_FILE) -> str | None:
+    try:
+        # The device tree ends its strings with a NUL.
+        return Path(model_file).read_text(errors="replace").rstrip("\0\n") or None
+    except OSError:
+        return None
+
+
+def list_header_pins(model: str | None) -> tuple[int, ...]:
+    if model is not None and SHORT_HEADER_MODEL.match(model):
+        return SHORT_HEADER_PINS
+    return tuple(HEADER_PINS)
+
+
+def explain_pin_refusal(
+    pin: int, reserved_pins: dict[int, str], header_pins: tuple[int, ...] = tuple(HEADER_PINS)
+) -> str | None:
     if pin not in HEADER_PINS:
         return f"BCM {pin} is not a GPIO on the 40-pin header (BCM 2 to 27)"
+    if pin not in header_pins:
+        return f"BCM {pin} is not on this board's 26-pin header"
     reason = reserved_pins.get(pin)
     return f"BCM {pin}: {reason}" if reason else None

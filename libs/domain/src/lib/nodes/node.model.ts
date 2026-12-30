@@ -1,3 +1,8 @@
+import type {
+  BoardReport,
+  BoardSettings,
+  OrderedReboot,
+} from './board-settings.model';
 import type { NodeConfigurationSummary } from './node-configuration.model';
 import type { NodeConfigSensor } from '../hardware/mqtt-contract';
 import type { NodeUpdateSummary } from './node-update.model';
@@ -80,6 +85,9 @@ export interface Node {
   availableUpdate: string | null;
   updateSummary: NodeUpdateSummary;
   configuration: NodeConfigurationSummary;
+  /** What the node's board last reported; null for one that reports none, as a MicroPython node. */
+  board: BoardReport | null;
+  lastReboot: OrderedReboot | null;
   capabilities: NodeCapabilities;
   zoneId: string | null;
   deviceCount: number;
@@ -108,6 +116,8 @@ interface HumanOwnedNodeFields {
   sensorSettings?: NodeConfigSensor | null;
   /** Whole seconds the node holds its relays with no controller, sent as above; null clears it to the agent's default. */
   deadManS?: number | null;
+  /** I2C and 1-wire, sent with the configuration and in force after a reboot. */
+  boardSettings?: BoardSettings;
 }
 
 export type AdmitNodePayload = HumanOwnedNodeFields;

@@ -7,12 +7,13 @@ import logging
 import os
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
 from . import contract
-from .board import explain_pin_refusal
+from .board import HEADER_PINS, I2C_PINS, BusSettings, explain_pin_refusal
+from .board_requests import BOARD_SETTINGS_KEY, is_request_id
 from .config import (
     REMOVED_LINES_KEY,
     SAVED_DEADMAN_KEY,
@@ -42,6 +43,7 @@ SENSOR_NUMBER_FIELDS = {
 SENSOR_FIELDS = {"kind", "sensorId", "probes", *SENSOR_NUMBER_FIELDS}
 LINE_FIELDS = {"pin", "failsafe"}
 PROBE_FIELDS = {"rom", "sensorId"}
+BOARD_SETTINGS_FIELDS = {"isI2cOn", "oneWirePin"}
 
 
 class SettingsRefused(ValueError):
@@ -62,6 +64,7 @@ class NodeConfigVerdict:
     document: dict = field(default_factory=dict)
     sensor: SensorConfig | None = None
     gpio: GpioConfig | None = None
+    bus_settings: BusSettings | None = None
     deadman_s: float | None = None
 
 
@@ -73,9 +76,11 @@ def judge_node_config(
     takes_settings_from_leader: bool,
     current_config: AgentConfig,
     is_simulated: bool,
-    read_reserved_pins: Callable[[str], dict[int, str]],
+    read_reserved_pins: Callable[[str, BusSettings | None], dict[int, str]],
     header_chip_label: str | None,
     now: datetime,
+    header_pins: tuple[int, ...] = tuple(HEADER_PINS),
+    can_write_board_settings: bool = False,
 ) -> NodeConfigVerdict:
     delivery = judge_delivery(payload, is_retained, bound_controller, now)
     if not delivery.is_accepted:
@@ -87,11 +92,12 @@ def judge_node_config(
             "or it runs without --saved-config",
         )
     try:
-        document = build_settings_document(delivery, header_chip_label)
+        bus_settings = read_bus_settings(delivery, header_pins, can_write_board_settings)
+        document = build_settings_document(delivery, header_chip_label, bus_settings)
     except SettingsRefused as error:
         return build_refusal(delivery, str(error))
-    reserved_pins = read_reserved_pins(document["sensor"]["kind"])
-    refused_pins = find_refused_pins(delivery.body["lines"], reserved_pins)
+    reserved_pins = read_reserved_pins(document["sensor"]["kind"], bus_settings)
+    refused_pins = find_refused_pins(delivery.body["lines"], reserved_pins, header_pins)
     if refused_pins:
         refusal = build_refusal(delivery, "it names pins this node will not claim")
         return replace(refusal, refused_pins=refused_pins)
@@ -100,7 +106,14 @@ def judge_node_config(
         deadman_s = read_leader_deadman(document)
     except ConfigError as error:
         return build_refusal(delivery, str(error))
-    return replace(delivery, document=document, sensor=sensor, gpio=gpio, deadman_s=deadman_s)
+    return replace(
+        delivery,
+        document=document,
+        sensor=sensor,
+        gpio=gpio,
+        bus_settings=bus_settings,
+        deadman_s=deadman_s,
+    )
 
 
 def judge_delivery(
@@ -136,19 +149,61 @@ def is_number_of_type(value, number_types: tuple[type, ...]) -> bool:
     return isinstance(value, number_types) and not isinstance(value, bool)
 
 
-def build_settings_document(delivery: NodeConfigVerdict, header_chip_label: str | None) -> dict:
+def read_bus_settings(
+    delivery: NodeConfigVerdict, header_pins: tuple[int, ...], can_write_board_settings: bool
+) -> BusSettings | None:
+    """None when the leader names no board settings, and the boot file is then left alone."""
+    settings = delivery.body.get("boardSettings")
+    if settings is None:
+        return None
+    if not isinstance(settings, dict):
+        raise SettingsRefused("boardSettings is not an object")
+    refuse_unknown_fields("boardSettings", settings, BOARD_SETTINGS_FIELDS)
+    if not can_write_board_settings:
+        raise SettingsRefused("this node has no helper that can write its boot settings")
+    if not is_request_id(delivery.command_id):
+        raise SettingsRefused("the configuration's id cannot name a request to the helper")
+    is_i2c_on, one_wire_pin = settings.get("isI2cOn"), settings.get("oneWirePin")
+    if not isinstance(is_i2c_on, bool):
+        raise SettingsRefused("boardSettings isI2cOn is not true or false")
+    refuse_unusable_one_wire_pin(one_wire_pin, is_i2c_on, header_pins)
+    return BusSettings(is_i2c_on, one_wire_pin)
+
+
+def refuse_unusable_one_wire_pin(
+    one_wire_pin, is_i2c_on: bool, header_pins: tuple[int, ...]
+) -> None:
+    if one_wire_pin is None:
+        return
+    if not is_number_of_type(one_wire_pin, (int,)) or one_wire_pin not in header_pins:
+        raise SettingsRefused(
+            f"1-wire pin {json.dumps(one_wire_pin)} is not a GPIO on this board's header"
+        )
+    if is_i2c_on and one_wire_pin in I2C_PINS:
+        raise SettingsRefused(f"BCM {one_wire_pin} cannot carry both I2C and 1-wire")
+
+
+def build_settings_document(
+    delivery: NodeConfigVerdict,
+    header_chip_label: str | None,
+    bus_settings: BusSettings | None = None,
+) -> dict:
     """The contract's camelCase settings as the agent.toml-shaped document the agent loads."""
     body = delivery.body
     gpio_section = build_gpio_section(body.get("lines"))
     if gpio_section["lines"]:
         gpio_section["chip_label"] = require_header_chip_label(header_chip_label)
-    return {
+    document = {
         "config_revision": delivery.revision,
         "config_id": delivery.command_id,
         "sensor": build_sensor_section(body.get("sensor")),
         "gpio": gpio_section,
         **build_deadman_entry(body),
     }
+    if bus_settings is None:
+        return document
+    # A key of its own at the top: an older agent, after a rollback, skips one it does not know.
+    return {**document, BOARD_SETTINGS_KEY: asdict(bus_settings)}
 
 
 def build_deadman_entry(body: dict) -> dict:
@@ -230,12 +285,16 @@ def refuse_unknown_fields(name: str, value: dict, known_fields: set[str]) -> Non
         raise SettingsRefused(f"{name} has unknown fields: {', '.join(unknown)}")
 
 
-def find_refused_pins(lines: list[dict], reserved_pins: dict[int, str]) -> list[dict]:
+def find_refused_pins(
+    lines: list[dict],
+    reserved_pins: dict[int, str],
+    header_pins: tuple[int, ...] = tuple(HEADER_PINS),
+) -> list[dict]:
     refused: list[dict] = []
     seen: set[int] = set()
     for line in lines:
         pin = line["pin"]
-        reason = explain_pin_refusal(pin, reserved_pins)
+        reason = explain_pin_refusal(pin, reserved_pins, header_pins)
         if reason is None and pin in seen:
             reason = f"BCM {pin} is named by more than one line"
         seen.add(pin)

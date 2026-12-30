@@ -34,6 +34,7 @@ readonly CHECKOUT="${PTAH_CHECKOUT:?$USAGE}"
 readonly WORK_DIR="${PTAH_WORK_DIR:?$USAGE}"
 readonly SIDE="${PTAH_SIDE:?$USAGE}"
 readonly PULL_REQUEST="${PTAH_PULL_REQUEST:?$USAGE}"
+readonly CONFIGURED_NODE="sim-pi"
 readonly CALIBRATED_NODE="sim-pi"
 readonly CALIBRATED_SENSOR="scd4x-0"
 readonly CALIBRATED_TEMPERATURE_OFFSET="-0.3"
@@ -85,6 +86,7 @@ set_up_app() {
   admit_simulated_nodes
   create_devices_on_simulated_pins
   make_spare_relay_the_lights
+  choose_cut_off_states
   wait_for_readings_and_rules_cycle
   calibrate_one_sensor
   apply_frost_protection
@@ -100,6 +102,7 @@ serve_app() {
   SERVER_PORT="$SERVING_PORT"
   start_server "$SIDE-serving"
   wait_for_readings_and_rules_cycle
+  claim_configured_lines
   switch_lights_on_when_asked
   leave_boxes_waiting
   start_web "$SIDE"
@@ -167,6 +170,48 @@ make_spare_relay_the_lights() {
   curl -sf -X PUT "http://127.0.0.1:$SERVER_PORT/api/devices/$lights_id" -H 'Content-Type: application/json' \
     -d "{\"name\":\"$LIGHTS_NAME\",\"role\":\"lights\",\"zoneId\":\"$zone_id\",\"rulesEnabled\":false}" >/dev/null ||
     fail "could not make $LIGHTS_NODE's pin $LIGHTS_PIN the $LIGHTS_NAME"
+}
+
+choose_cut_off_states() {
+  say "Choosing off while cut off for each of $CONFIGURED_NODE's devices"
+  run_api_steps '
+    const devices = await request("GET", "devices");
+    for (const device of devices.filter((candidate) => candidate.nodeId === slug)) {
+      await request("PUT", `devices/${device.id}`, { isOnWhenCutOff: false });
+    }' || fail "could not choose what $CONFIGURED_NODE's devices do while cut off"
+}
+
+# Sent to the serving server's node, since the fake driver forgets its settings with the server.
+claim_configured_lines() {
+  say "Sending $CONFIGURED_NODE its configuration, so it claims its lines"
+  run_api_steps '
+    const node = (await request("GET", "nodes")).find((candidate) => candidate.slug === slug);
+    const { sensor, lines, boardSettings } = node.configuration;
+    await request("POST", `nodes/${node.id}/configuration`, {
+      sensor,
+      lines: lines.map(({ pin, failsafe }) => ({ pin, failsafe })),
+      ...(boardSettings ? { boardSettings } : {}),
+    });' || fail "could not send $CONFIGURED_NODE its configuration"
+}
+
+run_api_steps() {
+  local steps=$1
+  node -e '
+    const [origin, slug, steps] = process.argv.slice(1);
+    const request = async (method, path, body) => {
+      const response = await fetch(`${origin}/api/${path}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+      return response.json();
+    };
+    const AsyncFunction = (async () => {}).constructor;
+    new AsyncFunction("request", "slug", steps)(request, slug).catch((error) => {
+      console.error(error.message);
+      process.exit(1);
+    });' "http://127.0.0.1:$SERVER_PORT" "$CONFIGURED_NODE" "$steps"
 }
 
 # SHOWCASE_LIGHTS_ON=1 switches them on once the serving server's nodes have said hello, since a node boots with its pins off.

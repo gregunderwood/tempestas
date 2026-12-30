@@ -64,6 +64,9 @@ tool is downloaded.
 /usr/lib/tempestas/agent/vendor/                   paho-mqtt and smbus2
 /usr/lib/systemd/system/tempestas-agent.service    the unit
 /usr/lib/systemd/system/tempestas-agent-update-rollback.service  asks for the previous version when an apt update cannot start
+/usr/lib/systemd/system/tempestas-board-settings.path     watches for a boot setting or a reboot the agent asks for
+/usr/lib/systemd/system/tempestas-board-settings.service  the root helper that carries it out
+/usr/lib/modules-load.d/tempestas-agent.conf       loads i2c-dev, without which I2C has no /dev/i2c-1
 /usr/share/doc/tempestas-agent/agent.example.toml  the config to start from
 ```
 
@@ -83,6 +86,12 @@ install says so.
   the agent cannot read stops it rather than starting it bare. A purge removes the saved
   configuration; a remove keeps it. The unit has `ConditionPathExists` on `agent.env` only, so until
   the box has a login it is skipped, not failed, and the install still succeeds.
+- **It never writes the boot file.** Installing or upgrading leaves `/boot/firmware/config.txt` as it
+  is; only a configuration a person confirmed on the node's page changes it, through
+  [the board helper](Linux%20Agent.md#the-board-helper). The install creates
+  `/var/lib/tempestas-board` for it, root's, with a `requests` folder only the `tempestas` user may
+  write. A remove stops the helper and a purge deletes that folder, but both leave the boot file's
+  block, since the relays still need their boot levels until somebody unwires them.
 - **One package for every Pi.** It is `Architecture: all`, because paho-mqtt and smbus2 are pure
   Python and ride inside it, and the build fails if a vendored file is compiled. Bundling them is
   deliberate: bookworm's `python3-paho-mqtt` is 1.6, too old for the agent's 2.1, and trixie's
@@ -134,7 +143,7 @@ sudo mosquitto_ctrl $admin createRole tempestas-node-$node
 for topic in hello status 'sensor/+/sample' gpio/result 'gpio/state/+' alarm update/status config/result; do
   sudo mosquitto_ctrl $admin addRoleACL tempestas-node-$node publishClientSend "tempestas/v1/node/$node/$topic" allow
 done
-for topic in node/$node/gpio/set node/$node/control/heartbeat node/$node/update node/$node/config server/status server/hello-request; do
+for topic in node/$node/gpio/set node/$node/control/heartbeat node/$node/update node/$node/config node/$node/reboot server/status server/hello-request; do
   sudo mosquitto_ctrl $admin addRoleACL tempestas-node-$node subscribeLiteral "tempestas/v1/$topic" allow
 done
 sudo mosquitto_ctrl $admin addClientRole $node tempestas-node-$node

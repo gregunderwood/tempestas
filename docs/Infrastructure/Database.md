@@ -62,12 +62,22 @@ its hello last named, both null when it runs none. `config_id` is what ties the 
 `node_configurations`, since each database numbers its own revisions. `settings_problem` is its
 last `SETTINGS_NOT_APPLIED`. See [Nodes](Nodes.md#configuring-a-node-from-the-web).
 
+`board` (jsonb) is what the node last reported of its board, or null for one that reports none, and
+`board_settings` (jsonb) the I2C and 1-wire choice a person made for it. See
+[Nodes](Nodes.md#its-board-and-rebooting-it).
+
 ### `node_configurations`
 
 Every configuration sent to a node, keyed by the command's `id`: the revision, the sensor and lines
-sent, `dead_man_s` (null when it carried none), and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
+sent, `dead_man_s` and `board_settings` (each null when it carried none), and the outcome (`sent`, `accepted`, `refused` with its reason and `refused_pins`, or
 `no-answer`) with when it was sent and answered. `UNIQUE (node_id, revision)`, and it cascades
 with its node. Kept whole, never pruned: a node gains a row only when a person confirms a send.
+
+### `node_reboots`
+
+Every reboot ordered, keyed by the command's `id`, with when it was ordered and the kernel boot id
+the node had then. How it went is read from the node's `board` rather than stored. It cascades with
+its node.
 
 ### `devices`
 

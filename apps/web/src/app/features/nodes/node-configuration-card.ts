@@ -20,6 +20,7 @@ import {
   type NodeConfigurationRequest,
   type NodeConfigurationSend,
 } from '@tempestas/domain';
+import { listBoardChanges } from './node-board-view';
 import {
   describeHoldTimeInForce,
   describeHoldTimeNote,
@@ -43,6 +44,7 @@ import {
   listRunsWhileUnclaimedNames,
   runsSettingsFromElsewhere,
 } from './node-configuration-view';
+import { StrandedBootLevels } from './stranded-boot-levels';
 
 interface PendingConfirmation {
   nodeId: string;
@@ -59,6 +61,7 @@ export const SHOWN_SEND_COUNT = 5;
     MatButtonModule,
     MatCardModule,
     MatProgressBarModule,
+    StrandedBootLevels,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -154,10 +157,14 @@ export const SHOWN_SEND_COUNT = 5;
                 @for (change of lineChanges(); track change.pin) {
                   <li>{{ describeLineChange(change) }}</li>
                 }
+                @for (change of boardChanges(); track change) {
+                  <li>{{ change }}</li>
+                }
                 @if (holdTimeSend(); as holdTime) {
                   <li>{{ holdTime }}</li>
                 }
               </ul>
+              <temp-stranded-boot-levels [node]="node()" />
               @if (unusedHoldTime(); as unused) {
                 <p class="caution">{{ unused }}</p>
               }
@@ -377,7 +384,10 @@ export class NodeConfigurationCard {
     describeUnusedHoldTime(this.summary()),
   );
   protected readonly runsWhileUnclaimedNames = computed(() =>
-    listRunsWhileUnclaimedNames(this.summary()),
+    listRunsWhileUnclaimedNames(this.summary(), this.node().board),
+  );
+  protected readonly boardChanges = computed(() =>
+    listBoardChanges(this.summary(), this.node().board),
   );
   protected readonly rulesOffHolds = computed(() =>
     findRulesOffHolds(this.summary(), this.devices()),

@@ -1,0 +1,40 @@
+# Started by tempestas-board-settings.path when the tempestas user leaves a request; see docs/Infrastructure/Packages.md.
+
+[Unit]
+Description=Write the Pi's boot settings, or reboot it, as the tempestas agent asked
+Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md
+# Every run takes its request away first; a start limit would leave the watcher failed.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -m tempestas_agent.apply_board_settings
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/usr/lib/tempestas/agent
+TimeoutStartSec=2min
+StandardOutput=journal
+StandardError=journal
+
+ProtectSystem=strict
+# "-" because a box that is not a Pi has no /boot/firmware.
+ReadWritePaths=-/boot/firmware -/var/lib/tempestas-board
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+NoNewPrivileges=yes
+# The requests and the saved settings belong to the tempestas user, in folders only it may enter.
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+SystemCallFilter=@system-service
+UMask=0022
