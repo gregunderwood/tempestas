@@ -160,7 +160,8 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
 ### Next, in this order
 
 1. **Test each failsafe** ([#253](https://github.com/gregunderwood/tempestas/issues/253)): its relay
-   lines are claimed, a device per load, so what is left is to check each level by stopping the agent.
+   lines are claimed, a device per load, so what is left is to check each level by stopping the agent,
+   and to make a refusal happen and see the node page name each refused pin.
    Stopping the agent needs `sudo` and someone at the box. The CO₂ channel, BCM 16, is claimed
    too: a device whose cut-off level is off (the relay de-energised, its active-low pin high) with
    its rules turned off, so no zone CO₂ rule can drive it. It gets the same stop-the-agent test as

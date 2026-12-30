@@ -351,7 +351,8 @@ A line is unclaimed during the **entire boot window**, **every crash-restart gap
 being commanded on with nothing supervising it.
 
 That was the old wiring, on the board that is now taldain's. Its BCM 16 drives nothing today: the
-burner is on elantris's BCM 5, which defaults to pull-up. The hazard stays for any load on these pins.
+burner is on elantris's BCM 5. That pin resets to pull-up, so on elantris's active-low board the burner's
+relay rests off, held only by the Pi's weak internal pull-up. The hazard stays for any load on these pins.
 
 The old system ran a year like this. The likely reason nothing happened is that the relay board
 has its own input pull-up — **but nobody has measured it.** Measuring it is a gating step.
