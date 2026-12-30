@@ -18,6 +18,7 @@ require_dbus_in_systemd_image() {
 }
 
 # Its own cgroup namespace, not the host's: on GitHub's runners systemd never finishes booting in the host's.
+# Any further arguments are docker's own, such as --hostname.
 boot_systemd_container() {
   local container="$1" debian_release="$2" shared_folder="$3" mount_point="$4"
   shift 4

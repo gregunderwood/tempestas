@@ -227,13 +227,61 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
   folders, then checks that none of it is left. It refuses to purge when apt would take a package
   its lists do not name. The OS, the network, SSH and sudo stay, and so does any other package. It
   is safe to run again on a blank or half-purged box. What it clears is listed at the top of
-  [../tools/demo-box/purge-on-box.sh](../tools/demo-box/purge-on-box.sh). Stopping the agent lets
-  go of its GPIO lines, so disconnect every load first.
+  [../tools/demo-box/purge-on-box.sh](../tools/demo-box/purge-on-box.sh). A stopped agent leaves
+  each relay at its last level until the board restarts, and its pin's power-on level can switch the
+  relay on, so disconnect every load first.
 
 ```bash
 tools/demo-box/purge-box.sh taldain         # what it would take away
 tools/demo-box/purge-box.sh --yes taldain   # purge, then check it is blank
 ```
+
+### Purging a hand-deployed box
+
+elantris was set up by hand and its card can't be reached, so it is cleared in place. It is not a
+dev box, and the plain purge refuses it. `--hand-deployed` is for the boxes `purge-box.sh` names in
+`HAND_DEPLOYED_BOXES` and no other: today elantris and the rehearsal container.
+
+```bash
+tools/demo-box/purge-box.sh --hand-deployed elantris    # what it would take away, and what it keeps
+tools/demo-box/purge-box.sh --hand-deployed --yes \
+  --dump <file> --dump-in-s3 s3://<bucket>/<key> elantris
+```
+
+- **It takes the hand deploy too**, listed at the top of
+  [../tools/demo-box/purge-hand-deployed-on-box.sh](../tools/demo-box/purge-hand-deployed-on-box.sh):
+  `~/tempestas`, the hand-installed units and their drop-ins, `/usr/local/lib/tempestas`, the
+  deploy's sudo rule, the `node` and `npm` links, and the leftovers in the login's home, by name.
+- **It asks for the login's password**, on the terminal, since the box has no passwordless sudo.
+- **It refuses without the database dump.** The dump must be a whole one on this machine, which it
+  reads to its end with Docker's `postgres:17`, and the same bytes in S3; and it must be the box's
+  newest backup, under a day old. Once the database is gone from a purge cut short, a rerun says it
+  can no longer compare the dump with the box, and still needs both copies.
+- **It refuses while a relay is on**, reading each line in the agent's `agent.toml` with `pinctrl`,
+  again after the server stops, and again after the agent stops. If a relay came on in between, or
+  the purge ends there for any other reason, it starts again whichever of the two was running, says
+  whether each started, and deletes nothing. A high pin counts as off, so a box may be added to the
+  list only if its relay board is active-low.
+- **It refuses if PostgreSQL holds any other database**, or if apt would take any other package.
+- **Then it asks for the box's name**, typed, and checks at the end that the box is blank.
+
+The owner's steps for elantris, in order, are in
+[Rebuilding the greenhouse](Rebuilding%20the%20greenhouse.md#purging-elantris-in-place).
+
+**Rehearse it on a container, never on a real box.**
+[../tools/check-hand-deployed-purge.sh](../tools/check-hand-deployed-purge.sh) runs every rehearsal
+in [../tools/demo-box/rehearse-hand-deployed-purge.sh](../tools/demo-box/rehearse-hand-deployed-purge.sh)
+on throwaway containers laid out like elantris, and the Gate workflow runs it. To record the clip:
+
+```bash
+tools/demo-box/rehearse-hand-deployed-purge.sh up
+ptah terminal <pr> purge-in-place -- tools/demo-box/rehearse-hand-deployed-purge.sh with-box \
+  ptah typed-session tools/demo-box/purge-hand-deployed-box.steps
+tools/demo-box/rehearse-hand-deployed-purge.sh down
+```
+
+Export the same made-up `REHEARSAL_PASSWORD` for each. ptah refuses to record elantris itself, so how
+its own clip is made is left to [#431](https://github.com/gregunderwood/tempestas/issues/431).
 
 ### A hub demo through a tunnel
 

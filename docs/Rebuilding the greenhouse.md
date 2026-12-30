@@ -200,6 +200,49 @@ starts with a clean history, and a dump of the old database is kept on the lapto
 Copy its `/etc/tempestas` files off the box too, and remove it from the hub. Importing the grow's
 history is for later.
 
+### Purging elantris in place
+
+The purge ([#425](https://github.com/gregunderwood/tempestas/issues/425)) leaves the box where a
+freshly flashed card would, and still reachable. It has been rehearsed only on a container; nothing
+has run on elantris yet. What it takes, keeps and refuses is in
+[[Showcase#Purging a hand-deployed box]]. In order:
+
+1. **Disconnect the loads, or see that they are off.** The purge refuses while a relay is on.
+2. **Remove elantris from the hub** ([#421](https://github.com/gregunderwood/tempestas/issues/421)).
+3. **Take a fresh backup:** `ssh elantris sudo -n systemctl start tempestas-backup.service`.
+4. **Copy it to the laptop.** Only root can read it on the box, so it goes through the login's
+   `backups` folder, which the purge deletes:
+
+   ```bash
+   ssh -t elantris 'sudo sh -c "cat \$(ls /var/backups/tempestas/*.dump | tail -n 1) > backups/newest.dump"'
+   scp elantris:backups/newest.dump elantris.dump
+   ```
+
+5. **Copy it to S3**, to a private bucket and never the PR media's, which is public:
+   `aws s3 cp elantris.dump s3://<bucket>/<key>`.
+6. **Copy `/etc/tempestas` off the box.** Its files hold credentials, so keep them private and out
+   of the repository:
+
+   ```bash
+   ssh -t elantris 'sudo sh -c "umask 077 && tar -C /etc -cf backups/settings.tar tempestas && chown gunderwood: backups/settings.tar"'
+   scp elantris:backups/settings.tar .
+   ```
+
+   Copy `~/tempestas/soak` too if its sensor logs matter: they are not in the database dump.
+
+7. **Read the plain run's list:** `tools/demo-box/purge-box.sh --hand-deployed elantris`.
+8. **Purge it**, within a day of the backup:
+   `tools/demo-box/purge-box.sh --hand-deployed --yes --dump elantris.dump --dump-in-s3 s3://<bucket>/<key> elantris`.
+   If the connection drops part-way, run the same command again: it finishes what is left.
+9. **Restart it** with `ssh -t elantris sudo reboot`, and check that it answers over SSH.
+
+> [!warning] Nothing drives elantris's relays from step 8 until it joins taldain
+> When the agent stops, BCM 4, 5 and 6 hold their last level, which the purge has checked is off.
+> From the restart they are inputs resting pulled up, which on this active-low board is off too, but
+> only by the Pi's weak internal pull-up ([[Hardware]]). The CO₂ burner on BCM 5 is also the night
+> heater, so the greenhouse has neither CO₂ nor that heat until elantris joins. Any node still on
+> elantris's system loses its leader and broker, and fails to its failsafe level.
+
 ## Stage 4: braize, the crawlspace
 
 braize cannot install from apt, so its credential from "Add box" is carried to the Pico over USB.
