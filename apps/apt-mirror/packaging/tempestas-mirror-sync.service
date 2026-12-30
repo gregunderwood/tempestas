@@ -3,6 +3,8 @@ Description=tempestas mirror: fetch, check and serve the newest signed release
 Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Apt%%20Mirror.md
 Wants=network-online.target
 After=network-online.target
+# Nothing restarts it in a loop, and a start limit would silently drop a Sync now.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
