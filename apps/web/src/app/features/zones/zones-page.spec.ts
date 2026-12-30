@@ -13,7 +13,7 @@ import {
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
-import { FOLLOWER_NOTICE } from '../../shared/leadership';
+import { describeFollowing } from '../../shared/leadership';
 import {
   createFakeRealtime,
   pushDevice,
@@ -176,6 +176,8 @@ function countFollowerNotices(page: HTMLElement): number {
   return (page.textContent ?? '').split(FOLLOWER_NOTICE).length - 1;
 }
 
+const FOLLOWER_NOTICE = describeFollowing('the leader');
+
 const FROST_PROTECTION_APPLIED: ZoneRuleChange = {
   id: 'change-1',
   zoneId: 'z-pump',
@@ -305,6 +307,25 @@ describe('ZonesPage', () => {
     pushDevice(realtime, { ...burner, isOn: false });
     render();
     expect(findUnruled()).toBeUndefined();
+  });
+
+  it("sends a follower's reader to the leader to switch a device with no rule", () => {
+    const burner = device({
+      id: 'd-burner',
+      name: 'CO2 burner',
+      role: DeviceRole.Co2Generator,
+      isOn: true,
+    });
+    const { page, realtime, render } = renderZonesPage({ devices: [burner] });
+    vi.advanceTimersByTime(1);
+    realtime.status.set(statusWhile(false));
+    render();
+
+    const unruled = page.querySelector('[aria-label="Devices with no rule"]');
+    expect(unruled?.textContent).toContain(
+      "Switch one on the leader's Devices page.",
+    );
+    expect(unruled?.querySelector('a')).toBeNull();
   });
 
   it('reads the rule changes again when a push moves the zone on', () => {
@@ -448,7 +469,7 @@ describe('ZonesPage', () => {
     realtime.status.set(statusWhile(false));
     vi.advanceTimersByTime(61_000);
     render();
-    expect(page.textContent).toContain(`${FOLLOWER_NOTICE}.`);
+    expect(page.textContent).toContain(FOLLOWER_NOTICE);
     expect(alertText(page)).toBeUndefined();
   });
 
@@ -456,7 +477,7 @@ describe('ZonesPage', () => {
     const { page, realtime, render } = renderZonesPage({ firstCycle: null });
     realtime.status.set(statusWhile(false));
     render();
-    expect(page.textContent).toContain(`${FOLLOWER_NOTICE}.`);
+    expect(page.textContent).toContain(FOLLOWER_NOTICE);
     expect(alertText(page)).toBeUndefined();
   });
 

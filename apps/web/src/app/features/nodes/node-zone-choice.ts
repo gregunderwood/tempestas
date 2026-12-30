@@ -10,6 +10,8 @@ const DROPPED_READINGS: Record<NodeStatus, string | null> = {
   [NodeStatus.Admitted]: null,
 };
 
+const UNRECORDED_ON_FOLLOWER = 'this controller does not record its readings.';
+
 export function labelZoneChoice(zone: Zone): string {
   return `${zone.displayName} (${zone.slug})`;
 }
@@ -52,7 +54,10 @@ export function describeZoneMove(
   return `Its readings stop counting for ${currentName}'s rules and count for ${chosenName}'s from their next run.`;
 }
 
-export function describeReadingsUse(node: Node): string {
+export function describeReadingsUse(node: Node, isFollower: boolean): string {
+  if (isFollower && node.status !== NodeStatus.Admitted) {
+    return UNRECORDED_ON_FOLLOWER;
+  }
   const dropped = DROPPED_READINGS[node.status];
   if (dropped !== null) return dropped;
   return node.zoneId === null

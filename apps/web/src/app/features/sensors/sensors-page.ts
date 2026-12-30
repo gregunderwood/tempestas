@@ -25,6 +25,7 @@ import { injectLiveNodes } from '../../core/live-nodes';
 import { injectLiveReadings } from '../../core/live-readings';
 import { injectLiveSource } from '../../core/live-source';
 import { RealtimeService } from '../../core/realtime.service';
+import { FollowerNotice } from '../../shared/follower-notice';
 import { isFollowing } from '../../shared/leadership';
 import { CalibrationFlow } from './calibration-flow';
 import {
@@ -51,9 +52,11 @@ import {
     MatFormFieldModule,
     MatInputModule,
     CalibrationFlow,
+    FollowerNotice,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <temp-follower-notice />
     <mat-card appearance="outlined">
       <mat-card-header>
         <mat-card-title>Sensors</mat-card-title>

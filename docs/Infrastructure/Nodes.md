@@ -44,6 +44,11 @@ WiFi must not be able to inject a temperature reading that starts a combustion b
 be believed again — and unlike deleting it, a `hello` cannot bring it back, because **a hello never
 moves status**.
 
+Every human change here is made on the leader. A follower's server refuses admit, disable, edit, remove
+and the rest with `409 CONTROLLER_IS_FOLLOWER`; see
+[Multi-Controller](../Multi-Controller.md#a-followers-server-refuses-every-change). Admission is not
+copied between boxes yet, so a follower records only the nodes already admitted in its own database.
+
 **One kind of new node skips `pending`**: a box added with
 [Add box](../Web%20App.md#adding-a-box), whose one-time code this leader exchanged for its broker
 login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone

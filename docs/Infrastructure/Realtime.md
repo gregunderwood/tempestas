@@ -128,7 +128,9 @@ The zones page also flags any evaluation more than a minute old.
 restart, so a follower publishes its status at boot rather than after its first ten-second tick:
 until then a reconnecting browser would keep the old leader's status. A leader does not, because
 only its first evaluation can say whether a sensor is stale. On a follower the zones page says the
-rules run on the leader instead of flagging an old evaluation.
+rules run on the leader instead of flagging an old evaluation. `leaderName`, sent only by a follower,
+is the host its `MQTT_URL` names, for the pages to say where to make changes; it is left out when
+that host is an address by number or the box itself.
 
 `device:state`, `node:state`, `zone:state`, `calibration:changed` and `boxes:waiting` are
 deliberately **not** replayed. Device, node and zone state are authoritative from `GET /api/devices`, `GET /api/nodes`

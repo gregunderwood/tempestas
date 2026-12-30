@@ -20,7 +20,8 @@ import { injectLiveZoneHistory } from '../../core/live-zone-history';
 import { RealtimeService } from '../../core/realtime.service';
 import { injectServerNow } from '../../core/server-now';
 import { injectCardArrangement } from '../../shared/arrange/card-arrangement';
-import { FOLLOWER_NOTICE, isFollowing } from '../../shared/leadership';
+import { FollowerNotice } from '../../shared/follower-notice';
+import { isFollowing } from '../../shared/leadership';
 import { Pinboard } from '../../shared/pinboard/pinboard';
 import { RelayStatePipe } from '../../shared/relay-state';
 import {
@@ -110,6 +111,7 @@ interface NamedSource {
 @Component({
   selector: 'temp-zones-page',
   imports: [
+    FollowerNotice,
     MatButtonModule,
     MatCardModule,
     RouterLink,
@@ -122,10 +124,8 @@ interface NamedSource {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <temp-follower-notice />
     <div class="page-status" aria-live="polite">
-      @if (isFollower()) {
-        <p class="follower">{{ followerNotice }}.</p>
-      }
       @if (failedSources().length > 0) {
         <p class="alert">
           Could not load the {{ failedSources().join(', ') }}.
@@ -401,9 +401,13 @@ interface NamedSource {
                     </li>
                   }
                 </ul>
-                <p>
-                  Switch one on the <a routerLink="/devices">Devices page</a>.
-                </p>
+                @if (isFollower()) {
+                  <p>Switch one on the leader's Devices page.</p>
+                } @else {
+                  <p>
+                    Switch one on the <a routerLink="/devices">Devices page</a>.
+                  </p>
+                }
               </section>
             }
 
@@ -441,10 +445,6 @@ interface NamedSource {
     </temp-pinboard>
   `,
   styles: `
-    .follower {
-      margin: 0 0 0.75rem;
-      font-weight: 500;
-    }
     .page-actions {
       display: flex;
       justify-content: flex-end;
@@ -757,8 +757,6 @@ export class ZonesPage {
   protected readonly formatDuration = formatDuration;
 
   protected readonly describeZoneSubtitle = describeZoneSubtitle;
-
-  protected readonly followerNotice = FOLLOWER_NOTICE;
 
   protected readonly isFollower = computed(() =>
     isFollowing(this.realtime.status()),

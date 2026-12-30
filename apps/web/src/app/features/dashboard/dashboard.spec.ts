@@ -32,11 +32,12 @@ import {
   minutesAgo,
   pumphouseEvaluation,
 } from '../zones/zone-fixtures';
-import { FOLLOWER_NOTICE } from '../../shared/leadership';
+import { describeFollowing } from '../../shared/leadership';
 import { MINUTES_PER_DAY, MINUTES_PER_HOUR } from '../../shared/time';
 import { Dashboard } from './dashboard';
 import { PERIOD_START_RETRY_MILLISECONDS } from './period-start';
 
+const FOLLOWER_NOTICE = describeFollowing('the leader');
 const DAY_BEGAN = new Date(minutesAgo(6 * MINUTES_PER_HOUR));
 
 function reading(overrides: Partial<Reading> = {}): Reading {
@@ -344,12 +345,12 @@ describe('Dashboard hero', () => {
     );
   });
 
-  it('says when this server only follows', () => {
+  it('says when this server only follows, and where to make changes', () => {
     const { page } = renderDashboard({
-      status: statusOf({ isLeading: false }),
+      status: statusOf({ isLeading: false, leaderName: 'north-leader' }),
     });
     expect(page.querySelector('.hero__state')?.textContent).toContain(
-      'another server runs the rules',
+      'Following north-leader: rules run, and changes are made, there',
     );
   });
 
@@ -734,6 +735,19 @@ describe('Dashboard attention panel', () => {
     expect(attentionOf(rendered)).toEqual([]);
     expect(rendered.text()).toContain('Nothing needs you.');
   });
+
+  it.each([
+    [1, 'This controller does not record the readings of 1 node yet.'],
+    [2, 'This controller does not record the readings of 2 nodes yet.'],
+  ])(
+    'asks nobody to admit a node on a follower, with %i pending there',
+    (nodesPending, expected) => {
+      const rendered = renderDashboard({
+        status: statusOf({ isLeading: false, nodesPending }),
+      });
+      expect(attentionOf(rendered)).toEqual([expected]);
+    },
+  );
 
   it('lists a probe that has gone quiet', () => {
     const rendered = renderDashboard({

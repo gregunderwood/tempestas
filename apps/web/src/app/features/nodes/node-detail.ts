@@ -63,6 +63,7 @@ import { Gauge } from '../../shared/gauge/gauge';
 import { listNodeMetrics } from '../../shared/metrics';
 import { RelayStatePipe } from '../../shared/relay-state';
 import { LONGEST_TIMEOUT_MILLISECONDS } from '../../shared/time';
+import { FollowerNotice } from '../../shared/follower-notice';
 import { isFollowing } from '../../shared/leadership';
 import { isHeldOffByInterlock } from '../devices/device-hold';
 import { NodeBoardCard } from './node-board-card';
@@ -176,6 +177,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
     MatCardModule,
     DatePipe,
     RouterLink,
+    FollowerNotice,
     Gauge,
     NodeBoardCard,
     NodeConfigurationCard,
@@ -185,6 +187,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="crumb"><a routerLink="/nodes">← All nodes</a></nav>
+    <temp-follower-notice />
 
     <mat-card appearance="outlined">
       <mat-card-header><mat-card-title>Now</mat-card-title></mat-card-header>
@@ -244,7 +247,9 @@ function describeNodeHeading(slug: string, node: Node | null) {
               } @empty {
                 <span class="calibration__offset">No calibration offset.</span>
               }
-              <a routerLink="/sensors">Calibrate on the Sensors page</a>
+              @if (!isFollower()) {
+                <a routerLink="/sensors">Calibrate on the Sensors page</a>
+              }
             </p>
           </section>
         } @empty {
@@ -258,11 +263,13 @@ function describeNodeHeading(slug: string, node: Node | null) {
         <mat-card-header><mat-card-title>Zone</mat-card-title></mat-card-header>
         <mat-card-content>
           @if (shownNode.zoneId === null) {
-            <p>In no zone: {{ describeReadingsUse(shownNode) }}</p>
+            <p>
+              In no zone: {{ describeReadingsUse(shownNode, isFollower()) }}
+            </p>
           } @else if (zoneName(); as shownZoneName) {
             <p>
               In <a routerLink="/zones">{{ shownZoneName }}</a
-              >: {{ describeReadingsUse(shownNode) }}
+              >: {{ describeReadingsUse(shownNode, isFollower()) }}
             </p>
           }
           @if (isFollower()) {

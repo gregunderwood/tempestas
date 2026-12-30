@@ -24,8 +24,8 @@ for (const [formFactorName, formFactor] of Object.entries(FORM_FACTORS)) {
         },
       ]);
       await page.goto('/nodes');
-      await expect(page.locator('temp-add-box-panel')).toContainText(
-        'Boxes are added on the leader’s dashboard',
+      await expect(page.locator('temp-follower-notice')).toContainText(
+        'changes are made, on the leader',
       );
       await shootFullPage(
         page,

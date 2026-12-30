@@ -4,7 +4,7 @@
 
 A PR's showcase is the evidence that tells its story to developers and product owners: what hurt
 before, what changes, and why it can be trusted. It is decided when the issue starts, not when the
-PR opens, so the implementation can build what the evidence needs, such as a stubbed follower
+PR opens, so the implementation can build what the evidence needs, such as a stubbed
 state the fake driver cannot reach.
 
 The cycle and its tools are not kept here. They come from
@@ -151,14 +151,21 @@ Each of its devices is off while cut off, and the serving server sends it that c
 lines are claimed. A stand-in
 [broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
 mirror let Add box make a code. `bench-box` is left waiting to join and, for the screenshots, another
-box to take `sim-pi`'s place. Five more apps in the adapter start the same script with one
+box to take `sim-pi`'s place. Six more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
 (`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now and no `/join`), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
 lights switched on once the serving server's nodes are up), `web-up-to-date`
 (`SHOWCASE_RUNNING_RELEASE=0.5.0`, the release the source serves), `web-old-unit`
-(`STAND_IN_UPGRADE_UNIT_VERSION=0.4.0`, an upgrade unit that predates release requests) and
+(`STAND_IN_UPGRADE_UNIT_VERSION=0.4.0`, an upgrade unit that predates release requests),
 `web-old-unit-refused` (`SHOWCASE_OLD_UNIT_REFUSED=1`, v0.4.0's unit's refusal of a release request
-left in `status.json`, on a box whose dpkg status names no unit).
+left in `status.json`, on a box whose dpkg status names no unit) and `web-follower`
+(`SHOWCASE_FOLLOWER=1`).
+
+`web-follower` is set up as a leader, since a follower admits and creates nothing, then serves as a
+follower of a made-up `north-leader`, with no lines claimed and no box left waiting to join. Its walkthroughs are apart, in
+`apps/web-e2e/src/follower-walkthroughs`, recorded by `tools/e2e-stack.sh` with
+`E2E_STACK_FOLLOWER=1`, so no walkthrough that changes the system runs on a follower. A base from
+before the fake driver knew its role leads there all the same.
 
 A `hub` item runs `tools/hub-showcase-app.sh start` the same way. It starts the side's fake leaders
 65 above the hub's port, creates a hub database for the side, builds and migrates the hub, seeds it
@@ -396,6 +403,11 @@ TEMPESTAS_DEMO_NODE=<node slug> ptah walkthrough --local --box http://taldain:70
 
 Its scenes are shared with the stack walkthrough `set-the-dead-man-on-the-stack`, in
 [../apps/web-e2e/src/support/set-the-dead-man.ts](../apps/web-e2e/src/support/set-the-dead-man.ts).
+
+Chapter 11, `a-followers-web-app`, is recorded on the box that follows and only looks. It takes the
+leader's name as the box's own pages say it, in `TEMPESTAS_DEMO_LEADER`, and shares its scenes with
+the stack walkthrough `a-followers-web-app-on-the-stack`, in
+[../apps/web-e2e/src/support/a-followers-web-app.ts](../apps/web-e2e/src/support/a-followers-web-app.ts).
 
 ## Comparing scenarios
 
