@@ -316,7 +316,7 @@ give_its_agent_a_relay() {
 }
 
 describe_relays() {
-  read_own_node '.configuration | "revision \(.runningRevision), \([.lines[] | "GPIO \(.pin) fails to \(.failsafe)"] | join(", "))"'
+  read_own_node '.configuration | "\([.lines[] | "GPIO \(.pin) at \(.failsafe)"] | join(", ")), revision \(.runningRevision)"'
 }
 
 require_checkout_versions() {
@@ -347,7 +347,7 @@ expect_agent_keeps_its_relay() {
   for unit in tempestas-server tempestas-agent tempestas-mirror-http mosquitto; do
     on_controller "systemctl is-active --quiet $unit" || fail "$unit is not running"
   done
-  echo "  Its server, agent, mirror and broker are running, and its relay is as it was: $RELAYS_BEFORE"
+  echo "  Its server, agent, mirror and broker are running, and its relay still fails on: $RELAYS_BEFORE"
 }
 
 WORK="$(mktemp -d)"
