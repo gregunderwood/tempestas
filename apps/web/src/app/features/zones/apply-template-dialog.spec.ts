@@ -342,6 +342,9 @@ describe('ApplyTemplateDialog', () => {
     expect(outcome).toContain('NOT confirmed off');
     expect(outcome).toContain('nothing tries again. Node "sim-pi" is offline.');
     expect(outcome).toContain('Go and check');
+    expect(outcome).toMatch(
+      /names it only while it is on\s+or its box is offline/,
+    );
     expect(outcome).not.toContain('switched off');
   });
 
