@@ -339,7 +339,7 @@ configure_hub() {
     return
   fi
   if ! has_local_postgres; then
-    say_files_only "This box has no PostgreSQL" \
+    say_files_only "This machine has no PostgreSQL" \
       "Install postgresql, then run: sudo dpkg --configure -a, or sudo apt install --reinstall tempestas-hub"
     return
   fi

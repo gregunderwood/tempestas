@@ -1,7 +1,7 @@
 [project]
 name = "tempestas-mirror"
 version = "0.1.0"
-description = "The tempestas LAN apt mirror: serves the signed releases to boxes with no route to GitHub."
+description = "The tempestas LAN apt mirror: serves the signed releases to machines with no route to GitHub."
 requires-python = ">=3.11"
 license = "BUSL-1.1"
 dependencies = []

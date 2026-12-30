@@ -157,7 +157,7 @@ def parse_arguments() -> argparse.Namespace:
         prog="tempestas-agent",
         epilog=f"{roll_back_update.COMMAND_NAME}: ask the upgrade unit for the agent "
         "a failing apt update replaced, as the packaged rollback unit does; "
-        f"{join.COMMAND_NAME} <leader url>: exchange the join code on stdin for this box's "
+        f"{join.COMMAND_NAME} <leader url>: exchange the join code on stdin for this machine's "
         "broker login, as the leader's join command does",
     )
     config_choice = parser.add_mutually_exclusive_group()

@@ -67,7 +67,7 @@ Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas
 Description: tempestas LAN apt mirror
  Fetches each signed tempestas release, checks every file against the release
- key, and serves it over HTTP, so the other boxes on the LAN install and upgrade
+ key, and serves it over HTTP, so the other machines on the LAN install and upgrade
  tempestas with apt and need no route to GitHub.
 CONTROL
   echo "/$SETTINGS_FILE" >"$package_root/DEBIAN/conffiles"

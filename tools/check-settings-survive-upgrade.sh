@@ -32,7 +32,7 @@ WAIT_SECONDS=120
 # Written from the request's own format, which the server reads by this name too.
 KNOWN_STORED_NAME='"box" in /var/lib/tempestas-broker-logins/status.json'
 # apt's and dpkg's own progress, which says nothing of tempestas.
-PACKAGE_MANAGER_PROGRESS='^(Reading|Building|Solving|Selecting|Preparing|Unpacking|Get:|Created symlink|Removing|Purging|Note, |N: |W: |Summary|  Upgrading|  Installing|  Space|[(]Reading)|^ *$'
+PACKAGE_MANAGER_PROGRESS='^(Reading|Building|Solving|Selecting|Preparing|Unpacking|Get:|Created symlink|Removing|Removed .*/etc/systemd|Purging|Note, |N: |W: |Summary|  Upgrading|  Installing|  Space|[(]Reading)|^ *$'
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/systemd-container.sh"
@@ -171,9 +171,14 @@ ask_server() {
     const headers = { \"Content-Type\": \"application/json\" };
     fetch(\"http://127.0.0.1:7000/api/\" + path, { method, headers, body: body || undefined })
       .then(async (response) => {
-        console.log(await response.text());
-        process.exit(response.ok ? 0 : 1);
-      }, () => process.exit(1));
+        const answer = await response.text();
+        if (!response.ok) throw new Error(response.status + \" \" + answer);
+        console.log(answer);
+      })
+      .catch((problem) => {
+        console.error(\"FAILED: \" + method + \" \" + path + \": \" + problem.message);
+        process.exitCode = 1;
+      });
   ' -- $method $path '$body'"
 }
 
@@ -233,7 +238,7 @@ check_fresh_install() {
   run_at_prompts "Start a new system, or join an existing one?" "$JOIN_ANSWER" \
     "The system's broker URL" "$UNREACHABLE_BROKER" "Broker username" other-server "Broker password" "" -- \
     dpkg-reconfigure tempestas-server || fail "joining failed"
-  run_at_prompts -- apt-get purge -y -q 'tempestas-*' || fail "removing failed"
+  on_controller "apt-get purge -y -q 'tempestas-*' 2>&1 | tee -a $INSTALL_LOG" | show_messages || fail "removing failed"
 
   say "Searching everything they printed"
   expect_no_message_says_box
@@ -246,8 +251,12 @@ run_at_prompts() {
     shift
     export DEBIAN_FRONTEND=readline TERM=dumb
     python3 - "$@" 2>&1 | tr -d "\r" | tee -a "$install_log"
-  ' run-at-prompts "$INSTALL_LOG" "${@/#--/--}" <"$HERE/tools/lib/answer-prompts.py" |
-    { grep --line-buffered -vE "$PACKAGE_MANAGER_PROGRESS" || true; } | indent
+  ' run-at-prompts "$INSTALL_LOG" "$@" <"$HERE/tools/lib/answer-prompts.py" |
+    show_messages
+}
+
+show_messages() {
+  { grep --line-buffered -vE "$PACKAGE_MANAGER_PROGRESS" || true; } | indent
 }
 
 expect_no_message_says_box() {
@@ -275,7 +284,8 @@ check_upgrade() {
   echo "  $(wc -l <"$WORK/before") settings, settings files and package answers fingerprinted"
 
   say "Upgrading it to this checkout's packages"
-  on_controller "apt-get install -y -qq --no-install-recommends $(list_controller_packages checkout) >$INSTALL_LOG 2>&1" ||
+  # A checkout with no agent change since the release builds that agent's version with ~dev, which sorts before it.
+  on_controller "apt-get install -y -qq --no-install-recommends --allow-downgrades $(list_controller_packages checkout) >$INSTALL_LOG 2>&1" ||
     fail "the upgrade failed: $(on_controller "tail -n 20 $INSTALL_LOG")"
   require_checkout_versions
   wait_until "the server being healthy" is_server_healthy
@@ -296,6 +306,7 @@ give_its_agent_a_relay() {
   wait_until "the agent being online" is_own_node .online true
   zone_id="$(ask_server POST zones '{"slug":"glass","displayName":"Glass","timezone":"Etc/UTC"}' | jq -r .id)"
   node_id="$(read_own_node .id)"
+  ask_server POST "nodes/$node_id/admit" "{\"zoneId\":\"$zone_id\"}" >/dev/null
   ask_server PUT "nodes/$node_id" "{\"zoneId\":\"$zone_id\",\"sensorSettings\":{\"kind\":\"scd4x\"}}" >/dev/null
   ask_server POST devices "{\"nodeId\":\"$CONTROLLER_NAME\",\"name\":\"Heater\",\"gpio\":$RELAY_PIN,\"onLevel\":0,\"onDelayDuration\":0,\"isOnWhenCutOff\":true}" >/dev/null
   configuration="$(read_own_node '.configuration | {sensor, lines: [.lines[] | {pin, failsafe}], deadManS: .deadMan.chosenS} | tojson')"

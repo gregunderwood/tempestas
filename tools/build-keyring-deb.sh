@@ -42,7 +42,7 @@ Section: misc
 Priority: optional
 Homepage: https://github.com/gregunderwood/tempestas
 Description: tempestas release signing key
- The public half of the key that signs tempestas releases, so a box can check
+ The public half of the key that signs tempestas releases, so a machine can check
  a release before it installs it.
 CONTROL
 }

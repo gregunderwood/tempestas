@@ -85,9 +85,10 @@ def read_settings_files() -> Iterator[tuple[str, str]]:
 def read_package_answers() -> Iterator[tuple[str, str]]:
     owners = read_command("debconf-show", "--listowners").split()
     for owner in sorted(owner for owner in owners if owner.startswith("tempestas")):
-        for line in read_command("debconf-show", owner).splitlines():
+        # debconf lists them in an order that changes, each with a * once it was asked.
+        for line in sorted(read_command("debconf-show", owner).splitlines()):
             question, _, answer = line.lstrip("* ").partition(":")
-            yield f"the answer to {question}", answer
+            yield f"the answer to {question}", f"{line.startswith('*')} {answer}"
 
 
 def list_our_paths() -> Iterator[str]:

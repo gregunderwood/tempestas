@@ -407,7 +407,7 @@ check_other_key_on_the_box() {
   local good_command="$1"
   say "A box that already trusts another key"
   on_box "$NEW_BOX" "install -D -m 0644 $CHECK_FOLDER/other-keyring.gpg $KEYRING_FILE"
-  expect_paste_stops "$NEW_BOX" "$good_command" "the key already on this box"
+  expect_paste_stops "$NEW_BOX" "$good_command" "the key already on this machine"
   on_box "$NEW_BOX" "cmp -s $CHECK_FOLDER/other-keyring.gpg $KEYRING_FILE" || fail "the command replaced the key the box had"
   on_box "$NEW_BOX" "! test -e /etc/apt/sources.list.d/tempestas.sources" || fail "the box reads releases it cannot check"
   [ "$(count_waiting_boxes)" = 1 ] || fail "a box with another key spent the code"

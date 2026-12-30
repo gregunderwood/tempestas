@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# It never reboots: a long router outage must not become a reboot loop on a box that runs failsafes.
+# It never reboots: a long router outage must not become a reboot loop on a machine that runs failsafes.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -21,8 +21,8 @@ FIRST_REPEATED_STEP=1
 main() {
   mkdir -p "$RUNTIME_FOLDER" "$STATE_FOLDER"
   remember_wifi_modules
-  remember_whether_box_uses_wifi
-  if ! does_box_use_wifi || ! has_wifi_to_heal; then
+  remember_whether_machine_uses_wifi
+  if ! does_machine_use_wifi || ! has_wifi_to_heal; then
     clear_failed_checks
     return
   fi
@@ -61,7 +61,7 @@ remember_wifi_modules() {
 }
 
 # Saved across boots while NetworkManager answers, so a NetworkManager wedged from boot onwards still gets restarted.
-remember_whether_box_uses_wifi() {
+remember_whether_machine_uses_wifi() {
   local profiles
   profiles="$(nmcli -t -f TYPE,AUTOCONNECT connection show 2>/dev/null)" || return 0
   if grep -qxF "$WIFI_PROFILE_SET_TO_AUTOCONNECT" <<<"$profiles"; then
@@ -71,7 +71,7 @@ remember_whether_box_uses_wifi() {
   fi
 }
 
-does_box_use_wifi() {
+does_machine_use_wifi() {
   [ "$(cat "$USES_WIFI_FILE" 2>/dev/null)" = yes ]
 }
 

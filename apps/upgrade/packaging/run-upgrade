@@ -14,7 +14,7 @@ STATUS_FILE="$STATE_FOLDER/status.json"
 CURRENT_RUN_FILE="$STATE_FOLDER/current-run"
 MIRROR_SOURCE=/etc/apt/sources.list.d/tempestas.sources
 REQUEST_BYTE_LIMIT=256
-# The hub answers the internet on some boxes, so it may move the box to a release and pick no package of its own.
+# The hub answers the internet on some machines, so it may move the machine to a release and pick no package of its own.
 RELEASE_ONLY_USER=tempestas-hub
 REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
 # The server first, so a release that would take it back says so before naming any other package.
@@ -263,7 +263,7 @@ describe_going_back_refusal() {
   fi
 }
 
-check_request_against_box() {
+check_request_against_machine() {
   previous_version="$(read_present_version "$package")"
   [ -n "$previous_version" ] || refuse "$package is not installed here, and an upgrade installs nothing new."
   if [ "$package" = "$GOES_BACK_PACKAGE" ] || ! is_going_back "$previous_version" "$version"; then
@@ -272,7 +272,7 @@ check_request_against_box() {
   refuse "$(describe_going_back_refusal "$package")"
 }
 
-# A release moves what the box already has, and adds only what those versions need.
+# A release moves what the machine already has, and adds only what those versions need.
 find_present_tempestas_packages() {
   local tempestas_package present_version
   for tempestas_package in "${TEMPESTAS_PACKAGES[@]}"; do
@@ -289,13 +289,13 @@ list_tempestas_index_files() {
     --format '$(FILENAME)' 'Identifier: Packages'
 }
 
-# Prints "<package> <version> <release>" for each entry of this box's architecture under pool/v<release>/.
+# Prints "<package> <version> <release>" for each entry of this machine's architecture under pool/v<release>/.
 read_release_entries() {
-  local index_file box_architecture
-  box_architecture="$(dpkg --print-architecture)"
+  local index_file machine_architecture
+  machine_architecture="$(dpkg --print-architecture)"
   while IFS= read -r index_file; do
     [ -f "$index_file" ] || continue
-    /usr/lib/apt/apt-helper cat-file "$index_file" | awk -v box_architecture="$box_architecture" '
+    /usr/lib/apt/apt-helper cat-file "$index_file" | awk -v machine_architecture="$machine_architecture" '
       BEGIN { RS = ""; FS = "\n" }
       {
         delete field
@@ -304,7 +304,7 @@ read_release_entries() {
           if (split_at > 0) field[substr($line, 1, split_at - 1)] = substr($line, split_at + 2)
         }
         if (field["Package"] == "" || field["Version"] == "") next
-        if (field["Architecture"] != "all" && field["Architecture"] != box_architecture) next
+        if (field["Architecture"] != "all" && field["Architecture"] != machine_architecture) next
         if (field["Filename"] !~ /^pool\/v[^\/]+\//) next
         pool_path = substr(field["Filename"], length("pool/v") + 1)
         print field["Package"], field["Version"], substr(pool_path, 1, index(pool_path, "/") - 1)
@@ -339,7 +339,7 @@ choose_release_versions() {
   local release_entries entry_package entry_version entry_release
   release_entries="$(read_release_entries)"
   awk -v release="$release" '$3 == release { found = 1 } END { exit !found }' <<<"$release_entries" ||
-    refuse "Release $release is not in this box's tempestas source."
+    refuse "Release $release is not in this machine's tempestas source."
   while read -r entry_package entry_version entry_release; do
     is_part_of_release "$entry_release" || continue
     is_newer_than_chosen "$entry_package" "$entry_version" || continue
@@ -347,7 +347,7 @@ choose_release_versions() {
   done <<<"$release_entries"
 }
 
-check_release_against_box() {
+check_release_against_machine() {
   local release_package from_version to_version
   for release_package in "${release_packages[@]}"; do
     from_version="${previous_versions[$release_package]}"
@@ -364,7 +364,7 @@ find_apt_error() {
   grep -m 1 '^E:' "$1" || echo "apt-get stopped with an error."
 }
 
-# Only the tempestas source is refreshed: a box whose only way out is the mirror cannot reach Debian's.
+# Only the tempestas source is refreshed: a machine whose only way out is the mirror cannot reach Debian's.
 refresh_tempestas_source_once() {
   apt-get update --error-on=any \
     -o Dir::Etc::sourcelist="$MIRROR_SOURCE" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
@@ -519,7 +519,7 @@ record_stopped_run() {
 }
 
 run_package_request() {
-  check_request_against_box
+  check_request_against_machine
   remember_current_run
   write_status installing ""
   start_lock_wait_clock
@@ -537,7 +537,7 @@ run_release_request() {
   start_lock_wait_clock
   run_apt_step refresh_tempestas_source_once
   choose_release_versions
-  check_release_against_box
+  check_release_against_machine
   add_release_dependencies
   remember_current_run
   write_status installing ""

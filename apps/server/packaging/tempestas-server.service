@@ -32,7 +32,7 @@ StandardError=journal
 PrivateTmp=yes
 ProtectSystem=strict
 # The request folders of Sync now, the upgrade unit and the broker-login helper, and the helper's passwords, the only
-# places outside its state it writes; - so a box without one still starts.
+# places outside its state it writes; - so a controller without one still starts.
 ReadWritePaths=-/var/lib/tempestas-mirror-sync/requests -/var/lib/tempestas-upgrade/requests
 ReadWritePaths=-/var/lib/tempestas-broker-logins/requests -/var/lib/tempestas-broker-logins/passwords
 ProtectHome=yes

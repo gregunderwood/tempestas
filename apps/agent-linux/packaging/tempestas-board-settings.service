@@ -17,7 +17,7 @@ StandardOutput=journal
 StandardError=journal
 
 ProtectSystem=strict
-# "-" because a box that is not a Pi has no /boot/firmware.
+# "-" because a machine that is not a Pi has no /boot/firmware.
 ReadWritePaths=-/boot/firmware -/var/lib/tempestas-board
 ProtectHome=yes
 PrivateTmp=yes

@@ -51,13 +51,13 @@ def build_parser() -> argparse.ArgumentParser:
         "git_tags", type=Path, help="the release tags in this tag's history, one per line"
     )
     add_bench = commands.add_parser(
-        "add-bench-builds", help="serve branch builds, unsigned, to bench boxes"
+        "add-bench-builds", help="serve branch builds, unsigned, to bench machines"
     )
     add_bench.add_argument("package_files", type=Path, nargs="+")
     commands.add_parser("clear-bench-builds", help="stop serving every bench build")
     add_join_command_arguments(
         commands.add_parser(
-            "write-join-command", help="serve the command a new box joins this leader with"
+            "write-join-command", help="serve the command a new machine joins this leader with"
         )
     )
     return parser

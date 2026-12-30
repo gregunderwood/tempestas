@@ -20,7 +20,7 @@ POOL_FILENAME_PATTERN = re.compile(
 
 
 class IndexProblem(Exception):
-    """A Packages or Release file that does not say what a mirror or box needs it to."""
+    """A Packages or Release file that does not say what a mirror or machine needs it to."""
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ def identify_package_file(package_file: Path) -> tuple[str, str, str]:
     return identify_package(parse_stanzas(read_control_fields(package_file))[0])
 
 
-# The first entry for a package version wins, so a box keeps the bytes it already installed.
+# The first entry for a package version wins, so a machine keeps the bytes it already installed.
 def keep_first_of_each_version(entries: list[PoolEntry]) -> list[PoolEntry]:
     seen = set()
     kept = []

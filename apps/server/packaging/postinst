@@ -152,7 +152,7 @@ is_new_system_chosen() {
   [ "$SYSTEM_CHOICE" = new ]
 }
 
-# The first box leads on its own broker, with logins this install makes.
+# The first controller leads on its own broker, with logins this install makes.
 # A broker set up by hand keeps its own logins, so the server keeps the one it has there.
 use_new_system_settings() {
   CONTROLLER_ROLE=leader
@@ -204,7 +204,7 @@ read_answers_or_stop() {
   read_answers
   forget_broker_password
   if is_new_system_chosen && ! is_broker_ours && ! runs_system_broker; then
-    say "This box's broker was set up by hand, so a new system cannot make its logins; nothing was changed."
+    say "This controller's broker was set up by hand, so a new system cannot make its logins; nothing was changed."
     say "Join instead, or move its settings aside first, then run: sudo dpkg-reconfigure tempestas-server"
     db_fset tempestas-server/system seen false
     db_stop
@@ -229,7 +229,7 @@ read_answers_or_stop() {
     exit 0
   fi
   if ! is_new_system_chosen && [ "$MQTT_URL" = "$LOCAL_BROKER_URL" ]; then
-    say "A box that joins follows another box's broker; its own, at $LOCAL_BROKER_URL, runs only while it leads. Nothing was changed."
+    say "A controller that joins follows the leader's broker; its own, at $LOCAL_BROKER_URL, runs only while it leads. Nothing was changed."
     say "Give the leader's broker URL with: sudo dpkg-reconfigure tempestas-server"
     db_fset tempestas-server/broker-url seen false
     db_stop
@@ -488,7 +488,7 @@ is_main_broker_settings_unchanged() {
   [ "$(md5sum <"$BROKER_MAIN_SETTINGS_FILE" | cut -d' ' -f1)" = "$(read_packaged_main_broker_checksum)" ]
 }
 
-# A broker set up by hand, as elantris's or a home automation box's is, keeps its own settings, so the install never touches it.
+# A broker set up by hand, as elantris's or a home automation machine's is, keeps its own settings, so the install never touches it.
 is_broker_ours() {
   if [ -e "$BROKER_SETTINGS_FILE" ]; then
     [ "$(head -n 1 "$BROKER_SETTINGS_FILE")" = "$BROKER_SETTINGS_HEADER" ]
@@ -498,7 +498,7 @@ is_broker_ours() {
 }
 
 say_broker_left_alone() {
-  say "This box's broker was set up by hand, so it and this box's agent were left as they are."
+  say "This controller's broker was set up by hand, so it and this controller's agent were left as they are."
 }
 
 fail_broker_step() {
@@ -655,12 +655,12 @@ write_managed_agent_settings() {
 # Sets has_changed_agent_settings, so the agent restarts only when its login changed.
 make_local_agent_login() {
   if ! is_local_agent_managed_here; then
-    say "This box's agent points at another broker, so it was left as it is."
+    say "This controller's agent points at another broker, so it was left as it is."
     return
   fi
   LOCAL_NODE_ID="$(read_local_node_id)"
   if ! is_usable_node_id "$LOCAL_NODE_ID"; then
-    fail_broker_step "This box's node name, $LOCAL_NODE_ID, cannot be its broker login: use lower-case letters, digits and -, and not $BROKER_ADMIN_USERNAME or $SERVER_BROKER_USERNAME. Set TEMPESTAS_NODE_ID in $AGENT_ENVIRONMENT_FILE."
+    fail_broker_step "This controller's node name, $LOCAL_NODE_ID, cannot be its broker login: use lower-case letters, digits and -, and not $BROKER_ADMIN_USERNAME or $SERVER_BROKER_USERNAME. Set TEMPESTAS_NODE_ID in $AGENT_ENVIRONMENT_FILE."
   fi
   previous_node_password="$(read_setting_from "$AGENT_ENVIRONMENT_FILE" MQTT_PASSWORD)"
   LOCAL_NODE_PASSWORD="$(reuse_or_generate_password "$AGENT_ENVIRONMENT_FILE" MQTT_PASSWORD)"
@@ -704,7 +704,7 @@ does_local_agent_use_this_broker() {
   [ -f "$AGENT_ENVIRONMENT_FILE" ] && [ "$(read_agent_broker_url)" = "$LOCAL_BROKER_URL" ]
 }
 
-# Installed on every server box, ready for a promotion, but run only by a leader that is itself running.
+# Installed on every controller, ready for a promotion, but run only by a leader that is itself running.
 keep_broker_off() {
   if ! is_broker_ours; then
     say_broker_left_alone
@@ -712,9 +712,9 @@ keep_broker_off() {
   fi
   if systemctl is-enabled --quiet "$BROKER_UNIT" || systemctl is-active --quiet "$BROKER_UNIT"; then
     systemctl disable --now --quiet "$BROKER_UNIT"
-    say "This box's broker was stopped: only a running leader runs one."
+    say "This controller's broker was stopped: only a running leader runs one."
     if does_local_agent_use_this_broker; then
-      say "This box's agent reported to it, so it fails safe until $AGENT_ENVIRONMENT_FILE points at the system's broker."
+      say "This controller's agent reported to it, so it fails safe until $AGENT_ENVIRONMENT_FILE points at the system's broker."
     fi
   fi
 }
@@ -722,7 +722,7 @@ keep_broker_off() {
 restart_local_agent_if_changed() {
   if [ "${has_changed_agent_settings:-no}" = yes ] && systemctl is-enabled --quiet "$AGENT_UNIT" 2>/dev/null; then
     systemctl restart "$AGENT_UNIT" ||
-      say "This box's agent did not restart with its new login; see: journalctl -u $AGENT_UNIT -n 50"
+      say "This controller's agent did not restart with its new login; see: journalctl -u $AGENT_UNIT -n 50"
   fi
 }
 
@@ -769,7 +769,7 @@ say_how_to_point_apt_at() {
   say "  sudo apt update"
 }
 
-is_this_boxs_address() {
+is_this_controllers_address() {
   case "$1" in
     localhost | 127.* | ::1 | "[::1]") return 0 ;;
   esac
@@ -781,10 +781,10 @@ is_this_boxs_address() {
   return 1
 }
 
-# A broker on this box is no leader's, so its mirror is never one a follower reads releases from.
+# A broker on this controller is no leader's, so its mirror is never one a follower reads releases from.
 point_a_follower_at_its_leaders_mirror() {
   leader_host="$(read_leader_host)"
-  if is_this_boxs_address "$leader_host"; then
+  if is_this_controllers_address "$leader_host"; then
     return
   fi
   leader_mirror="http://$leader_host:$DEFAULT_MIRROR_PORT"
@@ -805,10 +805,10 @@ is_mirror_package_present() {
 
 # A mirror unpacked but not yet configured points apt at itself when it is; one turned off by hand is left off.
 point_a_leader_at_its_own_mirror_or_say_how() {
-  if does_this_box_serve_a_mirror; then
-    point_apt_at_this_boxs_mirror
+  if does_this_machine_serve_a_mirror; then
+    point_apt_at_this_machines_mirror
   elif ! is_mirror_package_present; then
-    say "This box runs no apt mirror, so apt was not pointed at one. Installing tempestas-mirror from the release's files points apt at it."
+    say "This controller runs no apt mirror, so apt was not pointed at one. Installing tempestas-mirror from the release's files points apt at it."
   fi
 }
 
@@ -817,7 +817,7 @@ point_apt_at_a_mirror() {
   if ! is_configured || has_tempestas_source; then
     return
   fi
-  if does_this_box_lead; then
+  if does_this_machine_lead; then
     point_a_leader_at_its_own_mirror_or_say_how
   else
     point_a_follower_at_its_leaders_mirror

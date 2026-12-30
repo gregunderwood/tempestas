@@ -7,7 +7,7 @@ BROKER_UNIT=mosquitto.service
 BROKER_SETTINGS_FILE=/etc/mosquitto/conf.d/tempestas.conf
 BROKER_SETTINGS_HEADER="# Written by tempestas-server's install, which rewrites it. Why each line: docs/Safety.md."
 
-# Disabled even offline, so installing again never starts a box that may no longer be the one to lead.
+# Disabled even offline, so installing again never starts a controller that may no longer be the one to lead.
 stop_server_for_removal() {
   if [ -d /run/systemd/system ]; then
     systemctl stop "$SERVER_UNIT" || true
