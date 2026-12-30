@@ -32,6 +32,8 @@ export enum ApiErrorCode {
   TimezoneUnknown = 'TIMEZONE_UNKNOWN',
   /** The move would leave roles in the zone it leaves with no sensor, and the request did not acknowledge every one of them. */
   ZoneMoveLeavesRolesWithoutSensor = 'ZONE_MOVE_LEAVES_ROLES_WITHOUT_SENSOR',
+  /** No reviewed rule template has that name. */
+  RuleTemplateUnknown = 'RULE_TEMPLATE_UNKNOWN',
   /** The hub has no live session for this request; sign in again. */
   NotSignedIn = 'NOT_SIGNED_IN',
   /** Only the hub's owner may do this. */

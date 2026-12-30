@@ -40,6 +40,8 @@ readonly CALIBRATED_SENSOR="scd4x-0"
 readonly CALIBRATED_TEMPERATURE_OFFSET="-0.3"
 readonly WAITING_BOX="bench-box"
 readonly REPLACED_NODE="sim-pi"
+readonly FROST_PROTECTED_ZONE="pumphouse"
+readonly FROST_PROTECTION_TEMPLATE="frost-protection"
 
 # The history seeders accept only a screenshot database's name, and only the screenshots ask for history.
 name_database() {
@@ -87,6 +89,7 @@ set_up_app() {
   choose_cut_off_states
   wait_for_readings_and_rules_cycle
   calibrate_one_sensor
+  apply_frost_protection
   leave_pumphouse_with_no_sensor_when_asked
   if is_history_wanted; then
     seed_history runtime "$SIDE"
@@ -273,6 +276,27 @@ calibrate_one_sensor() {
   curl -sf -X PUT "http://127.0.0.1:$SERVER_PORT/api/nodes/$node_id/calibrations/$CALIBRATED_SENSOR/temperature" \
     -H 'Content-Type: application/json' -d "{\"offset\":$CALIBRATED_TEMPERATURE_OFFSET}" >/dev/null ||
     fail "could not calibrate $CALIBRATED_NODE's $CALIBRATED_SENSOR"
+}
+
+# So the zones page shows a template applied and logged; a side whose app predates templates, or a dev database with no such zone, is left as it is.
+apply_frost_protection() {
+  fetch_api zones/templates >/dev/null || return 0
+  local zone_id
+  zone_id="$(find_zone_id "$FROST_PROTECTED_ZONE")" || return 0
+  say "Applying $FROST_PROTECTION_TEMPLATE to the $FROST_PROTECTED_ZONE zone"
+  curl -sf -X POST "http://127.0.0.1:$SERVER_PORT/api/zones/$zone_id/template" \
+    -H 'Content-Type: application/json' -d "{\"template\":\"$FROST_PROTECTION_TEMPLATE\"}" >/dev/null ||
+    fail "could not apply $FROST_PROTECTION_TEMPLATE to the $FROST_PROTECTED_ZONE zone"
+}
+
+find_zone_id() {
+  local slug=$1
+  fetch_api zones |
+    node -e 'let input = ""; process.stdin.on("data", (chunk) => (input += chunk)).on("end", () => {
+      const zone = JSON.parse(input).find((candidate) => candidate.slug === process.argv[1]);
+      if (!zone) process.exit(1);
+      console.log(zone.id);
+    });' "$slug"
 }
 
 find_node_id() {

@@ -23,6 +23,7 @@ Pi right now** — not any doc, and not any committed version. The committed ver
 - [../libs/domain/src/lib/devices/device.model.ts](../libs/domain/src/lib/devices/device.model.ts) — `DeviceRole`, which automation binds to
 - [../apps/server/src/app/rules/rules.engine.ts](../apps/server/src/app/rules/rules.engine.ts) — the control law, pure
 - [../apps/server/src/app/rules/rules-config.ts](../apps/server/src/app/rules/rules-config.ts) — `parseZoneRulesConfig`, the gate between the jsonb and the engine
+- [../apps/server/src/app/rules/rule-templates.ts](../apps/server/src/app/rules/rule-templates.ts) — the reviewed templates a zone's rules are applied from
 - [../apps/server/src/app/rules/climate-resolver.ts](../apps/server/src/app/rules/climate-resolver.ts) — sensor policy, pure
 - [../apps/server/src/app/rules/local-time.ts](../apps/server/src/app/rules/local-time.ts) — the only place an instant becomes a wall clock
 - [../apps/server/src/app/rules/rules.service.ts](../apps/server/src/app/rules/rules.service.ts) — the impure shell: load, resolve, evaluate, dispatch
@@ -71,6 +72,41 @@ Every thermostat comparison is **strict**, so the setpoints themselves sit insid
   one only to give that role a different limit.
 - They live server-side. Operational policy that controls a heater is never shipped as consts in
   the browser bundle, where a stale cache could disagree about a setpoint.
+
+### Rule templates
+
+A zone's rules change only by applying a **reviewed template**, from the zones page or
+`POST /api/zones/:id/template`. There is no free rule editor (#5): a template is code, reviewed
+like any other change, so no setpoint is typed into a form on a system that runs heaters and a
+propane burner. They live in
+[../apps/server/src/app/rules/rule-templates.ts](../apps/server/src/app/rules/rule-templates.ts).
+
+| Template           | Roles it drives       | Sensor policy       | What it sets                                                                                             |
+| ------------------ | --------------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `frost-protection` | `heater`, `heat_tape` | `min`, stale 2 min  | heat tape on below 4, off above 6; heater on below 2, off above 5; **both `onStale: "on"`**              |
+| `greenhouse-co2`   | `co2_generator`       | `mean`, stale 2 min | daylight 06:30–18:30; `co2-burner` day off at 28, night on below 3, CO2 1400–1500 ppm, `onStale: "hold"` |
+
+Frost protection is the [pumphouse's posture](Pumphouse.md), and the crawlspace's; greenhouse CO2
+is the burner as running, above.
+
+- **Applying replaces the zone's whole config** with the template's, keeping only the zone's own
+  timezone. A zone whose stored timezone is unreadable starts on the server's own, as a new zone
+  does. A role the zone owned that the template does not is no longer driven: its relays stay as
+  they are, and the dialog names each such role before anything is saved.
+- **The same parser the engine reads the zone through**, `parseZoneRulesConfig`, checks the result
+  before it is written. A config it would refuse is never saved, and the request fails with
+  `VALIDATION_FAILED`.
+- **Leader only.** A follower answers `409 CONTROLLER_IS_FOLLOWER` and writes nothing. An unknown
+  template is `400 RULE_TEMPLATE_UNKNOWN`, an unknown zone `404 NOT_FOUND`.
+- **Logged.** Each apply writes one `zone_rule_changes` row with the config before and after, when,
+  and the request's source address, since the box has no sign-in to name a person by. An apply
+  through the hub logs the hub's own address, since the hub withholds `X-Forwarded-For`.
+  `GET /api/zones/:id/rule-changes` lists them, newest first. See
+  [Database](Infrastructure/Database.md#zone_rule_changes).
+- The zone is published over `zone:state`, so every open zones page shows its new rules.
+
+Changing a setpoint is a change to a template, with its tests, then applying it again to each zone
+that runs it.
 
 ### The config is validated, strictly
 

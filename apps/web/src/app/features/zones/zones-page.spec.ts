@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
-import { MatDialog } from '@angular/material/dialog';
+import { MatDialog, type MatDialogConfig } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import {
@@ -8,6 +8,7 @@ import {
   type RulesCycle,
   type SystemStatus,
   type Zone,
+  type ZoneRuleChange,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { RealtimeService } from '../../core/realtime.service';
@@ -21,6 +22,7 @@ import {
 } from '../../testing/fake-realtime';
 import { findButton } from '../../testing/find-button';
 import { ZonesPage } from './zones-page';
+import type { ApplyTemplateDialogData } from './apply-template-dialog';
 import {
   NOW,
   PUMPHOUSE,
@@ -38,6 +40,7 @@ interface RenderedPage {
   page: HTMLElement;
   realtime: FakeRealtime;
   openDialog: ReturnType<typeof vi.fn>;
+  fetchZoneRuleChanges: ReturnType<typeof vi.fn>;
   render(): void;
   countHistoryFetches(): number;
 }
@@ -48,6 +51,7 @@ interface RenderOptions {
   failingRequests?: ApiRequest[];
   pendingRequests?: ApiRequest[];
   browserClockAheadSeconds?: number;
+  ruleChanges?: ZoneRuleChange[];
 }
 
 type ApiRequest =
@@ -77,6 +81,7 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
   const realtime = createFakeRealtime();
   let historyFetches = 0;
   const openDialog = vi.fn(() => ({ afterClosed: () => of(undefined) }));
+  const fetchZoneRuleChanges = vi.fn(() => of(options.ruleChanges ?? []));
   realtime.serverClockOffsetMilliseconds.set(-browserClockAheadMilliseconds);
   const firstCycle =
     options.firstCycle === undefined
@@ -103,6 +108,7 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
             ]),
           fetchDevices: () =>
             respondTo('fetchDevices', options, [device(), heatTape()]),
+          fetchZoneRuleChanges,
           fetchZoneHistory: () => {
             historyFetches += 1;
             return respondTo('fetchZoneHistory', options, pumphouseHistory());
@@ -123,6 +129,7 @@ function renderZonesPage(options: RenderOptions = {}): RenderedPage {
     page: fixture.nativeElement as HTMLElement,
     realtime,
     openDialog,
+    fetchZoneRuleChanges,
     render,
     countHistoryFetches: () => historyFetches,
   };
@@ -163,6 +170,17 @@ function countFollowerNotices(page: HTMLElement): number {
   return (page.textContent ?? '').split(FOLLOWER_NOTICE).length - 1;
 }
 
+const FROST_PROTECTION_APPLIED: ZoneRuleChange = {
+  id: 'change-1',
+  zoneId: 'z-pump',
+  template: 'frost-protection',
+  templateName: 'Frost protection',
+  rulesConfigBefore: {},
+  rulesConfigAfter: PUMPHOUSE.rulesConfig,
+  changedFrom: '192.168.10.20',
+  changedAt: '2026-12-27T20:15:00.000Z',
+};
+
 const SEED_ROOM: Zone = {
   id: 'z-seed',
   slug: 'seed-room',
@@ -200,8 +218,81 @@ describe('ZonesPage', () => {
       'pipes',
     );
     expect(page.textContent).toContain(
-      'Rules change only through reviewed SQL',
+      'Rules change only by applying a reviewed template.',
     );
+  });
+
+  it('offers to apply a template to each zone, opening it on that zone', () => {
+    const { page, openDialog, render } = renderZonesPage();
+
+    findButton(page, 'Apply a template').click();
+    render();
+
+    const [, options] = openDialog.mock.calls[0] as unknown as [
+      unknown,
+      MatDialogConfig<ApplyTemplateDialogData>,
+    ];
+    expect(options.data?.zone).toBe(PUMPHOUSE);
+    expect(
+      options.data
+        ?.relaysByRole()
+        .get(DeviceRole.HeatTape)
+        ?.map((relay) => relay.name),
+    ).toEqual(['Heat tape']);
+  });
+
+  it('gives the dialog no relays to read for a zone whose card cannot be drawn, so it cannot say a role has none', () => {
+    const undrawablePumphouse = {
+      ...PUMPHOUSE,
+      rulesConfig: null,
+    } as unknown as Zone;
+    const { page, openDialog, render } = renderZonesPage({
+      zones: [undrawablePumphouse],
+    });
+
+    findButton(page, 'Apply a template').click();
+    render();
+
+    const [, options] = openDialog.mock.calls[0] as unknown as [
+      unknown,
+      MatDialogConfig<ApplyTemplateDialogData>,
+    ];
+    expect(options.data?.relaysByRole().has(DeviceRole.HeatTape)).toBe(false);
+  });
+
+  it('offers no template on a follower and says rules are changed on the leader', () => {
+    const { page, realtime, render } = renderZonesPage();
+    realtime.status.set(statusWhile(false));
+    render();
+
+    expect(page.textContent).not.toContain('Apply a template');
+    expect(page.textContent).toContain(
+      'Rules are changed on the leader, by applying a reviewed template.',
+    );
+  });
+
+  it('names the last template applied, where from and when', () => {
+    const { page } = renderZonesPage({
+      ruleChanges: [FROST_PROTECTION_APPLIED],
+    });
+
+    expect(
+      page.querySelector('[aria-label="Rule changes"]')?.textContent,
+    ).toContain('Frost protection applied from 192.168.10.20');
+  });
+
+  it('reads the rule changes again when a push moves the zone on', () => {
+    const { realtime, render, fetchZoneRuleChanges } = renderZonesPage();
+    vi.advanceTimersByTime(1);
+    expect(fetchZoneRuleChanges).toHaveBeenCalledTimes(1);
+
+    pushZone(realtime, { ...PUMPHOUSE, updatedAt: '2026-12-27T20:15:00.000Z' });
+    render();
+
+    expect(fetchZoneRuleChanges).toHaveBeenCalledTimes(2);
+    expect(fetchZoneRuleChanges).toHaveBeenLastCalledWith('z-pump', {
+      isBackground: true,
+    });
   });
 
   it('shows a zone created in another browser without a reload', () => {

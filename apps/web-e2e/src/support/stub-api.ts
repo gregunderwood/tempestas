@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test';
-import type { Node } from '@tempestas/domain';
+import { ApiErrorCode, type Node } from '@tempestas/domain';
 import {
   buildBoxKindOffers,
   buildEmptyDayNightStats,
@@ -10,6 +10,14 @@ import {
 
 const API_URLS = '/api/**';
 const UNSTUBBED_STATUS_CODE = 501;
+const CONFLICT_STATUS_CODE = 409;
+const RULE_CHANGES_PATH = /^\/api\/zones\/[^/]+\/rule-changes$/;
+const APPLY_TEMPLATE_PATH = /^\/api\/zones\/[^/]+\/template$/;
+
+export interface StubOptions {
+  /** A follower refuses every change to policy, as the real server does. */
+  isFollower?: boolean;
+}
 
 function buildResponsesByPath(nodes: Node[]): ReadonlyMap<string, unknown> {
   return new Map<string, unknown>([
@@ -28,6 +36,7 @@ function buildResponsesByPath(nodes: Node[]): ReadonlyMap<string, unknown> {
     ['/api/readings', []],
     ['/api/readings/stats/day-night', buildEmptyDayNightStats()],
     ['/api/rules/latest-cycle', { cycle: null }],
+    ['/api/zones/templates', []],
   ]);
 }
 
@@ -35,18 +44,31 @@ function buildResponsesByPath(nodes: Node[]): ReadonlyMap<string, unknown> {
 export async function stubApi(
   page: Page,
   nodes: Node[] = [buildNode()],
+  options: StubOptions = {},
 ): Promise<void> {
   const responsesByPath = buildResponsesByPath(nodes);
-  await page.route(API_URLS, (route) => answer(route, responsesByPath));
+  await page.route(API_URLS, (route) =>
+    answer(route, responsesByPath, options),
+  );
 }
 
 async function answer(
   route: Route,
   responsesByPath: ReadonlyMap<string, unknown>,
+  options: StubOptions,
 ): Promise<void> {
   const request = route.request();
   const path = new URL(request.url()).pathname;
-  const isStubbed = request.method() === 'GET' && responsesByPath.has(path);
+  const isGet = request.method() === 'GET';
+  if (isGet && RULE_CHANGES_PATH.test(path)) {
+    await route.fulfill({ json: [] });
+    return;
+  }
+  if (options.isFollower && APPLY_TEMPLATE_PATH.test(path)) {
+    await refuseAsFollower(route);
+    return;
+  }
+  const isStubbed = isGet && responsesByPath.has(path);
   if (!isStubbed) {
     await route.fulfill({
       status: UNSTUBBED_STATUS_CODE,
@@ -55,4 +77,15 @@ async function answer(
     return;
   }
   await route.fulfill({ json: responsesByPath.get(path) });
+}
+
+async function refuseAsFollower(route: Route): Promise<void> {
+  await route.fulfill({
+    status: CONFLICT_STATUS_CODE,
+    json: {
+      code: ApiErrorCode.ControllerIsFollower,
+      message:
+        'This server is a follower; only the leader applies rule templates.',
+    },
+  });
 }

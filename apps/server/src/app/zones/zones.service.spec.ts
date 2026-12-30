@@ -1,10 +1,38 @@
 import { ConfigService } from '@nestjs/config';
 import { QueryFailedError, type Repository } from 'typeorm';
-import { ApiErrorCode, type ZoneRulesConfig } from '@tempestas/domain';
+import {
+  ApiErrorCode,
+  DeviceRole,
+  type Zone,
+  type ZoneRuleChange,
+  type ZoneRulesConfig,
+} from '@tempestas/domain';
+import { FixedClock } from '../common/clock';
 import type { HardwareService } from '../hardware/hardware.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
 import type { ZoneEntity } from './models';
+import type {
+  ReplacedRulesConfig,
+  RulesConfigReplacement,
+  ZoneRuleChangeStore,
+} from './zone-rule-change-store';
 import { ZonesService } from './zones.service';
+
+const templateParsing = vi.hoisted(() => ({ isRefused: false }));
+
+vi.mock('../rules/rule-templates', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('../rules/rule-templates')>();
+  return {
+    ...original,
+    parseTemplateRulesConfig: (
+      ...parameters: Parameters<typeof original.parseTemplateRulesConfig>
+    ) =>
+      templateParsing.isRefused
+        ? { ok: false, errors: ['rules.heater.onAtC must be a number'] }
+        : original.parseTemplateRulesConfig(...parameters),
+  };
+});
 
 const CONFIG = {
   enabledRoles: ['heater'],
@@ -29,16 +57,84 @@ const SEED_ROOM = {
   timezone: 'America/Edmonton',
 };
 
+const APPLIED_AT = new Date('2026-12-27T20:15:00Z');
+const GREENHOUSE_ID = '6f1c1a52-0d54-4c55-9d43-2f7c1f0e6a10';
+const WORKSHOP_ADDRESS = '192.168.10.20';
+
+const GREENHOUSE_BEFORE = {
+  enabledRoles: ['lights'],
+  sensorPolicy: { default: { source: 'mean', maxAgeMs: 120_000 } },
+  daylight: { start: '07:00', end: '17:00' },
+  rules: {
+    lights: {
+      kind: 'daylight-thermostat',
+      mode: 'heat',
+      onAtC: 26,
+      offAtC: 27,
+      onStale: 'hold',
+    },
+  },
+  timezone: 'America/Edmonton',
+};
+
 interface ServiceOptions {
   isLeader?: boolean;
   isSlugTaken?: boolean;
   saveError?: unknown;
   rows?: Partial<ZoneEntity>[];
+  storedRulesConfigs?: Map<string, unknown>;
+}
+
+// Behaves as the Postgres store does: a builder that throws leaves the zone and the log untouched.
+class FakeRuleChangeStore {
+  readonly changes: ZoneRuleChange[] = [];
+
+  constructor(readonly storedRulesConfigs: Map<string, unknown>) {}
+
+  async replaceRulesConfig(
+    replacement: RulesConfigReplacement,
+  ): Promise<ReplacedRulesConfig | null> {
+    if (!this.storedRulesConfigs.has(replacement.zoneId)) return null;
+    const rulesConfigBefore = this.storedRulesConfigs.get(replacement.zoneId);
+    const rulesConfigAfter = replacement.buildRulesConfig(rulesConfigBefore);
+    this.storedRulesConfigs.set(replacement.zoneId, rulesConfigAfter);
+    const change: ZoneRuleChange = {
+      id: `change-${this.changes.length + 1}`,
+      zoneId: replacement.zoneId,
+      template: replacement.template,
+      templateName: replacement.template,
+      rulesConfigBefore,
+      rulesConfigAfter,
+      changedFrom: replacement.changedFrom,
+      changedAt: replacement.changedAt.toISOString(),
+    };
+    this.changes.push(change);
+    const zone: Zone = {
+      id: replacement.zoneId,
+      slug: 'greenhouse',
+      displayName: 'Greenhouse',
+      rulesConfig: rulesConfigAfter,
+      updatedAt: replacement.changedAt.toISOString(),
+    };
+    return { zone, change };
+  }
+
+  async findChanges(zoneId: string): Promise<ZoneRuleChange[]> {
+    return this.changes.filter((change) => change.zoneId === zoneId);
+  }
 }
 
 function makeService(options: ServiceOptions = {}) {
+  const storedRulesConfigs =
+    options.storedRulesConfigs ??
+    new Map<string, unknown>([[GREENHOUSE_ID, GREENHOUSE_BEFORE]]);
+  const ruleChanges = new FakeRuleChangeStore(storedRulesConfigs);
   const find = vi.fn().mockResolvedValue(options.rows ?? []);
-  const existsBy = vi.fn().mockResolvedValue(options.isSlugTaken ?? false);
+  const existsBy = vi.fn(async (where: { slug?: string; id?: string }) =>
+    where.id === undefined
+      ? (options.isSlugTaken ?? false)
+      : storedRulesConfigs.has(where.id),
+  );
   const create = vi.fn((fields: Partial<ZoneEntity>) => fields);
   const save = vi.fn(async (fields: Partial<ZoneEntity>) => {
     if (options.saveError) throw options.saveError;
@@ -50,8 +146,10 @@ function makeService(options: ServiceOptions = {}) {
     { isLeader: options.isLeader ?? true } as HardwareService,
     { publishZoneState } as unknown as RealtimeGateway,
     new ConfigService({ TEMPESTAS_TZ: 'America/Winnipeg' }),
+    ruleChanges as unknown as ZoneRuleChangeStore,
+    new FixedClock(APPLIED_AT),
   );
-  return { service, find, save, publishZoneState };
+  return { service, find, save, publishZoneState, ruleChanges };
 }
 
 function buildUniqueViolation(): QueryFailedError {
@@ -206,6 +304,219 @@ describe('ZonesService', () => {
         response: { code: ApiErrorCode.ControllerIsFollower },
       });
       expect(save).not.toHaveBeenCalled();
+    });
+  });
+  describe('rule templates', () => {
+    afterEach(() => {
+      templateParsing.isRefused = false;
+    });
+
+    it('lists frost protection and greenhouse CO2', () => {
+      const { service } = makeService();
+
+      expect(
+        service.listRuleTemplates().map((template) => template.id),
+      ).toEqual(['frost-protection', 'greenhouse-co2']);
+    });
+
+    it('applies frost protection, keeping the zone’s timezone', async () => {
+      const { service, ruleChanges } = makeService();
+
+      const applied = await service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'frost-protection',
+        WORKSHOP_ADDRESS,
+      );
+
+      expect(applied.zone.rulesConfig).toEqual({
+        enabledRoles: ['heater', 'heat_tape'],
+        sensorPolicy: { default: { source: 'min', maxAgeMs: 120_000 } },
+        rules: {
+          heat_tape: {
+            kind: 'thermostat',
+            mode: 'heat',
+            onAtC: 4,
+            offAtC: 6,
+            onStale: 'on',
+          },
+          heater: {
+            kind: 'thermostat',
+            mode: 'heat',
+            onAtC: 2,
+            offAtC: 5,
+            onStale: 'on',
+          },
+        },
+        timezone: 'America/Edmonton',
+      });
+      expect(ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID)).toEqual(
+        applied.zone.rulesConfig,
+      );
+    });
+
+    it('logs one change with the config before and after, where from and when', async () => {
+      const { service, ruleChanges } = makeService();
+
+      const applied = await service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'greenhouse-co2',
+        WORKSHOP_ADDRESS,
+      );
+
+      expect(ruleChanges.changes).toEqual([applied.change]);
+      expect(applied.change).toMatchObject({
+        zoneId: GREENHOUSE_ID,
+        template: 'greenhouse-co2',
+        rulesConfigBefore: GREENHOUSE_BEFORE,
+        rulesConfigAfter: applied.zone.rulesConfig,
+        changedFrom: WORKSHOP_ADDRESS,
+        changedAt: APPLIED_AT.toISOString(),
+      });
+    });
+
+    it('publishes the zone, so every open zones page shows its new rules', async () => {
+      const { service, publishZoneState } = makeService();
+
+      const applied = await service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'frost-protection',
+        WORKSHOP_ADDRESS,
+      );
+
+      expect(publishZoneState).toHaveBeenCalledExactlyOnceWith(applied.zone);
+    });
+
+    it.each([
+      ['no timezone', { enabledRoles: [] }],
+      ['a timezone that is not one', { timezone: 'Mars/Olympus' }],
+      ['a config that is not an object', 'garbage'],
+    ])(
+      'starts a zone stored with %s on the server’s own timezone',
+      async (_description, storedRulesConfig) => {
+        const { service } = makeService({
+          storedRulesConfigs: new Map([[GREENHOUSE_ID, storedRulesConfig]]),
+        });
+
+        const applied = await service.applyRuleTemplate(
+          GREENHOUSE_ID,
+          'frost-protection',
+          WORKSHOP_ADDRESS,
+        );
+
+        expect(applied.zone.rulesConfig.timezone).toBe('America/Winnipeg');
+      },
+    );
+
+    it('refuses on a follower and saves nothing', async () => {
+      const { service, ruleChanges, publishZoneState } = makeService({
+        isLeader: false,
+      });
+
+      await expect(
+        service.applyRuleTemplate(
+          GREENHOUSE_ID,
+          'frost-protection',
+          WORKSHOP_ADDRESS,
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: ApiErrorCode.ControllerIsFollower },
+      });
+      expect(ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID)).toBe(
+        GREENHOUSE_BEFORE,
+      );
+      expect(ruleChanges.changes).toEqual([]);
+      expect(publishZoneState).not.toHaveBeenCalled();
+    });
+
+    it.each(['make-it-warm', 'toString', ''])(
+      'refuses the unknown template %j and saves nothing',
+      async (templateId) => {
+        const { service, ruleChanges } = makeService();
+
+        await expect(
+          service.applyRuleTemplate(
+            GREENHOUSE_ID,
+            templateId,
+            WORKSHOP_ADDRESS,
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { code: ApiErrorCode.RuleTemplateUnknown },
+        });
+        expect(ruleChanges.changes).toEqual([]);
+      },
+    );
+
+    it('refuses a zone that does not exist', async () => {
+      const { service, publishZoneState } = makeService();
+
+      await expect(
+        service.applyRuleTemplate(
+          '00000000-0000-0000-0000-000000000000',
+          'frost-protection',
+          WORKSHOP_ADDRESS,
+        ),
+      ).rejects.toMatchObject({
+        status: 404,
+        response: { code: ApiErrorCode.NotFound },
+      });
+      expect(publishZoneState).not.toHaveBeenCalled();
+    });
+
+    it('saves and logs nothing when the rules engine would refuse the result', async () => {
+      templateParsing.isRefused = true;
+      const { service, ruleChanges, publishZoneState } = makeService();
+
+      await expect(
+        service.applyRuleTemplate(
+          GREENHOUSE_ID,
+          'frost-protection',
+          WORKSHOP_ADDRESS,
+        ),
+      ).rejects.toMatchObject({
+        status: 500,
+        response: { code: ApiErrorCode.ValidationFailed },
+      });
+      expect(ruleChanges.storedRulesConfigs.get(GREENHOUSE_ID)).toBe(
+        GREENHOUSE_BEFORE,
+      );
+      expect(ruleChanges.changes).toEqual([]);
+      expect(publishZoneState).not.toHaveBeenCalled();
+    });
+
+    it('lists a zone’s rule changes', async () => {
+      const { service } = makeService();
+      const applied = await service.applyRuleTemplate(
+        GREENHOUSE_ID,
+        'frost-protection',
+        WORKSHOP_ADDRESS,
+      );
+
+      expect(await service.findRuleChanges(GREENHOUSE_ID)).toEqual([
+        applied.change,
+      ]);
+    });
+
+    it('refuses the rule changes of a zone that does not exist', async () => {
+      const { service } = makeService();
+
+      await expect(
+        service.findRuleChanges('00000000-0000-0000-0000-000000000000'),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('hands out copies of the templates, so a caller cannot change them', () => {
+      const { service } = makeService();
+
+      service
+        .listRuleTemplates()[0]
+        .rulesConfig.enabledRoles.push(DeviceRole.Lights);
+
+      expect(service.listRuleTemplates()[0].rulesConfig.enabledRoles).toEqual([
+        'heater',
+        'heat_tape',
+      ]);
     });
   });
 });

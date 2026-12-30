@@ -17,9 +17,10 @@ interface BoardSettings {
   oneWirePin: number | null;
 }
 
-interface NodeSummary {
+export interface NodeSummary {
   id: string;
   slug: string;
+  zoneId: string | null;
   capabilities: { gpio?: { pins: number[] } };
   board: { hostBootId: string | null } | null;
   configuration: {
@@ -57,11 +58,33 @@ export function findConfigurationCard(page: Page): Locator {
   return page.locator('mat-card').filter({ hasText: 'Relay lines' });
 }
 
-async function findSimulatedPi(stackApi: StackApi): Promise<NodeSummary> {
+export async function findSimulatedPi(
+  stackApi: StackApi,
+): Promise<NodeSummary> {
   const nodes = await stackApi.get<NodeSummary[]>('/api/nodes');
   const simulatedPi = nodes.find((node) => node.slug === SIMULATED_PI);
   if (!simulatedPi) throw new Error(`${SIMULATED_PI} is not admitted`);
   return simulatedPi;
+}
+
+interface DevicePin {
+  nodeId: string;
+  gpio: number;
+}
+
+export async function findFreePinOnSimulatedPi(
+  stackApi: StackApi,
+): Promise<number> {
+  const simulatedPi = await findSimulatedPi(stackApi);
+  const devices = await stackApi.get<DevicePin[]>('/api/devices');
+  const takenPins = devices
+    .filter((device) => device.nodeId === simulatedPi.slug)
+    .map((device) => device.gpio);
+  const freePin = (simulatedPi.capabilities.gpio?.pins ?? []).find(
+    (pin) => !takenPins.includes(pin),
+  );
+  if (freePin === undefined) throw new Error(`${SIMULATED_PI} has no free pin`);
+  return freePin;
 }
 
 export async function readStartingState(

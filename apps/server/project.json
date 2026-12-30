@@ -76,8 +76,7 @@
         },
         {
           "env": "CI"
-        },
-        "{workspaceRoot}/tools/*-zone.sql"
+        }
       ]
     },
     "migration-round-trip": {
