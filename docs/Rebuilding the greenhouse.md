@@ -1,18 +1,18 @@
 # Rebuilding the greenhouse
 
-The greenhouse is being set up again from scratch, box by box, the way a new user would, on the new
-install: packages, "start a new system" or "join", and everything done from the web app apart from
-the first `apt install` and the one command that brings in each further box. It is also the acceptance
-test for that install. This page is its running record: the plan, where every box stands, what each
-stage did and showed, and what is left. The plan and its gaps are tracked in
+The greenhouse is being set up again from scratch, machine by machine, the way a new user would, on
+the new install: packages, "start a new system" or "join", and everything done from the web app
+apart from the first `apt install` and the one command that brings in each further machine. It is
+also the acceptance test for that install. This page is its running record: the plan, where every
+machine stands, what each stage did and showed, and what is left. The plan and its gaps are tracked in
 [#221](https://github.com/gregunderwood/tempestas/issues/221); the steps a new user follows are
 being written as a guide in [#312](https://github.com/gregunderwood/tempestas/issues/312).
 
-## Where every box stands
+## Where every machine stands
 
 As of 2026-12-26, except taldain's relay lines, which are as of 2026-12-28:
 
-| Box      | Runs today                                                                             | System today             | State                                                                                                                                                                         | Becomes, and how                                                                              |
+| Machine  | Runs today                                                                             | System today             | State                                                                                                                                                                         | Becomes, and how                                                                              |
 | -------- | -------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | taldain  | v0.5.0 packages: server, broker, mirror, network watchdog; agent 1.6.1                 | **new**, its own leader  | Stage 1 in progress: upgraded from its own System page, its SCD4x in the Greenhouse zone, health `ok`. Its four relay lines were claimed by 2026-12-28; no load is connected. | The leader, unchanged                                                                         |
 | patji    | agent 1.5.9                                                                            | old, led by elantris     | **On the test bench**, offline, last reading 2026-12-24.                                                                                                                      | **Agent only** in taldain's system: **reflashed**, then joins from Add box                    |
@@ -32,7 +32,7 @@ own broker while the new one grows on taldain's. A node moves to the new system 
 stage. Two separate buses are safe; two leaders on one bus are not. On elantris, taldain's old
 agent is kept as a `disabled` node, last seen 2026-12-08, from before taldain left that system.
 
-Both boxes can be looked at, read-only, through the hub at `taldain.tempestas.app` and
+Both controllers can be looked at, read-only, through the hub at `taldain.tempestas.app` and
 `elantris.tempestas.app` (see [[Hub]]).
 
 ## The stages
@@ -44,16 +44,16 @@ which, like #221's description, still calls patji stage 3 and elantris stage 2.
 
 | Stage                            | State           | Needs before it can finish                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1. taldain, the first box        | **in progress** | Its zone (done 2026-12-21); its relay lines from the web app (claimed by 2026-12-28, [#225](https://github.com/gregunderwood/tempestas/issues/225)); each failsafe tested ([#253](https://github.com/gregunderwood/tempestas/issues/253)); boot-window levels ([#234](https://github.com/gregunderwood/tempestas/issues/234))                                                                                                                                                                                                                                                                                                                                                                          |
+| 1. taldain, the first controller | **in progress** | Its zone (done 2026-12-21); its relay lines from the web app (claimed by 2026-12-28, [#225](https://github.com/gregunderwood/tempestas/issues/225)); each failsafe tested ([#253](https://github.com/gregunderwood/tempestas/issues/253)); boot-window levels ([#234](https://github.com/gregunderwood/tempestas/issues/234))                                                                                                                                                                                                                                                                                                                                                                          |
 | 2. patji joins: the pumphouse    | not started     | Broker logins ([#422](https://github.com/gregunderwood/tempestas/issues/422)), Add box ([#219](https://github.com/gregunderwood/tempestas/issues/219)) and the join command ([#187](https://github.com/gregunderwood/tempestas/issues/187)); board settings ([#234](https://github.com/gregunderwood/tempestas/issues/234)); relay lines and the dead-man ([#225](https://github.com/gregunderwood/tempestas/issues/225), [#245](https://github.com/gregunderwood/tempestas/issues/245), [#423](https://github.com/gregunderwood/tempestas/issues/423)); rule templates ([#424](https://github.com/gregunderwood/tempestas/issues/424), [#350](https://github.com/gregunderwood/tempestas/issues/350)) |
-| 3. elantris joins and starts CO₂ | not started     | What stage 2 builds; removing a site from the hub ([#421](https://github.com/gregunderwood/tempestas/issues/421)); purging a hand-deployed box ([#425](https://github.com/gregunderwood/tempestas/issues/425)); a follower that cannot change the system ([#426](https://github.com/gregunderwood/tempestas/issues/426)), takes its nodes from the leader ([#427](https://github.com/gregunderwood/tempestas/issues/427)) and joins with a code ([#428](https://github.com/gregunderwood/tempestas/issues/428)); elantris's database dumped                                                                                                                                                            |
+| 3. elantris joins and starts CO₂ | not started     | What stage 2 builds; removing a site from the hub ([#421](https://github.com/gregunderwood/tempestas/issues/421)); purging a hand-deployed controller ([#425](https://github.com/gregunderwood/tempestas/issues/425)); a follower that cannot change the system ([#426](https://github.com/gregunderwood/tempestas/issues/426)), takes its nodes from the leader ([#427](https://github.com/gregunderwood/tempestas/issues/427)) and joins with a code ([#428](https://github.com/gregunderwood/tempestas/issues/428)); elantris's database dumped                                                                                                                                                     |
 | 4. braize joins: the crawlspace  | not started     | The Pico from Add box ([#224](https://github.com/gregunderwood/tempestas/issues/224)); its probe fault fixed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 5. Swap the leader, and back     | not started     | Epoch fencing first ([#222](https://github.com/gregunderwood/tempestas/issues/222)); the broker follows the leader ([#220](https://github.com/gregunderwood/tempestas/issues/220)); the sanity check ([#217](https://github.com/gregunderwood/tempestas/issues/217))                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 Each stage is done only when it works through the new install paths. A new user's only hand-run
 shell steps are:
 
-- the first `apt install` on the first box, taldain
+- the first `apt install` on the first controller, taldain
 - pasting the command from "Add box" on each joining Pi
 - for a Pico, which has no apt, one command that writes its credential over USB
   ([#224](https://github.com/gregunderwood/tempestas/issues/224))
@@ -61,7 +61,7 @@ shell steps are:
 This rebuild also has one-off migration and bench steps, which that rule does not cover:
 
 - reflashing patji, and reading its calibration offsets from elantris's API
-- dumping elantris's database, copying its `/etc/tempestas` files off the box, removing it from
+- dumping elantris's database, copying its `/etc/tempestas` files off the machine, removing it from
   the hub on the hub's host ([#421](https://github.com/gregunderwood/tempestas/issues/421)) and
   purging it in place
 - stopping an agent with `sudo`, or cutting the leader, to test each failsafe
@@ -72,7 +72,7 @@ is elantris and its stage 3 patji. Its elantris "Needs" line is also out of date
 CO₂ device between nodes ([#223](https://github.com/gregunderwood/tempestas/issues/223)), which is
 no longer needed (see 2026-12-21 under stage 1).
 
-## Stage 1: taldain, the first box
+## Stage 1: taldain, the first controller
 
 taldain is the old greenhouse Pi 5, now at 192.168.10.50. It becomes "start a new system": broker,
 leader server and agent on one Pi. [[Hardware]] lists its loads: the two HPS lights through a
@@ -124,15 +124,15 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
   agent recommends it. The install demo records v0.3.0 instead of v0.2.0, so what it installed
   is all released. The browser demos now record with `ptah walkthrough --local --box`
   ([#369](https://github.com/gregunderwood/tempestas/issues/369)).
-- **2026-12-21: one command purges a dev box.** `tools/demo-box/purge-box.sh taldain` lists what
-  it would take away and changes nothing; with `--yes` it purges and then checks the box is blank
-  ([#384](https://github.com/gregunderwood/tempestas/issues/384)). See [[Showcase#A demo on the dev box]].
+- **2026-12-21: one command purges a dev machine.** `tools/demo-box/purge-box.sh taldain` lists what
+  it would take away and changes nothing; with `--yes` it purges and then checks the machine is blank
+  ([#384](https://github.com/gregunderwood/tempestas/issues/384)). See [[Showcase#A demo on the dev machine]].
 - **2026-12-21: taldain purged to a blank Pi.** With every load disconnected from its relays,
   `purge-box.sh --yes taldain` purged 15 packages and their data, users and groups, and found the
-  box blank; a second run found nothing to do. WiFi, Tailscale, SSH and I²C came through. taldain
+  machine blank; a second run found nothing to do. WiFi, Tailscale, SSH and I²C came through. taldain
   runs no tempestas until the install demo's recording reinstalls it from v0.3.0.
 - **2026-12-21: installed from v0.3.0 and recorded.** The install demo's typed session installed
-  v0.3.0 on the blank box as a new system: all five services active, every package from the
+  v0.3.0 on the blank machine as a new system: all five services active, every package from the
   release, the network watchdog's timer running. Then `admit-the-box` admitted its agent and sent
   revision 1 with the SCD4x; readings started. The two chapters are joined into a 2:20 narrated
   video, kept local until the relays and zones chapters exist
@@ -162,7 +162,7 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
 1. **Test each failsafe** ([#253](https://github.com/gregunderwood/tempestas/issues/253)): its relay
    lines are claimed, a device per load, so what is left is to check each level by stopping the agent,
    and to make a refusal happen and see the node page name each refused pin.
-   Stopping the agent needs `sudo` and someone at the box. The CO₂ channel, BCM 16, is claimed
+   Stopping the agent needs `sudo` and someone at the machine. The CO₂ channel, BCM 16, is claimed
    too: a device whose cut-off level is off (the relay de-energised, its active-low pin high) with
    its rules turned off, so no zone CO₂ rule can drive it. It gets the same stop-the-agent test as
    the other lines, and its boot-window level is set with theirs
@@ -176,12 +176,12 @@ With its loads disconnected, taldain is a test bed that may be purged and reinst
 ## Stage 2: patji, the pumphouse
 
 patji is the "Pi I just built": it is reflashed with Raspberry Pi OS, then joins taldain's system as
-an agent-only box, with no server, from the command "Add box" shows. Its heater, heat tape and three
+only an agent, with no server, from the command "Add box" shows. Its heater, heat tape and three
 probes are set up from the web app, and the pumphouse zone runs under the new leader. It joins on
 the bench with its loads disconnected. Its relays fail on: each device has on level 1 and failsafe
 level 1, the node has a 600 s dead-man
 ([#423](https://github.com/gregunderwood/tempestas/issues/423)), and the zone's rule for each load
-is on when stale. All of it is checked on the bench before the box goes on site. [[Pumphouse]] has
+is on when stale. All of it is checked on the bench before the agent goes on site. [[Pumphouse]] has
 the wiring and the bench tests still to do. If patji must go on site before its move, it stays on
 elantris's system until then.
 
@@ -200,20 +200,20 @@ the greenhouse's night heat. taldain's CO₂ channel, BCM 16, dark since stage 1
 
 **Before it starts:** elantris's database holds readings since September 2025. The new system
 starts with a clean history, and a dump of the old database is kept on the laptop and in S3.
-Copy its `/etc/tempestas` files off the box too, and remove it from the hub. Importing the grow's
+Copy its `/etc/tempestas` files off the machine too, and remove it from the hub. Importing the grow's
 history is for later.
 
 ### Purging elantris in place
 
-The purge ([#425](https://github.com/gregunderwood/tempestas/issues/425)) leaves the box where a
+The purge ([#425](https://github.com/gregunderwood/tempestas/issues/425)) leaves the machine where a
 freshly flashed card would, and still reachable. It has been rehearsed only on a container; nothing
 has run on elantris yet. What it takes, keeps and refuses is in
-[[Showcase#Purging a hand-deployed box]]. In order:
+[[Showcase#Purging a hand-deployed controller]]. In order:
 
 1. **Disconnect the loads, or see that they are off.** The purge refuses while a relay is on.
 2. **Remove elantris from the hub** ([#421](https://github.com/gregunderwood/tempestas/issues/421)).
 3. **Take a fresh backup:** `ssh elantris sudo -n systemctl start tempestas-backup.service`.
-4. **Copy it to the laptop.** Only root can read it on the box, so it goes through the login's
+4. **Copy it to the laptop.** Only root can read it on the machine, so it goes through the login's
    `backups` folder, which the purge deletes:
 
    ```bash
@@ -223,7 +223,7 @@ has run on elantris yet. What it takes, keeps and refuses is in
 
 5. **Copy it to S3**, to a private bucket and never the PR media's, which is public:
    `aws s3 cp elantris.dump s3://<bucket>/<key>`.
-6. **Copy `/etc/tempestas` off the box.** Its files hold credentials, so keep them private and out
+6. **Copy `/etc/tempestas` off the machine.** Its files hold credentials, so keep them private and out
    of the repository:
 
    ```bash
@@ -255,7 +255,7 @@ needs installing under the house: [[Crawlspace]] has the lamp tests and the inst
 ## Stage 5: swap the leader, and back
 
 Promote elantris from its own web app, then taldain again. Each time the leader, the broker and
-its address move, nodes reconnect with no configuration change, and at no point do two boxes
+its address move, nodes reconnect with no configuration change, and at no point do two controllers
 command. Epoch fencing on the nodes comes first: [[Multi-Controller]] calls it the one thing that
 must be built before any promotion.
 
@@ -263,6 +263,6 @@ must be built before any promotion.
 
 - A stage starts, a step in it is done, or it finishes: add a dated entry under its stage, saying
   what was done and what it showed, and update both tables
-- A box changes version, system or place, or a node moves between systems
+- A machine changes version, system or place, or a node moves between systems
 - A decision changes the order or the plan, with its date
 - Anything leaves the pumphouse or the crawlspace without freeze protection, or gives it back

@@ -21,7 +21,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/dashboard/activity-log.ts](../apps/web/src/app/features/dashboard/activity-log.ts) — rules decisions and relay switches, newest first
 - [../apps/web/src/app/core/live-nodes.ts](../apps/web/src/app/core/live-nodes.ts) — the nodes, fetched and patched from `node:state`
 - [../apps/web/src/app/features/nodes/nodes-page.ts](../apps/web/src/app/features/nodes/nodes-page.ts) — every node, with admit and disable
-- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add box, the boxes waiting to join, and the one-time command
+- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add box, the machines waiting to join, and the one-time command
 - [../apps/web/src/app/shared/pinboard/pinboard.ts](../apps/web/src/app/shared/pinboard/pinboard.ts) — the card board, with drag and drop and the move buttons
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
@@ -31,7 +31,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/sensors/sensors-page.ts](../apps/web/src/app/features/sensors/sensors-page.ts) — every sensor's offsets, set by hand, cleared, and the recent changes
 - [../apps/web/src/app/features/sensors/calibration-flow.ts](../apps/web/src/app/features/sensors/calibration-flow.ts) — calibrating in one medium: choose, average, review, confirm
 - [../apps/web/src/app/core/live-calibrations.ts](../apps/web/src/app/core/live-calibrations.ts) — the calibrations, fetched and replaced by `calibration:changed`
-- [../apps/web/src/app/features/system/system-page.ts](../apps/web/src/app/features/system/system-page.ts) / [system-words.ts](../apps/web/src/app/features/system/system-words.ts) — what the box runs, the release its mirror offers, Upgrade and Sync now
+- [../apps/web/src/app/features/system/system-page.ts](../apps/web/src/app/features/system/system-page.ts) / [system-words.ts](../apps/web/src/app/features/system/system-words.ts) — what the controller runs, the release its mirror offers, Upgrade and Sync now
 - [../libs/upgrade-ui/](../libs/upgrade-ui/) — one upgrade followed from the socket through a restart, GitHub's markdown notes read into blocks and rendered as text, and the words both apps use; shared with hub-web
 - [../libs/system-upgrade/](../libs/system-upgrade/) — the release request, the lights guard and the upgrade's progress, shared with the server and the hub
 - [../apps/web/src/app/features/zones/zone-history-view.ts](../apps/web/src/app/features/zones/zone-history-view.ts) — a zone's last 24 hours as chart geometry, pure
@@ -165,7 +165,7 @@ set for it, e.g. to `staging`. See [Safety](Safety.md#only-production-reaches-re
 
 **`mat-icon` is not used anywhere, and adding it back is a regression.** Angular Material renders an
 icon as a _ligature_, so without the Material Symbols font loaded it prints the ligature name as
-plain text — the stale-sensor banner showed the word "warning" clipped by the icon's 24 px box to
+plain text — the stale-sensor banner showed the word "warning" clipped by the icon's 24 px square to
 "wa", and the connection indicator showed "wi". It had been that way since the shell was built.
 
 Icons are Unicode glyphs and CSS shapes instead. That fixes it offline too, which matters: this is a
@@ -177,8 +177,8 @@ feature added.
 
 **The icon files in `apps/web/public` and `apps/hub-web/public` are generated, so never edit one by
 hand.** Both apps show one mark, a storm cloud with a lightning bolt: on a dark azure tile for a
-box, and on a light azure tile for the hub, so the two can be told apart in a row of tabs. The mark
-and the two palettes live in [../tools/lib/favicon-mark.mjs](../tools/lib/favicon-mark.mjs). After
+controller, and on a light azure tile for the hub, so the two can be told apart in a row of tabs.
+The mark and the two palettes live in [../tools/lib/favicon-mark.mjs](../tools/lib/favicon-mark.mjs). After
 changing either, run `node tools/build-favicons.mjs` and commit what it writes: `favicon.svg`,
 `favicon.ico` for browsers that take no SVG icon, and `apple-touch-icon.png` for a phone home screen.
 
@@ -216,27 +216,27 @@ no zones it admits straight away. Admit waits until the zones have loaded, so an
 way in never reads as "no zone exists". A follower offers no Admit, no Disable and no zone, since
 the system changes on the leader only; see [On a follower](#on-a-follower).
 
-### Adding a box
+### Adding a machine
 
-**Add box** asks for the new box's name and kind, and answers with one command to paste on it. The
-command carries a one-time code that works for 15 minutes. The dialog then follows the box: the
-command goes as soon as its code is used, and a box that says hello is admitted, in no zone and
-with no relay lines. The code is shown only there, so losing it means cancelling the box and adding
+**Add box** asks for the new machine's name and kind, and answers with one command to paste on it. The
+command carries a one-time code that works for 15 minutes. The dialog then follows the machine: the
+command goes as soon as its code is used, and a machine that says hello is admitted, in no zone and
+with no relay lines. The code is shown only there, so losing it means cancelling the machine and adding
 it again.
 
-- **Boxes waiting to join** are listed above the nodes, with their name, kind and when their code
+- **Machines waiting to join** are listed above the nodes, with their name, kind and when their code
   stops working, never the code. The list follows `boxes:waiting` over the socket. **Cancel** takes
-  the code out of use at once, and removes the broker login of a box that used its code but never
-  said hello. A box that shows its code as used when nobody ran the command means someone else used
+  the code out of use at once, and removes the broker login of a machine that used its code but never
+  said hello. A machine that shows its code as used when nobody ran the command means someone else used
   it: cancel it.
-- **A name a node has asks first.** A box whose card was reflashed can take its old node's place.
-  The dialog says what is cut off, what is kept, and that the new box holds no relay lines until its
-  configuration is sent, and makes no command until **Replace … with this box** is ticked. A
+- **A name a node has asks first.** A machine whose card was reflashed can take its old node's place.
+  The dialog says what is cut off, what is kept, and that the new machine holds no relay lines until
+  its configuration is sent, and makes no command until **Replace … with this box** is ticked. A
   disabled node stays disabled, and the dialog says so. The leader's own node cannot be replaced.
-- **A box that uses its code and never connects** is taken off the list after 15 minutes, with its
+- **A machine that uses its code and never connects** is taken off the list after 15 minutes, with its
   broker login. The list shows when. Add it again for a new code.
 - **A login left on the broker under a name no node has** is
-  taken over when the code is used; see [Add box's join codes](Safety.md#add-boxs-join-codes).
+  taken over when the code is used; see [Join codes](Safety.md#join-codes).
 - **A kind that cannot be added says why.** An agent needs this leader's own mirror to serve
   [`/join`](Infrastructure/Apt%20Mirror.md#the-join-command); the server asks the mirror each time.
   An agent with its own web app waits for
@@ -248,11 +248,11 @@ it again.
 - **On a follower, and through the hub**, there is no button: the page says to use the leader's own
   dashboard. The server and the hub refuse the request too.
 
-What the command does on the new box is in
+What the command does on the new machine is in
 [Joining with one command](Infrastructure/Packages.md#joining-with-one-command).
 
-⚠ The code and the box's broker password cross the LAN in clear; see
-[Add box's join codes](Safety.md#add-boxs-join-codes).
+⚠ The code and the machine's broker password cross the LAN in clear; see
+[Join codes](Safety.md#join-codes).
 
 ## The sensors screen
 
@@ -282,26 +282,26 @@ here.
 
 ## The system screen
 
-`/system` says what the box runs and what its own apt source offers, from the `release` in
+`/system` says what the controller runs and what its own apt source offers, from the `release` in
 `system:status`, so it is live with no polling: a newer release's version, when its index was
-signed and its notes, or that the box is up to date. Below it, the mirror's last sync and outcome
-with **Sync now**. How the server reads these is in
-[Upgrades](Infrastructure/Upgrades.md#what-a-box-can-upgrade-to).
+signed and its notes, or that the controller is up to date. Below it, the mirror's last sync and
+outcome with **Sync now**. How the server reads these is in
+[Upgrades](Infrastructure/Upgrades.md#what-a-machine-can-upgrade-to).
 
 When the source offers a newer release, **Upgrade to X** asks once more, then sends
 `POST /api/system/upgrade` and follows that one request with the shared progress from
 `@tempestas/system-upgrade`:
 
 1. **upgrading the unit first**, "Upgrading the upgrade unit first, so it takes the request for
-   0.5.0", only on a box whose `tempestas-upgrade` predates release requests, until the server
+   0.5.0", only on a controller whose `tempestas-upgrade` predates release requests, until the server
    leaves the release request after the unit step installs (see
-   [Upgrades](Infrastructure/Upgrades.md#a-box-whose-unit-predates-release-requests));
+   [Upgrades](Infrastructure/Upgrades.md#a-machine-whose-unit-predates-release-requests));
 2. **requested** until the upgrade unit takes it, which `release.pendingUpgrade` shows;
 3. **installing** once the unit's `status.json` names the request;
 4. **restarting** when the socket drops, as apt restarts the server;
 5. **reconnecting** when the socket is back, until the first status after it;
 6. **installed**, "Installed 0.5.0, was 0.4.0", or **refused** or **failed** with the unit's or
-   apt's reason and the version the box still runs, naming the unit step when that was the one
+   apt's reason and the version the controller still runs, naming the unit step when that was the one
    refused or failed, or **held** when the server did not go on to the release after the unit
    step, as when lights came on in between. A request no `status.json` names within two minutes of
    the press, or of the server leaving the release request, by the browser's own clock, fails as
@@ -309,10 +309,10 @@ When the source offers a newer release, **Upgrade to X** asks once more, then se
 
 A page opened part-way picks up a request that waits or a release the unit is installing from the
 same status, taking the server's `isUpgradeRunning` for whether an `installing` is still live, so
-the box's clock and the browser's are never compared. While an upgrade runs, the button is gone,
+the controller's clock and the browser's are never compared. While an upgrade runs, the button is gone,
 so the progress is never under a button that would start another.
 
-- **An old upgrade unit.** When the server knows the box's unit predates release requests, the
+- **An old upgrade unit.** When the server knows the controller's unit predates release requests, the
   page says the upgrade upgrades the unit first. When one refused a release request anyway, with
   v0.4.0's "Only a tempestas package can be upgraded.", as when the server could not read the
   unit's version, the page says the unit is older than release requests and nothing changed, and
@@ -326,7 +326,7 @@ so the progress is never under a button that would start another.
   server refuses the request too, so a page that missed a push cannot drop a lamp.
 - **The leader's warning.** On the leader the page says, before anything is asked, that its rules
   stop while the server restarts, that a node's relays go to their fail-safe levels if the restart
-  outlasts its dead-man, and that this box's own agent's relays do while it restarts.
+  outlasts its dead-man, and that this controller's own agent's relays do while it restarts.
 - **Through the hub** the page shows the version and the release read-only, with no Upgrade and no
   Sync now, since the hub's proxy refuses every write.
 - **No rollback button.** A failed apt run leaves what was installed. Taking the server back is
@@ -402,8 +402,8 @@ released line loses its boot level. A level set by hand is never taken out, so i
 a send that changes only the hold time lists none and needs no reboot. When the node reports that its new settings are written, the card
 says a reboot is needed. **Reboot** asks first: the relays are unsupervised until the agent is back
 and puts each at its cut-off state, the hold time does not cover a reboot, and each load whose boot
-level is not in place is named. For the box tempestas itself runs on, it says every other node holds
-its relays as they are for its own hold time, up to 15 minutes, and then cuts them off. When the node's helper refused, the card
+level is not in place is named. For the machine tempestas itself runs on, it says every other node
+holds its relays as they are for its own hold time, up to 15 minutes, and then cuts them off. When the node's helper refused, the card
 says why and does not say a reboot is needed. On a node that takes none of this, such as a MicroPython
 one or an older agent, it says so. When such a node was given boot levels before, as after a roll back
 of its agent, this card and the send's confirmation warn that the Pi keeps them, and name each line
@@ -538,18 +538,18 @@ stalled rules there.
 
 ## On a follower
 
-A follower's pages show the system without the controls that would change it. On a box that follows
-elantris the dashboard's headline says "Following elantris: rules run, and changes are made, there".
-The Devices, Nodes, node, Zones and Sensors pages each open with the shared notice
+A follower's pages show the system without the controls that would change it. On a controller that
+follows elantris the dashboard's headline says "Following elantris: rules run, and changes are made,
+there". The Devices, Nodes, node, Zones and Sensors pages each open with the shared notice
 `<temp-follower-notice />` (`shared/follower-notice.ts`): "This controller is a follower: rules run,
 and changes are made, on elantris."
 
 - **The leader's name comes from `SystemStatus.leaderName`**, which the follower's server reads from
-  the host in its `MQTT_URL`. When that is missing, an address by number or the box itself, the
+  the host in its `MQTT_URL`. When that is missing, an address by number or the follower itself, the
   pages say "the leader".
 - **Devices** shows no Add device and no Turn on, Turn off or Edit, and its Automation
   switch is disabled, so it still says whether the rules drive the device.
-- **Nodes** shows no Admit, Disable or Add box, and no Cancel on a box waiting to join. **A node's
+- **Nodes** shows no Admit, Disable or Add box, and no Cancel on a machine waiting to join. **A node's
   page** shows no Change zone, Edit board, Reboot or Set hold time, and its configuration and update
   cards cannot send. Its Hold time says only what the node reports, since the time chosen on the
   leader is not copied.
@@ -785,7 +785,7 @@ it says nothing was applied, and names the heat, why, and when it may come on. W
 back, it says the template may have been applied, and offers only to close.
 
 A zone's card names each device in the zone that no rule on the card covers and that is on, or whose
-box is offline so it is not known to be off. So a device a template left running is still named after
+agent is offline so it is not known to be off. So a device a template left running is still named after
 the dialog has closed.
 
 What a template switches, and in what order, is in [Rules and Climate](Rules%20and%20Climate.md#rule-templates).
@@ -855,7 +855,7 @@ That is how the old client ended up with four of them and no coverage.
 - **`nx serve web` needs the API.** The proxy sends `/api` and `/socket.io` to `:7000`; without the
   server running every screen is empty and the snackbar says the controller is unreachable — which
   is correct, and confusing the first time.
-- **Never run `nx serve web` on the Pi.** 1.5–2.5 GiB of dev server on a 3.7 GiB box puts Postgres
+- **Never run `nx serve web` on the Pi.** 1.5–2.5 GiB of dev server on a 3.7 GiB machine puts Postgres
   and the sidecar in reach of the OOM killer. See [Development setup](Getting%20Started/Development%20setup.md).
 - **Angular Material 20 is M3** and dropped `deeppurple-amber`, which the old app used. The theme is
   declared with `mat.theme()` in `styles.scss` rather than taking a prebuilt.

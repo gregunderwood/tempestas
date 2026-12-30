@@ -47,31 +47,32 @@ moves status**.
 Every human change here is made on the leader. A follower's server refuses admit, disable, edit, remove
 and the rest with `409 CONTROLLER_IS_FOLLOWER`; see
 [Multi-Controller](../Multi-Controller.md#a-followers-server-refuses-every-change). Admission is not
-copied between boxes yet, so a follower records only the nodes already admitted in its own database.
+copied between controllers yet, so a follower records only the nodes already admitted in its own
+database.
 
-**One kind of new node skips `pending`**: a box added with
-[Add box](../Web%20App.md#adding-a-box), whose one-time code this leader exchanged for its broker
+**One kind of new node skips `pending`**: a machine added with
+[Add box](../Web%20App.md#adding-a-machine), whose one-time code this leader exchanged for its broker
 login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone
-and no devices. Every other unknown slug still arrives pending. A box that
-[takes a node's place](#replacing-a-box) is admitted by its first hello too, unless that node is
+and no devices. Every other unknown slug still arrives pending. A machine that
+[takes a node's place](#replacing-a-machine) is admitted by its first hello too, unless that node is
 disabled. See
-[Add box's join codes](../Safety.md#add-boxs-join-codes).
+[Join codes](../Safety.md#join-codes).
 
-## Replacing a box
+## Replacing a machine
 
-A box whose card was reflashed comes back blank. [Add box](../Web%20App.md#adding-a-box) under its
-old name, confirmed, gives it the same node back:
+A machine whose card was reflashed comes back blank. [Add box](../Web%20App.md#adding-a-machine)
+under its old name, confirmed, gives it the same node back:
 
 | What                                                               | What happens to it                                                          |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| The old box                                                        | Cut off from the broker when the code is used, before the new one is let in |
+| The old machine                                                    | Cut off from the broker when the code is used, before the new one is let in |
 | `id`, zone, devices, readings, calibration, settings on the leader | Kept                                                                        |
 | Relay lines                                                        | None until a person sends the configuration from the node's page            |
-| `status`                                                           | `admitted` at the new box's hello; a `disabled` node stays disabled         |
+| `status`                                                           | `admitted` at the new machine's hello; a `disabled` node stays disabled     |
 
-Until the code is used the old box works as before, and cancelling leaves it as it was. Only a hello
-that arrives after the new login was made finishes it, so one the old box sent just before it was cut
-off does not. The leader's own node cannot be replaced this way.
+Until the code is used the old machine works as before, and cancelling leaves it as it was. Only a
+hello that arrives after the new login was made finishes it, so one the old machine sent just before
+it was cut off does not. The leader's own node cannot be replaced this way.
 
 ## Who owns what
 
@@ -151,11 +152,11 @@ POST   /api/nodes/:id/configuration     # { sensor, lines, deadManS, boardSettin
 POST   /api/nodes/:id/reboot            # orders one reboot of its board
 GET    /api/nodes/:id/configurations    # every configuration sent, newest first
 DELETE /api/nodes/:id                   # pending only
-GET    /api/boxes                       # the boxes added and not joined yet, never with a code
+GET    /api/boxes                       # the machines added and not joined yet, never with a code
 GET    /api/boxes/kinds                 # what can be added now, with a reason for each that cannot
-POST   /api/boxes                       # { name, kind }: the box, its one-time code and command; no-store
+POST   /api/boxes                       # { name, kind }: the machine, its one-time code and command; no-store
 DELETE /api/boxes/:id                   # cancels it, and removes a login it was given and never used
-POST   /api/boxes/join                  # { code }: the box's name, kind, broker address and nodeLogin, once; no-store
+POST   /api/boxes/join                  # { code }: the machine's name, kind, broker address and nodeLogin, once; no-store
 ```
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The
@@ -173,7 +174,7 @@ What is offered depends on how the node's `hello` says it updates:
 - **An agent installed from the package** (`updatesThrough: apt`) is offered the
   `tempestas-agent` versions the leader's LAN mirror serves, read from its `Packages` index every
   five minutes. `AGENT_PACKAGE_INDEXES` lists the mirror folders to read, separated by commas, and
-  defaults to the box's own mirror, `http://127.0.0.1:8642/release/`. Add its `bench/` folder to
+  defaults to the controller's own mirror, `http://127.0.0.1:8642/release/`. Add its `bench/` folder to
   offer bench builds. A bench build, `1.6.3~dev+abc1234` to apt, is offered as the agent writes
   it, `1.6.3-dev+abc1234`, and a release sorts above a bench build with the same numbers. The node
   installs it through the root upgrade unit ([Upgrades](Upgrades.md)), and the order carries only

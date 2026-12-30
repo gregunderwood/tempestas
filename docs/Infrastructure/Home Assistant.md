@@ -46,8 +46,8 @@ actually decides it is structural:
 
 **A notifier inside the NestJS process cannot report that the NestJS process died.** Nor can it
 report elantris losing power, the SD card going read-only, or the OOM killer taking the server —
-which [Safety](../Safety.md) already names as a hazard on this box. Those are precisely the failures
-worth waking up for, and every one of them kills the notifier first.
+which [Safety](../Safety.md) already names as a hazard on this controller. Those are precisely the
+failures worth waking up for, and every one of them kills the notifier first.
 
 The contract already anticipates this: `tempestas/v1/server/status` is a **retained LWT**, published
 by the broker on the server's behalf when it disconnects. The mechanism exists. What it needs is
@@ -69,15 +69,15 @@ Two supporting points, neither decisive alone:
 
 ## What can go down, and what notices
 
-| Failure                                 | What detects it            | What HA sees                                       |
-| --------------------------------------- | -------------------------- | -------------------------------------------------- |
-| A node loses power or Wi-Fi             | broker, via the node's LWT | `node/{id}/status` → `offline`, retained           |
-| **The brain dies** — process, box, OOM  | broker, via the server LWT | `server/status` → `offline`, retained              |
-| Mosquitto dies                          | HA's own MQTT client       | every tempestas entity goes unavailable            |
-| A sensor goes quiet, node still online  | the server, Layer 1        | `server/health` → `sensorStale`, with `staleRoles` |
-| A node-side fault                       | the node                   | `node/{id}/alarm` — `AlarmCode` and severity       |
-| Burner running with no temperature rise | the node                   | `NO_PROGRESS` alarm                                |
-| **Home Assistant dies**                 | nothing                    | — nothing. The honest gap; see the warning above.  |
+| Failure                                    | What detects it            | What HA sees                                       |
+| ------------------------------------------ | -------------------------- | -------------------------------------------------- |
+| A node loses power or Wi-Fi                | broker, via the node's LWT | `node/{id}/status` → `offline`, retained           |
+| **The brain dies** — process, machine, OOM | broker, via the server LWT | `server/status` → `offline`, retained              |
+| Mosquitto dies                             | HA's own MQTT client       | every tempestas entity goes unavailable            |
+| A sensor goes quiet, node still online     | the server, Layer 1        | `server/health` → `sensorStale`, with `staleRoles` |
+| A node-side fault                          | the node                   | `node/{id}/alarm` — `AlarmCode` and severity       |
+| Burner running with no temperature rise    | the node                   | `NO_PROGRESS` alarm                                |
+| **Home Assistant dies**                    | nothing                    | — nothing. The honest gap; see the warning above.  |
 
 The second row is the one that justifies the whole integration. It is also the only row tempestas
 can never cover for itself.

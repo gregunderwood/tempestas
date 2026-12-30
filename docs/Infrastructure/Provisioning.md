@@ -1,9 +1,9 @@
-# Provisioning a box
+# Provisioning a machine
 
 ## What it is
 
-Turning a bare Pi into a tempestas box by hand, as `elantris` was. A new box is installed from the
-[packages](Packages.md) instead.
+Turning a bare Pi into a tempestas controller by hand, as `elantris` was. A new machine is installed
+from the [packages](Packages.md) instead.
 
 > [!note] Status
 > This is kept for elantris until it is purged and joins taldain's system. `greenhouse`, which these
@@ -37,7 +37,7 @@ Turning a bare Pi into a tempestas box by hand, as `elantris` was. A new box is 
 3. **Ship the code**, the first time only: step 8 moves it into a release, and
    `tools/deploy.sh` ships every one after (see [Deploys](Deploys.md)). Built on the
    Mac, never on the Pi - an Angular production build peaks well beyond what these
-   boxes have spare.
+   machines have spare.
 
    ```bash
    rsync -a --delete dist/apps/server/      HOST:~/tempestas/dist/apps/server/
@@ -71,8 +71,8 @@ Turning a bare Pi into a tempestas box by hand, as `elantris` was. A new box is 
    The server and migrate units run from `~/tempestas/current` and `migrator`, which step 8
    creates, so the server starts after step 8, not here.
 
-   Install them as they are in the repo, and never edit one on the box: an edit there is
-   invisible from here. Check a box with
+   Install them as they are in the repo, and never edit one on the machine: an edit there is
+   invisible from here. Check a machine with
    `diff /etc/systemd/system/tempestas-agent.service ~/tempestas/agent-linux/current/systemd/tempestas-agent.service`.
    elantris once ran for two months without `EnvironmentFile=`, reading its broker login from
    `agent.toml`, and the repo's own unit would not have started there until that was put right.
@@ -125,7 +125,7 @@ paho-mqtt 2.1.0   smbus2 0.6.1   tempestas-agent 0.1.0
 That matters on a 1 GHz single core, where building `lgpio` would be an
 afternoon.
 
-Two deviations from the other boxes:
+Two deviations from the other machines:
 
 - **No `uv`.** There is no ARMv6 build, so use `python3 -m venv .venv` and
   `pip install -e .` against the system Python. Bookworm ships 3.11.2, which
@@ -138,9 +138,9 @@ It enables the bus in the device tree, but `/dev/i2c-1` needs the **`i2c-dev`
 module**, which is a separate `/etc/modules` entry. Setting only the dtparam and
 rebooting leaves no `/dev/i2c-*` at all, which reads like a wiring fault.
 
-A box running the `tempestas-agent` package needs neither step by hand: the package loads the module
-at every boot, and I2C and 1-wire are turned on from
-[the node's page](Nodes.md#its-board-and-rebooting-it). On any other box, use the supported path,
+A machine running the `tempestas-agent` package needs neither step by hand: the package loads the
+module at every boot, and I2C and 1-wire are turned on from
+[the node's page](Nodes.md#its-board-and-rebooting-it). On any other machine, use the supported path,
 which does both:
 
 ```bash
@@ -148,7 +148,7 @@ sudo raspi-config nonint do_i2c 0
 ```
 
 Also note `i2cdetect` lives in **`/usr/sbin`**, which is not on the PATH of a
-non-login SSH session - `which i2cdetect` comes back empty on a box that has it.
+non-login SSH session - `which i2cdetect` comes back empty on a machine that has it.
 
 ### Order matters
 
@@ -165,7 +165,7 @@ happened at the 2026-11-06 boot and went unnoticed for eleven days: broker
 down, agent down, every sensor stale. The server's reconnect spam then filled
 the 200 MB journal, so the evidence of the original failure had rotated away.
 
-Any box running the broker gets the drop-in:
+Any machine running the broker gets the drop-in:
 
 ```bash
 sudo install -d -m 0755 /etc/systemd/system/mosquitto.service.d
@@ -229,5 +229,5 @@ denial-only test.
 
 ## When to update this file
 
-- A box is provisioned, reflashed, or its OS changes
+- A machine is provisioned, reflashed, or its OS changes
 - The node, Postgres or broker layout on elantris changes

@@ -108,7 +108,7 @@ to equilibrium, 574 → 808 ppm, flattening by 03:00. elantris is by the north
 entrance in its own microclimate with a degrading SCD4x; the canopy sensor is in
 the air the plants are in. Its history, back to 2025-08-23, was in the legacy
 Flask Postgres on `greenhouse` (`econ.sensor_reading`, one sensor, `sensor_id`
-null), which `export_legacy.py` pulled. That database was lost when the box was
+null), which `export_legacy.py` pulled. That database was lost when the machine was
 reimaged on 2026-11-22, so the export above cannot be run again.
 
 ### The leak coefficient is two numbers, not one

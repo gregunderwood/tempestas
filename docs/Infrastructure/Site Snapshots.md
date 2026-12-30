@@ -32,27 +32,27 @@ rm snapshots/tempestas-<time>.dump
 ```
 
 The script starts a `postgres:17` container on this machine, restores the dump with `--no-owner`,
-writes `snapshots/<box>-<UTC time>.jsonl.gz` and removes the container. It never connects to the
-box. `--days` changes the window (default 14). `--server-version` is optional: a backup does not
+writes `snapshots/<controller>-<UTC time>.jsonl.gz` and removes the container. It never connects to the
+controller. `--days` changes the window (default 14). `--server-version` is optional: a backup does not
 record which release wrote it, so without it the header says `null`; a release's
 `backup-before-migrations` and `product-version` files pair the two up.
 
 The backups live in `/var/backups/tempestas`, mode 0700 and owned by `postgres`, so copying one
-needs sudo on the box; streaming it through `sudo cat` keeps it from ever sitting anywhere
-readable on the box. Delete the copy once the snapshot is written: unlike the snapshot, the dump
+needs sudo on the controller; streaming it through `sudo cat` keeps it from ever sitting anywhere
+readable on the controller. Delete the copy once the snapshot is written: unlike the snapshot, the dump
 holds every column of every table.
 
 ## Why from a backup and not the live server
 
 - **It cannot slow the server.** All the reading, JSON building and compression happens on the
-  laptop. The only load on the box is the `pg_dump` that `tempestas-backup.service` already runs
+  laptop. The only load on the controller is the `pg_dump` that `tempestas-backup.service` already runs
   before every migration, or one run by hand.
 - **No new endpoint.** A read-only export behind the write token would work without SSH, but it
   would serialise half a million rows inside the process that runs the burner's rules, and it would
   put the site's whole recent history one token away from the LAN.
-- **The cost:** it needs SSH and sudo on the box, and the snapshot is as old as the backup. There is
-  no backup timer yet, so the newest dump is the last deploy's unless one is taken by hand with
-  `sudo systemctl start tempestas-backup.service`.
+- **The cost:** it needs SSH and sudo on the controller, and the snapshot is as old as the backup.
+  There is no backup timer yet, so the newest dump is the last deploy's unless one is taken by hand
+  with `sudo systemctl start tempestas-backup.service`.
 
 The window ends at the newest reading in the database, not at the time of export, so an older
 backup still gives a full 14 days.
@@ -119,10 +119,11 @@ tools/sandbox/up.sh --from snapshots/elantris-<time>.jsonl.gz
 ```
 
 `up.sh` builds the virtual environment from the snapshot, and from the sample site without
-`--from`. Its name stays the sandbox's own (`sandbox`, or `TEMPESTAS_ENVIRONMENT`), whatever box the
-snapshot came from: a snapshot carries no environment, and the loader refuses `production`.
+`--from`. Its name stays the sandbox's own (`sandbox`, or `TEMPESTAS_ENVIRONMENT`), whatever
+controller the snapshot came from: a snapshot carries no environment, and the loader refuses
+`production`.
 
-- **A fresh database for each box**, loaded in three steps: migrations up to the snapshot's
+- **A fresh database for each controller**, loaded in three steps: migrations up to the snapshot's
   `schemaMigration`, then its rows, then every newer migration. So a snapshot from an older server
   migrates forward on real rows, as a deploy would, and a migration that breaks on them fails here
   first. A snapshot newer than the checkout, a database that already has tables, a file without

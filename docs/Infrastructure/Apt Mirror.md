@@ -2,14 +2,14 @@
 
 ## What it is
 
-The **apt mirror** is one box on the LAN that fetches each signed [release](Releases.md) from
-GitHub, checks every file against the release key, and serves it over HTTP. Every other box points
+The **apt mirror** is one machine on the LAN that fetches each signed [release](Releases.md) from
+GitHub, checks every file against the release key, and serves it over HTTP. Every other machine points
 apt at it, so it installs and upgrades tempestas with plain `apt`, and only the mirror needs a
 route to GitHub.
 
 The mirror signs nothing and holds no key. It copies what the release published, byte for byte,
-and each box checks the signature again with its own keyring. A mirror that serves a changed file,
-whether by a fault or an attacker, is refused by apt on the box.
+and each machine checks the signature again with its own keyring. A mirror that serves a changed file,
+whether by a fault or an attacker, is refused by apt on the machine.
 
 It is its own package, `tempestas-mirror`, so it does not wait for the leader to run the server
 package. The leader is where it will run by default; until then it runs on taldain.
@@ -19,14 +19,14 @@ package. The leader is where it will run by default; until then it runs on talda
 - [../../apps/apt-mirror/src/tempestas_mirror/](../../apps/apt-mirror/src/tempestas_mirror/) — the mirror: the sync, the index it reads and writes, the bench builds
 - [../../apps/apt-mirror/packaging/](../../apps/apt-mirror/packaging/) — its units, settings and install scripts
 - [../../apps/apt-mirror/packaging/write-join-command](../../apps/apt-mirror/packaging/write-join-command) — what root runs before the mirror serves or syncs: reads the leader's name and port, and has the mirror write `/join`
-- [../../apps/apt-mirror/src/tempestas_mirror/join-command.sh](../../apps/apt-mirror/src/tempestas_mirror/join-command.sh) — what `/join` does on a new box
-- [../../tools/check-join-command.sh](../../tools/check-join-command.sh) — proves in Docker that the one command joins a clean box to a leader installed from the packages
+- [../../apps/apt-mirror/src/tempestas_mirror/join-command.sh](../../apps/apt-mirror/src/tempestas_mirror/join-command.sh) — what `/join` does on a new machine
+- [../../tools/check-join-command.sh](../../tools/check-join-command.sh) — proves in Docker that the one command joins a clean machine to a leader installed from the packages
 - [../../tools/build-mirror-deb.sh](../../tools/build-mirror-deb.sh) — builds `tempestas-mirror_<version>_all.deb`
-- [../../tools/check-mirror-deb.sh](../../tools/check-mirror-deb.sh) — proves it in Docker: boxes with no route out install, upgrade and go back, and every tampering is refused
-- [../../tools/check-lan-mirror.sh](../../tools/check-lan-mirror.sh) — proves a real mirror: boxes whose only way out is its port install, upgrade and go back
-- [../../packaging/apt-source/apt-source.sh](../../packaging/apt-source/apt-source.sh) — the apt source a box points at a mirror with, which the server's and the mirror's installs write
-- [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — proves in Docker that a new system's install points apt at its own mirror, and a box that joins at the leader's
-- [../../tools/write-mirror-source.sh](../../tools/write-mirror-source.sh) — prints the apt source that points a box at the mirror
+- [../../tools/check-mirror-deb.sh](../../tools/check-mirror-deb.sh) — proves it in Docker: machines with no route out install, upgrade and go back, and every tampering is refused
+- [../../tools/check-lan-mirror.sh](../../tools/check-lan-mirror.sh) — proves a real mirror: machines whose only way out is its port install, upgrade and go back
+- [../../packaging/apt-source/apt-source.sh](../../packaging/apt-source/apt-source.sh) — the apt source a machine points at a mirror with, which the server's and the mirror's installs write
+- [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — proves in Docker that a new system's install points apt at its own mirror, and a machine that joins at the leader's
+- [../../tools/write-mirror-source.sh](../../tools/write-mirror-source.sh) — prints the apt source that points a machine at the mirror
 - [../../tools/build-apt-index.sh](../../tools/build-apt-index.sh) — the release workflow's step that writes a release's `Packages` and `Release`
 - [../../tools/fetch-earlier-releases.sh](../../tools/fetch-earlier-releases.sh) — downloads and checks the earlier releases a new index keeps listing
 - [../../tools/mirror-tool.sh](../../tools/mirror-tool.sh) — runs the mirror's command line from the checkout
@@ -39,7 +39,7 @@ package. The leader is where it will run by default; until then it runs on talda
 Each release holds a flat apt repository beside its packages: a `Packages` index and an
 `InRelease` signed with the release key, which gives the hash of `Packages`. `Packages` lists this
 release's packages and those of the two newest earlier releases of the same kind, each under
-`pool/<tag>/`, so a box can go back a release from the mirror with no network. A final release
+`pool/<tag>/`, so a machine can go back a release from the mirror with no network. A final release
 keeps only final ones; a pre-release keeps pre-releases too.
 
 Builds are not byte for byte reproducible, so a release that rebuilds a package version an earlier
@@ -80,7 +80,7 @@ Each run records how it went in `sync-status.json`, and a run that serves a rele
 already served, writes that release's notes from GitHub as `release-notes.json`; see below.
 
 `tempestas-mirror-http.service` serves `/var/lib/tempestas-mirror/www` on port 8642, with
-Python's own HTTP server: the files are public and every box checks them, so it needs no more. It
+Python's own HTTP server: the files are public and every machine checks them, so it needs no more. It
 can read the mirror's folder but not write to it.
 
 ```
@@ -93,10 +93,10 @@ can read the mirror's folder but not write to it.
 /var/lib/tempestas-mirror-sync/requests/            where the tempestas user, and a hub's, leaves a Sync now
 ```
 
-### What a box reads beside the release
+### What a machine reads beside the release
 
-A box's server reads which release its source offers from the signed index, as
-[Upgrades](Upgrades.md#what-a-box-can-upgrade-to) describes, and two records the mirror serves
+A machine's server reads which release its source offers from the signed index, as
+[Upgrades](Upgrades.md#what-a-machine-can-upgrade-to) describes, and two records the mirror serves
 beside `release/`:
 
 ```json
@@ -114,16 +114,16 @@ with the run's own words in `message`. `lastSyncedAt` is the last run that worke
 failures, and null until one has, so a mirror stuck on an old release never looks up to date.
 
 `release-notes.json` holds the served release's `tag`, its `notes` as GitHub gives them, cut at
-64 KiB, and `publishedAt`. They are not signed: a box shows them as text, only when their tag is the
-release its signed index offers, and installs nothing on their word.
+64 KiB, and `publishedAt`. They are not signed: a server or a hub shows them as text, only when their
+tag is the release its signed index offers, and installs nothing on their word.
 
 ### The join command
 
 `http://<leader>.local:8642/join` is the script behind the one line
-[Add box](../Web%20App.md#adding-a-box) shows. It names this leader's web address, this mirror and
+[Add box](../Web%20App.md#adding-a-machine) shows. It names this leader's web address, this mirror and
 the SHA-256 of the release key this mirror trusts, which is served beside it as
 `tempestas-archive-keyring.gpg`. [Joining with one command](Packages.md#joining-with-one-command)
-says what it does on the new box.
+says what it does on the new machine.
 
 It is written before the HTTP unit starts and before every sync, so it is there from the first
 install and after an upgrade. The leader's name is `TEMPESTAS_LAN_HOST_NAME` from `server.env`, else
@@ -140,7 +140,7 @@ cannot write it still serves releases, and Add box then says that `/join` is not
 The app can ask the mirror to sync at once, with **Sync now**, the way it asks for an upgrade. The
 `tempestas` user, which the server runs as, writes one line, a request id of letters, digits and
 dashes, to `/var/lib/tempestas-mirror-sync/requests/request`. That folder is the `tempestas`
-user's, and on a box with a hub also its `tempestas-hub` user's ([Upgrades](Upgrades.md#asking-from-the-hub)
+user's, and on a machine with a hub also its `tempestas-hub` user's ([Upgrades](Upgrades.md#asking-from-the-hub)
 says how), inside root's `/var/lib/tempestas-mirror-sync`. `tempestas-mirror-sync-request.path`
 starts `tempestas-mirror-sync-request.service`, which runs `take-sync-request` as root:
 
@@ -154,7 +154,7 @@ starts `tempestas-mirror-sync-request.service`, which runs `take-sync-request` a
 Each refusal is a line starting `REFUSED:` in `journalctl -u tempestas-mirror-sync-request`, and
 starts nothing. The `tempestas` user still cannot start, stop or restart any unit itself. The sync
 it starts is the same one the timer starts, so what it serves is checked just the same, and it
-installs nothing on any box. The package makes the `tempestas` user if the box has none, and
+installs nothing on any machine. The package makes the `tempestas` user if the machine has none, and
 makes `requests/` and turns the watcher on the first time it is configured, even over a mirror
 turned off by hand. After that it leaves the watcher as a person left it, and keeps `requests/`.
 
@@ -163,9 +163,9 @@ timer or the watcher is turned off, which it reads from the links `systemctl ena
 `/etc/systemd/system`. Turning the mirror back on with `systemctl enable --now` is all Sync now
 needs; nothing has to be reconfigured or restarted.
 
-The server leaves a request only when its apt source reads this box's own mirror. A joining box
+The server leaves a request only when its apt source reads this controller's own mirror. A follower
 may run a mirror too, but apt there reads the leader's, which only the leader's Sync now syncs, so
-the joining box's server answers 503.
+the follower's server answers 503.
 
 A Sync now made while a sync is already running, such as one the timer started, joins that run
 rather than starting another after it. The server waits its three minutes for a sync that started
@@ -174,7 +174,7 @@ of that run arrives with the next sync, or a Sync now pressed again once it ends
 
 ### Setting it up
 
-On the mirror box, from a release's files:
+On the mirror machine, from a release's files:
 
 ```bash
 sudo apt install ./tempestas-archive-keyring_*_all.deb ./tempestas-mirror_*_all.deb
@@ -182,7 +182,7 @@ journalctl -u tempestas-mirror-sync -f       # the first sync starts at once
 ```
 
 The settings are in `/etc/default/tempestas-mirror`: the port, and
-`TEMPESTAS_MIRROR_PRERELEASES=yes` to serve pre-releases, which a bench mirror needs and a box
+`TEMPESTAS_MIRROR_PRERELEASES=yes` to serve pre-releases, which a bench mirror needs and a machine
 running the leader should not. Restart `tempestas-mirror-http` after changing the port, and start
 `tempestas-mirror-sync` to sync at once.
 
@@ -190,18 +190,18 @@ The package turns the mirror on when it is first installed. A mirror turned off 
 `systemctl disable --now tempestas-mirror-sync.timer tempestas-mirror-http.service`, stays off
 through upgrades, and refuses Sync now.
 
-### Pointing a box at it
+### Pointing a machine at it
 
-The install writes the source, `/etc/apt/sources.list.d/tempestas.sources`, once, when the box
+The install writes the source, `/etc/apt/sources.list.d/tempestas.sources`, once, when the machine
 has no tempestas source yet:
 
-- **A box that starts a new system** points apt at its own mirror,
+- **A machine that starts a new system** points apt at its own mirror,
   `http://127.0.0.1:<port>/release/`, with the port from `/etc/default/tempestas-mirror`.
   Whichever of the server and the mirror is configured last writes it, so it does not matter
   which apt sets up first, and an update writes it on a leader that never had one, as taldain
   installed from v0.3.0. A mirror turned off by hand gets no source, and a leader without the
   mirror package is told to install it.
-- **A box that joins** points apt at the leader's mirror, at the host of the broker URL it was
+- **A machine that joins** points apt at the leader's mirror, at the host of the broker URL it was
   given and the default port, 8642, never at its own. The install first asks the leader's mirror
   for its `InRelease`; when it does not answer within five seconds, the install writes nothing
   and prints the source to write by hand once it does.
@@ -214,14 +214,14 @@ or the [upgrade unit](Upgrades.md) still picks what to install. It changes nothi
 
 A source already there is never rewritten or doubled: the install's own, one written by hand, or
 any file in `/etc/apt/sources.list.d` that names the release keyring under another name. A
-reinstall, an update or a `dpkg-reconfigure` leaves it as it is, so a box moved to another mirror
+reinstall, an update or a `dpkg-reconfigure` leaves it as it is, so a machine moved to another mirror
 by hand stays there. So does a leader moved to following with `dpkg-reconfigure`, which keeps
 reading its own mirror rather than the leader's: remove `/etc/apt/sources.list.d/tempestas.sources`
 and run `sudo dpkg-reconfigure tempestas-server` again to point it at the leader's. Removing the
-mirror takes away the source the install wrote for this box's own mirror, which would otherwise
+mirror takes away the source the install wrote for this machine's own mirror, which would otherwise
 fail every `apt update`, and leaves one written by hand.
 
-To point a box at a mirror by hand, such as a box with no server, from this repository, in a
+To point a machine at a mirror by hand, such as a machine with no server, from this repository, in a
 terminal so sudo can ask for the password. It needs the keyring package first, from a release's
 files, since apt checks the mirror with it:
 
@@ -238,19 +238,19 @@ Upgrade with `apt upgrade`, not `apt-get upgrade`. A release can give a package 
 
 ### Bench builds
 
-A branch build is unsigned, so it is served apart, under `bench/`, and only a box that asks for it
+A branch build is unsigned, so it is served apart, under `bench/`, and only a machine that asks for it
 sees it. Run the commands as the mirror's own user, from a folder it can read; they refuse root,
 which would be writing into a folder the HTTP server owns:
 
 ```bash
 cp tempestas-agent_1.5.9~dev+1a2b3c4_all.deb /tmp/
 sudo -u tempestas-mirror tempestas-mirror add-bench-builds /tmp/tempestas-agent_1.5.9~dev+1a2b3c4_all.deb
-tools/write-mirror-source.sh http://taldain:8642 --bench | ssh <bench box> 'cat > /tmp/tempestas-bench.sources'
-ssh -t <bench box> 'sudo install -m 0644 /tmp/tempestas-bench.sources /etc/apt/sources.list.d/ && rm /tmp/tempestas-bench.sources'
+tools/write-mirror-source.sh http://taldain:8642 --bench | ssh <bench machine> 'cat > /tmp/tempestas-bench.sources'
+ssh -t <bench machine> 'sudo install -m 0644 /tmp/tempestas-bench.sources /etc/apt/sources.list.d/ && rm /tmp/tempestas-bench.sources'
 sudo -u tempestas-mirror tempestas-mirror clear-bench-builds     # when the bench is done
 ```
 
-The bench source says `Trusted: yes`: apt checks nothing it serves. Never add it to a box that runs
+The bench source says `Trusted: yes`: apt checks nothing it serves. Never add it to a machine that runs
 relays for real.
 
 ### Checking it
@@ -263,7 +263,7 @@ npx nx run server:package         # the server's checks, the apt source's among 
 
 The Docker check installs the mirror on bookworm under systemd beside a stand-in for GitHub, set
 in `/etc/default/tempestas-mirror` with a port other than the default, then puts a bookworm and a
-trixie box on a network with no route out. They install, upgrade and go back from the mirror, and
+trixie machine on a network with no route out. They install, upgrade and go back from the mirror, and
 refuse it when it serves a changed `Packages`, an `InRelease` signed by another key, or a changed
 package. The mirror refuses a release signed by another key and keeps serving the last good one,
 and its `sync-status.json` says `refused` and keeps when it last synced. Sync now starts the sync
@@ -283,7 +283,7 @@ with no route out, as a new system whose mirror syncs a next release from a stan
 `apt-cache policy` there offers that release from `http://127.0.0.1:8642/release/`, and apt
 upgrades the server to it. An update writes the source on a leader with none, and a reinstall, a
 reconfigure and the upgrade keep the one source there is, a hand-written one included, and leave
-`server.env`, `agent.env` and the broker's logins as they were. A second box joins, with its own
+`server.env`, `agent.env` and the broker's logins as they were. A second machine joins, with its own
 mirror installed too, and is pointed at the leader's; joining while the leader's mirror is
 stopped writes nothing and prints the source. Last, a release tagged on the stand-in for GitHub
 reaches the server's `GET /api/health` within one read after Sync now, with the mirror's sync time
@@ -293,12 +293,12 @@ release before, and no installed package changes. The gate runs it beside the se
 
 ## Pitfalls
 
-- **apt reads `Packages` only when `InRelease` changes.** A box that already has the index does not
+- **apt reads `Packages` only when `InRelease` changes.** A machine that already has the index does not
   fetch `Packages` again, so a changed `Packages` behind an unchanged `InRelease` is only noticed by
-  a box new to it. Either way nothing unsigned is installed, as each package is checked against the
-  hash in the box's copy.
+  a machine new to it. Either way nothing unsigned is installed, as each package is checked against the
+  hash in the machine's copy.
 - **A mirror can hold back a release but not forge one.** It could keep serving an older signed
-  release; it cannot serve anything the key did not sign. The Nodes page shows each box's version.
+  release; it cannot serve anything the key did not sign. The Nodes page shows each agent's version.
 - **The mirror never goes back by itself.** When the newest release is withdrawn, it refuses the
   one before, as its index was signed earlier. To serve it on purpose, remove
   `/var/lib/tempestas-mirror/www/release` and start `tempestas-mirror-sync`. The same holds when
@@ -312,4 +312,4 @@ release before, and no installed package changes. The gate runs it beside the se
 ## When to update this file
 
 When a release's apt files change, when the mirror's sync, folders, settings or port change, when
-what it serves beside the release or Sync now change, or when how a box points at it changes.
+what it serves beside the release or Sync now change, or when how a machine points at it changes.

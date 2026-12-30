@@ -1,9 +1,9 @@
 ---
 title: Try it with no hardware
-description: Run tempestas on your own computer with two simulated boxes, and switch a simulated relay.
+description: Run tempestas on your own computer with two simulated agents, and switch a simulated relay.
 ---
 
-Tempestas has a simulator built in. It stands in for two boxes with sensors, one of them
+Tempestas has a simulator built in. It stands in for two agents with sensors, one of them
 with relays, so you can see the whole system work before you buy anything. The simulator cannot reach real hardware.
 
 This way of running it is for trying it out and for working on the code. It is not how you install
@@ -52,15 +52,15 @@ npx nx serve web
 
 The first start takes a minute or two. Then open <http://localhost:4200>.
 
-## 4. Make a zone and let a box in
+## 4. Make a zone and let an agent in
 
 1. Open **Zones** and choose **New zone**. Name it `Greenhouse` and choose **Create**. Its rules
    start off, so it drives nothing.
-2. Open **Nodes**. Two boxes, `sim-esp32` and `sim-pi`, are **pending**. Tempestas ignores a new box
+2. Open **Nodes**. Two agents, `sim-esp32` and `sim-pi`, are **pending**. Tempestas ignores a new agent
    until you approve it.
 3. Choose **Admit** on `sim-pi`, keep the Greenhouse zone, and choose **Admit** again.
 
-Within about ten seconds, **Dashboard** shows the box's temperature, humidity and CO₂.
+Within about ten seconds, **Dashboard** shows the agent's temperature, humidity and CO₂.
 
 ## 5. Switch a relay
 
@@ -77,7 +77,7 @@ Within about ten seconds, **Dashboard** shows the box's temperature, humidity an
    | **While the node is cut off from the server** | Off                       |
 
 3. Choose **Add device**. Saving switches nothing.
-4. Choose **Turn on**. The fan shows **on** once the simulated box confirms it. **Turn off** switches
+4. Choose **Turn on**. The fan shows **on** once the simulated agent confirms it. **Turn off** switches
    it back, and it then waits five minutes before it can start again.
 
 ## Stop and clean up

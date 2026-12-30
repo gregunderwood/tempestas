@@ -287,7 +287,7 @@ file would report the new version while the old pins still run.
 ## The config command
 
 Added in 1.5, so a node's sensor and relay lines can be set from the leader rather than by editing
-a root-owned file on the box. It claims pins, so it is guarded like `gpio/set` and `update`, with
+a root-owned file on the machine. It claims pins, so it is guarded like `gpio/set` and `update`, with
 refusals of its own:
 
 ```typescript

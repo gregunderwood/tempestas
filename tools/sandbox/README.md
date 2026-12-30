@@ -1,22 +1,22 @@
 # The sandbox
 
-Runs **what a site runs**, on a laptop: two server boxes, a real broker with the
+Runs **what a site runs**, on a laptop: two controllers, a real broker with the
 production ACL, two Postgres instances, and one simulated agent per node, all
 built from a [site snapshot](../../docs/Infrastructure/Site%20Snapshots.md).
 
 ```bash
 tools/sandbox/up.sh                                # the made-up sample site
-tools/sandbox/up.sh --from snapshots/<box>-<time>.jsonl.gz   # a real site
+tools/sandbox/up.sh --from snapshots/<controller>-<time>.jsonl.gz   # a real site
 tools/sandbox/up.sh --replay                       # its recorded readings, from its coldest night
 tools/sandbox/status.sh                            # what is up, and where
 tools/sandbox/down.sh
 ```
 
-|          | leader                | follower              |
-| -------- | --------------------- | --------------------- |
-| Box      | `elantris`            | `greenhouse`          |
-| API      | http://127.0.0.1:7010 | http://127.0.0.1:7011 |
-| Postgres | `:5442`               | `:5443`               |
+|            | leader                | follower              |
+| ---------- | --------------------- | --------------------- |
+| Controller | `elantris`            | `greenhouse`          |
+| API        | http://127.0.0.1:7010 | http://127.0.0.1:7011 |
+| Postgres   | `:5442`               | `:5443`               |
 
 Shared world at http://127.0.0.1:7100/world, broker on `:1883`. These are the
 default `sandbox`'s ports; another name gets its own, as
@@ -30,7 +30,7 @@ defaults to `sandbox`:
 
 ```bash
 tools/sandbox/up.sh --name staging
-tools/sandbox/up.sh --name layout-trial --from snapshots/<box>-<time>.jsonl.gz
+tools/sandbox/up.sh --name layout-trial --from snapshots/<controller>-<time>.jsonl.gz
 tools/sandbox/status.sh                  # every environment recorded, its ports, and whether it runs
 tools/sandbox/status.sh --name staging
 tools/sandbox/down.sh --name layout-trial   # staging keeps running
@@ -77,7 +77,7 @@ broken rule from a broken environment.
 
 ```bash
 tools/sandbox/scenario.sh stale-co2
-tools/sandbox/scenario.sh cold-snap --from snapshots/<box>-<time>.jsonl.gz
+tools/sandbox/scenario.sh cold-snap --from snapshots/<controller>-<time>.jsonl.gz
 tools/sandbox/scenario.sh path/to/my-scenario.toml --name trial --speed 1
 for scenario in tools/sandbox/scenarios/*.toml; do tools/sandbox/scenario.sh "$scenario"; done
 ```
@@ -233,7 +233,7 @@ daily curve), `POST /faults/sensor {"sensors": "zone:greenhouse", "fault": "drop
 
 ## Built from a site snapshot
 
-`up.sh` loads the snapshot into a fresh database for each box, migrated forward to
+`up.sh` loads the snapshot into a fresh database for each controller, migrated forward to
 this checkout, with its history moved so the newest reading is now. It writes an
 agent config per node into `run/<name>/agents/`, with the node's slug, kind, pins and
 sensors, and wires the world from the snapshot's devices and sensors, starting from
@@ -340,11 +340,11 @@ in the sandbox they look like this, all following the name:
 - **The banner.** Both web apps show "Virtual environment: sandbox · no real
   equipment" on every page, and every tab title starts `sandbox · `.
 
-**Two Postgres instances, not two schemas.** Per-box databases are the design.
+**Two Postgres instances, not two schemas.** Per-controller databases are the design.
 Sharing one would make takeover look easier than it is. Both databases are
 loaded from the same snapshot, though, so every zone, node and device has the
 _same UUID_ in each. On a real site the follower's ids differ from the
-leader's, so a bug that compares ids across boxes passes here and fails there.
+leader's, so a bug that compares ids across controllers passes here and fails there.
 
 **Order matters.** `hello` is QoS 1 and not retained, so the servers must be
 subscribed before any agent announces. `up.sh` waits for both APIs first. The

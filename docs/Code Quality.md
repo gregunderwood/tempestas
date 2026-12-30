@@ -265,7 +265,7 @@ The docs and the commit history are the time capsule.
 - **Nx caches `lint` and `test`.** A "passing" run that printed nothing may be a cache hit; that is
   fine, but if you are chasing a flake, `--skip-nx-cache`.
 - **Don't add a dependency for one helper.** The dependency list is deliberately short; every
-  package is one more thing to build on an arm64 box.
+  package is one more thing to build on an arm64 machine.
 - **`ngx-gauge`, `RPi.GPIO`, `rpi-lgpio` and `gpiozero` are banned by name.** The first targets
   Angular 15/16 and fights Angular 20 peer deps; the other three fight our lgpio handle for the
   same lines. See [Safety](Safety.md).

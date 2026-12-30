@@ -49,14 +49,14 @@ the ptah showcase reference; what is tempestas's own is in
 
 Keep a walkthrough to one story of a minute or two. Name the file after the story, in kebab case:
 the name is the walkthrough's id in the PR's evidence manifest. Never give it a demo's name: ptah
-would then refuse to record the demo on a box, and `tools/check-demo-names.sh` fails the gate.
+would then refuse to record the demo on a machine, and `tools/check-demo-names.sh` fails the gate.
 
-## Demos on the dev box
+## Demos on the dev machine
 
-A demo is a walkthrough recorded on a real dev box instead of the stack, for the install demo.
+A demo is a walkthrough recorded on a real dev machine instead of the stack, for the install demo.
 Demos live in [`../demos/`](../demos/) as `*.demo.ts`, use `demo()` from
 `../support/demo.ts` with the same verbs, and have no `prepare` or `cleanUp`: they set
-the box up and leave it set up. Take the box's name with `readDemoBoxName(process.env['PTAH_BOX_URL'])`
-rather than writing it, since the e2e lint refuses real host names. How to record one,
-and how the box is checked, is in
-[docs/Showcase.md](../../../../docs/Showcase.md#a-demo-on-the-dev-box).
+the machine up and leave it set up. Take the machine's name with
+`readDemoBoxName(process.env['PTAH_BOX_URL'])` rather than writing it, since the e2e lint refuses
+real host names. How to record one, and how the machine is checked, is in
+[docs/Showcase.md](../../../../docs/Showcase.md#a-demo-on-the-dev-machine).

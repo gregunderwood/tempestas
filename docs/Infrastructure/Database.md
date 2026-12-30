@@ -192,7 +192,7 @@ An append-only log of every rule template applied to a zone: `zone_id`, `templat
 `rules_config_before` (as it was stored, even a config the engine refused),
 `rules_config_after`, `changed_from` and `changed_at`, with
 `INDEX (zone_id, changed_at)`. `changed_from` is the request's source address as the server
-sees it, since the box has no sign-in to name a person by; no client-supplied name is trusted.
+sees it, since the controller has no sign-in to name a person by; no client-supplied name is trusted.
 An apply that comes through the hub logs the hub's tailnet address, since the hub withholds
 `X-Forwarded-For` from the leader, so that address names the hub, not a person.
 It is written in the same transaction as the zone's new `rules_config`, with the zone row locked
@@ -201,17 +201,18 @@ It is written in the same transaction as the zone's new `rules_config`, with the
 
 ### `waiting_boxes`
 
-A box added on the leader and not joined yet: `name`, `kind`, `created_at`, `expires_at`. Its row
+A machine added on the leader and not joined yet: `name`, `kind`, `created_at`, `expires_at`. Its row
 goes when its node first says hello, its code expires unused, its login goes 15 minutes without a hello or it is cancelled, so the table is
 usually empty and has no link to `nodes`.
 
 - `code_hash` is the SHA-256 of the one-time code, and null once the code is used. The code itself
   and the broker password are never stored; see
-  [Add box's join codes](../Safety.md#add-boxs-join-codes).
-- `code_used_at` claims the code, `login_made_at` records that the box has its broker login, and
+  [Join codes](../Safety.md#join-codes).
+- `code_used_at` claims the code, `login_made_at` records that the machine has its broker login, and
   `is_login_unsettled` that an exchange failed without saying whether a login was made.
 
-- `replaces_node` is the owner's confirmation that the box takes the place of the node with its name.
+- `replaces_node` is the owner's confirmation that the machine takes the place of the node with its
+  name.
 
 ## Patterns to follow
 

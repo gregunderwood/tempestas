@@ -18,7 +18,7 @@ greenhouse, so it forces the rules engine to stop assuming every zone is a green
 
 | Question                       | Decision                                                                 |
 | ------------------------------ | ------------------------------------------------------------------------ |
-| Which box                      | The Pi Zero W v1.1 `patji`, reflashed. Host and node keep the name       |
+| Which machine                  | The Pi Zero W v1.1 `patji`, reflashed. Host and node keep the name       |
 | Names                          | Host and node `patji`; the zone it is admitted to is `pumphouse`         |
 | Where the DB and server run    | elantris, unchanged. The Pi runs the agent only, over MQTT               |
 | Heat tape when control is lost | **Hold ~10 min, then ON**                                                |
@@ -76,7 +76,7 @@ Consequences worth knowing:
   wattage; keep it under ~5 A (600 W) for margin on a cheap contact.
 - ⚠ **Circuit load.** Keep running loads under 80% of the breaker (12 A on 15 A). A 1500 W
   heater alone is 12.5 A, so heater plus tape needs a 20 A circuit or a smaller heater.
-- ⚠ **Ground-fault protection.** Heat tape makers require it: feed the box from a GFCI.
+- ⚠ **Ground-fault protection.** Heat tape makers require it: feed the enclosure from a GFCI.
 - Mains, open screw terminals and a damp pumphouse: everything in an enclosure.
 
 ### What each failure does
@@ -95,7 +95,7 @@ Two rows deserve a note:
 - **The server row holds.** The agent logs the server's last-will and waits out the dead-man, so a
   deploy restarts the server without touching the heater. A server that stays down is a dead
   controller like any other, and ten minutes later the heater is on.
-- **Set from the web app, the same hold is the node's hold time.** A box that joins with no
+- **Set from the web app, the same hold is the node's hold time.** An agent that joins with no
   `agent.toml` holds for the agent's 30 s until its page is set to 10 minutes and the configuration is
   sent, so set it before the loads are connected. It needs an agent on contract 1.7 or later; an
   older one keeps 30 s, and its page says so.
@@ -371,7 +371,7 @@ dtoverlay=w1-gpio            # gpiopin=4 is the default
 gpio=5,6=op,dh               # relays released (loads ON) from ~1 s after power-on
 ```
 
-A box installed from the package can get these from its node's page instead, with one reboot
+An agent installed from the package can get these from its node's page instead, with one reboot
 ([Nodes](Infrastructure/Nodes.md#its-board-and-rebooting-it)); lines written by hand here are left
 alone as long as they agree. By hand, the `gpio=` line belongs there before the first boot, not after: from then on, the board can
 be powered with the relays attached and the loads stay on through every boot.
@@ -387,7 +387,7 @@ If it is not at `.40`, `ssh patji.local` (mDNS) and compare `cat /sys/class/net/
 with the router's reservation. Check
 `date` reads `MST -0700` (Trixie's tzdata knows BC's change, Node's does not; see G).
 
-**4. The box.**
+**4. The machine.**
 
 - `sudo apt update && sudo apt full-upgrade`
 - Hardware watchdog: already on in Raspberry Pi OS (`RuntimeWatchdogSec=1m`); leave it
@@ -466,7 +466,7 @@ Two parts, both needed:
 
 1. **Fix it:** run Node with ICU data that has 2026b. Either a Node release that bundles it, or
    point `NODE_ICU_DATA` at a current `icudt*.dat`. Then `node -p "new Date().toLocaleString('en-CA',{timeZone:'America/Vancouver',timeZoneName:'short'})"`
-   must agree with `date` on the box.
+   must agree with `date` on the machine.
 2. **Make it loud next time:** at startup the server compares its own UTC offset for each zone's
    timezone against the OS's (`TZ=<zone> date +%z`), and a disagreement is an ERROR and a health
    `problem`. Two clocks quietly disagreeing about local time on a system with time-windowed

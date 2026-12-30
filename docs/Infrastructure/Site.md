@@ -26,7 +26,7 @@ npx nx build site     # apps/site/dist, with every internal link checked
 - **It has its own `package.json` and lockfile**, as `infra/hub` does, so none of its packages reach
   the controller's. Its targets install them when they are missing.
 - **A merge to `main` that touches `apps/site` publishes it.** It carries no release and reaches no
-  box, so it does not wait for a version tag.
+  controller, so it does not wait for a version tag.
 - **The address is a repository setting**, under Settings, Pages. GitHub ignores a `CNAME` file when a
   workflow publishes.
 - **It loads nothing from anyone else**: its font is bundled, and it has no tracker, form or cookie.

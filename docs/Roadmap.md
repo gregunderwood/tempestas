@@ -43,7 +43,7 @@ Checkpoint verified on elantris: `node -v` = v22.x, `psql -c 'select 1'`, and a
 | journald cap | ✅ `99-tempestas.conf`: persistent, 200M cap, 25M/file, 14-day retention, compressed, rate-limited, `ForwardToSyslog=no` |
 | Timezone     | ✅ America/Vancouver — but the app still resolves `TEMPESTAS_TZ`, never the host                                         |
 
-Two corrections to an earlier survey of this box, both from looking in the wrong place:
+Two corrections to an earlier survey of this machine, both from looking in the wrong place:
 
 - **Swap was never missing.** The first check ran `swapon --show`, which lives in `/usr/sbin` and is
   not on the login PATH, and its empty output was read as "no swap". `free -h` had shown 2 GiB all
@@ -55,7 +55,7 @@ Two corrections to an earlier survey of this box, both from looking in the wrong
 
 The disk swapfile is a deliberate substitution for the plan's 2 GiB `dphys-swapfile`: zram is
 RAM-backed, so it does not help when RAM itself is exhausted, and the plan's stated justification for
-disk swap — Angular production builds — is something since ruled out on this box entirely. A 1 GiB
+disk swap — Angular production builds — is something since ruled out on this machine entirely. A 1 GiB
 file at the lowest priority is a backstop against the OOM killer reaching the burner controller, and
 because zram sits at priority 100 the kernel exhausts that first, so in normal running the file is
 never touched.
@@ -73,7 +73,7 @@ never touched.
   advances on an online transition, so it would mark a healthy long-connected node offline. See
   [Nodes](Infrastructure/Nodes.md#online-is-derived-not-just-stored).
 
-### Still open on this box
+### Still open on this machine
 
 - ~~**The Mosquitto listener is loopback-only.**~~ **Done (2026-09-09).** Opened to the LAN with
   `allow_anonymous false`, three ACL-scoped identities, and the listener bound by interface rather
@@ -93,9 +93,9 @@ never touched.
   relay on. Firmware defaults first (Stage C step 2), watchdog second.
 - **The sudo password is unchanged, by decision (2026-09-09).** It was written into `/etc/fstab` and
   a journald drop-in during phase 0 provisioning by a `sudo -S` wrapper that ate stdin; both files
-  have been cleaned. The box is LAN-only, has no relays wired and nothing exposed, so rotation waits
-  until the system is running rather than interrupting bring-up. Do it before anything is wired to
-  mains, and note the same string is reused as a seeded dev-app password elsewhere.
+  have been cleaned. The machine is LAN-only, has no relays wired and nothing exposed, so rotation
+  waits until the system is running rather than interrupting bring-up. Do it before anything is
+  wired to mains, and note the same string is reused as a seeded dev-app password elsewhere.
 - **Postgres SD-card tuning is deferred.** `synchronous_commit = off`, `wal_compression = on`,
   `shared_buffers = 256MB`, `checkpoint_timeout = 15min` are still to apply, and nothing uses that
   database yet — the server runs against Docker Postgres on the Mac. It belongs with deployment.
@@ -189,7 +189,7 @@ MQTT. What is done and what is not:
 | 3. Real sensor with `gpio.lines` **empty**                | ✅ on elantris, sensor-only, no chip opened     |
 | 4. 48 h against greenhouse's live stream, tune the offset | ✅ offset tuned 2026-09-10, logger removed      |
 
-Both run under systemd and survive a reboot — verified by rebooting the box, which also confirmed
+Both run under systemd and survive a reboot — verified by rebooting the machine, which also confirmed
 the `/etc/fstab` swap repair holds. A temporary logger wrote one CSV row a minute to
 `~/tempestas/soak/stage-b-soak.csv`, with elantris's own sample beside the greenhouse's live reading.
 It was removed once the offset was tuned; the CSV stays on elantris.
@@ -224,7 +224,7 @@ relay board unpowered too, and there is no path to a relay at all.
 That matters because of what the bench soak can and cannot tell us:
 
 - **Shape and CO2 baseline: valid now.** Two sensors in different rooms should still track each
-  other's diurnal shape, and the CO2 baseline behaviour is informative wherever the box sits.
+  other's diurnal shape, and the CO2 baseline behaviour is informative wherever the machine sits.
 - **The temperature offset: not really.** The plan is explicit that the offset must be tuned "at the
   installed self-heating equilibrium, not in open air". A Pi on a bench and a Pi mounted on a panel
   beside eight relay coils are different thermal environments, so an offset tuned now has to be
@@ -384,7 +384,7 @@ One operational note: `npx nx serve server` holds a lock, so a killed server lea
 behind and the next `serve` waits on it forever. Running `node dist/apps/server/main.js` directly is
 the right way to test controller death.
 
-## Running on both boxes
+## Running on both controllers
 
 Running tempestas on both elantris and `taldain`, the far-end Pi 5, means two controllers, and the design for that
 — fencing, what does and does not need replicating, and why the broker is the real single point of
@@ -462,13 +462,13 @@ wiring, and don't reformat the Pi 5's SD card for at least a month.
 
 ## Deployment
 
-**Everything runs bare metal under systemd. No containers anywhere on this box.**
+**Everything runs bare metal under systemd. No containers anywhere on this machine.**
 
 | Component               | Runtime            | Why                                                                                                                                                                  |
 | ----------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Python node agent       | **native systemd** | Needs `/dev/gpiochip0`, `/dev/i2c-1`, group membership — and must start even if anything else is broken. Never put a runtime in front of the safety-critical process |
 | Mosquitto               | **native systemd** | The agent depends on it; keep the whole safety path free of extra layers (~8 MiB)                                                                                    |
-| Postgres 17             | **native apt**     | One canonical data directory managed by `pg_ctlcluster`, no bind-mount path to typo. Saves ~200 MiB of duplicated page cache on a 3.7 GiB box                        |
+| Postgres 17             | **native apt**     | One canonical data directory managed by `pg_ctlcluster`, no bind-mount path to typo. Saves ~200 MiB of duplicated page cache on a 3.7 GiB machine                    |
 | NestJS + Angular bundle | **native systemd** | One Node process serving both the API and the SPA. See below                                                                                                         |
 
 > [!note] Live since 2026-09-10
@@ -483,7 +483,7 @@ wiring, and don't reformat the Pi 5's SD card for at least a month.
 The plan called for the app in Docker, built on the Mac and pulled from GHCR. The justification was
 "the Mac is arm64, so images build natively with no QEMU" — which argues that Docker _works_ here,
 not that it earns its place. Against that: dockerd plus containerd is a couple of hundred MiB of
-RSS and another daemon that can fail, on the box whose own safety doc calls the OOM killer a
+RSS and another daemon that can fail, on the machine whose own safety doc calls the OOM killer a
 hazard, and it puts a registry round-trip over the internet in the path of deploying to a LAN-only
 machine. Everything safety-critical was already native; this makes the app match.
 
@@ -510,7 +510,7 @@ nothing in front of the API.
   which starts `#!/usr/bin/env node` and finds nothing on a non-interactive PATH. Upgrading Node is
   then: install, repoint both, restart — the same shape as the agent's absolute venv path.
 
-- **Never build on the Pi.** An Angular production build is 1.5–2.5 GiB on a 3.7 GiB box, which
+- **Never build on the Pi.** An Angular production build is 1.5–2.5 GiB on a 3.7 GiB machine, which
   puts Postgres and the burner controller in reach of the OOM killer. Build on the Mac and ship
   `dist/`. The server bundle sets `generatePackageJson: true`, so `npm ci --omit=dev` against the
   generated manifest installs only runtime dependencies.
@@ -537,8 +537,8 @@ No zero-downtime machinery, by decision — a few minutes offline is fine.
 handover belongs in one script so it cannot be half-done.
 
 Keep `/etc/tempestas/`, the Mosquitto config and every unit **in the repo**, installed by a
-provision script, so Postgres stays the only stateful thing on the box. Nightly `pg_dump -Fc`
-**pushed off-box** to the Mac — a backup living on the same SD card is not a backup — plus one
+provision script, so Postgres stays the only stateful thing on the machine. Nightly `pg_dump -Fc`
+**pushed off the machine** to the Mac — a backup living on the same SD card is not a backup — plus one
 restore drill, because an untested backup is a hypothesis. Tailscale rather than a port-forward if
 remote access is ever wanted. Hardware watchdog on, but only after the firmware `gpio=` defaults.
 
