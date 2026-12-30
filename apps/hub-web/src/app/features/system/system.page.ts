@@ -228,7 +228,7 @@ const UPGRADE_SUBJECTS: Readonly<Record<HubUpgrader, UpgradeSubject>> = {
           <mat-card-header>
             <mat-card-title>Mirror</mat-card-title>
             <mat-card-subtitle
-              >Where this box’s apt reads releases</mat-card-subtitle
+              >Where this machine’s apt reads releases</mat-card-subtitle
             >
           </mat-card-header>
           <mat-card-content>

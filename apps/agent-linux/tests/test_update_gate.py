@@ -188,7 +188,7 @@ def test_a_server_that_accepted_no_hello_does_not_pass_the_gate():
     gate.note_heartbeat(build_heartbeat_naming(None))
 
     assert gate.is_passed() is False
-    assert gate.describe_failure().endswith("it has accepted no hello from this node")
+    assert gate.describe_failure().endswith("it has accepted no hello from this agent")
 
 
 def test_a_heartbeat_sent_before_the_server_read_the_hello_does_not_spoil_a_later_one():

@@ -281,7 +281,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
 
   private assertReportedOn(device: DeviceEntity): void {
     if (this.hasReported(device, 'on')) return;
-    throw new Error('Its node does not report it on now');
+    throw new Error('Its agent does not report it on now');
   }
 
   private async rememberStoredBootIds(): Promise<void> {
@@ -449,7 +449,7 @@ export class DevicesService implements OnModuleInit, OnModuleDestroy {
     if (!node) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
-        message: `Node "${slug}" not found`,
+        message: `Agent "${slug}" not found`,
       });
     }
     return node;
@@ -520,7 +520,7 @@ function assertPinAvailable(node: NodeEntity, pin: number): void {
   if (node.takesConfig && isHeaderPin(pin)) return;
   throw new ConflictException({
     code: ApiErrorCode.PinNotAvailable,
-    message: `Node "${node.slug}" does not expose GPIO pin ${pin}`,
+    message: `Agent "${node.slug}" does not expose GPIO pin ${pin}`,
     details: { availablePins: pins },
   });
 }
@@ -584,7 +584,7 @@ function assertNodeAcceptsCommands(node: NodeEntity): void {
   if (canAcceptCommands(node.status)) return;
   throw new ConflictException({
     code: ApiErrorCode.NodeNotAdmitted,
-    message: `Node "${node.slug}" is ${node.status}; it receives no commands`,
+    message: `Agent "${node.slug}" is ${node.status}; it receives no commands`,
     details: { nodeStatus: node.status },
   });
 }
@@ -593,7 +593,7 @@ function assertNodeIsOnline(node: NodeEntity): void {
   if (node.online) return;
   throw new ConflictException({
     code: ApiErrorCode.NodeOffline,
-    message: `Node "${node.slug}" is offline`,
+    message: `Agent "${node.slug}" is offline`,
   });
 }
 

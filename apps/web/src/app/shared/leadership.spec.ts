@@ -29,7 +29,7 @@ describe('describeFollowing', () => {
 describe('describeUnrecordedNode', () => {
   it('speaks only for this controller, and leaves admission to the leader', () => {
     expect(describeUnrecordedNode('north-leader')).toBe(
-      "This controller does not record this node's readings yet. Whether it is admitted is decided on north-leader.",
+      "This controller does not record this agent's readings yet. Whether it is admitted is decided on north-leader.",
     );
   });
 });

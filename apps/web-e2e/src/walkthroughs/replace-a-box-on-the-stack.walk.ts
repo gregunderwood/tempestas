@@ -7,7 +7,7 @@ import { walkthrough } from '../support/walkthrough';
 
 walkthrough({
   name: 'replace-a-box-on-the-stack',
-  title: 'Giving a reflashed box its old node back, and changing your mind',
+  title: 'Giving a reflashed Pi its old place back, and changing your mind',
   startAt: '/nodes',
   prepare: ({ stackApi }) => cancelWaitingBoxes(stackApi),
   cleanUp: ({ stackApi }) => cancelWaitingBoxes(stackApi),

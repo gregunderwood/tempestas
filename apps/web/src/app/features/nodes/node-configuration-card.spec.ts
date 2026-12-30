@@ -76,7 +76,7 @@ describe('NodeConfigurationCard', () => {
     const { card, confirmed, findButton, render } =
       renderCard(configurableNode());
 
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     expect(confirmed).toEqual([]);
@@ -102,7 +102,7 @@ describe('NodeConfigurationCard', () => {
     );
     expect(card.textContent).not.toContain('keeps the boot levels it was');
 
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     expect(card.textContent).toContain('keeps the boot levels it was');
@@ -116,7 +116,7 @@ describe('NodeConfigurationCard', () => {
   it('warns that an active-low line runs while unclaimed, and that the agent restarts', () => {
     const { card, findButton, render } = renderCard(configurableNode());
 
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     expect(card.textContent).toContain(
@@ -133,7 +133,7 @@ describe('NodeConfigurationCard', () => {
       { id: 'heater-id', name: 'Heater', rulesEnabled: true } as Device,
     ]);
 
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     expect(card.textContent).toContain(
@@ -151,7 +151,7 @@ describe('NodeConfigurationCard', () => {
       { id: 'fan-id', name: 'Exhaust Fan', rulesEnabled: false } as Device,
     ]);
 
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     expect(card.textContent).toContain(
@@ -162,7 +162,7 @@ describe('NodeConfigurationCard', () => {
   it('drops the question when what it would send changes, so nothing unseen is sent', () => {
     const { card, confirmed, findButton, render, setInput } =
       renderCard(configurableNode());
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     setInput(
@@ -203,7 +203,7 @@ describe('NodeConfigurationCard', () => {
     'drops the question when %s, and does not bring it back once that is undone',
     (_case, configuration, overrides) => {
       const { findButton, render, setInput } = renderCard(configurableNode());
-      findButton('Send to node')?.click();
+      findButton('Send to agent')?.click();
       render();
 
       setInput('node', configurableNode(configuration, overrides));
@@ -211,7 +211,7 @@ describe('NodeConfigurationCard', () => {
 
       setInput('node', configurableNode());
       expect(findButton('Send')).toBeUndefined();
-      expect(findButton('Send to node')).toBeDefined();
+      expect(findButton('Send to agent')).toBeDefined();
     },
   );
 
@@ -223,7 +223,7 @@ describe('NodeConfigurationCard', () => {
       ),
     );
 
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     expect(card.textContent).toContain(
@@ -240,7 +240,7 @@ describe('NodeConfigurationCard', () => {
       configurableNode({ runningRevision: 4 }),
     );
 
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     expect(card.textContent).toContain(
@@ -261,7 +261,7 @@ describe('NodeConfigurationCard', () => {
       }),
     );
 
-    findButton('Send to node')?.click();
+    findButton('Send to agent')?.click();
     render();
 
     expect(card.textContent).toContain(
@@ -274,7 +274,7 @@ describe('NodeConfigurationCard', () => {
       configurableNode({ cannotSendBecause: '"taldain" is offline.' }),
     );
 
-    expect(findButton('Send to node')?.disabled).toBe(true);
+    expect(findButton('Send to agent')?.disabled).toBe(true);
     expect(card.textContent).toContain('"taldain" is offline.');
   });
 
@@ -284,7 +284,7 @@ describe('NodeConfigurationCard', () => {
     );
     setInput('isFollower', true);
 
-    expect(findButton('Send to node')).toBeUndefined();
+    expect(findButton('Send to agent')).toBeUndefined();
     expect(findButton('Edit sensor')).toBeUndefined();
     expect(card.textContent).toContain(FOLLOWER_REASON);
   });
@@ -313,7 +313,7 @@ describe('NodeConfigurationCard', () => {
 
     setInput('isSending', true);
     expect(card.textContent).toContain('Sending…');
-    expect(findButton('Send to node')).toBeUndefined();
+    expect(findButton('Send to agent')).toBeUndefined();
 
     setInput('isSending', false);
     setInput(
@@ -326,7 +326,7 @@ describe('NodeConfigurationCard', () => {
       }),
     );
     expect(card.textContent).toContain('Waiting for Greenhouse to answer');
-    expect(findButton('Send to node')).toBeUndefined();
+    expect(findButton('Send to agent')).toBeUndefined();
   });
 
   it('shows a refusal with its reason and each refused pin', () => {
@@ -405,7 +405,7 @@ describe('NodeConfigurationCard', () => {
         }),
       );
 
-      findButton('Send to node')?.click();
+      findButton('Send to agent')?.click();
       render();
 
       expect(card.querySelector('.confirm')?.textContent).toContain(
@@ -437,7 +437,7 @@ describe('NodeConfigurationCard', () => {
         ),
       );
 
-      findButton('Send to node')?.click();
+      findButton('Send to agent')?.click();
       render();
 
       const question = card.querySelector('.confirm')?.textContent;
@@ -451,7 +451,7 @@ describe('NodeConfigurationCard', () => {
 
     it('drops the question when the time changes under it', () => {
       const { findButton, render, setInput } = renderCard(configurableNode());
-      findButton('Send to node')?.click();
+      findButton('Send to agent')?.click();
       render();
 
       setInput(
@@ -477,7 +477,7 @@ describe('NodeConfigurationCard', () => {
       expect(card.textContent).toContain('10 min saved here is not used');
       expect(findButton('Set hold time')).toBeUndefined();
 
-      findButton('Send to node')?.click();
+      findButton('Send to agent')?.click();
       render();
       expect(card.querySelector('.confirm')?.textContent).toContain(
         'The 10 min saved here is not used',
@@ -536,7 +536,7 @@ describe('NodeConfigurationCard', () => {
       expect(findButton('Set hold time')).toBeUndefined();
     });
 
-    it('claims no time for a node that reports none and is set on the node itself', () => {
+    it('claims no time for a node that reports none and is set on the agent itself', () => {
       const { card } = renderCard(
         configurableNode({
           takesConfig: false,
@@ -548,12 +548,12 @@ describe('NodeConfigurationCard', () => {
     });
   });
 
-  it('says a node configured on the node itself takes nothing from here', () => {
+  it('says a node configured on the agent itself takes nothing from here', () => {
     const { card, findButton } = renderCard(
       configurableNode({ takesConfig: false }),
     );
 
-    expect(card.textContent).toContain('set on the node itself');
-    expect(findButton('Send to node')).toBeUndefined();
+    expect(card.textContent).toContain('set on the agent itself');
+    expect(findButton('Send to agent')).toBeUndefined();
   });
 });

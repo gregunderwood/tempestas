@@ -1,4 +1,4 @@
-# The full install demo's sixth chapter: a freshly flashed Pi joins with the one command Add box shows.
+# The full install demo's sixth chapter: a freshly flashed Pi joins with the one command Add hardware shows.
 # Give the code from that command in TEMPESTAS_DEMO_JOIN_SECRET, so the recording masks it.
 host patji
 wait gunderwood@patji:
@@ -16,7 +16,7 @@ timelapse Joined.
 wait gunderwood@patji:
 pause 3
 timeout 60
-say The box trusts the leader's release key, takes its updates from the leader, and runs the agent.
+say The machine trusts the leader's release key, takes its updates from the leader, and runs the agent.
 type dpkg-query -W 'tempestas-*'
 wait gunderwood@patji:
 type systemctl is-active tempestas-agent

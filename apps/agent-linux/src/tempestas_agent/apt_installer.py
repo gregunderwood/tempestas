@@ -67,7 +67,7 @@ class AptInstaller:
         if running_version is None:
             raise UpdateFailed("dpkg does not say which tempestas-agent is installed")
         if running_version == version:
-            raise UpdateFailed(f"this node already runs {version}")
+            raise UpdateFailed(f"this agent already runs {version}")
         return running_version
 
     def _record_pending(self, pending: PendingUpdate) -> None:

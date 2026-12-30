@@ -34,7 +34,10 @@ function renderPanel({
   isThroughHub = false,
 }: PanelOptions = {}) {
   const realtime = createFakeRealtime({
-    status: signal({ isLeading: !isFollower } as SystemStatus),
+    status: signal({
+      isLeading: !isFollower,
+      leaderName: isFollower ? 'north-leader' : undefined,
+    } as SystemStatus),
   });
   const cancelBox = vi.fn(() => of(undefined));
   const open = vi.fn(() => ({ afterClosed: () => of(undefined) }));
@@ -76,15 +79,15 @@ function renderPanel({
 }
 
 describe('AddBoxPanel', () => {
-  it('opens Add box on the leader', () => {
+  it('opens Add hardware on the leader', () => {
     const { panel, open } = renderPanel();
-    findButton(panel, 'Add box').click();
+    findButton(panel, 'Add hardware').click();
     expect(open).toHaveBeenCalledTimes(1);
   });
 
   it('says why no box can be added when the join command is not served', () => {
     const { panel } = renderPanel({ offers: kindOffers(NOT_SERVED_REASON) });
-    expect(findButton(panel, 'Add box').disabled).toBe(true);
+    expect(findButton(panel, 'Add hardware').disabled).toBe(true);
     expect(panel.textContent).toContain(NOT_SERVED_REASON);
   });
 
@@ -95,6 +98,11 @@ describe('AddBoxPanel', () => {
     const { panel } = renderPanel({ ...options, boxes: [waitingBox()] });
     expect(panel.textContent).toContain('bench-box');
     expect(panel.querySelector('button')).toBeNull();
+  });
+
+  it('says on a follower that hardware is added on the leader', () => {
+    const { panel } = renderPanel({ isFollower: true });
+    expect(panel.textContent).toContain('Hardware is added on north-leader');
   });
 
   it('says through the hub where boxes are added', () => {
@@ -132,7 +140,7 @@ describe('AddBoxPanel', () => {
       boxes: [waitingBox({ replacesNode: true })],
     });
     expect(panel.textContent).toContain(
-      'It replaces the node bench-box, which stays as it is until then',
+      'It replaces the agent bench-box, which stays as it is until then',
     );
   });
 

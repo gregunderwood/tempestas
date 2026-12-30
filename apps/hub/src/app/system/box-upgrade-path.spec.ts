@@ -168,7 +168,7 @@ describe('BoxUpgradePath', () => {
     installPackages({ 'tempestas-hub': '0.5.0' });
 
     expect(await listRefusals(makePath())).toEqual([
-      'This box has no upgrade unit to install a release. Install it with sudo apt install tempestas-upgrade.',
+      'This machine has no upgrade unit to install a release. Install it with sudo apt install tempestas-upgrade.',
     ]);
   });
 
@@ -176,7 +176,7 @@ describe('BoxUpgradePath', () => {
     installPackages({ 'tempestas-upgrade': '0.4.0' });
 
     expect(await listRefusals(makePath())).toEqual([
-      'This box’s tempestas-upgrade 0.4.0 is older than release requests. Upgrade it first with sudo apt install tempestas-upgrade.',
+      'This machine’s tempestas-upgrade 0.4.0 is older than release requests. Upgrade it first with sudo apt install tempestas-upgrade.',
     ]);
   });
 
@@ -184,14 +184,14 @@ describe('BoxUpgradePath', () => {
     installPackages({ 'tempestas-upgrade': '0.5.0' });
 
     expect(await listRefusals(makePath())).toEqual([
-      'This box’s tempestas-upgrade 0.5.0 is too old to take a request from the hub. Upgrade it first with sudo apt install tempestas-upgrade.',
+      'This machine’s tempestas-upgrade 0.5.0 is too old to take a request from the hub. Upgrade it first with sudo apt install tempestas-upgrade.',
     ]);
   });
 
   it('is not ready when it cannot tell what else the box runs', async () => {
     const [refusal] = await listRefusals(makePath());
 
-    expect(refusal).toContain('so it cannot tell what else this box runs');
+    expect(refusal).toContain('so it cannot tell what else this machine runs');
   });
 
   describe('on a box that also runs the controller', () => {
@@ -219,7 +219,9 @@ describe('BoxUpgradePath', () => {
 
       const readiness = await makePath().readHostReadiness();
       expect(readiness.refusals).toEqual([]);
-      expect(readiness.caution).toContain('This box also runs the controller');
+      expect(readiness.caution).toContain(
+        'This machine also runs the controller',
+      );
     });
 
     it.each([
@@ -231,7 +233,7 @@ describe('BoxUpgradePath', () => {
         devices = { error: 'starting' };
 
         expect(await listRefusals(makePath(settings))).toEqual([
-          'This box also runs the controller, which does not answer, so the hub cannot tell whether a light is on. Bring the controller back first.',
+          'This machine also runs the controller, which does not answer, so the hub cannot tell whether a light is on. Bring the controller back first.',
         ]);
       },
     );
@@ -244,7 +246,7 @@ describe('BoxUpgradePath', () => {
     });
 
     expect((await makePath().readHostReadiness()).caution).toContain(
-      'This box also runs a node’s agent',
+      'This machine also runs an agent',
     );
   });
 });

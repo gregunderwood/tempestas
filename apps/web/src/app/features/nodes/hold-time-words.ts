@@ -22,15 +22,15 @@ export type HoldTimeChoice = { deadManS: number | null } | { problem: string };
 const HOLD_TIME_DECIMALS = 1;
 
 const AWAITING_REPORT =
-  'was sent, and is not in force until the node reports it.';
+  'was sent, and is not in force until the agent reports it.';
 
 const SENT_CHOICE_STANDINGS: Record<NodeConfigurationOutcome, string> = {
   [NodeConfigurationOutcome.Sent]: AWAITING_REPORT,
   [NodeConfigurationOutcome.Accepted]: AWAITING_REPORT,
   [NodeConfigurationOutcome.Refused]:
-    'was sent and the node refused it, so it is not in force.',
+    'was sent and the agent refused it, so it is not in force.',
   [NodeConfigurationOutcome.NoAnswer]:
-    'was sent and the node did not answer, so it is not in force until the node reports it.',
+    'was sent and the agent did not answer, so it is not in force until the agent reports it.',
 };
 
 export function formatHoldTime(totalSeconds: number): string {
@@ -56,7 +56,7 @@ export function describeHoldTimeInForce(
 ): string | null {
   const heldS = findHoldTimeInForce(summary);
   if (heldS === null) return null;
-  return `After losing the server, this node holds each relay as it is for ${formatHoldTime(heldS)}, then puts it at its cut-off level.`;
+  return `After losing the server, this agent holds each relay as it is for ${formatHoldTime(heldS)}, then puts it at its cut-off level.`;
 }
 
 export function describeHoldTimeNote(
@@ -94,7 +94,7 @@ export function describeUnusedHoldTime(
 ): string | null {
   const { chosenS, isSettable } = summary.deadMan;
   if (isSettable || chosenS === null) return null;
-  return `The ${formatHoldTime(chosenS)} saved here is not used: the agent on this node is too old to take it.`;
+  return `The ${formatHoldTime(chosenS)} saved here is not used: this agent is too old to take it.`;
 }
 
 export function describeSentHoldTime(send: NodeConfigurationSend): string {

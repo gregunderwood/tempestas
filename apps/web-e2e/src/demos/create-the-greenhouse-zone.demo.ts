@@ -34,14 +34,14 @@ demo({
       'A zone is the space the rules look after.',
       [
         caption(
-          'A zone is a space the rules look after, such as a greenhouse. This box has none yet.',
+          'A zone is a space the rules look after, such as a greenhouse. This controller has none yet.',
         ),
         click(newZoneButton),
         type(dialogInput('Name'), ZONE_NAME),
         caption('The slug comes from the name.'),
         emphasis(dialogInput('Slug')),
         caption(
-          'The timezone starts as the box’s own, so day and night follow the local clock.',
+          'The timezone starts as the controller’s own, so day and night follow the local clock.',
         ),
         emphasis(dialogInput('Timezone')),
         click(dialogButton('Create')),

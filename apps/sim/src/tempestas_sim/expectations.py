@@ -47,7 +47,7 @@ STEP_TOLERANCE = 0.5
 
 @dataclass(frozen=True)
 class NodeSighting:
-    """One node as a server's Nodes page shows it."""
+    """One node as a server's Hardware page shows it."""
 
     online: bool
     latest_reading_at: str | None

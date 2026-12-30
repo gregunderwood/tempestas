@@ -4,13 +4,13 @@ export const UPGRADE_QUESTION =
   'The hub restarts, so no site opens through it until it is back. This page follows the upgrade through the restart.';
 
 const RELEASE_ORIGINS: Readonly<Record<HubUpgrader, string>> = {
-  'tempestas-upgrade': 'this box’s apt source',
+  'tempestas-upgrade': 'this machine’s apt source',
   nuwa: 'GitHub',
 };
 
 const UPGRADERS_IN_WORDS: Readonly<Record<HubUpgrader, string>> = {
   'tempestas-upgrade':
-    'The upgrade unit on this box installs the release, with every other tempestas package here.',
+    'The upgrade unit on this machine installs the release, with every other tempestas package here.',
   nuwa: 'The hub’s host installs the release, backs the database up first, and puts the old release back if the new one does not come up.',
 };
 

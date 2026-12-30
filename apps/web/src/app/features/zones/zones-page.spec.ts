@@ -546,7 +546,7 @@ describe('ZonesPage', () => {
 
   it('says which source failed rather than that a zone has no probes', () => {
     const { page } = renderZonesPage({ failingRequests: ['fetchNodes'] });
-    expect(page.textContent).toContain('Could not load the nodes.');
+    expect(page.textContent).toContain('Could not load the agents.');
     expect(page.textContent).not.toContain('No probes reporting');
   });
 
@@ -565,7 +565,7 @@ describe('ZonesPage', () => {
       ],
     });
     expect(page.textContent).toContain(
-      'Could not load the nodes, readings, rules cycle.',
+      'Could not load the agents, readings, rules cycle.',
     );
   });
 

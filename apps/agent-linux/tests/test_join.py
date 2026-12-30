@@ -100,7 +100,7 @@ def test_writes_only_the_login_for_root_alone_and_starts_the_agent(box, capsys):
     ("status", "message", "next_step"),
     [
         (403, "That join code does not work.", "paste the new command"),
-        (409, "A node is already named greenhouse.", "paste the new command"),
+        (409, "An agent is already named greenhouse.", "paste the new command"),
         (429, "Too many requests.", "Wait a minute. Paste the same command again."),
         (503, "The helper is missing.", "The code still works. Paste the same command again."),
         (500, "Internal server error", "Paste the same command again."),

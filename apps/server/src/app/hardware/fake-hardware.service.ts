@@ -277,7 +277,7 @@ export class FakeHardwareService
     if (!this.rebootingNodes.has(nodeId)) return;
     throw new HardwareError(
       ApiErrorCode.NodeOffline,
-      `Simulated node ${nodeId} is rebooting`,
+      `Simulated agent ${nodeId} is rebooting`,
     );
   }
 
@@ -301,13 +301,13 @@ export class FakeHardwareService
   }
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
-    this.refuseIfFollower('update a node');
+    this.refuseIfFollower('update an agent');
     this.playUpdateThrough(this.requireNode(nodeId), order);
   }
 
   // Answered with the Linux agent's messages: accepted, then a hello with its revision. Its restart, dropping each line to failsafe, is not played.
   async sendNodeConfig(nodeId: NodeId, order: NodeConfigOrder): Promise<void> {
-    this.refuseIfFollower('configure a node');
+    this.refuseIfFollower('configure an agent');
     const node = this.requireNode(nodeId);
     this.scheduleAfterSteps(1, () => {
       this.nodeConfigResults.next({
@@ -317,7 +317,7 @@ export class FakeHardwareService
         accepted: node.takesConfig === true,
         reason: node.takesConfig
           ? null
-          : 'this node takes no settings from the leader',
+          : 'this agent takes no settings from the leader',
         refusedPins: [],
       });
       if (!node.takesConfig) return;
@@ -328,13 +328,13 @@ export class FakeHardwareService
   }
 
   async sendReboot(nodeId: NodeId, orderId: string): Promise<void> {
-    this.refuseIfFollower('reboot a node');
+    this.refuseIfFollower('reboot an agent');
     const node = this.requireNode(nodeId);
     const board = this.boardByNode.get(nodeId);
     if (!board) {
       throw new HardwareError(
         ApiErrorCode.NodeNotRebootable,
-        `Simulated node ${nodeId} has no board to reboot`,
+        `Simulated agent ${nodeId} has no board to reboot`,
       );
     }
     board.acceptReboot(orderId);
@@ -397,7 +397,7 @@ export class FakeHardwareService
     if (!this.listExposedPins(node).includes(pin)) {
       throw new HardwareError(
         ApiErrorCode.PinNotAvailable,
-        `Node ${nodeId} does not expose pin ${pin}`,
+        `Agent ${nodeId} does not expose pin ${pin}`,
       );
     }
     return node;
@@ -408,7 +408,7 @@ export class FakeHardwareService
     if (!node) {
       throw new HardwareError(
         ApiErrorCode.HardwareUnreachable,
-        `Unknown simulated node ${nodeId}; the fake driver only knows ` +
+        `Unknown simulated agent ${nodeId}; the fake driver only knows ` +
           this.nodes.map((known) => known.nodeId).join(', '),
       );
     }

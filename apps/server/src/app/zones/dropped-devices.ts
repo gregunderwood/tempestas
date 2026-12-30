@@ -176,7 +176,7 @@ export class DroppedDevices {
       if (await this.devices.isReportedAs(device.id, direction)) {
         return buildResult(device, 'already-there');
       }
-      throw new Error(`Its node does not report it ${direction} now`);
+      throw new Error(`Its agent does not report it ${direction} now`);
     } catch (error: unknown) {
       return buildNotConfirmed(device, error);
     }

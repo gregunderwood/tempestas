@@ -126,6 +126,20 @@ describe('NodesPage', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it('says of each entry whether it is a controller or an agent', () => {
+    const { page } = renderNodesPage([
+      node({ isController: true }),
+      node({ id: 'bench-id', slug: 'bench-pi', isController: false }),
+    ]);
+    const subtitles = [...page.querySelectorAll('mat-card-subtitle')].map(
+      (subtitle) => subtitle.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(subtitles).toEqual([
+      'Agent · bench-pi · rpi',
+      'Controller · patji · rpi',
+    ]);
+  });
+
   it('shows a node going offline and coming back without a reload', () => {
     const { page, realtime, render } = renderNodesPage();
     vi.advanceTimersByTime(1);
@@ -237,7 +251,7 @@ describe('NodesPage', () => {
 
     const [braize] = cardTexts(page);
     expect(braize).toContain(
-      "This controller does not record this node's readings yet. Whether it is admitted is decided on north-leader.",
+      "This controller does not record this agent's readings yet. Whether it is admitted is decided on north-leader.",
     );
     expect(braize).not.toContain('Receiving no commands');
     expect(page.querySelector('.temp-warn')).toBeNull();

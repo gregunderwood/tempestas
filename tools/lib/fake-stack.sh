@@ -106,7 +106,7 @@ start_stand_in_release_source() {
   mapfile -t -O "${#EXTRA_SERVER_ENVIRONMENT[@]}" EXTRA_SERVER_ENVIRONMENT <"$RELEASE_SOURCE_FOLDER/server-settings.env"
 }
 
-# Add box shows this name in its command, so a capture never shows the host name of the machine it ran on.
+# Add hardware shows this name in its command, so a capture never shows the host name of the machine it ran on.
 readonly STAND_IN_LAN_HOST_NAME="leader.local"
 
 # Answers the server's broker-login requests as the leader's root helper does, with no broker behind it.

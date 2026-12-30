@@ -423,7 +423,7 @@ export function verifyResult(
     const failed = result.lines
       .filter((line) => !line.ok)
       .map(describeLineFailure);
-    return { ok: false, reason: failed.join('; ') || 'node reported failure' };
+    return { ok: false, reason: failed.join('; ') || 'agent reported failure' };
   }
   for (const command of requested) {
     const line = result.lines.find(

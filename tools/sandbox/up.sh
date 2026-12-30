@@ -231,7 +231,7 @@ if is_with_servers; then
   cp -R "$ROOT/dist/apps/web/browser/." "$APP/web/"
   ( cd "$APP/server" && npm ci --omit=dev --no-audit --no-fund ) >>"$RUN/build.log" 2>&1 || {
     echo "npm ci failed; see $RUN/build.log"; exit 1; }
-  # Where a server looks for agent-releases/, as the units run from ~/tempestas, so the Nodes page can update a board.
+  # Where a server looks for agent-releases/, as the units run from ~/tempestas, so the Hardware page can update a board.
   if has_micropython_node; then
     "$STAGE_MICROPYTHON_RELEASE" "$APP/agent-releases" >>"$RUN/build.log" 2>&1 || {
       echo "could not stage a MicroPython agent release; see $RUN/build.log"; exit 1; }

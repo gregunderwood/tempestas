@@ -1,7 +1,7 @@
 # The full install's chapter on purging a hand-deployed box in place, typed against the rehearsal container.
 # Before it: tools/demo-box/rehearse-hand-deployed-purge.sh up, and run it through that script's with-box. The login's
 # password is REHEARSAL_PASSWORD, the same for both. It really purges the container, so bring a new one up for each recording.
-say This box was set up by hand, and its card can't be reached. It is cleared in place.
+say This controller was set up by hand, and its card can't be reached. It is cleared in place.
 type ssh rehearsal-box systemctl is-active tempestas-server tempestas-agent mosquitto postgresql
 wait active
 pause 2
@@ -34,11 +34,11 @@ type tools/demo-box/purge-box.sh --hand-deployed --yes --dump /tmp/rehearsal-box
 timelapse password for
 type-secret REHEARSAL_PASSWORD
 wait to purge it:
-say The dump is the box's own newest backup, and every relay is off. It asks for the box's name before it touches anything.
+say The dump is the controller's own newest backup, and every relay is off. It asks for the controller's name before it touches anything.
 pause 5
 type rehearsal-box
 timelapse Blank:
-say The box is blank: nothing of tempestas, its broker or its database is left.
+say The machine is blank: nothing of tempestas, its broker or its database is left.
 wait Restart rehearsal-box
 pause 4
 say Restart it, and it still answers over SSH, with its network and login as they were.

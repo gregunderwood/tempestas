@@ -115,7 +115,7 @@ describe('App shell', () => {
       'Zones',
       'Devices',
       'Sensors',
-      'Nodes',
+      'Hardware',
       'System',
     ]);
   });

@@ -39,7 +39,7 @@ import type { DroppedDevicesView } from './dropped-device-words';
       @if (dropped().leavesHeatOn) {
         <p>
           Heat is left ON so nothing freezes. No rule watches it after this, so
-          it runs until somebody changes it or its box restarts.
+          it runs until somebody changes it or its agent restarts.
         </p>
       }
       <p>

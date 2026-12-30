@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 
-// Case-sensitive, unlike a plain hasText string, so 'Node' does not find a hint about the node.
+// Case-sensitive, unlike a plain hasText string, so 'Agent' does not find a hint about the agent.
 function matchContaining(text: string): RegExp {
   return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 }
@@ -51,6 +51,13 @@ export async function typeInto(
   text: string,
 ): Promise<void> {
   await findField(page, label).locator('input').fill(text);
+}
+
+/** The first step of Add hardware offers each type as a button that also describes it. */
+export function findHardwareChoice(page: Page, type: string): Locator {
+  return findDialog(page)
+    .locator('.temp-choice')
+    .filter({ has: page.locator('strong', { hasText: type }) });
 }
 
 export async function pressInDialog(page: Page, label: string): Promise<void> {

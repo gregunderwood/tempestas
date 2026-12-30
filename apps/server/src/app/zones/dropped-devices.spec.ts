@@ -184,7 +184,7 @@ describe('DroppedDevices', () => {
 
         expect(dropped[0]).toMatchObject({
           outcome: 'not-confirmed-off',
-          reason: 'Its node does not report it off now',
+          reason: 'Its agent does not report it off now',
         });
       },
     );
@@ -286,14 +286,14 @@ describe('DroppedDevices', () => {
     });
 
     it.each([
-      ['its box is offline', buildHeater(), { failure: OFFLINE }],
+      ['its agent is offline', buildHeater(), { failure: OFFLINE }],
       [
         'its box is not admitted',
         buildHeater({ node: buildNode({ status: NodeStatus.Pending }) }),
         {},
       ],
       [
-        'its row says on and its box is offline',
+        'its row says on and its agent is offline',
         buildHeater({ ...RUNNING, node: buildNode({ online: false }) }),
         {},
       ],
@@ -374,7 +374,7 @@ describe('DroppedDevices', () => {
         await expect(ending).rejects.toMatchObject({
           response: {
             details: {
-              devices: [{ reason: 'Its node does not report it on now' }],
+              devices: [{ reason: 'Its agent does not report it on now' }],
             },
           },
         });

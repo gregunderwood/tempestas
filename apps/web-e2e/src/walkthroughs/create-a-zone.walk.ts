@@ -99,7 +99,7 @@ function linkTo(path: string): (page: Page) => Locator {
 
 walkthrough({
   name: 'create-a-zone',
-  title: 'Creating a zone and putting a node in it',
+  title: 'Creating a zone and putting an agent in it',
   startAt: '/zones',
   prepare: async ({ stackApi }) => {
     const simulatedPi = await findSimulatedPi(stackApi);
@@ -128,8 +128,8 @@ walkthrough({
       ],
     ),
     scene(
-      'Put a node in it',
-      "A node's page says which zone it is in, and moves it.",
+      'Put an agent in it',
+      "An agent's page says which zone it is in, and moves it.",
       [
         click(linkTo('/nodes'), { navigates: true }),
         click(linkTo(`/nodes/${SIMULATED_PI}`), { navigates: true }),

@@ -124,7 +124,7 @@ tools/e2e-stack.sh apps/web-e2e/src/stack/node-update.spec.ts --headed
   [../tools/lib/write-fake-agent-releases.mjs](../tools/lib/write-fake-agent-releases.mjs), with
   `AGENT_RELEASES_URL` set, so the simulated Pi is offered an update and then a roll back.
 - **A stand-in [broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in
-  `/join`** let Add box make and exchange codes. No broker is behind them.
+  `/join`** let Add hardware make and exchange codes. No broker is behind them.
   [../tools/check-join-code.sh](../tools/check-join-code.sh) uses the same two with a throwaway
   Mosquitto, to exchange codes by direct calls and search the log, database, reads and socket for
   anything secret. [../tools/check-join-command.sh](../tools/check-join-command.sh) uses none of
@@ -234,9 +234,9 @@ leaves every report request unanswered, and `playwright.screenshots.config.ts` r
 `src/screenshots/held-report-loading.shoot.ts` to shoot each report tab at both widths. Another,
 `dashboard-quiet-probes.shoot.ts`, shoots the dashboard with the fixture's two quiet probes on its
 status banner, `node-dead-man-older-agent.shoot.ts` the page of a node whose agent is too old to be
-sent a dead-man, and `follower-pages.shoot.ts` a follower's Devices, Nodes, node and Zones pages.
-`zones-dropped-devices.shoot.ts` shoots what the zones page says when a rule template cannot switch a
-device: a burner not confirmed off, and heat still resting. Name the script to run only one:
+sent a dead-man, and `follower-pages.shoot.ts` a follower's Devices, Hardware, node and Zones pages.
+`add-hardware-dialog.shoot.ts` shoots each step of Add hardware, and
+`zones-dropped-devices.shoot.ts` what the zones page says when a rule template cannot switch a device: a burner not confirmed off, and heat still resting. Name the script to run only one:
 
 ```bash
 cd apps/web-e2e
@@ -344,7 +344,7 @@ node tools/seed-reading-history.mjs tempestas
   `co2OnPpm` to 200 ppm over it, so the CO2 enrichment report has days that met the target and
   days that fell short.
 - **The outage night is a gap.** The first node by slug sends no readings from 01:30 to 05:00 twelve
-  days ago, the same outage the runtime history writes, so the node health report lists it. When no
+  days ago, the same outage the runtime history writes, so the Agent health report lists it. When no
   other node reads that node's zone, the night is also written to `stale_sensor_periods` for each
   role the zone owns, from the sensors' maximum age after 01:30 to 05:00, with the rule's
   `onStale` policy. A rerun replaces only periods that start inside the seeded stretch, where no

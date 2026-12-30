@@ -67,7 +67,7 @@ describe('describeHoldTimeNote', () => {
       });
 
       expect(describeHoldTimeNote(summary)).toBe(
-        '10 min was sent, and is not in force until the node reports it.',
+        '10 min was sent, and is not in force until the agent reports it.',
       );
     },
   );
@@ -75,11 +75,11 @@ describe('describeHoldTimeNote', () => {
   it.each([
     [
       NodeConfigurationOutcome.Refused,
-      '10 min was sent and the node refused it, so it is not in force.',
+      '10 min was sent and the agent refused it, so it is not in force.',
     ],
     [
       NodeConfigurationOutcome.NoAnswer,
-      '10 min was sent and the node did not answer, so it is not in force until the node reports it.',
+      '10 min was sent and the agent did not answer, so it is not in force until the agent reports it.',
     ],
   ])('says what became of a send that ended in %s', (outcome, expected) => {
     const summary = configurationSummary({

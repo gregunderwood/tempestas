@@ -8,9 +8,9 @@ import { AddBoxSettings } from './add-box-settings';
 const JOIN_COMMAND_PATH = 'join';
 const MIRROR_ANSWER_MILLISECONDS = 3_000;
 const NO_MIRROR_REASON =
-  'Add box needs this leader’s own mirror of tempestas releases, and this box installs from somewhere else. Install tempestas-mirror here first.';
+  'Add hardware needs this leader’s own mirror of tempestas releases, and this controller installs from somewhere else. Install tempestas-mirror here first.';
 const NOT_SERVED_REASON =
-  'This leader’s mirror does not serve the join command yet, so there would be nothing to paste on the new box.';
+  'This leader’s mirror does not serve the join command yet, so there would be nothing to paste on the new machine.';
 
 export type JoinCommandAvailability =
   { isServed: true; url: string } | { isServed: false; reason: string };

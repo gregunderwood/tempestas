@@ -173,7 +173,7 @@ function openAddDialog(nodeName: string, load: RelayLoad): Step[] {
   return [
     click(pageButton('Add device')),
     type(dialogInput('Name'), load.name),
-    choose('Node', nodeName),
+    choose('Agent', nodeName),
     choose('Role', load.roleLabel),
   ];
 }
@@ -186,7 +186,7 @@ function chooseWiring(load: RelayLoad): Step[] {
 }
 
 function chooseCutOff(load: RelayLoad): Step {
-  return choose('While the node is cut off', load.cutOff);
+  return choose('While the agent is cut off', load.cutOff);
 }
 
 function saveDevice(): Step {
@@ -195,7 +195,7 @@ function saveDevice(): Step {
 
 function introduceTheLoads(nodeName: string): Step {
   return caption(
-    `${nodeName} drives its loads through relays. Each load becomes a device, in the node’s zone unless another is chosen.`,
+    `${nodeName} drives its loads through relays. Each load becomes a device, in the agent’s zone unless another is chosen.`,
   );
 }
 
@@ -216,11 +216,11 @@ function buildManualScene(loads: readonly RelayLoad[]): Scene {
 function buildSendScene(nodeName: string): Scene {
   return scene(
     `Send the lines to ${nodeName}`,
-    'Nothing is claimed until the node is sent its configuration and confirms it.',
+    'Nothing is claimed until the agent is sent its configuration and confirms it.',
     [
       click(linkTo('/nodes'), { navigates: true }),
       click(linkTo(`/nodes/${nodeName}`), { navigates: true }),
-      click(configurationButton('Send to node')),
+      click(configurationButton('Send to agent')),
       caption(
         'Before anything is sent, the page names every line it claims and what each risks.',
       ),
@@ -245,7 +245,7 @@ function buildTestScene(loads: readonly RelayLoad[]): Scene {
     'Each load is switched on and off once from the Devices page, and left off.',
     [
       caption(
-        'A device reads ON only once the node has read its pin back at the on level.',
+        'A device reads ON only once the agent has read its pin back at the on level.',
       ),
       ...loads.flatMap(switchOnAndOff),
       caption(

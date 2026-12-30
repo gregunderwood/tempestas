@@ -59,6 +59,7 @@ function buildNode(): Node {
     location: 'Greenhouse',
     kind: NodeKind.RaspberryPi,
     status: NodeStatus.Admitted,
+    isController: true,
     online: true,
     lastSeenAt: null,
     agentName: 'agent-linux',

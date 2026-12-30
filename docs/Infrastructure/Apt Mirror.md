@@ -120,20 +120,20 @@ tag is the release its signed index offers, and installs nothing on their word.
 ### The join command
 
 `http://<leader>.local:8642/join` is the script behind the one line
-[Add box](../Web%20App.md#adding-a-machine) shows. It names this leader's web address, this mirror and
+[Add hardware](../Web%20App.md#adding-a-machine) shows. It names this leader's web address, this mirror and
 the SHA-256 of the release key this mirror trusts, which is served beside it as
 `tempestas-archive-keyring.gpg`. [Joining with one command](Packages.md#joining-with-one-command)
 says what it does on the new machine.
 
 It is written before the HTTP unit starts and before every sync, so it is there from the first
 install and after an upgrade. The leader's name is `TEMPESTAS_LAN_HOST_NAME` from `server.env`, else
-`<host name>.local`, as Add box works it out, and its port is `PORT`. A change to either is picked up
+`<host name>.local`, as Add hardware works it out, and its port is `PORT`. A change to either is picked up
 by the next sync, or at once with `sudo systemctl restart tempestas-mirror-http`.
 
 Only root can read `server.env`, so
 [write-join-command](../../apps/apt-mirror/packaging/write-join-command) runs as root, takes those
 two settings from it and nothing else, and has the mirror's own user write the file. A mirror that
-cannot write it still serves releases, and Add box then says that `/join` is not served.
+cannot write it still serves releases, and Add hardware then says that `/join` is not served.
 
 ### Sync now
 
@@ -298,7 +298,7 @@ release before, and no installed package changes. The gate runs it beside the se
   a machine new to it. Either way nothing unsigned is installed, as each package is checked against the
   hash in the machine's copy.
 - **A mirror can hold back a release but not forge one.** It could keep serving an older signed
-  release; it cannot serve anything the key did not sign. The Nodes page shows each agent's version.
+  release; it cannot serve anything the key did not sign. The Hardware page shows each agent's version.
 - **The mirror never goes back by itself.** When the newest release is withdrawn, it refuses the
   one before, as its index was signed earlier. To serve it on purpose, remove
   `/var/lib/tempestas-mirror/www/release` and start `tempestas-mirror-sync`. The same holds when

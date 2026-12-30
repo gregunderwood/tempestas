@@ -246,7 +246,7 @@ port instead of a Linux agent, in a container that is powered on again after eve
 reset; see
 [MicroPython Agent](../../docs/Infrastructure/MicroPython%20Agent.md#in-a-virtual-environment).
 The first run builds its image. Each server offers it the checkout's own device
-code as an update one patch newer, so the Nodes page can update it. The sample site
+code as an update one patch newer, so the Hardware page can update it. The sample site
 has no `pico` node.
 
 Without `--from` it uses [sample-site.jsonl.gz](sample-site.jsonl.gz), a made-up

@@ -43,9 +43,9 @@ const OUTCOME_WORDS: Record<DroppedDeviceOutcome, string> = {
   'switched-off': 'switched off',
   'already-off': 'already off',
   'switched-on':
-    'switched ON. It runs until somebody changes it or its box restarts',
+    'switched ON. It runs until somebody changes it or its agent restarts',
   'already-on':
-    'still ON. It runs until somebody changes it or its box restarts',
+    'still ON. It runs until somebody changes it or its agent restarts',
   'held-by-hand': 'held by hand, so it was left as it is',
   'not-confirmed-off':
     'NOT confirmed off. It may still be running, and nothing tries again',

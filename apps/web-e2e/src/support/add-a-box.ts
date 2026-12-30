@@ -9,7 +9,7 @@ import {
   waitFor,
   type Scene,
 } from 'ptah/walkthrough';
-import { findDialog } from './dialog';
+import { findDialog, findHardwareChoice } from './dialog';
 import { dialogButton, dialogInput } from './page-targets';
 import type { StackApi } from './stack';
 
@@ -20,15 +20,33 @@ export async function cancelWaitingBoxes(stackApi: StackApi): Promise<void> {
 }
 
 export function buildAddABoxScenes(boxName: string): Scene[] {
-  return [buildNameTheBoxScene(boxName), buildGetTheCommandScene(boxName)];
+  return [
+    buildChooseAnAgentScene(),
+    buildNameTheBoxScene(boxName),
+    buildGetTheCommandScene(boxName),
+  ];
+}
+
+function buildChooseAnAgentScene(): Scene {
+  return scene(
+    'Choose what to add',
+    'Add hardware is on the leader’s Hardware page. It asks first whether this is a controller or an agent.',
+    [
+      click(addBoxButton),
+      caption(
+        'A controller runs tempestas itself. An agent only holds relays and sensors, so that is the one to choose here.',
+      ),
+      emphasis(hardwareChoices),
+      click(agentChoice),
+    ],
+  );
 }
 
 function buildNameTheBoxScene(boxName: string): Scene {
   return scene(
-    'Name the box',
-    'Add box is on the leader’s Nodes page: a name, and what the box is.',
+    'Name the agent',
+    'An agent has a name, and is a Linux computer or a Pico.',
     [
-      click(addBoxButton),
       type(dialogInput('Name'), boxName),
       caption(
         'Each kind that cannot be added yet says why, so no command is ever made that would not work.',
@@ -57,9 +75,9 @@ function buildGetTheCommandScene(boxName: string): Scene {
 export function buildCancelTheBoxScene(boxName: string): Scene {
   return scene(
     'Cancel it',
-    'Until the box joins, cancelling it takes its code out of use at once.',
+    'Until the agent joins, cancelling it takes its code out of use at once.',
     [
-      click(dialogButton('Cancel this box')),
+      click(dialogButton('Cancel this machine')),
       caption(
         `The code that was on screen no longer works, and ${boxName} left the list with no broker login made.`,
       ),
@@ -79,12 +97,13 @@ export function buildReplaceABoxScenes(nodeName: string): Scene[] {
 function buildNameTheReplacedNodeScene(nodeName: string): Scene {
   return scene(
     'Use the name it had',
-    `${nodeName}’s card was reflashed, so the box is blank. Add it under the same name.`,
+    `${nodeName}’s card was reflashed, so it is blank. Add it under the same name.`,
     [
       click(addBoxButton),
+      click(agentChoice),
       type(dialogInput('Name'), nodeName),
       caption(
-        'A node already has this name, so the page says what would be cut off, what is kept, and that the new box holds no relay lines yet.',
+        'An agent already has this name, so the page says what would be cut off, what is kept, and that the new machine holds no relay lines yet.',
       ),
       emphasis(replaceNotice),
     ],
@@ -100,7 +119,7 @@ function buildConfirmReplacingScene(nodeName: string): Scene {
       click(dialogButton('Make its command')),
       waitFor(command, 'join'),
       caption(
-        `The command is made. Nothing has happened to ${nodeName} yet: the old box is cut off only when this code is used.`,
+        `The command is made. Nothing has happened to ${nodeName} yet: the old one is cut off only when this code is used.`,
       ),
       emphasis(command),
     ],
@@ -112,9 +131,9 @@ function buildKeepTheOldBoxScene(nodeName: string): Scene {
     'Change your mind',
     'Until the code is used, cancelling leaves everything as it was.',
     [
-      click(dialogButton('Cancel this box')),
+      click(dialogButton('Cancel this machine')),
       caption(
-        `The code no longer works, and ${nodeName} is still the box it was, connected throughout.`,
+        `The code no longer works, and ${nodeName} is still the agent it was, connected throughout.`,
       ),
       emphasis(nodeCard(nodeName)),
     ],
@@ -130,7 +149,9 @@ function addBoxPanel(page: Page): Locator {
 }
 
 function addBoxButton(page: Page): Locator {
-  return addBoxPanel(page).locator('button').filter({ hasText: 'Add box' });
+  return addBoxPanel(page)
+    .locator('button')
+    .filter({ hasText: 'Add hardware' });
 }
 
 function replaceNotice(page: Page): Locator {
@@ -139,6 +160,14 @@ function replaceNotice(page: Page): Locator {
 
 function replaceConfirmation(page: Page): Locator {
   return replaceNotice(page).locator('mat-checkbox');
+}
+
+function hardwareChoices(page: Page): Locator {
+  return findDialog(page).locator('.temp-choices');
+}
+
+function agentChoice(page: Page): Locator {
+  return findHardwareChoice(page, 'Agent');
 }
 
 function kinds(page: Page): Locator {

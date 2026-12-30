@@ -61,7 +61,7 @@ import {
         <mat-card-header>
           <mat-card-title>Release</mat-card-title>
           <mat-card-subtitle
-            >This box runs
+            >This controller runs
             <strong class="running">{{
               release.runningVersion ?? checkoutBuildWords
             }}</strong></mat-card-subtitle
@@ -137,7 +137,8 @@ import {
             }
             @if (isConfirming()) {
               <p class="question">
-                Upgrade this box to {{ offered }} now? {{ upgradeQuestion }}
+                Upgrade this controller to {{ offered }} now?
+                {{ upgradeQuestion }}
               </p>
             }
             <div class="actions">
@@ -166,10 +167,10 @@ import {
           }
 
           <p class="links">
-            After the server, each node is offered its new agent on the
-            <a routerLink="/nodes">Nodes page</a>. A failed upgrade leaves what
-            was installed. Going back to an older release is done by hand, since
-            the server’s migrations must be reverted first:
+            After the server, each agent is offered its new version on the
+            <a routerLink="/nodes">Hardware page</a>. A failed upgrade leaves
+            what was installed. Going back to an older release is done by hand,
+            since the server’s migrations must be reverted first:
             <a [href]="rollbackAddress" target="_blank" rel="noopener"
               >the steps in Packages</a
             >.
@@ -181,7 +182,7 @@ import {
         <mat-card-header>
           <mat-card-title>Mirror</mat-card-title>
           <mat-card-subtitle
-            >Where this box’s apt reads releases</mat-card-subtitle
+            >Where this controller’s apt reads releases</mat-card-subtitle
           >
         </mat-card-header>
         <mat-card-content>
@@ -222,8 +223,8 @@ import {
       <mat-card appearance="outlined">
         <mat-card-content>
           <p class="quiet" role="status">
-            Waiting for the server to say what this box runs and what its apt
-            source offers.
+            Waiting for the server to say what this controller runs and what its
+            apt source offers.
           </p>
         </mat-card-content>
       </mat-card>

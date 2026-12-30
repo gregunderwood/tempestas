@@ -8,11 +8,11 @@ interface BoxKindDefinition {
 }
 
 const BOX_KINDS: Readonly<Record<BoxKind, BoxKindDefinition>> = {
-  [BoxKind.Agent]: { label: 'Agent', unfinishedReason: null },
+  [BoxKind.Agent]: { label: 'Linux agent', unfinishedReason: null },
   [BoxKind.AgentAndWebApp]: {
     label: 'Agent and web app',
     unfinishedReason:
-      'Not ready yet: a follower’s own web app cannot be set up from here. Add the box as an agent.',
+      'Not ready yet: a follower’s own web app cannot be set up from here. Add the machine as an agent.',
   },
   [BoxKind.Pico]: {
     label: 'Pico',

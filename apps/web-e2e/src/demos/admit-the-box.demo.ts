@@ -56,22 +56,22 @@ function dialogButton(label: string): (page: Page) => Locator {
 
 demo({
   name: 'admit-the-box',
-  title: 'Admitting the box and choosing its sensor',
+  title: 'Admitting the controller’s own agent and choosing its sensor',
   startAt: '/nodes',
   scenes: [
     scene(
-      'The box waits to be admitted',
-      'Its own agent started bare at install, and nothing is let in automatically.',
+      'The agent waits to be admitted',
+      'It started bare at install, and nothing is let in automatically.',
       [
         caption(
-          'The install started this box’s agent. It is here, but pending: its readings are discarded until a person admits it.',
+          'The install started this controller’s own agent. It is here, but pending: its readings are discarded until a person admits it.',
         ),
         emphasis(boxCard),
       ],
     ),
     scene(
       'Admit it',
-      'Every box that commands or reports is let in by a person.',
+      'Every agent that commands or reports is let in by a person.',
       [
         click(boxCardButton('Admit')),
         waitFor(boxStatus, 'admitted'),
@@ -81,26 +81,26 @@ demo({
     ),
     scene(
       'Choose its sensor',
-      'Saved on the server first; nothing reaches the box yet.',
+      'Saved on the server first; nothing reaches the agent yet.',
       [
         click((page) => boxCard(page).getByRole('link', { name: BOX_NAME }), {
           navigates: true,
         }),
         click(configurationButton('Edit sensor')),
         caption(
-          'This box has an SCD4x on its I2C bus: CO₂, temperature and humidity.',
+          'This controller has an SCD4x on its I2C bus: CO₂, temperature and humidity.',
         ),
         choose('Sensor', SENSOR),
         click(dialogButton('Save')),
-        caption('Saved, but not sent: the box still runs bare.'),
+        caption('Saved, but not sent: the agent still runs bare.'),
         emphasis(sensorLine),
       ],
     ),
     scene(
-      'Send it to the box',
-      'The box restarts its agent to apply it, and answers once it runs.',
+      'Send it to the agent',
+      'The agent restarts to apply it, and answers once it runs.',
       [
-        click(configurationButton('Send to node')),
+        click(configurationButton('Send to agent')),
         caption('Before anything is sent, the page says what will change.'),
         emphasis(confirmation),
         click(configurationButton('Send')),
@@ -108,7 +108,9 @@ demo({
           timelapse: true,
           timeoutMilliseconds: SEND_ANSWERED_WITHIN_MILLISECONDS,
         }),
-        caption('The box runs revision 1 with its sensor, and readings start.'),
+        caption(
+          'The agent runs revision 1 with its sensor, and readings start.',
+        ),
         emphasis(configurationStatus),
       ],
     ),

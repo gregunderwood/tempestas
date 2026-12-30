@@ -236,7 +236,7 @@ function describeRollback(progress: UpgradeProgress): string {
 function describeRefusal(progress: UpgradeProgress): string {
   const release = progress.release;
   if (progress.isRefusedForOldUnit) {
-    return `This box’s upgrade unit is older than release requests, so it refused ${release} and nothing changed. Upgrade the unit first, then the release.`;
+    return `This machine’s upgrade unit is older than release requests, so it refused ${release} and nothing changed. Upgrade the unit first, then the release.`;
   }
   return progress.step === 'unit'
     ? `The upgrade unit refused to upgrade itself first, so ${release} was not asked for: ${progress.reason}`

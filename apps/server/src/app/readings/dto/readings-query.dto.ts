@@ -40,7 +40,7 @@ export class ReadingsQueryDto implements ReadingsQuery {
   @ValidateIf(isNodeOrSensorNamed)
   @IsDefined({
     message:
-      'nodeId is required with sensorId: a sensor id is unique only on its node',
+      'nodeId is required with sensorId: a sensor id is unique only on its agent',
   })
   @IsString()
   nodeId?: string;

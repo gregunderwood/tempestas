@@ -5,6 +5,7 @@ import {
   type WaitingBox,
 } from '@tempestas/domain';
 
+export const WEB_APP_REASON = 'A web app cannot be set up from here.';
 export const PICO_REASON = 'A Pico cannot run the join command.';
 export const NOT_SERVED_REASON = 'The mirror does not serve the join command.';
 
@@ -14,8 +15,13 @@ export function kindOffers(
   return [
     {
       kind: BoxKind.Agent,
-      label: 'Agent',
+      label: 'Linux agent',
       unavailableReason: agentUnavailableReason,
+    },
+    {
+      kind: BoxKind.AgentAndWebApp,
+      label: 'Agent and web app',
+      unavailableReason: WEB_APP_REASON,
     },
     { kind: BoxKind.Pico, label: 'Pico', unavailableReason: PICO_REASON },
   ];

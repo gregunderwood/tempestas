@@ -3,7 +3,7 @@
 // Signs each index with a throwaway key, serves the first release, moves to the next on POST /stand-in/next-release,
 // and serves a listed one on POST /stand-in/serve/<version>. POST /stand-in/old-upgrade-unit puts v0.4.0's unit back.
 // Writes the apt source, keyring, dpkg status, upgrade status and request folder and Sync now folder the server is
-// or hub is pointed at with server-settings.env. STAND_IN_JOIN_COMMAND=1 serves a /join that joins nothing, for Add box.
+// or hub is pointed at with server-settings.env. STAND_IN_JOIN_COMMAND=1 serves a /join that joins nothing, for Add hardware.
 // STAND_IN_UPGRADE_UNIT_VERSION sets the unit dpkg lists, the newest release's by default.
 // STAND_IN_HUB_CONTRACTS, such as 1.1-1.1, adds a tempestas-hub serving those contracts to every release, and answers
 // /releases/latest as GitHub does for a hub in a container.

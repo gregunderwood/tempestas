@@ -75,6 +75,8 @@ export interface Node {
   displayName: string;
   location: string | null;
   kind: NodeKind;
+  /** Its machine is known to run the server too: this server's own, or the leader it follows. */
+  isController: boolean;
   status: NodeStatus;
   online: boolean;
   lastSeenAt: string | null;

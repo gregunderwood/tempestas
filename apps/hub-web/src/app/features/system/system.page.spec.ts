@@ -333,10 +333,10 @@ describe('the hub’s System page', () => {
 
     const onBox: Partial<HubSystemStatus> = {
       upgrader: 'tempestas-upgrade',
-      caution: 'This box also runs the controller.',
+      caution: 'This machine also runs the controller.',
     };
     await push({}, onBox);
-    expect(text()).toContain('This box also runs the controller.');
+    expect(text()).toContain('This machine also runs the controller.');
     await press('Sync now');
     expect(system.requestSyncNow).toHaveBeenCalledTimes(1);
     expect(findButton('Sync now')?.disabled).toBe(true);

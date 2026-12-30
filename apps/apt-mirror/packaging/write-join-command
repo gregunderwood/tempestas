@@ -12,7 +12,7 @@ read_server_port() {
   echo "${server_port:-$DEFAULT_SERVER_PORT}"
 }
 
-# The name Add box shows, which the server works out the same way.
+# The name Add hardware shows, which the server works out the same way.
 read_lan_host_name() {
   lan_host_name="$(read_setting_from "$SERVER_SETTINGS_FILE" TEMPESTAS_LAN_HOST_NAME)"
   echo "${lan_host_name:-$(uname -n | cut -d . -f 1 | tr '[:upper:]' '[:lower:]').local}"

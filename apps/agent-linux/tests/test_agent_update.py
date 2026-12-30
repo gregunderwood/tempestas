@@ -296,7 +296,7 @@ def test_a_new_release_rolls_back_when_the_server_names_no_accepted_hello(tmp_pa
     agent.tend_update()
 
     assert agent.layout.read_current_release() == RUNNING_RELEASE
-    assert agent.layout.read_outcome().reason.endswith("it has accepted no hello from this node")
+    assert agent.layout.read_outcome().reason.endswith("it has accepted no hello from this agent")
 
 
 def test_a_new_release_says_hello_again_when_the_server_has_not_taken_it(tmp_path):
@@ -439,7 +439,7 @@ def test_an_update_to_the_version_already_running_is_refused_without_a_restart(
     assert not agent.restart_requested.is_set()
     assert update_statuses(agent)[-1] == (
         contract.UpdateState.FAILED,
-        f"this node already runs {RUNNING_RELEASE}",
+        f"this agent already runs {RUNNING_RELEASE}",
     )
 
 

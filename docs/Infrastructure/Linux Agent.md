@@ -196,7 +196,7 @@ Every release shares the venv, so an update must not change it. The deploy and t
 print the requirements with `print_linux_agent_requirements` in
 [agent-files.sh](../../apps/agent-linux/agent-files.sh), and a bundle carries them as
 `requirements.txt`. A node refuses a bundle whose `requirements.txt` differs, byte for byte, from
-`venv/requirements.txt` with `failed`: "its dependencies differ from this node's, so it needs
+`venv/requirements.txt` with `failed`: "its dependencies differ from this agent's, so it needs
 tools/deploy-agent-linux.sh". It compares those rather than `uv.lock`, which also pins the dev
 tools, so bumping ruff or pytest still installs from the web.
 
@@ -360,7 +360,7 @@ itself offline or the connection drops. So a server deploy or a broker restart d
 verdict, and a good release is not rolled back for it. A broker that is down when the new release
 starts is retried too, rather than failing the start. The cost is that a release that never reaches
 the broker at all waits rather than rolling back.
-It shows as offline on the Nodes page, and `tools/deploy-agent-linux.sh` replaces it.
+It shows as offline on the Hardware page, and `tools/deploy-agent-linux.sh` replaces it.
 
 - **Passed**: it records `healthy`, clears pending, prunes old releases, and reports.
 - **Not passed**: it switches `current` back, records `rolled-back` with the reason, and exits 75.
@@ -458,7 +458,7 @@ On real systemd (a user unit mirroring this one), a local broker, and bundles se
 | Update to a working release               | `downloading` → `restarting`, `hello` from the new version, `healthy`   |
 | Update to a release that crashes on start | Rolled back on its first failed run; the previous release says why      |
 | Update that never gets a heartbeat        | Gate failed at 120 s, switched back, `rolled-back` "heard no heartbeat" |
-| Update to the version already running     | `failed`, "this node already runs 1.1.4"; nothing changed               |
+| Update to the version already running     | `failed`, "this agent already runs 1.1.4"; nothing changed              |
 | Exit 75 without `SuccessExitStatus=75`    | The good update was rolled back at once: the reason the line is there   |
 
 ## Announcing line state

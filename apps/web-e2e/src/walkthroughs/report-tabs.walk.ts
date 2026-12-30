@@ -116,7 +116,7 @@ walkthrough({
     firstLoadOf(
       NODE_HEALTH,
       tab(NODE_HEALTH),
-      'Node health opens on blank cards.',
+      'Agent health opens on blank cards.',
       'Short and tall cards pack together, with no gap under the short ones.',
     ),
     firstLoadOf(

@@ -7,7 +7,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 
 > [!note] Status
 > A side-rail shell with a top bar on every screen, and a dashboard of four live panels. The
-> devices and nodes screens are still thin.
+> devices and hardware screens are still thin.
 
 ## Key files
 
@@ -20,8 +20,9 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/features/dashboard/dashboard.ts](../apps/web/src/app/features/dashboard/dashboard.ts) — the dashboard, composing its four panels
 - [../apps/web/src/app/features/dashboard/activity-log.ts](../apps/web/src/app/features/dashboard/activity-log.ts) — rules decisions and relay switches, newest first
 - [../apps/web/src/app/core/live-nodes.ts](../apps/web/src/app/core/live-nodes.ts) — the nodes, fetched and patched from `node:state`
-- [../apps/web/src/app/features/nodes/nodes-page.ts](../apps/web/src/app/features/nodes/nodes-page.ts) — every node, with admit and disable
-- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add box, the machines waiting to join, and the one-time command
+- [../apps/web/src/app/features/nodes/nodes-page.ts](../apps/web/src/app/features/nodes/nodes-page.ts) — the Hardware page: every controller and agent, with admit and disable
+- [../apps/web/src/app/shared/hardware-kind.ts](../apps/web/src/app/shared/hardware-kind.ts) — the word for a node on a page: Controller or Agent
+- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add hardware, the machines waiting to join, and the one-time command
 - [../apps/web/src/app/shared/pinboard/pinboard.ts](../apps/web/src/app/shared/pinboard/pinboard.ts) — the card board, with drag and drop and the move buttons
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
@@ -57,7 +58,7 @@ active link is bold and carries a leading bar as well as a different fill, and i
 The **top bar** is sticky and names the screen. Its title and subtitle come from the route's
 `data: { heading, subtitle }`, read from the deepest route on every `NavigationEnd`. A page that
 knows more can override it with `PageHeading.showPage()`: node detail shows the node's display
-name, with its slug, kind and whether it is online. The next navigation resets it. Pages no longer
+name, then Controller or Agent, its slug, its kind and whether it is online. The next navigation resets it. Pages no longer
 render their own `<h1>`.
 
 The live/offline indicator shows in the rail's foot on a wide screen and in the top bar on a
@@ -201,9 +202,9 @@ Three properties are load-bearing rather than cosmetic:
 `:host` sets `display: block; min-width: 0` because the grid item is the host element, not the
 figure inside it, and an inline host will not shrink below its content.
 
-## The nodes screen
+## The hardware screen
 
-`/nodes` lists every node with its status, whether it is online, its device count and agent. It
+`/nodes`, headed **Hardware**, lists every node as a controller or an agent, with its status, whether it is online, its device count and agent. It
 follows `node:state` over the socket: a node going offline, coming back, announcing itself as
 pending, being admitted elsewhere or upgrading its agent shows without a reload. Admit and disable
 also refetch the list after they succeed, so the button still works with the socket down. See
@@ -216,9 +217,22 @@ no zones it admits straight away. Admit waits until the zones have loaded, so an
 way in never reads as "no zone exists". A follower offers no Admit, no Disable and no zone, since
 the system changes on the leader only; see [On a follower](#on-a-follower).
 
+### Controller or agent
+
+No page says node or box, which are words for the code; the words a page uses are in the
+[Glossary](Glossary.md). A node's `isController` says which of the two its card names, and the server
+answers it from what it already knows (`common/controller-names.ts`): the node named after its own
+host is a controller, and on a follower so is the one named after its leader. Everything else is an
+agent. So a leader lists its followers as agents, since nothing tells it that they run a server, and
+so does any server for a controller whose agent is not named after its host, or a follower for a
+leader it reaches by IP address.
+
 ### Adding a machine
 
-**Add box** asks for the new machine's name and kind, and answers with one command to paste on it. The
+**Add hardware** first asks whether this is a **Controller** or an **Agent**, then for its name and
+kind, and answers with one command to paste on it. Under Controller is Agent and web app; under Agent
+are the Linux agent and the Pico. The choice only sorts the kinds: the request carries the name and
+the kind, as `AddBoxPayload` says. The
 command carries a one-time code that works for 15 minutes. The dialog then follows the machine: the
 command goes as soon as its code is used, and a machine that says hello is admitted, in no zone and
 with no relay lines. The code is shown only there, so losing it means cancelling the machine and adding
@@ -231,7 +245,7 @@ it again.
   it: cancel it.
 - **A name a node has asks first.** A machine whose card was reflashed can take its old node's place.
   The dialog says what is cut off, what is kept, and that the new machine holds no relay lines until
-  its configuration is sent, and makes no command until **Replace … with this box** is ticked. A
+  its configuration is sent, and makes no command until **Replace … with this machine** is ticked. A
   disabled node stays disabled, and the dialog says so. The leader's own node cannot be replaced.
 - **A machine that uses its code and never connects** is taken off the list after 15 minutes, with its
   broker login. The list shows when. Add it again for a new code.
@@ -241,12 +255,12 @@ it again.
   [`/join`](Infrastructure/Apt%20Mirror.md#the-join-command); the server asks the mirror each time.
   An agent with its own web app waits for
   [#428](https://github.com/gregunderwood/tempestas/issues/428), and a Pico for
-  [#224](https://github.com/gregunderwood/tempestas/issues/224). With no kind to add, the button is
+  [#224](https://github.com/gregunderwood/tempestas/issues/224). With no kind of either to add, the button is
   disabled beside the reason, and no code is ever made.
 - **The command names the leader as `<host name>.local`**, never the address in the browser, which
   can be a tunnel or the hub.
-- **On a follower, and through the hub**, there is no button: the page says to use the leader's own
-  dashboard. The server and the hub refuse the request too.
+- **On a follower, and through the hub**, there is no button. A follower's page says that hardware is
+  added on its leader, by name; the hub's says that it is added on the leader's own dashboard. The server and the hub refuse the request too.
 
 What the command does on the new machine is in
 [Joining with one command](Infrastructure/Packages.md#joining-with-one-command).
@@ -331,7 +345,7 @@ so the progress is never under a button that would start another.
   Sync now, since the hub's proxy refuses every write.
 - **No rollback button.** A failed apt run leaves what was installed. Taking the server back is
   by hand, because its migrations must be reverted first, so the page links the steps in
-  [Packages](Infrastructure/Packages.md#updating-it), and the Nodes page for each node's agent.
+  [Packages](Infrastructure/Packages.md#updating-it), and the Hardware page for each node's agent.
 
 ## The node screen
 
@@ -354,10 +368,10 @@ why. A node that cannot update from here, such as a MicroPython agent before con
 instead of "Up to date." See [Nodes](Infrastructure/Nodes.md#updating-a-node-from-the-web).
 
 Under Software, **Configuration** shows a node's sensor and each device's relay line: its pin,
-whether it is active-low, and what the load does while the node is cut off, from the server's
+whether it is active-low, and what the load does while the agent is cut off, from the server's
 `configuration` summary. **Edit sensor** opens a dialog that saves `sensorSettings` with
 `PUT /api/nodes/:id`, checked first against the agent's own limits from `@tempestas/domain`,
-and shows only the settings the chosen sensor reads; saving sends nothing. **Send to node** first
+and shows only the settings the chosen sensor reads; saving sends nothing. **Send to agent** first
 lists what the send changes against the send the node runs (`configuration.runningSend`), each
 line claimed, changed, kept or released, and warns:
 
@@ -549,12 +563,12 @@ and changes are made, on elantris."
   pages say "the leader".
 - **Devices** shows no Add device and no Turn on, Turn off or Edit, and its Automation
   switch is disabled, so it still says whether the rules drive the device.
-- **Nodes** shows no Admit, Disable or Add box, and no Cancel on a machine waiting to join. **A node's
+- **Hardware** shows no Admit, Disable or Add hardware, and no Cancel on a machine waiting to join. **A node's
   page** shows no Change zone, Edit board, Reboot or Set hold time, and its configuration and update
   cards cannot send. Its Hold time says only what the node reports, since the time chosen on the
   leader is not copied.
 - **A node pending on a follower may be admitted on the leader**, since admission is not copied
-  between them. So the Nodes page, the node's page and the dashboard's "Needs attention" say only
+  between them. So the Hardware page, the node's page and the dashboard's "Needs attention" say only
   that this controller does not record its readings, never that it receives no commands or waits to
   be admitted.
 - **Zones** shows no New zone or Apply a template, and **Sensors** no calibration.
@@ -565,7 +579,7 @@ and changes are made, on elantris."
   from `shared/leadership.ts`. The server refuses the request without being told.
 
 Every figure that can be unknown renders an **em-dash**: a tile's reading, a stat's value, its
-trend and its range bar, and the count of nodes online before the first status arrives.
+trend and its range bar, and the count of agents online before the first status arrives.
 
 ### The trend is since the period began, not since some minutes ago
 
@@ -706,7 +720,7 @@ zone with a node, naming the rules that bound it (or saying there is no lower or
 share of read hours in range for nights and for days apart, and a row per daylight and night period
 with the night's lowest temperature and humidity or the day's highest temperature, humidity and CO2,
 the hours below, in range and above (a side with no bound has no column), and the share with no
-readings. The latest fourteen periods show; earlier ones fold away. Node health comes after it: a
+readings. The latest fourteen periods show; earlier ones fold away. Agent health comes after it: a
 card per zone listing the periods its sensors were stale, each with its start, its end (or "Still
 stale") and what the rules did — held its last state, turned on or turned off — then a card per
 admitted node listing its gaps in readings, reboots and agent updates in one timeline, newest first,
@@ -725,7 +739,7 @@ reading arrives at least one 10-minute bucket past what it last covered, because
 drifts colder without any heat switching. Time in range follows readings only, fetched again once a
 zone's reading is 15 minutes past what it last covered: it reads 30 days of readings, which is a
 heavy query on the Pi. CO2 enrichment follows readings the same way, on the same 15 minutes, since
-it reads the same 30 days. Node health is fetched again on any node push, since a node going quiet,
+it reads the same 30 days. Agent health is fetched again on any node push, since a node going quiet,
 coming back or rebooting is what changes it, and whenever the set of zones and roles running on a
 stale policy in the `rules:cycle` changes, which is when a stale-sensor period opens or closes. The
 leader writes the period before it publishes that cycle, so the refetch finds it; if that write
@@ -806,7 +820,7 @@ on delay of 0 or more, and only the pins the node exposes that no other device u
 takes its settings from the leader, which exposes no pins until it is sent some, that is any pin on
 its board's header, BCM 2–27 on most, with one that carries I2C or 1-wire shown but not selectable.
 
-It also asks what the load does **while the node is cut off from the server**, off or on, with no
+It also asks what the load does **while the agent is cut off from the server**, off or on, with no
 default. A device can be saved without it, but its node's configuration cannot be sent until every
 device on it has one.
 

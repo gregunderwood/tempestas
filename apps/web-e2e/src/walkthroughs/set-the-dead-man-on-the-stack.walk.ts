@@ -26,7 +26,7 @@ async function removeLoads(stackApi: StackApi): Promise<void> {
 // The stack's simulated Pi plays the pumphouse board.
 walkthrough({
   name: 'set-the-dead-man-on-the-stack',
-  title: 'Setting how long a node holds its relays',
+  title: 'Setting how long an agent holds its relays',
   startAt: '/devices',
   prepare: async ({ stackApi }) => {
     await removeLoads(stackApi);

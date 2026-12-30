@@ -30,7 +30,7 @@ type Y
 timeout 900
 timelapse <Ok>
 pause 2
-say The install asks one question: start a new system, or join one. This is the first box, so it starts a new system.
+say The install asks one question: start a new system, or join one. This is the first controller, so it starts a new system.
 key Down
 pause 1.5
 key Enter
@@ -46,6 +46,6 @@ wait gunderwood@taldain:
 say These are the packages it installed.
 type dpkg-query -W 'tempestas-*'
 wait gunderwood@taldain:
-say One node is waiting: this box's own agent, which the web app admits next.
+say One agent is waiting: this controller's own, which the web app admits next.
 pause 3
 type exit

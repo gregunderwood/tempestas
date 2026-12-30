@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { connect } from 'mqtt';
 import { FixedClock, SystemClock, type Clock } from '../common/clock';
+import type { ControllerNames } from '../common/controller-names';
 import type { Repository } from 'typeorm';
 import {
   AgentApp,
@@ -72,6 +73,10 @@ const noBoxHasJoined = {
   isJoining: async () => false,
   finishJoining: vi.fn(),
 } as unknown as JoinedBoxes;
+
+const onlyElantrisIsAController = {
+  has: (nodeId: string) => nodeId === 'elantris',
+} as unknown as ControllerNames;
 
 const devicesWithNoChanges = {
   nodeChanges$: EMPTY,
@@ -248,6 +253,7 @@ function makeService(
     devices,
     zoneDepartures,
     joinedBoxes,
+    onlyElantrisIsAController,
   );
   return {
     service,
@@ -258,6 +264,22 @@ function makeService(
     recordAcceptedHello,
   };
 }
+
+describe('NodesService list', () => {
+  it('says which entries are controllers', async () => {
+    const { service } = makeService([
+      node(),
+      node({ id: 'bench-uuid', slug: 'bench-pi' }),
+    ]);
+    const listed = await service.findAll();
+    expect(
+      listed.map(({ slug, isController }) => [slug, isController]),
+    ).toEqual([
+      ['elantris', true],
+      ['bench-pi', false],
+    ]);
+  });
+});
 
 describe('NodesService hello ingest', () => {
   it('registers an unknown node as pending', async () => {
@@ -273,7 +295,7 @@ describe('NodesService hello ingest', () => {
     });
   });
 
-  describe('a box whose login Add box made', () => {
+  describe('a box whose login Add hardware made', () => {
     const LOGIN_MADE_AT = new Date(AT.getTime() - 1000);
 
     function joinedBox(name: string) {

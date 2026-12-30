@@ -163,8 +163,10 @@ spare relay on `sim-pi` is a `lights` device named `lights`, in the greenhouse, 
 Each of its devices is off while cut off, and the serving server sends it that configuration, so its
 lines are claimed. A stand-in
 [broker-login helper](../tools/lib/stand-in-broker-login-helper.mjs) and a stand-in `/join` on the
-mirror let Add box make a code. `bench-box` is left waiting to join and, for the screenshots, another
-machine to take `sim-pi`'s place. Seven more apps in the adapter start the same script with one
+mirror let Add hardware make a code. The server takes `sim-pi` for its own host name, so the Hardware page
+shows a controller beside an agent, `sim-esp32`, and no picture carries the name of the machine it was
+made on. `bench-pi` is left waiting to join and, for the screenshots, another
+machine to take `sim-esp32`'s place. Seven more apps in the adapter start the same script with one
 setting changed, for a state an item names with `app`: `web-without-mirror`
 (`SHOWCASE_WITHOUT_MIRROR=1`, no mirror for Sync now and no `/join`), `web-lights-on` (`SHOWCASE_LIGHTS_ON=1`, the
 lights switched on once the serving server's nodes are up), `web-up-to-date`
@@ -384,7 +386,7 @@ so the stack exercises every step the dev machine's clip records. Disconnect eve
 recording it: it switches each line on and off once. A chapter that repeats a step plays the repeats
 fast, each with one caption saying what differs from the first.
 
-Chapter 5, `add-a-box`, adds the next machine from the leader's Nodes page, so it takes that
+Chapter 5, `add-a-box`, adds the next machine from the leader's Hardware page, so it takes that
 machine's name. Its stack walkthrough is `add-a-box-on-the-stack`, and both take their scenes from
 [../apps/web-e2e/src/support/add-a-box.ts](../apps/web-e2e/src/support/add-a-box.ts). The clip ends
 with a live code on screen, so publish it only once that code has been used or has expired:

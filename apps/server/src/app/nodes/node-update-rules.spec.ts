@@ -273,6 +273,6 @@ describe('stalled updates', () => {
 
     timeOut(silent, waitedOut);
 
-    expect(silent.reason).toContain('Nothing heard from the node');
+    expect(silent.reason).toContain('Nothing heard from the agent');
   });
 });

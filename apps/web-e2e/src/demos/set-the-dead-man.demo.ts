@@ -10,14 +10,14 @@ const NODE_NAME = process.env[NODE_VARIABLE] ?? '';
 test.beforeEach(() => {
   if (NODE_NAME === '') {
     throw new Error(
-      `set ${NODE_VARIABLE} to the slug of the node that drives the heater and heat tape`,
+      `set ${NODE_VARIABLE} to the slug of the agent that drives the heater and heat tape`,
     );
   }
 });
 
 demo({
   name: 'set-the-dead-man',
-  title: 'Setting how long a node holds its relays',
+  title: 'Setting how long an agent holds its relays',
   startAt: '/devices',
   scenes: buildSetTheDeadManScenes(NODE_NAME),
 });

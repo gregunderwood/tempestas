@@ -9,14 +9,14 @@ const joiningBoxName = process.env[JOINING_BOX_VARIABLE] ?? '';
 test.beforeEach(() => {
   if (joiningBoxName === '') {
     throw new Error(
-      `set ${JOINING_BOX_VARIABLE} to the name the new box will have, and publish the clip only once the code it shows is used or expired`,
+      `set ${JOINING_BOX_VARIABLE} to the name the new agent will have, and publish the clip only once the code it shows is used or expired`,
     );
   }
 });
 
 demo({
   name: 'add-a-box',
-  title: 'Adding a second box to the leader',
+  title: 'Adding an agent to the leader',
   startAt: '/nodes',
   scenes: buildAddABoxScenes(joiningBoxName),
 });

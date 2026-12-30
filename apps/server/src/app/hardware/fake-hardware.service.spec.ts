@@ -69,7 +69,7 @@ describe('FakeHardwareService', () => {
 
   it('rejects an unknown node', async () => {
     await expect(hardware.setPin('nope', BURNER)).rejects.toThrow(
-      /Unknown simulated node/,
+      /Unknown simulated agent/,
     );
   });
 

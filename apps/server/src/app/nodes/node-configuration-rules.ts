@@ -67,7 +67,7 @@ export function readDeadMan(node: NodeEntity): NodeDeadMan {
 // An agent from before the dead-man would ignore the field and answer accepted, still running its default.
 export function describeWhyNoDeadMan(node: NodeEntity): string | null {
   if (!node.takesConfig) {
-    return `"${node.slug}" takes no settings from the leader, so its dead-man is set on the node itself.`;
+    return `"${node.slug}" takes no settings from the leader, so its dead-man is set on the agent itself.`;
   }
   if (!isOnContract(node.capabilities, DEAD_MAN_CONTRACT)) {
     return `"${node.slug}" runs an agent from before contract ${DEAD_MAN_CONTRACT.major}.${DEAD_MAN_CONTRACT.minor}, which cannot take a dead-man. Update the agent first.`;
@@ -107,7 +107,7 @@ export function findSendRefusal(
   if (!conditions.isLeader) {
     return {
       code: ApiErrorCode.ControllerIsFollower,
-      message: 'This server is a follower; only the leader configures nodes.',
+      message: 'This server is a follower; only the leader configures agents.',
     };
   }
   if (node.status !== NodeStatus.Admitted) {
@@ -119,7 +119,7 @@ export function findSendRefusal(
   if (!node.takesConfig) {
     return {
       code: ApiErrorCode.ConfigurationNotSendable,
-      message: `"${node.slug}" takes no settings from the leader: it is configured on the node itself, or its agent cannot take them.`,
+      message: `"${node.slug}" takes no settings from the leader: it is configured on the agent itself, or cannot take them.`,
     };
   }
   if (!conditions.isOnline) {
@@ -133,7 +133,7 @@ export function findSendRefusal(
     const names = undecided.map((line) => line.deviceName).join(', ');
     return {
       code: ApiErrorCode.ConfigurationNotSendable,
-      message: `Choose what each of these does while the node is cut off: ${names}.`,
+      message: `Choose what each of these does while the agent is cut off: ${names}.`,
     };
   }
   return findBusPinRefusal(node, lines);
