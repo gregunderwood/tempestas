@@ -29,7 +29,7 @@ const JOIN_COMMAND_PLACEHOLDER =
 const DPKG_STATUS_FILE = 'dpkg-status';
 // Shaped as GitHub generates a release's notes, with placeholder logins and pull requests.
 const CHANGES = [
-  'feat(web): a System page that upgrades the box to a release, with live progress',
+  'feat(web): a System page that upgrades the controller to a release, with live progress',
   'fix(upgrade): upgrade an old upgrade unit first, then the release',
 ];
 const PACKAGE_SIZE = 1024;

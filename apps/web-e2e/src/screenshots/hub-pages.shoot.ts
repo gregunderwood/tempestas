@@ -7,11 +7,13 @@ import {
   type HubSystemStatus,
 } from '@tempestas/domain';
 import {
+  buildHubOnControllerStatus,
   buildHubSites,
   buildHubSystemStatus,
   buildRolledBackHubStatus,
   buildSiteBlockedHubStatus,
   buildTakenBackHubStatus,
+  CONTROLLER_ON_MACHINE_CAUTION,
   HOST_BLOCKER,
   HUB_OWNER,
   HUB_VIEWER,
@@ -73,6 +75,10 @@ const SYSTEM_STATES: Readonly<Record<string, SystemPageState>> = {
   'rolled-back': {
     status: buildRolledBackHubStatus(NOW),
     shows: ROLLED_BACK_REASON,
+  },
+  'on-a-controller': {
+    status: buildHubOnControllerStatus(NOW),
+    shows: CONTROLLER_ON_MACHINE_CAUTION,
   },
   'request-taken-back': {
     status: buildTakenBackHubStatus(NOW),
