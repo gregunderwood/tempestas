@@ -2,7 +2,8 @@
 
 ## What it is
 
-A multi-node greenhouse controller. One box (`elantris`) is both the first node and the brain: it
+A multi-node greenhouse controller. One box is both the first node and the brain: `taldain` in the
+new system, and `elantris` in the old one until it [joins taldain's](Rebuilding%20the%20greenhouse.md). It
 runs Postgres, the NestJS API, the Angular app, the Mosquitto broker and a Python agent driving its
 own sensor and relays. Every other node — another Pi, an ESP32 — is a thin agent that speaks the
 same MQTT contract and owns nothing but its own hardware.
@@ -24,7 +25,7 @@ The shape that matters: **adding or removing a node must not require a code chan
 ```
 Zone "greenhouse"  ── rules_config: a rule per role, enabledRoles, sensorPolicy, daylight
    ├── Node "elantris"        rpi     · SCD-4x + relays · CO2 generator
-   ├── Node "greenhouse-pi5"  rpi     · lights + fans (legacy, for now)
+   ├── Node "taldain"         rpi     · SCD-4x + relays · lights + fans (disconnected for now)
    └── Node "north-end"       esp32   · sensor only
 ```
 
@@ -74,7 +75,7 @@ unchanged: a non-developer needing to author a rule. See [Rules and Climate](Rul
 1. An empty device list is ambiguous — "the other Pi owns lights" and "someone deleted the row"
    must not behave identically on a system that runs a heater in winter.
 2. Devices get re-entered by hand before cutover. With inference, creating a `lights` row would
-   immediately start driving relays the legacy app is also driving. With explicit ownership,
+   immediately start driving relays another system may also be driving. With explicit ownership,
    creating the row is safe for the rules engine and the cutover is one flag. Sending a node its
    configuration is the exception: it claims every device's pin on that node, owned role or not,
    so a row for a relay another system drives stays off a node the leader configures.

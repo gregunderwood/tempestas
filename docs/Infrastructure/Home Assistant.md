@@ -18,7 +18,7 @@ The shape in one line: **Home Assistant observes over MQTT. It never publishes t
 
 > [!warning] Home Assistant would be the third controller
 > [Safety](../Safety.md) permits exactly one: _"only one controller may hold the heartbeat."_
-> During the transition the legacy Flask app and tempestas already act on one airspace. Stage 1
+> Until the rebuild is finished, elantris's system and taldain's already share one airspace. Stage 1
 > below keeps HA out of that set entirely, and Stage 2 only ever lets it _ask_.
 
 ## Key files
@@ -192,13 +192,13 @@ Ownership is `enabledRoles`, never inferred from which device rows exist, so thi
 roles transfer. It mirrors the ownership table in [AGENTS.md](../../AGENTS.md) and the device table
 in [Hardware](../Hardware.md).
 
-| Device            | BCM | Polarity        | Owner today   | HA may observe                        | HA may drive (Stage 2)                 |
-| ----------------- | --- | --------------- | ------------- | ------------------------------------- | -------------------------------------- |
-| **CO2 Generator** | 16  | active-LOW      | **tempestas** | State, availability, reason, cooldown | Yes — `rulesEnabled` and manual on/off |
-| **Exhaust Fan**   | 20  | active-LOW      | legacy Flask  | Only via the `greenhouse-legacy` node | **No** — not tempestas' relay to drive |
-| **Lights**        | 21  | active-LOW      | legacy Flask  | Same                                  | **No**                                 |
-| **Single Light**  | 26  | active-**HIGH** | legacy Flask  | Same                                  | **No**                                 |
-| **Extra Relay**   | 12  | active-LOW      | nobody        | No device row                         | **No** — unidentified; open question 1 |
+| Device            | BCM | Polarity        | Owner today              | HA may observe                        | HA may drive (Stage 2)                 |
+| ----------------- | --- | --------------- | ------------------------ | ------------------------------------- | -------------------------------------- |
+| **CO2 Generator** | 5   | active-LOW      | **tempestas** (elantris) | State, availability, reason, cooldown | Yes — `rulesEnabled` and manual on/off |
+| **Exhaust Fan**   | 20  | active-LOW      | nobody                   | Only on taldain's broker              | **No** — disconnected, with no rule    |
+| **Lights**        | 21  | active-LOW      | nobody                   | Same                                  | **No**                                 |
+| **Single Light**  | 26  | active-**HIGH** | nobody                   | Same                                  | **No**                                 |
+| **Extra Relay**   | 12  | active-LOW      | nobody                   | No device row                         | **No** — drives nothing                |
 
 Bind HA entities to `role`, never to `name`. Resolving devices by display name is what let a rename
 silently disable a rule in the old system.

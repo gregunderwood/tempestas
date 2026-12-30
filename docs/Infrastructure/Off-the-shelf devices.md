@@ -102,10 +102,10 @@ failure, and no independent backstop exists for a propane appliance's job.
 
 ### The fan is the case worth doing first
 
-`exhaust_fan` is still on the legacy Flask app, waiting on a cutover that currently implies mains
-work at elantris. On a smart plug it can move to tempestas **without being wired to elantris at
-all** — no relay channel, no dependence on the two faulty channels being diagnosed. It decouples a
-roadmap step from the physical rewire, on the one role whose safe state is unambiguous.
+`exhaust_fan` is on nobody: the fan is disconnected from taldain's relay board, and reconnecting it
+is mains work. Once a bridge is built, a smart plug could let tempestas run it **without a relay
+channel at all**. That would decouple the fan from the physical rewire, on the one role whose safe
+state is unambiguous.
 
 ## Sensors are cheaper, but a CO2 sensor is not harmless
 

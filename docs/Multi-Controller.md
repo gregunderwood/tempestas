@@ -2,39 +2,39 @@
 
 ## What it is
 
-The plan for running tempestas on **both** greenhouse boxes — elantris at the entrance and the Pi 5
-at the far end, currently running the legacy Flask app — so each owns its own hardware, keeps its
+The plan for running tempestas on **both** greenhouse boxes — elantris at the entrance and
+`taldain`, the Pi 5 at the far end — so each owns its own hardware, keeps its
 own history, serves its own UI, and can take over the other's job.
 
 > [!note] Status
-> Designed, not built. The one prerequisite — epoch fencing — is a gap in the agent today.
+> Designed, not built. Today the two boxes run separate systems on separate buses, each its own leader,
+> until elantris [joins taldain's](Rebuilding%20the%20greenhouse.md). The one prerequisite — epoch fencing — is a gap in the agent today.
 
 ## What is actually at each end
 
-Not hypothetical. This is the running inventory as of 2026-09-10 — see
+Not hypothetical. This is the inventory as of 2026-12-28 — see
 [Hardware](Hardware.md#the-greenhouse-pi-5s-relay-board) for the wiring detail.
 
-|             | `elantris` — entrance              | `greenhouse` — far end                                                             |
-| ----------- | ---------------------------------- | ---------------------------------------------------------------------------------- |
-| Board       | Pi 4B, trixie arm64                | Pi 5, 32-bit userland, legacy Flask                                                |
-| Relay board | 8 channel                          | **4 channel, 10 A**, plus a standalone module for the MH light                     |
-| Drives      | CO2 generator (relay 6 / BCM 5)    | HPS lights via contactor (21), MH light via its own module (26), exhaust fans (20) |
-| Spare       | five unwired channels              | one channel wired to nothing (12)                                                  |
-| Sensor      | SCD41, **calibrated**, by the door | SCD41, uncalibrated, **under the canopy**                                          |
-| History     | days                               | **2.89 M readings since 2025-08-23**, still logging every 10 s                     |
+|             | `elantris` — entrance              | `taldain` — far end                                                                                      |
+| ----------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Board       | Pi 4B, trixie arm64                | Pi 5, trixie arm64                                                                                       |
+| Relay board | 8 channel                          | **4 channel, 10 A**, plus a standalone module for the MH light                                           |
+| Drives      | CO2 generator (relay 6 / BCM 5)    | HPS lights via contactor (21), MH light via its own module (26), exhaust fans (20), **all disconnected** |
+| Spare       | five unwired channels              | one channel wired to nothing (12)                                                                        |
+| Sensor      | SCD41, **calibrated**, by the door | SCD41, uncalibrated in September, **under the canopy**                                                   |
+| History     | the old system's readings          | the new system's, since it was installed on 2026-12-21                                                   |
 
-Three things fall out of that table, and each one shapes the design:
+Four things fall out of that table, and each one shapes the design:
 
-- **The far end has no spare capacity worth planning around.** Four board channels, three in use,
-  one empty — plus a fifth load, the MH light, already off-board on its own relay module. A failover story in which elantris's CO2 generator gets re-driven from the far end is not
+- **The far end has no spare capacity worth planning around.** Four board channels: two for
+  the HPS lights and fans, one dark (BCM 16) and one empty — plus the MH light, already off-board on its own relay module. A failover story in which elantris's CO2 generator gets re-driven from the far end is not
   physically available — nothing is wired between them. Failover means _the other box keeps running
   its own loads_, not that either can assume the other's wiring.
-- **The CO2 channel at the far end goes dark, and stays wired.** CO2 moves to elantris, so BCM 16
-  keeps its relay and loses its job. Leaving a de-energised channel in place is cheaper than
+- **The CO2 channel at the far end goes dark, and stays wired.** CO2 is on elantris, so BCM 16
+  keeps its relay and has lost its job. Leaving a de-energised channel in place is cheaper than
   rewiring, but it is exactly the sort of thing that gets rediscovered in two years by somebody
   who assumes it still works.
-- **The year of history lives on the box that is not the leader.** Which is the strongest argument
-  in this document for per-box databases.
+- **Each box holds history the other does not.** Which is an argument for per-box databases.
 - **The far end mixes relay polarities.** Its HPS lights are active-LOW through the board, its MH
   light active-HIGH through a separate module. Device rows carry `onLevel` individually for exactly
   this reason, and provisioning config as code has to preserve it per device — a board-wide default
@@ -92,11 +92,10 @@ problem into two. Ask instead what **control** actually needs, and where it alre
 | Anti-short-cycle timestamps           | the only genuinely shared operational state — see below                                     |
 | Reading history, stats                | per box, and needs no agreement at all                                                      |
 
-The far-end box has **2.89 million readings going back to 2025-08-23**, a full season of the actual
-greenhouse. That is not a cache to be rebuilt from a leader — it is the only copy, and it belongs to
-the box that holds it. Any design that makes one database authoritative has to answer what happens
-to a year of history when the authoritative box is the other one. Per-box historians make the
-question disappear.
+A box's history is not a cache to be rebuilt from a leader. Any design that makes one database
+authoritative has to answer what happens to the other box's history each time leadership moves.
+Per-box historians make the question disappear. And history kept on one box only is lost with it: the
+legacy app's year of readings went when its box was reimaged on 2026-11-22.
 
 **Both boxes ingest everything, always. Only the leader commands.** A follower is fully subscribed,
 persisting every reading and tracking every `gpio/state`, so it is never behind — takeover is
@@ -294,8 +293,8 @@ Automatic failover can come later, and when it does the honest way to get it is 
 
 ## The broker is the real single point of failure
 
-Mosquitto runs only on elantris. If elantris is the thing that dies, there is no bus at all, and the
-far-end box cannot command anything no matter which of them thinks it is leader. Controller failover
+A system has one broker, on its leader. If that box is the thing that dies, there is no bus at all, and
+the other box cannot command anything no matter which of them thinks it is leader. Controller failover
 over a single broker is theatre.
 
 So: **a broker on each box**, bridged for `tempestas/v1/#`, with each agent connecting to its
@@ -310,19 +309,19 @@ entrance sensor sits by the door, in the first air disturbed whenever anyone ope
 sensor sits **directly under the plant canopy**, which is the environment the entire system exists
 to control.
 
-So the best instrument is on the box that is not the leader, and **the leader is partly controlling
+So the best instrument is on taldain, and whenever elantris leads, **the leader is partly controlling
 on a proxy**. A paired sample taken two seconds apart put the entrance ~143 ppm richer in CO2 than
 the canopy (1181 vs 1038) while their water vapour pressure agreed to within 2.5 % — see
 [Hardware](Hardware.md#the-far-end-sensor-is-the-one-over-the-plants). Read carefully, that pair
 says the air is fairly well mixed for moisture but **enrichment injected at the entrance arrives
 thinner where the plants are**. It also says the raw 4 °C temperature gap between the two is mostly
-an uncalibrated offset, not a gradient — the canopy sensor has never had one set.
+an uncalibrated offset, not a gradient — the canopy sensor had never had one set.
 
 Two consequences:
 
-- **Calibrate the canopy sensor before any rule is allowed to depend on it.** It is in the state
-  elantris was in when it read ~3 °C warm, and a CO2 or temperature threshold read off it today
-  would be enforcing the wrong number.
+- **Calibrate the canopy sensor before any rule is allowed to depend on it.** It was in the state
+  elantris was in when it read ~3 °C warm, and a CO2 or temperature threshold read off it then
+  would have been enforcing the wrong number.
 - **The unit of leadership may not be the greenhouse at all.** Each box owns its own zone and its
   own relays by default, and can **assume the other's zone** when asked. The normal case then
   involves no election whatsoever, the failure case is a deliberate widening of scope, and it
@@ -343,7 +342,7 @@ Two consequences:
 1. **Epoch fencing in the agent** — monotonic, refuse lower, alarm on an attempted takeover. Small,
    testable with no hardware, and it unblocks everything else.
 2. **Calibrate the canopy SCD41**, a prerequisite for trusting anything the far end reports — it
-   has never had an offset set. No software needed.
+   had no offset set in September. No software needed.
 3. **Schema foundations** — split config from runtime state, make the address re-bindable, record
    reachability and owner. Single box, no distribution, but everything below depends on it.
 4. **Policy as a versioned document** with an append-only change log, written through the UI. Still

@@ -52,7 +52,7 @@ ssh elantris journalctl -u tempestas-migrate@run.service -n 20 -o cat   # what i
 `/var/backups/tempestas`, and its journal names the file it wrote. After
 `tools/install-deploy-privileges.sh`, none of this asks for a password.
 
-A host whose Postgres runs in Docker (greenhouse) has no `postgresql.service` to hang the backup on,
+A host whose Postgres runs in Docker (none does today) has no `postgresql.service` to hang the backup on,
 so there `run` and `revert` keep asking for a password, and the backup is by hand first:
 
 ```bash

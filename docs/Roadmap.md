@@ -270,17 +270,17 @@ The **legacy controller's own sensor reads about 2.5 °C warm** — 26.16 °C ag
 it, and its humidity cross-check misses by 7 points, so it is likely off in its own right rather
 than just displaced. That matters directly: the fan at 30 °C and night heat below 3 °C were tuned
 against that sensor, so those numbers do not mean what they appear to when a corrected sensor reads
-them. Re-derive the thresholds before `exhaust_fan` and `lights` move over.
+them. Re-derive the thresholds before `exhaust_fan` and `lights` get rules on taldain.
 
 ### The two boards are not in the same air
 
 Worth knowing before anyone compares their sensors again. Both boards are in the greenhouse and
-their readings still differ by several degrees, because they are at opposite ends of it:
+their readings still differed by several degrees, because they are at opposite ends of it:
 
-| Board                    | Position                                          | Reads                                           |
-| ------------------------ | ------------------------------------------------- | ----------------------------------------------- |
-| **elantris** (tempestas) | by the **entrance, propped open** for circulation | cooler, better mixed, CO2 near outdoor baseline |
-| **legacy Flask**         | far end, **under the plant canopy**               | warmer, more humid, higher CO2                  |
+| Board                          | Position                                          | Reads                                           |
+| ------------------------------ | ------------------------------------------------- | ----------------------------------------------- |
+| **elantris** (tempestas)       | by the **entrance, propped open** for circulation | cooler, better mixed, CO2 near outdoor baseline |
+| **legacy Flask** (now taldain) | far end, **under the plant canopy**               | warmer, more humid, higher CO2                  |
 
 Measured 2026-09-10: elantris ~20 °C while the legacy sensor read ~26 °C at the same moment, with
 the gap wandering between 4.6 and 6.0 °C over twenty minutes as both drifted. So **the legacy
@@ -386,7 +386,7 @@ the right way to test controller death.
 
 ## Running on both boxes
 
-Migrating the far-end Pi 5 off the legacy Flask app means two controllers, and the design for that
+Running tempestas on both elantris and `taldain`, the far-end Pi 5, means two controllers, and the design for that
 — fencing, what does and does not need replicating, and why the broker is the real single point of
 failure — is in [Multi-Controller](Multi-Controller.md). The prerequisite is small and not yet
 built: the agent logs the heartbeat `epoch` and never compares it, so a node binds to whichever
@@ -406,7 +406,8 @@ is the other cheap independent device worth having near a burner.
 self-test. Bring the agent up in **sim mode** first and verify the whole topic tree with
 `mosquitto_sub -v`. Then switch to the real sensor with **`gpio.lines` empty** — the agent
 physically cannot touch a pin. Run 48 h against greenhouse's live stream; different rooms, so expect
-an offset, but the shape and CO2 baseline should track. Tune `temperature_offset_c`.
+an offset, but the shape and CO2 baseline should track. Tune `temperature_offset_c`. (Done
+2026-09-10; that stream went with the legacy app on 2026-11-22.)
 
 **Stage C — relays on the bench, nothing connected to the greenhouse.** This stage exists to answer
 the boot-window hazard empirically. Do not skip a step:
@@ -431,6 +432,11 @@ decisions are read from `GET /api/rules/last-evaluation` and the log. Diff the t
 for **3–7 days spanning at least one cold night and one hot day**. Every divergence is a
 rules-porting bug. This is nearly free — the two Pis coexist happily because only one is wired — and
 it is the only way to find those bugs before they can hurt anything.
+
+> [!note] The cutover below did not happen this way
+> The legacy app went on 2026-11-22, when its Pi 5 was reimaged as `taldain` with its loads
+> disconnected, so there is no old system to move roles from or roll back to. The stages in use are in
+> [Rebuilding the greenhouse](Rebuilding%20the%20greenhouse.md). Stage E is kept as history.
 
 **Stage E — cutover, on a mild day, mid-morning, with a person present.** `pg_dump` greenhouse
 first. Stop and disable the three old units; power the Pi 5 down but **do not wipe it**. Move the
@@ -546,8 +552,8 @@ Answer each before its stage, not before starting.
 
 1. ~~**What does "Extra Relay" (BCM 12) control?**~~ **Moot for elantris (2026-09-09).** That was the
    greenhouse Pi 5's mystery channel. elantris has its own panel with three known outlet-wired
-   relays and five unwired ones, so nothing unidentified is in reach. The question still stands for
-   the Pi 5 itself, before that board is ever touched again.
+   relays and five unwired ones, so nothing unidentified is in reach. On the Pi 5, now
+   taldain, it [drives nothing](Hardware.md#extra-relay-bcm-12-is-identified--it-drives-nothing).
 2. ~~**Relay board polarity, pull-ups and JD-VCC.**~~ **Answered on the bench, 2026-09-09.**
    - **Active LOW, measured.** Driving a line low energises; releasing it de-energises. Confirmed on
      all three wired channels.
@@ -556,7 +562,7 @@ Answer each before its stage, not before starting.
      observed directly. The opto isolation plus a ~1.8 kΩ series resistor means the Pi's ~50 kΩ
      pull-down could never deliver the milliamps an optocoupler needs. The firmware `gpio=` defaults
      and external pull-ups drop from mandatory to belt-and-braces **on this board** — they remain
-     mandatory on the greenhouse Pi's directly-driven one.
+     mandatory on taldain's directly-driven one.
    - **Logic runs at 5 V with the jumper fitted**, reversing an earlier recommendation in these
      docs. See [Hardware](Hardware.md#drive-the-logic-side-at-5-v-jumper-fitted).
 

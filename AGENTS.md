@@ -112,16 +112,22 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
 ## Who owns what right now
 
 `enabledRoles` on the zone is the machine-readable half of this. This table is the human half,
-and during the transition **two independent controllers are acting on one airspace** — keep it
-current or somebody wires a second controller onto a live relay.
+and until the rebuild is finished **two independent tempestas systems, elantris's and taldain's,
+share one airspace** — keep it current or somebody wires a second controller onto a live relay.
+Owning a role does not mean its load is running. The notes say what is wired, as of 2026-12-28 for
+taldain and 2026-12-26 for the rest, and
+[docs/Rebuilding the greenhouse.md](docs/Rebuilding%20the%20greenhouse.md) says where each box stands.
 
-| Role            | Owner today                        | Notes                                                  |
-| --------------- | ---------------------------------- | ------------------------------------------------------ |
-| `co2_generator` | **tempestas** (elantris)           | Greenhouse zone                                        |
-| `heater`        | **tempestas** (patji)              | Pumphouse zone; fails ON. See docs/Pumphouse.md        |
-| `heat_tape`     | **tempestas** (patji)              | Pumphouse zone; fails ON                               |
-| `exhaust_fan`   | legacy Flask app (greenhouse Pi 5) | Moves over after a full day of verified burner control |
-| `lights`        | legacy Flask app (greenhouse Pi 5) | Moves last                                             |
+| Role            | Owner today              | Notes                                                                                    |
+| --------------- | ------------------------ | ---------------------------------------------------------------------------------------- |
+| `co2_generator` | **tempestas** (elantris) | elantris's Greenhouse zone, BCM 5; its rules are off, so nothing drives the burner       |
+| `heater`        | **tempestas** (patji)    | Pumphouse zone; fails ON. patji is on the bench, not installed. See docs/Pumphouse.md    |
+| `heat_tape`     | **tempestas** (patji)    | Pumphouse zone; fails ON. On the bench with the heater                                   |
+| `exhaust_fan`   | nobody                   | Disconnected. taldain claims its line, BCM 20, cut-off level off, with no rule           |
+| `lights`        | nobody                   | Disconnected. taldain claims their lines, BCM 21 and 26, cut-off level off, with no rule |
+
+**Reconnect no load to taldain** until its line is claimed with a chosen cut-off level and its
+[boot-window levels](docs/Safety.md#the-boot-window-hazard) are applied, which they are not yet.
 
 Creating a device row for a role tempestas does not own is **safe for the rules engine** —
 ownership is explicit in `enabledRoles`, never inferred from which device rows exist. See
