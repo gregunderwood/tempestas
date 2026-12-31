@@ -9,25 +9,15 @@ PACKAGE_FILE="$(realpath "$1")"
 KEYRING_PACKAGE_FILE="$(realpath "$2")"
 UPGRADE_PACKAGE_FILE="$(realpath "$3")"
 DEBIAN_RELEASE=trixie
-IMAGE="tempestas-check-systemd:$DEBIAN_RELEASE"
 CONTAINER="tempestas-server-check-$$"
 
-build_systemd_image() {
-  docker build --quiet --tag "$IMAGE" - >/dev/null <<DOCKERFILE
-FROM debian:$DEBIAN_RELEASE
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
-RUN systemctl mask getty@.service getty-static.service autovt@.service console-getty.service
-CMD ["/lib/systemd/systemd"]
-DOCKERFILE
-}
+source "$(dirname "$0")/lib/systemd-container.sh"
 
-# Its own cgroup namespace, not the host's: on GitHub's runners systemd never finishes booting in the host's.
-boot_container() {
-  docker run --detach --name "$CONTAINER" --privileged --cgroupns=private \
-    --tmpfs /run --tmpfs /run/lock \
+start_container() {
+  start_systemd_container "$CONTAINER" "$DEBIAN_RELEASE" \
     --volume "$PACKAGE_FILE:/srv/tempestas-server.deb:ro" \
     --volume "$KEYRING_PACKAGE_FILE:/srv/tempestas-archive-keyring.deb:ro" \
-    --volume "$UPGRADE_PACKAGE_FILE:/srv/tempestas-upgrade.deb:ro" "$IMAGE" >/dev/null
+    --volume "$UPGRADE_PACKAGE_FILE:/srv/tempestas-upgrade.deb:ro"
 }
 
 remove_container() {
@@ -35,9 +25,9 @@ remove_container() {
 }
 
 echo "Checking $(basename "$PACKAGE_FILE") on Debian $DEBIAN_RELEASE under systemd" >&2
-build_systemd_image
+build_systemd_image "$DEBIAN_RELEASE"
 trap remove_container EXIT
-boot_container
+start_container
 docker exec "$CONTAINER" bash -euo pipefail -c '
   export DEBIAN_FRONTEND=noninteractive
   NODE=/usr/lib/tempestas/node/bin/node

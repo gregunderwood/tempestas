@@ -142,8 +142,6 @@ FROM tempestas-check-systemd:$DEBIAN_RELEASE
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $CONTROLLER_DEPENDENCIES >/dev/null
 RUN rm /usr/sbin/policy-rc.d
 DOCKERFILE
-  require_image_leaves_terminals_alone "$CONTROLLER_IMAGE_VARIANT" ||
-    fail "booting the systemd image would take over this machine's terminal"
 }
 
 boot_controller() {

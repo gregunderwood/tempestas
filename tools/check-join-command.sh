@@ -142,7 +142,6 @@ publish_release() {
 start_leader() {
   say "Installing a leader on $DEBIAN_RELEASE from the packages: server, broker, login helper, mirror and its own agent"
   build_systemd_image "$DEBIAN_RELEASE"
-  require_image_leaves_terminals_alone "$DEBIAN_RELEASE" || fail "booting the systemd image would take over this machine's terminal"
   docker network create "$NETWORK" >/dev/null
   start_box "$LEADER" leader.local "$LEADER_DEPENDENCIES"
   run_broker_outside_host_apparmor "$LEADER"
