@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-SUPPORTED_SCHEMA_VERSION = 1
+# The first format called the controller a box.
+SOURCE_KEY_BY_SCHEMA_VERSION = {1: "sourceBox", 2: "sourceController"}
 GZIP_SUFFIX = ".gz"
 
 
@@ -35,8 +36,8 @@ class SiteSnapshot:
     latest_readings: dict[tuple[str, str], LatestReading] = field(default_factory=dict)
 
     @property
-    def source_box(self) -> str:
-        return self.header["sourceBox"]
+    def source_controller(self) -> str:
+        return self.header[SOURCE_KEY_BY_SCHEMA_VERSION[self.header["schemaVersion"]]]
 
     def find_zone_slug(self, zone_id: str | None) -> str | None:
         return next((zone["slug"] for zone in self.zones if zone["id"] == zone_id), None)
@@ -63,10 +64,10 @@ def iter_snapshot_lines(path: Path) -> Iterator[dict]:
 def read_header(line: dict | None) -> dict:
     if line is None or line.get("kind") != "header":
         raise SnapshotError("a snapshot starts with its header line")
-    if line.get("schemaVersion") != SUPPORTED_SCHEMA_VERSION:
+    if line.get("schemaVersion") not in SOURCE_KEY_BY_SCHEMA_VERSION:
         raise SnapshotError(
             f"snapshot format {line.get('schemaVersion')!r} is not one this checkout reads "
-            f"(it reads {SUPPORTED_SCHEMA_VERSION})"
+            f"(it reads {' and '.join(map(str, SOURCE_KEY_BY_SCHEMA_VERSION))})"
         )
     return line
 

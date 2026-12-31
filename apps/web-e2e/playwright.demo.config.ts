@@ -10,20 +10,20 @@ import {
 import walkthroughConfig from './playwright.walkthrough.config';
 
 const ADAPTER_FILE = resolve(__dirname, '../../ptah.config.json');
-// Set by tools/demo-box/record-through-hub-tunnel.sh once it has checked the tunnel reaches that box's hub.
-const TUNNELLED_BOX_VARIABLE = 'TEMPESTAS_DEMO_TUNNEL_BOX';
+// Set by tools/demo-box/record-through-hub-tunnel.sh once it has checked the tunnel reaches that machine's hub.
+const TUNNELLED_MACHINE_VARIABLE = 'TEMPESTAS_DEMO_TUNNEL_BOX';
 
-interface BoxLists {
+interface MachineLists {
   devBoxes: string[];
-  productionBoxes: string[];
+  productionMachines: string[];
 }
 
 // Playwright loads this config as CommonJS and never awaits it, so the adapter is read here rather than through ptah's async loader.
-function readBoxLists(): BoxLists {
+function readMachineLists(): MachineLists {
   const adapter = JSON.parse(readFileSync(ADAPTER_FILE, 'utf8'));
   return {
     devBoxes: adapter.demos?.devBoxes ?? [],
-    productionBoxes: adapter.terminal?.refusedHosts ?? [],
+    productionMachines: adapter.terminal?.refusedHosts ?? [],
   };
 }
 
@@ -35,38 +35,38 @@ function isOnThisMachine(address: string): boolean {
   return isLoopbackName(readBoxName(address));
 }
 
-// localhost is a dev box only as the near end of a checked tunnel, since a tunnel could lead to any box.
-function requireCheckedTunnel(boxLists: BoxLists): void {
-  const tunnelledBox = process.env[TUNNELLED_BOX_VARIABLE] ?? '';
-  if (!tunnelledBox) {
+// localhost is a dev machine only as the near end of a checked tunnel, since a tunnel could lead to any machine.
+function requireCheckedTunnel(machineLists: MachineLists): void {
+  const tunnelledMachine = process.env[TUNNELLED_MACHINE_VARIABLE] ?? '';
+  if (!tunnelledMachine) {
     refuse(
-      `localhost is a dev box only through tools/demo-box/record-through-hub-tunnel.sh, which checks where the tunnel leads and sets ${TUNNELLED_BOX_VARIABLE}.`,
+      `localhost is a dev machine only through tools/demo-box/record-through-hub-tunnel.sh, which checks where the tunnel leads and sets ${TUNNELLED_MACHINE_VARIABLE}.`,
     );
   }
-  const tunnelledAddress = `http://${tunnelledBox}`;
+  const tunnelledAddress = `http://${tunnelledMachine}`;
   if (isOnThisMachine(tunnelledAddress)) {
     refuse(
-      `${TUNNELLED_BOX_VARIABLE} must name the box at the far end of the tunnel, not this machine.`,
+      `${TUNNELLED_MACHINE_VARIABLE} must name the machine at the far end of the tunnel, not this machine.`,
     );
   }
-  const refusal = describeBoxAddressRefusal(tunnelledAddress, boxLists);
+  const refusal = describeBoxAddressRefusal(tunnelledAddress, machineLists);
   if (refusal) refuse(refusal);
 }
 
-function requireDevBox(address: string): string {
-  const boxLists = readBoxLists();
-  const refusal = describeBoxAddressRefusal(address, boxLists);
+function requireDevMachine(address: string): string {
+  const machineLists = readMachineLists();
+  const refusal = describeBoxAddressRefusal(address, machineLists);
   if (refusal) refuse(refusal);
-  if (isOnThisMachine(address)) requireCheckedTunnel(boxLists);
+  if (isOnThisMachine(address)) requireCheckedTunnel(machineLists);
   return address;
 }
 
-const boxAddress = requireDevBox(process.env['PTAH_BOX_URL'] ?? '');
+const machineAddress = requireDevMachine(process.env['PTAH_BOX_URL'] ?? '');
 
 export default defineConfig({
   ...walkthroughConfig,
   testDir: './src/demos',
   testMatch: '**/*.demo.ts',
   outputDir: '../../dist/.playwright/apps/web-e2e/demos/test-output',
-  use: { ...walkthroughConfig.use, baseURL: boxAddress },
+  use: { ...walkthroughConfig.use, baseURL: machineAddress },
 });

@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { findDialog } from '../support/dialog';
-import { demo, readDemoBoxName } from '../support/demo';
+import { demo, readDemoMachineName } from '../support/demo';
 import {
   caption,
   choose,
@@ -10,20 +10,21 @@ import {
   waitFor,
 } from 'ptah/walkthrough';
 
-const BOX_NAME = readDemoBoxName(process.env['PTAH_BOX_URL']);
+const MACHINE_NAME = readDemoMachineName(process.env['PTAH_BOX_URL']);
 const SENSOR = 'SCD4x (CO₂, temperature, humidity)';
 const SEND_ANSWERED_WITHIN_MILLISECONDS = 60_000;
 
-function boxCard(page: Page): Locator {
-  return page.locator('mat-card').filter({ hasText: `${BOX_NAME} ·` });
+function machineCard(page: Page): Locator {
+  return page.locator('mat-card').filter({ hasText: `${MACHINE_NAME} ·` });
 }
 
-function boxStatus(page: Page): Locator {
-  return boxCard(page).locator('mat-chip').first();
+function machineStatus(page: Page): Locator {
+  return machineCard(page).locator('mat-chip').first();
 }
 
-function boxCardButton(label: string): (page: Page) => Locator {
-  return (page) => boxCard(page).locator('button').filter({ hasText: label });
+function machineCardButton(label: string): (page: Page) => Locator {
+  return (page) =>
+    machineCard(page).locator('button').filter({ hasText: label });
 }
 
 function configurationCard(page: Page): Locator {
@@ -66,26 +67,29 @@ demo({
         caption(
           'The install started this controller’s own agent. It is here, but pending: its readings are discarded until a person admits it.',
         ),
-        emphasis(boxCard),
+        emphasis(machineCard),
       ],
     ),
     scene(
       'Admit it',
       'Every agent that commands or reports is let in by a person.',
       [
-        click(boxCardButton('Admit')),
-        waitFor(boxStatus, 'admitted'),
+        click(machineCardButton('Admit')),
+        waitFor(machineStatus, 'admitted'),
         caption('Admitted. It still has no sensor and claims no pin.'),
-        emphasis(boxCard),
+        emphasis(machineCard),
       ],
     ),
     scene(
       'Choose its sensor',
       'Saved on the server first; nothing reaches the agent yet.',
       [
-        click((page) => boxCard(page).getByRole('link', { name: BOX_NAME }), {
-          navigates: true,
-        }),
+        click(
+          (page) => machineCard(page).getByRole('link', { name: MACHINE_NAME }),
+          {
+            navigates: true,
+          },
+        ),
         click(configurationButton('Edit sensor')),
         caption(
           'This controller has an SCD4x on its I2C bus: CO₂, temperature and humidity.',

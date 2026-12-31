@@ -36,7 +36,7 @@ export async function offerRelease(
   await askReleaseSource(`${SERVE_RELEASE_PATH}${release}`);
 }
 
-/** Puts v0.4.0's upgrade unit back in the stand-in box's dpkg status, as apt --allow-downgrades would on a real box. */
+/** Puts v0.4.0's upgrade unit back in the stand-in machine's dpkg status, as apt --allow-downgrades would on a real machine. */
 export async function putBackOldUpgradeUnit(): Promise<void> {
   await askReleaseSource(OLD_UPGRADE_UNIT_PATH);
 }

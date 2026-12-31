@@ -35,7 +35,7 @@ export function requireUpgradeRequestFolder(requestFolder: string): void {
   }
 }
 
-// One at a time, as the unit runs them: a second would wait behind the first and then move the box again.
+// One at a time, as the unit runs them: a second would wait behind the first and then move the machine again.
 export function requireNoUpgradeUnderWay(
   requestFolder: string,
   isUpgradeInstalling: boolean,

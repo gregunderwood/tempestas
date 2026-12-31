@@ -154,7 +154,7 @@ def is_plain_file(status: os.stat_result) -> bool:
 
 def write_saved_settings(paths: HelperPaths, request: TakenRequest) -> None:
     request_id = request.request_id
-    refuse_a_box_configured_by_hand(paths)
+    refuse_a_machine_configured_by_hand(paths)
     refuse_an_unmounted_boot_partition(paths)
     settings = read_saved_settings(paths, request_id)
     original = read_boot_file(paths)
@@ -168,7 +168,7 @@ def write_saved_settings(paths: HelperPaths, request: TakenRequest) -> None:
     record_status(paths.folder, RequestedAction.WRITE, request_id, HelperState.WRITTEN)
 
 
-def refuse_a_box_configured_by_hand(paths: HelperPaths) -> None:
+def refuse_a_machine_configured_by_hand(paths: HelperPaths) -> None:
     if os.path.lexists(paths.hand_written_settings_file):
         raise BoardSettingsRefused(
             "agent.toml configures this agent, so its boot file is left alone"

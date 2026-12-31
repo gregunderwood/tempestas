@@ -1,26 +1,26 @@
 import { HttpException, Logger } from '@nestjs/common';
 import {
   ApiErrorCode,
-  BoxKind,
-  WaitingBoxState,
-  type AddedBox,
+  MachineKind,
+  WaitingMachineState,
+  type AddedMachine,
 } from '@tempestas/domain';
 import { UnsettledBrokerLoginException } from '../broker-logins/broker-login-request.service';
 import {
   CODE_LIFETIME_SECONDS,
-  makeBoxesBench,
+  makeMachinesBench,
   MADE_PASSWORD,
-  type BoxesBench,
-} from './boxes.fixtures';
+  type MachinesBench,
+} from './machines.fixtures';
 
-const BOX = 'bench-box';
+const MACHINE = 'bench-machine';
 const LOGGER_METHODS = ['log', 'warn', 'error', 'debug', 'verbose'] as const;
 
-let bench: BoxesBench;
+let bench: MachinesBench;
 let logged: unknown[][];
 
 beforeEach(() => {
-  bench = makeBoxesBench();
+  bench = makeMachinesBench();
   logged = [];
   for (const method of LOGGER_METHODS) {
     vi.spyOn(Logger.prototype, method).mockImplementation(
@@ -33,8 +33,8 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-function addBox(): Promise<AddedBox> {
-  return bench.boxes.add({ name: BOX, kind: BoxKind.Agent });
+function addMachine(): Promise<AddedMachine> {
+  return bench.machines.add({ name: MACHINE, kind: MachineKind.Agent });
 }
 
 async function catchRefusal(action: Promise<unknown>) {
@@ -54,43 +54,43 @@ async function catchRefusal(action: Promise<unknown>) {
 
 const CODE_REFUSED = { status: 403, code: ApiErrorCode.JoinCodeRefused };
 
-describe('BoxJoinService', () => {
-  it('hands the box its name, broker address and login for its code', async () => {
-    const { code } = await addBox();
+describe('MachineJoinService', () => {
+  it('hands the machine its name, broker address and login for its code', async () => {
+    const { code } = await addMachine();
 
-    await expect(bench.boxJoins.join(code)).resolves.toEqual({
-      nodeId: BOX,
-      kind: BoxKind.Agent,
+    await expect(bench.machineJoins.join(code)).resolves.toEqual({
+      nodeId: MACHINE,
+      kind: MachineKind.Agent,
       mqttUrl: 'mqtt://192.0.2.10:1883',
-      nodeLogin: { username: BOX, password: MADE_PASSWORD },
+      nodeLogin: { username: MACHINE, password: MADE_PASSWORD },
     });
-    expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
-    await expect(bench.boxes.list()).resolves.toMatchObject([
-      { name: BOX, state: WaitingBoxState.AwaitingHello },
+    expect(bench.brokerLogins.held).toEqual(new Set([MACHINE]));
+    await expect(bench.machines.list()).resolves.toMatchObject([
+      { name: MACHINE, state: WaitingMachineState.AwaitingHello },
     ]);
   });
 
   it('takes the code in lower case and without its dashes', async () => {
-    const { code } = await addBox();
+    const { code } = await addMachine();
     await expect(
-      bench.boxJoins.join(` ${code.toLowerCase().replace(/-/g, '')} `),
-    ).resolves.toMatchObject({ nodeId: BOX });
+      bench.machineJoins.join(` ${code.toLowerCase().replace(/-/g, '')} `),
+    ).resolves.toMatchObject({ nodeId: MACHINE });
   });
 
   it('takes a code once', async () => {
-    const { code } = await addBox();
-    await bench.boxJoins.join(code);
-    await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual(
+    const { code } = await addMachine();
+    await bench.machineJoins.join(code);
+    await expect(catchRefusal(bench.machineJoins.join(code))).resolves.toEqual(
       CODE_REFUSED,
     );
   });
 
   it('gives one of two exchanges at once the login, and refuses the other', async () => {
-    const { code } = await addBox();
+    const { code } = await addMachine();
 
     const outcomes = await Promise.allSettled([
-      bench.boxJoins.join(code),
-      bench.boxJoins.join(code),
+      bench.machineJoins.join(code),
+      bench.machineJoins.join(code),
     ]);
 
     expect(outcomes.map((outcome) => outcome.status).sort()).toEqual([
@@ -99,57 +99,57 @@ describe('BoxJoinService', () => {
     ]);
   });
 
-  it('refuses an expired code, and the box leaves the list with no login', async () => {
-    const { code } = await addBox();
+  it('refuses an expired code, and the machine leaves the list with no login', async () => {
+    const { code } = await addMachine();
     bench.clock.advanceSeconds(CODE_LIFETIME_SECONDS);
 
-    await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual(
+    await expect(catchRefusal(bench.machineJoins.join(code))).resolves.toEqual(
       CODE_REFUSED,
     );
-    await bench.waitingBoxes.sweep();
+    await bench.waitingMachines.sweep();
     expect(bench.store.rows).toEqual([]);
     expect(bench.brokerLogins.held.size).toBe(0);
-    expect(bench.published.at(-1)).toEqual({ boxes: [] });
+    expect(bench.published.at(-1)).toEqual({ machines: [] });
   });
 
   it('refuses a cancelled code and an unknown one alike', async () => {
-    const { box, code } = await addBox();
-    await bench.boxes.cancel(box.id);
+    const { machine, code } = await addMachine();
+    await bench.machines.cancel(machine.id);
 
-    await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual(
+    await expect(catchRefusal(bench.machineJoins.join(code))).resolves.toEqual(
       CODE_REFUSED,
     );
     await expect(
-      catchRefusal(bench.boxJoins.join('0000-0000')),
+      catchRefusal(bench.machineJoins.join('0000-0000')),
     ).resolves.toEqual(CODE_REFUSED);
     expect(bench.brokerLogins.held.size).toBe(0);
   });
 
   it('is refused on a follower, and the code is left alone', async () => {
-    const { code } = await addBox();
+    const { code } = await addMachine();
     bench.hardware.isLeader = false;
-    await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual({
+    await expect(catchRefusal(bench.machineJoins.join(code))).resolves.toEqual({
       status: 409,
       code: ApiErrorCode.ControllerIsFollower,
     });
     bench.hardware.isLeader = true;
-    await expect(bench.boxJoins.join(code)).resolves.toBeDefined();
+    await expect(bench.machineJoins.join(code)).resolves.toBeDefined();
   });
 
   describe('when the helper gives no login', () => {
     it('leaves none behind, and the same code works on a retry', async () => {
-      const { code } = await addBox();
+      const { code } = await addMachine();
       bench.brokerLogins.makeFailure = new UnsettledBrokerLoginException(
         'did not answer',
       );
       bench.brokerLogins.leavesLoginWhenItFails = true;
 
       await expect(
-        catchRefusal(bench.boxJoins.join(code)),
+        catchRefusal(bench.machineJoins.join(code)),
       ).resolves.toMatchObject({ status: 503 });
 
       bench.brokerLogins.makeFailure = null;
-      await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
+      await expect(bench.machineJoins.join(code)).resolves.toMatchObject({
         nodeLogin: { password: MADE_PASSWORD },
       });
     });
@@ -157,19 +157,19 @@ describe('BoxJoinService', () => {
     it.each(['cancel', 'expiry'])(
       'removes a login it may have left behind on %s',
       async (ending) => {
-        const { box, code } = await addBox();
+        const { machine, code } = await addMachine();
         bench.brokerLogins.makeFailure = new UnsettledBrokerLoginException(
           'did not answer',
         );
         bench.brokerLogins.leavesLoginWhenItFails = true;
-        await catchRefusal(bench.boxJoins.join(code));
+        await catchRefusal(bench.machineJoins.join(code));
         expect(bench.brokerLogins.held.size).toBe(1);
 
         if (ending === 'cancel') {
-          await bench.boxes.cancel(box.id);
+          await bench.machines.cancel(machine.id);
         } else {
           bench.clock.advanceSeconds(CODE_LIFETIME_SECONDS);
-          await bench.waitingBoxes.sweep();
+          await bench.waitingMachines.sweep();
         }
 
         expect(bench.brokerLogins.held.size).toBe(0);
@@ -179,53 +179,55 @@ describe('BoxJoinService', () => {
   });
 
   describe('when a login no node uses was left under its name', () => {
-    beforeEach(() => bench.brokerLogins.held.add(BOX));
+    beforeEach(() => bench.brokerLogins.held.add(MACHINE));
 
-    it('takes it over, so a box removed and added again can join', async () => {
-      const { code } = await addBox();
-      await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
-        nodeLogin: { username: BOX, password: MADE_PASSWORD },
+    it('takes it over, so a machine removed and added again can join', async () => {
+      const { code } = await addMachine();
+      await expect(bench.machineJoins.join(code)).resolves.toMatchObject({
+        nodeLogin: { username: MACHINE, password: MADE_PASSWORD },
       });
-      expect(bench.brokerLogins.replaced).toEqual([BOX]);
+      expect(bench.brokerLogins.replaced).toEqual([MACHINE]);
     });
 
     it('takes it over the same way after an exchange that failed part-way', async () => {
-      const { code } = await addBox();
+      const { code } = await addMachine();
       bench.brokerLogins.makeFailure = new UnsettledBrokerLoginException(
         'did not answer',
       );
-      await catchRefusal(bench.boxJoins.join(code));
+      await catchRefusal(bench.machineJoins.join(code));
       bench.brokerLogins.makeFailure = null;
 
-      await expect(bench.boxJoins.join(code)).resolves.toBeDefined();
-      expect(bench.brokerLogins.replaced).toEqual([BOX]);
+      await expect(bench.machineJoins.join(code)).resolves.toBeDefined();
+      expect(bench.brokerLogins.replaced).toEqual([MACHINE]);
     });
 
     it('leaves it alone while the code is unused', async () => {
-      const { box } = await addBox();
-      await bench.boxes.cancel(box.id);
-      expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
+      const { machine } = await addMachine();
+      await bench.machines.cancel(machine.id);
+      expect(bench.brokerLogins.held).toEqual(new Set([MACHINE]));
     });
 
     it('leaves one the helper will not replace, before and after cancelling', async () => {
-      const { box, code } = await addBox();
-      bench.brokerLogins.replaceRefusal = `${BOX} holds other roles`;
+      const { machine, code } = await addMachine();
+      bench.brokerLogins.replaceRefusal = `${MACHINE} holds other roles`;
 
-      await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual({
+      await expect(
+        catchRefusal(bench.machineJoins.join(code)),
+      ).resolves.toEqual({
         status: 409,
         code: ApiErrorCode.BrokerLoginRefused,
       });
-      await bench.boxes.cancel(box.id);
+      await bench.machines.cancel(machine.id);
 
-      expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
+      expect(bench.brokerLogins.held).toEqual(new Set([MACHINE]));
     });
   });
 
-  it('removes the login and hands over nothing when the box is cancelled mid-exchange', async () => {
-    const { box, code } = await addBox();
-    bench.brokerLogins.beforeMaking = () => bench.boxes.cancel(box.id);
+  it('removes the login and hands over nothing when the machine is cancelled mid-exchange', async () => {
+    const { machine, code } = await addMachine();
+    bench.brokerLogins.beforeMaking = () => bench.machines.cancel(machine.id);
 
-    await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual(
+    await expect(catchRefusal(bench.machineJoins.join(code))).resolves.toEqual(
       CODE_REFUSED,
     );
     expect(bench.brokerLogins.held.size).toBe(0);
@@ -233,47 +235,47 @@ describe('BoxJoinService', () => {
   });
 
   it('settles an exchange the server died in the middle of', async () => {
-    const { code } = await addBox();
-    bench.brokerLogins.held.add(BOX);
+    const { code } = await addMachine();
+    bench.brokerLogins.held.add(MACHINE);
     bench.store.rows[0].codeUsedAt = bench.clock.now();
 
-    await bench.boxJoins.onApplicationBootstrap();
+    await bench.machineJoins.onApplicationBootstrap();
 
-    await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
-      nodeId: BOX,
+    await expect(bench.machineJoins.join(code)).resolves.toMatchObject({
+      nodeId: MACHINE,
     });
   });
 
   it('gives no login for a name a node has taken since', async () => {
-    const { code } = await addBox();
-    bench.store.nodeNames.add(BOX);
-    await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual({
+    const { code } = await addMachine();
+    bench.store.nodeNames.add(MACHINE);
+    await expect(catchRefusal(bench.machineJoins.join(code))).resolves.toEqual({
       status: 409,
-      code: ApiErrorCode.BoxNameTaken,
+      code: ApiErrorCode.MachineNameTaken,
     });
     expect(bench.brokerLogins.held.size).toBe(0);
   });
 
   it('never touches the login of a node that has the name', async () => {
-    const { code } = await addBox();
-    bench.brokerLogins.held.add(BOX);
-    bench.store.nodeNames.add(BOX);
-    await catchRefusal(bench.boxJoins.join(code));
+    const { code } = await addMachine();
+    bench.brokerLogins.held.add(MACHINE);
+    bench.store.nodeNames.add(MACHINE);
+    await catchRefusal(bench.machineJoins.join(code));
     expect(bench.brokerLogins.replaced).toEqual([]);
-    expect(bench.brokerLogins.held).toEqual(new Set([BOX]));
+    expect(bench.brokerLogins.held).toEqual(new Set([MACHINE]));
   });
 
   describe('when the owner confirmed it replaces a node', () => {
     beforeEach(() => {
-      bench.store.nodeNames.add(BOX);
-      bench.brokerLogins.held.add(BOX);
-      bench.brokerLogins.held.add('other-box');
+      bench.store.nodeNames.add(MACHINE);
+      bench.brokerLogins.held.add(MACHINE);
+      bench.brokerLogins.held.add('other-machine');
     });
 
-    function addReplacement(): Promise<AddedBox> {
-      return bench.boxes.add({
-        name: BOX,
-        kind: BoxKind.Agent,
+    function addReplacement(): Promise<AddedMachine> {
+      return bench.machines.add({
+        name: MACHINE,
+        kind: MachineKind.Agent,
         replacesNode: true,
       });
     }
@@ -282,77 +284,79 @@ describe('BoxJoinService', () => {
       const { code } = await addReplacement();
       expect(bench.brokerLogins.replaced).toEqual([]);
 
-      await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
-        nodeId: BOX,
-        nodeLogin: { username: BOX, password: MADE_PASSWORD },
+      await expect(bench.machineJoins.join(code)).resolves.toMatchObject({
+        nodeId: MACHINE,
+        nodeLogin: { username: MACHINE, password: MADE_PASSWORD },
       });
-      expect(bench.brokerLogins.replaced).toEqual([BOX]);
-      expect(bench.brokerLogins.held).toEqual(new Set([BOX, 'other-box']));
+      expect(bench.brokerLogins.replaced).toEqual([MACHINE]);
+      expect(bench.brokerLogins.held).toEqual(
+        new Set([MACHINE, 'other-machine']),
+      );
     });
 
     it.each(['cancel', 'expiry'])(
-      'leaves the old box its login on %s before the code is used',
+      'leaves the old machine its login on %s before the code is used',
       async (ending) => {
-        const { box, code } = await addReplacement();
+        const { machine, code } = await addReplacement();
         if (ending === 'cancel') {
-          await bench.boxes.cancel(box.id);
+          await bench.machines.cancel(machine.id);
         } else {
           bench.clock.advanceSeconds(CODE_LIFETIME_SECONDS);
-          await bench.waitingBoxes.sweep();
+          await bench.waitingMachines.sweep();
         }
 
-        await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual(
-          CODE_REFUSED,
-        );
+        await expect(
+          catchRefusal(bench.machineJoins.join(code)),
+        ).resolves.toEqual(CODE_REFUSED);
         expect(bench.store.rows).toEqual([]);
         expect(bench.brokerLogins.replaced).toEqual([]);
-        expect(bench.brokerLogins.held).toContain(BOX);
+        expect(bench.brokerLogins.held).toContain(MACHINE);
       },
     );
 
-    it('leaves the old box its login when an exchange fails and is then cancelled', async () => {
-      const { box, code } = await addReplacement();
+    it('leaves the old machine its login when an exchange fails and is then cancelled', async () => {
+      const { machine, code } = await addReplacement();
       bench.brokerLogins.makeFailure = new UnsettledBrokerLoginException(
         'did not answer',
       );
-      await catchRefusal(bench.boxJoins.join(code));
-      await bench.boxes.cancel(box.id);
-      expect(bench.brokerLogins.held).toContain(BOX);
+      await catchRefusal(bench.machineJoins.join(code));
+      await bench.machines.cancel(machine.id);
+      expect(bench.brokerLogins.held).toContain(MACHINE);
       expect(bench.store.rows).toEqual([]);
     });
 
-    it('removes the new login when it is cancelled before the new box says hello', async () => {
-      const { box, code } = await addReplacement();
-      await bench.boxJoins.join(code);
-      await bench.boxes.cancel(box.id);
-      expect(bench.brokerLogins.held).toEqual(new Set(['other-box']));
+    it('removes the new login when it is cancelled before the new machine says hello', async () => {
+      const { machine, code } = await addReplacement();
+      await bench.machineJoins.join(code);
+      await bench.machines.cancel(machine.id);
+      expect(bench.brokerLogins.held).toEqual(new Set(['other-machine']));
     });
 
     it('hands over nothing when it is cancelled mid-exchange', async () => {
-      const { box, code } = await addReplacement();
-      bench.brokerLogins.beforeMaking = () => bench.boxes.cancel(box.id);
-      await expect(catchRefusal(bench.boxJoins.join(code))).resolves.toEqual(
-        CODE_REFUSED,
-      );
-      expect(bench.brokerLogins.held).toEqual(new Set(['other-box']));
+      const { machine, code } = await addReplacement();
+      bench.brokerLogins.beforeMaking = () => bench.machines.cancel(machine.id);
+      await expect(
+        catchRefusal(bench.machineJoins.join(code)),
+      ).resolves.toEqual(CODE_REFUSED);
+      expect(bench.brokerLogins.held).toEqual(new Set(['other-machine']));
     });
 
-    it('joins as a new box when the node was removed meanwhile', async () => {
+    it('joins as a new machine when the node was removed meanwhile', async () => {
       const { code } = await addReplacement();
-      bench.store.nodeNames.delete(BOX);
-      await expect(bench.boxJoins.join(code)).resolves.toMatchObject({
-        nodeId: BOX,
+      bench.store.nodeNames.delete(MACHINE);
+      await expect(bench.machineJoins.join(code)).resolves.toMatchObject({
+        nodeId: MACHINE,
       });
     });
 
-    it('takes only a hello from after the login was made as the new box’s', async () => {
+    it('takes only a hello from after the login was made as the new machine’s', async () => {
       const { code } = await addReplacement();
       bench.clock.advanceSeconds(5);
-      await bench.boxJoins.join(code);
+      await bench.machineJoins.join(code);
       const madeAt = bench.clock.now();
       const isJoiningAt = (offsetMilliseconds: number) =>
-        bench.joinedBoxes.isJoining(
-          BOX,
+        bench.joinedMachines.isJoining(
+          MACHINE,
           new Date(madeAt.getTime() + offsetMilliseconds),
         );
 
@@ -363,16 +367,16 @@ describe('BoxJoinService', () => {
   });
 
   it('keeps the code and the password out of every log line, row and event', async () => {
-    const { code } = await addBox();
-    await bench.boxJoins.join(code);
-    await catchRefusal(bench.boxJoins.join(code));
-    await catchRefusal(bench.boxJoins.join('0000-0000'));
+    const { code } = await addMachine();
+    await bench.machineJoins.join(code);
+    await catchRefusal(bench.machineJoins.join(code));
+    await catchRefusal(bench.machineJoins.join('0000-0000'));
 
     const everythingKept = JSON.stringify([
       logged,
       bench.store.rows,
       bench.published,
-      await bench.boxes.list(),
+      await bench.machines.list(),
     ]);
     expect(logged.length).toBeGreaterThan(0);
     expect(bench.published.length).toBeGreaterThan(0);

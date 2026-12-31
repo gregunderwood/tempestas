@@ -3,7 +3,7 @@ import {
   Catch,
   type ExceptionFilter,
 } from '@nestjs/common';
-import { RequestRefusal } from '@tempestas/box-upgrade';
+import { RequestRefusal } from '@tempestas/machine-upgrade';
 import type { ApiError } from '@tempestas/domain';
 import type { Response } from 'express';
 

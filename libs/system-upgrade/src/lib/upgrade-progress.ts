@@ -23,7 +23,7 @@ export type UpgradeProgressState =
   | 'rolled-back'
   | 'held';
 
-/** A box whose unit predates release requests goes through the unit step before the release's. */
+/** A machine whose unit predates release requests goes through the unit step before the release's. */
 export type UpgradeStep = 'unit' | 'release';
 
 /** What the server accepted: a release request, and the unit step it left first, if any. */
@@ -40,11 +40,11 @@ export interface UpgradeProgress {
   /** The unit step's request; null when the release was asked for at once. */
   unitRequest: string | null;
   release: string;
-  /** By the box's clock; null when the request was found already taken. */
+  /** By the machine's clock; null when the request was found already taken. */
   requestedAt: string | null;
-  /** What the box ran when it was asked; null when that was not known. */
+  /** What the machine ran when it was asked; null when that was not known. */
   fromVersion: string | null;
-  /** What the box runs once installed; null until then. */
+  /** What the machine runs once installed; null until then. */
   installedVersion: string | null;
   /** The unit's or apt's words for a refused or failed request; empty otherwise. */
   reason: string;
@@ -52,7 +52,7 @@ export interface UpgradeProgress {
   isTaken: boolean;
   /** Refused by a unit older than release requests, which the unit step gets past. */
   isRefusedForOldUnit: boolean;
-  /** The browser's own time when it began following, so the box's clock never enters the never-taken wait. */
+  /** The browser's own time when it began following, so the machine's clock never enters the never-taken wait. */
   startedAt: number;
 }
 
@@ -189,7 +189,7 @@ export function isRefusedForOldUnit(outcome: UpgradeOutcome): boolean {
   );
 }
 
-/** Installing, and not left behind by a run a power cut stopped; judge it by the box's clock, as the server does. */
+/** Installing, and not left behind by a run a power cut stopped; judge it by the machine's clock, as the server does. */
 export function isUpgradeRunning(
   outcome: UpgradeOutcome | null,
   now: number,

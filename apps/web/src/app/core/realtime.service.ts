@@ -11,7 +11,7 @@ import {
   type EnvironmentName,
   type EnvironmentNotice,
   type SystemStatus,
-  type WaitingBoxesChanged,
+  type WaitingMachinesChanged,
   type Zone,
 } from '@tempestas/domain';
 import {
@@ -29,8 +29,8 @@ export interface PushedCalibrations extends CalibrationsChanged {
   receivedAt: number;
 }
 
-/** Every box waiting to join as one push left them, with when it arrived. */
-export interface PushedWaitingBoxes extends WaitingBoxesChanged {
+/** Every machine waiting to join as one push left them, with when it arrived. */
+export interface PushedWaitingMachines extends WaitingMachinesChanged {
   receivedAt: number;
 }
 
@@ -58,7 +58,7 @@ export class RealtimeService implements OnDestroy {
   readonly zonePushes = signal<PushedEntities<Zone>>(new Map());
   readonly latestRulesCycle = signal<RulesCycle | null>(null);
   readonly calibrationsPush = signal<PushedCalibrations | null>(null);
-  readonly waitingBoxesPush = signal<PushedWaitingBoxes | null>(null);
+  readonly waitingMachinesPush = signal<PushedWaitingMachines | null>(null);
   readonly serverClockOffsetMilliseconds = signal(0);
   // Kept across a disconnect: a virtual environment does not stop being one while its socket is down.
   readonly environmentName = signal<EnvironmentName | null>(null);
@@ -105,9 +105,9 @@ export class RealtimeService implements OnDestroy {
         this.calibrationsPush.set({ ...changed, receivedAt: Date.now() }),
     );
     socket.on(
-      REALTIME_EVENTS.waitingBoxesChanged,
-      (changed: WaitingBoxesChanged) =>
-        this.waitingBoxesPush.set({ ...changed, receivedAt: Date.now() }),
+      REALTIME_EVENTS.waitingMachinesChanged,
+      (changed: WaitingMachinesChanged) =>
+        this.waitingMachinesPush.set({ ...changed, receivedAt: Date.now() }),
     );
   }
 

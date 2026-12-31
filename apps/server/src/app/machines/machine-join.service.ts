@@ -5,7 +5,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { ApiErrorCode, type JoinedBox } from '@tempestas/domain';
+import { ApiErrorCode, type JoinedMachine } from '@tempestas/domain';
 import {
   BrokerLoginRequestService,
   UnsettledBrokerLoginException,
@@ -14,23 +14,23 @@ import {
 import { assertIsLeader } from '../common/assert-is-leader';
 import { SystemClock } from '../common/clock';
 import { HardwareService } from '../hardware/hardware.service';
-import { AddBoxSettings } from './add-box-settings';
+import { AddMachineSettings } from './add-machine-settings';
 import { hashJoinCode } from './join-code';
-import type { WaitingBoxEntity } from './models';
-import { WaitingBoxes } from './waiting-boxes';
-import { WaitingBoxStore } from './waiting-box-store';
+import type { WaitingMachineEntity } from './models';
+import { WaitingMachines } from './waiting-machines';
+import { WaitingMachineStore } from './waiting-machine-store';
 
-/** Exchanges a one-time code for one box's broker login, which is handed over once and kept nowhere here. */
+/** Exchanges a one-time code for one machine's broker login, which is handed over once and kept nowhere here. */
 @Injectable()
-export class BoxJoinService implements OnApplicationBootstrap {
-  private readonly logger = new Logger(BoxJoinService.name);
+export class MachineJoinService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(MachineJoinService.name);
 
   constructor(
-    private readonly store: WaitingBoxStore,
-    private readonly waitingBoxes: WaitingBoxes,
+    private readonly store: WaitingMachineStore,
+    private readonly waitingMachines: WaitingMachines,
     private readonly brokerLogins: BrokerLoginRequestService,
     private readonly hardware: HardwareService,
-    private readonly settings: AddBoxSettings,
+    private readonly settings: AddMachineSettings,
     private readonly clock: SystemClock,
   ) {}
 
@@ -38,58 +38,61 @@ export class BoxJoinService implements OnApplicationBootstrap {
     await this.store.releaseInterruptedCodes();
   }
 
-  async join(code: string): Promise<JoinedBox> {
+  async join(code: string): Promise<JoinedMachine> {
     assertIsLeader(this.hardware.isLeader, 'takes join codes');
-    const box = await this.claimCode(code);
-    const { login, password } = await this.takeLoginOrRelease(box);
-    await this.recordLogin(box);
-    await this.waitingBoxes.publish();
-    this.logger.log(`Box ${box.name} used its join code and has its login.`);
+    const machine = await this.claimCode(code);
+    const { login, password } = await this.takeLoginOrRelease(machine);
+    await this.recordLogin(machine);
+    await this.waitingMachines.publish();
+    this.logger.log(
+      `Machine ${machine.name} used its join code and has its login.`,
+    );
     return {
-      nodeId: box.name,
-      kind: box.kind,
+      nodeId: machine.name,
+      kind: machine.kind,
       mqttUrl: this.settings.brokerUrl,
       nodeLogin: { username: login, password },
     };
   }
 
-  private async claimCode(code: string): Promise<WaitingBoxEntity> {
-    const box = await this.store.claimCode(
+  private async claimCode(code: string): Promise<WaitingMachineEntity> {
+    const machine = await this.store.claimCode(
       hashJoinCode(code),
       this.clock.now(),
     );
-    if (box === null) throw refuseCode();
-    return box;
+    if (machine === null) throw refuseCode();
+    return machine;
   }
 
   // Making the login cuts off whoever held it: a leftover nobody uses, or the node the owner confirmed.
   private async takeLoginOrRelease(
-    box: WaitingBoxEntity,
+    machine: WaitingMachineEntity,
   ): Promise<HandedOverLogin> {
     try {
-      if (!box.replacesNode) await this.requireFreeName(box.name);
-      return await this.brokerLogins.makeOrReplaceLogin('node', box.name);
+      if (!machine.replacesNode) await this.requireFreeName(machine.name);
+      return await this.brokerLogins.makeOrReplaceLogin('node', machine.name);
     } catch (error: unknown) {
       await this.store.releaseCode(
-        box.id,
-        box.isLoginUnsettled || error instanceof UnsettledBrokerLoginException,
+        machine.id,
+        machine.isLoginUnsettled ||
+          error instanceof UnsettledBrokerLoginException,
       );
       throw error;
     }
   }
 
-  // A node that took the name since the box was added must not share it with a second box.
+  // A node that took the name since the machine was added must not share it with a second machine.
   private async requireFreeName(name: string): Promise<void> {
     if (!(await this.store.hasNodeNamed(name))) return;
     throw new ConflictException({
-      code: ApiErrorCode.BoxNameTaken,
+      code: ApiErrorCode.MachineNameTaken,
       message: `An agent is already named ${name}. Add the machine again with another name.`,
     });
   }
 
-  private async recordLogin(box: WaitingBoxEntity): Promise<void> {
-    if (await this.store.recordLogin(box.id, this.clock.now())) return;
-    await this.waitingBoxes.removeLogin(box.name);
+  private async recordLogin(machine: WaitingMachineEntity): Promise<void> {
+    if (await this.store.recordLogin(machine.id, this.clock.now())) return;
+    await this.waitingMachines.removeLogin(machine.name);
     throw refuseCode();
   }
 }

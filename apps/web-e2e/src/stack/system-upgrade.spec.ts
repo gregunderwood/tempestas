@@ -183,7 +183,7 @@ test('the System page follows an upgrade through the server restart to its outco
   expect(health.release.runningVersion).toBe(NEXT_RELEASE);
 });
 
-test('on a box whose upgrade unit predates release requests, the page upgrades the unit first, then the release', async ({
+test('on a machine whose upgrade unit predates release requests, the page upgrades the unit first, then the release', async ({
   page,
   stackApi,
 }, testInfo) => {

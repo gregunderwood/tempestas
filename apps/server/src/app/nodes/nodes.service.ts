@@ -40,7 +40,7 @@ import { ControllerNames } from '../common/controller-names';
 import { Clock } from '../common/clock';
 import { assertIsLeader } from '../common/assert-is-leader';
 import { describeError } from '../common/describe-error';
-import { JoinedBoxes } from '../boxes/joined-boxes';
+import { JoinedMachines } from '../machines/joined-machines';
 import { DeviceEntity } from '../devices/models';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { SensorReadingEntity } from '../readings/models';
@@ -149,7 +149,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly nodeReboots: NodeRebootsService,
     private readonly devicesService: DevicesService,
     private readonly zoneDepartures: ZoneDepartureGuard,
-    private readonly joinedBoxes: JoinedBoxes,
+    private readonly joinedMachines: JoinedMachines,
     private readonly controllerNames: ControllerNames,
   ) {}
 
@@ -216,7 +216,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     if (isJoining) {
       await this.finishJoining(
         facts,
-        `replaced the box that was there. It is ${existing.status.toUpperCase()}, keeps its zone and settings, and holds no relay lines until its configuration is sent`,
+        `replaced the machine that was there. It is ${existing.status.toUpperCase()}, keeps its zone and settings, and holds no relay lines until its configuration is sent`,
       );
     }
   }
@@ -414,14 +414,14 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private isJoining(facts: HelloFacts): Promise<boolean> {
-    return this.joinedBoxes.isJoining(facts.nodeId, facts.receivedAt);
+    return this.joinedMachines.isJoining(facts.nodeId, facts.receivedAt);
   }
 
   private async finishJoining(
     facts: HelloFacts,
     outcome: string,
   ): Promise<void> {
-    await this.joinedBoxes.finishJoining(facts.nodeId);
+    await this.joinedMachines.finishJoining(facts.nodeId);
     this.logger.log(
       `Node "${facts.nodeId}" joined with the login Add hardware made for it, and ${outcome}.`,
     );

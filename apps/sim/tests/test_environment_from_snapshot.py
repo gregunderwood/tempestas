@@ -49,7 +49,7 @@ def write_snapshot(path: Path, lines: list[dict]) -> Path:
 
 
 def header(**changes) -> dict:
-    return {"kind": "header", "schemaVersion": 1, "sourceBox": "test-site", **changes}
+    return {"kind": "header", "schemaVersion": 2, "sourceController": "test-site", **changes}
 
 
 def zone_row(zone_id: str, slug: str) -> dict:
@@ -94,10 +94,22 @@ def test_the_committed_sample_is_what_its_generator_writes(tmp_path: Path) -> No
     )
 
 
-def test_a_snapshot_in_an_unknown_format_is_refused(tmp_path: Path) -> None:
-    path = write_snapshot(tmp_path / "future.jsonl.gz", [header(schemaVersion=2), END])
+def test_a_snapshot_in_the_first_format_still_reads(tmp_path: Path) -> None:
+    first_format_header = {"kind": "header", "schemaVersion": 1, "sourceBox": "test-site"}
+    path = write_snapshot(
+        tmp_path / "first.jsonl.gz", [first_format_header, zone_row("zone-1", "greenhouse"), END]
+    )
 
-    with pytest.raises(SnapshotError, match="format 2"):
+    snapshot = read_site_snapshot(path)
+
+    assert snapshot.source_controller == "test-site"
+    assert snapshot.find_zone_slug("zone-1") == "greenhouse"
+
+
+def test_a_snapshot_in_an_unknown_format_is_refused(tmp_path: Path) -> None:
+    path = write_snapshot(tmp_path / "future.jsonl.gz", [header(schemaVersion=3), END])
+
+    with pytest.raises(SnapshotError, match="format 3"):
         read_site_snapshot(path)
 
 

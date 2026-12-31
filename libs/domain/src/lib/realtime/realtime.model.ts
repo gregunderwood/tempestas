@@ -1,4 +1,4 @@
-import type { WaitingBoxesChanged } from '../boxes/box-join.model';
+import type { WaitingMachinesChanged } from '../machines/machine-join.model';
 import type { Device, DeviceRole } from '../devices/device.model';
 import type { EnvironmentName } from '../environment/environment.model';
 import type { Node } from '../nodes/node.model';
@@ -21,7 +21,7 @@ export const REALTIME_EVENTS = {
   zoneState: 'zone:state',
   environment: 'site:environment',
   calibrationChanged: 'calibration:changed',
-  waitingBoxesChanged: 'boxes:waiting',
+  waitingMachinesChanged: 'machines:waiting',
 } as const;
 
 export type RealtimeEvent =
@@ -91,7 +91,7 @@ export interface SystemStatus {
   nodesPending: number;
   /** False on a follower, which runs no rules and switches nothing. */
   isLeading: boolean;
-  /** On a follower, the box to make changes on; absent when its address gives no name. */
+  /** On a follower, the controller to make changes on; absent when its address gives no name. */
   leaderName?: string;
   lastEvaluationAt: string | null;
   /** Null until the server has first read its apt source. */
@@ -119,5 +119,5 @@ export interface RealtimePayloads {
   [REALTIME_EVENTS.zoneState]: Zone;
   [REALTIME_EVENTS.environment]: EnvironmentNotice;
   [REALTIME_EVENTS.calibrationChanged]: CalibrationsChanged;
-  [REALTIME_EVENTS.waitingBoxesChanged]: WaitingBoxesChanged;
+  [REALTIME_EVENTS.waitingMachinesChanged]: WaitingMachinesChanged;
 }

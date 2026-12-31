@@ -4,7 +4,7 @@ import {
   isLoopbackHost,
   readLanHostName,
   readShortHostName,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import { MILLISECONDS_PER_SECOND } from '../common/time-units';
 import { DEFAULT_MQTT_URL } from '../hardware/mqtt-hardware.service';
 
@@ -14,15 +14,15 @@ const LAN_HOST_NAME_SETTING = 'TEMPESTAS_LAN_HOST_NAME';
 const LONGEST_LIFETIME_SECONDS = 15 * 60;
 
 @Injectable()
-export class AddBoxSettings {
+export class AddMachineSettings {
   readonly codeLifetimeMilliseconds: number;
-  /** How long a box may hold its login, from using its code, without connecting. */
+  /** How long a machine may hold its login, from using its code, without connecting. */
   readonly unusedLoginLifetimeMilliseconds: number;
-  /** The leader's own node, which no box may join as. */
+  /** The leader's own node, which no machine may join as. */
   readonly ownNodeName: string;
-  /** The name a new box on the LAN finds this one by. */
+  /** The name a new machine on the LAN finds this one by. */
   readonly lanHostName: string;
-  /** The broker as another box on the LAN reaches it. */
+  /** The broker as another machine on the LAN reaches it. */
   readonly brokerUrl: string;
 
   constructor(config: ConfigService) {

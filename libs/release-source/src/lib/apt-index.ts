@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 export type Stanza = ReadonlyMap<string, string>;
 
-/** Signed index files the box's source serves, as apt reads them. */
+/** Signed index files the machine's source serves, as apt reads them. */
 export const SIGNED_RELEASE_FILE = 'InRelease';
 export const PACKAGES_FILE = 'Packages';
 

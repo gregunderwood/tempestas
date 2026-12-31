@@ -1,24 +1,30 @@
-import type { WaitingBox } from '@tempestas/domain';
-import { chooseNewerWaitingBoxes } from './live-waiting-boxes';
+import type { WaitingMachine } from '@tempestas/domain';
+import { chooseNewerWaitingMachines } from './live-waiting-machines';
 
-const BENCH_BOX = { id: 'bench-box-id', name: 'bench-box' } as WaitingBox;
+const BENCH_MACHINE = {
+  id: 'bench-machine-id',
+  name: 'bench-machine',
+} as WaitingMachine;
 
-describe('chooseNewerWaitingBoxes', () => {
-  const fetched = { payload: [BENCH_BOX], requestedAt: 1_000 };
+describe('chooseNewerWaitingMachines', () => {
+  const fetched = { payload: [BENCH_MACHINE], requestedAt: 1_000 };
 
   it('takes a push received after the request was sent', () => {
     expect(
-      chooseNewerWaitingBoxes(fetched, { boxes: [], receivedAt: 1_000 }),
+      chooseNewerWaitingMachines(fetched, { machines: [], receivedAt: 1_000 }),
     ).toEqual([]);
   });
 
   it('keeps the fetch over an older push, and takes any push before a fetch', () => {
     expect(
-      chooseNewerWaitingBoxes(fetched, { boxes: [], receivedAt: 999 }),
-    ).toEqual([BENCH_BOX]);
+      chooseNewerWaitingMachines(fetched, { machines: [], receivedAt: 999 }),
+    ).toEqual([BENCH_MACHINE]);
     expect(
-      chooseNewerWaitingBoxes(null, { boxes: [BENCH_BOX], receivedAt: 1 }),
-    ).toEqual([BENCH_BOX]);
-    expect(chooseNewerWaitingBoxes(null, null)).toEqual([]);
+      chooseNewerWaitingMachines(null, {
+        machines: [BENCH_MACHINE],
+        receivedAt: 1,
+      }),
+    ).toEqual([BENCH_MACHINE]);
+    expect(chooseNewerWaitingMachines(null, null)).toEqual([]);
   });
 });

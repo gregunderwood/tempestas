@@ -12,26 +12,26 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
-import { UPGRADE_REQUEST_FILE } from '@tempestas/box-upgrade';
+import { UPGRADE_REQUEST_FILE } from '@tempestas/machine-upgrade';
 import { ApiErrorCode, DeviceRole } from '@tempestas/domain';
 import { catchRefusal } from '../../testing/catch-refusal';
-import { BoxUpgradePath } from './box-upgrade-path';
+import { MachineUpgradePath } from './machine-upgrade-path';
 import { HubSystemSettings } from './hub-system-settings';
 
 const TAKES_HUB_REQUESTS = '0.6.0';
 const ANOTHER_USER_ID = 65_533;
 const UNANSWERED_CONTROLLER = 'http://127.0.0.1:9';
 
-describe('BoxUpgradePath', () => {
-  let box: string;
+describe('MachineUpgradePath', () => {
+  let machine: string;
   let requestFolder: string;
   let controller: Server;
   let controllerUrl: string;
   let devices: unknown;
 
   beforeEach(async () => {
-    box = mkdtempSync(join(tmpdir(), 'hub-box-'));
-    requestFolder = join(box, 'requests');
+    machine = mkdtempSync(join(tmpdir(), 'hub-machine-'));
+    requestFolder = join(machine, 'requests');
     mkdirSync(requestFolder);
     devices = [];
     controller = createServer((_request, response) =>
@@ -46,7 +46,7 @@ describe('BoxUpgradePath', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     controller.close();
-    rmSync(box, { recursive: true, force: true });
+    rmSync(machine, { recursive: true, force: true });
   });
 
   function describeHubRequests(name: string, version: string): string {
@@ -57,7 +57,7 @@ describe('BoxUpgradePath', () => {
 
   function installPackages(packages: Record<string, string>): void {
     writeFileSync(
-      join(box, 'dpkg-status'),
+      join(machine, 'dpkg-status'),
       Object.entries(packages)
         .map(
           ([name, version]) =>
@@ -67,14 +67,14 @@ describe('BoxUpgradePath', () => {
     );
   }
 
-  function makePath(settings: Record<string, string> = {}): BoxUpgradePath {
-    return new BoxUpgradePath(
+  function makePath(settings: Record<string, string> = {}): MachineUpgradePath {
+    return new MachineUpgradePath(
       new HubSystemSettings(
         new ConfigService({
-          TEMPESTAS_DPKG_STATUS_FILE: join(box, 'dpkg-status'),
+          TEMPESTAS_DPKG_STATUS_FILE: join(machine, 'dpkg-status'),
           TEMPESTAS_UPGRADE_REQUESTS: requestFolder,
-          TEMPESTAS_UPGRADE_STATUS_FILE: join(box, 'status.json'),
-          TEMPESTAS_APT_SOURCE_FILE: join(box, 'tempestas.sources'),
+          TEMPESTAS_UPGRADE_STATUS_FILE: join(machine, 'status.json'),
+          TEMPESTAS_APT_SOURCE_FILE: join(machine, 'tempestas.sources'),
           HUB_LOCAL_CONTROLLER_URL: controllerUrl,
           ...settings,
         }),
@@ -82,13 +82,13 @@ describe('BoxUpgradePath', () => {
     );
   }
 
-  async function listRefusals(path: BoxUpgradePath): Promise<string[]> {
+  async function listRefusals(path: MachineUpgradePath): Promise<string[]> {
     return (await path.readHostReadiness()).refusals.map(
       (refusal) => refusal.message,
     );
   }
 
-  describe('on a box that runs only the hub', () => {
+  describe('on a machine that runs only the hub', () => {
     beforeEach(() =>
       installPackages({
         'tempestas-hub': '0.5.0',
@@ -157,14 +157,14 @@ describe('BoxUpgradePath', () => {
       expect(existsSync(join(requestFolder, UPGRADE_REQUEST_FILE))).toBe(false);
     });
 
-    it('refuses Sync now on a box whose apt reads no mirror', () => {
+    it('refuses Sync now on a machine whose apt reads no mirror', () => {
       expect(catchRefusal(() => makePath().requestSync()).code).toBe(
         ApiErrorCode.SyncNowUnavailable,
       );
     });
   });
 
-  it('says to install the upgrade unit on a box without one', async () => {
+  it('says to install the upgrade unit on a machine without one', async () => {
     installPackages({ 'tempestas-hub': '0.5.0' });
 
     expect(await listRefusals(makePath())).toEqual([
@@ -188,13 +188,13 @@ describe('BoxUpgradePath', () => {
     ]);
   });
 
-  it('is not ready when it cannot tell what else the box runs', async () => {
+  it('is not ready when it cannot tell what else the machine runs', async () => {
     const [refusal] = await listRefusals(makePath());
 
     expect(refusal).toContain('so it cannot tell what else this machine runs');
   });
 
-  describe('on a box that also runs the controller', () => {
+  describe('on a machine that also runs the controller', () => {
     beforeEach(() =>
       installPackages({
         'tempestas-hub': '0.5.0',
@@ -239,7 +239,7 @@ describe('BoxUpgradePath', () => {
     );
   });
 
-  it('warns of a node’s relays on a box that runs only its agent beside the hub', async () => {
+  it('warns of a node’s relays on a machine that runs only its agent beside the hub', async () => {
     installPackages({
       'tempestas-agent': '1.7.0',
       'tempestas-upgrade': TAKES_HUB_REQUESTS,

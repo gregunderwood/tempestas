@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { REALTIME_EVENTS } from '@tempestas/domain';
-import { buildAddedBox, buildSystemStatus } from '../fixtures/greenhouse';
+import { buildAddedMachine, buildSystemStatus } from '../fixtures/greenhouse';
 import {
   findDialog,
   findHardwareChoice,
@@ -35,11 +35,11 @@ async function openAddHardware(page: Page): Promise<void> {
 }
 
 async function answerAddedAgent(page: Page): Promise<void> {
-  await page.route('**/api/boxes', async (route) => {
+  await page.route('**/api/machines', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     await route.fulfill({
       status: CREATED_STATUS_CODE,
-      json: buildAddedBox(new Date()),
+      json: buildAddedMachine(new Date()),
     });
   });
 }

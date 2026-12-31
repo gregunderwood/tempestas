@@ -1,4 +1,4 @@
-import { RequestRefusal } from '@tempestas/box-upgrade';
+import { RequestRefusal } from '@tempestas/machine-upgrade';
 
 /** The refusal an action ends in; throws when it was let through. */
 export function catchRefusal(action: () => unknown): RequestRefusal {

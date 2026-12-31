@@ -12,7 +12,7 @@ import { ApiErrorCode } from '@tempestas/domain';
 import { HardwareService } from '../hardware/hardware.service';
 import { FollowedLeader } from './followed-leader';
 
-const CHANGES_ONLY_THIS_BOX = 'changes-only-this-box';
+const CHANGES_ONLY_THIS_CONTROLLER = 'changes-only-this-controller';
 const LOOKING_METHODS: ReadonlySet<string> = new Set([
   'GET',
   'HEAD',
@@ -20,8 +20,8 @@ const LOOKING_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 // Never on an endpoint that changes the system: see docs/Multi-Controller.md.
-export const ChangesOnlyThisBox = (): CustomDecorator =>
-  SetMetadata(CHANGES_ONLY_THIS_BOX, true);
+export const ChangesOnlyThisController = (): CustomDecorator =>
+  SetMetadata(CHANGES_ONLY_THIS_CONTROLLER, true);
 
 // Refuses by default, so a new endpoint is covered without being listed.
 @Injectable()
@@ -36,16 +36,16 @@ export class LeaderOnlyGuard implements CanActivate {
     const isAllowed =
       this.hardware.isLeader ||
       isOnlyLooking(context) ||
-      this.changesOnlyThisBox(context);
+      this.changesOnlyThisController(context);
     if (isAllowed) return true;
     throw this.buildRefusal();
   }
 
   // The handler alone, so marking a controller cannot exempt every endpoint in it.
-  private changesOnlyThisBox(context: ExecutionContext): boolean {
+  private changesOnlyThisController(context: ExecutionContext): boolean {
     return (
       this.reflector.get<boolean | undefined>(
-        CHANGES_ONLY_THIS_BOX,
+        CHANGES_ONLY_THIS_CONTROLLER,
         context.getHandler(),
       ) === true
     );

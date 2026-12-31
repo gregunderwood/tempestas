@@ -287,7 +287,7 @@ test.describe('smoke', () => {
       await expect(systemPage.getByRole('button')).toHaveCount(0);
     });
 
-    test('after a failed upgrade shows apt’s reason and what the box still runs', async ({
+    test('after a failed upgrade shows apt’s reason and what the machine still runs', async ({
       page,
     }) => {
       await openAppWithLiveFeed(page, buildSystemStatusAfterFailedUpgrade);

@@ -10,7 +10,7 @@ walkthrough({
   title: 'A follower’s web app: what it shows, and where changes are made',
   startAt: '/dashboard',
   scenes: buildAFollowersWebAppScenes({
-    boxName: SIMULATED_PI,
+    machineName: SIMULATED_PI,
     leaderName: STAND_IN_LEADER,
   }),
 });

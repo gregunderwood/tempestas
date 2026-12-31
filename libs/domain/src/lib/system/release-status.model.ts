@@ -1,12 +1,12 @@
 import type { HubContractRange } from '../hub/hub-contract';
 
-/** One package of a release, at the version apt would install from the box's source. */
+/** One package of a release, at the version apt would install from the machine's source. */
 export interface ReleasePackage {
   name: string;
   version: string;
 }
 
-/** The newest release the box's tempestas apt source offers, from its signed index. */
+/** The newest release the machine's tempestas apt source offers, from its signed index. */
 export interface AvailableRelease {
   /** The release's tag without its v, such as `0.5.0`. */
   version: string;
@@ -23,7 +23,7 @@ export interface AvailableRelease {
 
 export type MirrorSyncOutcome = 'synced' | 'failed' | 'refused';
 
-/** The last run of the mirror the box's source points at, as the mirror recorded it. */
+/** The last run of the mirror the machine's source points at, as the mirror recorded it. */
 export interface MirrorSync {
   outcome: MirrorSyncOutcome;
   /** The sync's own words: what it serves, or why it could not. */
@@ -66,7 +66,7 @@ export interface UpgradeOutcome {
   updatedAt: string;
 }
 
-/** The box's tempestas-upgrade, as dpkg's status lists it. */
+/** The machine's tempestas-upgrade, as dpkg's status lists it. */
 export interface UpgradeUnit {
   /** Its installed version, such as `0.5.0~rc.1`; null when dpkg's status could not be read or does not list it. */
   version: string | null;
@@ -81,7 +81,7 @@ export interface UnitFirstUpgrade {
   release: string;
   /** The one-package request for tempestas-upgrade left first. */
   unitRequest: string;
-  /** The tempestas-upgrade version asked for, from the box's signed index. */
+  /** The tempestas-upgrade version asked for, from the machine's signed index. */
   unitVersion: string;
   /** Why the server did not go on to ask for the release; null while it waits for the unit step. */
   heldReason: string | null;
@@ -98,7 +98,7 @@ export interface PendingUpgrade {
   requestedAt?: string;
 }
 
-/** What this box runs, what its apt source offers, and how its mirror and last upgrade went. */
+/** What this machine runs, what its apt source offers, and how its mirror and last upgrade went. */
 export interface ReleaseStatus {
   /** From tools/describe-product-version.sh at build; null when run from a checkout. */
   runningVersion: string | null;
@@ -112,7 +112,7 @@ export interface ReleaseStatus {
   /** Null when the source's mirror has recorded no sync, or the record could not be read. */
   mirrorSync: MirrorSync | null;
   lastUpgrade: UpgradeOutcome | null;
-  /** Whether lastUpgrade is still installing, judged by the box's own clock so a browser's never enters it. */
+  /** Whether lastUpgrade is still installing, judged by the machine's own clock so a browser's never enters it. */
   isUpgradeRunning: boolean;
   /** Null when no release request waits for the upgrade unit. */
   pendingUpgrade: PendingUpgrade | null;
@@ -126,7 +126,7 @@ export interface SyncNowAccepted {
   requestedAt: string;
 }
 
-/** POST /api/system/upgrade: move every tempestas package on the box to one release. */
+/** POST /api/system/upgrade: move every tempestas package on the machine to one release. */
 export interface UpgradeRequest {
   /** A release version without its v, such as `0.5.0` or `0.5.0-rc.1`. */
   release: string;

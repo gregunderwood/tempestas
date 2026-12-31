@@ -266,7 +266,7 @@ describe('readReleaseSource', () => {
     });
   });
 
-  it('offers the same release the box runs when the source has nothing newer', async () => {
+  it('offers the same release the machine runs when the source has nothing newer', async () => {
     const reading = await readReleaseSource(
       settingsFor({ entries: RUNNING_RELEASE, releaseNotes: null }),
     );
@@ -308,7 +308,7 @@ describe('readReleaseSource', () => {
     expect(reading.available?.notes).toBeNull();
   });
 
-  it('says so when the box has no tempestas apt source', async () => {
+  it('says so when the machine has no tempestas apt source', async () => {
     const reading = await readReleaseSource(settingsFor({}, null));
 
     expect(reading).toEqual({

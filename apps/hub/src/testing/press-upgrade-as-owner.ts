@@ -12,7 +12,7 @@ const POLL_MILLISECONDS = 1_000;
 
 const cookies = new Map<string, string>();
 
-/** Signs in and presses Upgrade over HTTP, as the hub's page does, for the package check to run on a box. */
+/** Signs in and presses Upgrade over HTTP, as the hub's page does, for the package check to run on a machine. */
 async function pressUpgradeAsOwner(): Promise<void> {
   const [hubAddress, ownerEmail, release, expectation] = process.argv.slice(2);
   if (!hubAddress || !ownerEmail || !release) {

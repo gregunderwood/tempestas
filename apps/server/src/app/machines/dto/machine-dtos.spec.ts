@@ -1,28 +1,30 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { BoxKind } from '@tempestas/domain';
-import { AddBoxDto } from './add-box.dto';
-import { JoinBoxDto } from './join-box.dto';
+import { MachineKind } from '@tempestas/domain';
+import { AddMachineDto } from './add-machine.dto';
+import { JoinMachineDto } from './join-machine.dto';
 
 function findRefusedFields(dto: object): string[] {
   return validateSync(dto).map((problem) => problem.property);
 }
 
-describe('box requests', () => {
+describe('machine requests', () => {
   it('takes a name and a kind the product knows', () => {
-    const readRefused = (box: object) =>
-      findRefusedFields(plainToInstance(AddBoxDto, box));
+    const readRefused = (machine: object) =>
+      findRefusedFields(plainToInstance(AddMachineDto, machine));
 
-    expect(readRefused({ name: 'bench-box', kind: BoxKind.Agent })).toEqual([]);
-    expect(readRefused({ name: 'bench-box', kind: 'toaster' })).toEqual([
+    expect(
+      readRefused({ name: 'bench-machine', kind: MachineKind.Agent }),
+    ).toEqual([]);
+    expect(readRefused({ name: 'bench-machine', kind: 'toaster' })).toEqual([
       'kind',
     ]);
-    expect(readRefused({ kind: BoxKind.Agent })).toEqual(['name']);
+    expect(readRefused({ kind: MachineKind.Agent })).toEqual(['name']);
   });
 
   it('takes any short code, whatever its shape, and nothing else', () => {
     const readRefused = (request: object) =>
-      findRefusedFields(plainToInstance(JoinBoxDto, request));
+      findRefusedFields(plainToInstance(JoinMachineDto, request));
 
     expect(readRefused({ code: '0000-0000' })).toEqual([]);
     expect(readRefused({ code: 'x'.repeat(65) })).toEqual(['code']);

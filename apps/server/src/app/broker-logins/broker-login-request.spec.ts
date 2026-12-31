@@ -11,7 +11,7 @@ const OUTCOME = {
   request: 'login-1',
   action: 'make',
   kind: 'node',
-  box: 'patji',
+  machine: 'patji',
   login: 'patji',
   state: 'made',
   reason: '',
@@ -24,7 +24,7 @@ describe('the broker-login helper’s request and status', () => {
       composeBrokerLoginRequestLine('login-1', {
         action: 'remove',
         kind: 'follower',
-        box: 'elantris',
+        machine: 'elantris',
       }),
     ).toBe('login-1 remove follower elantris\n');
   });

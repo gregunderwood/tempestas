@@ -4,7 +4,7 @@ import {
   SYNC_WAIT_MILLISECONDS,
   TICK_MILLISECONDS,
   type InstalledVersionReader,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import type {
   AvailableRelease,
   MirrorSync,
@@ -135,7 +135,7 @@ describe('SystemStatusService', () => {
     });
   });
 
-  it('reports the box’s upgrade unit, and whether it predates release requests', async () => {
+  it('reports the machine’s upgrade unit, and whether it predates release requests', async () => {
     const { service } = makeService({ unitVersion: '0.4.0' });
     await service.refresh();
 

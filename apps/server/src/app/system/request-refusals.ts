@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import { RequestRefusal, type RequestingApp } from '@tempestas/box-upgrade';
+import { RequestRefusal, type RequestingApp } from '@tempestas/machine-upgrade';
 
 export const SERVER_APP: RequestingApp = {
   name: 'The server',

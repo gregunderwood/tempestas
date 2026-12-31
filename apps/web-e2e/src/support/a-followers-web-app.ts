@@ -9,7 +9,7 @@ import {
 } from 'ptah/walkthrough';
 
 export interface FollowerNames {
-  boxName: string;
+  machineName: string;
   leaderName: string;
 }
 
@@ -17,7 +17,7 @@ const READING_ARRIVES_WITHIN_MILLISECONDS = 30_000;
 // node-stats says this the second a reading reaches the dashboard.
 const JUST_READ = 'Read 0 s ago';
 
-// Every step only looks, so the box is left as it was found.
+// Every step only looks, so the machine is left as it was found.
 export function buildAFollowersWebAppScenes(names: FollowerNames): Scene[] {
   return [
     buildDashboardScene(names),
@@ -27,14 +27,17 @@ export function buildAFollowersWebAppScenes(names: FollowerNames): Scene[] {
   ];
 }
 
-function buildDashboardScene({ boxName, leaderName }: FollowerNames): Scene {
+function buildDashboardScene({
+  machineName,
+  leaderName,
+}: FollowerNames): Scene {
   return scene(
-    `${boxName} follows ${leaderName}`,
+    `${machineName} follows ${leaderName}`,
     'A second controller keeps its own copy of the history and shows the system.',
     [
       waitFor(headline, `Following ${leaderName}`),
       caption(
-        `${boxName}’s own web app says it follows: ${leaderName} runs the rules, and changes are made there.`,
+        `${machineName}’s own web app says it follows: ${leaderName} runs the rules, and changes are made there.`,
       ),
       emphasis(headline),
       waitFor(nodeCards, JUST_READ, {
@@ -78,7 +81,7 @@ function buildDevicesScene({ leaderName }: FollowerNames): Scene {
   );
 }
 
-function buildNodesScene({ boxName, leaderName }: FollowerNames): Scene {
+function buildNodesScene({ machineName, leaderName }: FollowerNames): Scene {
   return scene(
     'The hardware, to look at',
     'Which controllers and agents are in the system, and what each one runs.',
@@ -87,7 +90,7 @@ function buildNodesScene({ boxName, leaderName }: FollowerNames): Scene {
       waitFor(followerNotice, leaderName),
       caption(`Agents are admitted and disabled on ${leaderName}, not here.`),
       emphasis(cards),
-      click(linkTo(`/nodes/${boxName}`), { navigates: true }),
+      click(linkTo(`/nodes/${machineName}`), { navigates: true }),
       waitFor(followerNotice, leaderName),
       caption(
         'Its own page still shows its zone, but moving it is left to the leader.',

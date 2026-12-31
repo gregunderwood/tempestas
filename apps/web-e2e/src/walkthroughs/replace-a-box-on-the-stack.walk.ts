@@ -1,7 +1,7 @@
 import {
-  buildReplaceABoxScenes,
-  cancelWaitingBoxes,
-} from '../support/add-a-box';
+  buildReplaceAMachineScenes,
+  cancelWaitingMachines,
+} from '../support/add-hardware';
 import { SIMULATED_PI } from '../support/simulated-pi';
 import { walkthrough } from '../support/walkthrough';
 
@@ -9,7 +9,7 @@ walkthrough({
   name: 'replace-a-box-on-the-stack',
   title: 'Giving a reflashed Pi its old place back, and changing your mind',
   startAt: '/nodes',
-  prepare: ({ stackApi }) => cancelWaitingBoxes(stackApi),
-  cleanUp: ({ stackApi }) => cancelWaitingBoxes(stackApi),
-  scenes: buildReplaceABoxScenes(SIMULATED_PI),
+  prepare: ({ stackApi }) => cancelWaitingMachines(stackApi),
+  cleanUp: ({ stackApi }) => cancelWaitingMachines(stackApi),
+  scenes: buildReplaceAMachineScenes(SIMULATED_PI),
 });

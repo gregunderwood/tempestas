@@ -7,12 +7,11 @@ import {
   type ReadSetting,
 } from '../app/common/postgres-connection';
 import * as migrations from '../migrations';
-import {
-  SITE_SNAPSHOT_SCHEMA_VERSION,
-  type SiteSnapshotEnd,
-  type SiteSnapshotHeader,
-  type SiteSnapshotLine,
-  type SiteSnapshotRow,
+import type {
+  SiteSnapshotEnd,
+  SiteSnapshotHeader,
+  SiteSnapshotLine,
+  SiteSnapshotRow,
 } from './site-snapshot';
 import { SNAPSHOT_TABLES } from './snapshot-tables';
 
@@ -21,6 +20,28 @@ const TIME_COLUMN_TYPE = 'timestamp with time zone';
 
 /** A snapshot, database or environment a virtual environment must not be built from or into. */
 export class SnapshotLoadRefused extends Error {}
+
+/** The first format's header, which called the controller a box. */
+export type FormatOneHeader = Omit<SiteSnapshotHeader, 'sourceController'> & {
+  sourceBox: string;
+};
+
+const HEADER_READERS: Readonly<
+  Record<
+    number,
+    (header: SiteSnapshotHeader | FormatOneHeader) => SiteSnapshotHeader
+  >
+> = {
+  1: (header) => readFormatOneHeader(header as FormatOneHeader),
+  2: (header) => header as SiteSnapshotHeader,
+};
+
+function readFormatOneHeader({
+  sourceBox,
+  ...header
+}: FormatOneHeader): SiteSnapshotHeader {
+  return { ...header, sourceController: sourceBox };
+}
 
 export type MigrationClass = new () => MigrationInterface;
 
@@ -83,19 +104,20 @@ export function refuseUnlessVirtualEnvironment(
 }
 
 export function readHeader(
-  line: SiteSnapshotLine | undefined,
+  line: SiteSnapshotLine | FormatOneHeader | undefined,
 ): SiteSnapshotHeader {
   if (line?.kind !== 'header') {
     throw new SnapshotLoadRefused(
       'A site snapshot starts with its header line.',
     );
   }
-  if (line.schemaVersion !== SITE_SNAPSHOT_SCHEMA_VERSION) {
+  const readKnownFormat = HEADER_READERS[line.schemaVersion];
+  if (!readKnownFormat) {
     throw new SnapshotLoadRefused(
-      `Snapshot format ${line.schemaVersion} is not one this checkout reads (it reads ${SITE_SNAPSHOT_SCHEMA_VERSION}).`,
+      `Snapshot format ${line.schemaVersion} is not one this checkout reads (it reads ${Object.keys(HEADER_READERS).join(' and ')}).`,
     );
   }
-  return line;
+  return readKnownFormat(line);
 }
 
 // The rows have the shape of the source's newest migration, so they go in there and migrate forward from it.

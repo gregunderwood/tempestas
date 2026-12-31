@@ -1,7 +1,7 @@
 {
-  "name": "box-upgrade",
+  "name": "machine-upgrade",
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "sourceRoot": "libs/box-upgrade/src",
+  "sourceRoot": "libs/machine-upgrade/src",
   "projectType": "library",
   "tags": ["type:node-library", "scope:shared"],
   "targets": {

@@ -25,10 +25,10 @@ const DEBIAN_ARCHITECTURES: Readonly<Record<string, string>> = {
   arm: 'armhf',
 };
 
-export type BoxSettingReader = (name: string) => string | undefined;
+export type MachineSettingReader = (name: string) => string | undefined;
 
-/** Where a box keeps what an app's release status reads; each can be moved for a stand-in. */
-export class BoxSettings {
+/** Where a machine keeps what an app's release status reads; each can be moved for a stand-in. */
+export class MachineSettings {
   readonly aptSourceFile: string;
   readonly archiveKeyring: string;
   readonly upgradeStatusFile: string;
@@ -39,7 +39,10 @@ export class BoxSettings {
   readonly dpkgStatusFile: string;
   readonly runningVersion: string | null;
 
-  constructor(readSetting: BoxSettingReader, productVersion: string | null) {
+  constructor(
+    readSetting: MachineSettingReader,
+    productVersion: string | null,
+  ) {
     this.aptSourceFile = readSetting(APT_SOURCE_SETTING) ?? DEFAULT_APT_SOURCE;
     this.archiveKeyring =
       readSetting(ARCHIVE_KEYRING_SETTING) ?? DEFAULT_ARCHIVE_KEYRING;

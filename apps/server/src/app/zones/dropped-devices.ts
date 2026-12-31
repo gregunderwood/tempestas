@@ -116,7 +116,7 @@ export class DroppedDevices {
     );
   }
 
-  /** Never rejects: a dead box must not block the template, so each device not confirmed off is named instead. */
+  /** Never rejects: a dead agent must not block the template, so each device not confirmed off is named instead. */
   async switchOff(
     devices: DeviceEntity[],
     apply: TemplateApply,
@@ -140,7 +140,7 @@ export class DroppedDevices {
     }
   }
 
-  // In parallel, so one dead box costs one command timeout however many devices it holds.
+  // In parallel, so one dead agent costs one command timeout however many devices it holds.
   private switchAll(
     devices: DeviceEntity[],
     direction: RelayDirection,

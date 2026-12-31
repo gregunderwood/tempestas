@@ -2,10 +2,10 @@ import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  BoxSettings,
+  MachineSettings,
   PRODUCT_VERSION_FILE,
   readReleaseFile,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import { HUB_UPGRADERS, type HubUpgrader } from '@tempestas/domain';
 import { LATEST_RELEASE_URL } from '@tempestas/release-source';
 import { HubConfigError } from '../config/hub-config';
@@ -24,9 +24,9 @@ const DEFAULT_LOCAL_CONTROLLER = 'http://127.0.0.1:7000';
 // Beside hub/ in the package; absent when run from a checkout.
 const RELEASE_DIRECTORY = join(__dirname, '..');
 
-/** Where this hub reads its releases and leaves its upgrade requests, on a box or on a container host. */
+/** Where this hub reads its releases and leaves its upgrade requests, on a machine or on a container host. */
 @Injectable()
-export class HubSystemSettings extends BoxSettings {
+export class HubSystemSettings extends MachineSettings {
   readonly upgrader: HubUpgrader;
   readonly latestReleaseUrl: string;
   readonly hostRequestFolder: string;

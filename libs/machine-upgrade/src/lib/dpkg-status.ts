@@ -33,7 +33,7 @@ export function findInstalledField(
   return entry?.get(field) ?? null;
 }
 
-/** Whether any of the package's files may be on the box: half-installed counts, removed with its settings kept does not. */
+/** Whether any of the package's files may be on the machine: half-installed counts, removed with its settings kept does not. */
 export function isPackagePresent(
   statusText: string,
   packageName: string,

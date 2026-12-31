@@ -4,55 +4,58 @@ import { TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of, throwError } from 'rxjs';
 import {
-  BoxKind,
+  MachineKind,
   NodeStatus,
-  WaitingBoxState,
-  type AddedBox,
+  WaitingMachineState,
+  type AddedMachine,
   type Node,
-  type WaitingBox,
+  type WaitingMachine,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { findButton } from '../../testing/find-button';
 import {
   kindOffers,
   PICO_REASON,
-  waitingBox,
+  waitingMachine,
   WEB_APP_REASON,
-} from './add-box-fixtures';
-import { AddBoxDialog, type AddBoxDialogData } from './add-box-dialog';
+} from './add-hardware-fixtures';
+import {
+  AddHardwareDialog,
+  type AddHardwareDialogData,
+} from './add-hardware-dialog';
 
 const COMMAND =
   'curl -fsS http://leader.local:8642/join | sudo sh -s -- ABCD-EFGH-JKMN';
-const ADDED: AddedBox = {
-  box: waitingBox(),
+const ADDED: AddedMachine = {
+  machine: waitingMachine(),
   code: 'ABCD-EFGH-JKMN',
   command: COMMAND,
 };
 const MAKE_COMMAND = 'Make its command';
 
 function renderDialog() {
-  const waitingBoxes = signal<WaitingBox[]>([]);
+  const waitingMachines = signal<WaitingMachine[]>([]);
   const nodes = signal<Node[]>([]);
   const dialogRef = { close: vi.fn(), disableClose: false };
-  const addBox = vi.fn().mockReturnValue(of(ADDED));
-  const cancelBox = vi.fn(() => of(undefined));
+  const addHardware = vi.fn().mockReturnValue(of(ADDED));
+  const cancelMachine = vi.fn(() => of(undefined));
   const copy = vi.fn(() => true);
-  const data: AddBoxDialogData = {
+  const data: AddHardwareDialogData = {
     offers: signal(kindOffers()),
-    waitingBoxes,
+    waitingMachines,
     nodes,
   };
   TestBed.configureTestingModule({
-    imports: [AddBoxDialog],
+    imports: [AddHardwareDialog],
     providers: [
       provideZonelessChangeDetection(),
-      { provide: ApiService, useValue: { addBox, cancelBox } },
+      { provide: ApiService, useValue: { addHardware, cancelMachine } },
       { provide: MAT_DIALOG_DATA, useValue: data },
       { provide: MatDialogRef, useValue: dialogRef },
       { provide: Clipboard, useValue: { copy } },
     ],
   });
-  const fixture = TestBed.createComponent(AddBoxDialog);
+  const fixture = TestBed.createComponent(AddHardwareDialog);
   const dialog = fixture.nativeElement as HTMLElement;
   const render = (): void => {
     TestBed.tick();
@@ -73,17 +76,17 @@ function renderDialog() {
   return {
     dialog,
     dialogRef,
-    waitingBoxes,
+    waitingMachines,
     nodes,
-    addBox,
-    cancelBox,
+    addHardware,
+    cancelMachine,
     copy,
     render,
     typeName,
     chooseHardware,
     addBench: () => {
       chooseHardware('Agent');
-      typeName('bench-box');
+      typeName('bench-machine');
       findButton(dialog, MAKE_COMMAND).click();
       render();
     },
@@ -110,7 +113,7 @@ function listKinds(
   }));
 }
 
-describe('AddBoxDialog', () => {
+describe('AddHardwareDialog', () => {
   it('asks for a controller or an agent before anything else', () => {
     const { dialog } = renderDialog();
     expect(dialog.textContent).toContain('What are you adding?');
@@ -129,7 +132,7 @@ describe('AddBoxDialog', () => {
   });
 
   it('offers an agent with a web app as a controller, and makes no command while it cannot be added', () => {
-    const { dialog, chooseHardware, typeName, addBox } = renderDialog();
+    const { dialog, chooseHardware, typeName, addHardware } = renderDialog();
     chooseHardware('Controller');
     typeName('attic');
     expect(listKinds(dialog)).toEqual([
@@ -138,7 +141,7 @@ describe('AddBoxDialog', () => {
     expect(dialog.textContent).toContain(WEB_APP_REASON);
     expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(true);
     dialog.querySelector('form')?.dispatchEvent(new Event('submit'));
-    expect(addBox).not.toHaveBeenCalled();
+    expect(addHardware).not.toHaveBeenCalled();
   });
 
   it('goes back to the first choice, and keeps the name typed', () => {
@@ -165,13 +168,13 @@ describe('AddBoxDialog', () => {
   });
 
   it('shows the command once made, and keeps a stray click from losing it', () => {
-    const { dialog, dialogRef, addBox, copy, addBench, render } =
+    const { dialog, dialogRef, addHardware, copy, addBench, render } =
       renderDialog();
     addBench();
 
-    expect(addBox).toHaveBeenCalledWith({
-      name: 'bench-box',
-      kind: BoxKind.Agent,
+    expect(addHardware).toHaveBeenCalledWith({
+      name: 'bench-machine',
+      kind: MachineKind.Agent,
       replacesNode: false,
     });
     expect(dialog.querySelector('pre')?.textContent).toBe(COMMAND);
@@ -183,28 +186,30 @@ describe('AddBoxDialog', () => {
     expect(findButton(dialog, 'Copied')).toBeDefined();
   });
 
-  it('takes the command away as soon as the code is used, and says when the box joined', () => {
-    const { dialog, waitingBoxes, nodes, addBench, render } = renderDialog();
+  it('takes the command away as soon as the code is used, and says when the machine joined', () => {
+    const { dialog, waitingMachines, nodes, addBench, render } = renderDialog();
     addBench();
-    waitingBoxes.set([waitingBox()]);
+    waitingMachines.set([waitingMachine()]);
     render();
     expect(dialog.querySelector('pre')).not.toBeNull();
 
-    waitingBoxes.set([waitingBox({ state: WaitingBoxState.AwaitingHello })]);
+    waitingMachines.set([
+      waitingMachine({ state: WaitingMachineState.AwaitingHello }),
+    ]);
     render();
     expect(dialog.querySelector('pre')).toBeNull();
     expect(dialog.textContent).toContain('used its code');
 
-    nodes.set([{ slug: 'bench-box', status: NodeStatus.Admitted } as Node]);
-    waitingBoxes.set([]);
+    nodes.set([{ slug: 'bench-machine', status: NodeStatus.Admitted } as Node]);
+    waitingMachines.set([]);
     render();
-    expect(dialog.textContent).toContain('bench-box joined');
+    expect(dialog.textContent).toContain('bench-machine joined');
   });
 
-  it('never says a box joined when another said hello under its name first', () => {
+  it('never says a machine joined when another said hello under its name first', () => {
     const { dialog, nodes, addBench, render } = renderDialog();
     addBench();
-    nodes.set([{ slug: 'bench-box', status: NodeStatus.Pending } as Node]);
+    nodes.set([{ slug: 'bench-machine', status: NodeStatus.Pending } as Node]);
     render();
     expect(dialog.textContent).toContain('not admitted');
     expect(dialog.textContent).not.toContain('joined');
@@ -213,11 +218,11 @@ describe('AddBoxDialog', () => {
 
   describe('under a name a node has', () => {
     const REPLACED = {
-      slug: 'bench-box',
+      slug: 'bench-machine',
       status: NodeStatus.Admitted,
       lastSeenAt: '2026-12-27T11:59:00.000Z',
     } as Node;
-    const REPLACEMENT = waitingBox({ replacesNode: true });
+    const REPLACEMENT = waitingMachine({ replacesNode: true });
 
     function renderNamedAsNode(node = REPLACED) {
       const rendered = renderDialog();
@@ -234,16 +239,16 @@ describe('AddBoxDialog', () => {
     }
 
     it('makes no command until the replacement is confirmed, and says what is kept', () => {
-      const { dialog, addBox, confirm } = renderNamedAsNode();
-      expect(dialog.textContent).toContain('already named bench-box');
+      const { dialog, addHardware, confirm } = renderNamedAsNode();
+      expect(dialog.textContent).toContain('already named bench-machine');
       expect(dialog.textContent).toContain('until you send its');
       expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(true);
 
       confirm();
       findButton(dialog, MAKE_COMMAND).click();
-      expect(addBox).toHaveBeenCalledWith({
-        name: 'bench-box',
-        kind: BoxKind.Agent,
+      expect(addHardware).toHaveBeenCalledWith({
+        name: 'bench-machine',
+        kind: MachineKind.Agent,
         replacesNode: true,
       });
     });
@@ -251,8 +256,8 @@ describe('AddBoxDialog', () => {
     it('asks again when the name changes to another node', () => {
       const { dialog, nodes, typeName, confirm } = renderNamedAsNode();
       confirm();
-      nodes.set([REPLACED, { ...REPLACED, slug: 'other-box' }]);
-      typeName('other-box');
+      nodes.set([REPLACED, { ...REPLACED, slug: 'other-machine' }]);
+      typeName('other-machine');
       expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(true);
     });
 
@@ -266,24 +271,24 @@ describe('AddBoxDialog', () => {
 
     it.each([
       [
-        'joined once the new box says hello',
+        'joined once the new machine says hello',
         '2026-12-27T12:06:00.000Z',
         'joined in place',
       ],
       ['ended when it never does', REPLACED.lastSeenAt, 'no longer works'],
     ])('is %s', (_ending, lastSeenAt, words) => {
-      const { dialog, addBox, waitingBoxes, nodes, confirm, render } =
+      const { dialog, addHardware, waitingMachines, nodes, confirm, render } =
         renderNamedAsNode();
-      addBox.mockReturnValue(of({ ...ADDED, box: REPLACEMENT }));
+      addHardware.mockReturnValue(of({ ...ADDED, machine: REPLACEMENT }));
       confirm();
       findButton(dialog, MAKE_COMMAND).click();
       render();
       expect(dialog.querySelector('pre')?.textContent).toBe(COMMAND);
 
-      waitingBoxes.set([
+      waitingMachines.set([
         {
           ...REPLACEMENT,
-          state: WaitingBoxState.AwaitingHello,
+          state: WaitingMachineState.AwaitingHello,
           codeUsedAt: '2026-12-27T12:05:00.000Z',
         },
       ]);
@@ -293,34 +298,34 @@ describe('AddBoxDialog', () => {
       );
 
       nodes.set([{ ...REPLACED, lastSeenAt }]);
-      waitingBoxes.set([]);
+      waitingMachines.set([]);
       render();
       expect(dialog.textContent).toContain(words);
     });
   });
 
-  it('says the code no longer works once the box leaves the list', () => {
-    const { dialog, waitingBoxes, addBench, render } = renderDialog();
+  it('says the code no longer works once the machine leaves the list', () => {
+    const { dialog, waitingMachines, addBench, render } = renderDialog();
     addBench();
-    waitingBoxes.set([waitingBox()]);
+    waitingMachines.set([waitingMachine()]);
     render();
-    waitingBoxes.set([]);
+    waitingMachines.set([]);
     render();
     expect(dialog.textContent).toContain('no longer works');
     expect(dialog.querySelector('pre')).toBeNull();
   });
 
-  it('cancels the box and closes', () => {
-    const { dialog, dialogRef, cancelBox, addBench } = renderDialog();
+  it('cancels the machine and closes', () => {
+    const { dialog, dialogRef, cancelMachine, addBench } = renderDialog();
     addBench();
     findButton(dialog, 'Cancel this machine').click();
-    expect(cancelBox).toHaveBeenCalledWith('bench-box-id');
+    expect(cancelMachine).toHaveBeenCalledWith('bench-machine-id');
     expect(dialogRef.close).toHaveBeenCalled();
   });
 
   it('keeps the form to try again when the server refuses', () => {
-    const { dialog, addBox, addBench } = renderDialog();
-    addBox.mockReturnValue(throwError(() => new Error('taken')));
+    const { dialog, addHardware, addBench } = renderDialog();
+    addHardware.mockReturnValue(throwError(() => new Error('taken')));
     addBench();
     expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(false);
   });

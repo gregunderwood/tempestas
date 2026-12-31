@@ -16,7 +16,7 @@ import { SystemClock } from '../common/clock';
 import {
   MIRROR_SYNC_TIMER_LINK,
   MIRROR_SYNC_WATCHER_LINK,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import { SyncNowService } from './sync-now.service';
 import { SystemController } from './system.controller';
 import { SystemSettings } from './system-settings';
@@ -128,7 +128,7 @@ describe('SystemController', () => {
     });
   });
 
-  it('answers 503 on a box with no mirror', async () => {
+  it('answers 503 on a machine with no mirror', async () => {
     await startWith(join(mirrorFolder, 'missing'));
 
     const refused = await fetch(syncNowUrl, { method: 'POST' });

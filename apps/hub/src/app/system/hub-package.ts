@@ -1,4 +1,4 @@
-import type { RequestingApp } from '@tempestas/box-upgrade';
+import type { RequestingApp } from '@tempestas/machine-upgrade';
 
 export const HUB_PACKAGE = 'tempestas-hub';
 

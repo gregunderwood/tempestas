@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SystemSettings } from '../system/system-settings';
-import { AddBoxSettings } from './add-box-settings';
+import { AddMachineSettings } from './add-machine-settings';
 import { JoinCommandSource } from './join-command-source';
 
 let folder: string;
@@ -45,7 +45,7 @@ function makeSourceReading(aptSourceFile: string): JoinCommandSource {
   });
   return new JoinCommandSource(
     new SystemSettings(config),
-    new AddBoxSettings(config),
+    new AddMachineSettings(config),
   );
 }
 
@@ -54,7 +54,7 @@ function readPort(): number {
 }
 
 describe('JoinCommandSource', () => {
-  it('names this box as the LAN finds it, on the port of its own mirror', async () => {
+  it('names this machine as the LAN finds it, on the port of its own mirror', async () => {
     await expect(makeSource(`127.0.0.1:${readPort()}`).find()).resolves.toEqual(
       {
         isServed: true,
@@ -73,7 +73,7 @@ describe('JoinCommandSource', () => {
     });
   });
 
-  it('never points a new box at a mirror on another box', async () => {
+  it('never points a new machine at a mirror on another machine', async () => {
     await expect(
       makeSource('mirror.example.net:8642').find(),
     ).resolves.toMatchObject({
@@ -82,7 +82,7 @@ describe('JoinCommandSource', () => {
     });
   });
 
-  it('takes a box with no release source as one with no mirror', async () => {
+  it('takes a machine with no release source as one with no mirror', async () => {
     const source = makeSourceReading(join(folder, 'missing'));
     await expect(source.find()).resolves.toMatchObject({ isServed: false });
   });

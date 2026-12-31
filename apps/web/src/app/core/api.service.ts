@@ -3,12 +3,12 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { buildRequestContext, type RequestOptions } from './background-request';
 import type {
-  AddBoxPayload,
-  AddedBox,
+  AddMachinePayload,
+  AddedMachine,
   AdmitNodePayload,
   AppliedRuleTemplate,
   ApplyRuleTemplatePayload,
-  BoxKindOffer,
+  MachineKindOffer,
   CalibrationChange,
   CalibrationProposal,
   CalibrationProposalRequest,
@@ -47,7 +47,7 @@ import type {
   UpdateNodePayload,
   UpgradeAccepted,
   UpgradeRequest,
-  WaitingBox,
+  WaitingMachine,
   Zone,
   ZoneHistoryReport,
   ZoneRuleChange,
@@ -108,20 +108,24 @@ export class ApiService {
     );
   }
 
-  fetchWaitingBoxes(options: RequestOptions = {}): Observable<WaitingBox[]> {
-    return this.getFromApi<WaitingBox[]>('/boxes', options);
+  fetchWaitingMachines(
+    options: RequestOptions = {},
+  ): Observable<WaitingMachine[]> {
+    return this.getFromApi<WaitingMachine[]>('/machines', options);
   }
 
-  fetchBoxKinds(options: RequestOptions = {}): Observable<BoxKindOffer[]> {
-    return this.getFromApi<BoxKindOffer[]>('/boxes/kinds', options);
+  fetchMachineKinds(
+    options: RequestOptions = {},
+  ): Observable<MachineKindOffer[]> {
+    return this.getFromApi<MachineKindOffer[]>('/machines/kinds', options);
   }
 
-  addBox(box: AddBoxPayload): Observable<AddedBox> {
-    return this.postToApi<AddedBox>('/boxes', box);
+  addHardware(machine: AddMachinePayload): Observable<AddedMachine> {
+    return this.postToApi<AddedMachine>('/machines', machine);
   }
 
-  cancelBox(id: string): Observable<void> {
-    return this.http.delete<void>(`${API_ROOT}/boxes/${id}`);
+  cancelMachine(id: string): Observable<void> {
+    return this.http.delete<void>(`${API_ROOT}/machines/${id}`);
   }
 
   fetchDevices(options: RequestOptions = {}): Observable<Device[]> {

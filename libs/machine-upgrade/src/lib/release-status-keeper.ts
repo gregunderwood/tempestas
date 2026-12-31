@@ -68,7 +68,7 @@ export class ReleaseStatusKeeper<Status> {
     }
     this.isReading = true;
     try {
-      await this.readBox();
+      await this.readMachine();
       if (this.isSourceReadDue(this.options.findNow())) {
         await this.readSource();
       }
@@ -135,7 +135,7 @@ export class ReleaseStatusKeeper<Status> {
     this.options.publish(this.options.compose(kept));
   }
 
-  private async readBox(): Promise<void> {
+  private async readMachine(): Promise<void> {
     this.latestOutcome = await this.options
       .readUpgradeOutcome()
       .catch(() => null);

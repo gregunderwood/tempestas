@@ -20,7 +20,7 @@ import {
   type UnitFirstUpgrade,
   type UpgradeOutcome,
 } from '@tempestas/domain';
-import { UPGRADE_REQUEST_FILE } from '@tempestas/box-upgrade';
+import { UPGRADE_REQUEST_FILE } from '@tempestas/machine-upgrade';
 import { FixedClock } from '../common/clock';
 import type { DevicesService } from '../devices/devices.service';
 import { SystemSettings } from './system-settings';
@@ -308,7 +308,7 @@ describe('UpgradeRequestService', () => {
     expect(readRequest()).toMatch(RELEASE_REQUEST_LINE);
   });
 
-  it('answers 503 on a box with no upgrade unit', async () => {
+  it('answers 503 on a machine with no upgrade unit', async () => {
     const { service } = makeService({
       folder: join(requestFolder, 'not-installed'),
     });
@@ -345,7 +345,7 @@ describe('UpgradeRequestService', () => {
   });
 });
 
-describe('UpgradeRequestService on a box whose unit predates release requests', () => {
+describe('UpgradeRequestService on a machine whose unit predates release requests', () => {
   it('asks for the unit first, at the version the signed index lists, and notes the release to follow', async () => {
     const { service, systemStatus } = makeService({
       unitVersion: OLD_UNIT_VERSION,

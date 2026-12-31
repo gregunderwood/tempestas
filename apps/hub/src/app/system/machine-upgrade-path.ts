@@ -16,7 +16,7 @@ import {
   requireNoUpgradeUnderWay,
   requireUpgradeRequestFolder,
   takeBackUpgradeRequest,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import {
   ApiErrorCode,
   type HubUpgrader,
@@ -52,25 +52,25 @@ const CONTROLLER_CAUTION =
 const AGENT_CAUTION =
   'This machine also runs an agent, which the upgrade restarts. Its relays go to their fail-safe levels while it does.';
 
-interface BoxPackages {
+interface MachinePackages {
   unitVersion: string | null;
   doesUnitHoldHubToReleases: boolean;
   hasController: boolean;
   hasAgent: boolean;
 }
 
-/** The hub installed from its package: the box's apt source, installed by tempestas-upgrade. */
-export class BoxUpgradePath extends UpgradePath {
+/** The hub installed from its package: the machine's apt source, installed by tempestas-upgrade. */
+export class MachineUpgradePath extends UpgradePath {
   readonly upgrader: HubUpgrader = 'tempestas-upgrade';
   readonly takenBackReason =
     'The upgrade unit did not take the request, so the hub took it back and nothing was installed. Check that tempestas-upgrade.path is running on this machine, then press Upgrade again.';
-  private readonly readPackages: () => Promise<BoxPackages>;
+  private readonly readPackages: () => Promise<MachinePackages>;
 
   constructor(private readonly settings: HubSystemSettings) {
     super();
     this.readPackages = createDpkgStatusReader(
       settings.dpkgStatusFile,
-      findBoxPackages,
+      findMachinePackages,
     );
   }
 
@@ -167,7 +167,7 @@ export class BoxUpgradePath extends UpgradePath {
     return null;
   }
 
-  // The upgrade moves every tempestas package on the box, so the controller's lights hold it up as they do on its own page.
+  // The upgrade moves every tempestas package on the machine, so the controller's lights hold it up as they do on its own page.
   private async findControllerRefusal(): Promise<RequestRefusal | null> {
     const devices = await readLocalDevices(
       this.settings.localControllerUrl,
@@ -188,7 +188,7 @@ export class BoxUpgradePath extends UpgradePath {
   }
 }
 
-function findBoxPackages(dpkgStatus: string): BoxPackages {
+function findMachinePackages(dpkgStatus: string): MachinePackages {
   return {
     unitVersion: findInstalledVersion(dpkgStatus, UPGRADE_UNIT_PACKAGE),
     doesUnitHoldHubToReleases:
@@ -202,7 +202,7 @@ function findBoxPackages(dpkgStatus: string): BoxPackages {
   };
 }
 
-function describeCaution(packages: BoxPackages): string | null {
+function describeCaution(packages: MachinePackages): string | null {
   if (packages.hasController) {
     return CONTROLLER_CAUTION;
   }

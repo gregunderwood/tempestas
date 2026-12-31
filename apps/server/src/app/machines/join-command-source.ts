@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
-import { isThisBoxsAddress } from '@tempestas/box-upgrade';
+import { isThisMachinesAddress } from '@tempestas/machine-upgrade';
 import { readMirrorRoot } from '@tempestas/release-source';
 import { SystemSettings } from '../system/system-settings';
-import { AddBoxSettings } from './add-box-settings';
+import { AddMachineSettings } from './add-machine-settings';
 
 const JOIN_COMMAND_PATH = 'join';
 const MIRROR_ANSWER_MILLISECONDS = 3_000;
@@ -15,12 +15,12 @@ const NOT_SERVED_REASON =
 export type JoinCommandAvailability =
   { isServed: true; url: string } | { isServed: false; reason: string };
 
-/** Finds the join command on this leader's own mirror, as a new box on the LAN will ask for it. */
+/** Finds the join command on this leader's own mirror, as a new machine on the LAN will ask for it. */
 @Injectable()
 export class JoinCommandSource {
   constructor(
     private readonly systemSettings: SystemSettings,
-    private readonly addBoxSettings: AddBoxSettings,
+    private readonly addMachineSettings: AddMachineSettings,
   ) {}
 
   async find(): Promise<JoinCommandAvailability> {
@@ -33,7 +33,7 @@ export class JoinCommandSource {
     }
     return {
       isServed: true,
-      url: buildLanJoinUrl(mirrorRoot, this.addBoxSettings.lanHostName),
+      url: buildLanJoinUrl(mirrorRoot, this.addMachineSettings.lanHostName),
     };
   }
 
@@ -41,13 +41,13 @@ export class JoinCommandSource {
     const mirrorRoot = readMirrorRoot(
       readTextOrEmpty(this.systemSettings.aptSourceFile),
     );
-    return mirrorRoot !== null && isThisBoxsAddress(readHost(mirrorRoot))
+    return mirrorRoot !== null && isThisMachinesAddress(readHost(mirrorRoot))
       ? mirrorRoot
       : null;
   }
 }
 
-/** The one line to paste on the new box. */
+/** The one line to paste on the new machine. */
 export function composeJoinCommand(joinUrl: string, code: string): string {
   return `curl -fsS ${joinUrl} | sudo sh -s -- ${code}`;
 }

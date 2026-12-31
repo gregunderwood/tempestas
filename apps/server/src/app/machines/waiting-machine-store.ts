@@ -8,15 +8,15 @@ import {
   QueryFailedError,
   type Repository,
 } from 'typeorm';
-import type { BoxKind } from '@tempestas/domain';
+import type { MachineKind } from '@tempestas/domain';
 import { NodeEntity } from '../nodes/models';
-import { WaitingBoxEntity } from './models';
+import { WaitingMachineEntity } from './models';
 
 const UNIQUE_VIOLATION = '23505';
 
-export interface NewWaitingBox {
+export interface NewWaitingMachine {
   name: string;
-  kind: BoxKind;
+  kind: MachineKind;
   replacesNode: boolean;
   codeHash: string;
   createdAt: Date;
@@ -25,44 +25,46 @@ export interface NewWaitingBox {
 
 // Each change is one conditional statement, so two requests at once can never both win it.
 @Injectable()
-export class WaitingBoxStore {
+export class WaitingMachineStore {
   constructor(
-    @InjectRepository(WaitingBoxEntity)
-    private readonly boxes: Repository<WaitingBoxEntity>,
+    @InjectRepository(WaitingMachineEntity)
+    private readonly machines: Repository<WaitingMachineEntity>,
     @InjectRepository(NodeEntity)
     private readonly nodes: Repository<NodeEntity>,
   ) {}
 
-  /** The boxes to show: a code that expired unused is already as good as gone. */
-  listWaiting(now: Date): Promise<WaitingBoxEntity[]> {
-    return this.boxes.find({
+  /** The machines to show: a code that expired unused is already as good as gone. */
+  listWaiting(now: Date): Promise<WaitingMachineEntity[]> {
+    return this.machines.find({
       where: [{ codeUsedAt: Not(IsNull()) }, { expiresAt: MoreThan(now) }],
       order: { createdAt: 'ASC' },
     });
   }
 
-  listAll(): Promise<WaitingBoxEntity[]> {
-    return this.boxes.find();
+  listAll(): Promise<WaitingMachineEntity[]> {
+    return this.machines.find();
   }
 
-  find(id: string): Promise<WaitingBoxEntity | null> {
-    return this.boxes.findOneBy({ id });
+  find(id: string): Promise<WaitingMachineEntity | null> {
+    return this.machines.findOneBy({ id });
   }
 
-  findByName(name: string): Promise<WaitingBoxEntity | null> {
-    return this.boxes.findOneBy({ name });
+  findByName(name: string): Promise<WaitingMachineEntity | null> {
+    return this.machines.findOneBy({ name });
   }
 
   hasNodeNamed(name: string): Promise<boolean> {
     return this.nodes.existsBy({ slug: name });
   }
 
-  /** Null when a box of that name is already waiting. */
-  async insert(box: NewWaitingBox): Promise<WaitingBoxEntity | null> {
+  /** Null when a machine of that name is already waiting. */
+  async insert(
+    machine: NewWaitingMachine,
+  ): Promise<WaitingMachineEntity | null> {
     try {
-      return await this.boxes.save(
-        this.boxes.create({
-          ...box,
+      return await this.machines.save(
+        this.machines.create({
+          ...machine,
           codeUsedAt: null,
           loginMadeAt: null,
           isLoginUnsettled: false,
@@ -74,12 +76,12 @@ export class WaitingBoxStore {
     }
   }
 
-  /** Takes a working code out of use, for the one caller that gets the box back. */
+  /** Takes a working code out of use, for the one caller that gets the machine back. */
   async claimCode(
     codeHash: string,
     now: Date,
-  ): Promise<WaitingBoxEntity | null> {
-    const claim = await this.boxes
+  ): Promise<WaitingMachineEntity | null> {
+    const claim = await this.machines
       .createQueryBuilder()
       .update()
       .set({ codeUsedAt: now })
@@ -91,7 +93,7 @@ export class WaitingBoxStore {
   }
 
   async releaseCode(id: string, isLoginUnsettled: boolean): Promise<void> {
-    await this.boxes.update(
+    await this.machines.update(
       { id, loginMadeAt: IsNull() },
       { codeUsedAt: null, isLoginUnsettled },
     );
@@ -99,15 +101,15 @@ export class WaitingBoxStore {
 
   /** An exchange the server died in the middle of may have made its login. */
   async releaseInterruptedCodes(): Promise<void> {
-    await this.boxes.update(
+    await this.machines.update(
       { codeUsedAt: Not(IsNull()), loginMadeAt: IsNull() },
       { codeUsedAt: null, isLoginUnsettled: true },
     );
   }
 
-  /** False when the box was cancelled while its login was being made. */
+  /** False when the machine was cancelled while its login was being made. */
   async recordLogin(id: string, madeAt: Date): Promise<boolean> {
-    const recorded = await this.boxes.update(
+    const recorded = await this.machines.update(
       { id, loginMadeAt: IsNull() },
       { loginMadeAt: madeAt, codeHash: null, isLoginUnsettled: false },
     );
@@ -116,7 +118,7 @@ export class WaitingBoxStore {
 
   /** False when its code was used, or may have been, before this. */
   async deleteUnused(id: string): Promise<boolean> {
-    const deleted = await this.boxes.delete({
+    const deleted = await this.machines.delete({
       id,
       codeUsedAt: IsNull(),
       isLoginUnsettled: false,
@@ -125,16 +127,16 @@ export class WaitingBoxStore {
   }
 
   async delete(id: string): Promise<void> {
-    await this.boxes.delete({ id });
+    await this.machines.delete({ id });
   }
 
-  /** A hello from before the login was made is the old box's, not this one's. */
+  /** A hello from before the login was made is the old machine's, not this one's. */
   hasLoginMadeBefore(name: string, helloAt: Date): Promise<boolean> {
-    return this.boxes.existsBy({ name, loginMadeAt: LessThan(helloAt) });
+    return this.machines.existsBy({ name, loginMadeAt: LessThan(helloAt) });
   }
 
   async deleteByName(name: string): Promise<void> {
-    await this.boxes.delete({ name });
+    await this.machines.delete({ name });
   }
 }
 

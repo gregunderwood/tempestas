@@ -201,7 +201,7 @@ class TestHelper:
         report = bench.report()
         assert (report["takesSettings"], report["takesReboot"]) == (False, False)
 
-    def test_a_box_configured_by_agent_toml_takes_only_a_reboot(self, bench):
+    def test_a_machine_configured_by_agent_toml_takes_only_a_reboot(self, bench):
         report = bench.board.build_report(bench.config, takes_leader_settings=False)
         assert (report["takesSettings"], report["takesReboot"]) == (False, True)
 

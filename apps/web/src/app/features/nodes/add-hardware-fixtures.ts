@@ -1,8 +1,8 @@
 import {
-  BoxKind,
-  WaitingBoxState,
-  type BoxKindOffer,
-  type WaitingBox,
+  MachineKind,
+  WaitingMachineState,
+  type MachineKindOffer,
+  type WaitingMachine,
 } from '@tempestas/domain';
 
 export const WEB_APP_REASON = 'A web app cannot be set up from here.';
@@ -11,28 +11,30 @@ export const NOT_SERVED_REASON = 'The mirror does not serve the join command.';
 
 export function kindOffers(
   agentUnavailableReason: string | null = null,
-): BoxKindOffer[] {
+): MachineKindOffer[] {
   return [
     {
-      kind: BoxKind.Agent,
+      kind: MachineKind.Agent,
       label: 'Linux agent',
       unavailableReason: agentUnavailableReason,
     },
     {
-      kind: BoxKind.AgentAndWebApp,
+      kind: MachineKind.AgentAndWebApp,
       label: 'Agent and web app',
       unavailableReason: WEB_APP_REASON,
     },
-    { kind: BoxKind.Pico, label: 'Pico', unavailableReason: PICO_REASON },
+    { kind: MachineKind.Pico, label: 'Pico', unavailableReason: PICO_REASON },
   ];
 }
 
-export function waitingBox(overrides: Partial<WaitingBox> = {}): WaitingBox {
+export function waitingMachine(
+  overrides: Partial<WaitingMachine> = {},
+): WaitingMachine {
   return {
-    id: 'bench-box-id',
-    name: 'bench-box',
-    kind: BoxKind.Agent,
-    state: WaitingBoxState.AwaitingCommand,
+    id: 'bench-machine-id',
+    name: 'bench-machine',
+    kind: MachineKind.Agent,
+    state: WaitingMachineState.AwaitingCommand,
     replacesNode: false,
     createdAt: '2026-12-27T12:00:00.000Z',
     expiresAt: '2026-12-27T12:15:00.000Z',

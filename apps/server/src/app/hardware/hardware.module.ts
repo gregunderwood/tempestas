@@ -54,7 +54,7 @@ const hardwareProvider: Provider = {
     );
     const createDriver = DRIVER_FACTORIES.get(driver);
     if (!createDriver) {
-      // Never fall back to a simulator on a box that controls a burner.
+      // Never fall back to a simulator on a controller that switches a burner.
       throw new Error(
         `HARDWARE_DRIVER="${driver}" is not a driver; use "fake" or "mqtt".`,
       );

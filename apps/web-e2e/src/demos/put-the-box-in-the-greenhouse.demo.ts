@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { findDialog } from '../support/dialog';
-import { demo, readDemoBoxName } from '../support/demo';
+import { demo, readDemoMachineName } from '../support/demo';
 import {
   caption,
   choose,
@@ -10,7 +10,7 @@ import {
   waitFor,
 } from 'ptah/walkthrough';
 
-const BOX_NAME = readDemoBoxName(process.env['PTAH_BOX_URL']);
+const MACHINE_NAME = readDemoMachineName(process.env['PTAH_BOX_URL']);
 const ZONE_NAME = 'Greenhouse';
 
 function zoneCard(page: Page): Locator {
@@ -33,7 +33,7 @@ function dialogButton(label: string): (page: Page) => Locator {
 demo({
   name: 'put-the-box-in-the-greenhouse',
   title: 'Putting the agent in the greenhouse zone',
-  startAt: `/nodes/${BOX_NAME}`,
+  startAt: `/nodes/${MACHINE_NAME}`,
   scenes: [
     scene(
       'Put the agent in the greenhouse',

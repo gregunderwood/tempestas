@@ -2,7 +2,7 @@ import { test } from '@playwright/test';
 import { demo } from '../support/demo';
 import { buildSetTheDeadManScenes } from '../support/set-the-dead-man';
 
-// The pumphouse box joins another box's server, so the address the demo opens does not name it.
+// The pumphouse machine joins another machine's server, so the address the demo opens does not name it.
 const NODE_VARIABLE = 'TEMPESTAS_DEMO_NODE';
 const NODE_NAME = process.env[NODE_VARIABLE] ?? '';
 

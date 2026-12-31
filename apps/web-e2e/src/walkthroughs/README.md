@@ -57,6 +57,6 @@ A demo is a walkthrough recorded on a real dev machine instead of the stack, for
 Demos live in [`../demos/`](../demos/) as `*.demo.ts`, use `demo()` from
 `../support/demo.ts` with the same verbs, and have no `prepare` or `cleanUp`: they set
 the machine up and leave it set up. Take the machine's name with
-`readDemoBoxName(process.env['PTAH_BOX_URL'])` rather than writing it, since the e2e lint refuses
+`readDemoMachineName(process.env['PTAH_BOX_URL'])` rather than writing it, since the e2e lint refuses
 real host names. How to record one, and how the machine is checked, is in
 [docs/Showcase.md](../../../../docs/Showcase.md#a-demo-on-the-dev-machine).

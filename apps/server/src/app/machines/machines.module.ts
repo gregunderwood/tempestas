@@ -4,34 +4,35 @@ import { BrokerLoginsModule } from '../broker-logins/broker-logins.module';
 import { SystemClock } from '../common/clock';
 import { NodeEntity } from '../nodes/models';
 import { SystemSettings } from '../system/system-settings';
-import { BoxJoinService } from './box-join.service';
-import { AddBoxSettings } from './add-box-settings';
-import { BoxesController } from './boxes.controller';
-import { BoxesService } from './boxes.service';
+import { MachineJoinController } from './machine-join.controller';
+import { MachineJoinService } from './machine-join.service';
+import { AddMachineSettings } from './add-machine-settings';
+import { MachinesController } from './machines.controller';
+import { MachinesService } from './machines.service';
 import { JoinCommandSource } from './join-command-source';
-import { JoinedBoxes } from './joined-boxes';
-import { WaitingBoxEntity } from './models';
-import { WaitingBoxes } from './waiting-boxes';
-import { WaitingBoxStore } from './waiting-box-store';
+import { JoinedMachines } from './joined-machines';
+import { WaitingMachineEntity } from './models';
+import { WaitingMachines } from './waiting-machines';
+import { WaitingMachineStore } from './waiting-machine-store';
 
 // A join code keeps real time, whatever clock a virtual environment's rules run on.
 @Module({
   imports: [
     BrokerLoginsModule,
-    TypeOrmModule.forFeature([WaitingBoxEntity, NodeEntity]),
+    TypeOrmModule.forFeature([WaitingMachineEntity, NodeEntity]),
   ],
-  controllers: [BoxesController],
+  controllers: [MachinesController, MachineJoinController],
   providers: [
     SystemClock,
     SystemSettings,
-    AddBoxSettings,
-    WaitingBoxStore,
-    WaitingBoxes,
+    AddMachineSettings,
+    WaitingMachineStore,
+    WaitingMachines,
     JoinCommandSource,
-    BoxesService,
-    BoxJoinService,
-    JoinedBoxes,
+    MachinesService,
+    MachineJoinService,
+    JoinedMachines,
   ],
-  exports: [JoinedBoxes],
+  exports: [JoinedMachines],
 })
-export class BoxesModule {}
+export class MachinesModule {}

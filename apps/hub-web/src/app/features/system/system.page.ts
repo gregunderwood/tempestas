@@ -213,7 +213,7 @@ const UPGRADE_SUBJECTS: Readonly<Record<HubUpgrader, UpgradeSubject>> = {
 
           <p class="links">
             {{ describeUpgrader(upgrader()) }}
-            @if (isOnBox()) {
+            @if (isOnMachine()) {
               Going back to an older release is done by hand:
               <a [href]="rollbackAddress" target="_blank" rel="noopener"
                 >the steps in Packages</a
@@ -223,7 +223,7 @@ const UPGRADE_SUBJECTS: Readonly<Record<HubUpgrader, UpgradeSubject>> = {
         </mat-card-content>
       </mat-card>
 
-      @if (isOnBox()) {
+      @if (isOnMachine()) {
         <mat-card appearance="outlined" class="panel">
           <mat-card-header>
             <mat-card-title>Mirror</mat-card-title>
@@ -308,7 +308,7 @@ export class SystemPage implements OnInit {
   protected readonly upgrader = computed<HubUpgrader>(
     () => this.status()?.upgrader ?? 'tempestas-upgrade',
   );
-  protected readonly isOnBox = computed(
+  protected readonly isOnMachine = computed(
     () => this.upgrader() === 'tempestas-upgrade',
   );
   private readonly subject = computed(() => UPGRADE_SUBJECTS[this.upgrader()]);

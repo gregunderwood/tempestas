@@ -80,8 +80,8 @@ function renderNodesPage(
           },
           fetchZones: () => (isObservable(zones) ? zones : of(zones)),
           fetchDevices: () => of([]),
-          fetchBoxKinds: () => of([]),
-          fetchWaitingBoxes: () => of([]),
+          fetchMachineKinds: () => of([]),
+          fetchWaitingMachines: () => of([]),
           admitNode: recordNodeIdsInto(admittedNodeIds),
           disableNode: recordNodeIdsInto(disabledNodeIds),
         },
@@ -221,7 +221,7 @@ describe('NodesPage', () => {
     expect(findButton(page, 'Admit').disabled).toBe(true);
   });
 
-  it('offers no change on a follower, and says which box to make it on', () => {
+  it('offers no change on a follower, and says which controller to make it on', () => {
     const { page, realtime, render } = renderNodesPage([
       node({ id: 'braize-id', status: NodeStatus.Pending }),
       node(),
@@ -237,7 +237,7 @@ describe('NodesPage', () => {
     expect(page.textContent).toContain('changes are made, on north-leader.');
   });
 
-  it('says of a pending node on a follower only what this box knows', () => {
+  it('says of a pending node on a follower only what this controller knows', () => {
     const { page, realtime, render } = renderNodesPage([
       node({ id: 'braize-id', status: NodeStatus.Pending }),
     ]);

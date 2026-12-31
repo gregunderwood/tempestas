@@ -184,7 +184,7 @@ def test_the_fan_clears_enrichment(world: World) -> None:
     assert world.air.co2_ppm < before - 100
 
 
-def test_both_boxes_act_on_one_greenhouse(world: World) -> None:
+def test_both_controllers_act_on_one_greenhouse(world: World) -> None:
     """elantris's burner must change what greenhouse's sensor reads."""
     world.set_level(*BURNER, BURNER_ON_LEVEL)
     before = world.read("canopy").co2_ppm

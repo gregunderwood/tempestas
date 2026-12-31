@@ -10,7 +10,10 @@ import { Test } from '@nestjs/testing';
 import { ApiErrorCode } from '@tempestas/domain';
 import { HardwareService } from '../hardware/hardware.service';
 import { FollowedLeader } from './followed-leader';
-import { ChangesOnlyThisBox, LeaderOnlyGuard } from './leader-only.guard';
+import {
+  ChangesOnlyThisController,
+  LeaderOnlyGuard,
+} from './leader-only.guard';
 
 let handledRequests: string[] = [];
 
@@ -34,15 +37,15 @@ class SystemWideController {
     return 'changed';
   }
 
-  @Post('this-box')
-  @ChangesOnlyThisBox()
-  changeThisBox(): string {
-    handledRequests.push('change this box');
+  @Post('this-controller')
+  @ChangesOnlyThisController()
+  changeThisController(): string {
+    handledRequests.push('change this controller');
     return 'changed';
   }
 }
 
-@ChangesOnlyThisBox()
+@ChangesOnlyThisController()
 @Controller('marked-as-a-whole')
 class MarkedAsAWholeController {
   @Post()
@@ -115,10 +118,12 @@ describe('LeaderOnlyGuard', () => {
     expect((await send('OPTIONS', 'system-wide')).status).toBe(200);
   });
 
-  it('lets a follower change its own box, where the handler says so', async () => {
+  it('lets a follower change itself, where the handler says so', async () => {
     await serveAs('follower');
 
-    expect((await send('POST', 'system-wide/this-box')).status).toBe(201);
+    expect((await send('POST', 'system-wide/this-controller')).status).toBe(
+      201,
+    );
   });
 
   it('does not take the marker from a controller, which would cover endpoints added later', async () => {
@@ -132,7 +137,9 @@ describe('LeaderOnlyGuard', () => {
     await serveAs('leader');
 
     expect((await send('POST', 'system-wide')).status).toBe(201);
-    expect((await send('POST', 'system-wide/this-box')).status).toBe(201);
+    expect((await send('POST', 'system-wide/this-controller')).status).toBe(
+      201,
+    );
     expect((await send('GET', 'system-wide')).status).toBe(200);
   });
 });

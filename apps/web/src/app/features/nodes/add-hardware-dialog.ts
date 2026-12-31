@@ -26,11 +26,11 @@ import { MatInputModule } from '@angular/material/input';
 import { MatRadioModule } from '@angular/material/radio';
 import { map } from 'rxjs';
 import {
-  BoxKind,
-  type AddedBox,
-  type BoxKindOffer,
+  MachineKind,
+  type AddedMachine,
+  type MachineKindOffer,
   type Node,
-  type WaitingBox,
+  type WaitingMachine,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import {
@@ -42,22 +42,22 @@ import {
   readCommandBeforeCode,
   type HardwareChoice,
   type JoinProgress,
-} from './add-box-view';
+} from './add-hardware-view';
 import { ReplaceNodeNotice } from './replace-node-notice';
 
-export const ADD_BOX_DIALOG_SIZE = {
+export const ADD_HARDWARE_DIALOG_SIZE = {
   width: '38rem',
   maxWidth: 'calc(100vw - 32px)',
 };
 
-export interface AddBoxDialogData {
-  offers: Signal<BoxKindOffer[]>;
-  waitingBoxes: Signal<WaitingBox[]>;
+export interface AddHardwareDialogData {
+  offers: Signal<MachineKindOffer[]>;
+  waitingMachines: Signal<WaitingMachine[]>;
   nodes: Signal<Node[]>;
 }
 
 @Component({
-  selector: 'temp-add-box-dialog',
+  selector: 'temp-add-hardware-dialog',
   imports: [
     ReactiveFormsModule,
     MatDialogModule,
@@ -70,8 +70,8 @@ export interface AddBoxDialogData {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (added(); as addedBox) {
-      <h2 mat-dialog-title>{{ addedBox.box.name }}</h2>
+    @if (added(); as addedMachine) {
+      <h2 mat-dialog-title>{{ addedMachine.machine.name }}</h2>
       <mat-dialog-content aria-live="polite">
         @switch (progress()) {
           @case ('awaiting-command') {
@@ -81,21 +81,21 @@ export interface AddBoxDialogData {
               sees it can use it, so do not share it.
             </p>
             <pre
-              class="temp-command">{{ readCommandBeforeCode(addedBox) }}<span class="temp-code">{{ addedBox.code }}</span></pre>
-            <button mat-stroked-button (click)="copy(addedBox.command)">
+              class="temp-command">{{ readCommandBeforeCode(addedMachine) }}<span class="temp-code">{{ addedMachine.code }}</span></pre>
+            <button mat-stroked-button (click)="copy(addedMachine.command)">
               {{ isCopied() ? 'Copied' : 'Copy command' }}
             </button>
             <p class="temp-muted">
-              The code works once, until {{ readExpiry(addedBox) }}. It is shown
-              only here: once this is closed, a new one means cancelling this
-              one and adding it again.
+              The code works once, until {{ readExpiry(addedMachine) }}. It is
+              shown only here: once this is closed, a new one means cancelling
+              this one and adding it again.
             </p>
           }
           @case ('awaiting-hello') {
             <p>
-              {{ addedBox.box.name }} used its code and has its broker login.
-              Waiting for its first hello.
-              @if (addedBox.box.replacesNode) {
+              {{ addedMachine.machine.name }} used its code and has its broker
+              login. Waiting for its first hello.
+              @if (addedMachine.machine.replacesNode) {
                 The machine it replaces is cut off.
               }
             </p>
@@ -105,24 +105,24 @@ export interface AddBoxDialogData {
             </p>
           }
           @case ('joined') {
-            @if (addedBox.box.replacesNode) {
+            @if (addedMachine.machine.replacesNode) {
               <p>
-                {{ addedBox.box.name }} joined in place of the old machine, with
-                its zone, devices and settings. It holds no relay lines: send
-                its configuration from its page.
+                {{ addedMachine.machine.name }} joined in place of the old
+                machine, with its zone, devices and settings. It holds no relay
+                lines: send its configuration from its page.
               </p>
             } @else {
               <p>
-                {{ addedBox.box.name }} joined. It is admitted, with no zone and
-                no relay lines: choose those on its page.
+                {{ addedMachine.machine.name }} joined. It is admitted, with no
+                zone and no relay lines: choose those on its page.
               </p>
             }
           }
           @case ('name-taken') {
             <p>
-              A machine already said hello as {{ addedBox.box.name }}, so this
-              code no longer works. That machine is not admitted: check its
-              card.
+              A machine already said hello as {{ addedMachine.machine.name }},
+              so this code no longer works. That machine is not admitted: check
+              its card.
             </p>
           }
           @case ('ended') {
@@ -135,7 +135,11 @@ export interface AddBoxDialogData {
       </mat-dialog-content>
       <mat-dialog-actions align="end">
         @if (canCancel()) {
-          <button mat-button [disabled]="isBusy()" (click)="cancel(addedBox)">
+          <button
+            mat-button
+            [disabled]="isBusy()"
+            (click)="cancel(addedMachine)"
+          >
             Cancel this machine
           </button>
         }
@@ -273,16 +277,16 @@ export interface AddBoxDialogData {
     }
   `,
 })
-export class AddBoxDialog {
+export class AddHardwareDialog {
   private readonly api = inject(ApiService);
   private readonly clipboard = inject(Clipboard);
   private readonly injector = inject(Injector);
-  private readonly dialogRef = inject(MatDialogRef<AddBoxDialog>);
-  protected readonly data = inject<AddBoxDialogData>(MAT_DIALOG_DATA);
+  private readonly dialogRef = inject(MatDialogRef<AddHardwareDialog>);
+  protected readonly data = inject<AddHardwareDialogData>(MAT_DIALOG_DATA);
 
   protected readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true }),
-    kind: new FormControl<BoxKind | null>(null),
+    kind: new FormControl<MachineKind | null>(null),
   });
   protected readonly hardwareChoices = HARDWARE_CHOICES;
   protected readonly chosenHardware = signal<HardwareChoice | null>(null);
@@ -317,9 +321,9 @@ export class AddBoxDialog {
   );
   protected readonly isBusy = signal(false);
   protected readonly isCopied = signal(false);
-  protected readonly added = signal<AddedBox | null>(null);
+  protected readonly added = signal<AddedMachine | null>(null);
   protected readonly readCommandBeforeCode = readCommandBeforeCode;
-  private readonly lastListed = signal<WaitingBox | null>(null);
+  private readonly lastListed = signal<WaitingMachine | null>(null);
 
   protected readonly progress = computed<JoinProgress | null>(() => {
     const added = this.added();
@@ -327,7 +331,7 @@ export class AddBoxDialog {
       added &&
       findJoinProgress({
         added,
-        waitingBoxes: this.data.waitingBoxes(),
+        waitingMachines: this.data.waitingMachines(),
         nodes: this.data.nodes(),
         lastListed: this.lastListed(),
       })
@@ -342,14 +346,16 @@ export class AddBoxDialog {
   constructor() {
     effect(() => this.nameField()?.nativeElement.focus());
     effect(() => {
-      const addedId = this.added()?.box.id;
-      const listed = this.data.waitingBoxes().find(({ id }) => id === addedId);
+      const addedId = this.added()?.machine.id;
+      const listed = this.data
+        .waitingMachines()
+        .find(({ id }) => id === addedId);
       if (listed !== undefined) this.lastListed.set(listed);
     });
   }
 
-  protected readExpiry({ box }: AddedBox): string {
-    return formatClockTime(box.expiresAt);
+  protected readExpiry({ machine }: AddedMachine): string {
+    return formatClockTime(machine.expiresAt);
   }
 
   protected copy(command: string): void {
@@ -377,22 +383,22 @@ export class AddBoxDialog {
     if (!this.canAdd() || kind === null) return;
     this.isBusy.set(true);
     const replacesNode = this.replacedNode() !== undefined;
-    this.api.addBox({ name: this.name(), kind, replacesNode }).subscribe({
+    this.api.addHardware({ name: this.name(), kind, replacesNode }).subscribe({
       next: (added) => this.showCommand(added),
       error: () => this.isBusy.set(false),
     });
   }
 
-  protected cancel({ box }: AddedBox): void {
+  protected cancel({ machine }: AddedMachine): void {
     this.isBusy.set(true);
-    this.api.cancelBox(box.id).subscribe({
+    this.api.cancelMachine(machine.id).subscribe({
       next: () => this.dialogRef.close(),
       error: () => this.isBusy.set(false),
     });
   }
 
   // A stray click outside must not lose a code that is shown once.
-  private showCommand(added: AddedBox): void {
+  private showCommand(added: AddedMachine): void {
     this.dialogRef.disableClose = true;
     this.isBusy.set(false);
     this.added.set(added);

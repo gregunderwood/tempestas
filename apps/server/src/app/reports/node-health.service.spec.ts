@@ -59,7 +59,7 @@ const ZONES: Partial<ZoneEntity>[] = [
 function healthNode(slug: string, overrides: Partial<Node> = {}): Node {
   return {
     slug,
-    displayName: `${slug} box`,
+    displayName: `${slug} machine`,
     status: NodeStatus.Admitted,
     zoneId: null,
     capabilities: SENSING,

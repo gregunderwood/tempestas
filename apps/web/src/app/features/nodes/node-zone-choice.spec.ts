@@ -116,7 +116,7 @@ describe('describeReadingsUse', () => {
     );
   });
 
-  it('says on a follower only that this box does not record a node not admitted here', () => {
+  it('says on a follower only that this controller does not record a node not admitted here', () => {
     for (const status of [NodeStatus.Pending, NodeStatus.Disabled]) {
       expect(describeReadingsUse(nodeIn('z1', status), true)).toBe(
         'this controller does not record its readings.',

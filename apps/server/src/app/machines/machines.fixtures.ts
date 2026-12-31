@@ -1,21 +1,21 @@
 import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiErrorCode, type WaitingBoxesChanged } from '@tempestas/domain';
+import { ApiErrorCode, type WaitingMachinesChanged } from '@tempestas/domain';
 import type { BrokerLoginRequestService } from '../broker-logins/broker-login-request.service';
 import { FixedClock } from '../common/clock';
 import type { HardwareService } from '../hardware/hardware.service';
 import type { RealtimeGateway } from '../realtime/realtime.gateway';
-import { BoxJoinService } from './box-join.service';
-import { AddBoxSettings } from './add-box-settings';
-import { BoxesService } from './boxes.service';
+import { MachineJoinService } from './machine-join.service';
+import { AddMachineSettings } from './add-machine-settings';
+import { MachinesService } from './machines.service';
 import type {
   JoinCommandAvailability,
   JoinCommandSource,
 } from './join-command-source';
-import { JoinedBoxes } from './joined-boxes';
-import { WaitingBoxes } from './waiting-boxes';
-import type { WaitingBoxStore } from './waiting-box-store';
-import { InMemoryWaitingBoxStore } from './waiting-box-store.fixtures';
+import { JoinedMachines } from './joined-machines';
+import { WaitingMachines } from './waiting-machines';
+import type { WaitingMachineStore } from './waiting-machine-store';
+import { InMemoryWaitingMachineStore } from './waiting-machine-store.fixtures';
 
 export const ADDED_AT = new Date('2026-12-27T12:00:00Z');
 export const CODE_LIFETIME_SECONDS = 15 * 60;
@@ -33,24 +33,24 @@ export class FakeBrokerLogins {
   readonly replaced: string[] = [];
   beforeMaking: () => Promise<void> = async () => undefined;
 
-  async makeOrReplaceLogin(_kind: string, box: string) {
+  async makeOrReplaceLogin(_kind: string, machine: string) {
     await this.beforeMaking();
     if (this.makeFailure !== null) {
-      if (this.leavesLoginWhenItFails) this.held.add(box);
+      if (this.leavesLoginWhenItFails) this.held.add(machine);
       throw this.makeFailure;
     }
-    if (this.replaceRefusal !== null && this.held.has(box)) {
+    if (this.replaceRefusal !== null && this.held.has(machine)) {
       throw refuse(this.replaceRefusal);
     }
-    if (this.held.has(box)) this.replaced.push(box);
-    this.held.add(box);
-    return { login: box, password: MADE_PASSWORD };
+    if (this.held.has(machine)) this.replaced.push(machine);
+    this.held.add(machine);
+    return { login: machine, password: MADE_PASSWORD };
   }
 
-  async removeLogin(_kind: string, box: string) {
+  async removeLogin(_kind: string, machine: string) {
     if (this.removeFailure !== null) throw this.removeFailure;
-    if (!this.held.delete(box)) {
-      throw refuse(`${box} has no login to remove.`);
+    if (!this.held.delete(machine)) {
+      throw refuse(`${machine} has no login to remove.`);
     }
   }
 }
@@ -62,53 +62,53 @@ function refuse(message: string): ConflictException {
   });
 }
 
-export interface BoxesBench {
-  store: InMemoryWaitingBoxStore;
+export interface MachinesBench {
+  store: InMemoryWaitingMachineStore;
   brokerLogins: FakeBrokerLogins;
   clock: FixedClock;
-  published: WaitingBoxesChanged[];
+  published: WaitingMachinesChanged[];
   hardware: { isLeader: boolean };
   joinCommand: { current: JoinCommandAvailability };
-  waitingBoxes: WaitingBoxes;
-  boxes: BoxesService;
-  boxJoins: BoxJoinService;
-  joinedBoxes: JoinedBoxes;
+  waitingMachines: WaitingMachines;
+  machines: MachinesService;
+  machineJoins: MachineJoinService;
+  joinedMachines: JoinedMachines;
 }
 
 type WhatOutlivesTheServer = Pick<
-  BoxesBench,
+  MachinesBench,
   'store' | 'brokerLogins' | 'clock'
 >;
 
 /** The same database, broker and time, under a server that remembers nothing. */
-export function restartServer(before: WhatOutlivesTheServer): BoxesBench {
-  return makeBoxesBench(before);
+export function restartServer(before: WhatOutlivesTheServer): MachinesBench {
+  return makeMachinesBench(before);
 }
 
-export function makeBoxesBench(
+export function makeMachinesBench(
   { store, brokerLogins, clock }: WhatOutlivesTheServer = {
-    store: new InMemoryWaitingBoxStore(),
+    store: new InMemoryWaitingMachineStore(),
     brokerLogins: new FakeBrokerLogins(),
     clock: new FixedClock(ADDED_AT),
   },
-): BoxesBench {
-  const waitingBoxStore = store as unknown as WaitingBoxStore;
+): MachinesBench {
+  const waitingMachineStore = store as unknown as WaitingMachineStore;
   const loginService = brokerLogins as unknown as BrokerLoginRequestService;
-  const published: WaitingBoxesChanged[] = [];
+  const published: WaitingMachinesChanged[] = [];
   const realtime = {
-    publishWaitingBoxes: (changed: WaitingBoxesChanged) =>
+    publishWaitingMachines: (changed: WaitingMachinesChanged) =>
       published.push(changed),
   } as unknown as RealtimeGateway;
   const hardware = { isLeader: true };
   const hardwareService = hardware as HardwareService;
-  const joinCommand: BoxesBench['joinCommand'] = {
+  const joinCommand: MachinesBench['joinCommand'] = {
     current: { isServed: true, url: JOIN_URL },
   };
-  const settings = new AddBoxSettings(
+  const settings = new AddMachineSettings(
     new ConfigService({ MQTT_URL: 'mqtt://192.0.2.10:1883' }),
   );
-  const waitingBoxes = new WaitingBoxes(
-    waitingBoxStore,
+  const waitingMachines = new WaitingMachines(
+    waitingMachineStore,
     loginService,
     realtime,
     settings,
@@ -121,23 +121,23 @@ export function makeBoxesBench(
     published,
     hardware,
     joinCommand,
-    waitingBoxes,
-    boxes: new BoxesService(
-      waitingBoxStore,
-      waitingBoxes,
+    waitingMachines,
+    machines: new MachinesService(
+      waitingMachineStore,
+      waitingMachines,
       { find: async () => joinCommand.current } as JoinCommandSource,
       hardwareService,
       settings,
       clock,
     ),
-    boxJoins: new BoxJoinService(
-      waitingBoxStore,
-      waitingBoxes,
+    machineJoins: new MachineJoinService(
+      waitingMachineStore,
+      waitingMachines,
       loginService,
       hardwareService,
       settings,
       clock,
     ),
-    joinedBoxes: new JoinedBoxes(waitingBoxStore, waitingBoxes),
+    joinedMachines: new JoinedMachines(waitingMachineStore, waitingMachines),
   };
 }

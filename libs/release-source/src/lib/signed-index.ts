@@ -118,7 +118,7 @@ function findNewestTag(entries: Stanza[]): string {
   return newest;
 }
 
-// What apt would install: each package's highest version for this box, across the earlier releases the index keeps too.
+// What apt would install: each package's highest version for this machine, across the earlier releases the index keeps too.
 function chooseNewestPackages(
   entries: Stanza[],
   architecture: string,

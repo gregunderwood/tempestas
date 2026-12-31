@@ -7,40 +7,40 @@ import {
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import type { BoxKindOffer, Node, WaitingBox } from '@tempestas/domain';
+import type { MachineKindOffer, Node, WaitingMachine } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { HubContextService } from '../../core/hub-context.service';
 import { injectLiveSource } from '../../core/live-source';
-import { injectLiveWaitingBoxes } from '../../core/live-waiting-boxes';
+import { injectLiveWaitingMachines } from '../../core/live-waiting-machines';
 import { RealtimeService } from '../../core/realtime.service';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { isFollowing, nameLeader } from '../../shared/leadership';
 import {
-  ADD_BOX_DIALOG_SIZE,
-  AddBoxDialog,
-  type AddBoxDialogData,
-} from './add-box-dialog';
-import { describeWaitingBox, findNoKindReason } from './add-box-view';
+  ADD_HARDWARE_DIALOG_SIZE,
+  AddHardwareDialog,
+  type AddHardwareDialogData,
+} from './add-hardware-dialog';
+import { describeWaitingMachine, findNoKindReason } from './add-hardware-view';
 
 const THROUGH_HUB_NOTE =
   'Hardware is added on the leader’s own dashboard, on its LAN: this one only shows the site.';
 
 @Component({
-  selector: 'temp-add-box-panel',
+  selector: 'temp-add-hardware-panel',
   imports: [MatButtonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="temp-add-box" aria-label="Add hardware">
+    <section class="temp-add-hardware" aria-label="Add hardware">
       @if (isThroughHub()) {
         <p class="temp-muted">{{ throughHubNote }}</p>
       } @else if (isFollower()) {
         <p class="temp-muted">Hardware is added on {{ leaderName() }}.</p>
       } @else {
-        <div class="temp-add-box-start">
+        <div class="temp-add-hardware-start">
           <button
             mat-flat-button
-            [disabled]="!canAddBox()"
-            (click)="openAddBox()"
+            [disabled]="!canAddHardware()"
+            (click)="openAddHardware()"
           >
             Add hardware
           </button>
@@ -49,20 +49,22 @@ const THROUGH_HUB_NOTE =
           }
         </div>
       }
-      @if (waitingBoxes().length > 0) {
+      @if (waitingMachines().length > 0) {
         <h2>Waiting to join</h2>
         <ul>
-          @for (box of waitingBoxes(); track box.id) {
+          @for (machine of waitingMachines(); track machine.id) {
             <li>
               <div>
-                <strong>{{ box.name }}</strong> · {{ labelKind(box) }}
-                <div class="temp-muted">{{ describeWaitingBox(box) }}</div>
+                <strong>{{ machine.name }}</strong> · {{ labelKind(machine) }}
+                <div class="temp-muted">
+                  {{ describeWaitingMachine(machine) }}
+                </div>
               </div>
               @if (!isThroughHub() && !isFollower()) {
                 <button
                   mat-button
-                  [attr.aria-label]="'Cancel ' + box.name"
-                  (click)="cancel(box)"
+                  [attr.aria-label]="'Cancel ' + machine.name"
+                  (click)="cancel(machine)"
                 >
                   Cancel
                 </button>
@@ -74,10 +76,10 @@ const THROUGH_HUB_NOTE =
     </section>
   `,
   styles: `
-    .temp-add-box {
+    .temp-add-hardware {
       margin-bottom: 1rem;
     }
-    .temp-add-box-start {
+    .temp-add-hardware-start {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -110,26 +112,26 @@ const THROUGH_HUB_NOTE =
     }
   `,
 })
-export class AddBoxPanel {
+export class AddHardwarePanel {
   readonly nodes = input.required<Node[]>();
 
   private readonly api = inject(ApiService);
   private readonly dialog = inject(MatDialog);
   private readonly realtime = inject(RealtimeService);
   private readonly hubContext = inject(HubContextService).context;
-  private readonly liveWaitingBoxes = injectLiveWaitingBoxes();
+  private readonly liveWaitingMachines = injectLiveWaitingMachines();
   private readonly kindSource = injectLiveSource((options) =>
-    this.api.fetchBoxKinds(options),
+    this.api.fetchMachineKinds(options),
   );
 
-  protected readonly waitingBoxes = this.liveWaitingBoxes.boxes;
-  private readonly offers = computed<BoxKindOffer[]>(
+  protected readonly waitingMachines = this.liveWaitingMachines.machines;
+  private readonly offers = computed<MachineKindOffer[]>(
     () => this.kindSource.latest()?.payload ?? [],
   );
   protected readonly noKindReason = computed(() =>
     findNoKindReason(this.offers()),
   );
-  protected readonly canAddBox = computed(
+  protected readonly canAddHardware = computed(
     () => this.offers().length > 0 && this.noKindReason() === null,
   );
   protected readonly throughHubNote = THROUGH_HUB_NOTE;
@@ -142,32 +144,33 @@ export class AddBoxPanel {
     nameLeader(this.realtime.status()),
   );
 
-  protected readonly describeWaitingBox = describeWaitingBox;
+  protected readonly describeWaitingMachine = describeWaitingMachine;
 
-  protected labelKind(box: WaitingBox): string {
+  protected labelKind(machine: WaitingMachine): string {
     return (
-      this.offers().find((offer) => offer.kind === box.kind)?.label ?? box.kind
+      this.offers().find((offer) => offer.kind === machine.kind)?.label ??
+      machine.kind
     );
   }
 
-  protected openAddBox(): void {
+  protected openAddHardware(): void {
     this.dialog
-      .open<AddBoxDialog, AddBoxDialogData>(AddBoxDialog, {
-        ...ADD_BOX_DIALOG_SIZE,
+      .open<AddHardwareDialog, AddHardwareDialogData>(AddHardwareDialog, {
+        ...ADD_HARDWARE_DIALOG_SIZE,
         data: {
           offers: this.offers,
-          waitingBoxes: this.waitingBoxes,
+          waitingMachines: this.waitingMachines,
           nodes: this.nodes,
         },
       })
       .afterClosed()
-      .subscribe(() => this.liveWaitingBoxes.refresh());
+      .subscribe(() => this.liveWaitingMachines.refresh());
   }
 
-  protected cancel(box: WaitingBox): void {
+  protected cancel(machine: WaitingMachine): void {
     refreshAfterSuccess(
-      this.api.cancelBox(box.id),
-      this.liveWaitingBoxes.refresh,
+      this.api.cancelMachine(machine.id),
+      this.liveWaitingMachines.refresh,
     );
   }
 }

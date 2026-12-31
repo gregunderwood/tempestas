@@ -64,7 +64,7 @@ STAND_IN
   chmod 0755 "$STAND_INS"/*
 }
 
-start_box() {
+start_machine() {
   local sysfs="$WORK/sys"
   rm -rf "$WORK/sys" "$WORK/runtime" "$WORK/state" "$CALLS_FILE" "$ROUTES_FOLDER" "$PING_ANSWERS_FOLDER" "$NEIGHBOURS_FOLDER" \
     "$NETWORK_MANAGER_WEDGED_FILE"
@@ -91,7 +91,7 @@ wedge_network_manager() {
   touch "$NETWORK_MANAGER_WEDGED_FILE"
 }
 
-reboot_box() {
+reboot_machine() {
   rm -rf "${WORK:?}/runtime"
   mkdir -p "$WORK/runtime"
 }
@@ -119,8 +119,8 @@ unload_wifi() {
   rm -f "$WORK/sys/class/net/wlan0"
 }
 
-start_box_without_wifi() {
-  start_box
+start_machine_without_wifi() {
+  start_machine
   unload_wifi
   plug_in_ethernet
 }
@@ -213,7 +213,7 @@ expect_gateway_answering() {
 }
 
 test_does_nothing_while_the_gateway_answers() {
-  start_box
+  start_machine
   run_check
   expect_no_calls "a healthy check"
   if [ -s "$WORK/output" ]; then fail "a healthy check printed something"; fi
@@ -221,7 +221,7 @@ test_does_nothing_while_the_gateway_answers() {
 
 test_climbs_one_step_per_failed_check_then_starts_over() {
   local step
-  start_box
+  start_machine
   lose_gateway
   for step in wait reconnect restart reload reconnect restart reload reconnect; do
     run_check
@@ -231,7 +231,7 @@ test_climbs_one_step_per_failed_check_then_starts_over() {
 }
 
 test_starts_over_from_waiting_once_the_gateway_answers() {
-  start_box
+  start_machine
   lose_gateway
   run_checks 3
   restore_gateway
@@ -244,20 +244,20 @@ test_starts_over_from_waiting_once_the_gateway_answers() {
 }
 
 test_a_missing_default_route_counts_as_a_failed_check() {
-  start_box
+  start_machine
   lose_default_route
   run_checks 2
   expect_step reconnect
 }
 
 test_leaves_wifi_alone_while_the_gateway_ignores_ping_but_answers_arp() {
-  start_box
+  start_machine
   ignore_ping
   expect_no_step_in_checks 6 "a gateway that ignores ping"
 }
 
 test_heals_wifi_behind_a_working_ethernet() {
-  start_box
+  start_machine
   plug_in_ethernet
   lose_gateway "$WIFI_GATEWAY"
   run_checks 2
@@ -265,14 +265,14 @@ test_heals_wifi_behind_a_working_ethernet() {
 }
 
 test_leaves_working_wifi_alone_when_the_ethernet_gateway_is_dead() {
-  start_box
+  start_machine
   plug_in_ethernet
   lose_gateway "$ETHERNET_GATEWAY"
   expect_no_step_in_checks 4 "a dead ethernet gateway"
 }
 
 test_counts_a_gateway_that_resolves_after_probing_as_answering() {
-  start_box
+  start_machine
   ignore_ping
   set_neighbour_states "$WIFI_GATEWAY" DELAY PROBE REACHABLE
   run_check
@@ -283,7 +283,7 @@ test_counts_a_gateway_that_resolves_after_probing_as_answering() {
 }
 
 test_counts_a_gateway_that_fails_its_probes_as_not_answering() {
-  start_box
+  start_machine
   ignore_ping
   set_neighbour_states "$WIFI_GATEWAY" DELAY PROBE FAILED
   run_checks 2
@@ -291,7 +291,7 @@ test_counts_a_gateway_that_fails_its_probes_as_not_answering() {
 }
 
 test_counts_a_gateway_still_probing_after_the_wait_as_not_answering() {
-  start_box
+  start_machine
   ignore_ping
   set_neighbour_states "$WIFI_GATEWAY" DELAY PROBE
   run_checks 2
@@ -299,23 +299,23 @@ test_counts_a_gateway_still_probing_after_the_wait_as_not_answering() {
 }
 
 test_leaves_a_static_neighbour_entry_to_the_ping() {
-  start_box
+  start_machine
   ignore_ping
   set_neighbour_states "$WIFI_GATEWAY" PERMANENT
   run_checks 2
   expect_step reconnect
 }
 
-test_leaves_an_unused_wifi_chip_alone_on_a_wired_box() {
-  start_box
+test_leaves_an_unused_wifi_chip_alone_on_a_wired_machine() {
+  start_machine
   plug_in_ethernet
   remove_wifi_profiles
   lose_default_route
-  expect_no_step_in_checks 8 "a wired box with an unused WiFi chip"
+  expect_no_step_in_checks 8 "a wired machine with an unused WiFi chip"
 }
 
 test_heals_wifi_while_network_manager_does_not_answer() {
-  start_box
+  start_machine
   run_check
   wedge_network_manager
   lose_gateway
@@ -324,9 +324,9 @@ test_heals_wifi_while_network_manager_does_not_answer() {
 }
 
 test_heals_wifi_when_network_manager_does_not_answer_from_boot() {
-  start_box
+  start_machine
   run_check
-  reboot_box
+  reboot_machine
   wedge_network_manager
   lose_gateway
   run_checks 3
@@ -334,16 +334,16 @@ test_heals_wifi_when_network_manager_does_not_answer_from_boot() {
 }
 
 test_starts_over_from_waiting_after_a_reboot() {
-  start_box
+  start_machine
   lose_gateway
   run_checks 3
-  reboot_box
+  reboot_machine
   run_check
   expect_step wait
 }
 
 test_reloads_a_driver_that_is_already_gone() {
-  start_box
+  start_machine
   run_check
   lose_gateway
   unload_wifi
@@ -353,15 +353,15 @@ test_reloads_a_driver_that_is_already_gone() {
   expect_step reload
 }
 
-test_leaves_a_box_without_wifi_alone() {
-  start_box_without_wifi
+test_leaves_a_machine_without_wifi_alone() {
+  start_machine_without_wifi
   lose_gateway
   run_checks 4
-  expect_no_calls "a box without WiFi"
+  expect_no_calls "a machine without WiFi"
 }
 
 test_never_reboots_or_touches_tempestas_services() {
-  start_box
+  start_machine
   lose_gateway
   : >"$WORK/all-calls"
   run_checks 30

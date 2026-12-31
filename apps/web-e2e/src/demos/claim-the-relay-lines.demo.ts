@@ -5,9 +5,9 @@ import {
   type CutOffChoice,
   type GreenhouseCutOffLevels,
 } from '../support/claim-the-relay-lines';
-import { demo, readDemoBoxName } from '../support/demo';
+import { demo, readDemoMachineName } from '../support/demo';
 
-const BOX_NAME = readDemoBoxName(process.env['PTAH_BOX_URL']);
+const MACHINE_NAME = readDemoMachineName(process.env['PTAH_BOX_URL']);
 const CUT_OFF_CHOICES: readonly CutOffChoice[] = ['On', 'Off'];
 // The owner's choices, with no default (docs/Safety.md): each load's level while its node is cut off.
 const CUT_OFF_VARIABLES: Record<keyof GreenhouseCutOffLevels, string> = {
@@ -51,7 +51,7 @@ demo({
   startAt: '/devices',
   // Never recorded with a fallback level: the check above stops the run first.
   scenes: buildClaimTheRelayLinesScenes(
-    BOX_NAME,
+    MACHINE_NAME,
     listGreenhouseBoardLoads(readCutOffLevels()),
   ),
 });

@@ -68,8 +68,8 @@ function makeService(
   );
 }
 
-function loginFor(kind: string, box: string): string {
-  return kind === 'node' ? box : `${box}-server`;
+function loginFor(kind: string, machine: string): string {
+  return kind === 'node' ? machine : `${machine}-server`;
 }
 
 // Stands in for run-broker-login: takes the request away first, then writes the password before the status.
@@ -84,12 +84,12 @@ function runFakeHelper(answer: (line: string) => HelperAnswer): void {
     rmSync(requestFile);
     requestsSeen.push(line);
     expect(mode).toBe(0o600);
-    const [request, , kind, box] = line.trimEnd().split(' ');
+    const [request, , kind, machine] = line.trimEnd().split(' ');
     const { state, reason = '', password = MADE_PASSWORD } = answer(line);
     if (password !== null && (state === 'made' || state === 'replaced')) {
       writeFileSync(join(passwordFolder, request), `${password}\n`);
     }
-    writeStatus({ request, login: loginFor(kind, box), state, reason });
+    writeStatus({ request, login: loginFor(kind, machine), state, reason });
   }, HELPER_POLL_MILLISECONDS);
 }
 
@@ -131,7 +131,7 @@ describe('BrokerLoginRequestService', () => {
     expect(readdirSync(passwordFolder)).toEqual([]);
   });
 
-  it('asks to replace a follower server’s login, which the helper names after its box', async () => {
+  it('asks to replace a follower server’s login, which the helper names after its machine', async () => {
     runFakeHelper(() => ({ state: 'replaced' }));
 
     const handedOver = await makeService().replaceLogin('follower', 'elantris');
@@ -141,7 +141,7 @@ describe('BrokerLoginRequestService', () => {
     expect(readdirSync(passwordFolder)).toEqual([]);
   });
 
-  it('asks to remove a box’s login, and reads no password', async () => {
+  it('asks to remove a machine’s login, and reads no password', async () => {
     runFakeHelper(() => ({ state: 'removed' }));
 
     await expect(
@@ -217,10 +217,12 @@ describe('BrokerLoginRequestService', () => {
     ['a name a follower’s login ends in', 'patji-server'],
     ['a space', 'patji node'],
     ['more than 63 characters', 'a'.repeat(64)],
-  ])('writes no request for a box named with %s', async (_why, box) => {
+  ])('writes no request for a machine named with %s', async (_why, machine) => {
     runFakeHelper(() => ({ state: 'made' }));
 
-    const refusal = await catchRefusal(makeService().makeLogin('node', box));
+    const refusal = await catchRefusal(
+      makeService().makeLogin('node', machine),
+    );
 
     expect(refusal.getStatus()).toBe(400);
     expect(refusal.getResponse()).toMatchObject({
@@ -230,8 +232,8 @@ describe('BrokerLoginRequestService', () => {
     expect(readdirSync(requestFolder)).toEqual([]);
   });
 
-  // A follower or a box with no server package has no helper; a request there would wait for nobody.
-  it('refuses plainly on a box with no helper, and leaves nothing', async () => {
+  // A follower or a machine with no server package has no helper; a request there would wait for nobody.
+  it('refuses plainly on a machine with no helper, and leaves nothing', async () => {
     rmSync(requestFolder, { recursive: true });
 
     const refusal = await catchRefusal(
@@ -345,7 +347,7 @@ describe('BrokerLoginRequestService', () => {
     await expect(made).resolves.toMatchObject({ login: 'braize' });
   });
 
-  // One handed over after its asker gave up would otherwise wait on the box with nobody to read it.
+  // One handed over after its asker gave up would otherwise wait on the machine with nobody to read it.
   it('deletes a password nobody claimed before it asks again', async () => {
     writeFileSync(
       join(passwordFolder, 'login-abandoned'),

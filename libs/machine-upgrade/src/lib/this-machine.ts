@@ -13,28 +13,28 @@ export function isLoopbackHost(host: string): boolean {
   );
 }
 
-export function isThisBoxsAddress(host: string): boolean {
+export function isThisMachinesAddress(host: string): boolean {
   const name = host.toLowerCase();
   return (
     isLoopbackHost(name) ||
     name === hostname().toLowerCase() ||
     name === readLanHostName() ||
-    listThisBoxsAddresses().includes(name)
+    listThisMachinesAddresses().includes(name)
   );
 }
 
-function listThisBoxsAddresses(): string[] {
+function listThisMachinesAddresses(): string[] {
   return Object.values(networkInterfaces())
     .flatMap((addresses) => addresses ?? [])
     .map((address) => address.address.toLowerCase());
 }
 
-/** The name another box on the LAN finds this one by, with no DNS set up. */
+/** The name another machine on the LAN finds this one by, with no DNS set up. */
 export function readLanHostName(ownHostName = hostname()): string {
   return `${readShortHostName(ownHostName)}${MULTICAST_DNS_SUFFIX}`;
 }
 
-/** What the install names this box's own node. */
+/** What the install names this machine's own node. */
 export function readShortHostName(ownHostName = hostname()): string {
   return ownHostName.toLowerCase().split('.')[0];
 }

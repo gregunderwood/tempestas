@@ -220,21 +220,21 @@ function findUnruledDevices(zone: Zone, input: ZonesInput): UnruledDevice[] {
   return input.devices.flatMap((device): UnruledDevice[] => {
     const isUnruled =
       device.zoneId === zone.id && device.role !== null && !rules[device.role];
-    const isBoxOnline = onlineNodeSlugs.has(device.nodeId);
-    const isKnownOff = !device.isOn && isBoxOnline;
+    const isMachineOnline = onlineNodeSlugs.has(device.nodeId);
+    const isKnownOff = !device.isOn && isMachineOnline;
     if (!isUnruled || isKnownOff) return [];
     return [
       {
         id: device.id,
         label: device.name,
-        state: describeUnruledState(device.isOn, isBoxOnline),
+        state: describeUnruledState(device.isOn, isMachineOnline),
       },
     ];
   });
 }
 
-function describeUnruledState(isOn: boolean, isBoxOnline: boolean): string {
-  if (isBoxOnline) return 'ON';
+function describeUnruledState(isOn: boolean, isMachineOnline: boolean): string {
+  if (isMachineOnline) return 'ON';
   return isOn
     ? 'not known to be off. It was ON when its agent went offline'
     : 'not known to be off, because its agent is offline';

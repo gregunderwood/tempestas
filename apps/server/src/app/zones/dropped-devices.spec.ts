@@ -197,7 +197,7 @@ describe('DroppedDevices', () => {
       expect(dropped[0].outcome).toBe('not-confirmed-off');
     });
 
-    it('names a running burner whose box is offline, and logs it as an error', async () => {
+    it('names a running burner whose agent is offline, and logs it as an error', async () => {
       const logger = spyOnLogger();
 
       const { dropped } = await switchOff([buildBurner()], {
@@ -214,7 +214,7 @@ describe('DroppedDevices', () => {
       );
     });
 
-    it('switches the rest of a role off when one of its boxes does not answer', async () => {
+    it('switches the rest of a role off when one of its agents does not answer', async () => {
       const { dropped } = await switchOff(
         [buildBurner(), buildBurner({ id: 'second burner', gpio: 16 })],
         { failuresByPin: new Map([[BURNER_PIN, OFFLINE]]) },
@@ -288,7 +288,7 @@ describe('DroppedDevices', () => {
     it.each([
       ['its agent is offline', buildHeater(), { failure: OFFLINE }],
       [
-        'its box is not admitted',
+        'its agent is not admitted',
         buildHeater({ node: buildNode({ status: NodeStatus.Pending }) }),
         {},
       ],
@@ -298,7 +298,7 @@ describe('DroppedDevices', () => {
         {},
       ],
       [
-        'its row says on and its box is not admitted',
+        'its row says on and its agent is not admitted',
         buildHeater({
           ...RUNNING,
           node: buildNode({ status: NodeStatus.Disabled }),
@@ -336,13 +336,13 @@ describe('DroppedDevices', () => {
 
       it.each([
         ['is inside its minimum off time', WITHIN_MINIMUM_OFF_TIME],
-        ['is on an offline box', { node: buildNode({ online: false }) }],
+        ['is on an offline agent', { node: buildNode({ online: false }) }],
         [
-          'is on a box not admitted',
+          'is on an agent not admitted',
           { node: buildNode({ status: NodeStatus.Pending }) },
         ],
         [
-          'is on by its row, on an offline box',
+          'is on by its row, on an offline agent',
           { ...RUNNING, node: buildNode({ online: false }) },
         ],
       ])(

@@ -1,30 +1,33 @@
 import { randomUUID } from 'node:crypto';
-import { mayHaveLogin, type WaitingBoxEntity } from './models';
-import type { NewWaitingBox, WaitingBoxStore } from './waiting-box-store';
+import { mayHaveLogin, type WaitingMachineEntity } from './models';
+import type {
+  NewWaitingMachine,
+  WaitingMachineStore,
+} from './waiting-machine-store';
 
 // The database's part, in memory; that its statements are each atomic is proven against Postgres.
-export class InMemoryWaitingBoxStore implements Pick<
-  WaitingBoxStore,
-  keyof WaitingBoxStore
+export class InMemoryWaitingMachineStore implements Pick<
+  WaitingMachineStore,
+  keyof WaitingMachineStore
 > {
-  rows: WaitingBoxEntity[] = [];
+  rows: WaitingMachineEntity[] = [];
   readonly nodeNames = new Set<string>();
 
-  async listWaiting(now: Date): Promise<WaitingBoxEntity[]> {
+  async listWaiting(now: Date): Promise<WaitingMachineEntity[]> {
     return this.rows.filter(
       (row) => row.codeUsedAt !== null || row.expiresAt > now,
     );
   }
 
-  async listAll(): Promise<WaitingBoxEntity[]> {
+  async listAll(): Promise<WaitingMachineEntity[]> {
     return this.rows.map((row) => ({ ...row }));
   }
 
-  async find(id: string): Promise<WaitingBoxEntity | null> {
+  async find(id: string): Promise<WaitingMachineEntity | null> {
     return this.copyWhere((row) => row.id === id);
   }
 
-  async findByName(name: string): Promise<WaitingBoxEntity | null> {
+  async findByName(name: string): Promise<WaitingMachineEntity | null> {
     return this.copyWhere((row) => row.name === name);
   }
 
@@ -32,10 +35,12 @@ export class InMemoryWaitingBoxStore implements Pick<
     return this.nodeNames.has(name);
   }
 
-  async insert(box: NewWaitingBox): Promise<WaitingBoxEntity | null> {
-    if (this.rows.some((row) => row.name === box.name)) return null;
-    const row: WaitingBoxEntity = {
-      ...box,
+  async insert(
+    machine: NewWaitingMachine,
+  ): Promise<WaitingMachineEntity | null> {
+    if (this.rows.some((row) => row.name === machine.name)) return null;
+    const row: WaitingMachineEntity = {
+      ...machine,
       id: randomUUID(),
       codeUsedAt: null,
       loginMadeAt: null,
@@ -48,7 +53,7 @@ export class InMemoryWaitingBoxStore implements Pick<
   async claimCode(
     codeHash: string,
     now: Date,
-  ): Promise<WaitingBoxEntity | null> {
+  ): Promise<WaitingMachineEntity | null> {
     const claimed = this.rows.find(
       (row) =>
         row.codeHash === codeHash &&
@@ -109,8 +114,8 @@ export class InMemoryWaitingBoxStore implements Pick<
   }
 
   private copyWhere(
-    isWanted: (row: WaitingBoxEntity) => boolean,
-  ): WaitingBoxEntity | null {
+    isWanted: (row: WaitingMachineEntity) => boolean,
+  ): WaitingMachineEntity | null {
     const row = this.rows.find(isWanted);
     return row === undefined ? null : { ...row };
   }

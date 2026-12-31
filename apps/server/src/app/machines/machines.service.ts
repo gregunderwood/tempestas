@@ -8,67 +8,67 @@ import {
 } from '@nestjs/common';
 import {
   ApiErrorCode,
-  type AddBoxPayload,
-  type AddedBox,
-  type BoxKind,
-  type BoxKindOffer,
-  type WaitingBox,
+  type AddMachinePayload,
+  type AddedMachine,
+  type MachineKind,
+  type MachineKindOffer,
+  type WaitingMachine,
 } from '@tempestas/domain';
-import { findBoxNameProblem } from '../broker-logins/broker-login-request';
+import { findMachineNameProblem } from '../broker-logins/broker-login-request';
 import { assertIsLeader } from '../common/assert-is-leader';
 import { SystemClock } from '../common/clock';
 import { HardwareService } from '../hardware/hardware.service';
-import { findUnfinishedReason, listBoxKindOffers } from './box-kinds';
-import { AddBoxSettings } from './add-box-settings';
+import { findUnfinishedReason, listMachineKindOffers } from './machine-kinds';
+import { AddMachineSettings } from './add-machine-settings';
 import { generateJoinCode, hashJoinCode } from './join-code';
 import { composeJoinCommand, JoinCommandSource } from './join-command-source';
-import type { WaitingBoxEntity } from './models';
-import { hasExpiredUnused, WaitingBoxes } from './waiting-boxes';
-import { WaitingBoxStore } from './waiting-box-store';
+import type { WaitingMachineEntity } from './models';
+import { hasExpiredUnused, WaitingMachines } from './waiting-machines';
+import { WaitingMachineStore } from './waiting-machine-store';
 
-/** Adds a box on the leader: a name, a kind and a one-time code, until the box joins or is cancelled. */
+/** Adds a machine on the leader: a name, a kind and a one-time code, until the machine joins or is cancelled. */
 @Injectable()
-export class BoxesService {
-  private readonly logger = new Logger(BoxesService.name);
+export class MachinesService {
+  private readonly logger = new Logger(MachinesService.name);
 
   constructor(
-    private readonly store: WaitingBoxStore,
-    private readonly waitingBoxes: WaitingBoxes,
+    private readonly store: WaitingMachineStore,
+    private readonly waitingMachines: WaitingMachines,
     private readonly joinCommands: JoinCommandSource,
     private readonly hardware: HardwareService,
-    private readonly settings: AddBoxSettings,
+    private readonly settings: AddMachineSettings,
     private readonly clock: SystemClock,
   ) {}
 
-  list(): Promise<WaitingBox[]> {
-    return this.waitingBoxes.list();
+  list(): Promise<WaitingMachine[]> {
+    return this.waitingMachines.list();
   }
 
-  async listKinds(): Promise<BoxKindOffer[]> {
-    return listBoxKindOffers(await this.joinCommands.find());
+  async listKinds(): Promise<MachineKindOffer[]> {
+    return listMachineKindOffers(await this.joinCommands.find());
   }
 
   async add({
     name,
     kind,
     replacesNode = false,
-  }: AddBoxPayload): Promise<AddedBox> {
+  }: AddMachinePayload): Promise<AddedMachine> {
     assertIsLeader(this.hardware.isLeader, 'adds hardware');
     requireUsableName(name);
     requireFinishedKind(kind);
     const joinUrl = await this.requireJoinCommand();
-    this.requireNotThisBox(name);
+    this.requireNotThisMachine(name);
     await this.requireNodeAsConfirmed(name, replacesNode);
     await this.discardExpired(name);
 
     const code = generateJoinCode();
-    const box = await this.saveWaiting({ name, kind, replacesNode }, code);
-    await this.waitingBoxes.publish();
+    const machine = await this.saveWaiting({ name, kind, replacesNode }, code);
+    await this.waitingMachines.publish();
     this.logger.log(
-      `Box ${name} added as ${kind}${replacesNode ? ', to replace the node of that name' : ''}; its join code works until ${box.expiresAt.toISOString()}.`,
+      `Machine ${name} added as ${kind}${replacesNode ? ', to replace the node of that name' : ''}; its join code works until ${machine.expiresAt.toISOString()}.`,
     );
     return {
-      box: this.waitingBoxes.describe(box),
+      machine: this.waitingMachines.describe(machine),
       code,
       command: composeJoinCommand(joinUrl, code),
     };
@@ -76,17 +76,17 @@ export class BoxesService {
 
   async cancel(id: string): Promise<void> {
     assertIsLeader(this.hardware.isLeader, 'cancels what it added');
-    const box = await this.store.find(id);
-    if (box === null) {
+    const machine = await this.store.find(id);
+    if (machine === null) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
         message:
           'That machine is not waiting: it joined, expired or was cancelled.',
       });
     }
-    await this.waitingBoxes.discard(box);
-    await this.waitingBoxes.publish();
-    this.logger.log(`Box ${box.name} cancelled before it joined.`);
+    await this.waitingMachines.discard(machine);
+    await this.waitingMachines.publish();
+    this.logger.log(`Machine ${machine.name} cancelled before it joined.`);
   }
 
   private async requireJoinCommand(): Promise<string> {
@@ -98,10 +98,10 @@ export class BoxesService {
     });
   }
 
-  private requireNotThisBox(name: string): void {
+  private requireNotThisMachine(name: string): void {
     if (name !== this.settings.ownNodeName) return;
     throw new ConflictException({
-      code: ApiErrorCode.LeadersOwnBox,
+      code: ApiErrorCode.LeadersOwnMachine,
       message: `${name} is this leader itself, which cannot be replaced. Pick another name.`,
     });
   }
@@ -113,7 +113,7 @@ export class BoxesService {
     const hasNode = await this.store.hasNodeNamed(name);
     if (hasNode && !replacesNode) {
       throw new ConflictException({
-        code: ApiErrorCode.BoxNameTaken,
+        code: ApiErrorCode.MachineNameTaken,
         message: `An agent is already named ${name}. Pick another name, or confirm that this machine replaces it.`,
       });
     }
@@ -128,17 +128,17 @@ export class BoxesService {
   private async discardExpired(name: string): Promise<void> {
     const waiting = await this.store.findByName(name);
     if (waiting !== null && hasExpiredUnused(waiting, this.clock.now())) {
-      await this.waitingBoxes.discard(waiting);
+      await this.waitingMachines.discard(waiting);
     }
   }
 
   private async saveWaiting(
-    box: Required<AddBoxPayload>,
+    machine: Required<AddMachinePayload>,
     code: string,
-  ): Promise<WaitingBoxEntity> {
+  ): Promise<WaitingMachineEntity> {
     const createdAt = this.clock.now();
     const saved = await this.store.insert({
-      ...box,
+      ...machine,
       codeHash: hashJoinCode(code),
       createdAt,
       expiresAt: new Date(
@@ -147,14 +147,14 @@ export class BoxesService {
     });
     if (saved !== null) return saved;
     throw new ConflictException({
-      code: ApiErrorCode.BoxAlreadyWaiting,
-      message: `${box.name} is already waiting to join. Cancel it to make a new code.`,
+      code: ApiErrorCode.MachineAlreadyWaiting,
+      message: `${machine.name} is already waiting to join. Cancel it to make a new code.`,
     });
   }
 }
 
 function requireUsableName(name: string): void {
-  const problem = findBoxNameProblem(name);
+  const problem = findMachineNameProblem(name);
   if (problem === null) return;
   throw new BadRequestException({
     code: ApiErrorCode.ValidationFailed,
@@ -162,11 +162,11 @@ function requireUsableName(name: string): void {
   });
 }
 
-function requireFinishedKind(kind: BoxKind): void {
+function requireFinishedKind(kind: MachineKind): void {
   const reason = findUnfinishedReason(kind);
   if (reason === null) return;
   throw new ConflictException({
-    code: ApiErrorCode.BoxKindUnavailable,
+    code: ApiErrorCode.MachineKindUnavailable,
     message: reason,
   });
 }

@@ -8,7 +8,7 @@ import {
   type PendingUpgradeReader,
   type ReleaseSourceReader,
   type UpgradeOutcomeReader,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import { readReleaseSource, verifyWithGpgv } from '@tempestas/release-source';
 import { UPGRADE_UNIT_PACKAGE } from '@tempestas/system-upgrade';
 import { SystemClock } from '../common/clock';

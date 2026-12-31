@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { requestMirrorSync } from '@tempestas/box-upgrade';
+import { requestMirrorSync } from '@tempestas/machine-upgrade';
 import type { SyncNowAccepted } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { SERVER_APP, answerRefusal } from './request-refusals';

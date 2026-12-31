@@ -5,7 +5,7 @@
  *
  * The shapes are declared here rather than imported from the domain library.
  * A migration is a record of a moment; importing today's types would let a
- * later change to them quietly alter what the migration does on a box that has
+ * later change to them quietly alter what the migration does on a controller that has
  * not run it yet.
  */
 interface LegacyPolicy {

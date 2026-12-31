@@ -190,7 +190,7 @@ def test_a_virtual_agent_refuses_relays_it_would_drive_through_a_real_chip(tmp_p
         refuse_real_hardware_in_a_virtual_environment(config, is_simulated=False)
 
 
-# Only the exact name production is real, so a real box misnamed this way fails safe.
+# Only the exact name production is real, so a real machine misnamed this way fails safe.
 def test_a_real_agent_misnamed_prod_refuses_its_gpio(tmp_path):
     config = load(
         write_config(tmp_path, virtual_with_relays("prod") + '[sensor]\nkind = "simulated"\n'), {}

@@ -64,7 +64,7 @@ async function main(): Promise<number> {
       clock: await readThisEnvironmentsClock(environment),
     });
     console.log(
-      `Loaded ${result.header.sourceBox}'s snapshot, ${JSON.stringify(result.rowCounts)}, ` +
+      `Loaded ${result.header.sourceController}'s snapshot, ${JSON.stringify(result.rowCounts)}, ` +
         `shifted ${Math.round(result.shiftedByMs / 1000)} s to now, ` +
         `then migrated forward: ${result.migratedForward.join(', ') || 'nothing pending'}`,
     );

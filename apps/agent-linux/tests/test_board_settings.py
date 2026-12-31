@@ -452,8 +452,8 @@ def save_lines(lines, failsafe):
     return save(gpio={"lines": lines, "failsafe": failsafe})
 
 
-REFUSED_ON_THIS_BOX = {
-    "agent.toml configures the box": lambda bench: (
+REFUSED_ON_THIS_MACHINE = {
+    "agent.toml configures the machine": lambda bench: (
         bench.paths.hand_written_settings_file.write_text("")
     ),
     "no boot partition is mounted": lambda bench: bench.paths.host_mounts_file.write_text(""),
@@ -492,7 +492,7 @@ REFUSED_ON_THIS_BOX = {
 
 class TestRefusalsLeaveTheBootFileAsItWas:
     @pytest.mark.parametrize(
-        "arrange", REFUSED_ON_THIS_BOX.values(), ids=REFUSED_ON_THIS_BOX.keys()
+        "arrange", REFUSED_ON_THIS_MACHINE.values(), ids=REFUSED_ON_THIS_MACHINE.keys()
     )
     def test_refused(self, bench, arrange):
         arrange(bench)

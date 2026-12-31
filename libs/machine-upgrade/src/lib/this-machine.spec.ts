@@ -1,7 +1,11 @@
 import { hostname } from 'node:os';
-import { isLoopbackHost, isThisBoxsAddress, readLanHostName } from './this-box';
+import {
+  isLoopbackHost,
+  isThisMachinesAddress,
+  readLanHostName,
+} from './this-machine';
 
-describe('this box’s names', () => {
+describe('this machine’s names', () => {
   it.each(['localhost', '127.0.0.1', '127.0.1.1', '::1', '[::1]'])(
     'takes %s as loopback',
     (host) => expect(isLoopbackHost(host)).toBe(true),
@@ -12,9 +16,9 @@ describe('this box’s names', () => {
   });
 
   it('knows itself by its host name and its .local name', () => {
-    expect(isThisBoxsAddress(hostname())).toBe(true);
-    expect(isThisBoxsAddress(readLanHostName())).toBe(true);
-    expect(isThisBoxsAddress('mirror.example.net')).toBe(false);
+    expect(isThisMachinesAddress(hostname())).toBe(true);
+    expect(isThisMachinesAddress(readLanHostName())).toBe(true);
+    expect(isThisMachinesAddress('mirror.example.net')).toBe(false);
   });
 
   it('drops any domain from the name it gives the LAN', () => {

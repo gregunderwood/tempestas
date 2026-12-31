@@ -8,7 +8,7 @@ import {
   type PendingUpgradeReader,
   type ReleaseSourceReader,
   type UpgradeOutcomeReader,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import type { ReleaseStatus, UnitFirstUpgrade } from '@tempestas/domain';
 import { Clock } from '../common/clock';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -20,7 +20,7 @@ export const UPGRADE_OUTCOME_READER = Symbol('UPGRADE_OUTCOME_READER');
 export const PENDING_UPGRADE_READER = Symbol('PENDING_UPGRADE_READER');
 export const UPGRADE_UNIT_READER = Symbol('UPGRADE_UNIT_READER');
 
-/** What this box runs and what its apt source offers, read in the background and pushed with the system status. */
+/** What this machine runs and what its apt source offers, read in the background and pushed with the system status. */
 @Injectable()
 export class SystemStatusService implements OnModuleInit {
   private readonly logger = new Logger(SystemStatusService.name);

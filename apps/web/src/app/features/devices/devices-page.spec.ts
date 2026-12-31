@@ -136,7 +136,7 @@ describe('DevicesPage', () => {
     expect(buttons).toContain('Edit');
   });
 
-  it('shows the devices on a follower, but offers no change and says which box to make it on', () => {
+  it('shows the devices on a follower, but offers no change and says which controller to make it on', () => {
     const { page, showStatus } = renderDevicesPage([
       of([device({ isOn: true }), heatTape()]),
     ]);

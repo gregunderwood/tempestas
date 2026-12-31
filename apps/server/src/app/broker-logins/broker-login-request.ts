@@ -6,7 +6,7 @@ export type BrokerLoginKind = 'node' | 'follower';
 export interface BrokerLoginRequest {
   action: BrokerLoginAction;
   kind: BrokerLoginKind;
-  box: string;
+  machine: string;
 }
 
 export type BrokerLoginState =
@@ -19,8 +19,8 @@ export interface BrokerLoginOutcome {
   reason: string;
 }
 
-const BOX_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-const BOX_NAME_CHARACTER_LIMIT = 63;
+const MACHINE_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+const MACHINE_NAME_CHARACTER_LIMIT = 63;
 const RESERVED_NAME_PREFIX = 'tempestas';
 const FOLLOWER_LOGIN_SUFFIX = '-server';
 const REQUEST_ID_PREFIX = 'login-';
@@ -38,23 +38,26 @@ const STATES_THAT_HAND_OVER_A_PASSWORD: readonly BrokerLoginState[] = [
 const LOGIN_EXISTS_REASON = 'already has a login; ask to replace it.';
 const GENERATED_PASSWORD_PATTERN = /^[A-Za-z0-9]{32}$/;
 
-/** Says why the helper would refuse this box's name, or null when it would not. */
-export function findBoxNameProblem(box: string): string | null {
-  if (!BOX_NAME_PATTERN.test(box) || box.length > BOX_NAME_CHARACTER_LIMIT) {
-    return `A name is lower-case letters, digits and -, at most ${BOX_NAME_CHARACTER_LIMIT} characters.`;
+/** Says why the helper would refuse this machine's name, or null when it would not. */
+export function findMachineNameProblem(machine: string): string | null {
+  if (
+    !MACHINE_NAME_PATTERN.test(machine) ||
+    machine.length > MACHINE_NAME_CHARACTER_LIMIT
+  ) {
+    return `A name is lower-case letters, digits and -, at most ${MACHINE_NAME_CHARACTER_LIMIT} characters.`;
   }
-  if (isReservedName(box)) {
+  if (isReservedName(machine)) {
     return `A name may not be or begin with ${RESERVED_NAME_PREFIX}, nor end in ${FOLLOWER_LOGIN_SUFFIX}: the system's own logins use those.`;
   }
   return null;
 }
 
-// The system's own logins and roles all begin with tempestas, and a follower's login is its box's name and -server.
-function isReservedName(box: string): boolean {
+// The system's own logins and roles all begin with tempestas, and a follower's login is its machine's name and -server.
+function isReservedName(machine: string): boolean {
   return (
-    box === RESERVED_NAME_PREFIX ||
-    box.startsWith(`${RESERVED_NAME_PREFIX}-`) ||
-    box.endsWith(FOLLOWER_LOGIN_SUFFIX)
+    machine === RESERVED_NAME_PREFIX ||
+    machine.startsWith(`${RESERVED_NAME_PREFIX}-`) ||
+    machine.endsWith(FOLLOWER_LOGIN_SUFFIX)
   );
 }
 
@@ -66,7 +69,7 @@ export function composeBrokerLoginRequestLine(
   requestId: string,
   request: BrokerLoginRequest,
 ): string {
-  return `${requestId} ${request.action} ${request.kind} ${request.box}\n`;
+  return `${requestId} ${request.action} ${request.kind} ${request.machine}\n`;
 }
 
 /** The helper's status.json, or null when it is not one the helper wrote. */
@@ -98,7 +101,7 @@ export function handsOverPassword(state: BrokerLoginState): boolean {
   return STATES_THAT_HAND_OVER_A_PASSWORD.includes(state);
 }
 
-/** Whether a make was refused only because the box's login is already there. */
+/** Whether a make was refused only because the machine's login is already there. */
 export function isRefusedAsExisting(outcome: BrokerLoginOutcome): boolean {
   return (
     outcome.state === 'refused' &&

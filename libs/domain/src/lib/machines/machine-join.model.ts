@@ -1,33 +1,33 @@
 import type { NodeId } from '../nodes/node.model';
 
-/** What a box is added as; it decides what the join command installs, never how the server treats its node. */
-export enum BoxKind {
+/** What a machine is added as; it decides what the join command installs, never how the server treats its node. */
+export enum MachineKind {
   Agent = 'agent',
   AgentAndWebApp = 'agent-and-web-app',
   Pico = 'pico',
 }
 
-export interface BoxKindOffer {
-  kind: BoxKind;
+export interface MachineKindOffer {
+  kind: MachineKind;
   label: string;
-  /** Null when a box of this kind can be added now. */
+  /** Null when a machine of this kind can be added now. */
   unavailableReason: string | null;
 }
 
-export enum WaitingBoxState {
+export enum WaitingMachineState {
   /** Its code has not been used, and stops working at `expiresAt`. */
   AwaitingCommand = 'awaiting-command',
   /** Its code was exchanged for its broker login, which is removed at `expiresAt` if it has not said hello by then. */
   AwaitingHello = 'awaiting-hello',
 }
 
-/** A box added on the leader that has not joined yet. Every viewer reads it, so it never carries the code. */
-export interface WaitingBox {
+/** A machine added on the leader that has not joined yet. Every viewer reads it, so it never carries the code. */
+export interface WaitingMachine {
   id: string;
   /** The name its node will say hello with. */
   name: NodeId;
-  kind: BoxKind;
-  state: WaitingBoxState;
+  kind: MachineKind;
+  state: WaitingMachineState;
   /** It takes the place of the node that has its name. */
   replacesNode: boolean;
   createdAt: string;
@@ -35,26 +35,26 @@ export interface WaitingBox {
   codeUsedAt: string | null;
 }
 
-export interface WaitingBoxesChanged {
-  boxes: WaitingBox[];
+export interface WaitingMachinesChanged {
+  machines: WaitingMachine[];
 }
 
-export interface AddBoxPayload {
+export interface AddMachinePayload {
   name: string;
-  kind: BoxKind;
-  /** The owner's confirmation that the box takes the place of the node that has this name. */
+  kind: MachineKind;
+  /** The owner's confirmation that the machine takes the place of the node that has this name. */
   replacesNode?: boolean;
 }
 
 /** The one answer that carries the code. */
-export interface AddedBox {
-  box: WaitingBox;
+export interface AddedMachine {
+  machine: WaitingMachine;
   code: string;
-  /** What to paste on the new box, with the code filled in. */
+  /** What to paste on the new machine, with the code filled in. */
   command: string;
 }
 
-export interface JoinBoxPayload {
+export interface JoinMachinePayload {
   code: string;
 }
 
@@ -63,11 +63,11 @@ export interface BrokerCredentials {
   password: string;
 }
 
-/** The one answer that carries the box's broker password: what the box needs to set itself up. */
-export interface JoinedBox {
+/** The one answer that carries the machine's broker password: what the machine needs to set itself up. */
+export interface JoinedMachine {
   nodeId: NodeId;
-  kind: BoxKind;
+  kind: MachineKind;
   mqttUrl: string;
-  /** What the box's agent signs in to the broker with. */
+  /** What the machine's agent signs in to the broker with. */
   nodeLogin: BrokerCredentials;
 }

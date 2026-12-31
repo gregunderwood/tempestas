@@ -122,7 +122,7 @@ describe('resolveEnergised', () => {
   });
 
   it('reads an active-HIGH device the other way round', () => {
-    // BCM 26, the MH light, on the same box as four active-LOW channels.
+    // BCM 26, the MH light, on the same machine as four active-LOW channels.
     expect(resolveEnergised(1, true, 1)).toBe(true);
     expect(resolveEnergised(0, true, 1)).toBe(false);
   });

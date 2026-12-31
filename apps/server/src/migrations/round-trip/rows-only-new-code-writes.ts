@@ -18,6 +18,7 @@ import {
   AddZoneRuleChanges1798600000000,
   HumidityIsOptional1794977000000,
   InitialSchema1788917132521,
+  RenameWaitingBoxesToWaitingMachines1798800000000,
   RuleKindsPerRole1794975900000,
   ScopeReadingDedupeToBoot1788925934987,
 } from '..';
@@ -430,6 +431,24 @@ export const ROWS_ONLY_NEW_CODE_WRITES = new Map<string, RowsOnlyNewCodeWrites>(
             sql: `INSERT INTO node_reboots (id, node_id, ordered_at, host_boot_id_before)
                     VALUES (gen_random_uuid(), $1, $2, $3)`,
             parameters: [NODE_ID, '2026-12-26T12:00:00Z', 'host-boot-1'],
+          },
+        ],
+        revert: REVERTS,
+      },
+    ],
+    [
+      RenameWaitingBoxesToWaitingMachines1798800000000.name,
+      {
+        statements: [
+          {
+            sql: `INSERT INTO waiting_machines (name, kind, created_at, expires_at)
+                    VALUES ($1, $2, $3, $4)`,
+            parameters: [
+              'propagation-pi',
+              'agent',
+              '2026-12-29T12:00:00Z',
+              '2026-12-29T12:15:00Z',
+            ],
           },
         ],
         revert: REVERTS,

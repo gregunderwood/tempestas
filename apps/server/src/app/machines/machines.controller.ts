@@ -11,56 +11,40 @@ import {
   ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
 import type {
-  AddedBox,
-  BoxKindOffer,
-  JoinedBox,
-  WaitingBox,
+  AddedMachine,
+  MachineKindOffer,
+  WaitingMachine,
 } from '@tempestas/domain';
-import { BoxJoinService } from './box-join.service';
-import { BoxesService } from './boxes.service';
-import { AddBoxDto } from './dto/add-box.dto';
-import { JoinBoxDto } from './dto/join-box.dto';
+import { MachinesService } from './machines.service';
+import { AddMachineDto } from './dto/add-machine.dto';
 
-// Far more than anyone pastes, and far too few to search for a code.
-const JOIN_ATTEMPT_LIMIT = { default: { ttl: 60_000, limit: 10 } };
-
-@Controller('boxes')
-export class BoxesController {
+@Controller('machines')
+export class MachinesController {
   // Named, so the HTTP test can build it: vitest emits no decorator metadata.
   constructor(
-    @Inject(BoxesService) private readonly boxes: BoxesService,
-    @Inject(BoxJoinService) private readonly boxJoins: BoxJoinService,
+    @Inject(MachinesService) private readonly machines: MachinesService,
   ) {}
 
   @Get()
-  listWaiting(): Promise<WaitingBox[]> {
-    return this.boxes.list();
+  listWaiting(): Promise<WaitingMachine[]> {
+    return this.machines.list();
   }
 
   @Get('kinds')
-  listKinds(): Promise<BoxKindOffer[]> {
-    return this.boxes.listKinds();
+  listKinds(): Promise<MachineKindOffer[]> {
+    return this.machines.listKinds();
   }
 
   @Post()
   @Header('Cache-Control', 'no-store')
-  add(@Body() box: AddBoxDto): Promise<AddedBox> {
-    return this.boxes.add(box);
+  add(@Body() machine: AddMachineDto): Promise<AddedMachine> {
+    return this.machines.add(machine);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   cancel(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.boxes.cancel(id);
-  }
-
-  @Post('join')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  @Throttle(JOIN_ATTEMPT_LIMIT)
-  join(@Body() request: JoinBoxDto): Promise<JoinedBox> {
-    return this.boxJoins.join(request.code);
+    return this.machines.cancel(id);
   }
 }

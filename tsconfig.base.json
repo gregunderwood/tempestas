@@ -15,7 +15,7 @@
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@tempestas/box-upgrade": ["libs/box-upgrade/src/index.ts"],
+      "@tempestas/machine-upgrade": ["libs/machine-upgrade/src/index.ts"],
       "@tempestas/domain": ["libs/domain/src/index.ts"],
       "@tempestas/release-source": ["libs/release-source/src/index.ts"],
       "@tempestas/system-upgrade": ["libs/system-upgrade/src/index.ts"],

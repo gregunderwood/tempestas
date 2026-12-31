@@ -1,11 +1,11 @@
 import {
-  BoxKind,
+  MachineKind,
   NodeStatus,
-  WaitingBoxState,
-  type AddedBox,
-  type BoxKindOffer,
+  WaitingMachineState,
+  type AddedMachine,
+  type MachineKindOffer,
   type Node,
-  type WaitingBox,
+  type WaitingMachine,
 } from '@tempestas/domain';
 
 export type JoinProgress =
@@ -37,45 +37,47 @@ export const HARDWARE_CHOICES: readonly HardwareChoice[] = [
   },
 ];
 
-const HARDWARE_TYPES: Readonly<Record<BoxKind, HardwareType>> = {
-  [BoxKind.AgentAndWebApp]: 'controller',
-  [BoxKind.Agent]: 'agent',
-  [BoxKind.Pico]: 'agent',
+const HARDWARE_TYPES: Readonly<Record<MachineKind, HardwareType>> = {
+  [MachineKind.AgentAndWebApp]: 'controller',
+  [MachineKind.Agent]: 'agent',
+  [MachineKind.Pico]: 'agent',
 };
 
 export function listOffersOfType(
-  offers: readonly BoxKindOffer[],
+  offers: readonly MachineKindOffer[],
   type: HardwareType,
-): BoxKindOffer[] {
+): MachineKindOffer[] {
   return offers.filter(({ kind }) => HARDWARE_TYPES[kind] === type);
 }
 
 export function findFirstAvailableKind(
-  offers: readonly BoxKindOffer[],
-): BoxKind | null {
+  offers: readonly MachineKindOffer[],
+): MachineKind | null {
   return offers.find(isAvailable)?.kind ?? null;
 }
 
-function isAvailable({ unavailableReason }: BoxKindOffer): boolean {
+function isAvailable({ unavailableReason }: MachineKindOffer): boolean {
   return unavailableReason === null;
 }
 
 /** Why no kind of hardware can be added, or null when one can. */
 export function findNoKindReason(
-  offers: readonly BoxKindOffer[],
+  offers: readonly MachineKindOffer[],
 ): string | null {
   if (offers.some(isAvailable)) return null;
   return offers[0]?.unavailableReason ?? null;
 }
 
-export function describeWaitingBox(box: WaitingBox): string {
-  const time = formatClockTime(box.expiresAt);
-  if (box.state === WaitingBoxState.AwaitingHello) {
-    const cutOff = box.replacesNode ? ` The old ${box.name} is cut off.` : '';
+export function describeWaitingMachine(machine: WaitingMachine): string {
+  const time = formatClockTime(machine.expiresAt);
+  if (machine.state === WaitingMachineState.AwaitingHello) {
+    const cutOff = machine.replacesNode
+      ? ` The old ${machine.name} is cut off.`
+      : '';
     return `Its code was used, and its login is made.${cutOff} Waiting for its first hello: its login is removed if it has not connected by ${time}. If nobody ran its command, cancel it.`;
   }
-  const replaced = box.replacesNode
-    ? ` It replaces the agent ${box.name}, which stays as it is until then.`
+  const replaced = machine.replacesNode
+    ? ` It replaces the agent ${machine.name}, which stays as it is until then.`
     : '';
   return `Waiting for its command to be run.${replaced} Its code works until ${time}.`;
 }
@@ -88,22 +90,24 @@ export function formatClockTime(instant: string): string {
 }
 
 export interface JoinFacts {
-  added: AddedBox;
-  waitingBoxes: readonly WaitingBox[];
+  added: AddedMachine;
+  waitingMachines: readonly WaitingMachine[];
   nodes: readonly Node[];
-  /** Null at first: the answer to Add hardware can arrive before the list that holds the box. */
-  lastListed: WaitingBox | null;
+  /** Null at first: the answer to Add hardware can arrive before the list that holds the machine. */
+  lastListed: WaitingMachine | null;
 }
 
 export function findJoinProgress(facts: JoinFacts): JoinProgress {
-  const { box } = facts.added;
-  const node = facts.nodes.find(({ slug }) => slug === box.name);
-  if (node !== undefined && !box.replacesNode) {
+  const { machine } = facts.added;
+  const node = facts.nodes.find(({ slug }) => slug === machine.name);
+  if (node !== undefined && !machine.replacesNode) {
     return node.status === NodeStatus.Admitted ? 'joined' : 'name-taken';
   }
-  const listed = facts.waitingBoxes.find((waiting) => waiting.id === box.id);
+  const listed = facts.waitingMachines.find(
+    (waiting) => waiting.id === machine.id,
+  );
   if (listed !== undefined) {
-    return listed.state === WaitingBoxState.AwaitingCommand
+    return listed.state === WaitingMachineState.AwaitingCommand
       ? 'awaiting-command'
       : 'awaiting-hello';
   }
@@ -111,16 +115,16 @@ export function findJoinProgress(facts: JoinFacts): JoinProgress {
   return hasReplacementSaidHello(node, facts.lastListed) ? 'joined' : 'ended';
 }
 
-// The old box was cut off when the code was used, so only the new one can have been seen since.
+// The old machine was cut off when the code was used, so only the new one can have been seen since.
 function hasReplacementSaidHello(
   node: Node | undefined,
-  { codeUsedAt }: WaitingBox,
+  { codeUsedAt }: WaitingMachine,
 ): boolean {
   if (!node?.lastSeenAt || codeUsedAt === null) return false;
   return new Date(node.lastSeenAt) > new Date(codeUsedAt);
 }
 
 /** The command without its code, so the page can keep the code on one line. */
-export function readCommandBeforeCode({ command, code }: AddedBox): string {
+export function readCommandBeforeCode({ command, code }: AddedMachine): string {
   return command.slice(0, command.lastIndexOf(code));
 }

@@ -31,8 +31,11 @@ EXIT_JOINED = 0
 EXIT_NOT_JOINED = 1
 EXIT_USAGE = 2
 AGENT_SETTINGS_FILE = Path("/etc/tempestas/agent.env")
-JOIN_PATH = "/api/boxes/join"
-BOX_KIND = "agent"
+JOIN_PATH = "/api/machines/join"
+# A leader released before the machines address knows only this one.
+JOIN_PATH_OF_EARLIER_LEADERS = "/api/boxes/join"
+UNKNOWN_ADDRESS_MESSAGE = f"Cannot POST {JOIN_PATH}"
+MACHINE_KIND = "agent"
 # The leader waits for its broker-login helper before it answers.
 LEADER_ANSWER_TIMEOUT_S = 60
 BROKER_ANSWER_TIMEOUT_S = 10
@@ -52,7 +55,7 @@ class JoinFailure(Exception):
 
 
 @dataclass(frozen=True)
-class BoxLogin:
+class MachineLogin:
     node_id: str
     mqtt_url: str
     username: str
@@ -104,7 +107,7 @@ class PrivateSettingsFile:
         except OSError as error:
             raise JoinFailure(
                 f"this box cannot write {target}: {error.strerror}. The code was not used. "
-                f"{describe_box_state()} {PASTE_AGAIN}"
+                f"{describe_machine_state()} {PASTE_AGAIN}"
             ) from None
         return cls(target, partial, descriptor)
 
@@ -127,31 +130,57 @@ class PrivateSettingsFile:
         self.partial.unlink(missing_ok=True)
 
 
-def exchange_code(leader_url: str, code: str) -> BoxLogin:
+class LeaderRefusal(Exception):
+    def __init__(self, status: int, message: str | None):
+        super().__init__(status)
+        self.status = status
+        self.message = message
+
+    def is_unknown_address(self) -> bool:
+        return self.status == http.HTTPStatus.NOT_FOUND and self.message == UNKNOWN_ADDRESS_MESSAGE
+
+
+def exchange_code(leader_url: str, code: str) -> MachineLogin:
+    try:
+        return read_login(post_code_to_a_known_address(leader_url, code))
+    except LeaderRefusal as refusal:
+        raise JoinFailure(describe_refusal(refusal)) from None
+
+
+# Any other refusal may have read the code, so only an unknown address is worth the older one.
+def post_code_to_a_known_address(leader_url: str, code: str) -> bytes:
+    try:
+        return post_code(leader_url, JOIN_PATH, code)
+    except LeaderRefusal as refusal:
+        if not refusal.is_unknown_address():
+            raise
+    return post_code(leader_url, JOIN_PATH_OF_EARLIER_LEADERS, code)
+
+
+def post_code(leader_url: str, join_path: str, code: str) -> bytes:
     request = urllib.request.Request(
-        f"{leader_url.rstrip('/')}{JOIN_PATH}",
+        f"{leader_url.rstrip('/')}{join_path}",
         data=json.dumps({"code": code}).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=LEADER_ANSWER_TIMEOUT_S) as response:
-            answer = response.read(LONGEST_ANSWER_BYTES)
+            return response.read(LONGEST_ANSWER_BYTES)
     except urllib.error.HTTPError as refusal:
-        raise JoinFailure(describe_refusal(refusal)) from None
+        raise LeaderRefusal(refusal.code, read_refusal_message(refusal)) from None
     except urllib.error.URLError as error:
         raise JoinFailure(describe_no_answer(leader_url, error.reason)) from None
     except (OSError, http.client.HTTPException) as error:
         raise JoinFailure(describe_lost_answer(leader_url, error)) from None
-    return read_login(answer)
 
 
-def describe_refusal(refusal: urllib.error.HTTPError) -> str:
-    reason = read_refusal_reason(refusal)
-    return f"{describe_box_state()} {reason} {choose_next_step(refusal.code)}"
+def describe_refusal(refusal: LeaderRefusal) -> str:
+    reason = refusal.message or f"The leader answered {refusal.status}."
+    return f"{describe_machine_state()} {reason} {choose_next_step(refusal.status)}"
 
 
-def describe_box_state() -> str:
+def describe_machine_state() -> str:
     if AGENT_SETTINGS_FILE.exists():
         return "This box keeps the login it had before."
     return "This box has the agent installed, but no login, so the agent does not run."
@@ -167,58 +196,57 @@ def choose_next_step(status: int) -> str:
     return next_steps.get(status, f"{PASTE_AGAIN} If the code is refused then, make a new one.")
 
 
-def read_refusal_reason(refusal: urllib.error.HTTPError) -> str:
-    fallback = f"The leader answered {refusal.code}."
+def read_refusal_message(refusal: urllib.error.HTTPError) -> str | None:
     try:
         message = json.loads(refusal.read(LONGEST_ANSWER_BYTES))["message"]
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
-        return fallback
-    return UNPRINTABLE_CHARACTERS.sub("", message) if isinstance(message, str) else fallback
+        return None
+    return UNPRINTABLE_CHARACTERS.sub("", message) if isinstance(message, str) else None
 
 
 def describe_no_answer(leader_url: str, reason: object) -> str:
     return (
         f"the leader does not answer at {leader_url} ({reason}). The code was not used. "
-        f"{describe_box_state()} Check that the leader is on. {PASTE_AGAIN}"
+        f"{describe_machine_state()} Check that the leader is on. {PASTE_AGAIN}"
     )
 
 
 def describe_lost_answer(leader_url: str, error: Exception) -> str:
     return (
         f"the leader at {leader_url} was sent the code, but its answer did not arrive "
-        f"({type(error).__name__}). {describe_box_state()} {PASTE_AGAIN} "
+        f"({type(error).__name__}). {describe_machine_state()} {PASTE_AGAIN} "
         "If the code is refused then, cancel this box on the leader's Hardware page and make a new "
         "one."
     )
 
 
 # Never says what the answer held: it carries the password.
-def read_login(answer: bytes) -> BoxLogin:
+def read_login(answer: bytes) -> MachineLogin:
     try:
-        joined_box = json.loads(answer)
-        login = BoxLogin(
-            node_id=joined_box["nodeId"],
-            mqtt_url=joined_box["mqttUrl"],
-            username=joined_box["nodeLogin"]["username"],
-            password=joined_box["nodeLogin"]["password"],
+        joined_machine = json.loads(answer)
+        login = MachineLogin(
+            node_id=joined_machine["nodeId"],
+            mqtt_url=joined_machine["mqttUrl"],
+            username=joined_machine["nodeLogin"]["username"],
+            password=joined_machine["nodeLogin"]["password"],
         )
-        is_usable = joined_box["kind"] == BOX_KIND and is_plain(login)
+        is_usable = joined_machine["kind"] == MACHINE_KIND and is_plain(login)
     except (ValueError, KeyError, TypeError):
         is_usable = False
     if not is_usable:
         raise JoinFailure(
             "the leader's answer is not one this version of the agent understands. "
-            f"The code is used. {describe_box_state()} Update the leader. {CANCEL_FIRST}"
+            f"The code is used. {describe_machine_state()} Update the leader. {CANCEL_FIRST}"
         )
     return login
 
 
-def is_plain(login: BoxLogin) -> bool:
+def is_plain(login: MachineLogin) -> bool:
     values = (login.node_id, login.mqtt_url, login.username, login.password)
     return all(PLAIN_SETTING_VALUE.fullmatch(value) for value in values)
 
 
-def compose_agent_settings(login: BoxLogin) -> str:
+def compose_agent_settings(login: MachineLogin) -> str:
     return (
         f"TEMPESTAS_NODE_ID={login.node_id}\n"
         f"MQTT_URL={login.mqtt_url}\n"
@@ -227,9 +255,9 @@ def compose_agent_settings(login: BoxLogin) -> str:
     )
 
 
-def say_how_the_broker_answered(login: BoxLogin) -> None:
+def say_how_the_broker_answered(login: MachineLogin) -> None:
     broker = MqttConfig(login.mqtt_url, login.username, login.password)
-    if clear_what_the_old_box_left(login.node_id, broker):
+    if clear_what_the_old_machine_left(login.node_id, broker):
         print("The broker took the login.")
         return
     print(
@@ -240,7 +268,7 @@ def say_how_the_broker_answered(login: BoxLogin) -> None:
     )
 
 
-def clear_what_the_old_box_left(
+def clear_what_the_old_machine_left(
     node_id: str,
     broker: MqttConfig,
     make_client: Callable[[str], mqtt.Client] | None = None,

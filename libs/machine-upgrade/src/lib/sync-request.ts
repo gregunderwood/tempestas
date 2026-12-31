@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { ApiErrorCode } from '@tempestas/domain';
 import { readMirrorHost } from '@tempestas/release-source';
-import type { BoxSettings } from './box-settings';
+import type { MachineSettings } from './machine-settings';
 import {
   describeError,
   isPresent,
@@ -17,7 +17,7 @@ import {
   RequestRefusal,
 } from './request-refusal';
 import type { RequestingApp } from './requesting-app';
-import { isThisBoxsAddress } from './this-box';
+import { isThisMachinesAddress } from './this-machine';
 
 const SYNC_REQUEST_FILE = 'request';
 
@@ -41,7 +41,7 @@ const MIRROR_UNIT_LINKS = [
 ];
 
 type SyncSettings = Pick<
-  BoxSettings,
+  MachineSettings,
   'aptSourceFile' | 'syncRequestFolder' | 'unitLinksFolder'
 >;
 
@@ -50,7 +50,7 @@ export function requestMirrorSync(
   settings: SyncSettings,
   app: RequestingApp,
 ): void {
-  requireSourceOnThisBoxsMirror(settings.aptSourceFile);
+  requireSourceOnThisMachinesMirror(settings.aptSourceFile);
   const requestFolder = settings.syncRequestFolder;
   if (!existsSync(requestFolder)) {
     throw refuseAsUnavailable(
@@ -68,15 +68,15 @@ export function requestMirrorSync(
   leaveSyncRequest(requestFolder, app);
 }
 
-// A joining box may run a mirror of its own, but apt there reads the leader's, which only the leader can sync.
-function requireSourceOnThisBoxsMirror(sourceFile: string): void {
+// A joining machine may run a mirror of its own, but apt there reads the leader's, which only the leader can sync.
+function requireSourceOnThisMachinesMirror(sourceFile: string): void {
   const mirrorHost = readMirrorHost(readTextOrEmpty(sourceFile));
   if (mirrorHost === null) {
     throw refuseAsUnavailable(
       `apt on this machine reads no tempestas mirror, as ${sourceFile} names none, so Sync now has nothing to sync.`,
     );
   }
-  if (!isThisBoxsAddress(mirrorHost)) {
+  if (!isThisMachinesAddress(mirrorHost)) {
     throw refuseAsUnavailable(
       `apt on this machine reads releases from the mirror on ${mirrorHost}, not its own: ask for Sync now there.`,
     );

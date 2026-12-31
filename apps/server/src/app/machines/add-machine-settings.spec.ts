@@ -1,4 +1,7 @@
-import { buildLanBrokerUrl, resolveLifetimeSeconds } from './add-box-settings';
+import {
+  buildLanBrokerUrl,
+  resolveLifetimeSeconds,
+} from './add-machine-settings';
 
 describe('Add hardware settings', () => {
   it.each([
@@ -13,7 +16,7 @@ describe('Add hardware settings', () => {
     expect(resolveLifetimeSeconds(configured)).toBe(seconds);
   });
 
-  it('gives a new box an address it can reach, without the server’s own login', () => {
+  it('gives a new machine an address it can reach, without the server’s own login', () => {
     expect(
       buildLanBrokerUrl('mqtt://server:secret@127.0.0.1:1883', 'leader.local'),
     ).toBe('mqtt://leader.local:1883');

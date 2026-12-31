@@ -50,7 +50,7 @@ describe('createEnvironmentClock', () => {
     expect(clock.now().getTime()).toBeGreaterThanOrEqual(WORLD_TIME.getTime());
   });
 
-  // Command lifetimes, heartbeat timeouts and stale windows are safety code on a real box.
+  // Command lifetimes, heartbeat timeouts and stale windows are safety code on a real controller.
   it('refuses a clock setting on a production server, without ever reading it', async () => {
     const readWorldClockAt = vi.fn(answerWithWorldTime);
     await expect(
@@ -87,7 +87,7 @@ describe('environmentClockProvider', () => {
     );
   }
 
-  // An unset environment is production, so a box configured before environments existed refuses too.
+  // An unset environment is production, so a controller configured before environments existed refuses too.
   it.each<Record<string, string>>([
     {},
     { TEMPESTAS_ENVIRONMENT: 'production' },

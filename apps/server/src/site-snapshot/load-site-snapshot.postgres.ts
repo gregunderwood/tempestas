@@ -9,6 +9,7 @@ import {
   ROWS_PER_INSERT,
   SnapshotLoadRefused,
   loadSiteSnapshot,
+  type FormatOneHeader,
   type SiteSnapshotLoadResult,
 } from './load-site-snapshot';
 import {
@@ -163,7 +164,7 @@ async function takeSnapshotOfOneReading(
     await exportSiteSnapshot(
       source,
       {
-        sourceBox: 'upgraded',
+        sourceController: 'upgraded',
         serverVersion: null,
         historyDays: 14,
         clock: new FixedClock(LOADED_AT),
@@ -210,6 +211,26 @@ describe('loadSiteSnapshot on Postgres', () => {
       ),
     ).toEqual(result.rowCounts);
     expect(result.rowCounts['sensor_readings']).toBeGreaterThan(0);
+  });
+
+  it('loads a file in the first format as completely', async () => {
+    const formatOneSample = withHeaderChanged(
+      ({ sourceController, ...header }) => {
+        const formatOneHeader: FormatOneHeader = {
+          ...header,
+          schemaVersion: 1,
+          sourceBox: sourceController,
+        };
+        return formatOneHeader as unknown as SiteSnapshotHeader;
+      },
+    );
+
+    const result = await load(createFreshDatabase(), formatOneSample);
+
+    expect(result.header.sourceController).toBe('sample-site');
+    expect(result.rowCounts).toEqual(
+      (await load(createFreshDatabase())).rowCounts,
+    );
   });
 
   it('keeps nodes admitted, so no hello has to be caught, but offline until their agents speak', async () => {
