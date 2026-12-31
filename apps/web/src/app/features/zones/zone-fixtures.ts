@@ -99,6 +99,7 @@ export function node(slug: string, zoneId: string | null): Node {
     displayName: slug,
     location: null,
     kind: NodeKind.RaspberryPi,
+    isController: false,
     status: NodeStatus.Admitted,
     online: true,
     lastSeenAt: null,

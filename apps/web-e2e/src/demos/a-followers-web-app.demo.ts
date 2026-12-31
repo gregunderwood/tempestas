@@ -9,7 +9,7 @@ const leaderName = process.env[LEADER_VARIABLE] ?? '';
 test.beforeEach(() => {
   if (!leaderName) {
     throw new Error(
-      `set ${LEADER_VARIABLE} to the name of the box this one follows, as its pages say it`,
+      `set ${LEADER_VARIABLE} to the name of the controller this one follows, as its pages say it`,
     );
   }
 });

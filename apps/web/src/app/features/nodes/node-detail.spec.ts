@@ -394,7 +394,7 @@ describe('NodeDetail zone', () => {
     });
 
     expect(findZoneCard(page).textContent).toContain(
-      'The zones, nodes or relays are not up to date, so Change zone waits for them.',
+      'The zones, agents or relays are not up to date, so Change zone waits for them.',
     );
     expect(findChangeZoneButton(page).disabled).toBe(true);
   });
@@ -411,7 +411,7 @@ describe('NodeDetail zone', () => {
 
     expect(findChangeZoneButton(page).disabled).toBe(true);
     expect(findZoneCard(page).textContent).toContain(
-      'The zones, nodes or relays are not up to date, so Change zone waits for them.',
+      'The zones, agents or relays are not up to date, so Change zone waits for them.',
     );
   });
 
@@ -431,7 +431,7 @@ describe('NodeDetail zone', () => {
     expect(page.textContent).not.toContain('Calibrate on the Sensors page');
     expect(findZoneCard(page).textContent).toContain('In Greenhouse');
     expect(findZoneCard(page).textContent).toContain(
-      'Only the leader moves a node between zones.',
+      'Only the leader moves an agent between zones.',
     );
     expect(findZoneCard(page).textContent).not.toContain('Change zone');
   });
@@ -496,7 +496,7 @@ describe('NodeDetail', () => {
       sendNodeConfiguration,
     });
 
-    clickButton(page, 'Send to node');
+    clickButton(page, 'Send to agent');
     await TestBed.inject(ApplicationRef).whenStable();
     clickButton(page, 'Send');
 
@@ -596,7 +596,7 @@ describe('NodeDetail', () => {
 
   async function confirmConfiguration(page: HTMLElement): Promise<void> {
     const appRef = TestBed.inject(ApplicationRef);
-    clickButton(page, 'Send to node');
+    clickButton(page, 'Send to agent');
     await appRef.whenStable();
     clickButton(page, 'Send');
     await appRef.whenStable();
@@ -641,7 +641,7 @@ describe('NodeDetail', () => {
     await TestBed.inject(ApplicationRef).whenStable();
 
     expect(page.textContent).not.toContain('Sending…');
-    expect(page.textContent).toContain('Send to node');
+    expect(page.textContent).toContain('Send to agent');
   });
 
   it('shows the configuration read-only on a follower', async () => {
@@ -652,7 +652,7 @@ describe('NodeDetail', () => {
     realtime.status.set({ isLeading: false } as SystemStatus);
     await TestBed.inject(ApplicationRef).whenStable();
 
-    expect(page.textContent).not.toContain('Send to node');
+    expect(page.textContent).not.toContain('Send to agent');
     expect(page.textContent).not.toContain('Edit sensor');
   });
 
@@ -713,7 +713,7 @@ describe('NodeDetail', () => {
     });
     expect(TestBed.inject(PageHeading).text()).toEqual({
       heading: 'Greenhouse Pi',
-      subtitle: 'elantris · rpi · offline',
+      subtitle: 'Agent · elantris · rpi · offline',
     });
   });
 
@@ -722,7 +722,7 @@ describe('NodeDetail', () => {
     pushNode(realtime, node({ displayName: 'Greenhouse Pi', online: false }));
     TestBed.tick();
     expect(TestBed.inject(PageHeading).text().subtitle).toBe(
-      'elantris · rpi · offline',
+      'Agent · elantris · rpi · offline',
     );
   });
 
@@ -917,7 +917,7 @@ describe('NodeDetail', () => {
 
   it('says so plainly when the node has never reported', () => {
     expect(renderNodeDetail({ latest: [] }).textContent).toContain(
-      'No readings from this node',
+      'No readings from this agent',
     );
   });
 

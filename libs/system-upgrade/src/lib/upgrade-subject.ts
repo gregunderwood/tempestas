@@ -9,7 +9,7 @@ export interface UpgradeSubject {
 }
 
 const BOX_NEVER_TAKEN_REASON =
-  'The upgrade unit never took the request, so nothing was installed. Check that tempestas-upgrade.path is running on this box.';
+  'The upgrade unit never took the request, so nothing was installed. Check that tempestas-upgrade.path is running on this machine.';
 
 export const LEADER_UPGRADE_SUBJECT: UpgradeSubject = {
   packageName: 'tempestas-server',
@@ -23,7 +23,7 @@ export const PACKAGED_HUB_UPGRADE_SUBJECT: UpgradeSubject = {
   app: 'the hub',
   installer: 'the upgrade unit',
   neverTakenReason:
-    'The upgrade unit has not said that it took the request. Check that tempestas-upgrade.path is running on this box.',
+    'The upgrade unit has not said that it took the request. Check that tempestas-upgrade.path is running on this machine.',
 };
 
 export const CONTAINER_HUB_UPGRADE_SUBJECT: UpgradeSubject = {

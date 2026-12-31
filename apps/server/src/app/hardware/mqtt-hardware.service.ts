@@ -216,7 +216,7 @@ export class MqttHardwareService
   }
 
   async sendUpdate(nodeId: NodeId, order: UpdateOrder): Promise<void> {
-    this.refuseIfFollower('update a node');
+    this.refuseIfFollower('update an agent');
     const payload = buildUpdate(
       { nodeId, now: this.clock.now() },
       this.controllerId,
@@ -231,7 +231,7 @@ export class MqttHardwareService
   }
 
   async sendNodeConfig(nodeId: NodeId, order: NodeConfigOrder): Promise<void> {
-    this.refuseIfFollower('configure a node');
+    this.refuseIfFollower('configure an agent');
     const payload = buildNodeConfig(
       { nodeId, now: this.clock.now() },
       this.controllerId,
@@ -246,7 +246,7 @@ export class MqttHardwareService
   }
 
   async sendReboot(nodeId: NodeId, orderId: string): Promise<void> {
-    this.refuseIfFollower('reboot a node');
+    this.refuseIfFollower('reboot an agent');
     const payload = buildReboot(
       { nodeId, now: this.clock.now() },
       this.controllerId,
@@ -503,13 +503,13 @@ export class MqttHardwareService
     if (this.nodesFromAnotherEnvironment.has(nodeId)) {
       throw new HardwareError(
         ApiErrorCode.NodeFromAnotherEnvironment,
-        `Node "${nodeId}" said hello from another environment than this server's "${this.environment.name}", so nothing is sent to it`,
+        `Agent "${nodeId}" said hello from another environment than this server's "${this.environment.name}", so nothing is sent to it`,
       );
     }
     if (this.nodesHelloedFromThisEnvironment.has(nodeId)) return;
     throw new HardwareError(
       ApiErrorCode.NodeAwaitingHello,
-      `Node "${nodeId}" has not said hello as "${this.environment.name}" since this server started, so it is sent no command until it does`,
+      `Agent "${nodeId}" has not said hello as "${this.environment.name}" since this server started, so it is sent no command until it does`,
     );
   }
 
@@ -526,7 +526,7 @@ export class MqttHardwareService
     if (this.isOnlineByNode.get(nodeId) !== false) return;
     throw new HardwareError(
       ApiErrorCode.NodeOffline,
-      `Node "${nodeId}" is offline; its last will has fired`,
+      `Agent "${nodeId}" is offline; its last will has fired`,
     );
   }
 
@@ -541,7 +541,7 @@ export class MqttHardwareService
         reject(
           new HardwareError(
             ApiErrorCode.HardwareUnreachable,
-            `Node "${nodeId}" did not acknowledge command ${id} within ${COMMAND_TIMEOUT_MS}ms`,
+            `Agent "${nodeId}" did not acknowledge command ${id} within ${COMMAND_TIMEOUT_MS}ms`,
           ),
         );
       }, COMMAND_TIMEOUT_MS);

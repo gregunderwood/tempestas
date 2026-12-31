@@ -160,8 +160,8 @@ interface PendingReboot extends NodeRebootRequest {
                 </ul>
               }
               <p class="caution">
-                If tempestas itself runs on this box, this page, the server and
-                the broker stop with it, and every other node has no leader
+                If tempestas itself runs on this machine, this page, the server
+                and the broker stop with it, and every other agent has no leader
                 until it is back. Each holds its relays as they are, on or off,
                 for its own hold time of up to {{ longestHoldTime }}, and then
                 puts them at their cut-off state.

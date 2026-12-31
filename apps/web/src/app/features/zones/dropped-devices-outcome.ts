@@ -21,7 +21,7 @@ import { describeOutcome, labelDroppedDevice } from './dropped-device-words';
       @if (hasUnconfirmed()) {
         <p class="unconfirmed">
           Go and check each device that is not confirmed off. The zone's card
-          names it only while it is on or its box is offline.
+          names it only while it is on or its agent is offline.
         </p>
       }
       <p>

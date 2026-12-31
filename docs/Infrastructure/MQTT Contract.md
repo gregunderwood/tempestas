@@ -81,7 +81,7 @@ sensibly without it, because a node on the previous minor will not send it. That
 promise of a minor; break it and the bump was a major.
 
 Each agent reports `agentName` (`agent-linux`, `agent-micropython`) and an `agentVersion` of
-`<major>.<minor>.<patch>`, and declares `contractMinor` in its capabilities. The Nodes page shows a
+`<major>.<minor>.<patch>`, and declares `contractMinor` in its capabilities. The Hardware page shows a
 node whose minor differs from the server's as behind or ahead; it does not degrade health.
 
 An agent's minor says what it accepts, not what its mirror knows. It raises its minor only once it

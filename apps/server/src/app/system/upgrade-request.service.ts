@@ -205,7 +205,7 @@ export class UpgradeRequestService {
     if (available?.version !== release) {
       throw new ConflictException({
         code: ApiErrorCode.UpgradeUnitTooOld,
-        message: `This box's upgrade unit predates release requests, so it can move only to the release its source offers, ${available?.version ?? 'which is not known yet'}, not ${release}.`,
+        message: `This controller's upgrade unit predates release requests, so it can move only to the release its source offers, ${available?.version ?? 'which is not known yet'}, not ${release}.`,
       });
     }
     const unitVersion = available.packages.find(
@@ -214,7 +214,7 @@ export class UpgradeRequestService {
     if (!isRequestablePackageVersion(unitVersion)) {
       throw new ServiceUnavailableException({
         code: ApiErrorCode.UpgradeUnavailable,
-        message: `This box's upgrade unit predates release requests, and its source lists no ${UPGRADE_UNIT_PACKAGE} for ${release} to upgrade it with.`,
+        message: `This controller's upgrade unit predates release requests, and its source lists no ${UPGRADE_UNIT_PACKAGE} for ${release} to upgrade it with.`,
       });
     }
     return unitVersion;

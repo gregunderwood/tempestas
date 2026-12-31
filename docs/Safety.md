@@ -729,7 +729,7 @@ journal and `/var/log` after a run.
 
 ## Join codes
 
-[Add box](Web%20App.md#adding-a-machine) makes a one-time code on the leader, and a new machine exchanges
+[Add hardware](Web%20App.md#adding-a-machine) makes a one-time code on the leader, and a new machine exchanges
 it at `POST /api/boxes/join` for its own broker login. A stranger who got a login could publish as
 that machine, so:
 

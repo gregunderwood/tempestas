@@ -314,7 +314,7 @@ describe('readReleaseSource', () => {
     expect(reading).toEqual({
       sourceUri: null,
       available: null,
-      problem: `this box has no tempestas apt source at ${SOURCE_FILE}.`,
+      problem: `this machine has no tempestas apt source at ${SOURCE_FILE}.`,
       mirrorSync: null,
     });
   });

@@ -41,6 +41,7 @@ import {
   type SegmentStats,
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
+import { labelHardware } from '../../shared/hardware-kind';
 import { PageHeading } from '../../core/page-heading';
 import { RealtimeService } from '../../core/realtime.service';
 import { injectLiveDevices } from '../../core/live-devices';
@@ -166,7 +167,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
   const reachability = node.online ? 'online' : 'offline';
   return {
     heading: node.displayName,
-    subtitle: `${slug} · ${node.kind} · ${reachability}`,
+    subtitle: `${labelHardware(node)} · ${slug} · ${node.kind} · ${reachability}`,
   };
 }
 
@@ -186,7 +187,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <nav class="crumb"><a routerLink="/nodes">← All nodes</a></nav>
+    <nav class="crumb"><a routerLink="/nodes">← All hardware</a></nav>
     <temp-follower-notice />
 
     <mat-card appearance="outlined">
@@ -253,7 +254,7 @@ function describeNodeHeading(slug: string, node: Node | null) {
             </p>
           </section>
         } @empty {
-          <p>No readings from this node.</p>
+          <p>No readings from this agent.</p>
         }
       </mat-card-content>
     </mat-card>
@@ -273,14 +274,14 @@ function describeNodeHeading(slug: string, node: Node | null) {
             </p>
           }
           @if (isFollower()) {
-            <p class="sub">Only the leader moves a node between zones.</p>
+            <p class="sub">Only the leader moves an agent between zones.</p>
           } @else if (hasNoZoneToChoose()) {
             <p class="sub">
               Create a zone on the <a routerLink="/zones">zones page</a> first.
             </p>
           } @else if (haveZoneSourcesFallenBehind()) {
             <p class="sub">
-              The zones, nodes or relays are not up to date, so Change zone
+              The zones, agents or relays are not up to date, so Change zone
               waits for them.
             </p>
           }

@@ -64,7 +64,7 @@ walkthrough({
         waitFor(statusOf('North greenhouse'), '0.4.0 available'),
         emphasis(sitesList),
         caption(
-          'A site a release behind, with the release its box can install.',
+          'A site a release behind, with the release its controller can install.',
         ),
         emphasis(statusOf('North greenhouse')),
         caption('A leader too old to say whether a release is waiting.'),

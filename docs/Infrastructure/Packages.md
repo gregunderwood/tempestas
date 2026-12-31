@@ -12,9 +12,9 @@ which brings a machine's WiFi back after an outage and which the agent and the s
 ([Network Watchdog](Network%20Watchdog.md)), and **`tempestas-archive-keyring`**,
 the release key's public half, which the others depend on; [Releases](Releases.md) builds and signs them. A machine installs them from a release's files, or
 with plain apt from the [Apt Mirror](Apt%20Mirror.md). Still to come: Linux nodes updating through
-apt from the Nodes page.
+apt from the Hardware page.
 
-Until that last one, a packaged node cannot be updated from the Nodes page. It refuses a bundle with
+Until that last one, a packaged node cannot be updated from the Hardware page. It refuses a bundle with
 `failed`: "this agent was installed from a package, so it updates through apt, not a bundle".
 elantris and patji still run the hand-deployed agent from
 [Linux Agent, Deployment](Linux%20Agent.md#deployment) until they move onto the package.
@@ -25,7 +25,7 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-agent-deb.sh](../../tools/check-agent-deb.sh) — installs it in clean bookworm and trixie containers, then removes it
 - [../../tools/build-server-deb.sh](../../tools/build-server-deb.sh) — builds `tempestas-server_<version>_<arm64|amd64>.deb`
 - [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — boots trixie with systemd in Docker and takes the amd64 build through install, reconfigure, update, refusals and removal
-- [../../tools/check-join-command.sh](../../tools/check-join-command.sh) — installs a leader from the packages and joins clean machines to it with nothing but the command Add box shows
+- [../../tools/check-join-command.sh](../../tools/check-join-command.sh) — installs a leader from the packages and joins clean machines to it with nothing but the command Add hardware shows
 - [../../tools/check-settings-survive-upgrade.sh](../../tools/check-settings-survive-upgrade.sh) — installs a controller from the newest release and upgrades it to this checkout, which must keep every setting, and fails on an install message that says box. The Gate workflow runs only its `fresh-install`; run its `upgrade` by hand for a packaging change that should keep every setting, as it also fails on one changed on purpose
 - [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — installs a new system with its mirror, and a machine that joins it, and checks where apt reads releases from
 - [../../tools/build-hub-deb.sh](../../tools/build-hub-deb.sh) — builds `tempestas-hub_<version>_<arm64|amd64>.deb`, stamped with the hub–site contract range it serves
@@ -76,7 +76,7 @@ board has them. It creates `/etc/tempestas` (`0750 root:tempestas`) only if it i
 a leader's already holds `server.env` with its own owner and mode. It then enables and restarts the
 unit, and still succeeds when the agent will not start, so a broken version installed by an apt
 update can be rolled back ([Linux Agent](Linux%20Agent.md#through-apt)). Only an update ordered from
-the Nodes page rolls back: a broken version installed by hand stays installed and stopped, and the
+the Hardware page rolls back: a broken version installed by hand stays installed and stopped, and the
 install says so.
 
 - **The package never writes `agent.toml`, and the agent starts bare without one.** Its name and
@@ -156,7 +156,7 @@ server's install, so the agent runs bare with no further step. Its `TEMPESTAS_NO
 
 #### Joining with one command
 
-[Add box](../Web%20App.md#adding-a-machine) on the leader makes one line to paste on a new machine that runs
+[Add hardware](../Web%20App.md#adding-a-machine) on the leader makes one line to paste on a new machine that runs
 Raspberry Pi OS Lite or Debian and is on the leader's LAN:
 
 ```bash
@@ -193,7 +193,7 @@ sudo apt-get purge tempestas-agent
 sudo rm -f /etc/tempestas/agent.env /etc/tempestas/agent.toml
 ```
 
-If the leader still has a node of that name, Add box asks to confirm that this machine
+If the leader still has a node of that name, Add hardware asks to confirm that this machine
 [replaces it](Nodes.md#replacing-a-machine).
 
 **A leader** holds the whole system's database and history, so give it up only on purpose. Reflashing
@@ -308,7 +308,7 @@ system's broker URL and this server's broker username and password. It stops and
 machine's broker once the server follows. A join to this machine's own broker, `mqtt://127.0.0.1:1883`,
 changes nothing and asks for the URL again, since that broker runs only while the controller leads.
 It points apt at the leader's mirror, on the broker URL's host, when the machine has no tempestas
-source yet and that mirror answers; otherwise it prints the source to write. Add box cannot add a follower yet
+source yet and that mirror answers; otherwise it prints the source to write. Add hardware cannot add a follower yet
 ([#428](https://github.com/gregunderwood/tempestas/issues/428)), so make its login on the leader.
 The role is made once per system, by these lines or by the leader's
 [broker-login helper](#making-a-machines-login-while-the-leader-runs), so for a later follower skip
@@ -373,7 +373,7 @@ ANSWERS
 
 Only root can make a broker login, because only root can read the admin login in
 `/etc/tempestas/broker-admin.options`. So the package ships a narrow root helper, shaped like
-the [upgrade unit](Upgrades.md), that the running leader asks. [Add box](../Web%20App.md#adding-a-machine) calls it, through the
+the [upgrade unit](Upgrades.md), that the running leader asks. [Add hardware](../Web%20App.md#adding-a-machine) calls it, through the
 server's `BrokerLoginRequestService`, when a new machine exchanges its one-time code; see
 [Join codes](../Safety.md#join-codes).
 

@@ -147,7 +147,7 @@ export function buildAppliedWithBurnerNotConfirmedOff(
         deviceName: BURNER_NAME,
         role: DeviceRole.Co2Generator,
         outcome: 'not-confirmed-off',
-        reason: `Node "${NODE_SLUG}" is offline; its last will has fired`,
+        reason: `Agent "${NODE_SLUG}" is offline; its last will has fired`,
       },
     ],
   };

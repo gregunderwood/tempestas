@@ -30,7 +30,7 @@ export function buildAFollowersWebAppScenes(names: FollowerNames): Scene[] {
 function buildDashboardScene({ boxName, leaderName }: FollowerNames): Scene {
   return scene(
     `${boxName} follows ${leaderName}`,
-    'A second box keeps its own copy of the history and shows the system.',
+    'A second controller keeps its own copy of the history and shows the system.',
     [
       waitFor(headline, `Following ${leaderName}`),
       caption(
@@ -80,17 +80,17 @@ function buildDevicesScene({ leaderName }: FollowerNames): Scene {
 
 function buildNodesScene({ boxName, leaderName }: FollowerNames): Scene {
   return scene(
-    'The nodes, to look at',
-    'Which boxes are in the system, and what each one runs.',
+    'The hardware, to look at',
+    'Which controllers and agents are in the system, and what each one runs.',
     [
       click(linkTo('/nodes'), { navigates: true }),
       waitFor(followerNotice, leaderName),
-      caption(`Nodes are admitted and disabled on ${leaderName}, not here.`),
+      caption(`Agents are admitted and disabled on ${leaderName}, not here.`),
       emphasis(cards),
       click(linkTo(`/nodes/${boxName}`), { navigates: true }),
       waitFor(followerNotice, leaderName),
       caption(
-        'A node’s own page still shows its zone, but moving it is left to the leader.',
+        'Its own page still shows its zone, but moving it is left to the leader.',
       ),
       emphasis(zoneCard),
       caption(

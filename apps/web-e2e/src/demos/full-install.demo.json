@@ -7,8 +7,8 @@
       "clips": ["terminal/install-first-controller"]
     },
     {
-      "card": "Admit the box, its sensor and the greenhouse zone",
-      "narration": "Open the web app on the box. Admit its agent, choose the sensor it reads, and send the configuration. The box accepts it, and readings start. A zone is the space the rules look after. Create the greenhouse, then put the box in it, so its readings count for the greenhouse's rules.",
+      "card": "Admit the first agent, its sensor and the greenhouse zone",
+      "narration": "Open the web app on the controller. Admit its agent, choose the sensor it reads, and send the configuration. The agent accepts it, and readings start. A zone is the space the rules look after. Create the greenhouse, then put the agent in it, so its readings count for the greenhouse's rules.",
       "clips": [
         "demos/admit-the-box/admit-the-box.mp4",
         "demos/create-the-greenhouse-zone/create-the-greenhouse-zone.mp4",
@@ -17,32 +17,32 @@
     },
     {
       "card": "Claim the relay lines",
-      "narration": "Each load the box drives becomes a device: the pin its relay is on, what on means for that relay, and what the load does if the box is cut off from the server. Send the lines to the box, which confirms it holds them, then switch each load on and off once from the Devices page, and leave it off until the rules are set.",
+      "narration": "Each load the agent drives becomes a device: the pin its relay is on, what on means for that relay, and what the load does if the agent is cut off from the server. Send the lines to the agent, which confirms it holds them, then switch each load on and off once from the Devices page, and leave it off until the rules are set.",
       "clips": ["demos/claim-the-relay-lines/claim-the-relay-lines.mp4"]
     },
     {
-      "card": "Add another box",
-      "narration": "The next box is added from the leader's own page. Give it a name and say what it is, and the page makes one command to paste on it. The command's code works once, for fifteen minutes, and only for that box.",
+      "card": "Add an agent",
+      "narration": "The next machine is added from the leader's own page. Say that it is an agent and give it a name, and the page makes one command to paste on it. The command's code works once, for fifteen minutes, and only for that agent.",
       "clips": ["demos/add-a-box/add-a-box.mp4"]
     },
     {
       "card": "Join it with one command",
-      "narration": "Paste the command on the new box. It checks the leader's release key, installs the agent, and hands over the code for the box's own login. The box shows up on the leader, admitted, with no zone and no relay lines until you give it some.",
+      "narration": "Paste the command on the new machine. It checks the leader's release key, installs the agent, and hands over the code for the agent's own login. The agent shows up on the leader, admitted, with no zone and no relay lines until you give it some.",
       "clips": ["terminal/join-with-one-command"]
     },
     {
       "card": "Turn on 1-wire, name and calibrate the probes",
-      "narration": "Temperature probes share one data wire, and the Pi has to be told which pin it is on. Choose it on the box's page and send it, with nothing typed on the box itself. The box writes its own boot settings, with each relay's cut-off level beside them, and says it needs a reboot. Reboot it from the page. When it is back it lists the probes it found, each with its temperature, so warm one in your hand to see which it is, and give it a name. The Sensors page then calibrates them together, in one glass of water.",
+      "narration": "Temperature probes share one data wire, and the Pi has to be told which pin it is on. Choose it on the agent's page and send it, with nothing typed on the Pi itself. The Pi writes its own boot settings, with each relay's cut-off level beside them, and says it needs a reboot. Reboot it from the page. When it is back it lists the probes it found, each with its temperature, so warm one in your hand to see which it is, and give it a name. The Sensors page then calibrates them together, in one glass of water.",
       "clips": ["demos/turn-on-one-wire/turn-on-one-wire.mp4"]
     },
     {
       "card": "Keep the pumphouse from freezing",
-      "narration": "The pumphouse's heater and heat tape are what keep its pipes from freezing, so both come on when their box is cut off from the server. A short Wi-Fi drop should not switch them, though. Set the box to hold them as they are for ten minutes first, read what each one will do, and send it. The page says ten minutes only once the box reports it.",
+      "narration": "The pumphouse's heater and heat tape are what keep its pipes from freezing, so both come on when their agent is cut off from the server. A short Wi-Fi drop should not switch them, though. Set the agent to hold them as they are for ten minutes first, read what each one will do, and send it. The page says ten minutes only once the agent reports it.",
       "clips": ["demos/set-the-dead-man/set-the-dead-man.mp4"]
     },
     {
       "card": "The follower's web app",
-      "narration": "The second box has a web app of its own. It keeps its own copy of the history and shows the live readings, the zones, the relays and the nodes. It cannot change any of them: every page says which box leads, and changes are made there. Its server refuses them too, so nobody can believe they switched a heater when nothing happened.",
+      "narration": "The second controller has a web app of its own. It keeps its own copy of the history and shows the live readings, the zones, the relays and the hardware. It cannot change any of them: every page says which controller leads, and changes are made there. Its server refuses them too, so nobody can believe they switched a heater when nothing happened.",
       "clips": ["demos/a-followers-web-app/a-followers-web-app.mp4"]
     }
   ]

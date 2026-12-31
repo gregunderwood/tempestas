@@ -1,4 +1,5 @@
 import {
+  BoxKind,
   NodeStatus,
   WaitingBoxState,
   type AddedBox,
@@ -10,11 +11,60 @@ import {
 export type JoinProgress =
   'awaiting-command' | 'awaiting-hello' | 'joined' | 'name-taken' | 'ended';
 
-/** Why no kind of box can be added, or null when one can. */
+export type HardwareType = 'controller' | 'agent';
+
+export interface HardwareChoice {
+  type: HardwareType;
+  label: string;
+  title: string;
+  description: string;
+}
+
+export const HARDWARE_CHOICES: readonly HardwareChoice[] = [
+  {
+    type: 'controller',
+    label: 'Controller',
+    title: 'Add a controller',
+    description:
+      'A second computer that runs tempestas: this web app and a copy of the history, with its own relays and sensors.',
+  },
+  {
+    type: 'agent',
+    label: 'Agent',
+    title: 'Add an agent',
+    description:
+      'A Raspberry Pi or a Pico that only holds relays and sensors, and does what this leader tells it.',
+  },
+];
+
+const HARDWARE_TYPES: Readonly<Record<BoxKind, HardwareType>> = {
+  [BoxKind.AgentAndWebApp]: 'controller',
+  [BoxKind.Agent]: 'agent',
+  [BoxKind.Pico]: 'agent',
+};
+
+export function listOffersOfType(
+  offers: readonly BoxKindOffer[],
+  type: HardwareType,
+): BoxKindOffer[] {
+  return offers.filter(({ kind }) => HARDWARE_TYPES[kind] === type);
+}
+
+export function findFirstAvailableKind(
+  offers: readonly BoxKindOffer[],
+): BoxKind | null {
+  return offers.find(isAvailable)?.kind ?? null;
+}
+
+function isAvailable({ unavailableReason }: BoxKindOffer): boolean {
+  return unavailableReason === null;
+}
+
+/** Why no kind of hardware can be added, or null when one can. */
 export function findNoKindReason(
   offers: readonly BoxKindOffer[],
 ): string | null {
-  if (offers.some((offer) => offer.unavailableReason === null)) return null;
+  if (offers.some(isAvailable)) return null;
   return offers[0]?.unavailableReason ?? null;
 }
 
@@ -25,7 +75,7 @@ export function describeWaitingBox(box: WaitingBox): string {
     return `Its code was used, and its login is made.${cutOff} Waiting for its first hello: its login is removed if it has not connected by ${time}. If nobody ran its command, cancel it.`;
   }
   const replaced = box.replacesNode
-    ? ` It replaces the node ${box.name}, which stays as it is until then.`
+    ? ` It replaces the agent ${box.name}, which stays as it is until then.`
     : '';
   return `Waiting for its command to be run.${replaced} Its code works until ${time}.`;
 }
@@ -41,7 +91,7 @@ export interface JoinFacts {
   added: AddedBox;
   waitingBoxes: readonly WaitingBox[];
   nodes: readonly Node[];
-  /** Null at first: the answer to Add box can arrive before the list that holds the box. */
+  /** Null at first: the answer to Add hardware can arrive before the list that holds the box. */
   lastListed: WaitingBox | null;
 }
 

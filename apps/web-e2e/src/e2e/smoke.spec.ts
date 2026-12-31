@@ -143,7 +143,7 @@ test.describe('smoke', () => {
       await expect(findReportCards(page)).toHaveCount(0);
     });
 
-    test('moves to Zones and Nodes from the rail', async ({ page }) => {
+    test('moves to Zones and Hardware from the rail', async ({ page }) => {
       await findNavLink(page, 'Zones').click();
       await shouldShowPage(page, 'Zones');
       await expect(findZoneName(page)).toBeVisible();
@@ -151,10 +151,10 @@ test.describe('smoke', () => {
         page.locator('.zone .history').filter({ hasText: 'Last 24 hours' }),
       ).toBeVisible();
 
-      await findNavLink(page, 'Nodes').click();
-      await shouldShowPage(page, 'Nodes');
+      await findNavLink(page, 'Hardware').click();
+      await shouldShowPage(page, 'Hardware');
       await expect(findNodeCard(page)).toBeVisible();
-      await expect(findNavLink(page, 'Nodes')).toHaveAttribute(
+      await expect(findNavLink(page, 'Hardware')).toHaveAttribute(
         'aria-current',
         'page',
       );
@@ -175,7 +175,7 @@ test.describe('smoke', () => {
       );
     });
 
-    test('moves to Zones and Nodes from the menu, closing it each time', async ({
+    test('moves to Zones and Hardware from the menu, closing it each time', async ({
       page,
     }) => {
       await findMenuButton(page).click();
@@ -192,8 +192,8 @@ test.describe('smoke', () => {
       await expect(findZoneName(page)).toBeVisible();
 
       await findMenuButton(page).click();
-      await findNavLink(page, 'Nodes').click();
-      await shouldShowPage(page, 'Nodes');
+      await findNavLink(page, 'Hardware').click();
+      await shouldShowPage(page, 'Hardware');
       await expect(findMenuButton(page)).toHaveAttribute(
         'aria-expanded',
         'false',
@@ -293,7 +293,9 @@ test.describe('smoke', () => {
       await openAppWithLiveFeed(page, buildSystemStatusAfterFailedUpgrade);
       const systemPage = await openSystemPage(page);
       await expect(systemPage).toContainText(FAILED_UPGRADE_REASON);
-      await expect(systemPage).toContainText('This box still runs 0.4.0.');
+      await expect(systemPage).toContainText(
+        'This controller still runs 0.4.0.',
+      );
       await expect(
         systemPage.getByRole('link', { name: 'the steps in Packages' }),
       ).toBeVisible();

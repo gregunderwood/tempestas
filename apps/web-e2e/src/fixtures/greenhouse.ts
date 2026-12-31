@@ -3,6 +3,8 @@ import {
   DeviceRole,
   NodeKind,
   NodeStatus,
+  WaitingBoxState,
+  type AddedBox,
   type BoxKindOffer,
   type DayNightStats,
   type Device,
@@ -31,6 +33,7 @@ export const STUCK_ON_HEADLINE =
   'Greenhouse: CO₂ generator still running after it was turned off';
 const BURNER_TURNED_OFF_MILLISECONDS_AGO = 4 * 60_000;
 const BURNER_CO2_RISE_PPM = 46;
+const JOIN_CODE_LIFETIME_MS = 15 * 60_000;
 
 export function buildNode(): Node {
   return {
@@ -39,6 +42,7 @@ export function buildNode(): Node {
     displayName: NODE_DISPLAY_NAME,
     location: 'Greenhouse',
     kind: NodeKind.RaspberryPi,
+    isController: true,
     status: NodeStatus.Admitted,
     online: true,
     lastSeenAt: null,
@@ -119,6 +123,7 @@ export function buildNodeOnOlderAgent(chosenDeadManS: number | null): Node {
 export function buildPendingNode(): Node {
   return {
     ...buildNode(),
+    isController: false,
     id: 'node-south-pi',
     slug: 'south-pi',
     displayName: 'south-pi',
@@ -196,8 +201,40 @@ function probeLastReadAt(now: Date): string {
   return new Date(now.getTime() - PROBE_QUIET_FOR_MILLISECONDS).toISOString();
 }
 
+export function buildAddedBox(now: Date): AddedBox {
+  const code = 'K7QM-2XVR-9D4T';
+  return {
+    box: {
+      id: '0d2f7b0e-6a56-4a51-9f6e-3f3f0f0c8a11',
+      name: 'bench-pi',
+      kind: BoxKind.Agent,
+      state: WaitingBoxState.AwaitingCommand,
+      replacesNode: false,
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + JOIN_CODE_LIFETIME_MS).toISOString(),
+      codeUsedAt: null,
+    },
+    code,
+    command: `curl -fsS http://leader.local:8642/join | sudo sh -s -- ${code}`,
+  };
+}
+
 export function buildBoxKindOffers(): BoxKindOffer[] {
-  return [{ kind: BoxKind.Agent, label: 'Agent', unavailableReason: null }];
+  return [
+    { kind: BoxKind.Agent, label: 'Linux agent', unavailableReason: null },
+    {
+      kind: BoxKind.AgentAndWebApp,
+      label: 'Agent and web app',
+      unavailableReason:
+        'Not ready yet: a follower’s own web app cannot be set up from here. Add the machine as an agent.',
+    },
+    {
+      kind: BoxKind.Pico,
+      label: 'Pico',
+      unavailableReason:
+        'Not ready yet: a Pico cannot run the join command. Set it up over USB instead, as docs/Infrastructure/MicroPython Agent.md says.',
+    },
+  ];
 }
 
 export function buildSystemStatus(now: Date): SystemStatus {

@@ -74,8 +74,8 @@ export const SENSOR_SETTINGS_DIALOG_SIZE = {
     <form [formGroup]="form" (ngSubmit)="save()">
       <mat-dialog-content>
         <p class="temp-muted">
-          Saving sends nothing. The sensor goes to the node with its relay lines
-          when its configuration is next sent.
+          Saving sends nothing. The sensor goes to the agent with its relay
+          lines when its configuration is next sent.
         </p>
 
         <mat-form-field>
@@ -170,7 +170,7 @@ export const SENSOR_SETTINGS_DIALOG_SIZE = {
             </mat-form-field>
           } @empty {
             <p class="temp-problem">
-              No probes found. Turn 1-wire on for this node’s board, reboot it,
+              No probes found. Turn 1-wire on for this agent’s board, reboot it,
               and check the probes’ wiring and their 4.7 kΩ pull-up.
             </p>
           }

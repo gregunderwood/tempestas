@@ -133,7 +133,7 @@ export class BrokerLoginRequestService {
     if (!existsSync(requestFolder)) {
       throw new ServiceUnavailableException({
         code: ApiErrorCode.BrokerLoginUnavailable,
-        message: `This box has no broker-login helper to ask: ${requestFolder} is missing. Install tempestas-server on the leader.`,
+        message: `This machine has no broker-login helper to ask: ${requestFolder} is missing. Install tempestas-server on the leader.`,
       });
     }
     if (existsSync(join(requestFolder, BROKER_LOGIN_REQUEST_FILE))) {

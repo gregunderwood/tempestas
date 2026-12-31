@@ -38,8 +38,8 @@ readonly CONFIGURED_NODE="sim-pi"
 readonly CALIBRATED_NODE="sim-pi"
 readonly CALIBRATED_SENSOR="scd4x-0"
 readonly CALIBRATED_TEMPERATURE_OFFSET="-0.3"
-readonly WAITING_BOX="bench-box"
-readonly REPLACED_NODE="sim-pi"
+readonly WAITING_BOX="bench-pi"
+readonly REPLACED_NODE="sim-esp32"
 readonly FROST_PROTECTED_ZONE="pumphouse"
 readonly FROST_PROTECTION_TEMPLATE="frost-protection"
 
@@ -76,6 +76,7 @@ set_up_app() {
   serve_no_join_command_when_asked
   start_stand_in_release_source "$((SERVING_PORT + RELEASE_SOURCE_PORT_OFFSET))" "${STAND_IN_RELEASES[@]}"
   start_stand_in_broker_login_helper
+  name_server_after_its_node
   EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_STAND_IN_RUNNING_RELEASE=$RUNNING_RELEASE")
   without_mirror_when_asked
   leave_old_unit_refusal_when_asked
@@ -126,7 +127,7 @@ stop_app() {
   stop_process_group "$BROKER_LOGIN_HELPER_PROCESS"
 }
 
-# Without a mirror nothing serves /join either, so Add box says why it cannot make a code.
+# Without a mirror nothing serves /join either, so Add hardware says why it cannot make a code.
 serve_no_join_command_when_asked() {
   if is_without_mirror; then
     STAND_IN_JOIN_COMMAND=0
@@ -144,7 +145,7 @@ is_without_mirror() {
   [[ "${SHOWCASE_WITHOUT_MIRROR:-0}" == 1 ]]
 }
 
-# So the Nodes page lists boxes waiting to join; a side whose app predates Add box is left as it is. The answer holds the code, so it is not kept.
+# So the Hardware page lists boxes waiting to join; a side whose app predates Add hardware is left as it is. The answer holds the code, so it is not kept.
 leave_boxes_waiting() {
   ! is_without_mirror && fetch_api boxes >/dev/null || return 0
   say "Leaving $WAITING_BOX waiting to join"

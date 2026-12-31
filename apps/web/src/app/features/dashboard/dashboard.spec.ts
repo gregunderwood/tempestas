@@ -73,6 +73,7 @@ function node(slug: string, sensors: Record<string, MetricKey[]>): Node {
   return {
     id: slug,
     slug,
+    isController: false,
     displayName: slug,
     location: null,
     kind: NodeKind.RaspberryPi,
@@ -359,16 +360,16 @@ describe('Dashboard hero', () => {
       status: statusOf({ isLeading: false }),
     });
     expect(page.querySelector('.hero__facts')?.textContent?.trim()).toBe(
-      '2 of 3 nodes online',
+      '2 of 3 agents online',
     );
   });
 
-  it('shows on the leader how long ago the rules ran beside the nodes online', () => {
+  it('shows on the leader how long ago the rules ran beside the agents online', () => {
     const { page } = renderDashboard({
       cycle: cycleOf([pumphouseEvaluation()]),
     });
     expect(page.querySelector('.hero__facts')?.textContent?.trim()).toBe(
-      'Rules ran 0 s ago · 2 of 3 nodes online',
+      'Rules ran 0 s ago · 2 of 3 agents online',
     );
   });
 
@@ -408,7 +409,7 @@ describe('Dashboard hero', () => {
   it('shows an em-dash for nodes online before the first status', () => {
     const { page } = renderDashboard({ status: null });
     expect(page.querySelector('.hero__facts')?.textContent).toContain(
-      '— nodes online',
+      '— agents online',
     );
   });
 
@@ -719,7 +720,7 @@ describe('Dashboard attention panel', () => {
   it('lists nodes waiting to be admitted, linked to the nodes page', () => {
     const rendered = renderDashboard({ status: statusOf({ nodesPending: 2 }) });
     expect(attentionOf(rendered)).toEqual([
-      '2 nodes are waiting to be admitted.',
+      '2 agents are waiting to be admitted.',
     ]);
     expect(
       rendered.page
@@ -737,8 +738,8 @@ describe('Dashboard attention panel', () => {
   });
 
   it.each([
-    [1, 'This controller does not record the readings of 1 node yet.'],
-    [2, 'This controller does not record the readings of 2 nodes yet.'],
+    [1, 'This controller does not record the readings of 1 agent yet.'],
+    [2, 'This controller does not record the readings of 2 agents yet.'],
   ])(
     'asks nobody to admit a node on a follower, with %i pending there',
     (nodesPending, expected) => {
@@ -778,7 +779,7 @@ describe('Dashboard attention panel', () => {
     rendered.realtime.status.set(statusOf({ nodesPending: 1 }));
     rendered.refresh();
     expect(attentionOf(rendered)).toEqual([
-      '1 node is waiting to be admitted.',
+      '1 agent is waiting to be admitted.',
     ]);
   });
 });

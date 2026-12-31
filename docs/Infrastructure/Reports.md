@@ -7,7 +7,7 @@ pumphouse came to freezing, how long each zone spent where its rules are set to 
 nodes went quiet or rebooted, and whether the propane burnt for CO2 by day bought any CO2. One server module, `apps/server/src/app/reports`, with one endpoint
 per report, the response types in `libs/domain/src/lib/reports`, and a tab per report on the
 web Reports screen. Equipment runtime was the first, freeze margin the second, time in range the
-third, node health the fourth and CO2 enrichment the fifth; a new report follows the same shape.
+third, agent health the fourth and CO2 enrichment the fifth; a new report follows the same shape.
 
 ## Key files
 
@@ -178,7 +178,7 @@ Only temperature has hours below, in range and above: nothing in `rules_config` 
 CO2's only numbers are the burner's enrichment dead band, which switches the burner rather than
 describing where the air should sit.
 
-## Node health
+## Agent health
 
 A night with no readings otherwise just disappears from the averages, and a node that rebooted five
 times looks like one that ran all week. Per admitted node, over the last 30 days, newest first:
@@ -194,7 +194,7 @@ times looks like one that ran all week. Per admitted node, over the last 30 days
   reboot that left a long enough silence is a gap as well. The Linux agent makes a new boot id each
   time its process starts, so a restart of the agent, including every update, counts as a reboot.
 - **Agent version changes** are the `node_updates` rows that finished `healthy`. Only updates run
-  from the Nodes page are recorded; an agent installed by hand or by a deploy script changes
+  from the Hardware page are recorded; an agent installed by hand or by a deploy script changes
   `agent_version` on the node with no history, so it is not listed.
 - **Stale-sensor periods**, per zone, are the stretches a role ran on its `onStale` policy (`hold`,
   `on` or `off`) because none of its sensors was fresh or the zone had none, with the policy
@@ -277,5 +277,5 @@ they bought.
 ## When to update this file
 
 - A report is added, or a default or cap changes
-- The runtime, freeze margin, time in range, node health or CO2 enrichment rules above change
+- The runtime, freeze margin, time in range, agent health or CO2 enrichment rules above change
 - What counts as a stale-sensor period, or who writes one, changes

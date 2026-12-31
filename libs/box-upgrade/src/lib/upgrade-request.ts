@@ -30,7 +30,7 @@ export interface UpgradeRequestToLeave {
 export function requireUpgradeRequestFolder(requestFolder: string): void {
   if (!existsSync(requestFolder)) {
     throw refuseUpgradeAsUnavailable(
-      `This box has no upgrade unit to take the request: ${requestFolder} is missing. Install tempestas-upgrade.`,
+      `This machine has no upgrade unit to take the request: ${requestFolder} is missing. Install tempestas-upgrade.`,
     );
   }
 }

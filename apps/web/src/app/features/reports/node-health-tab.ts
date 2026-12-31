@@ -24,12 +24,12 @@ import { StaleSensorPeriodsCard } from './stale-sensor-periods-card';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <temp-report-section
-      heading="Node health"
-      description="Per zone, the times its sensors were stale and the rules fell back on the role's stale-sensor setting. Per node: gaps in its readings, reboots, and agent updates run from the Nodes page."
-      subject="node health"
+      heading="Agent health"
+      description="Per zone, the times its sensors were stale and the rules fell back on the role's stale-sensor setting. Per agent: gaps in its readings, reboots, and updates run from the Hardware page."
+      subject="agent health"
       [state]="state()"
       [isEmpty]="hasNoAdmittedNodes()"
-      emptyMessage="No admitted nodes yet."
+      emptyMessage="No admitted agents yet."
       [cards]="cards()"
       [identifyCard]="identifyCard"
       [cardMinimumRem]="cardMinimumRem"

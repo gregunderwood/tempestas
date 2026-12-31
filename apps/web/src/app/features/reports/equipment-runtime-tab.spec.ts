@@ -59,12 +59,12 @@ describe('EquipmentRuntimeTab', () => {
     expect(card?.querySelectorAll('.runtime-days tbody tr')).toHaveLength(1);
   });
 
-  it('says when a run was cut at the node going offline', () => {
+  it('says when a run was cut at the agent going offline', () => {
     const capped = burnerRuntime();
     capped.days[1] = { ...capped.days[1], hasRunCappedAtLastSeen: true };
     const { page } = renderRuntime(of(runtimeReport([capped])));
     expect(page.textContent).toContain(
-      'The node went offline mid-run on 1 day',
+      'The agent went offline mid-run on 1 day',
     );
   });
 

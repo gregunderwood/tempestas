@@ -32,14 +32,14 @@ function dialogButton(label: string): (page: Page) => Locator {
 
 demo({
   name: 'put-the-box-in-the-greenhouse',
-  title: 'Putting the box in the greenhouse zone',
+  title: 'Putting the agent in the greenhouse zone',
   startAt: `/nodes/${BOX_NAME}`,
   scenes: [
     scene(
-      'Put the box in the greenhouse',
-      "A node's page says which zone its readings count for, and moves it.",
+      'Put the agent in the greenhouse',
+      "An agent's page says which zone its readings count for, and moves it.",
       [
-        caption('The box’s readings count for no zone yet.'),
+        caption('Its readings count for no zone yet.'),
         emphasis(zoneCard),
         click(changeZoneButton),
         choose('Zone', ZONE_NAME),

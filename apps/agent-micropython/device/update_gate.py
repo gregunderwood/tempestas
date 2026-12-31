@@ -8,7 +8,7 @@ MILLISECONDS_PER_SECOND = 1000
 
 def describe_what_server_accepted(accepted_version):
     if accepted_version is None:
-        return "it has accepted no hello from this node"
+        return "it has accepted no hello from this agent"
     if not isinstance(accepted_version, str) or not accepted_version:
         return "it named %r, which is not a version" % (accepted_version,)
     return "it still names %s" % accepted_version

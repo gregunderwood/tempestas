@@ -185,11 +185,11 @@ walkthrough({
       ],
     ),
     scene(
-      'The node shows its offset',
-      "A node's page says what offset each of its sensors carries.",
+      'The agent’s page shows its offset',
+      "An agent's page says what offset each of its sensors carries.",
       [
         click(nodeLink(SIMULATED_PI_SENSOR), { navigates: true }),
-        caption('The node’s own page shows the offset too.'),
+        caption('The agent’s own page shows the offset too.'),
         emphasis(nodeCalibrationLine),
         click(
           (page) =>

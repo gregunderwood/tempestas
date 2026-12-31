@@ -31,12 +31,12 @@ const MIRROR_UNIT_LINKS = [
   {
     link: MIRROR_SYNC_TIMER_LINK,
     whenMissing:
-      'The mirror on this box is turned off, so Sync now starts nothing. Turn it back on with systemctl enable --now tempestas-mirror-sync.timer tempestas-mirror-http.service.',
+      'The mirror on this machine is turned off, so Sync now starts nothing. Turn it back on with systemctl enable --now tempestas-mirror-sync.timer tempestas-mirror-http.service.',
   },
   {
     link: MIRROR_SYNC_WATCHER_LINK,
     whenMissing:
-      'The mirror’s Sync now watcher is turned off on this box, so nothing would take the request. Turn it back on with systemctl enable --now tempestas-mirror-sync-request.path.',
+      'The mirror’s Sync now watcher is turned off on this machine, so nothing would take the request. Turn it back on with systemctl enable --now tempestas-mirror-sync-request.path.',
   },
 ];
 
@@ -54,7 +54,7 @@ export function requestMirrorSync(
   const requestFolder = settings.syncRequestFolder;
   if (!existsSync(requestFolder)) {
     throw refuseAsUnavailable(
-      `This box runs no apt mirror that takes a Sync now: ${requestFolder} is missing.`,
+      `This machine runs no apt mirror that takes a Sync now: ${requestFolder} is missing.`,
     );
   }
   requireMirrorTurnedOn(settings.unitLinksFolder);
@@ -73,12 +73,12 @@ function requireSourceOnThisBoxsMirror(sourceFile: string): void {
   const mirrorHost = readMirrorHost(readTextOrEmpty(sourceFile));
   if (mirrorHost === null) {
     throw refuseAsUnavailable(
-      `apt on this box reads no tempestas mirror, as ${sourceFile} names none, so Sync now has nothing to sync.`,
+      `apt on this machine reads no tempestas mirror, as ${sourceFile} names none, so Sync now has nothing to sync.`,
     );
   }
   if (!isThisBoxsAddress(mirrorHost)) {
     throw refuseAsUnavailable(
-      `apt on this box reads releases from the mirror on ${mirrorHost}, not its own: ask for Sync now on that box.`,
+      `apt on this machine reads releases from the mirror on ${mirrorHost}, not its own: ask for Sync now there.`,
     );
   }
 }

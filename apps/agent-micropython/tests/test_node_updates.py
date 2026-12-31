@@ -122,7 +122,7 @@ def test_answers_an_update_for_another_app_with_a_failed_status(store):
     send_update(node, app="agent-linux")
 
     assert update_statuses(node) == [
-        ("update-1", "failed", "update is for agent-linux, this node runs agent-micropython")
+        ("update-1", "failed", "update is for agent-linux, this agent runs agent-micropython")
     ]
 
 

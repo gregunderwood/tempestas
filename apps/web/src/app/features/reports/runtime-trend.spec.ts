@@ -66,7 +66,7 @@ describe('describeDay', () => {
         }),
       ),
     ).toBe(
-      '2026-09-09: 2.5 h on, 1 start, shortest run 4.0 min, 1.0 h unknown, a run cut at the node going offline',
+      '2026-09-09: 2.5 h on, 1 start, shortest run 4.0 min, 1.0 h unknown, a run cut at the agent going offline',
     );
   });
 

@@ -46,7 +46,7 @@ async function waitUntilNextReleaseOffered(stackApi: StackApi): Promise<void> {
 
 walkthrough({
   name: 'system-upgrade',
-  title: 'Upgrading the box from its System page',
+  title: 'Upgrading the controller from its System page',
   startAt: '/system',
   prepare: async ({ stackApi }) => {
     await offerRelease(stackApi, NEXT_RELEASE);
@@ -55,10 +55,10 @@ walkthrough({
   scenes: [
     scene(
       'A newer release',
-      'The page reads what the box’s own mirror offers, with its notes.',
+      'The page reads what the controller’s own mirror offers, with its notes.',
       [
         caption(
-          `This box runs ${RUNNING_RELEASE}, and its mirror offers ${NEXT_RELEASE}.`,
+          `This controller runs ${RUNNING_RELEASE}, and its mirror offers ${NEXT_RELEASE}.`,
         ),
         emphasis(releaseCard),
         caption('The release’s notes come with it, as the mirror synced them.'),

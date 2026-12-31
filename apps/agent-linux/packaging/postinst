@@ -62,7 +62,7 @@ start_agent() {
   systemctl restart "$UNIT" || explain_failed_start
 }
 
-# Only an update ordered from the Nodes page leaves the record its rollback needs.
+# Only an update ordered from the Hardware page leaves the record its rollback needs.
 explain_failed_start() {
   if [ -f "$PENDING_UPDATE_RECORD" ]; then
     echo "tempestas-agent did not start; if it keeps failing, its update rolls back to the version before it." >&2

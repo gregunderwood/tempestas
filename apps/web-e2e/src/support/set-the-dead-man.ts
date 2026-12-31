@@ -60,7 +60,7 @@ export function buildSetTheDeadManScenes(nodeName: string): Scene[] {
 function buildChooseHoldTimeScene(nodeName: string): Scene {
   return scene(
     `Hold for ${HOLD_MINUTES} minutes`,
-    'The node’s page says how long it holds its relays after losing the server, and sets it.',
+    'The agent’s page says how long it holds its relays after losing the server, and sets it.',
     [
       click(linkTo('/nodes'), { navigates: true }),
       click(linkTo(`/nodes/${nodeName}`), { navigates: true }),
@@ -72,7 +72,7 @@ function buildChooseHoldTimeScene(nodeName: string): Scene {
       type(dialogInput('Minutes'), HOLD_MINUTES),
       click(dialogButton('Save')),
       waitFor(holdTime, `${HOLD_TIME_LABEL} is chosen here but not sent`),
-      caption('Chosen, but not sent: the node still holds for 30 seconds.'),
+      caption('Chosen, but not sent: the agent still holds for 30 seconds.'),
       emphasis(holdTime),
     ],
   );
@@ -83,7 +83,7 @@ function buildSendScene(nodeName: string): Scene {
     `Send it to ${nodeName}`,
     'The page says what each load will do before anything is sent.',
     [
-      click(configurationButton('Send to node')),
+      click(configurationButton('Send to agent')),
       caption(
         'Both loads hold as they are for 10 minutes instead of 30 seconds, and then both go on.',
       ),
@@ -107,7 +107,7 @@ function buildHistoryScene(): Scene {
     'Find it in the history',
     'Each send keeps the hold time it carried.',
     [
-      caption('The newest send carried 10 minutes, and the node accepted it.'),
+      caption('The newest send carried 10 minutes, and the agent accepted it.'),
       emphasis(sendHistory),
     ],
   );

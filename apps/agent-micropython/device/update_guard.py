@@ -96,13 +96,13 @@ def describe_target_problem(body, running_app):
     if app not in AGENT_APPS:
         return "unknown app %s" % json.dumps(app)
     if app != running_app:
-        return "update is for %s, this node runs %s" % (app, running_app)
+        return "update is for %s, this agent runs %s" % (app, running_app)
     version = body.get("version")
     version_major = read_version_major(version)
     if version_major is None:
         return "unparseable version %s" % json.dumps(version)
     if version_major != contract.SUPPORTED_MAJOR:
-        return "version %s is for contract major %d, this node speaks %d" % (
+        return "version %s is for contract major %d, this agent speaks %d" % (
             version,
             version_major,
             contract.SUPPORTED_MAJOR,

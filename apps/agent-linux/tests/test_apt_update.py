@@ -377,7 +377,7 @@ def test_refuses_an_order_for_the_version_it_runs(store, unit, monkeypatch):
     agent.on_update(build_apt_update(version=RUNNING_VERSION), is_retained=False)
 
     assert update_statuses(agent) == [
-        (contract.UpdateState.FAILED, f"this node already runs {RUNNING_VERSION}")
+        (contract.UpdateState.FAILED, f"this agent already runs {RUNNING_VERSION}")
     ]
     assert store.read_pending() is None
 

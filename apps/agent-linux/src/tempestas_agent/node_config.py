@@ -88,7 +88,7 @@ def judge_node_config(
     if not takes_settings_from_leader:
         return build_refusal(
             delivery,
-            "this node takes no settings from the leader: agent.toml configures it, "
+            "this agent takes no settings from the leader: agent.toml configures it, "
             "or it runs without --saved-config",
         )
     try:
@@ -99,7 +99,7 @@ def judge_node_config(
     reserved_pins = read_reserved_pins(document["sensor"]["kind"], bus_settings)
     refused_pins = find_refused_pins(delivery.body["lines"], reserved_pins, header_pins)
     if refused_pins:
-        refusal = build_refusal(delivery, "it names pins this node will not claim")
+        refusal = build_refusal(delivery, "it names pins this agent will not claim")
         return replace(refusal, refused_pins=refused_pins)
     try:
         sensor, gpio = check_settings_would_start(document, current_config, is_simulated)
@@ -160,7 +160,7 @@ def read_bus_settings(
         raise SettingsRefused("boardSettings is not an object")
     refuse_unknown_fields("boardSettings", settings, BOARD_SETTINGS_FIELDS)
     if not can_write_board_settings:
-        raise SettingsRefused("this node has no helper that can write its boot settings")
+        raise SettingsRefused("this agent has no helper that can write its boot settings")
     if not is_request_id(delivery.command_id):
         raise SettingsRefused("the configuration's id cannot name a request to the helper")
     is_i2c_on, one_wire_pin = settings.get("isI2cOn"), settings.get("oneWirePin")

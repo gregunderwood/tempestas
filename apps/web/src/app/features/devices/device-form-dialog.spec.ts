@@ -89,7 +89,7 @@ describe('DeviceFormDialog', () => {
   it('asks what the load does while the node is cut off', () => {
     const rendered = renderDialog(device());
     expect(rendered.form.textContent).toContain(
-      'While the node is cut off from the server',
+      'While the agent is cut off from the server',
     );
   });
 

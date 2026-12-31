@@ -43,7 +43,7 @@ import {
 } from './zone-departure';
 
 export const STALE_SOURCES_NOTE =
-  "The zones, nodes or relays are not up to date, so what this move leaves behind can't be checked. Save waits until they are.";
+  "The zones, agents or relays are not up to date, so what this move leaves behind can't be checked. Save waits until they are.";
 
 // Live, so a relay, node or zone pushed while the dialog is open changes what it warns about.
 export interface NodeZoneDialogData {

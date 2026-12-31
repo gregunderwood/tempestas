@@ -159,7 +159,7 @@ def resolve_chip(label: str) -> int:
     if label not in found:
         raise GpioUnavailable(
             f"no gpiochip is labelled {label!r}; found {sorted(found) or 'none'}. "
-            f"gpio.chip_label must match `gpiodetect` on this machine."
+            f"gpio.chip_label must match `gpiodetect` on the Pi."
         )
     return found[label]
 

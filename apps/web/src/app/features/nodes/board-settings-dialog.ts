@@ -50,7 +50,7 @@ export const BOARD_SETTINGS_DIALOG_SIZE = {
     <h2 mat-dialog-title>Board of {{ node.displayName }}</h2>
     <mat-dialog-content>
       <p class="temp-muted">
-        Saving sends nothing. These go to the node with its sensor and relay
+        Saving sends nothing. These go to the agent with its sensor and relay
         lines when its configuration is next sent, and come into force when it
         reboots.
       </p>

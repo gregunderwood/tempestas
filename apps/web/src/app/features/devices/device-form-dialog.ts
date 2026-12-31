@@ -88,11 +88,11 @@ export const DEVICE_FORM_DIALOG_SIZE = {
 
         @if (editedDevice) {
           <p class="temp-fixed">
-            Node <strong>{{ editedDevice.nodeId }}</strong>
+            Agent <strong>{{ editedDevice.nodeId }}</strong>
           </p>
         } @else {
           <mat-form-field>
-            <mat-label>Node</mat-label>
+            <mat-label>Agent</mat-label>
             <mat-select formControlName="nodeId">
               @for (node of nodesWithPins(); track node.id) {
                 <mat-option [value]="node.slug">{{
@@ -100,7 +100,7 @@ export const DEVICE_FORM_DIALOG_SIZE = {
                 }}</mat-option>
               }
             </mat-select>
-            <mat-error>Choose the node the relay is wired to.</mat-error>
+            <mat-error>Choose the agent the relay is wired to.</mat-error>
           </mat-form-field>
         }
 
@@ -108,14 +108,14 @@ export const DEVICE_FORM_DIALOG_SIZE = {
           <mat-label>Zone</mat-label>
           <mat-select formControlName="zoneId">
             @if (!editedDevice) {
-              <mat-option [value]="null">The node's zone</mat-option>
+              <mat-option [value]="null">The agent's zone</mat-option>
             }
             @for (zone of zones(); track zone.id) {
               <mat-option [value]="zone.id">{{ zone.displayName }}</mat-option>
             }
           </mat-select>
           @if (!editedDevice) {
-            <mat-hint>Left blank, it takes the node's zone.</mat-hint>
+            <mat-hint>Left blank, it takes the agent's zone.</mat-hint>
           }
         </mat-form-field>
 
@@ -158,15 +158,15 @@ export const DEVICE_FORM_DIALOG_SIZE = {
         </mat-form-field>
 
         <mat-form-field>
-          <mat-label>While the node is cut off from the server</mat-label>
+          <mat-label>While the agent is cut off from the server</mat-label>
           <mat-select formControlName="isOnWhenCutOff">
             @for (choice of cutOffChoices; track choice.isOn) {
               <mat-option [value]="choice.isOn">{{ choice.label }}</mat-option>
             }
           </mat-select>
           <mat-hint
-            >Needed before the server can send a node its configuration; ignored
-            on a node configured on the node itself.</mat-hint
+            >Needed before the server can send an agent its configuration;
+            ignored on one configured on the agent itself.</mat-hint
           >
         </mat-form-field>
 

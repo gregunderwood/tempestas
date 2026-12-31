@@ -1,6 +1,6 @@
 import { buildLanBrokerUrl, resolveLifetimeSeconds } from './add-box-settings';
 
-describe('Add box settings', () => {
+describe('Add hardware settings', () => {
   it.each([
     [undefined, 900],
     ['20', 20],

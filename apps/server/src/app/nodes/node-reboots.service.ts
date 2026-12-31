@@ -111,7 +111,7 @@ export class NodeRebootsService implements OnModuleInit {
     if (!this.hardware.isLeader) {
       throw buildRefusal(
         ApiErrorCode.ControllerIsFollower,
-        'This server is a follower; only the leader reboots nodes.',
+        'This server is a follower; only the leader reboots agents.',
       );
     }
     if (node.status !== NodeStatus.Admitted) {
@@ -178,7 +178,7 @@ export class NodeRebootsService implements OnModuleInit {
     if (node) return node;
     throw new NotFoundException({
       code: ApiErrorCode.NotFound,
-      message: `Node ${id} not found`,
+      message: `Agent ${id} not found`,
     });
   }
 

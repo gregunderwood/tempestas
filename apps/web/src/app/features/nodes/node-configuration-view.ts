@@ -212,7 +212,7 @@ export function runsSettingsFromElsewhere(
 }
 
 export function describeStanding(summary: NodeConfigurationSummary): string {
-  if (!summary.takesConfig) return 'Set on the node itself';
+  if (!summary.takesConfig) return 'Set on the agent itself';
   if (summary.isUpToDate) {
     return `Runs revision ${summary.runningRevision}, up to date`;
   }

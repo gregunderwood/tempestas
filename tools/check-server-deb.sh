@@ -451,7 +451,7 @@ ANSWERS
     fail "the server unit may write somewhere other than its state and $expected_writable"
   test "$(systemctl show --property=ProtectSystem --value tempestas-server)" = strict || fail "the server unit no longer protects the system"
   write_release_source_for http://127.0.0.1:8642
-  require_sync_now_answer 503 "on a box with no mirror, though apt reads one on this box" "This box runs no apt mirror"
+  require_sync_now_answer 503 "on a box with no mirror, though apt reads one on this box" "This machine runs no apt mirror"
   install -d -m 0755 -o root -g root "${SYNC_REQUEST_FOLDER%/requests}"
   install -d -m 0700 -o tempestas -g tempestas "$SYNC_REQUEST_FOLDER"
   enable_mirror_unit_link "$MIRROR_TIMER_LINK"
@@ -460,11 +460,11 @@ ANSWERS
   systemctl restart tempestas-server
   require_healthy
   write_release_source_for http://leader:8642
-  require_sync_now_answer 503 "with its own mirror, while apt reads the leader'"'"'s" "apt on this box reads releases from the mirror on leader"
+  require_sync_now_answer 503 "with its own mirror, while apt reads the leader'"'"'s" "apt on this machine reads releases from the mirror on leader"
   test ! -e "$SYNC_REQUEST_FOLDER/request" || fail "Sync now left a request for a mirror apt does not read"
   write_release_source_for http://127.0.0.1:8642
   rm "$MIRROR_TIMER_LINK"
-  require_sync_now_answer 503 "with its mirror turned off by hand" "The mirror on this box is turned off"
+  require_sync_now_answer 503 "with its mirror turned off by hand" "The mirror on this machine is turned off"
   test ! -e "$SYNC_REQUEST_FOLDER/request" || fail "Sync now left a request for a mirror that would not take it"
   enable_mirror_unit_link "$MIRROR_TIMER_LINK"
   require_sync_now_answer 202 "once the mirror is turned back on, with no restart"
@@ -474,18 +474,18 @@ ANSWERS
   systemctl restart tempestas-server
   require_healthy
 
-  announce "Exchanging an Add box code for a login through the sandboxed server, the real helper and this broker"
+  announce "Exchanging an Add hardware code for a login through the sandboxed server, the real helper and this broker"
   answer="$(add_box joined-box)"
-  [ "$answer" = "503 JOIN_COMMAND_NOT_SERVED" ] || fail "Add box answered ${answer%% *} with no join command to paste"
+  [ "$answer" = "503 JOIN_COMMAND_NOT_SERVED" ] || fail "Add hardware answered ${answer%% *} with no join command to paste"
   serve_stand_in_join_command
   broker_before="$(read_broker_clients_and_roles)"
   read -r status cancelled_box cancelled_code < <(add_box cancelled-box)
-  test "$status" = 201 || fail "Add box answered $status, not 201"
+  test "$status" = 201 || fail "Add hardware answered $status, not 201"
   test "$(call_boxes DELETE "boxes/$cancelled_box" "")" = 204 || fail "cancelling a box was refused"
   require_join_code_refused "$cancelled_code" "a cancelled code"
   restart_with_join_codes_lasting 2
   read -r status _ expired_code < <(add_box expired-box)
-  test "$status" = 201 || fail "Add box answered $status, not 201"
+  test "$status" = 201 || fail "Add hardware answered $status, not 201"
   sleep 3
   require_join_code_refused "$expired_code" "an expired code"
   test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a cancelled or expired code changed the broker'"'"'s clients or roles"
@@ -518,7 +518,7 @@ ANSWERS
   left_password="$(cat "$BROKER_LOGIN_FOLDER"/passwords/*)"
   hold_connection_as used-box "$left_password"
   read -r status used_box used_code < <(add_box used-box)
-  is_connection_held || fail "Add box cut off used-box before its code was used"
+  is_connection_held || fail "Add hardware cut off used-box before its code was used"
   read -r status _ _ used_login used_password < <(exchange_join_code "$used_code")
   test "$status $used_login" = "200 used-box" || fail "a name with a login left on the broker answered $status"
   require_held_connection_cut_off "taking over used-box"

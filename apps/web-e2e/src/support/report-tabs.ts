@@ -18,7 +18,7 @@ export const REPORT_TAB_PAGES: readonly ReportTabPage[] = [
     tabLabel: 'Time in range',
     subject: 'time in range',
   },
-  { path: 'node-health', tabLabel: 'Node health', subject: 'node health' },
+  { path: 'node-health', tabLabel: 'Agent health', subject: 'agent health' },
   {
     path: 'co2-enrichment',
     tabLabel: 'CO₂ enrichment',

@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { Clock } from './clock';
+import { ControllerNames } from './controller-names';
 import { DivergenceLog } from './divergence-log';
 import { environmentClockProvider } from './environment-clock';
 import { EnvironmentSetting } from './environment-setting';
@@ -10,6 +11,7 @@ import { RulesTurn } from './rules-turn';
 @Global()
 @Module({
   providers: [
+    ControllerNames,
     DivergenceLog,
     EnvironmentSetting,
     FollowedLeader,
@@ -17,6 +19,7 @@ import { RulesTurn } from './rules-turn';
     environmentClockProvider,
   ],
   exports: [
+    ControllerNames,
     DivergenceLog,
     EnvironmentSetting,
     FollowedLeader,

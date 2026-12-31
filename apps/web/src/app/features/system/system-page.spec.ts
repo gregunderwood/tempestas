@@ -231,7 +231,7 @@ describe('SystemPage', () => {
   it('shows what the box runs, the newer release with its notes, and the mirror’s last sync', () => {
     const { page, buttonLabels } = renderSystemPage();
 
-    expect(page.textContent).toContain('This box runs 0.4.0');
+    expect(page.textContent).toContain('This controller runs 0.4.0');
     expect(page.textContent).toContain('0.5.0 is available.');
     expect(page.querySelector('.notes__text')?.textContent?.trim()).toBe(
       'A System page.',
@@ -240,7 +240,7 @@ describe('SystemPage', () => {
     expect(buttonLabels()).toEqual(['Upgrade to 0.5.0', 'Sync now']);
   });
 
-  it('links the Nodes page and the by-hand rollback steps, with no rollback button', () => {
+  it('links the Hardware page and the by-hand rollback steps, with no rollback button', () => {
     const { page, buttonLabels } = renderSystemPage({
       release: releaseOf({
         lastUpgrade: outcomeOf({ state: 'failed', reason: 'E: broken' }),
@@ -259,7 +259,7 @@ describe('SystemPage', () => {
       release: releaseOf({ isNewerAvailable: false, runningVersion: '0.5.0' }),
     });
 
-    expect(page.textContent).toContain('This box is up to date');
+    expect(page.textContent).toContain('This controller is up to date');
     expect(buttonLabels()).toEqual(['Sync now']);
   });
 
@@ -268,7 +268,7 @@ describe('SystemPage', () => {
 
     expect(page.textContent).toContain(LEADER_FAIL_SAFE_WARNING);
     press('Upgrade to 0.5.0');
-    expect(page.textContent).toContain('Upgrade this box to 0.5.0 now?');
+    expect(page.textContent).toContain('Upgrade this controller to 0.5.0 now?');
     expect(requestedReleases).toEqual([]);
     press('Upgrade to 0.5.0');
     expect(requestedReleases).toEqual(['0.5.0']);
@@ -307,7 +307,7 @@ describe('SystemPage', () => {
       hubContext: HUB_CONTEXT,
     });
 
-    expect(page.textContent).toContain('This box runs 0.4.0');
+    expect(page.textContent).toContain('This controller runs 0.4.0');
     expect(page.textContent).toContain('0.5.0 is available.');
     expect(page.textContent).toContain(THROUGH_HUB_NOTICE);
     expect(buttonLabels()).toEqual([]);
@@ -554,7 +554,7 @@ describe('SystemPage', () => {
     expect(page.querySelector('.last__reason')?.textContent).toBe(
       "E: Version '0.5.0' for 'tempestas-server' was not found",
     );
-    expect(page.textContent).toContain('This box still runs 0.4.0.');
+    expect(page.textContent).toContain('This controller still runs 0.4.0.');
   });
 
   it('picks up an upgrade the unit is installing when the page opens part-way', () => {

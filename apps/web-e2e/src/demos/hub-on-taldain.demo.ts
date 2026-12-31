@@ -40,11 +40,11 @@ function dashboard(page: Page): Locator {
 
 demo({
   name: DEMO_NAME,
-  title: 'Signed in to the box’s own hub, opening its dashboard',
+  title: 'Signed in to the controller’s own hub, opening its dashboard',
   startAt: '/sites',
   scenes: [
     scene(
-      'The hub on the box itself',
+      'The hub on the controller itself',
       'Installed from the release beside the controller, reached through an SSH tunnel.',
       [
         caption(
@@ -61,7 +61,7 @@ demo({
       ],
     ),
     scene(
-      'Open the box’s own dashboard as a site',
+      'Open the controller’s own dashboard as a site',
       'The hub hands the browser a single-use ticket for the site’s own address.',
       [
         click(openSiteButton, { navigates: true }),
@@ -71,7 +71,9 @@ demo({
         waitFor(dashboard, JUST_READ, {
           timeoutMilliseconds: READING_ARRIVES_WITHIN_MILLISECONDS,
         }),
-        caption('A reading from the box has just arrived over the socket.'),
+        caption(
+          'A reading from the controller has just arrived over the socket.',
+        ),
         emphasis(dashboard),
       ],
     ),

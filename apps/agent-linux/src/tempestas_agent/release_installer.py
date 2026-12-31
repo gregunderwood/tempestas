@@ -91,9 +91,9 @@ class ReleaseInstaller:
     def _require_running_release(self, version: str) -> str:
         running_release = self.layout.read_current_release()
         if running_release is None:
-            raise UpdateFailed("this node does not run from a release, so it cannot update itself")
+            raise UpdateFailed("this agent does not run from a release, so it cannot update itself")
         if running_release == version:
-            raise UpdateFailed(f"this node already runs {version}")
+            raise UpdateFailed(f"this agent already runs {version}")
         return running_release
 
     def _fetch_verified_manifest(self, command: dict) -> dict:
@@ -122,7 +122,7 @@ class ReleaseInstaller:
         # A venv with no record may have been built from anything, so it never matches.
         if self.layout.read_venv_requirements() != bundled_requirements:
             raise UpdateFailed(
-                "its dependencies differ from this node's, so it needs tools/deploy-agent-linux.sh"
+                "its dependencies differ from this agent's, so it needs tools/deploy-agent-linux.sh"
             )
 
     def _switch_to(

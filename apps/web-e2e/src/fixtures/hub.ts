@@ -123,6 +123,26 @@ export const ROLLED_BACK_REASON =
 export const TAKEN_BACK_REASON =
   'The hub’s host did not take the request, so the hub took it back and nothing changed. Check that nuwa’s release request watcher is running on it, then press Upgrade again.';
 
+// In the words of the hub's BoxUpgradePath.
+export const CONTROLLER_ON_MACHINE_CAUTION =
+  'This machine also runs the controller, which the upgrade restarts with the hub. Its rules stop meanwhile, and an agent that waits longer than its dead-man puts its relays at their fail-safe levels. Relays on the controller’s own agent go to theirs while the agent restarts.';
+
+/** A hub installed on the machine that also runs the controller, rather than on the hub's container host. */
+export function buildHubOnControllerStatus(now: Date): HubSystemStatus {
+  return {
+    ...buildHubSystemStatus(now, {
+      mirrorSync: {
+        outcome: 'synced',
+        message: `Serving v${OFFERED_HUB_RELEASE}: 5 packages, each checked against its signed index.`,
+        attemptedAt: now.toISOString(),
+        lastSyncedAt: now.toISOString(),
+      },
+    }),
+    upgrader: 'tempestas-upgrade',
+    caution: CONTROLLER_ON_MACHINE_CAUTION,
+  };
+}
+
 export function buildTakenBackHubStatus(now: Date): HubSystemStatus {
   return buildHubSystemStatus(now, {
     lastUpgrade: {

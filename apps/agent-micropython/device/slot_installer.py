@@ -71,10 +71,10 @@ class SlotInstaller:
         state = self.store.read()
         if state is None:
             raise UpdateFailed(
-                "this node is not on the slot layout, so it needs tools/deploy-agent-micropython.sh"
+                "this agent is not on the slot layout, so it needs tools/deploy-agent-micropython.sh"
             )
         if version == self.running_version:
-            raise UpdateFailed("this node already runs %s" % version)
+            raise UpdateFailed("this agent already runs %s" % version)
         return slots.find_other_slot(state["active"])
 
     def fetch_verified_manifest(self, command):

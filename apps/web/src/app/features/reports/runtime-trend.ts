@@ -56,7 +56,7 @@ export function describeDay(day: DeviceRuntimeDay): string {
     parts.push(`${formatHours(day.hoursUnknown)} unknown`);
   }
   if (day.hasRunCappedAtLastSeen) {
-    parts.push('a run cut at the node going offline');
+    parts.push('a run cut at the agent going offline');
   }
   return parts.join(', ');
 }

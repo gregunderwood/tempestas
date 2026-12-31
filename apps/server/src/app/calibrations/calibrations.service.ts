@@ -225,7 +225,7 @@ export class CalibrationsService {
     if (!node) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
-        message: `No node "${address.nodeId}".`,
+        message: `No agent "${address.nodeId}".`,
       });
     }
     const isKnown =
@@ -245,7 +245,7 @@ export class CalibrationsService {
     if (node) return node;
     throw new NotFoundException({
       code: ApiErrorCode.NotFound,
-      message: `No node ${nodeUuid}.`,
+      message: `No agent ${nodeUuid}.`,
     });
   }
 

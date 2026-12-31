@@ -211,4 +211,4 @@ for HOST in "${HOSTS[@]}"; do
     print_unit_install "$HOST" "the installed unit files or rollback script differ from this release's."
 done
 
-say "Done. The Nodes page shows $AGENT_VERSION once each agent has said hello."
+say "Done. The Hardware page shows $AGENT_VERSION once each agent has said hello."

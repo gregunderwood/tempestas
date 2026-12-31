@@ -50,14 +50,14 @@ export interface ShownProbe {
 export function explainMissingBoard(node: Node): string | null {
   if (node.board) return null;
   if (node.kind !== NodeKind.RaspberryPi) {
-    return 'I2C, 1-wire and boot levels are for a Raspberry Pi. This node sets its own pins as it starts.';
+    return 'I2C, 1-wire and boot levels are for a Raspberry Pi. This agent sets its own pins as it starts.';
   }
-  return 'This node’s agent does not say what its board has on. An agent from this release does.';
+  return 'This agent does not say what its board has on. One from this release does.';
 }
 
 export function explainFixedSettings(board: BoardReport): string | null {
   if (board.takesSettings) return null;
-  return 'Its boot settings are changed on the node itself: agent.toml configures it, or its agent was not installed from the tempestas package.';
+  return 'Its boot settings are changed on the agent itself: agent.toml configures it, or it was not installed from the tempestas package.';
 }
 
 export function describeI2c(
@@ -103,8 +103,8 @@ export function listBootLevels(
 
 export function describeMissingBus(bus: BoardBus): string {
   return bus === BoardBus.I2c
-    ? 'I2C is turned on in config.txt, but it has not started. See dmesg on the node.'
-    : '1-wire is turned on in config.txt, but it has not started. See dmesg on the node.';
+    ? 'I2C is turned on in config.txt, but it has not started. See dmesg on the Pi.'
+    : '1-wire is turned on in config.txt, but it has not started. See dmesg on the Pi.';
 }
 
 /** The found ones first, then any the sensor names that is not on the bus. */

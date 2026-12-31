@@ -236,8 +236,8 @@ function findUnruledDevices(zone: Zone, input: ZonesInput): UnruledDevice[] {
 function describeUnruledState(isOn: boolean, isBoxOnline: boolean): string {
   if (isBoxOnline) return 'ON';
   return isOn
-    ? 'not known to be off. It was ON when its box went offline'
-    : 'not known to be off, because its box is offline';
+    ? 'not known to be off. It was ON when its agent went offline'
+    : 'not known to be off, because its agent is offline';
 }
 
 function findRulesRanAt(
