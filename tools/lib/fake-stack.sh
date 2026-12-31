@@ -7,6 +7,7 @@ readonly DATABASE_USER="tempestas"
 readonly DEV_DATABASE="tempestas"
 readonly STARTUP_ATTEMPTS=240
 readonly FAKE_NODE_COUNT=2
+readonly CONTROLLER_NODE="sim-pi"
 # Names the leader on a follower's pages; the fake driver connects to no broker.
 readonly STAND_IN_LEADER="north-leader"
 
@@ -134,6 +135,14 @@ run_server_under_stand_in_upgrade_unit() {
   say "Running the server under a stand-in upgrade unit, as release $running_release"
   EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_STAND_IN_RUNNING_RELEASE=$running_release")
   SERVER_SUPERVISOR=(node "$REPO_ROOT/tools/lib/stand-in-upgrade-unit.mjs" "$release_source_address" --)
+}
+
+# So the Hardware page shows a controller beside an agent, whatever machine the stack runs on.
+name_server_after_its_node() {
+  EXTRA_SERVER_ENVIRONMENT+=(
+    "STAND_IN_HOST_NAME=$CONTROLLER_NODE"
+    "NODE_OPTIONS=--require=$REPO_ROOT/tools/lib/stand-in-host-name.cjs"
+  )
 }
 
 fetch_api() {

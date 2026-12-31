@@ -38,7 +38,6 @@ readonly CONFIGURED_NODE="sim-pi"
 readonly CALIBRATED_NODE="sim-pi"
 readonly CALIBRATED_SENSOR="scd4x-0"
 readonly CALIBRATED_TEMPERATURE_OFFSET="-0.3"
-readonly CONTROLLER_NODE="sim-pi"
 readonly WAITING_BOX="bench-pi"
 readonly REPLACED_NODE="sim-esp32"
 readonly FROST_PROTECTED_ZONE="pumphouse"
@@ -97,14 +96,6 @@ set_up_app() {
     seed_history runtime "$SIDE"
     seed_history reading "$SIDE"
   fi
-}
-
-# So the Hardware page shows a controller beside an agent, whatever machine the capture runs on.
-name_server_after_its_node() {
-  EXTRA_SERVER_ENVIRONMENT+=(
-    "STAND_IN_HOST_NAME=$CONTROLLER_NODE"
-    "NODE_OPTIONS=--require=$REPO_ROOT/tools/lib/stand-in-host-name.cjs"
-  )
 }
 
 serve_app() {

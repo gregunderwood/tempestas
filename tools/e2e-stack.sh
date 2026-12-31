@@ -45,6 +45,7 @@ main() {
   offer_agent_releases
   start_stand_in_release_source "$RELEASE_SOURCE_PORT" "${STAND_IN_RELEASES[@]}"
   start_stand_in_broker_login_helper
+  name_server_after_its_node
   run_server_under_stand_in_upgrade_unit "http://127.0.0.1:$RELEASE_SOURCE_PORT" "${STAND_IN_RELEASES[0]}"
   create_database
   build_and_migrate_server stack
