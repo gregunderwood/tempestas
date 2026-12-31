@@ -119,7 +119,7 @@ export class HealthService {
     problems.push(...describeStaleZones(evaluations));
     problems.push(...describeZonesWithNoSensor(evaluations));
     if (counts.pending > 0) {
-      problems.push(`${counts.pending} node(s) ${AWAITING_ADMISSION}`);
+      problems.push(`${counts.pending} agent(s) ${AWAITING_ADMISSION}`);
     }
 
     problems.push(...this.describeRecentDivergences(now));
