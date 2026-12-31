@@ -62,12 +62,14 @@ backup still gives a full 14 days.
 Gzipped JSON Lines. The first line is a header, then one line per row, then an end line:
 
 ```json
-{"kind":"header","schemaVersion":1,"sourceBox":"elantris","serverVersion":"0.4.0","schemaMigration":"AddStaleSensorPeriods1795905221325","takenAt":"…","historyDays":14,"historyFrom":"…","historyTo":"…"}
+{"kind":"header","schemaVersion":2,"sourceController":"elantris","serverVersion":"0.4.0","schemaMigration":"AddStaleSensorPeriods1795905221325","takenAt":"…","historyDays":14,"historyFrom":"…","historyTo":"…"}
 {"kind":"row","table":"zones","row":{"id":"…","slug":"greenhouse","rules_config":{…},…}}
 {"kind":"end","rowCounts":{"zones":2,"nodes":3,"devices":3,"sensor_readings":483844,"pin_transitions":12096},"durationMs":19578}
 ```
 
 - **`schemaVersion`** is the file format's version. A reader refuses one it does not know.
+  Version 1 differs only in the header, which called `sourceController` `sourceBox`, and both the
+  server and the simulator still read it.
 - **`schemaMigration`** is the newest migration the source database had applied, which is the
   shape of every `row`. Rows keep the database's own column names.
 - **The end line** is written last, so a file without one was cut short. The script also writes
@@ -98,7 +100,7 @@ but takes 24 s more on its own, and Node ships no reader for it, so gzip stays.
   `columnsLeftOut` with the reason.
 
 - The one secret-looking value in the database is the digest of an unused join code, in
-  `waiting_boxes`, which is in `TABLES_LEFT_OUT`. The write token and broker credentials live in the server's
+  `waiting_machines` and its view `waiting_boxes`, both in `TABLES_LEFT_OUT`. The write token and broker credentials live in the server's
   environment and the broker's password file, which a snapshot never reads.
 
 ## How it reads

@@ -27,7 +27,7 @@ zones ──┬── nodes ──┬── devices                     UNIQUE (
         │           └── sensor_calibration_changes
         ├── devices (zone_id)
         └── zone_rule_changes
-waiting_boxes                                       UNIQUE (name), UNIQUE (code_hash)
+waiting_machines                                    UNIQUE (name), UNIQUE (code_hash)
 ```
 
 FK creation order is `zones → nodes → devices → sensor_readings`.
@@ -199,7 +199,7 @@ It is written in the same transaction as the zone's new `rules_config`, with the
 `FOR UPDATE` first, so two applies cannot log the same "before". `ON DELETE CASCADE` from
 `zones`, and never pruned. See [Rules and Climate](../Rules%20and%20Climate.md#rule-templates).
 
-### `waiting_boxes`
+### `waiting_machines`
 
 A machine added on the leader and not joined yet: `name`, `kind`, `created_at`, `expires_at`. Its row
 goes when its node first says hello, its code expires unused, its login goes 15 minutes without a hello or it is cancelled, so the table is
@@ -213,6 +213,11 @@ usually empty and has no link to `nodes`.
 
 - `replaces_node` is the owner's confirmation that the machine takes the place of the node with its
   name.
+
+`waiting_boxes` is a view of this table under the name it had before. A server from before the rename
+reads and writes through it when a rollback leaves that server on the newer schema; see
+[When the revert itself fails](Deploys.md#when-the-revert-itself-fails). Nothing in this code uses the
+view, and it is dropped with the [older join address](Nodes.md#the-older-join-address).
 
 ## Patterns to follow
 

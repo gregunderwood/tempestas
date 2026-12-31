@@ -33,7 +33,7 @@ The proxy is the system's first route from the internet, and
 - [../../apps/hub/src/app/sites/sites-feed.ts](../../apps/hub/src/app/sites/sites-feed.ts): the hub's own socket, which pushes each person their sites list
 - [../../apps/hub/src/app/system/hub-system.service.ts](../../apps/hub/src/app/system/hub-system.service.ts): what the hub runs and can move to, and the one place an upgrade is asked for
 - [../../apps/hub/src/app/system/upgrade-guard.ts](../../apps/hub/src/app/system/upgrade-guard.ts): which sites hold an upgrade up, and why
-- [../../apps/hub/src/app/system/upgrade-path.ts](../../apps/hub/src/app/system/upgrade-path.ts): where releases come from and who installs them, as [a machine](../../apps/hub/src/app/system/box-upgrade-path.ts) or [a container](../../apps/hub/src/app/system/nuwa-upgrade-path.ts) does it
+- [../../apps/hub/src/app/system/upgrade-path.ts](../../apps/hub/src/app/system/upgrade-path.ts): where releases come from and who installs them, as [a machine](../../apps/hub/src/app/system/machine-upgrade-path.ts) or [a container](../../apps/hub/src/app/system/nuwa-upgrade-path.ts) does it
 - [../../tools/mark-hub-staged.sh](../../tools/mark-hub-staged.sh): tells every hub in a container that a release is ready to install
 - [../../apps/hub/src/app/proxy/viewer-rule.ts](../../apps/hub/src/app/proxy/viewer-rule.ts): the only requests a viewer may send a leader
 - [../../apps/hub/src/app/proxy/site-request-handler.ts](../../apps/hub/src/app/proxy/site-request-handler.ts): everything on a site's subdomain, in order

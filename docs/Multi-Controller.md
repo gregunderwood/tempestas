@@ -269,7 +269,7 @@ leader, to every request that is not `GET`, `HEAD` or `OPTIONS`, before the hand
 it refuses nothing.
 
 - **A new endpoint is covered without anyone listing it.** A handler is let through only when it is
-  marked `@ChangesOnlyThisBox()`.
+  marked `@ChangesOnlyThisController()`.
 - **Two handlers are marked**: `POST /api/system/upgrade` and `POST /api/system/sync-now`, because
   they act on the controller they are sent to and each controller is upgraded on its own. An upgrade
   still restarts that controller's agent, which drops the relays it claims to their fail-safe

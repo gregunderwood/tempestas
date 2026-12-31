@@ -159,7 +159,9 @@ stopped, the rollback **restarts whichever of the two is marked `healthy`**: the
 when a deploy's new release failed its check; the current one, for a `rollback.sh`. A stopped
 server lets every node's dead-man fire, and the pumphouse heater is not a thing to leave off.
 `migrator` stays on the new release, whose list still names what is applied. It prints the `pg_restore` command for the backup that release recorded before it migrated,
-not the newest in the journal: the revert takes a backup of its own, with the wrong schema. Restoring
+not the newest in the journal: the revert takes a backup of its own, with the wrong schema. The
+command replaces the whole database, so a name that is a table in the backup and a view in the newer
+schema cannot stop it, and it changes nothing while something still has the database open. Restoring
 is never automatic, because it also throws away everything written since.
 
 Whenever the rollback does not finish, the deploy says so and says what is running; it never
