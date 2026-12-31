@@ -24,7 +24,8 @@ import {
 import { walkthrough } from '../support/walkthrough';
 
 const DEVICE_NAME_PREFIX = 'Walkthrough';
-const FIRST_ANSWER_DELAY_MILLISECONDS = 12_000;
+// The app gives up on a request after 15 seconds and shows a failure instead of blank cards.
+const FIRST_ANSWER_DELAY_MILLISECONDS = 14_000;
 const FIRST_ANSWER_DELAY_SECONDS = FIRST_ANSWER_DELAY_MILLISECONDS / 1000;
 const [RUNTIME, FREEZE_MARGIN, TIME_IN_RANGE, NODE_HEALTH, CO2_ENRICHMENT] =
   REPORT_TAB_PAGES;
