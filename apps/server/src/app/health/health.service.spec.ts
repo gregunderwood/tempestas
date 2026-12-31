@@ -355,7 +355,7 @@ describe('HealthService', () => {
       counts: { total: 3, online: 3, pending: 1 },
     }).check();
     expect(report.status).toBe('ok');
-    expect(report.problems).toContainEqual('1 agent(s) awaiting admission');
+    expect(report.problems).toContainEqual('1 node(s) awaiting admission');
   });
 
   it('reports no release or product version when run from a checkout', async () => {
