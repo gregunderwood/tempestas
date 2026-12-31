@@ -227,7 +227,7 @@ print_restore_instructions() {
   backup="${backup:-<the dump taken before $failing_release_id migrated, in /var/backups/tempestas>}"
   echo "Restoring is never automatic: it also discards everything written since the backup." >&2
   echo "If you decide to, restore $backup, taken before $failing_release_id migrated, and run $target_release_id, whose schema it has:" >&2
-  echo "  ssh -t $host 'sudo systemctl stop tempestas-server.service && sudo -u postgres pg_restore --clean --if-exists --dbname tempestas $backup && cd $REMOTE_ROOT && ln -sfn releases/$target_release_id current && ln -sfn releases/$target_release_id migrator && sudo systemctl start tempestas-server.service'" >&2
+  echo "  ssh -t $host 'sudo systemctl stop tempestas-server.service && sudo -u postgres pg_restore --exit-on-error --clean --if-exists --create --dbname postgres $backup && cd $REMOTE_ROOT && ln -sfn releases/$target_release_id current && ln -sfn releases/$target_release_id migrator && sudo systemctl start tempestas-server.service'" >&2
 }
 
 # A stopped server lets every node's dead-man fire; the pumphouse heater is not a thing to leave off.
