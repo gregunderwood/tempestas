@@ -3,8 +3,10 @@
 # Installs a controller on Debian trixie under systemd, with no route out. audit searches one installed from the newest
 # release for a stored name that says box; fresh-install answers the install's questions, joins and removes with this
 # checkout's packages, and fails on a message that says box; upgrade takes the newest release to this checkout and fails
-# on a changed setting. Names are printed, never values. TEMPESTAS_CHECK_PACKAGES names a folder of packages built already,
-# and TEMPESTAS_CHECK_EARLIER_RELEASE another release than the newest.
+# on a changed setting. Names are printed, never values. The Gate workflow runs fresh-install alone. Run upgrade by hand for
+# a packaging change that should keep every setting: it also fails on a setting or broker permission changed on purpose.
+# TEMPESTAS_CHECK_PACKAGES names a folder of packages built already, and TEMPESTAS_CHECK_EARLIER_RELEASE another release
+# than the newest.
 
 set -euo pipefail
 shopt -s inherit_errexit
