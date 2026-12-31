@@ -15,11 +15,11 @@ READINESS_PAUSE_SECONDS=0.5
 
 usage() {
   cat >&2 <<USAGE
-Usage: tools/site-snapshot.sh <backup.dump> <source-box> [--server-version <version>] [--days <n>]
+Usage: tools/site-snapshot.sh <backup.dump> <source-controller> [--server-version <version>] [--days <n>]
 
 Restores <backup.dump>, a pg_dump --format=custom file such as tempestas-backup.service writes,
-into a throwaway $POSTGRES_IMAGE container, writes $SNAPSHOT_DIR/<source-box>-<UTC time>.jsonl.gz
-from it, and removes the container. It never connects to <source-box>.
+into a throwaway $POSTGRES_IMAGE container, writes $SNAPSHOT_DIR/<source-controller>-<UTC time>.jsonl.gz
+from it, and removes the container. It never connects to <source-controller>.
 USAGE
   exit 2
 }
@@ -43,13 +43,13 @@ wait_until_accepting_connections() {
 
 [[ $# -ge 2 ]] || usage
 backup_file=$1
-source_box=$2
+source_controller=$2
 shift 2
 [[ -f "$backup_file" ]] || fail "no backup at $backup_file"
 
 umask 077
 mkdir -p "$SNAPSHOT_DIR"
-output="$SNAPSHOT_DIR/$source_box-$(date -u +%Y%m%dT%H%M%SZ).jsonl.gz"
+output="$SNAPSHOT_DIR/$source_controller-$(date -u +%Y%m%dT%H%M%SZ).jsonl.gz"
 
 container=$(docker run --detach --rm \
   --publish "127.0.0.1::$POSTGRES_PORT" \
@@ -70,4 +70,4 @@ DATABASE_HOST=127.0.0.1 DATABASE_PORT="$port" DATABASE_USER="$SUPERUSER" \
   npx ts-node --transpile-only -r tsconfig-paths/register \
   --project apps/server/tsconfig.app.json \
   apps/server/src/site-snapshot/site-snapshot-command.ts \
-  --source-box "$source_box" --output "$output" "$@"
+  --source-controller "$source_controller" --output "$output" "$@"

@@ -228,7 +228,7 @@ ANSWERS
     [ "$answer" = "$expected_answer" ] || fail "an upgrade to $release answered $answer, not $expected_answer, $when"
   }
   # Prints the status, then the answer'"'"'s fields named after the body, or its error code for a refusal.
-  call_boxes() {
+  call_machines() {
     "$NODE" -e "
       const [method, path, body, ...fields] = process.argv.slice(1);
       const readField = (answer, field) => field.split(\".\").reduce((part, name) => part?.[name], answer);
@@ -238,8 +238,8 @@ ANSWERS
       });
     " -- "$@"
   }
-  add_box() { call_boxes POST boxes "{\"name\":\"$1\",\"kind\":\"agent\"}" box.id code; }
-  exchange_join_code() { call_boxes POST boxes/join "{\"code\":\"$1\"}" nodeId mqttUrl nodeLogin.username nodeLogin.password; }
+  add_box() { call_machines POST machines "{\"name\":\"$1\",\"kind\":\"agent\"}" machine.id code; }
+  exchange_join_code() { call_machines POST machines/join "{\"code\":\"$1\"}" nodeId mqttUrl nodeLogin.username nodeLogin.password; }
   require_join_code_refused() {
     local answer
     answer="$(exchange_join_code "$1")"
@@ -490,7 +490,7 @@ ANSWERS
   broker_before="$(read_broker_clients_and_roles)"
   read -r status cancelled_box cancelled_code < <(add_box cancelled-box)
   test "$status" = 201 || fail "Add hardware answered $status, not 201"
-  test "$(call_boxes DELETE "boxes/$cancelled_box" "")" = 204 || fail "cancelling a box was refused"
+  test "$(call_machines DELETE "machines/$cancelled_box" "")" = 204 || fail "cancelling a box was refused"
   require_join_code_refused "$cancelled_code" "a cancelled code"
   restart_with_join_codes_lasting 2
   read -r status _ expired_code < <(add_box expired-box)
@@ -519,7 +519,7 @@ ANSWERS
   read -r status silent_box silent_code < <(add_box silent-box)
   broker_before="$(read_broker_clients_and_roles)"
   test "$(exchange_join_code "$silent_code" | cut -d" " -f1)" = 200 || fail "the second box'"'"'s code was refused"
-  test "$(call_boxes DELETE "boxes/$silent_box" "")" = 204 || fail "cancelling a box that used its code was refused"
+  test "$(call_machines DELETE "machines/$silent_box" "")" = 204 || fail "cancelling a box that used its code was refused"
   test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "cancelling a box that never said hello left its login"
   test "$(ask_broker_login_helper "remove node joined-box")" = removed || fail "the helper did not remove joined-box'"'"'s login"
   echo "    silent-box, cancelled after its code was used and before any hello: its login removed"
@@ -533,7 +533,7 @@ ANSWERS
   require_held_connection_cut_off "taking over used-box"
   require_node_kept_to_its_own_topics "$used_login" "$used_password"
   ! mosquitto_pub -h 127.0.0.1 -u used-box -P "$left_password" -t tempestas/v1/node/used-box/status -m old 2>/dev/null || fail "the login left on the broker still works"
-  test "$(call_boxes DELETE "boxes/$used_box" "")" = 204 || fail "cancelling used-box was refused"
+  test "$(call_machines DELETE "machines/$used_box" "")" = 204 || fail "cancelling used-box was refused"
   echo "    used-box, with a login left on the broker and no node: it was taken over, whoever was connected on the old password was cut off, and that password stopped working"
   stop_stand_in_join_command
 

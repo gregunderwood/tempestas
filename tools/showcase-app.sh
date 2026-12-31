@@ -147,7 +147,7 @@ is_without_mirror() {
 
 # So the Hardware page lists boxes waiting to join; a side whose app predates Add hardware is left as it is. The answer holds the code, so it is not kept.
 leave_boxes_waiting() {
-  ! is_without_mirror && fetch_api boxes >/dev/null || return 0
+  ! is_without_mirror && find_waiting_machines_path >/dev/null || return 0
   say "Leaving $WAITING_BOX waiting to join"
   add_box "{\"name\":\"$WAITING_BOX\",\"kind\":\"agent\"}" || fail "could not add $WAITING_BOX"
   leave_a_replacement_waiting
@@ -161,8 +161,20 @@ leave_a_replacement_waiting() {
     say "This side cannot replace a node, so none is left waiting"
 }
 
+# A side from before the machines address keeps them at the older one.
+find_waiting_machines_path() {
+  local path
+  for path in machines boxes; do
+    if fetch_api "$path" >/dev/null; then
+      echo "$path"
+      return
+    fi
+  done
+  return 1
+}
+
 add_box() {
-  curl -sf -o /dev/null -X POST "http://127.0.0.1:$SERVER_PORT/api/boxes" -H 'Content-Type: application/json' -d "$1"
+  curl -sf -o /dev/null -X POST "http://127.0.0.1:$SERVER_PORT/api/$(find_waiting_machines_path)" -H 'Content-Type: application/json' -d "$1"
 }
 
 # SHOWCASE_OLD_UNIT_REFUSED=1 leaves v0.4.0's unit's refusal of a release request in status.json, on a box whose dpkg status names no unit.

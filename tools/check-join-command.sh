@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# tools/check-join-command.sh <join|refusals|rejoin|unused-login>
+# tools/check-join-command.sh <join|refusals|rejoin|unused-login|earlier-agent|earlier-leader|earlier-server>
 # Installs a leader from the packages, with its real mirror, broker and login helper, then runs nothing but the command
 # Add hardware shows on Debian trixie boxes that hold nothing of tempestas. join joins one; refusals shows each way it stops
 # and that pasting again finishes the join; rejoin gives a reflashed box its old node back; unused-login shows a login no
 # box connects with being removed. Releases are signed with a throwaway key, and a stand-in for GitHub serves them.
+# The earlier parts mix in the last release that joined at /api/boxes: earlier-agent joins that release's agent to this
+# checkout's leader; earlier-leader joins this checkout's agent to that release's leader; earlier-server upgrades that
+# release's leader, then puts its server back on the upgraded database, as a rollback that could not revert leaves it.
 # Codes and passwords are masked in what it prints. TEMPESTAS_CHECK_PACKAGES names a folder of packages built already.
 
 set -euo pipefail
 shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-USAGE="Usage: tools/check-join-command.sh <join|refusals|rejoin|unused-login>"
+USAGE="Usage: tools/check-join-command.sh <join|refusals|rejoin|unused-login|earlier-agent|earlier-leader|earlier-server>"
 PART="${1:?$USAGE}"
 PACKAGES_FOLDER="${TEMPESTAS_CHECK_PACKAGES:-}"
 CHECK_NAME="tempestas-join-command-check-$$"
@@ -42,14 +45,20 @@ FIRST_RELAY_PIN=17
 SECOND_RELAY_PIN=27
 TEMPERATURE_OFFSET=-0.4
 MASK='[masked]'
+LAST_RELEASE_JOINING_AT_BOXES=v0.9.0
+JOIN_PATH=api/machines/join
+JOIN_PATH_OF_EARLIER_AGENTS=api/boxes/join
 
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/systemd-container.sh"
 source "$HERE/tools/lib/fake-releases.sh"
+source "$HERE/tools/lib/release-files.sh"
 
 main() {
   trap 'remove_check_containers; rm -rf "${WORK:?}" "${KEYS:?}"' EXIT
+  speak_machines_api
   gather_packages
+  bring_in_earlier_packages
   publish_release
   start_leader
   case "$PART" in
@@ -57,6 +66,9 @@ main() {
     refusals) check_refusals ;;
     rejoin) check_rejoin ;;
     unused-login) check_unused_login ;;
+    earlier-agent) check_earlier_agent ;;
+    earlier-leader) check_earlier_leader ;;
+    earlier-server) check_earlier_server ;;
   esac
   require_no_secret_kept
   echo
@@ -138,6 +150,37 @@ put_throwaway_key_in_keyring_package() {
   dpkg-deb --root-owner-group --build "$unpacked" "$package" >/dev/null
 }
 
+# An earlier part's packages take the place of this checkout's, so the leader and its mirror have only those to install.
+bring_in_earlier_packages() {
+  case "$PART" in
+    earlier-agent) use_earlier_packages agent ;;
+    earlier-leader)
+      use_earlier_packages upgrade server mirror
+      speak_boxes_api
+      ;;
+    earlier-server)
+      keep_checkout_server
+      use_earlier_packages upgrade server mirror agent
+      speak_boxes_api
+      ;;
+  esac
+}
+
+use_earlier_packages() {
+  local package earlier_folder="$WORK/$LAST_RELEASE_JOINING_AT_BOXES"
+  say "Downloading $LAST_RELEASE_JOINING_AT_BOXES, checked against the release key, for its $*"
+  fetch_release "$LAST_RELEASE_JOINING_AT_BOXES" "$earlier_folder" "$HERE/$RELEASE_PUBLIC_KEY_PATH" 2>&1 | indent
+  for package in "$@"; do
+    rm "$RELEASE_FOLDER/tempestas-${package}"_*.deb
+    find "$earlier_folder" -name "tempestas-${package}_*.deb" ! -name '*_arm64.deb' -exec cp {} "$RELEASE_FOLDER/" \;
+  done
+}
+
+keep_checkout_server() {
+  mkdir "$WORK/checkout"
+  cp "$RELEASE_FOLDER"/tempestas-server_*_amd64.deb "$WORK/checkout/"
+}
+
 publish_release() {
   write_signed_index "$RELEASE_FOLDER" "$RELEASE_TAG" "$KEYS/release"
   list_releases_like_github "$WORK/github" "$FAKE_GITHUB_URL" "$RELEASE_TAG"
@@ -215,6 +258,16 @@ read_agent_password() {
 
 # The leader, through the same API the web app uses
 
+speak_machines_api() {
+  MACHINES_PATH=machines
+  ADDED_MACHINE_FIELD=machine
+}
+
+speak_boxes_api() {
+  MACHINES_PATH=boxes
+  ADDED_MACHINE_FIELD=box
+}
+
 call_leader() {
   local method="$1" path="$2" body="${3:-}"
   ANSWER_STATUS="$(curl -sS --max-time 90 -o "$ANSWER_FILE" -w '%{http_code}' -X "$method" \
@@ -234,8 +287,8 @@ expect_leader_answers() {
 
 add_box() {
   local name="$1" replaces_node="${2:-false}"
-  expect_leader_answers 201 POST boxes "{\"name\":\"$name\",\"kind\":\"agent\",\"replacesNode\":$replaces_node}"
-  ADDED_BOX_ID="$(jq -r .box.id "$ANSWER_FILE")"
+  expect_leader_answers 201 POST "$MACHINES_PATH" "{\"name\":\"$name\",\"kind\":\"agent\",\"replacesNode\":$replaces_node}"
+  ADDED_BOX_ID="$(jq -r ".$ADDED_MACHINE_FIELD.id" "$ANSWER_FILE")"
   JOIN_COMMAND="$(jq -r .command "$ANSWER_FILE")"
   remember_secret "$(jq -r .code "$ANSWER_FILE")"
 }
@@ -254,7 +307,7 @@ is_node() {
 }
 
 count_waiting_boxes() {
-  read_leader boxes length
+  read_leader "$MACHINES_PATH" length
 }
 
 is_nobody_waiting() {
@@ -292,14 +345,14 @@ restart_server() {
 }
 
 is_leading() {
-  [ "$(read_leader boxes/kinds '.[] | select(.kind == "agent") | .unavailableReason')" = null ]
+  [ "$(read_leader "$MACHINES_PATH/kinds" '.[] | select(.kind == "agent") | .unavailableReason')" = null ]
 }
 
 # join
 
 check_join() {
   say "Adding greenhouse on the leader, with no setting changed there"
-  is_leading || fail "Add hardware is not on: $(read_leader boxes/kinds '.[0].unavailableReason')"
+  is_leading || fail "Add hardware is not on: $(read_leader "$MACHINES_PATH/kinds" '.[0].unavailableReason')"
   echo "  Add hardware is on, because the leader's own mirror serves $JOIN_URL"
   add_box greenhouse
   echo "  $JOIN_COMMAND" | mask_secrets
@@ -432,7 +485,7 @@ check_other_key_on_the_box() {
 check_cancelled_and_expired_codes() {
   say "A code cancelled on the leader"
   add_box attic
-  expect_leader_answers 204 DELETE "boxes/$ADDED_BOX_ID"
+  expect_leader_answers 204 DELETE "$MACHINES_PATH/$ADDED_BOX_ID"
   expect_paste_stops "$NEW_BOX" "$JOIN_COMMAND" "That join code does not work"
 
   say "A code that has expired, with its 15 minutes shortened to $SHORT_LIFETIME_SECONDS s"
@@ -462,7 +515,7 @@ check_boxes_that_may_not_join() {
   expect_paste_stops "$NEW_BOX" "$JOIN_COMMAND" "its agent is set up by hand"
   on_box "$NEW_BOX" "rm /etc/tempestas/agent.toml"
   [ "$(count_waiting_boxes)" = 1 ] || fail "a box that may not join spent a code"
-  expect_leader_answers 204 DELETE "boxes/$ADDED_BOX_ID"
+  expect_leader_answers 204 DELETE "$MACHINES_PATH/$ADDED_BOX_ID"
   echo "  Neither spent the code, and neither has a login for attic"
 }
 
@@ -506,9 +559,9 @@ check_configured_box_may_not_join() {
   expect_paste_stops "$NEW_BOX" "$JOIN_COMMAND" "it already runs as a node"
   [ "$(on_box "$NEW_BOX" "sha256sum $AGENT_SETTINGS $SAVED_CONFIGURATION")" = "$settings_checksum" ] || fail "a refused command changed greenhouse"
   is_node greenhouse .online true || fail "a refused command disturbed greenhouse"
-  read_leader boxes '.[] | "  waiting on the leader: \(.name), \(.state)"'
-  [ "$(read_leader boxes '.[0].state')" = awaiting-command ] || fail "a box that may not join spent the code"
-  expect_leader_answers 204 DELETE "boxes/$ADDED_BOX_ID"
+  read_leader "$MACHINES_PATH" '.[] | "  waiting on the leader: \(.name), \(.state)"'
+  [ "$(read_leader "$MACHINES_PATH" '.[0].state')" = awaiting-command ] || fail "a box that may not join spent the code"
+  expect_leader_answers 204 DELETE "$MACHINES_PATH/$ADDED_BOX_ID"
   echo "  The code was not spent, attic has no login, and greenhouse is as it was"
 }
 
@@ -578,7 +631,7 @@ describe_greenhouse() {
 
 check_name_is_held() {
   say "Adding a box called greenhouse again, without saying it replaces the one that is there"
-  call_leader POST boxes '{"name":"greenhouse","kind":"agent"}'
+  call_leader POST "$MACHINES_PATH" '{"name":"greenhouse","kind":"agent"}'
   [ "$ANSWER_STATUS" = 409 ] || fail "the leader answered $ANSWER_STATUS"
   jq -r '"  409 \(.code): \(.message)"' "$ANSWER_FILE"
 }
@@ -596,7 +649,7 @@ check_order_of_the_handover() {
   is_old_box_cut_off_first "$old_address" "$NEW_ADDRESS" || fail "the new box was let in before the old one was cut off"
   wait_until "the old box being refused" is_refused_by_broker "$old_box"
   on_box "$old_box" "journalctl -u tempestas-agent --no-pager -o cat | grep 'connect refused' | tail -n 1" | sed 's/^/    the old box: /'
-  on_box "$LEADER" "journalctl -u tempestas-server --no-pager -o cat | grep 'replaced the box that was there' | tail -n 1" |
+  on_box "$LEADER" "journalctl -u tempestas-server --no-pager -o cat | grep 'replaced the machine that was there' | tail -n 1" |
     sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^/    the leader:  /'
 }
 
@@ -685,7 +738,7 @@ use_code_and_go_silent() {
   paste_until_joined "$NEW_BOX" "$JOIN_COMMAND"
   echo "  logins on the broker: $(list_node_logins)"
   ! has_no_login greenhouse || fail "greenhouse was given no login"
-  read_leader boxes '.[] | "  waiting on the leader: \(.name), \(.state), its login removed at \(.expiresAt)"'
+  read_leader "$MACHINES_PATH" '.[] | "  waiting on the leader: \(.name), \(.state), its login removed at \(.expiresAt)"'
 }
 
 watch_login_go() {
@@ -695,6 +748,109 @@ watch_login_go() {
   ! has_no_login pumphouse || fail "removing greenhouse's login took pumphouse's"
   on_box "$LEADER" "journalctl -u tempestas-server --no-pager -o cat | grep -i 'greenhouse' | tail -n 1" |
     sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^/  the leader: /'
+}
+
+# earlier-agent
+
+check_earlier_agent() {
+  start_new_box greenhouse
+  say "Pasting the command, which installs $LAST_RELEASE_JOINING_AT_BOXES's agent from this checkout's leader"
+  add_box greenhouse
+  paste_until_joined "$NEW_BOX" "$JOIN_COMMAND"
+  expect_joined_bare "$NEW_BOX" greenhouse
+  require_agent_joins_at "$NEW_BOX" "$JOIN_PATH_OF_EARLIER_AGENTS"
+  check_used_code "$JOIN_COMMAND"
+}
+
+# earlier-leader
+
+check_earlier_leader() {
+  start_new_box greenhouse
+  require_leader_has_no_address "$JOIN_PATH"
+  say "Pasting the command, which installs this checkout's agent from $LAST_RELEASE_JOINING_AT_BOXES's leader"
+  add_box greenhouse
+  paste_until_joined "$NEW_BOX" "$JOIN_COMMAND"
+  expect_joined_bare "$NEW_BOX" greenhouse
+  require_agent_joins_at "$NEW_BOX" "$JOIN_PATH"
+  check_used_code "$JOIN_COMMAND"
+}
+
+require_agent_joins_at() {
+  local container="$1" join_path="$2"
+  on_box "$container" "grep -qF 'JOIN_PATH = \"/$join_path\"' /usr/lib/tempestas/agent/tempestas_agent/join.py" ||
+    fail "the agent that joined does not ask at /$join_path"
+  echo "  The agent that joined is $(read_package_version "$container" agent), which asks at /$join_path"
+}
+
+read_package_version() {
+  on_box "$1" "dpkg-query -W -f '\${Version}' tempestas-$2"
+}
+
+require_leader_has_no_address() {
+  expect_leader_answers 404 POST "${1#api/}" '{"code":"7K3M-9QWX-2PRT"}'
+  echo "  The leader is $(read_package_version "$LEADER" server): $(jq -r .message "$ANSWER_FILE")"
+}
+
+# earlier-server
+
+check_earlier_server() {
+  local earlier_version
+  earlier_version="$(read_package_version "$LEADER" server)"
+  say "Leaving attic waiting on $earlier_version"
+  add_box attic
+  upgrade_to_checkout_server
+  put_earlier_server_back "$earlier_version"
+
+  say "The machine that has waited through both"
+  [ "$(read_leader "$MACHINES_PATH" '.[].name')" = attic ] || fail "attic is not waiting on the earlier server"
+  read_leader "$MACHINES_PATH" '.[] | "  waiting on the leader: \(.name), \(.state)"'
+  expect_leader_answers 204 DELETE "$MACHINES_PATH/$ADDED_BOX_ID"
+  is_nobody_waiting || fail "the earlier server did not cancel attic"
+  echo "  Cancelled, and nobody is waiting"
+
+  say "Adding greenhouse on the earlier server, and joining it"
+  add_box greenhouse
+  start_new_box greenhouse
+  paste_until_joined "$NEW_BOX" "$JOIN_COMMAND"
+  expect_joined_bare "$NEW_BOX" greenhouse
+  check_used_code "$JOIN_COMMAND"
+}
+
+upgrade_to_checkout_server() {
+  say "Upgrading its server to this checkout's, which migrates the database"
+  install_server_from "$CHECK_FOLDER/checkout"
+  speak_machines_api
+  wait_until "the leader leading again" is_leading
+  [ "$(read_leader "$MACHINES_PATH" '.[].name')" = attic ] || fail "attic is not waiting on the upgraded server"
+  echo "  Now $(read_package_version "$LEADER" server), and attic still waits"
+  list_waiting_relations | indent
+}
+
+# With no revert first, as a rollback whose revert fails leaves it.
+put_earlier_server_back() {
+  local earlier_version="$1"
+  say "Putting $earlier_version's server back, with the database left as it is"
+  install_server_from "$CHECK_FOLDER/$LAST_RELEASE_JOINING_AT_BOXES"
+  speak_boxes_api
+  [ "$(read_package_version "$LEADER" server)" = "$earlier_version" ] || fail "the earlier server is not back"
+  is_table_renamed || fail "the database was migrated back, so this shows nothing"
+  wait_until "the leader leading again" is_leading
+  echo "  $earlier_version runs and leads, and the table keeps its new name"
+}
+
+install_server_from() {
+  on_box "$LEADER" "apt-get install -y -qq --no-install-recommends --allow-downgrades -o Dpkg::Options::=--force-confold \
+    $1/tempestas-server_*_amd64.deb >/root/server-install.log 2>&1" ||
+    { on_box "$LEADER" "tail -n 40 /root/server-install.log; journalctl -u tempestas-server --no-pager -o cat | tail -n 20" | mask_secrets | indent >&2
+      fail "the server did not install"; }
+}
+
+list_waiting_relations() {
+  on_box "$LEADER" "sudo -u postgres psql -At -F ' ' -d tempestas -c \"SELECT table_name, lower(table_type) FROM information_schema.tables WHERE table_name LIKE 'waiting%' ORDER BY table_name\""
+}
+
+is_table_renamed() {
+  list_waiting_relations | grep -qxF 'waiting_machines base table'
 }
 
 # Every part ends here

@@ -203,7 +203,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [join, refusals, rejoin, unused-login]
+        part:
+          [
+            join,
+            refusals,
+            rejoin,
+            unused-login,
+            earlier-agent,
+            earlier-leader,
+            earlier-server,
+          ]
     steps:
       # Full history: the packages carry the product version, which reads tags.
       - uses: actions/checkout@v5
@@ -222,6 +231,8 @@ jobs:
 
       - name: Build the packages, install a leader from them, then paste the join command on clean trixie boxes
         run: tools/check-join-command.sh ${{ matrix.part }}
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   hub-package:
     runs-on: ubuntu-24.04

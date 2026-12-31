@@ -24,15 +24,6 @@ list_tags_in_history() {
   git -C "$HERE" tag --list 'v*' --merged "$TAG" >"$tags_file"
 }
 
-fetch_release() {
-  local earlier_tag="$1" folder="$OUTPUT_FOLDER/$1"
-  rm -rf "${folder:?}"
-  gh release download "$earlier_tag" --repo "$GITHUB_REPOSITORY_NAME" --dir "$folder" \
-    --pattern '*.deb' --pattern "$SUMS_FILE" --pattern "$SIGNATURE_FILE" >&2
-  "$HERE/tools/verify-release.sh" "$folder" "$PUBLIC_KEY_FILE" >&2
-  echo "$folder"
-}
-
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "${SCRATCH:?}"' EXIT
 list_releases "$SCRATCH/releases.json"
@@ -41,5 +32,6 @@ mkdir -p "$OUTPUT_FOLDER"
 # Assigned first, as a failure inside a for loop's word list would not stop the script.
 EARLIER_TAGS="$("$HERE/tools/mirror-tool.sh" choose-earlier-releases "$TAG" "$SCRATCH/releases.json" "$SCRATCH/tags")"
 for earlier_tag in $EARLIER_TAGS; do
-  fetch_release "$earlier_tag"
+  fetch_release "$earlier_tag" "$OUTPUT_FOLDER/$earlier_tag" "$PUBLIC_KEY_FILE"
+  echo "$OUTPUT_FOLDER/$earlier_tag"
 done
