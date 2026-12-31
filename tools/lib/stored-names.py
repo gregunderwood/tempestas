@@ -17,8 +17,8 @@ from pathlib import Path
 OTHER_WORDS_WITH_BOX = re.compile(r"(?:sand|check|busy)box", re.IGNORECASE)
 SETTING_LINE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*=(.*)$")
 SETTINGS_FOLDER = Path("/etc/tempestas")
+MIRROR_SETTINGS = Path("/etc/default/tempestas-mirror")
 OTHER_SETTINGS_FILES = (
-    "/etc/default/tempestas-mirror",
     "/etc/mosquitto/conf.d/tempestas.conf",
     "/etc/apt/sources.list.d/tempestas.sources",
     "/var/lib/mosquitto/dynamic-security.json",
@@ -68,15 +68,19 @@ def print_fingerprints() -> None:
         print(f"{hashlib.sha256(value.encode()).hexdigest()}  {name}")
 
 
+def list_environment_files() -> list[Path]:
+    return [*sorted(SETTINGS_FOLDER.iterdir()), *(file for file in [MIRROR_SETTINGS] if file.exists())]
+
+
 def read_settings_lines() -> Iterator[tuple[str, str]]:
-    for file in sorted(SETTINGS_FOLDER.iterdir()):
+    for file in list_environment_files():
         for line in file.read_text().splitlines():
             if setting := SETTING_LINE.match(line):
                 yield f"{setting[1]} in {file}", setting[2]
 
 
 def read_settings_files() -> Iterator[tuple[str, str]]:
-    for file in [*sorted(SETTINGS_FOLDER.iterdir()), *map(Path, OTHER_SETTINGS_FILES)]:
+    for file in [*list_environment_files(), *map(Path, OTHER_SETTINGS_FILES)]:
         if file.exists():
             status = file.stat()
             yield f"the whole of {file}", f"{status.st_mode} {status.st_uid} {status.st_gid} {file.read_text()}"
