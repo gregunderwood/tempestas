@@ -54,7 +54,7 @@ test.describe('Adding and editing a device from the Devices page', () => {
     await page.goto('/devices');
     await page.locator('button').filter({ hasText: 'Add device' }).click();
 
-    await chooseOption(page, 'Node', SIMULATED_PI_SLUG);
+    await chooseOption(page, 'Agent', SIMULATED_PI_SLUG);
     await chooseOption(page, 'GPIO pin', String(FIRST_PIN));
     await chooseOption(page, 'On level', 'High (1)');
     await typeInto(page, 'On delay', '0');
@@ -80,7 +80,7 @@ test.describe('Adding and editing a device from the Devices page', () => {
     await page.goto('/devices');
     await page.locator('button').filter({ hasText: 'Add device' }).click();
 
-    await chooseOption(page, 'Node', SIMULATED_PI_SLUG);
+    await chooseOption(page, 'Agent', SIMULATED_PI_SLUG);
     await findField(page, 'GPIO pin').locator('mat-select').click();
     await expect(
       page.locator('mat-option').filter({ hasText: `used by ${ADDED_DEVICE}` }),

@@ -14,7 +14,7 @@ import { injectLiveSource } from '../../core/live-source';
 import { injectLiveWaitingBoxes } from '../../core/live-waiting-boxes';
 import { RealtimeService } from '../../core/realtime.service';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
-import { isFollowing } from '../../shared/leadership';
+import { isFollowing, nameLeader } from '../../shared/leadership';
 import {
   ADD_BOX_DIALOG_SIZE,
   AddBoxDialog,
@@ -23,24 +23,26 @@ import {
 import { describeWaitingBox, findNoKindReason } from './add-box-view';
 
 const THROUGH_HUB_NOTE =
-  'Boxes are added on the leader’s own dashboard, on its LAN: this one only shows the site.';
+  'Hardware is added on the leader’s own dashboard, on its LAN: this one only shows the site.';
 
 @Component({
   selector: 'temp-add-box-panel',
   imports: [MatButtonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="temp-add-box" aria-label="Add a box">
+    <section class="temp-add-box" aria-label="Add hardware">
       @if (isThroughHub()) {
         <p class="temp-muted">{{ throughHubNote }}</p>
-      } @else if (!isFollower()) {
+      } @else if (isFollower()) {
+        <p class="temp-muted">Hardware is added on {{ leaderName() }}.</p>
+      } @else {
         <div class="temp-add-box-start">
           <button
             mat-flat-button
             [disabled]="!canAddBox()"
             (click)="openAddBox()"
           >
-            Add box
+            Add hardware
           </button>
           @if (noKindReason(); as reason) {
             <p class="temp-muted">{{ reason }}</p>
@@ -134,6 +136,10 @@ export class AddBoxPanel {
   protected readonly isThroughHub = computed(() => this.hubContext() !== null);
   protected readonly isFollower = computed(() =>
     isFollowing(this.realtime.status()),
+  );
+
+  protected readonly leaderName = computed(() =>
+    nameLeader(this.realtime.status()),
   );
 
   protected readonly describeWaitingBox = describeWaitingBox;

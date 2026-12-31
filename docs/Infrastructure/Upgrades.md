@@ -26,7 +26,7 @@ upgrading a unit that predates them.
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
 - [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, release requests, refusals, tampering, what the `tempestas` user cannot do, removal and purge
 - [../../libs/release-source/](../../libs/release-source/) — reads which release a machine's apt source offers, from its signed index; shared by the server and the hub
-- [../../libs/box-upgrade/](../../libs/box-upgrade/) — what an app on a host needs to follow and ask for an upgrade: its settings, dpkg's and the unit's status, the request files and their refusals, and the names and addresses the host knows itself by, which Add box reads too; shared by the server and the hub
+- [../../libs/box-upgrade/](../../libs/box-upgrade/) — what an app on a host needs to follow and ask for an upgrade: its settings, dpkg's and the unit's status, the request files and their refusals, and the names and addresses the host knows itself by, which Add hardware reads too; shared by the server and the hub
 - [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, Sync now, and the upgrade request
 - [../../libs/system-upgrade/](../../libs/system-upgrade/) — the release request line, the lights guard and an upgrade's progress, shared by the server, the web app and the hub
 - [../../libs/upgrade-ui/](../../libs/upgrade-ui/) — the progress tracker, the notes and the words both System pages share
@@ -40,7 +40,7 @@ upgrading a unit that predates them.
 The request is one line, written as the `tempestas` user to
 `/var/lib/tempestas-upgrade/requests/request`:
 
-- **`<request id> <package> <version>`** installs one version of one package, as the Nodes page
+- **`<request id> <package> <version>`** installs one version of one package, as the Hardware page
   asks for an agent;
 - **`<request id> release <release>`** moves every tempestas package already on the machine to the
   versions that release lists, such as `system-7 release 0.4.0`, in one apt run, so the server
@@ -124,7 +124,7 @@ named `release`, and refuses it with "Only a tempestas package can be upgraded."
 so nothing changes. The first unit that takes a release request is `0.5.0~rc.1`, and
 `tempestas-server` depends on at least that one, so installing it brings the unit up in the same
 apt run. The agent's dependency stays unversioned: v0.5.0 ships the same agent, 1.6.1, as v0.4.0,
-and a machine running only an agent is moved by the Nodes page's one-package requests, which every
+and a machine running only an agent is moved by the Hardware page's one-package requests, which every
 unit takes.
 
 The server reads the machine's `tempestas-upgrade` from dpkg's status, `/var/lib/dpkg/status`, which

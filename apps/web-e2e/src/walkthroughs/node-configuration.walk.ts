@@ -77,7 +77,7 @@ function sampleEveryField(page: Page): Locator {
 
 walkthrough({
   name: 'node-configuration',
-  title: 'Configuring a node from its page',
+  title: 'Configuring an agent from its page',
   startAt: `/nodes/${SIMULATED_PI}`,
   prepare: async ({ stackApi }) => {
     await removeDevicesNamedFrom(stackApi, DEVICE_NAME_PREFIX);
@@ -95,13 +95,13 @@ walkthrough({
   scenes: [
     scene(
       'Every load needs a cut-off choice',
-      'The node holds each relay line at a level while it is cut off from the server.',
+      'The agent holds each relay line at a level while it is cut off from the server.',
       [
         caption(
-          'A fan was added on sim-pi, but nobody has said what it does while the node is cut off.',
+          'A fan was added on sim-pi, but nobody has said what it does while the agent is cut off.',
         ),
         emphasis(fanLine),
-        caption('So Send to node stays off until that choice is made.'),
+        caption('So Send to agent stays off until that choice is made.'),
         emphasis(sendRow),
       ],
     ),
@@ -125,19 +125,19 @@ walkthrough({
             .filter({ hasText: 'Edit' }),
         ),
         caption('Off while cut off: the fan stops if sim-pi loses the server.'),
-        choose('While the node is cut off', 'Off'),
+        choose('While the agent is cut off', 'Off'),
         click(dialogButton('Save')),
         click(linkTo('/nodes'), { navigates: true }),
         click(linkTo(`/nodes/${SIMULATED_PI}`), { navigates: true }),
         caption(
-          'Back on the node, the fan now says what it does when cut off.',
+          'Back on the agent’s page, the fan now says what it does when cut off.',
         ),
         emphasis(fanLine),
       ],
     ),
     scene(
       'Set the sensor',
-      'Saved on the server first; nothing reaches the node yet.',
+      'Saved on the server first; nothing reaches the agent yet.',
       [
         click(inConfigurationCard('Edit sensor')),
         caption('A simulated sensor, sampled every 10 seconds.'),
@@ -145,16 +145,16 @@ walkthrough({
         type(sampleEveryField, '10'),
         click(dialogButton('Save')),
         caption(
-          'Saved here, but not sent: the node still runs its old settings.',
+          'Saved here, but not sent: the agent still runs its old settings.',
         ),
         emphasis(sensorLine),
       ],
     ),
     scene(
       'See what a send claims',
-      'A confirmation lists every line the node will claim and what each risks.',
+      'A confirmation lists every line the agent will claim and what each risks.',
       [
-        click(inConfigurationCard('Send to node')),
+        click(inConfigurationCard('Send to agent')),
         caption(
           'Before anything is sent, the page says exactly what sim-pi will claim and what it risks.',
         ),
@@ -163,7 +163,7 @@ walkthrough({
     ),
     scene(
       'Send, and follow it to up to date',
-      'The node answers when its new settings run.',
+      'The agent answers when its new settings run.',
       [
         caption(
           'Sending restarts the agent on sim-pi, which answers once the new settings run.',

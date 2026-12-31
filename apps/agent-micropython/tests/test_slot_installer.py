@@ -218,7 +218,7 @@ def test_refuses_a_manifest_for_another_version(tmp_path):
 
 def test_refuses_the_version_already_running(tmp_path):
     install = Install(tmp_path, serve_bundle())
-    assert fail_install(install, build_command(version=RUNNING_VERSION)) == "this node already runs 1.2.0"
+    assert fail_install(install, build_command(version=RUNNING_VERSION)) == "this agent already runs 1.2.0"
 
 
 def test_refuses_on_a_board_not_on_the_slot_layout(tmp_path):

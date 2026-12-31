@@ -112,7 +112,7 @@ def describe_target_problem(body: dict, running_app: str) -> str | None:
     if app not in AGENT_APPS:
         return f"unknown app {json.dumps(app)}"
     if app != running_app:
-        return f"update is for {app}, this node runs {running_app}"
+        return f"update is for {app}, this agent runs {running_app}"
     version = body.get("version")
     version_major = read_version_major(version) if isinstance(version, str) else None
     if version_major is None:
@@ -120,7 +120,7 @@ def describe_target_problem(body: dict, running_app: str) -> str | None:
     if version_major != contract.SUPPORTED_MAJOR:
         return (
             f"version {version} is for contract major {version_major}, "
-            f"this node speaks {contract.SUPPORTED_MAJOR}"
+            f"this agent speaks {contract.SUPPORTED_MAJOR}"
         )
     return describe_source_problem(body)
 

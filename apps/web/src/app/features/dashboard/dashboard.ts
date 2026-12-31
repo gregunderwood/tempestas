@@ -84,7 +84,7 @@ function nameNodeCard(card: NodeStatCard): string {
             <mat-card-content>
               <p>No readings yet.</p>
               <p class="muted">
-                Nodes appear here once they are admitted and start publishing.
+                Agents appear here once they are admitted and start publishing.
               </p>
             </mat-card-content>
           </mat-card>
@@ -213,7 +213,7 @@ export class Dashboard {
 
   private describeNodesOnline(): string {
     const status = this.realtime.status();
-    if (!status) return `${UNKNOWN_VALUE} nodes online`;
-    return `${status.nodesOnline} of ${status.nodesTotal} nodes online`;
+    if (!status) return `${UNKNOWN_VALUE} agents online`;
+    return `${status.nodesOnline} of ${status.nodesTotal} agents online`;
   }
 }

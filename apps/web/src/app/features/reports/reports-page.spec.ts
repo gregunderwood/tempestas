@@ -110,7 +110,7 @@ describe('ReportsPage', () => {
       'Runtime',
       'Freeze margin',
       'Time in range',
-      'Node health',
+      'Agent health',
       'CO₂ enrichment',
     ]);
   });

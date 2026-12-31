@@ -55,7 +55,7 @@ import { UNKNOWN_VALUE } from './system-summary';
         </div>
 
         @if (card().relays.length > 0) {
-          <ul class="relays" aria-label="Relays on this node">
+          <ul class="relays" aria-label="Relays on this agent">
             @for (relay of card().relays; track relay.id) {
               <li class="relay" [class.relay--on]="relay.isOn">
                 <span>{{ relay.name }}</span>

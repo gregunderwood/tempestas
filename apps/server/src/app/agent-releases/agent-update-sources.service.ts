@@ -83,7 +83,7 @@ class AptUpdateSource implements AgentUpdateSource {
 }
 
 const UPDATED_BY_HAND =
-  'This node is updated by hand, so it takes no updates from this page.';
+  'This agent is updated by hand, so it takes no updates from this page.';
 
 class HandUpdateSource implements AgentUpdateSource {
   describeProblem(): string | null {

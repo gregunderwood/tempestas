@@ -84,14 +84,14 @@ describe('NodeHealthTab', () => {
     const { page } = renderReportTab(NodeHealthTab, {
       fetchNodeHealth: [of({ ...nodeHealthReport(), nodes: [] })],
     });
-    expect(page.textContent).toContain('No admitted nodes yet.');
+    expect(page.textContent).toContain('No admitted agents yet.');
   });
 
   it('says it could not load node health when the request fails', () => {
     const { page } = renderReportTab(NodeHealthTab, {
       fetchNodeHealth: [throwError(() => new Error('offline'))],
     });
-    expect(page.textContent).toContain('Could not load the node health.');
+    expect(page.textContent).toContain('Could not load the agent health.');
   });
 
   it('fetches again when a node goes quiet or comes back, not when a device switches', () => {

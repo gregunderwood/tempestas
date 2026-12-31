@@ -155,7 +155,7 @@ function describeTargetProblem(
     return `unknown app ${JSON.stringify(app)}`;
   }
   if (app !== runningApp) {
-    return `update is for ${String(app)}, this node runs ${runningApp}`;
+    return `update is for ${String(app)}, this agent runs ${runningApp}`;
   }
   const versionMajor =
     typeof version === 'string' ? readVersionMajor(version) : null;
@@ -163,7 +163,7 @@ function describeTargetProblem(
     return `unparseable version ${JSON.stringify(version)}`;
   }
   if (versionMajor !== MQTT_CONTRACT_MAJOR) {
-    return `version ${String(version)} is for contract major ${versionMajor}, this node speaks ${MQTT_CONTRACT_MAJOR}`;
+    return `version ${String(version)} is for contract major ${versionMajor}, this agent speaks ${MQTT_CONTRACT_MAJOR}`;
   }
   return describeSourceProblem(body);
 }

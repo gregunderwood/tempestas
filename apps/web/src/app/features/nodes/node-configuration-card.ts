@@ -73,7 +73,7 @@ export const SHOWN_SEND_COUNT = 5;
       <mat-card-content>
         @if (!summary().takesConfig) {
           <p class="quiet">
-            This node's sensor and relay lines are set on the node itself.
+            This agent's sensor and relay lines are set on the agent itself.
           </p>
           @if (holdTimeInForce(); as inForce) {
             <p class="quiet">{{ inForce }}</p>
@@ -81,7 +81,7 @@ export const SHOWN_SEND_COUNT = 5;
         } @else {
           @if (summary().settingsProblem; as problem) {
             <p class="problem" role="alert">
-              The node could not apply its saved settings: {{ problem }}
+              The agent could not apply its saved settings: {{ problem }}
             </p>
           }
 
@@ -113,7 +113,7 @@ export const SHOWN_SEND_COUNT = 5;
                 </li>
               } @empty {
                 <li class="quiet">
-                  No devices on this node, so it would claim no lines.
+                  No devices on this agent, so it would claim no lines.
                 </li>
               }
             </ul>
@@ -131,7 +131,7 @@ export const SHOWN_SEND_COUNT = 5;
             <p class="hold-time__in-force">
               {{
                 holdTimeInForce() ??
-                  'This node has not reported how long it holds its relays.'
+                  'This agent has not reported how long it holds its relays.'
               }}
             </p>
             @if (holdTimeNote(); as note) {
@@ -197,7 +197,7 @@ export const SHOWN_SEND_COUNT = 5;
           } @else if (!isFollower()) {
             <div class="actions">
               <button mat-flat-button [disabled]="!canSend()" (click)="ask()">
-                Send to node
+                Send to agent
               </button>
             </div>
           }

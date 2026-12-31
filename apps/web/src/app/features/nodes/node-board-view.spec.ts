@@ -39,7 +39,7 @@ describe('why a node shows no board', () => {
   it('says where the settings of a Pi with no helper are changed', () => {
     expect(
       explainFixedSettings(boardReport({ takesSettings: false })),
-    ).toContain('changed on the node itself');
+    ).toContain('changed on the agent itself');
     expect(explainFixedSettings(boardReport())).toBeNull();
   });
 });

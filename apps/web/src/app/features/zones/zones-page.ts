@@ -748,7 +748,7 @@ export class ZonesPage {
 
   private readonly sources: NamedSource[] = [
     { name: 'zones', sourceState: this.zones.sourceState },
-    { name: 'nodes', sourceState: this.nodes.sourceState },
+    { name: 'agents', sourceState: this.nodes.sourceState },
     { name: 'devices', sourceState: this.devices.sourceState },
     { name: 'readings', sourceState: this.readings.sourceState },
     { name: 'rules cycle', sourceState: this.cycle.sourceState },

@@ -48,7 +48,7 @@ export function readReleasesAddress(setting: string): ReleasesAddress {
   if (trimmed === '') {
     return {
       problem:
-        'Set AGENT_RELEASES_URL on the server, so nodes know where to download releases.',
+        'Set AGENT_RELEASES_URL on the server, so agents know where to download releases.',
     };
   }
   const url = parseUrl(trimmed);
@@ -94,13 +94,13 @@ export function findUpdateRefusal(
   if (!conditions.isLeader) {
     return {
       code: ApiErrorCode.ControllerIsFollower,
-      message: 'This server is a follower. Update nodes from the leader.',
+      message: 'This server is a follower. Update agents from the leader.',
     };
   }
   if (node.status !== NodeStatus.Admitted) {
     return {
       code: ApiErrorCode.NodeNotAdmitted,
-      message: `"${node.slug}" is ${node.status}. Only an admitted node is updated.`,
+      message: `"${node.slug}" is ${node.status}. Only an admitted agent is updated.`,
     };
   }
   if (!isOnline) {
@@ -112,7 +112,7 @@ export function findUpdateRefusal(
   if (conditions.updateInProgress) {
     return {
       code: ApiErrorCode.UpdateInProgress,
-      message: `"${conditions.updateInProgress.nodeSlug}" is updating. One node at a time.`,
+      message: `"${conditions.updateInProgress.nodeSlug}" is updating. One agent at a time.`,
     };
   }
   return null;
@@ -173,7 +173,7 @@ export function timeOut(update: NodeUpdateEntity, now: Date): void {
   update.finishedAt = now;
   update.reason = update.lastState
     ? `Nothing heard for ${SILENCE_LIMIT_MINUTES} minutes. The last state heard was "${update.lastState}".`
-    : `Nothing heard from the node within ${SILENCE_LIMIT_MINUTES} minutes of sending.`;
+    : `Nothing heard from the agent within ${SILENCE_LIMIT_MINUTES} minutes of sending.`;
 }
 
 export function toNodeUpdate(update: NodeUpdateEntity): NodeUpdate {

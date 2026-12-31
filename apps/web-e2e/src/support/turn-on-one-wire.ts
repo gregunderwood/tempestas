@@ -64,7 +64,7 @@ function buildChoosePinScene({ oneWirePin }: OneWireBox): Scene {
       ),
       choose('1-wire', `On BCM ${oneWirePin}`),
       click(dialogButton('Save')),
-      caption('Saved here, but not sent: nothing on the box has changed yet.'),
+      caption('Saved here, but not sent: nothing on the Pi has changed yet.'),
       emphasis(boardBuses),
     ],
   );
@@ -73,9 +73,9 @@ function buildChoosePinScene({ oneWirePin }: OneWireBox): Scene {
 function buildSendScene({ name }: OneWireBox): Scene {
   return scene(
     'See it, then send it',
-    'The box writes its own boot settings, so nobody edits a file on it.',
+    'The Pi writes its own boot settings, so nobody edits a file on it.',
     [
-      click(configurationButton('Send to node')),
+      click(configurationButton('Send to agent')),
       caption(
         'Every change to the boot settings is listed first, with each relay’s cut-off level.',
       ),
@@ -112,13 +112,13 @@ function buildRebootScene({ name }: OneWireBox): Scene {
 function buildNameProbesScene(box: OneWireBox): Scene {
   return scene(
     'Name the probes it found',
-    'Each probe has an id of its own, which the box reads off the wire.',
+    'Each probe has an id of its own, which the Pi reads off the wire.',
     [
       waitFor(boardProbes, 'Not named yet', {
         timeoutMilliseconds: PROBES_FOUND_WITHIN_MILLISECONDS,
       }),
       caption(
-        'The box lists the probes it found, with what each reads now. No id has to be typed.',
+        'The page lists the probes it found, with what each reads now. No id has to be typed.',
       ),
       emphasis(boardProbes),
       click(configurationButton('Edit sensor')),
@@ -135,9 +135,9 @@ function buildNameProbesScene(box: OneWireBox): Scene {
 function buildReadingsScene({ name, probeNames }: OneWireBox): Scene {
   return scene(
     'Send the names, and read them',
-    'The names go to the box like any other setting.',
+    'The names go to the agent like any other setting.',
     [
-      click(configurationButton('Send to node')),
+      click(configurationButton('Send to agent')),
       ...sendAndWait(name),
       ...probeNames.map((probeName) => waitFor(boardProbes, probeName)),
       caption('Every probe now has a name, and is read under it.'),

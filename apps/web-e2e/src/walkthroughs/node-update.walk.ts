@@ -19,12 +19,12 @@ function softwareButton(label: string): (page: Page) => Locator {
 
 walkthrough({
   name: 'node-update',
-  title: 'Updating a node from its page',
+  title: 'Updating an agent from its page',
   startAt: `/nodes/${SIMULATED_PI}`,
   scenes: [
     scene(
       'Update the agent',
-      'The page asks first, then follows the node through the update.',
+      'The page asks first, then follows the agent through the update.',
       [
         caption(
           `sim-pi runs agent ${RUNNING_VERSION}, and ${OFFERED_VERSION} is offered.`,

@@ -62,7 +62,7 @@ const OUTCOME_LABELS: Record<NodeUpdateOutcome, string> = {
           <p class="caution">
             {{ node().displayName }} restarts, and its relays go to their
             fail-safe levels for a few seconds. If {{ pending.version }} does
-            not come up healthy, the node goes back to what it runs now.
+            not come up healthy, the agent goes back to what it runs now.
           </p>
           <div class="actions">
             <button mat-flat-button (click)="confirm(pending)">

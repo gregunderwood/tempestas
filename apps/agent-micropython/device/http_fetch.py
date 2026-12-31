@@ -147,7 +147,7 @@ def read_body_length(stream, url, feed_watchdog):
         value = value.strip()
         if name == "transfer-encoding" and value.lower() != "identity":
             raise FetchFailed(
-                "%s sent a %s body, which this node cannot read" % (describe_without_query(url), value)
+                "%s sent a %s body, which this agent cannot read" % (describe_without_query(url), value)
             )
         if name == "content-length" and value.isdigit():
             body_length = int(value)

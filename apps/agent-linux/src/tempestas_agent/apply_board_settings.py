@@ -170,7 +170,9 @@ def write_saved_settings(paths: HelperPaths, request: TakenRequest) -> None:
 
 def refuse_a_box_configured_by_hand(paths: HelperPaths) -> None:
     if os.path.lexists(paths.hand_written_settings_file):
-        raise BoardSettingsRefused("agent.toml configures this box, so its boot file is left alone")
+        raise BoardSettingsRefused(
+            "agent.toml configures this agent, so its boot file is left alone"
+        )
 
 
 def refuse_an_unmounted_boot_partition(paths: HelperPaths) -> None:

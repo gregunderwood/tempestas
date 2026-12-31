@@ -65,7 +65,7 @@ import {
         }
         @if (daysWithCappedRun() > 0) {
           <p class="runtime-capped">
-            The node went offline mid-run on {{ daysWithCappedRun() }}
+            The agent went offline mid-run on {{ daysWithCappedRun() }}
             {{ daysWithCappedRun() === 1 ? 'day' : 'days' }}; those runs are
             counted only to when it was last seen.
           </p>

@@ -21,6 +21,7 @@ import {
   isFollowing,
   nameLeader,
 } from '../../shared/leadership';
+import { labelHardware } from '../../shared/hardware-kind';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
 import { AddBoxPanel } from './add-box-panel';
 import {
@@ -66,7 +67,8 @@ const CONTRACT_STANDING_NOTES: Record<
               <a [routerLink]="['/nodes', node.slug]">{{ node.displayName }}</a>
             </mat-card-title>
             <mat-card-subtitle
-              >{{ node.slug }} · {{ node.kind }}</mat-card-subtitle
+              >{{ labelHardware(node) }} · {{ node.slug }} ·
+              {{ node.kind }}</mat-card-subtitle
             >
           </mat-card-header>
           <mat-card-content>
@@ -176,6 +178,7 @@ export class NodesPage {
   );
 
   protected readonly describeAgent = describeAgent;
+  protected readonly labelHardware = labelHardware;
 
   protected describeContractStanding(
     standing: Exclude<ContractStanding, 'current'>,

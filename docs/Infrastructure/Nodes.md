@@ -51,7 +51,7 @@ copied between controllers yet, so a follower records only the nodes already adm
 database.
 
 **One kind of new node skips `pending`**: a machine added with
-[Add box](../Web%20App.md#adding-a-machine), whose one-time code this leader exchanged for its broker
+[Add hardware](../Web%20App.md#adding-a-machine), whose one-time code this leader exchanged for its broker
 login. The person admitted it by adding it, so its first hello creates it `admitted`, with no zone
 and no devices. Every other unknown slug still arrives pending. A machine that
 [takes a node's place](#replacing-a-machine) is admitted by its first hello too, unless that node is
@@ -60,7 +60,7 @@ disabled. See
 
 ## Replacing a machine
 
-A machine whose card was reflashed comes back blank. [Add box](../Web%20App.md#adding-a-machine)
+A machine whose card was reflashed comes back blank. [Add hardware](../Web%20App.md#adding-a-machine)
 under its old name, confirmed, gives it the same node back:
 
 | What                                                               | What happens to it                                                          |

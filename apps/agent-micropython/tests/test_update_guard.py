@@ -103,4 +103,4 @@ def test_a_failed_status_names_the_command_it_answers():
     verdict = judge_on_the_pico(build_update(app="agent-linux"), False, SERVER)
 
     assert verdict.command_id == "update-1"
-    assert verdict.reason == "update is for agent-linux, this node runs agent-micropython"
+    assert verdict.reason == "update is for agent-linux, this agent runs agent-micropython"

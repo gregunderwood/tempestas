@@ -35,7 +35,7 @@ const mirrorCard: Target = (page) =>
 
 walkthrough({
   name: 'hub-upgrade-box',
-  title: 'Upgrading a hub installed from its package on a box at home',
+  title: 'Upgrading a hub installed from its package on a machine at home',
   startAt: '/sign-in',
   prepare: async () => {
     await changeLeaderHealth('old-barn', {
@@ -58,8 +58,8 @@ walkthrough({
   },
   scenes: [
     scene(
-      'The same page, on a box',
-      'Here the releases come from the box’s own apt mirror.',
+      'The same page, on a machine at home',
+      'Here the releases come from the machine’s own apt mirror.',
       [
         ...signInAs('Owen Owner'),
         click(systemLink, { navigates: true }),
@@ -85,7 +85,7 @@ walkthrough({
     ]),
     scene(
       'Upgrade it',
-      'The box’s upgrade unit installs the release, with every other tempestas package there.',
+      'The machine’s upgrade unit installs the release, with every other tempestas package there.',
       [
         click(enabledUpgradeButton),
         emphasis(releaseCard),

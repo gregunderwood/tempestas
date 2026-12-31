@@ -176,8 +176,8 @@ describe('buildZoneCards names what is running with no rule', () => {
           .unruledDevices[0].state,
     );
     expect(states).toEqual([
-      'not known to be off. It was ON when its box went offline',
-      'not known to be off, because its box is offline',
+      'not known to be off. It was ON when its agent went offline',
+      'not known to be off, because its agent is offline',
     ]);
   });
 

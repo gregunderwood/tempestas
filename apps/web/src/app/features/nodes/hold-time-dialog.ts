@@ -62,11 +62,11 @@ export const HOLD_TIME_DIALOG_SIZE = {
     >
       <mat-dialog-content>
         <p>
-          How long the node keeps each relay as it is after losing the server.
+          How long the agent keeps each relay as it is after losing the server.
           Then each one goes to its cut-off level by itself.
         </p>
         <p class="temp-muted">
-          Saving sends nothing. The time goes to the node with its sensor and
+          Saving sends nothing. The time goes to the agent with its sensor and
           relay lines when its configuration is next sent.
         </p>
         <div class="parts">

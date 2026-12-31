@@ -43,8 +43,8 @@ PLAIN_SETTING_VALUE = re.compile(r"[A-Za-z0-9._~:/\[\]@+=-]+", re.ASCII)
 UNPRINTABLE_CHARACTERS = re.compile(r"[^\x20-\x7e\u2018\u2019]")
 PASTE_AGAIN = "Paste the same command again."
 PASTE_THE_NEW_COMMAND = "Then paste the new command here."
-MAKE_A_NEW_CODE = f"Make a new code with Add box on the leader. {PASTE_THE_NEW_COMMAND}"
-CANCEL_FIRST = f"Cancel this box on the leader's Nodes page first. {MAKE_A_NEW_CODE}"
+MAKE_A_NEW_CODE = f"Make a new code with Add hardware on the leader. {PASTE_THE_NEW_COMMAND}"
+CANCEL_FIRST = f"Cancel this box on the leader's Hardware page first. {MAKE_A_NEW_CODE}"
 
 
 class JoinFailure(Exception):
@@ -82,7 +82,7 @@ def join(leader_url: str, code: str) -> None:
     say_how_the_broker_answered(login)
     restart_agent()
     print(
-        f"Joined. Look for {login.node_id} on the leader's Nodes page. It drives no relay "
+        f"Joined. Look for {login.node_id} on the leader's Hardware page. It drives no relay "
         "until the leader sends its configuration."
     )
 
@@ -187,7 +187,7 @@ def describe_lost_answer(leader_url: str, error: Exception) -> str:
     return (
         f"the leader at {leader_url} was sent the code, but its answer did not arrive "
         f"({type(error).__name__}). {describe_box_state()} {PASTE_AGAIN} "
-        "If the code is refused then, cancel this box on the leader's Nodes page and make a new "
+        "If the code is refused then, cancel this box on the leader's Hardware page and make a new "
         "one."
     )
 

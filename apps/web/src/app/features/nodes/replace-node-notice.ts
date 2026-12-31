@@ -11,13 +11,13 @@ import { NodeStatus, type Node } from '@tempestas/domain';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p>
-      <strong>A node is already named {{ node().slug }}.</strong> This box would
-      take its place, as when its card was reflashed.
+      <strong>An agent is already named {{ node().slug }}.</strong> This machine
+      would take its place, as when its card was reflashed.
     </p>
     <ul>
       <li>
-        <strong>Cut off:</strong> the box that is {{ node().slug }} now, as soon
-        as the new one uses its code. Any relay lines it holds go to their
+        <strong>Cut off:</strong> the machine that is {{ node().slug }} now, as
+        soon as the new one uses its code. Any relay lines it holds go to their
         failsafe levels.
       </li>
       <li>
@@ -25,8 +25,8 @@ import { NodeStatus, type Node } from '@tempestas/domain';
         settings.
       </li>
       <li>
-        <strong>Relay lines:</strong> the new box holds none until you send its
-        configuration from its page.
+        <strong>Relay lines:</strong> the new machine holds none until you send
+        its configuration from its page.
       </li>
       @if (isDisabled()) {
         <li>

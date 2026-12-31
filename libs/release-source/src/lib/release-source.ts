@@ -65,7 +65,7 @@ async function findSourceUri(settings: ReleaseSourceSettings): Promise<string> {
     sourceText = await readSource(settings.sourceFile);
   } catch {
     throw new SourceProblem(
-      `this box has no tempestas apt source at ${settings.sourceFile}.`,
+      `this machine has no tempestas apt source at ${settings.sourceFile}.`,
     );
   }
   const sourceUri = readSourceUri(sourceText);

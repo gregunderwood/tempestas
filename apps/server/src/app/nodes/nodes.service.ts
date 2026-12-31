@@ -36,6 +36,7 @@ import {
   type SettingsProblemReport,
 } from '../hardware/hardware.service';
 import { AgentUpdateSourcesService } from '../agent-releases/agent-update-sources.service';
+import { ControllerNames } from '../common/controller-names';
 import { Clock } from '../common/clock';
 import { assertIsLeader } from '../common/assert-is-leader';
 import { describeError } from '../common/describe-error';
@@ -149,6 +150,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     private readonly devicesService: DevicesService,
     private readonly zoneDepartures: ZoneDepartureGuard,
     private readonly joinedBoxes: JoinedBoxes,
+    private readonly controllerNames: ControllerNames,
   ) {}
 
   onModuleInit(): void {
@@ -315,7 +317,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     if (!node) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
-        message: `Node ${id} not found`,
+        message: `Agent ${id} not found`,
       });
     }
     return node;
@@ -357,7 +359,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
       if (node.status !== NodeStatus.Pending) {
         throw new ConflictException({
           code: ApiErrorCode.NodeNotDeletable,
-          message: `Node "${node.slug}" is ${node.status}; only a pending node may be deleted. Disable it instead.`,
+          message: `Agent "${node.slug}" is ${node.status}; only a pending agent may be deleted. Disable it instead.`,
           details: { status: node.status },
         });
       }
@@ -421,7 +423,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     await this.joinedBoxes.finishJoining(facts.nodeId);
     this.logger.log(
-      `Node "${facts.nodeId}" joined with the login Add box made for it, and ${outcome}.`,
+      `Node "${facts.nodeId}" joined with the login Add hardware made for it, and ${outcome}.`,
     );
   }
 
@@ -529,7 +531,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
     fields: NodeOperatorFieldsDto,
   ): Promise<void> {
     if (isZoneChange(node, fields)) {
-      assertIsLeader(this.hardware.isLeader, 'moves a node between zones');
+      assertIsLeader(this.hardware.isLeader, 'moves an agent between zones');
       const zoneId = await this.findZoneId(fields.zoneId);
       await this.zoneDepartures.assertAcknowledged(
         node,
@@ -552,7 +554,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private setDeadMan(node: NodeEntity, deadManS: number | null): void {
-    assertIsLeader(this.hardware.isLeader, "sets a node's dead-man");
+    assertIsLeader(this.hardware.isLeader, "sets an agent's dead-man");
     if (deadManS !== null) {
       requireAllowedDeadMan(deadManS);
       requireNodeTakesDeadMan(node);
@@ -638,6 +640,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
         displayName: node.displayName,
         location: node.location,
         kind: node.kind,
+        isController: this.controllerNames.has(node.slug),
         status: node.status,
         online: isOnline,
         lastSeenAt: node.lastSeenAt?.toISOString() ?? null,
@@ -730,7 +733,7 @@ function requireSettableBoard(node: NodeEntity): BoardReport {
   if (node.board?.takesSettings) return node.board;
   throw new ConflictException({
     code: ApiErrorCode.ConfigurationNotSendable,
-    message: `"${node.slug}" takes no board settings from here: its agent is older, is not on Linux, or is configured on the node itself.`,
+    message: `"${node.slug}" takes no board settings from here: it is older, is not on Linux, or is configured on the agent itself.`,
   });
 }
 

@@ -13,7 +13,12 @@ import {
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import { findButton } from '../../testing/find-button';
-import { kindOffers, PICO_REASON, waitingBox } from './add-box-fixtures';
+import {
+  kindOffers,
+  PICO_REASON,
+  waitingBox,
+  WEB_APP_REASON,
+} from './add-box-fixtures';
 import { AddBoxDialog, type AddBoxDialogData } from './add-box-dialog';
 
 const COMMAND =
@@ -60,6 +65,10 @@ function renderDialog() {
     name.dispatchEvent(new Event('input'));
     render();
   };
+  const chooseHardware = (label: string): void => {
+    findHardwareChoice(dialog, label).click();
+    render();
+  };
   render();
   return {
     dialog,
@@ -71,7 +80,9 @@ function renderDialog() {
     copy,
     render,
     typeName,
+    chooseHardware,
     addBench: () => {
+      chooseHardware('Agent');
       typeName('bench-box');
       findButton(dialog, MAKE_COMMAND).click();
       render();
@@ -79,15 +90,78 @@ function renderDialog() {
   };
 }
 
+function findHardwareChoice(
+  dialog: HTMLElement,
+  label: string,
+): HTMLButtonElement {
+  const choice = [
+    ...dialog.querySelectorAll<HTMLButtonElement>('.temp-choice'),
+  ].find((button) => button.querySelector('strong')?.textContent === label);
+  if (!choice) throw new Error(`No "${label}" to choose`);
+  return choice;
+}
+
+function listKinds(
+  dialog: HTMLElement,
+): { label: string | undefined; isDisabled: boolean | undefined }[] {
+  return [...dialog.querySelectorAll('mat-radio-button')].map((option) => ({
+    label: option.textContent?.trim(),
+    isDisabled: option.querySelector('input')?.disabled,
+  }));
+}
+
 describe('AddBoxDialog', () => {
-  it('lists every kind, and says why one cannot be added', () => {
+  it('asks for a controller or an agent before anything else', () => {
     const { dialog } = renderDialog();
-    const pico = [...dialog.querySelectorAll('mat-radio-button')].find(
-      (option) => option.textContent?.includes('Pico'),
-    );
-    expect(pico?.querySelector('input')?.disabled).toBe(true);
+    expect(dialog.textContent).toContain('What are you adding?');
+    expect(dialog.querySelector('form')).toBeNull();
+  });
+
+  it('offers a Linux agent or a Pico as an agent, and says why one cannot be added', () => {
+    const { dialog, chooseHardware } = renderDialog();
+    chooseHardware('Agent');
+    expect(listKinds(dialog)).toEqual([
+      { label: 'Linux agent', isDisabled: false },
+      { label: 'Pico', isDisabled: true },
+    ]);
     expect(dialog.textContent).toContain(PICO_REASON);
     expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(true);
+  });
+
+  it('offers an agent with a web app as a controller, and makes no command while it cannot be added', () => {
+    const { dialog, chooseHardware, typeName, addBox } = renderDialog();
+    chooseHardware('Controller');
+    typeName('attic');
+    expect(listKinds(dialog)).toEqual([
+      { label: 'Agent and web app', isDisabled: true },
+    ]);
+    expect(dialog.textContent).toContain(WEB_APP_REASON);
+    expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(true);
+    dialog.querySelector('form')?.dispatchEvent(new Event('submit'));
+    expect(addBox).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the first choice, and keeps the name typed', () => {
+    const { dialog, chooseHardware, typeName, render } = renderDialog();
+    chooseHardware('Controller');
+    typeName('attic');
+    findButton(dialog, 'Back').click();
+    render();
+    chooseHardware('Agent');
+    expect(dialog.querySelector('input')?.value).toBe('attic');
+    expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(false);
+  });
+
+  it('moves focus to the first question on going back, so it is read out', () => {
+    const { dialog, chooseHardware, render } = renderDialog();
+    document.body.append(dialog);
+    chooseHardware('Agent');
+    findButton(dialog, 'Back').click();
+    render();
+    expect(document.activeElement?.textContent?.trim()).toBe(
+      'What are you adding?',
+    );
+    dialog.remove();
   });
 
   it('shows the command once made, and keeps a stray click from losing it', () => {
@@ -148,6 +222,7 @@ describe('AddBoxDialog', () => {
     function renderNamedAsNode(node = REPLACED) {
       const rendered = renderDialog();
       rendered.nodes.set([node]);
+      rendered.chooseHardware('Agent');
       rendered.typeName(node.slug);
       const confirm = (): void => {
         const checkbox =
@@ -213,7 +288,9 @@ describe('AddBoxDialog', () => {
         },
       ]);
       render();
-      expect(dialog.textContent).toContain('The box it replaces is cut off');
+      expect(dialog.textContent).toContain(
+        'The machine it replaces is cut off',
+      );
 
       nodes.set([{ ...REPLACED, lastSeenAt }]);
       waitingBoxes.set([]);
@@ -236,7 +313,7 @@ describe('AddBoxDialog', () => {
   it('cancels the box and closes', () => {
     const { dialog, dialogRef, cancelBox, addBench } = renderDialog();
     addBench();
-    findButton(dialog, 'Cancel this box').click();
+    findButton(dialog, 'Cancel this machine').click();
     expect(cancelBox).toHaveBeenCalledWith('bench-box-id');
     expect(dialogRef.close).toHaveBeenCalled();
   });

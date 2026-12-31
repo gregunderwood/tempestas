@@ -137,7 +137,7 @@ describe('SyncNowService', () => {
     expect(refusal.getStatus()).toBe(503);
     expect(refusal.getResponse()).toMatchObject({
       code: ApiErrorCode.SyncNowUnavailable,
-      message: `This box runs no apt mirror that takes a Sync now: ${missingFolder} is missing.`,
+      message: `This machine runs no apt mirror that takes a Sync now: ${missingFolder} is missing.`,
     });
     expect(existsSync(missingFolder)).toBe(false);
     expect(noteSyncRequested).not.toHaveBeenCalled();
@@ -154,7 +154,7 @@ describe('SyncNowService', () => {
     expect(refusal.getResponse()).toMatchObject({
       code: ApiErrorCode.SyncNowUnavailable,
       message:
-        'apt on this box reads releases from the mirror on leader, not its own: ask for Sync now on that box.',
+        'apt on this machine reads releases from the mirror on leader, not its own: ask for Sync now there.',
     });
     expect(readdirSync(mirrorFolder)).toEqual([]);
     expect(noteSyncRequested).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe('SyncNowService', () => {
     [
       'the mirror',
       MIRROR_SYNC_TIMER_LINK,
-      'The mirror on this box is turned off',
+      'The mirror on this machine is turned off',
     ],
     [
       'its Sync now watcher',

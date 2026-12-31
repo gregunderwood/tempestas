@@ -279,7 +279,7 @@ describe('the words on a configuration card', () => {
   });
 
   it.each([
-    [{ takesConfig: false }, 'Set on the node itself'],
+    [{ takesConfig: false }, 'Set on the agent itself'],
     [
       {
         runningRevision: 2,

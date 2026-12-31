@@ -83,7 +83,7 @@ export class BoxJoinService implements OnApplicationBootstrap {
     if (!(await this.store.hasNodeNamed(name))) return;
     throw new ConflictException({
       code: ApiErrorCode.BoxNameTaken,
-      message: `A node is already named ${name}. Add the box again with another name.`,
+      message: `An agent is already named ${name}. Add the machine again with another name.`,
     });
   }
 
@@ -99,6 +99,6 @@ function refuseCode(): ForbiddenException {
   return new ForbiddenException({
     code: ApiErrorCode.JoinCodeRefused,
     message:
-      'That join code does not work: it was used, cancelled or has expired. Make a new one with Add box on the leader.',
+      'That join code does not work: it was used, cancelled or has expired. Make a new one with Add hardware on the leader.',
   });
 }

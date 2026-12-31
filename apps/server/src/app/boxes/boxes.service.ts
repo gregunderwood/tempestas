@@ -53,7 +53,7 @@ export class BoxesService {
     kind,
     replacesNode = false,
   }: AddBoxPayload): Promise<AddedBox> {
-    assertIsLeader(this.hardware.isLeader, 'adds boxes');
+    assertIsLeader(this.hardware.isLeader, 'adds hardware');
     requireUsableName(name);
     requireFinishedKind(kind);
     const joinUrl = await this.requireJoinCommand();
@@ -75,13 +75,13 @@ export class BoxesService {
   }
 
   async cancel(id: string): Promise<void> {
-    assertIsLeader(this.hardware.isLeader, 'cancels a box it added');
+    assertIsLeader(this.hardware.isLeader, 'cancels what it added');
     const box = await this.store.find(id);
     if (box === null) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
         message:
-          'That box is not waiting: it joined, expired or was cancelled.',
+          'That machine is not waiting: it joined, expired or was cancelled.',
       });
     }
     await this.waitingBoxes.discard(box);
@@ -102,7 +102,7 @@ export class BoxesService {
     if (name !== this.settings.ownNodeName) return;
     throw new ConflictException({
       code: ApiErrorCode.LeadersOwnBox,
-      message: `${name} is this leader’s own box, which cannot be replaced. Pick another name.`,
+      message: `${name} is this leader itself, which cannot be replaced. Pick another name.`,
     });
   }
 
@@ -114,13 +114,13 @@ export class BoxesService {
     if (hasNode && !replacesNode) {
       throw new ConflictException({
         code: ApiErrorCode.BoxNameTaken,
-        message: `A node is already named ${name}. Pick another name, or confirm that this box replaces it.`,
+        message: `An agent is already named ${name}. Pick another name, or confirm that this machine replaces it.`,
       });
     }
     if (!hasNode && replacesNode) {
       throw new ConflictException({
         code: ApiErrorCode.NoNodeToReplace,
-        message: `No node is named ${name}, so there is none to replace. Add it as a new box.`,
+        message: `No agent is named ${name}, so there is none to replace. Add it as a new machine.`,
       });
     }
   }

@@ -149,7 +149,7 @@ describe('judgeUpdateCommand', () => {
     [
       'another app',
       { app: AgentApp.MicroPython },
-      'this node runs agent-linux',
+      'this agent runs agent-linux',
     ],
     ['an unknown app', { app: 'agent-zephyr' }, 'unknown app'],
     ['another contract major', { version: '2.0.0' }, 'contract major 2'],

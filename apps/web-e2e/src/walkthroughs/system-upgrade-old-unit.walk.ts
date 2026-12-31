@@ -55,7 +55,7 @@ async function waitUntilReady(stackApi: StackApi): Promise<void> {
 
 walkthrough({
   name: 'system-upgrade-old-unit',
-  title: 'Upgrading a box whose upgrade unit is still v0.4.0’s',
+  title: 'Upgrading a controller whose upgrade unit is still v0.4.0’s',
   startAt: '/system',
   prepare: async ({ stackApi }) => {
     await putBackOldUpgradeUnit();
@@ -65,10 +65,10 @@ walkthrough({
   scenes: [
     scene(
       'An old upgrade unit',
-      'This box’s upgrade unit is v0.4.0’s, which refuses a release request.',
+      'This controller’s upgrade unit is v0.4.0’s, which refuses a release request.',
       [
         caption(
-          `The box runs ${RUNNING_RELEASE}, and its mirror offers ${NEXT_RELEASE}.`,
+          `The controller runs ${RUNNING_RELEASE}, and its mirror offers ${NEXT_RELEASE}.`,
         ),
         emphasis(releaseCard),
         caption(
@@ -91,7 +91,7 @@ walkthrough({
       ),
       waitFor(upgradeProgress, INSTALLED, { timelapse: true }),
       caption(
-        `The box is on ${NEXT_RELEASE}, with no refusal shown and no reload.`,
+        `The controller is on ${NEXT_RELEASE}, with no refusal shown and no reload.`,
       ),
       emphasis(releaseCard),
     ]),

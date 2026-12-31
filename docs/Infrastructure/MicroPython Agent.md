@@ -263,7 +263,7 @@ cannot show those. `tools/sandbox/up.sh` starts every `pico` node of the snapsho
 - **A reset is a restart.** The stand-ins end the process with exit code 75 for `machine.reset()`,
   a missed watchdog feed or the pending-slot timer, and the supervisor powers the board on again.
   Any other exit is what leaves a board at its REPL, so the supervisor stops there.
-- **An update from the Nodes page.** [`virtual/stage-release.sh`](../../apps/agent-micropython/virtual/stage-release.sh)
+- **An update from the Hardware page.** [`virtual/stage-release.sh`](../../apps/agent-micropython/virtual/stage-release.sh)
   bundles the checkout's device code with the deploy's own bundler, one patch past what the board
   runs, so the server offers it whether the board runs a release or a `-dev` build. `up.sh` stages it
   where each sandbox server looks for `agent-releases/`, with `AGENT_RELEASES_URL` set to that

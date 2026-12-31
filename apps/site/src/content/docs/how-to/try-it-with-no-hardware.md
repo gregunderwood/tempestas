@@ -56,7 +56,7 @@ The first start takes a minute or two. Then open <http://localhost:4200>.
 
 1. Open **Zones** and choose **New zone**. Name it `Greenhouse` and choose **Create**. Its rules
    start off, so it drives nothing.
-2. Open **Nodes**. Two agents, `sim-esp32` and `sim-pi`, are **pending**. Tempestas ignores a new agent
+2. Open **Hardware**. Two agents, `sim-esp32` and `sim-pi`, are **pending**. Tempestas ignores a new agent
    until you approve it.
 3. Choose **Admit** on `sim-pi`, keep the Greenhouse zone, and choose **Admit** again.
 
@@ -67,14 +67,14 @@ Within about ten seconds, **Dashboard** shows the agent's temperature, humidity 
 1. Open **Devices** and choose **Add device**.
 2. Fill in:
 
-   | Field                                         | Choose                    |
-   | --------------------------------------------- | ------------------------- |
-   | **Name**                                      | `Fan`                     |
-   | **Node**                                      | `sim-pi`                  |
-   | **Role**                                      | Exhaust fan               |
-   | **GPIO pin**                                  | `6`                       |
-   | **On level**                                  | Low (0): active-low relay |
-   | **While the node is cut off from the server** | Off                       |
+   | Field                                          | Choose                    |
+   | ---------------------------------------------- | ------------------------- |
+   | **Name**                                       | `Fan`                     |
+   | **Agent**                                      | `sim-pi`                  |
+   | **Role**                                       | Exhaust fan               |
+   | **GPIO pin**                                   | `6`                       |
+   | **On level**                                   | Low (0): active-low relay |
+   | **While the agent is cut off from the server** | Off                       |
 
 3. Choose **Add device**. Saving switches nothing.
 4. Choose **Turn on**. The fan shows **on** once the simulated agent confirms it. **Turn off** switches

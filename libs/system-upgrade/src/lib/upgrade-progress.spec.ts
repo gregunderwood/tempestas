@@ -513,7 +513,7 @@ describe('a release request refused by a unit older than release requests', () =
     expect(progress.isRefusedForOldUnit).toBe(true);
     expect(isRefusedForOldUnit(refusedByOldUnit)).toBe(true);
     expect(describeUpgradeProgress(progress)).toBe(
-      'This box’s upgrade unit is older than release requests, so it refused 0.5.0 and nothing changed. Upgrade the unit first, then the release.',
+      'This machine’s upgrade unit is older than release requests, so it refused 0.5.0 and nothing changed. Upgrade the unit first, then the release.',
     );
   });
 

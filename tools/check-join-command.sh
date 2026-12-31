@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/check-join-command.sh <join|refusals|rejoin|unused-login>
 # Installs a leader from the packages, with its real mirror, broker and login helper, then runs nothing but the command
-# Add box shows on Debian trixie boxes that hold nothing of tempestas. join joins one; refusals shows each way it stops
+# Add hardware shows on Debian trixie boxes that hold nothing of tempestas. join joins one; refusals shows each way it stops
 # and that pasting again finishes the join; rejoin gives a reflashed box its old node back; unused-login shows a login no
 # box connects with being removed. Releases are signed with a throwaway key, and a stand-in for GitHub serves them.
 # Codes and passwords are masked in what it prints. TEMPESTAS_CHECK_PACKAGES names a folder of packages built already.
@@ -299,8 +299,8 @@ is_leading() {
 
 check_join() {
   say "Adding greenhouse on the leader, with no setting changed there"
-  is_leading || fail "Add box is not on: $(read_leader boxes/kinds '.[0].unavailableReason')"
-  echo "  Add box is on, because the leader's own mirror serves $JOIN_URL"
+  is_leading || fail "Add hardware is not on: $(read_leader boxes/kinds '.[0].unavailableReason')"
+  echo "  Add hardware is on, because the leader's own mirror serves $JOIN_URL"
   add_box greenhouse
   echo "  $JOIN_COMMAND" | mask_secrets
 
@@ -414,7 +414,7 @@ check_leader_out_of_reach_of_curl() {
   paste_on "$NEW_BOX" "curl -fsS $JOIN_URL | sudo sh -s -- 7K3M-9QWX-2PRT" || true
   on_box "$NEW_BOX" "! test -e $KEYRING_FILE" || fail "an unreachable leader changed the box"
   on_box "$LEADER" "systemctl start tempestas-mirror-http.service"
-  wait_until "Add box being on again" is_leading
+  wait_until "Add hardware being on again" is_leading
   echo "  curl says so itself, and there is nothing for sudo to run"
 }
 

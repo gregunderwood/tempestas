@@ -5,11 +5,11 @@ import {
 } from '../support/add-a-box';
 import { walkthrough } from '../support/walkthrough';
 
-const BOX_NAME = 'bench-box';
+const BOX_NAME = 'bench-pi';
 
 walkthrough({
   name: 'add-a-box-on-the-stack',
-  title: 'Adding a box, and cancelling it before it joins',
+  title: 'Adding an agent, and cancelling it before it joins',
   startAt: '/nodes',
   prepare: ({ stackApi }) => cancelWaitingBoxes(stackApi),
   cleanUp: ({ stackApi }) => cancelWaitingBoxes(stackApi),

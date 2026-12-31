@@ -122,7 +122,7 @@ def test_only_logs_an_update_that_is_malformed(payload: bytes):
 @pytest.mark.parametrize(
     ("overrides", "reason_fragment"),
     [
-        ({"app": "agent-micropython"}, "this node runs agent-linux"),
+        ({"app": "agent-micropython"}, "this agent runs agent-linux"),
         ({"app": "agent-zephyr"}, "unknown app"),
         ({"version": "2.0.0"}, "contract major 2"),
         ({"version": "latest"}, "unparseable version"),

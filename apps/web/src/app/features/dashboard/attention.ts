@@ -59,14 +59,14 @@ function listWaitingNodes(status: SystemStatus | null): AttentionItem[] {
 }
 
 function describeNodesToAdmit(count: number): string {
-  const nodes = count === 1 ? '1 node is' : `${count} nodes are`;
-  return `${nodes} waiting to be admitted.`;
+  const agents = count === 1 ? '1 agent is' : `${count} agents are`;
+  return `${agents} waiting to be admitted.`;
 }
 
 // The leader may have admitted them already, so a follower asks nobody to.
 function describeUnrecordedNodes(count: number): string {
-  const nodes = count === 1 ? '1 node' : `${count} nodes`;
-  return `This controller does not record the readings of ${nodes} yet.`;
+  const agents = count === 1 ? '1 agent' : `${count} agents`;
+  return `This controller does not record the readings of ${agents} yet.`;
 }
 
 function listQuietProbes(

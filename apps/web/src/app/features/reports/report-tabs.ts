@@ -29,7 +29,7 @@ export const REPORT_TABS: readonly ReportTab[] = [
   },
   {
     path: 'node-health',
-    label: 'Node health',
+    label: 'Agent health',
     loadComponent: () =>
       import('./node-health-tab').then((module) => module.NodeHealthTab),
   },

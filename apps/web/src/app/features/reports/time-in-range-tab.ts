@@ -23,7 +23,7 @@ import { TimeInRangeCard } from './time-in-range-card';
       subject="time in range"
       [state]="state()"
       [isEmpty]="isEmpty()"
-      emptyMessage="No zone has a node yet."
+      emptyMessage="No zone has an agent yet."
       [cards]="zones()"
       [identifyCard]="identifyZone"
       [cardMinimumRem]="cardMinimumRem"

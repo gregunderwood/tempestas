@@ -41,10 +41,10 @@ const GENERATED_PASSWORD_PATTERN = /^[A-Za-z0-9]{32}$/;
 /** Says why the helper would refuse this box's name, or null when it would not. */
 export function findBoxNameProblem(box: string): string | null {
   if (!BOX_NAME_PATTERN.test(box) || box.length > BOX_NAME_CHARACTER_LIMIT) {
-    return `A box name is lower-case letters, digits and -, at most ${BOX_NAME_CHARACTER_LIMIT} characters.`;
+    return `A name is lower-case letters, digits and -, at most ${BOX_NAME_CHARACTER_LIMIT} characters.`;
   }
   if (isReservedName(box)) {
-    return `A box name may not be or begin with ${RESERVED_NAME_PREFIX}, nor end in ${FOLLOWER_LOGIN_SUFFIX}: the system's own logins use those.`;
+    return `A name may not be or begin with ${RESERVED_NAME_PREFIX}, nor end in ${FOLLOWER_LOGIN_SUFFIX}: the system's own logins use those.`;
   }
   return null;
 }

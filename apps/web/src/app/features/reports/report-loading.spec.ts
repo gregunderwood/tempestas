@@ -51,7 +51,7 @@ const REPORTS: readonly ReportUnderTest[] = [
   {
     component: NodeHealthTab,
     fetchName: 'fetchNodeHealth',
-    subject: 'node health',
+    subject: 'agent health',
     buildReport: () => nodeHealthReport(),
   },
   {

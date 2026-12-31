@@ -352,7 +352,7 @@ export class NodeUpdatesService implements OnModuleInit, OnModuleDestroy {
     if (!node) {
       throw new NotFoundException({
         code: ApiErrorCode.NotFound,
-        message: `Node ${id} not found`,
+        message: `Agent ${id} not found`,
       });
     }
     return node;

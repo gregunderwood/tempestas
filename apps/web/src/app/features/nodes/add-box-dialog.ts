@@ -1,11 +1,15 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   inject,
+  Injector,
   signal,
+  viewChild,
+  type ElementRef,
   type Signal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -30,9 +34,13 @@ import {
 } from '@tempestas/domain';
 import { ApiService } from '../../core/api.service';
 import {
+  findFirstAvailableKind,
   findJoinProgress,
   formatClockTime,
+  HARDWARE_CHOICES,
+  listOffersOfType,
   readCommandBeforeCode,
+  type HardwareChoice,
   type JoinProgress,
 } from './add-box-view';
 import { ReplaceNodeNotice } from './replace-node-notice';
@@ -68,9 +76,9 @@ export interface AddBoxDialogData {
         @switch (progress()) {
           @case ('awaiting-command') {
             <p>
-              Sign in to the new box over SSH, on the same LAN as this leader,
-              then paste this and press Enter. Anyone on the LAN who sees it can
-              use it, so do not share it.
+              Sign in to the new machine over SSH, on the same LAN as this
+              leader, then paste this and press Enter. Anyone on the LAN who
+              sees it can use it, so do not share it.
             </p>
             <pre
               class="temp-command">{{ readCommandBeforeCode(addedBox) }}<span class="temp-code">{{ addedBox.code }}</span></pre>
@@ -79,8 +87,8 @@ export interface AddBoxDialogData {
             </button>
             <p class="temp-muted">
               The code works once, until {{ readExpiry(addedBox) }}. It is shown
-              only here: once this is closed, a new one means cancelling the box
-              and adding it again.
+              only here: once this is closed, a new one means cancelling this
+              one and adding it again.
             </p>
           }
           @case ('awaiting-hello') {
@@ -88,20 +96,20 @@ export interface AddBoxDialogData {
               {{ addedBox.box.name }} used its code and has its broker login.
               Waiting for its first hello.
               @if (addedBox.box.replacesNode) {
-                The box it replaces is cut off.
+                The machine it replaces is cut off.
               }
             </p>
             <p>
               If you have not run the command yet, someone else used its code:
-              cancel this box.
+              cancel it.
             </p>
           }
           @case ('joined') {
             @if (addedBox.box.replacesNode) {
               <p>
-                {{ addedBox.box.name }} joined in place of the old box, with its
-                zone, devices and settings. It holds no relay lines: send its
-                configuration from its page.
+                {{ addedBox.box.name }} joined in place of the old machine, with
+                its zone, devices and settings. It holds no relay lines: send
+                its configuration from its page.
               </p>
             } @else {
               <p>
@@ -112,14 +120,15 @@ export interface AddBoxDialogData {
           }
           @case ('name-taken') {
             <p>
-              A box already said hello as {{ addedBox.box.name }}, so this code
-              no longer works. That box is not admitted: check its card.
+              A machine already said hello as {{ addedBox.box.name }}, so this
+              code no longer works. That machine is not admitted: check its
+              card.
             </p>
           }
           @case ('ended') {
             <p>
               This code no longer works: it expired, was cancelled, or was used
-              by a box that never connected. Add the box again for a new one.
+              by a machine that never connected. Add it again for a new one.
             </p>
           }
         }
@@ -127,20 +136,25 @@ export interface AddBoxDialogData {
       <mat-dialog-actions align="end">
         @if (canCancel()) {
           <button mat-button [disabled]="isBusy()" (click)="cancel(addedBox)">
-            Cancel this box
+            Cancel this machine
           </button>
         }
         <button mat-flat-button mat-dialog-close>Done</button>
       </mat-dialog-actions>
-    } @else {
-      <h2 mat-dialog-title>Add box</h2>
+    } @else if (chosenHardware(); as hardware) {
+      <h2 mat-dialog-title>{{ hardware.title }}</h2>
       <form [formGroup]="form" (ngSubmit)="add()">
         <mat-dialog-content>
           <mat-form-field>
             <mat-label>Name</mat-label>
-            <input matInput formControlName="name" autocomplete="off" />
+            <input
+              #nameField
+              matInput
+              formControlName="name"
+              autocomplete="off"
+            />
             <mat-hint
-              >Lower-case letters, digits and -, such as bench-box.</mat-hint
+              >Lower-case letters, digits and -, such as bench-pi.</mat-hint
             >
           </mat-form-field>
           @if (replacedNode(); as node) {
@@ -149,12 +163,15 @@ export interface AddBoxDialogData {
               <mat-checkbox
                 [checked]="isReplacementConfirmed()"
                 (change)="confirmReplacing($event.checked ? node.slug : null)"
-                >Replace {{ node.slug }} with this box</mat-checkbox
+                >Replace {{ node.slug }} with this machine</mat-checkbox
               >
             </section>
           }
-          <mat-radio-group formControlName="kind" aria-label="Kind of box">
-            @for (offer of data.offers(); track offer.kind) {
+          <mat-radio-group
+            formControlName="kind"
+            [attr.aria-label]="'Kind of ' + hardware.type"
+          >
+            @for (offer of offers(); track offer.kind) {
               <div class="temp-kind">
                 <mat-radio-button
                   [value]="offer.kind"
@@ -169,15 +186,63 @@ export interface AddBoxDialogData {
           </mat-radio-group>
         </mat-dialog-content>
         <mat-dialog-actions align="end">
-          <button mat-button type="button" mat-dialog-close>Close</button>
+          <button mat-button type="button" (click)="goBack()">Back</button>
           <button mat-flat-button type="submit" [disabled]="!canAdd()">
             Make its command
           </button>
         </mat-dialog-actions>
       </form>
+    } @else {
+      <h2 mat-dialog-title>Add hardware</h2>
+      <mat-dialog-content>
+        <p #firstQuestion class="temp-first-question" tabindex="-1">
+          What are you adding?
+        </p>
+        <div class="temp-choices">
+          @for (choice of hardwareChoices; track choice.type) {
+            <button
+              type="button"
+              class="temp-choice"
+              (click)="chooseHardware(choice)"
+            >
+              <strong>{{ choice.label }}</strong>
+              <span class="temp-muted">{{ choice.description }}</span>
+            </button>
+          }
+        </div>
+      </mat-dialog-content>
+      <mat-dialog-actions align="end">
+        <button mat-button type="button" mat-dialog-close>Close</button>
+      </mat-dialog-actions>
     }
   `,
   styles: `
+    .temp-first-question:focus {
+      outline: none;
+    }
+    .temp-choices {
+      display: grid;
+      gap: 0.75rem;
+    }
+    .temp-choice {
+      display: grid;
+      gap: 0.25rem;
+      padding: 1rem;
+      border: 1px solid var(--mat-sys-outline);
+      border-radius: 8px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: start;
+      cursor: pointer;
+    }
+    .temp-choice:hover {
+      background: var(--mat-sys-surface-container-high);
+    }
+    .temp-choice:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+      outline-offset: 2px;
+    }
     mat-form-field {
       width: 100%;
       margin-bottom: 1rem;
@@ -211,13 +276,27 @@ export interface AddBoxDialogData {
 export class AddBoxDialog {
   private readonly api = inject(ApiService);
   private readonly clipboard = inject(Clipboard);
+  private readonly injector = inject(Injector);
   private readonly dialogRef = inject(MatDialogRef<AddBoxDialog>);
   protected readonly data = inject<AddBoxDialogData>(MAT_DIALOG_DATA);
 
   protected readonly form = new FormGroup({
     name: new FormControl('', { nonNullable: true }),
-    kind: new FormControl(BoxKind.Agent, { nonNullable: true }),
+    kind: new FormControl<BoxKind | null>(null),
   });
+  protected readonly hardwareChoices = HARDWARE_CHOICES;
+  protected readonly chosenHardware = signal<HardwareChoice | null>(null);
+  protected readonly offers = computed(() => {
+    const hardware = this.chosenHardware();
+    return hardware ? listOffersOfType(this.data.offers(), hardware.type) : [];
+  });
+  private readonly kind = toSignal(this.form.controls.kind.valueChanges, {
+    initialValue: null,
+  });
+  private readonly nameField =
+    viewChild<ElementRef<HTMLInputElement>>('nameField');
+  private readonly firstQuestion =
+    viewChild<ElementRef<HTMLElement>>('firstQuestion');
   private readonly name = toSignal(
     this.form.controls.name.valueChanges.pipe(map((name) => name.trim())),
     { initialValue: '' },
@@ -232,6 +311,7 @@ export class AddBoxDialog {
   protected readonly canAdd = computed(
     () =>
       !this.isBusy() &&
+      this.kind() !== null &&
       this.name() !== '' &&
       (this.replacedNode() === undefined || this.isReplacementConfirmed()),
   );
@@ -260,6 +340,7 @@ export class AddBoxDialog {
   );
 
   constructor() {
+    effect(() => this.nameField()?.nativeElement.focus());
     effect(() => {
       const addedId = this.added()?.box.id;
       const listed = this.data.waitingBoxes().find(({ id }) => id === addedId);
@@ -279,10 +360,22 @@ export class AddBoxDialog {
     this.nameConfirmedToReplace.set(nodeName);
   }
 
+  protected chooseHardware(choice: HardwareChoice): void {
+    this.chosenHardware.set(choice);
+    this.form.controls.kind.setValue(findFirstAvailableKind(this.offers()));
+  }
+
+  protected goBack(): void {
+    this.chosenHardware.set(null);
+    afterNextRender(() => this.firstQuestion()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
+
   protected add(): void {
-    if (!this.canAdd()) return;
+    const kind = this.kind();
+    if (!this.canAdd() || kind === null) return;
     this.isBusy.set(true);
-    const { kind } = this.form.getRawValue();
     const replacesNode = this.replacedNode() !== undefined;
     this.api.addBox({ name: this.name(), kind, replacesNode }).subscribe({
       next: (added) => this.showCommand(added),

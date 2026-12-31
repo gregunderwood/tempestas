@@ -7,7 +7,7 @@ export const appRoutes: Route[] = [
     title: 'Dashboard - tempestas',
     data: {
       heading: 'Dashboard',
-      subtitle: 'Every zone, node and relay, live',
+      subtitle: 'Every zone, agent and relay, live',
     },
     loadComponent: () =>
       import('./features/dashboard/dashboard').then(
@@ -58,9 +58,9 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'nodes/:slug',
-    title: 'Node - tempestas',
+    title: 'Hardware - tempestas',
     data: {
-      heading: 'Node',
+      heading: 'Hardware',
       subtitle: 'Live readings and day and night statistics',
     },
     loadComponent: () =>
@@ -70,8 +70,11 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'nodes',
-    title: 'Nodes - tempestas',
-    data: { heading: 'Nodes', subtitle: 'Every box that has announced itself' },
+    title: 'Hardware - tempestas',
+    data: {
+      heading: 'Hardware',
+      subtitle: 'Every controller and agent',
+    },
     loadComponent: () =>
       import('./features/nodes/nodes-page').then((module) => module.NodesPage),
   },
@@ -80,7 +83,7 @@ export const appRoutes: Route[] = [
     title: 'System - tempestas',
     data: {
       heading: 'System',
-      subtitle: 'What this box runs, and upgrading it to a release',
+      subtitle: 'What this controller runs',
     },
     loadComponent: () =>
       import('./features/system/system-page').then(

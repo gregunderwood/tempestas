@@ -31,8 +31,8 @@ const TIME_IN_RANGE: ReportTab = {
 };
 const NODE_HEALTH: ReportTab = {
   path: 'node-health',
-  tabLabel: 'Node health',
-  heading: 'Node health',
+  tabLabel: 'Agent health',
+  heading: 'Agent health',
 };
 const CO2_ENRICHMENT: ReportTab = {
   path: 'co2-enrichment',

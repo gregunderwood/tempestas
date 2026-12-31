@@ -91,7 +91,7 @@ describe('NodeBoardCard', () => {
   it('says why a node shows no board, and offers nothing', () => {
     const { card, findButton } = renderCard(configurableNode());
 
-    expect(card.textContent).toContain('This node');
+    expect(card.textContent).toContain('This agent');
     expect(findButton('Reboot')).toBeUndefined();
     expect(findButton('Edit board')).toBeUndefined();
   });
@@ -121,7 +121,9 @@ describe('NodeBoardCard', () => {
     expect(card.textContent).toContain('relays are unsupervised');
     expect(card.textContent).toContain('Its hold time does not cover a reboot');
     expect(card.textContent).toContain('Exhaust Fan (BCM 20)');
-    expect(card.textContent).toContain('If tempestas itself runs on this box');
+    expect(card.textContent).toContain(
+      'If tempestas itself runs on this machine',
+    );
     expect(card.textContent).toContain(
       'holds its relays as they are, on or off, for its own hold time of up to 15 min',
     );

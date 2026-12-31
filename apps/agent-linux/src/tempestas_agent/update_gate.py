@@ -110,7 +110,7 @@ class HealthGate:
 
 def describe_what_server_accepted(accepted_version: object) -> str:
     if accepted_version is None:
-        return "it has accepted no hello from this node"
+        return "it has accepted no hello from this agent"
     if not isinstance(accepted_version, str) or not accepted_version:
         return f"it named {accepted_version!r}, which is not a version"
     return f"it still names {accepted_version}"

@@ -58,7 +58,7 @@ describe('TimeInRangeTab', () => {
     const { page } = renderReportTab(TimeInRangeTab, {
       fetchTimeInRange: [of(timeInRangeReport([]))],
     });
-    expect(page.textContent).toContain('No zone has a node yet.');
+    expect(page.textContent).toContain('No zone has an agent yet.');
   });
 
   it('says it could not load the time in range when the request fails', () => {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-join-code.sh
-# Exchanges Add box's one-time codes by direct calls against a throwaway server, database and broker, and shows that
+# Exchanges Add hardware's one-time codes by direct calls against a throwaway server, database and broker, and shows that
 # each works once, that a refused one leaves no login, and that no code or password is kept anywhere.
 # The broker-login helper and the mirror's /join are stand-ins; tools/check-server-deb.sh uses the real helper.
 

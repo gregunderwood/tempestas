@@ -48,9 +48,9 @@ const HUB_REQUESTS_FIELD = 'X-Tempestas-Hub-Requests';
 const RELEASE_ONLY = 'release-only';
 
 const CONTROLLER_CAUTION =
-  'This box also runs the controller, which the upgrade restarts with the hub. Its rules stop meanwhile, and a node that waits longer than its dead-man puts its relays at their fail-safe levels. Relays on this box’s own agent go to theirs while the agent restarts.';
+  'This machine also runs the controller, which the upgrade restarts with the hub. Its rules stop meanwhile, and an agent that waits longer than its dead-man puts its relays at their fail-safe levels. Relays on the controller’s own agent go to theirs while the agent restarts.';
 const AGENT_CAUTION =
-  'This box also runs a node’s agent, which the upgrade restarts. Its relays go to their fail-safe levels while it does.';
+  'This machine also runs an agent, which the upgrade restarts. Its relays go to their fail-safe levels while it does.';
 
 interface BoxPackages {
   unitVersion: string | null;
@@ -63,7 +63,7 @@ interface BoxPackages {
 export class BoxUpgradePath extends UpgradePath {
   readonly upgrader: HubUpgrader = 'tempestas-upgrade';
   readonly takenBackReason =
-    'The upgrade unit did not take the request, so the hub took it back and nothing was installed. Check that tempestas-upgrade.path is running on this box, then press Upgrade again.';
+    'The upgrade unit did not take the request, so the hub took it back and nothing was installed. Check that tempestas-upgrade.path is running on this machine, then press Upgrade again.';
   private readonly readPackages: () => Promise<BoxPackages>;
 
   constructor(private readonly settings: HubSystemSettings) {
@@ -98,7 +98,7 @@ export class BoxUpgradePath extends UpgradePath {
       return {
         refusals: [
           refuseUpgradeAsUnavailable(
-            `The hub cannot read ${this.settings.dpkgStatusFile}, so it cannot tell what else this box runs.`,
+            `The hub cannot read ${this.settings.dpkgStatusFile}, so it cannot tell what else this machine runs.`,
           ),
         ],
         caution: null,
@@ -147,21 +147,21 @@ export class BoxUpgradePath extends UpgradePath {
   ): RequestRefusal | null {
     if (unit.version === null) {
       return refuseUpgradeAsUnavailable(
-        'This box has no upgrade unit to install a release. Install it with sudo apt install tempestas-upgrade.',
+        'This machine has no upgrade unit to install a release. Install it with sudo apt install tempestas-upgrade.',
       );
     }
     if (unit.predatesReleaseRequests) {
       return new RequestRefusal(
         ApiErrorCode.UpgradeUnitTooOld,
         HTTP_CONFLICT,
-        `This box’s tempestas-upgrade ${unit.version} is older than release requests. Upgrade it first with sudo apt install tempestas-upgrade.`,
+        `This machine’s tempestas-upgrade ${unit.version} is older than release requests. Upgrade it first with sudo apt install tempestas-upgrade.`,
       );
     }
     if (!doesUnitHoldHubToReleases) {
       return new RequestRefusal(
         ApiErrorCode.UpgradeUnitTooOld,
         HTTP_CONFLICT,
-        `This box’s tempestas-upgrade ${unit.version} is too old to take a request from the hub. Upgrade it first with sudo apt install tempestas-upgrade.`,
+        `This machine’s tempestas-upgrade ${unit.version} is too old to take a request from the hub. Upgrade it first with sudo apt install tempestas-upgrade.`,
       );
     }
     return null;
@@ -174,7 +174,7 @@ export class BoxUpgradePath extends UpgradePath {
     ).catch(() => null);
     if (!devices) {
       return refuseUpgradeAsUnavailable(
-        'This box also runs the controller, which does not answer, so the hub cannot tell whether a light is on. Bring the controller back first.',
+        'This machine also runs the controller, which does not answer, so the hub cannot tell whether a light is on. Bring the controller back first.',
       );
     }
     const lightsOn = findLightsOn(devices);

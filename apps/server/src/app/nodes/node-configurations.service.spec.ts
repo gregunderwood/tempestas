@@ -314,7 +314,7 @@ describe('NodeConfigurationsService.send', () => {
       'a node run from agent.toml',
       { nodes: [taldain({ takesConfig: false })] },
       ApiErrorCode.ConfigurationNotSendable,
-      /configured on the node itself/,
+      /configured on the agent itself/,
     ],
     [
       'an offline node',
@@ -515,7 +515,7 @@ describe("NodeConfigurationsService and a node's dead-man", () => {
     [30, false],
     [600, true],
   ])(
-    'with 600 s sent and the node reporting %s s, up to date is %s',
+    'with 600 s sent and the agent reporting %s s, up to date is %s',
     async (runningDeadManS, isUpToDate) => {
       const { service, answer, nodes, reportRunningFirstSend } = makeService({
         nodes: [taldain({ deadManS: 600, runningDeadManS })],

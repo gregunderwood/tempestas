@@ -56,7 +56,7 @@ walkthrough({
   scenes: [
     scene(
       'Owen has a site he is about to retire',
-      'Old barn’s box is going away, but the hub still lists it.',
+      'Old barn’s controller is going away, but the hub still lists it.',
       [
         click(signInButton, { navigates: true }),
         click(ownerAccount, { navigates: true }),

@@ -65,7 +65,7 @@ test.describe('Configuring a node from its page', () => {
     await expect(
       findConfigurationCard(page)
         .locator('button')
-        .filter({ hasText: 'Send to node' }),
+        .filter({ hasText: 'Send to agent' }),
     ).toBeDisabled();
     await expect(findConfigurationCard(page)).toContainText(`${FAN}.`);
   });
@@ -79,7 +79,7 @@ test.describe('Configuring a node from its page', () => {
       .filter({ hasText: 'Edit' })
       .click();
 
-    await chooseOption(page, 'While the node is cut off', 'Off');
+    await chooseOption(page, 'While the agent is cut off', 'Off');
     await pressInDialog(page, 'Save');
     await expect(findDialog(page)).toHaveCount(0);
 
@@ -107,7 +107,7 @@ test.describe('Configuring a node from its page', () => {
     page,
   }) => {
     await page.goto(`/nodes/${SIMULATED_PI}`);
-    await pressInConfigurationCard(page, 'Send to node');
+    await pressInConfigurationCard(page, 'Send to agent');
 
     await expect(findConfigurationCard(page)).toContainText(
       `Claims BCM ${FAN_PIN} (${FAN}): off while cut off, held high.`,
