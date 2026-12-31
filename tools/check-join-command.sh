@@ -834,7 +834,10 @@ put_earlier_server_back() {
   speak_boxes_api
   [ "$(read_package_version "$LEADER" server)" = "$earlier_version" ] || fail "the earlier server is not back"
   is_table_renamed || fail "the database was migrated back, so this shows nothing"
-  wait_until "the leader leading again" is_leading
+  (wait_until "the leader leading again" is_leading) || {
+    show_server_errors
+    exit 1
+  }
   echo "  $earlier_version runs and leads, and the table keeps its new name"
 }
 
@@ -843,6 +846,11 @@ install_server_from() {
     $1/tempestas-server_*_amd64.deb >/root/server-install.log 2>&1" ||
     { on_box "$LEADER" "tail -n 40 /root/server-install.log; journalctl -u tempestas-server --no-pager -o cat | tail -n 20" | mask_secrets | indent >&2
       fail "the server did not install"; }
+}
+
+show_server_errors() {
+  on_box "$LEADER" "journalctl -u tempestas-server --no-pager -o cat | grep -E 'failed|ERROR' | tail -n 3" |
+    sed -e 's/\x1b\[[0-9;]*m//g' -e 's/^/    the leader: /' >&2
 }
 
 list_waiting_relations() {

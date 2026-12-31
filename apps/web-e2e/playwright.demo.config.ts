@@ -15,7 +15,7 @@ const TUNNELLED_MACHINE_VARIABLE = 'TEMPESTAS_DEMO_TUNNEL_BOX';
 
 interface MachineLists {
   devBoxes: string[];
-  productionMachines: string[];
+  productionBoxes: string[];
 }
 
 // Playwright loads this config as CommonJS and never awaits it, so the adapter is read here rather than through ptah's async loader.
@@ -23,7 +23,7 @@ function readMachineLists(): MachineLists {
   const adapter = JSON.parse(readFileSync(ADAPTER_FILE, 'utf8'));
   return {
     devBoxes: adapter.demos?.devBoxes ?? [],
-    productionMachines: adapter.terminal?.refusedHosts ?? [],
+    productionBoxes: adapter.terminal?.refusedHosts ?? [],
   };
 }
 
