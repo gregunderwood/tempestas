@@ -228,6 +228,9 @@ print_restore_instructions() {
   echo "Restoring is never automatic: it also discards everything written since the backup." >&2
   echo "If you decide to, restore $backup, taken before $failing_release_id migrated, and run $target_release_id, whose schema it has:" >&2
   echo "  ssh -t $host 'sudo systemctl stop tempestas-server.service && sudo -u postgres pg_restore --exit-on-error --clean --if-exists --create --dbname postgres $backup && cd $REMOTE_ROOT && ln -sfn releases/$target_release_id current && ln -sfn releases/$target_release_id migrator && sudo systemctl start tempestas-server.service'" >&2
+  echo "The server stays stopped until that finishes. If pg_restore says the database is being accessed by other users, it changed nothing: close that session and run the command again, or go on without restoring:" >&2
+  echo "  ssh -t $host 'sudo systemctl start tempestas-server.service'" >&2
+  echo "After any other pg_restore error the database may be missing or half restored: run the command again before starting the server." >&2
 }
 
 # A stopped server lets every node's dead-man fire; the pumphouse heater is not a thing to leave off.

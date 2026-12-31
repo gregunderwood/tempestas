@@ -163,7 +163,7 @@ leave_request() {
 }
 leave_request 'move-unit tempestas-upgrade 0.5.0'
 cat /var/lib/tempestas-upgrade/status.json   # wait for "state": "installed"
-leave_request 'move-machine release 0.5.0'
+leave_request 'move-box release 0.5.0'
 ```
 
 `v0.5.0`'s release notes open with these, from

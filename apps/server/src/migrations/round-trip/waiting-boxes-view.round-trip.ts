@@ -1,13 +1,22 @@
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { inject } from 'vitest';
 import { DataSource } from 'typeorm';
 import { postgresConnectionOptions } from '../../app/common/postgres-connection';
 import * as migrations from '..';
 import { RenameWaitingBoxesToWaitingMachines1798800000000 } from '..';
+import { readDump } from './read-dump';
 import { SUPERUSER, runAsSuperuser, runDocker } from './throwaway-postgres';
 
 const throwawayPostgres = inject('throwawayPostgres');
 const DATABASE = 'waiting_boxes_view';
 const BACKUP_FILE = `/tmp/${DATABASE}.dump`;
+const RELEASE_SCRIPT = join(__dirname, '../../../../../tools/lib/release.sh');
+// Every ssh in the script answers with the backup's name, so no host is ever asked.
+const PRINT_RESTORE_INSTRUCTIONS = `
+  ssh() { echo "$BACKUP_FILE"; }
+  source "$RELEASE_SCRIPT"
+  print_restore_instructions host.invalid failing-release target-release 2>&1`;
 const ALL_MIGRATIONS = Object.values(migrations);
 const MIGRATIONS_BEFORE_THE_RENAME = ALL_MIGRATIONS.slice(
   0,
@@ -79,7 +88,26 @@ const backUp = () =>
     DATABASE,
   );
 
-// The options print_restore_instructions in tools/lib/release.sh gives.
+function readPrintedRestoreOptions(): string[] {
+  const instructions = execFileSync(
+    'bash',
+    ['-c', PRINT_RESTORE_INSTRUCTIONS],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, BACKUP_FILE, RELEASE_SCRIPT },
+    },
+  );
+  const printedOptions = new RegExp(`pg_restore (.+) ${BACKUP_FILE} &&`).exec(
+    instructions,
+  )?.[1];
+  if (!printedOptions) {
+    throw new Error(
+      `release.sh printed no pg_restore command: ${instructions}`,
+    );
+  }
+  return printedOptions.split(' ');
+}
+
 const restoreBackup = () =>
   runDocker(
     'exec',
@@ -87,12 +115,7 @@ const restoreBackup = () =>
     'pg_restore',
     '--username',
     SUPERUSER,
-    '--exit-on-error',
-    '--clean',
-    '--if-exists',
-    '--create',
-    '--dbname',
-    'postgres',
+    ...readPrintedRestoreOptions(),
     BACKUP_FILE,
   );
 
@@ -170,5 +193,22 @@ describe('a backup restored as the rollback hint says', () => {
     expect(await listNamesIn('waiting_boxes')).toEqual(['bench-pi']);
     await migrateThrough(ALL_MIGRATIONS);
     expect(await listNamesIn('waiting_machines')).toEqual(['bench-pi']);
+  });
+
+  it('refuses, and changes nothing, while a session has the database open', async () => {
+    await migrateThrough(ALL_MIGRATIONS);
+    backUp();
+    await query('DELETE FROM waiting_machines');
+    await addWaitingMachine('waiting_machines', 'added-since-the-backup');
+    const databaseBefore = readDump(DATABASE);
+
+    await withDatabase([], async () => {
+      expect(restoreBackup).toThrow(/is being accessed by other users/);
+    });
+
+    expect(await listNamesIn('waiting_machines')).toEqual([
+      'added-since-the-backup',
+    ]);
+    expect(readDump(DATABASE)).toBe(databaseBefore);
   });
 });
