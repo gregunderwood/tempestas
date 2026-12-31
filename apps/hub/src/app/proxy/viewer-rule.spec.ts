@@ -55,6 +55,7 @@ describe('the viewer rule', () => {
     ['POST', '/api/machines'],
     ['DELETE', '/api/machines/1'],
     ['POST', '/api/machines/join'],
+    ['POST', '/api/boxes/join'],
     ['OPTIONS', '/api/devices'],
     ['TRACE', '/'],
     ['CONNECT', '/'],
