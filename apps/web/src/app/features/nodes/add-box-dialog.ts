@@ -1,10 +1,12 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   inject,
+  Injector,
   signal,
   viewChild,
   type ElementRef,
@@ -193,7 +195,9 @@ export interface AddBoxDialogData {
     } @else {
       <h2 mat-dialog-title>Add hardware</h2>
       <mat-dialog-content>
-        <p>What are you adding?</p>
+        <p #firstQuestion class="temp-first-question" tabindex="-1">
+          What are you adding?
+        </p>
         <div class="temp-choices">
           @for (choice of hardwareChoices; track choice.type) {
             <button
@@ -213,6 +217,9 @@ export interface AddBoxDialogData {
     }
   `,
   styles: `
+    .temp-first-question:focus {
+      outline: none;
+    }
     .temp-choices {
       display: grid;
       gap: 0.75rem;
@@ -269,6 +276,7 @@ export interface AddBoxDialogData {
 export class AddBoxDialog {
   private readonly api = inject(ApiService);
   private readonly clipboard = inject(Clipboard);
+  private readonly injector = inject(Injector);
   private readonly dialogRef = inject(MatDialogRef<AddBoxDialog>);
   protected readonly data = inject<AddBoxDialogData>(MAT_DIALOG_DATA);
 
@@ -287,6 +295,8 @@ export class AddBoxDialog {
   });
   private readonly nameField =
     viewChild<ElementRef<HTMLInputElement>>('nameField');
+  private readonly firstQuestion =
+    viewChild<ElementRef<HTMLElement>>('firstQuestion');
   private readonly name = toSignal(
     this.form.controls.name.valueChanges.pipe(map((name) => name.trim())),
     { initialValue: '' },
@@ -357,6 +367,9 @@ export class AddBoxDialog {
 
   protected goBack(): void {
     this.chosenHardware.set(null);
+    afterNextRender(() => this.firstQuestion()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
   }
 
   protected add(): void {

@@ -152,6 +152,18 @@ describe('AddBoxDialog', () => {
     expect(findButton(dialog, MAKE_COMMAND).disabled).toBe(false);
   });
 
+  it('moves focus to the first question on going back, so it is read out', () => {
+    const { dialog, chooseHardware, render } = renderDialog();
+    document.body.append(dialog);
+    chooseHardware('Agent');
+    findButton(dialog, 'Back').click();
+    render();
+    expect(document.activeElement?.textContent?.trim()).toBe(
+      'What are you adding?',
+    );
+    dialog.remove();
+  });
+
   it('shows the command once made, and keeps a stray click from losing it', () => {
     const { dialog, dialogRef, addBox, copy, addBench, render } =
       renderDialog();

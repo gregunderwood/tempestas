@@ -83,7 +83,7 @@ export const appRoutes: Route[] = [
     title: 'System - tempestas',
     data: {
       heading: 'System',
-      subtitle: 'What this controller runs, and upgrading it',
+      subtitle: 'What this controller runs',
     },
     loadComponent: () =>
       import('./features/system/system-page').then(
