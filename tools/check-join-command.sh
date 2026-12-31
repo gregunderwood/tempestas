@@ -874,7 +874,7 @@ count_secrets_in_journal() {
 }
 
 case "$PART" in
-  join | refusals | rejoin | unused-login) ;;
+  join | refusals | rejoin | unused-login | earlier-agent | earlier-leader | earlier-server) ;;
   *)
     echo "$USAGE" >&2
     exit 1
