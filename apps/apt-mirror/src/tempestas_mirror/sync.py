@@ -230,7 +230,7 @@ def to_json_file(content: dict) -> bytes:
     return (json.dumps(content, indent=2) + "\n").encode()
 
 
-# Unsigned, as GitHub gave them: the box shows them as text and installs nothing on their word.
+# Unsigned, as GitHub gave them: the machine shows them as text and installs nothing on their word.
 def write_release_notes(settings: MirrorSettings, release: PublishedRelease) -> None:
     release_notes = {
         "tag": release.tag,

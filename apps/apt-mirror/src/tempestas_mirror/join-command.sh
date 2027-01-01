@@ -3,20 +3,20 @@
 AGENT_SETTINGS_FOLDER=/etc/tempestas
 SAVED_NODE_SETTINGS=/var/lib/tempestas/agent/node-config.json
 AGENT_INSTALL_FOLDER=/usr/lib/tempestas/agent
-START_OVER_GUIDE="'Start a box over' in https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md"
+START_OVER_GUIDE="'Start a machine over' in https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md"
 JOIN_CODE_CHARACTERS=12
 DOWNLOAD_SECONDS=30
-# A box flashed minutes ago may still be running its own first apt update.
+# A machine flashed minutes ago may still be running its own first apt update.
 APT_LOCK_SECONDS=180
 CODE_NOT_USED="The code was not used."
 PASTE_AGAIN="Then paste the same command again."
 RENEW_SERVED_KEY="Press Sync now on the leader's System page, which writes both afresh."
 REPLACE_OLD_KEY="If you put that key there to check this leader, do not join it. If an older install left it, upgrade or remove tempestas-archive-keyring, or delete the file if no package owns it."
 
-join_this_box() {
+join_this_machine() {
   require_root
   require_join_code "$@"
-  require_box_may_join
+  require_machine_may_join
   make_work_folder
   trust_archive_key
   add_release_source
@@ -54,22 +54,22 @@ is_join_code() {
   [ "${#1}" -eq "$JOIN_CODE_CHARACTERS" ]
 }
 
-require_box_may_join() {
-  if does_this_box_lead; then
-    refuse_box "it leads a tempestas system"
+require_machine_may_join() {
+  if does_this_machine_lead; then
+    refuse_machine "it leads a tempestas system"
   elif [ -e "$AGENT_SETTINGS_FOLDER/agent.toml" ]; then
-    refuse_box "its agent is set up by hand, in $AGENT_SETTINGS_FOLDER/agent.toml"
+    refuse_machine "its agent is set up by hand, in $AGENT_SETTINGS_FOLDER/agent.toml"
   elif [ -e "$SAVED_NODE_SETTINGS" ]; then
-    refuse_box "it already runs as a node, with the relays and sensors a leader gave it"
+    refuse_machine "it already runs as a node, with the relays and sensors a leader gave it"
   fi
 }
 
-refuse_box() {
-  stop "this box cannot join, because $1. Nothing was changed. $CODE_NOT_USED To give the box up and join it afresh, see $START_OVER_GUIDE."
+refuse_machine() {
+  stop "this machine cannot join, because $1. Nothing was changed. $CODE_NOT_USED To give the machine up and join it afresh, see $START_OVER_GUIDE."
 }
 
 make_work_folder() {
-  work_folder="$(mktemp -d)" || stop "this box could not make a temporary folder. Nothing was changed. $CODE_NOT_USED $PASTE_AGAIN"
+  work_folder="$(mktemp -d)" || stop "this machine could not make a temporary folder. Nothing was changed. $CODE_NOT_USED $PASTE_AGAIN"
   trap 'rm -rf "$work_folder"' EXIT
 }
 
@@ -80,11 +80,11 @@ trust_archive_key() {
     stop "the leader's mirror did not hand over its release key from $ARCHIVE_KEY_URL. Nothing was changed. $CODE_NOT_USED Check that the leader is on. $PASTE_AGAIN"
   require_known_key "$downloaded_key" "the key the leader's mirror serves" "$RENEW_SERVED_KEY"
   if [ -e "$TEMPESTAS_ARCHIVE_KEYRING" ]; then
-    require_known_key "$TEMPESTAS_ARCHIVE_KEYRING" "the key already on this box, in $TEMPESTAS_ARCHIVE_KEYRING," "$REPLACE_OLD_KEY"
+    require_known_key "$TEMPESTAS_ARCHIVE_KEYRING" "the key already on this machine, in $TEMPESTAS_ARCHIVE_KEYRING," "$REPLACE_OLD_KEY"
     return
   fi
   install -D -m 0644 "$downloaded_key" "$TEMPESTAS_ARCHIVE_KEYRING" ||
-    stop "this box could not save the release key in $TEMPESTAS_ARCHIVE_KEYRING. Nothing else was changed. $CODE_NOT_USED $PASTE_AGAIN"
+    stop "this machine could not save the release key in $TEMPESTAS_ARCHIVE_KEYRING. Nothing else was changed. $CODE_NOT_USED $PASTE_AGAIN"
 }
 
 require_known_key() {
@@ -95,11 +95,11 @@ require_known_key() {
 
 add_release_source() {
   if has_tempestas_source; then
-    say "Keeping the tempestas apt source this box already has"
+    say "Keeping the tempestas apt source this machine already has"
     return
   fi
   write_release_source "$MIRROR_URL" ||
-    stop "this box could not write $TEMPESTAS_SOURCE_FILE. It has the release key and nothing else. $CODE_NOT_USED $PASTE_AGAIN"
+    stop "this machine could not write $TEMPESTAS_SOURCE_FILE. It has the release key and nothing else. $CODE_NOT_USED $PASTE_AGAIN"
 }
 
 # The leader's own list first and alone, so a problem with it is never lost among Debian's.
@@ -108,7 +108,7 @@ read_package_lists() {
   if [ -e "$TEMPESTAS_SOURCE_FILE" ]; then
     run_apt update -qq -o "Dir::Etc::sourcelist=$TEMPESTAS_SOURCE_FILE" -o Dir::Etc::sourceparts=- \
       -o APT::Get::List-Cleanup=0 -o APT::Update::Error-Mode=any ||
-      stop "apt did not accept the leader's package list; its reason is above. This box has the release key and $TEMPESTAS_SOURCE_FILE, and nothing is installed. $CODE_NOT_USED Look at the mirror on the leader's System page. $PASTE_AGAIN"
+      stop "apt did not accept the leader's package list; its reason is above. This machine has the release key and $TEMPESTAS_SOURCE_FILE, and nothing is installed. $CODE_NOT_USED Look at the mirror on the leader's System page. $PASTE_AGAIN"
   fi
   run_apt update -qq ||
     echo "Some package lists could not be read; going on with those that could." >&2
@@ -121,7 +121,7 @@ install_agent() {
     tempestas-agent >"$install_log" 2>&1 ||
     {
       cat "$install_log" >&2
-      stop "apt could not install tempestas-agent; its reason is above. This box has the release key and the apt source. $CODE_NOT_USED Once that is put right, paste the same command again."
+      stop "apt could not install tempestas-agent; its reason is above. This machine has the release key and the apt source. $CODE_NOT_USED Once that is put right, paste the same command again."
     }
 }
 
@@ -130,10 +130,10 @@ run_apt() {
   DEBIAN_FRONTEND=noninteractive apt-get -o "DPkg::Lock::Timeout=$APT_LOCK_SECONDS" "$@" </dev/null
 }
 
-# An apt source this box already had can offer an agent from before the join command.
+# An apt source this machine already had can offer an agent from before the join command.
 require_agent_can_join() {
   [ -e "$AGENT_INSTALL_FOLDER/tempestas_agent/join.py" ] ||
-    stop "the agent this box's apt source offers is too old to join with a code. This box has the agent installed, but this command gave it no login. $CODE_NOT_USED Point its tempestas apt source at a newer release. $PASTE_AGAIN"
+    stop "the agent this machine's apt source offers is too old to join with a code. This machine has the agent installed, but this command gave it no login. $CODE_NOT_USED Point its tempestas apt source at a newer release. $PASTE_AGAIN"
 }
 
 # On stdin: as an argument the process list would show the code a second time.

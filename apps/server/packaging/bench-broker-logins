@@ -1,7 +1,7 @@
 #!/bin/bash
-# bench <make-replace-remove|refusals|leak-check> [box]
+# bench <make-replace-remove|refusals|leak-check> [machine]
 # Run as root on a leader: leaves broker-login requests as the tempestas user, in the folder and form the server uses,
-# and prints only login names and outcomes. Its box must be named bench-..., and it removes every login it made.
+# and prints only login names and outcomes. Its machine must be named bench-..., and it removes every login it made.
 # See docs/Safety.md.
 
 set -euo pipefail
@@ -21,14 +21,14 @@ HELPER_UNIT=tempestas-broker-login.service
 SERVER_UNIT=tempestas-server.service
 NODE=/usr/lib/tempestas/node/bin/node
 SERVER_MODULES=/usr/lib/tempestas/server/node_modules
-BENCH_BOX_PREFIX=bench-
-DEFAULT_BOX="${BENCH_BOX_PREFIX}test-box"
+BENCH_MACHINE_PREFIX=bench-
+DEFAULT_MACHINE="${BENCH_MACHINE_PREFIX}test-machine"
 FOLLOWER_LOGIN_SUFFIX=-server
 ANSWER_WAIT_SECONDS=30
 CONNECT_WAIT_MILLISECONDS=5000
 HEALTH_URL=http://127.0.0.1:7000/api/health
 OVERSIZED_REQUEST_BYTES=300
-USAGE="Usage: bench <make-replace-remove|refusals|leak-check> [box]"
+USAGE="Usage: bench <make-replace-remove|refusals|leak-check> [machine]"
 
 scratch_folder=""
 bench_passwords_file=""
@@ -50,15 +50,15 @@ require_root() {
   [ "$(id -u)" = 0 ] || fail "Run the bench as root: sudo $0 $*"
 }
 
-# Any login it finds for its box it removes first, so it takes only a name no real box has.
-require_bench_box() {
-  [[ "$1" == "$BENCH_BOX_PREFIX"?* ]] ||
-    fail "The bench runs only for a box named $BENCH_BOX_PREFIX..., so it never removes a real box's login: $1 is not."
+# Any login it finds for its machine it removes first, so it takes only a name no real machine has.
+require_bench_machine() {
+  [[ "$1" == "$BENCH_MACHINE_PREFIX"?* ]] ||
+    fail "The bench runs only for a machine named $BENCH_MACHINE_PREFIX..., so it never removes a real machine's login: $1 is not."
 }
 
 require_leader_with_watcher() {
   [ "$(read_setting_from "$SERVER_SETTINGS_FILE" CONTROLLER_ROLE || true)" = leader ] ||
-    fail "This box does not lead, so its broker makes no logins."
+    fail "This controller does not lead, so its broker makes no logins."
   systemctl is-active --quiet "$WATCHER" || fail "$WATCHER is not watching for requests."
 }
 
@@ -208,48 +208,48 @@ show_connect() {
 }
 
 remove_leftover_login() {
-  local kind="$1" box="$2" login="$3"
+  local kind="$1" machine="$2" login="$3"
   if is_client_present "$login"; then
     say "  $login is left from an earlier run; removing it first."
-    ask_for remove "$kind" "$box"
+    ask_for remove "$kind" "$machine"
     expect_state removed
   fi
 }
 
 prove_node_make_replace_remove() {
-  local box="$1" role="$NODE_ROLE_PREFIX$1" made_password
-  say "A node login for $box, made, replaced and removed at the server's request"
-  remove_leftover_login node "$box" "$box"
-  show_login "$box" "$role"
-  ask_for make node "$box"
+  local machine="$1" role="$NODE_ROLE_PREFIX$1" made_password
+  say "A node login for $machine, made, replaced and removed at the server's request"
+  remove_leftover_login node "$machine" "$machine"
+  show_login "$machine" "$role"
+  ask_for make node "$machine"
   expect_state made
   made_password="$last_password"
-  show_login "$box" "$role"
-  does_client_hold_role "$box" "$role" || fail "$box does not hold $role."
-  say "    $box holds $role"
-  show_connect "$box" "$made_password" accepted "the password handed over"
-  ask_for replace node "$box"
+  show_login "$machine" "$role"
+  does_client_hold_role "$machine" "$role" || fail "$machine does not hold $role."
+  say "    $machine holds $role"
+  show_connect "$machine" "$made_password" accepted "the password handed over"
+  ask_for replace node "$machine"
   expect_state replaced
-  show_connect "$box" "$made_password" refused "the password it had"
-  show_connect "$box" "$last_password" accepted "the new password"
-  ask_for remove node "$box"
+  show_connect "$machine" "$made_password" refused "the password it had"
+  show_connect "$machine" "$last_password" accepted "the new password"
+  ask_for remove node "$machine"
   expect_state removed
-  show_login "$box" "$role"
-  ! is_client_present "$box" && ! is_role_present "$role" || fail "Removing $box left its client or role."
-  show_connect "$box" "$last_password" refused "the password it had"
+  show_login "$machine" "$role"
+  ! is_client_present "$machine" && ! is_role_present "$role" || fail "Removing $machine left its client or role."
+  show_connect "$machine" "$last_password" refused "the password it had"
 }
 
 prove_follower_make_remove() {
-  local box="$1" login="$1$FOLLOWER_LOGIN_SUFFIX"
-  say "A follower server's login for $box, made and removed"
-  remove_leftover_login follower "$box" "$login"
-  ask_for make follower "$box"
+  local machine="$1" login="$1$FOLLOWER_LOGIN_SUFFIX"
+  say "A follower server's login for $machine, made and removed"
+  remove_leftover_login follower "$machine" "$login"
+  ask_for make follower "$machine"
   expect_state made
   show_login "$login" "$FOLLOWER_SERVER_ROLE"
   does_client_hold_role "$login" "$FOLLOWER_SERVER_ROLE" || fail "$login does not hold $FOLLOWER_SERVER_ROLE."
   say "    $login holds $FOLLOWER_SERVER_ROLE"
   show_connect "$login" "$last_password" accepted "the password handed over"
-  ask_for remove follower "$box"
+  ask_for remove follower "$machine"
   expect_state removed
   show_login "$login" "$FOLLOWER_SERVER_ROLE"
   ! is_client_present "$login" || fail "Removing $login left its client."
@@ -293,10 +293,10 @@ read_own_agent_login() {
 }
 
 prove_refusals() {
-  local box="$1" before after own_agent_login
+  local machine="$1" before after own_agent_login
   say "Requests the helper refuses, each leaving the broker's clients and roles as they were"
-  remove_leftover_login node "$box" "$box"
-  ask_for make node "$box"
+  remove_leftover_login node "$machine" "$machine"
+  ask_for make node "$machine"
   expect_state made
   before="$(list_clients_and_roles)"
   ask_refused make node "$BROKER_ADMIN_USERNAME"
@@ -306,21 +306,21 @@ prove_refusals() {
   if [ -n "$own_agent_login" ]; then
     ask_refused replace node "$own_agent_login"
   fi
-  ask_refused make admin "$box"
-  ask_refused make leader "$box"
+  ask_refused make admin "$machine"
+  ask_refused make leader "$machine"
   ask_refused make node Bad_Name
   ask_refused make node someone-server
-  ask_refused grant node "$box"
-  ask_refused make node "$box"
-  ask_refused remove node "$box-never-made"
-  ask_refused replace follower "$box"
-  ask_text_refused "two lines" "make node $box"$'\n'"make node $box-second"
+  ask_refused grant node "$machine"
+  ask_refused make node "$machine"
+  ask_refused remove node "$machine-never-made"
+  ask_refused replace follower "$machine"
+  ask_text_refused "two lines" "make node $machine"$'\n'"make node $machine-second"
   ask_text_refused "$OVERSIZED_REQUEST_BYTES bytes" "make node $(head -c "$OVERSIZED_REQUEST_BYTES" /dev/zero | tr '\0' a)"
   ask_link_refused
   after="$(list_clients_and_roles)"
   [ "$before" = "$after" ] || fail "A refused request changed the broker's clients or roles."
   say "  clients and roles: unchanged, $(grep -c . <<<"${before%%--*}") clients and $(grep -c . <<<"${before##*--}") roles"
-  ask_for remove node "$box"
+  ask_for remove node "$machine"
   expect_state removed
 }
 
@@ -348,7 +348,7 @@ is_server_healthy() {
 }
 
 prove_no_password_leaks() {
-  local box="$1" since own_logins_before
+  local machine="$1" since own_logins_before
   say "The tempestas user cannot reach the admin login or start the helper itself"
   expect_service_user_refused "read the broker's admin login" cat "$BROKER_ADMIN_OPTIONS_FILE"
   expect_service_user_refused "start the helper" systemctl start "$HELPER_UNIT"
@@ -357,17 +357,17 @@ prove_no_password_leaks() {
   since="$(date '+%Y-%m-%d %H:%M:%S')"
   own_logins_before="$(checksum_own_logins)"
   say "Logins made and replaced, then looked for in the logs"
-  remove_leftover_login node "$box" "$box"
-  remove_leftover_login follower "$box" "$box$FOLLOWER_LOGIN_SUFFIX"
-  ask_for make node "$box"
+  remove_leftover_login node "$machine" "$machine"
+  remove_leftover_login follower "$machine" "$machine$FOLLOWER_LOGIN_SUFFIX"
+  ask_for make node "$machine"
   expect_state made
-  ask_for replace node "$box"
+  ask_for replace node "$machine"
   expect_state replaced
-  ask_for make follower "$box"
+  ask_for make follower "$machine"
   expect_state made
-  ask_for remove node "$box"
+  ask_for remove node "$machine"
   expect_state removed
-  ask_for remove follower "$box"
+  ask_for remove follower "$machine"
   expect_state removed
   [ "$(grep -c . "$bench_passwords_file")" = 3 ] || fail "The bench did not keep the three passwords it was handed."
   journalctl --no-pager --since "$since" >"$scratch_folder/journal"
@@ -377,28 +377,28 @@ prove_no_password_leaks() {
   say "    $STATE_FOLDER and /var/log: none of the 3 passwords"
   [ "$(count_handed_over_passwords)" = 0 ] || fail "A password file was left in $PASSWORD_FOLDER."
   say "    $PASSWORD_FOLDER: empty"
-  say "This box's own server and agent logins, and its health"
-  [ "$(checksum_own_logins)" = "$own_logins_before" ] || fail "This box's own server or agent login changed."
+  say "This controller's own server and agent logins, and its health"
+  [ "$(checksum_own_logins)" = "$own_logins_before" ] || fail "This controller's own server or agent login changed."
   say "    $SERVER_BROKER_USERNAME and $(read_own_agent_login): unchanged, in the broker and in their settings"
   systemctl is-active --quiet "$SERVER_UNIT" && is_server_healthy || fail "The server is not healthy."
   say "    $SERVER_UNIT: active, health db ok"
 }
 
 main() {
-  local mode="${1:-}" box="${2:-$DEFAULT_BOX}"
+  local mode="${1:-}" machine="${2:-$DEFAULT_MACHINE}"
   require_root "$@"
-  require_bench_box "$box"
+  require_bench_machine "$machine"
   # The tempestas user's commands run from here, as sudo's own folder may be one it cannot enter.
   cd /
   require_leader_with_watcher
   open_scratch_folder
   case "$mode" in
     make-replace-remove)
-      prove_node_make_replace_remove "$box"
-      prove_follower_make_remove "$box"
+      prove_node_make_replace_remove "$machine"
+      prove_follower_make_remove "$machine"
       ;;
-    refusals) prove_refusals "$box" ;;
-    leak-check) prove_no_password_leaks "$box" ;;
+    refusals) prove_refusals "$machine" ;;
+    leak-check) prove_no_password_leaks "$machine" ;;
     *) fail "$USAGE" ;;
   esac
   say "Done: no login the bench made is left on the broker."

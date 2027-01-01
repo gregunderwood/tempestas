@@ -6,7 +6,7 @@ Description=tempestas node agent
 Documentation=https://github.com/gregunderwood/tempestas/blob/main/docs/Infrastructure/Packages.md
 After=network-online.target mosquitto.service
 Wants=network-online.target
-# Skipped, not failed, until the box has a broker login. Without agent.toml it runs from the leader's saved settings, else bare.
+# Skipped, not failed, until the machine has a broker login. Without agent.toml it runs from the leader's saved settings, else bare.
 ConditionPathExists=/etc/tempestas/agent.env
 
 # In [Unit], not [Service]: under [Service] systemd ignores them with "Unknown key".

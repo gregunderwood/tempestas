@@ -9,24 +9,15 @@ PACKAGE_FILE="$(realpath "$1")"
 KEYRING_PACKAGE_FILE="$(realpath "$2")"
 UPGRADE_PACKAGE_FILE="$(realpath "$3")"
 DEBIAN_RELEASE=trixie
-IMAGE="tempestas-check-systemd:$DEBIAN_RELEASE"
 CONTAINER="tempestas-server-check-$$"
 
-build_systemd_image() {
-  docker build --quiet --tag "$IMAGE" - >/dev/null <<DOCKERFILE
-FROM debian:$DEBIAN_RELEASE
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients >/dev/null
-CMD ["/lib/systemd/systemd"]
-DOCKERFILE
-}
+source "$(dirname "$0")/lib/systemd-container.sh"
 
-# Its own cgroup namespace, not the host's: on GitHub's runners systemd never finishes booting in the host's.
-boot_container() {
-  docker run --detach --name "$CONTAINER" --privileged --cgroupns=private \
-    --tmpfs /run --tmpfs /run/lock \
+start_container() {
+  start_systemd_container "$CONTAINER" "$DEBIAN_RELEASE" \
     --volume "$PACKAGE_FILE:/srv/tempestas-server.deb:ro" \
     --volume "$KEYRING_PACKAGE_FILE:/srv/tempestas-archive-keyring.deb:ro" \
-    --volume "$UPGRADE_PACKAGE_FILE:/srv/tempestas-upgrade.deb:ro" "$IMAGE" >/dev/null
+    --volume "$UPGRADE_PACKAGE_FILE:/srv/tempestas-upgrade.deb:ro"
 }
 
 remove_container() {
@@ -34,9 +25,9 @@ remove_container() {
 }
 
 echo "Checking $(basename "$PACKAGE_FILE") on Debian $DEBIAN_RELEASE under systemd" >&2
-build_systemd_image
+build_systemd_image "$DEBIAN_RELEASE"
 trap remove_container EXIT
-boot_container
+start_container
 docker exec "$CONTAINER" bash -euo pipefail -c '
   export DEBIAN_FRONTEND=noninteractive
   NODE=/usr/lib/tempestas/node/bin/node
@@ -380,7 +371,7 @@ ANSWERS
   lines_logged_before_leading="$(wc -l <"$STEP_LOG")"
   reconfigure_at_prompts 2 || fail "starting a new system failed"
   test ! -e "$TEMPESTAS_SOURCE_FILE" || fail "a leader without the mirror package was pointed at a mirror"
-  grep -qF "This box runs no apt mirror" < <(tail -n "+$((lines_logged_before_leading + 1))" "$STEP_LOG") || fail "a leader without the mirror package was not told to install it"
+  grep -qF "This controller runs no apt mirror" < <(tail -n "+$((lines_logged_before_leading + 1))" "$STEP_LOG") || fail "a leader without the mirror package was not told to install it"
   test "$(read_setting CONTROLLER_ROLE)" = leader || fail "a new system does not lead"
   test "$(read_setting MQTT_URL)" = "$LOCAL_BROKER_URL" || fail "a new system does not use its own broker"
   test "$(read_setting TEMPESTAS_HAND_ADDED)" = kept || fail "reconfiguring dropped a hand-added setting"

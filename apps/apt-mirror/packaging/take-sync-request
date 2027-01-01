@@ -71,7 +71,7 @@ read_request() {
 # A mirror turned off by hand stays off: Sync now never turns it back on.
 require_mirror_on() {
   systemctl is-enabled --quiet "$SYNC_TIMER" ||
-    refuse "The mirror is turned off on this box, so Sync now starts nothing."
+    refuse "The mirror is turned off on this machine, so Sync now starts nothing."
 }
 
 start_sync() {

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run as root by tempestas-broker-login.service when the tempestas user leaves a request; see docs/Safety.md.
-# Makes, replaces or removes one box's node or follower login on this leader's broker, and nothing else, writes
+# Makes, replaces or removes one machine's node or follower login on this leader's broker, and nothing else, writes
 # status.json, and hands a new password to the tempestas user once, in a file of its own.
 
 set -euo pipefail
@@ -21,7 +21,7 @@ SERVICE_USER=tempestas
 LOCAL_BROKER_URL=mqtt://127.0.0.1:1883
 REQUEST_BYTE_LIMIT=256
 REQUEST_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9-]{0,63}$'
-BOX_NAME_CHARACTER_LIMIT=63
+MACHINE_NAME_CHARACTER_LIMIT=63
 RESERVED_NAME_PREFIX=tempestas
 FOLLOWER_LOGIN_SUFFIX=-server
 ACTIONS=(make replace remove)
@@ -32,7 +32,7 @@ GENERATED_PASSWORD_LENGTH=32
 request_id=""
 action=""
 kind=""
-box=""
+machine=""
 login=""
 role=""
 new_password=""
@@ -56,7 +56,7 @@ write_status_document() {
   "request": $(encode_json_string "$request_id"),
   "action": $(encode_json_string "$action"),
   "kind": $(encode_json_string "$kind"),
-  "box": $(encode_json_string "$box"),
+  "box": $(encode_json_string "$machine"),
   "login": $(encode_json_string "$login"),
   "state": $(encode_json_string "$state"),
   "reason": $(encode_json_string "$reason"),
@@ -148,17 +148,17 @@ is_one_of() {
 }
 
 is_node_name() {
-  [[ "$1" =~ $NODE_ID_PATTERN ]] && [ "${#1}" -le "$BOX_NAME_CHARACTER_LIMIT" ]
+  [[ "$1" =~ $NODE_ID_PATTERN ]] && [ "${#1}" -le "$MACHINE_NAME_CHARACTER_LIMIT" ]
 }
 
-# The system's own logins and roles all begin with tempestas, and a follower's login is its box's name and -server.
+# The system's own logins and roles all begin with tempestas, and a follower's login is its machine's name and -server.
 is_reserved_name() {
   [[ "$1" == "$RESERVED_NAME_PREFIX" || "$1" == "$RESERVED_NAME_PREFIX"-* || "$1" == *"$FOLLOWER_LOGIN_SUFFIX" ]]
 }
 
 # Each value is checked before it is kept, so status.json never echoes what was refused.
 read_request() {
-  local line requested_id requested_action requested_kind requested_box extra
+  local line requested_id requested_action requested_kind requested_machine extra
   if ! is_plain_file; then
     rm -rf "${TAKEN_REQUEST_FILE:?}"
     refuse "The request is not a plain file."
@@ -168,8 +168,8 @@ read_request() {
   has_only_printable_text || refuse "The request holds characters other than printable text."
   has_one_line || refuse "The request is not one line."
   IFS= read -r line <"$REQUEST_COPY_FILE" || true
-  read -r requested_id requested_action requested_kind requested_box extra <<<"$line"
-  [ -z "${extra:-}" ] && [ "$line" = "$requested_id $requested_action $requested_kind $requested_box" ] ||
+  read -r requested_id requested_action requested_kind requested_machine extra <<<"$line"
+  [ -z "${extra:-}" ] && [ "$line" = "$requested_id $requested_action $requested_kind $requested_machine" ] ||
     refuse "The request is not '<request id> <make|replace|remove> <node|follower> <box>'."
   [[ "$requested_id" =~ $REQUEST_ID_PATTERN ]] || refuse "The request id is not letters, digits and dashes."
   request_id="$requested_id"
@@ -177,55 +177,55 @@ read_request() {
   action="$requested_action"
   is_one_of "$requested_kind" "${KINDS[@]}" || refuse "Only a node's or a follower's login can be asked for."
   kind="$requested_kind"
-  is_node_name "$requested_box" ||
-    refuse "The box name is not lower-case letters, digits and -, at most $BOX_NAME_CHARACTER_LIMIT characters."
-  ! is_reserved_name "$requested_box" ||
-    refuse "A box name may not be or begin with $RESERVED_NAME_PREFIX, nor end in $FOLLOWER_LOGIN_SUFFIX: the system's own logins use those."
-  box="$requested_box"
+  is_node_name "$requested_machine" ||
+    refuse "The machine name is not lower-case letters, digits and -, at most $MACHINE_NAME_CHARACTER_LIMIT characters."
+  ! is_reserved_name "$requested_machine" ||
+    refuse "A machine name may not be or begin with $RESERVED_NAME_PREFIX, nor end in $FOLLOWER_LOGIN_SUFFIX: the system's own logins use those."
+  machine="$requested_machine"
 }
 
 choose_login_and_role() {
   if [ "$kind" = node ]; then
-    login="$box"
-    role="$NODE_ROLE_PREFIX$box"
+    login="$machine"
+    role="$NODE_ROLE_PREFIX$machine"
   else
-    login="$box$FOLLOWER_LOGIN_SUFFIX"
+    login="$machine$FOLLOWER_LOGIN_SUFFIX"
     role="$FOLLOWER_SERVER_ROLE"
   fi
 }
 
 list_permissions_for_kind() {
   if [ "$kind" = node ]; then
-    list_node_permissions "$box"
+    list_node_permissions "$machine"
   else
     list_follower_server_permissions
   fi
 }
 
 # A file that is not there holds no setting.
-read_box_setting() {
+read_controller_setting() {
   read_setting_from "$1" "$2" || true
 }
 
-# This box's own agent and server keep the logins the install gave them.
-refuse_this_boxs_own_logins() {
+# This controller's own agent and server keep the logins the install gave them.
+refuse_this_controllers_own_logins() {
   local agent_login server_login
-  agent_login="$(read_box_setting "$AGENT_ENVIRONMENT_FILE" MQTT_USERNAME)"
-  server_login="$(read_box_setting "$SERVER_SETTINGS_FILE" MQTT_USERNAME)"
+  agent_login="$(read_controller_setting "$AGENT_ENVIRONMENT_FILE" MQTT_USERNAME)"
+  server_login="$(read_controller_setting "$SERVER_SETTINGS_FILE" MQTT_USERNAME)"
   if [ "$login" = "$agent_login" ] || [ "$login" = "$server_login" ]; then
-    refuse "$login is this box's own login, which only its install changes."
+    refuse "$login is this controller's own login, which only its install changes."
   fi
 }
 
 leads_on_its_own_broker() {
-  [ "$(read_box_setting "$SERVER_SETTINGS_FILE" CONTROLLER_ROLE)" = leader ] &&
-    [ "$(read_box_setting "$SERVER_SETTINGS_FILE" MQTT_URL)" = "$LOCAL_BROKER_URL" ]
+  [ "$(read_controller_setting "$SERVER_SETTINGS_FILE" CONTROLLER_ROLE)" = leader ] &&
+    [ "$(read_controller_setting "$SERVER_SETTINGS_FILE" MQTT_URL)" = "$LOCAL_BROKER_URL" ]
 }
 
 require_leader_with_its_broker() {
-  leads_on_its_own_broker || refuse "This box does not lead on its own broker, so it makes no logins."
+  leads_on_its_own_broker || refuse "This controller does not lead on its own broker, so it makes no logins."
   [ -f "$BROKER_ADMIN_OPTIONS_FILE" ] ||
-    refuse "This box's broker has no admin login in $BROKER_ADMIN_OPTIONS_FILE, so it was set up by hand."
+    refuse "This controller's broker has no admin login in $BROKER_ADMIN_OPTIONS_FILE, so it was set up by hand."
   does_broker_accept_admin || finish failed "The broker did not accept its admin login."
 }
 
@@ -297,7 +297,7 @@ is_role_held_by_another() {
   return 1
 }
 
-# A node's role is its box's alone; the follower role is shared by every follower.
+# A node's role is its machine's alone; the follower role is shared by every follower.
 require_node_role_held_by_no_other() {
   if [ "$kind" = node ] && has_broker_role "$role" && is_role_held_by_another; then
     refuse "$role is held by others than $login, so it was not made here and is left as it is."
@@ -365,7 +365,7 @@ replace_login() {
   finish replaced ""
 }
 
-# Deleting a client disconnects it, so a removed box stops at once; the follower role is shared and stays.
+# Deleting a client disconnects it, so a removed machine stops at once; the follower role is shared and stays.
 remove_login() {
   local had_login=no
   require_node_role_held_by_no_other
@@ -389,7 +389,7 @@ run_request() {
   take_request
   read_request
   choose_login_and_role
-  refuse_this_boxs_own_logins
+  refuse_this_controllers_own_logins
   require_leader_with_its_broker
   case "$action" in
     make) make_login ;;

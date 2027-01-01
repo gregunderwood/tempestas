@@ -1,5 +1,5 @@
 # Sourced by the server's and the mirror's install scripts, and by tools/write-mirror-source.sh: the apt source that
-# points a box at a tempestas mirror. See docs/Infrastructure/Apt Mirror.md.
+# points a machine at a tempestas mirror. See docs/Infrastructure/Apt Mirror.md.
 
 TEMPESTAS_SOURCE_FILE=/etc/apt/sources.list.d/tempestas.sources
 TEMPESTAS_ARCHIVE_KEYRING=/usr/share/keyrings/tempestas-archive-keyring.gpg
@@ -49,23 +49,23 @@ read_mirror_port() {
   esac
 }
 
-does_this_box_lead() {
+does_this_machine_lead() {
   [ "$(read_setting_from "$SERVER_SETTINGS_FILE" CONTROLLER_ROLE)" = leader ]
 }
 
 # A mirror turned off by hand serves nothing, and a source pointed at it would fail every apt update.
-does_this_box_serve_a_mirror() {
+does_this_machine_serve_a_mirror() {
   systemctl is-enabled --quiet "$MIRROR_HTTP_UNIT" 2>/dev/null
 }
 
-point_apt_at_this_boxs_mirror() {
+point_apt_at_this_machines_mirror() {
   write_release_source "http://127.0.0.1:$(read_mirror_port)"
-  echo "apt now reads tempestas releases from this box's own mirror, through $TEMPESTAS_SOURCE_FILE." >&2
+  echo "apt now reads tempestas releases from this controller's own mirror, through $TEMPESTAS_SOURCE_FILE." >&2
 }
 
 # A leader reads releases from its own mirror, whichever of the server and the mirror is configured last.
 point_a_leader_at_its_own_mirror() {
-  if does_this_box_lead && does_this_box_serve_a_mirror && ! has_tempestas_source; then
-    point_apt_at_this_boxs_mirror
+  if does_this_machine_lead && does_this_machine_serve_a_mirror && ! has_tempestas_source; then
+    point_apt_at_this_machines_mirror
   fi
 }

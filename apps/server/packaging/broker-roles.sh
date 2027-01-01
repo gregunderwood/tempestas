@@ -50,7 +50,7 @@ does_client_hold_role() {
   read_broker_answer getClient "$1" </dev/null | grep -q "[[:space:]]$2 (priority"
 }
 
-# Only ever adds: a permission dropped from a role here must also be removed from the boxes that have it.
+# Only ever adds: a permission dropped from a role here must also be removed from the controllers that have it.
 grant_permission() {
   broker_answer="$(read_broker_answer addRoleACL "$1" "$2" "$3" allow </dev/null)"
   case "$broker_answer" in
