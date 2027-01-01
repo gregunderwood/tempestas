@@ -23,7 +23,7 @@ Environment=NODE_ENV=production
 Restart=on-failure
 RestartSec=5
 
-# It only shows, so on a box beside the controller the OOM killer takes it before anything that switches a relay.
+# It only shows, so on a machine beside the controller the OOM killer takes it before anything that switches a relay.
 OOMScoreAdjust=200
 
 StandardOutput=journal

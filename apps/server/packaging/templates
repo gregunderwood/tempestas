@@ -4,11 +4,11 @@ Choices-C: join, new
 Choices: Join an existing system, Start a new system
 Default: join
 Description: Start a new system, or join an existing one?
- Start a new system on the first box only. It runs the broker and leads,
- and its broker logins are made here.
+ Start a new system on the first controller only. It runs the broker and
+ leads, and its broker logins are made here.
  .
- Every later box joins and follows. Promoting a follower to lead is a
- step taken afterwards, never at install.
+ Every later controller joins and follows. Promoting a follower to lead
+ is a step taken afterwards, never at install.
 
 Template: tempestas-server/broker-url
 Type: string

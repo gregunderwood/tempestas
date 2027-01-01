@@ -187,7 +187,7 @@ def test_a_box_that_trusts_another_key_keeps_it_and_stops(settings, tmp_path):
     completed = run_on_box((served_folder / "join").read_text(), box, served_folder)
 
     assert completed.returncode == 1
-    assert "the key already on this box" in completed.stderr
+    assert "the key already on this machine" in completed.stderr
     assert "The code was not used." in completed.stderr
     assert "upgrade or remove tempestas-archive-keyring" in completed.stderr
     assert "delete the file if no package owns it" in completed.stderr
@@ -204,7 +204,7 @@ def test_an_agent_too_old_to_join_is_named_and_keeps_the_code(settings, tmp_path
     too_old = run_on_box(script, box, served_folder)
 
     assert too_old.returncode == 1
-    assert "NOT JOINED: the agent this box's apt source offers is too old" in too_old.stderr
+    assert "NOT JOINED: the agent this machine's apt source offers is too old" in too_old.stderr
     assert "The code was not used." in too_old.stderr
     assert "exchanged" not in too_old.stdout
 

@@ -13,6 +13,8 @@ KEYRING_PACKAGE_FILE="$(realpath "$2")"
 UPGRADE_PACKAGE_FILE="$(realpath "$3")"
 DEBIAN_RELEASES=(bookworm trixie)
 
+source "$(dirname "$0")/lib/systemd-container.sh"
+
 check_in_container() {
   local debian_release="$1"
   echo "Checking $(basename "$PACKAGE_FILE") on Debian $debian_release" >&2
@@ -145,7 +147,7 @@ IN_CONTAINER
 }
 
 SYSTEMD_RELEASE=trixie
-SYSTEMD_IMAGE="tempestas-agent-check-systemd:$SYSTEMD_RELEASE"
+SYSTEMD_IMAGE_VARIANT="$SYSTEMD_RELEASE-raspberry-pi-archive"
 SYSTEMD_CONTAINER="tempestas-agent-check-$$"
 REBOOT_WAIT_SECONDS=60
 # Debian has no lgpio; Raspberry Pi's archive builds the Pi's own version for amd64 too.
@@ -157,25 +159,28 @@ remove_systemd_container() {
   docker rm --force "$SYSTEMD_CONTAINER" >/dev/null 2>&1 || true
 }
 
-# The unit as systemd runs it: its state directory under ProtectSystem=strict, and its restart into new settings.
-check_under_systemd() {
-  echo "Checking $(basename "$PACKAGE_FILE") on Debian $SYSTEMD_RELEASE under systemd" >&2
-  docker build --quiet --tag "$SYSTEMD_IMAGE" - >/dev/null <<DOCKERFILE
-FROM debian:$SYSTEMD_RELEASE
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv mosquitto-clients ca-certificates curl >/dev/null
+build_raspberry_pi_image() {
+  build_systemd_image "$SYSTEMD_RELEASE"
+  docker build --quiet --tag "tempestas-check-systemd:$SYSTEMD_IMAGE_VARIANT" - >/dev/null <<DOCKERFILE
+FROM tempestas-check-systemd:$SYSTEMD_RELEASE
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl >/dev/null
 RUN curl -fsSL -o /tmp/raspberrypi-keyring.deb $RASPBERRY_PI_ARCHIVE/$RASPBERRY_PI_KEYRING_PACKAGE && \\
   echo "$RASPBERRY_PI_KEYRING_SHA256  /tmp/raspberrypi-keyring.deb" | sha256sum --check --quiet && \\
   dpkg --install /tmp/raspberrypi-keyring.deb >/dev/null
 RUN printf '%s\\n' 'Types: deb' 'URIs: $RASPBERRY_PI_ARCHIVE' 'Suites: $SYSTEMD_RELEASE' 'Components: main' \\
   'Signed-By: /usr/share/keyrings/raspberrypi-archive-keyring.pgp' 'Include: liblgpio1 python3-lgpio' >/etc/apt/sources.list.d/raspberrypi.sources
-CMD ["/lib/systemd/systemd"]
 DOCKERFILE
+}
+
+# The unit as systemd runs it: its state directory under ProtectSystem=strict, and its restart into new settings.
+check_under_systemd() {
+  echo "Checking $(basename "$PACKAGE_FILE") on Debian $SYSTEMD_RELEASE under systemd" >&2
+  build_raspberry_pi_image
   trap remove_systemd_container EXIT
-  docker run --detach --name "$SYSTEMD_CONTAINER" --privileged --cgroupns=private \
-    --tmpfs /run --tmpfs /run/lock \
+  start_systemd_container "$SYSTEMD_CONTAINER" "$SYSTEMD_IMAGE_VARIANT" \
     --volume "$PACKAGE_FILE:/srv/tempestas-agent.deb:ro" \
     --volume "$KEYRING_PACKAGE_FILE:/srv/tempestas-archive-keyring.deb:ro" \
-    --volume "$UPGRADE_PACKAGE_FILE:/srv/tempestas-upgrade.deb:ro" "$SYSTEMD_IMAGE" >/dev/null
+    --volume "$UPGRADE_PACKAGE_FILE:/srv/tempestas-upgrade.deb:ro"
   docker exec --interactive "$SYSTEMD_CONTAINER" bash -euo pipefail -s <<'UNDER_SYSTEMD'
 export DEBIAN_FRONTEND=noninteractive
 SAVED_SETTINGS=/var/lib/tempestas/agent/node-config.json

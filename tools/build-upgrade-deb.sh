@@ -52,7 +52,7 @@ Homepage: https://github.com/gregunderwood/tempestas
 X-Tempestas-Hub-Requests: release-only
 Description: tempestas upgrades asked for by the app
  A root unit that installs one version of an installed tempestas package, or
- moves every installed tempestas package to one release, from the box's apt
+ moves every installed tempestas package to one release, from the machine's apt
  sources when the tempestas user asks for it, and refuses any other request.
  apt checks every package against the release key.
 CONTROL

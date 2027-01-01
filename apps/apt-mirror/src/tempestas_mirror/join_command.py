@@ -1,4 +1,4 @@
-"""Composes the join command: the script a new box runs to become part of this leader's system."""
+"""Composes the join command: the script a new machine runs to join this leader's system."""
 
 import argparse
 import hashlib
@@ -51,7 +51,7 @@ def compose_join_command(
     leader_url: str, mirror_url: str, archive_key_sha256: str, apt_source_script: str
 ) -> str:
     return f"""#!/bin/sh
-# Joins this box to the tempestas system led by {leader_url}.
+# Joins this machine to the tempestas system led by {leader_url}.
 {{
 LEADER_URL={leader_url}
 MIRROR_URL={mirror_url}
@@ -60,7 +60,7 @@ ARCHIVE_KEY_SHA256={archive_key_sha256}
 
 {apt_source_script}
 {JOIN_SCRIPT.read_text()}
-join_this_box "$@"
+join_this_machine "$@"
 exit 0
 }}
 """

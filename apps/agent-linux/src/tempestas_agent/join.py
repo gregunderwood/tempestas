@@ -44,7 +44,7 @@ UNPRINTABLE_CHARACTERS = re.compile(r"[^\x20-\x7e\u2018\u2019]")
 PASTE_AGAIN = "Paste the same command again."
 PASTE_THE_NEW_COMMAND = "Then paste the new command here."
 MAKE_A_NEW_CODE = f"Make a new code with Add hardware on the leader. {PASTE_THE_NEW_COMMAND}"
-CANCEL_FIRST = f"Cancel this box on the leader's Hardware page first. {MAKE_A_NEW_CODE}"
+CANCEL_FIRST = f"Cancel this machine on the leader's Hardware page first. {MAKE_A_NEW_CODE}"
 
 
 class JoinFailure(Exception):
@@ -78,7 +78,7 @@ def join(leader_url: str, code: str) -> None:
         settings_file.replace_with(compose_agent_settings(login))
     finally:
         settings_file.discard()
-    print(f"The leader gave this box its login: it is now {login.node_id}.")
+    print(f"The leader gave this machine its login: it is now {login.node_id}.")
     say_how_the_broker_answered(login)
     restart_agent()
     print(
@@ -103,7 +103,7 @@ class PrivateSettingsFile:
             descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE_MODE)
         except OSError as error:
             raise JoinFailure(
-                f"this box cannot write {target}: {error.strerror}. The code was not used. "
+                f"this machine cannot write {target}: {error.strerror}. The code was not used. "
                 f"{describe_box_state()} {PASTE_AGAIN}"
             ) from None
         return cls(target, partial, descriptor)
@@ -118,7 +118,7 @@ class PrivateSettingsFile:
             sync_directory(self.target.parent)
         except OSError as error:
             raise JoinFailure(
-                f"this box could not save its login in {self.target}: {error.strerror}. "
+                f"this machine could not save its login in {self.target}: {error.strerror}. "
                 f"The code is used. {CANCEL_FIRST}"
             ) from None
 
@@ -153,8 +153,8 @@ def describe_refusal(refusal: urllib.error.HTTPError) -> str:
 
 def describe_box_state() -> str:
     if AGENT_SETTINGS_FILE.exists():
-        return "This box keeps the login it had before."
-    return "This box has the agent installed, but no login, so the agent does not run."
+        return "This machine keeps the login it had before."
+    return "This machine has the agent installed, but no login, so the agent does not run."
 
 
 def choose_next_step(status: int) -> str:
@@ -187,8 +187,8 @@ def describe_lost_answer(leader_url: str, error: Exception) -> str:
     return (
         f"the leader at {leader_url} was sent the code, but its answer did not arrive "
         f"({type(error).__name__}). {describe_box_state()} {PASTE_AGAIN} "
-        "If the code is refused then, cancel this box on the leader's Hardware page and make a new "
-        "one."
+        "If the code is refused then, cancel this machine on the leader's Hardware page and make a "
+        "new one."
     )
 
 
@@ -235,7 +235,7 @@ def say_how_the_broker_answered(login: BoxLogin) -> None:
     print(
         f"The broker at {broker.host}:{broker.port} did not take the login within "
         f"{BROKER_ANSWER_TIMEOUT_S} s. The agent keeps trying; if it does not connect within "
-        "15 minutes the leader removes the login, and this box needs a new code.",
+        "15 minutes the leader removes the login, and this machine needs a new code.",
         file=sys.stderr,
     )
 
@@ -309,8 +309,8 @@ def restart_agent() -> None:
     completed = subprocess.run(["systemctl", "restart", AGENT_SERVICE], capture_output=True)
     if completed.returncode != 0:
         raise JoinFailure(
-            f"this box has its login, but {AGENT_SERVICE} did not start. "
+            f"this machine has its login, but {AGENT_SERVICE} did not start. "
             f"See journalctl -u {AGENT_SERVICE}, then run systemctl restart {AGENT_SERVICE}. "
-            "If it does not connect within 15 minutes the leader removes the login, and this box "
-            "needs a new code."
+            "If it does not connect within 15 minutes the leader removes the login, and this "
+            "machine needs a new code."
         )

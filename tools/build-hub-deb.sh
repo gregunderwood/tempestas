@@ -92,7 +92,7 @@ X-Tempestas-Hub-Contract: $contract_range
 Description: tempestas hub
  Signs invited people in and opens the sites they were given, read-only,
  with its web pages and the Node runtime it needs. It serves the LAN and
- the tailnet on its own port, beside a controller or on a box of its own.
+ the tailnet on its own port, beside a controller or on a machine of its own.
 CONTROL
   for script in "${MAINTAINER_SCRIPTS[@]}"; do
     install -m 0755 "$PACKAGING_DIRECTORY/$script" "$package_root/DEBIAN/$script"

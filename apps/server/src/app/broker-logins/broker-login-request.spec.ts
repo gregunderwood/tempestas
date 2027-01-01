@@ -53,7 +53,7 @@ describe('the broker-login helper’s request and status', () => {
       isRefusedAsExisting({
         ...OUTCOME,
         state: 'refused',
-        reason: 'patji is this box’s own login.',
+        reason: 'patji is this controller’s own login.',
       }),
     ).toBe(false);
   });

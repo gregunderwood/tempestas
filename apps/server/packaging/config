@@ -6,7 +6,7 @@ SERVER_ENVIRONMENT_FILE=/etc/tempestas/server.env
 DEBCONF_NOT_SHOWN=30
 ASK_ATTEMPTS=3
 
-is_update_of_a_configured_box() {
+is_update_of_a_configured_controller() {
   [ "$1" = configure ] && [ "${DEBCONF_RECONFIGURE:-}" != 1 ] && [ -f "$SERVER_ENVIRONMENT_FILE" ]
 }
 
@@ -16,7 +16,7 @@ read_existing_setting() {
     sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" | tail -n 1
 }
 
-# dpkg-reconfigure offers what the box already runs, not what was answered at install.
+# dpkg-reconfigure offers what the controller already runs, not what was answered at install.
 offer_existing_setting() {
   existing_value="$(read_existing_setting "$1")"
   if [ -n "$existing_value" ]; then
@@ -31,7 +31,7 @@ is_plain_setting() {
   esac
 }
 
-# A box that leads runs the system's broker, as one started new does.
+# A controller that leads runs the system's broker, as one started new does.
 offer_existing_system() {
   case "$(read_existing_setting CONTROLLER_ROLE)" in
     leader) db_set tempestas-server/system new ;;
@@ -58,7 +58,7 @@ ask_for_plain_answer() {
 }
 
 # Updates never ask: the answers are already in server.env, and `dpkg-reconfigure tempestas-server` changes them.
-if is_update_of_a_configured_box "$1"; then
+if is_update_of_a_configured_controller "$1"; then
   exit 0
 fi
 

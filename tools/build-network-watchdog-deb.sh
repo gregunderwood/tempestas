@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/build-network-watchdog-deb.sh [output directory]
-# Builds tempestas-network-watchdog_<version>_all.deb, which brings a box's WiFi back after an outage; see
+# Builds tempestas-network-watchdog_<version>_all.deb, which brings a machine's WiFi back after an outage; see
 # docs/Infrastructure/Network Watchdog.md.
 
 set -euo pipefail
@@ -57,7 +57,7 @@ Description: tempestas WiFi recovery after an outage
  Keeps NetworkManager retrying WiFi for as long as an outage lasts, with
  power-save off, and checks the gateway every two minutes. While it does not
  answer, each check takes the next step: reconnect, restart NetworkManager,
- reload the WiFi driver, then start over. It never reboots the box.
+ reload the WiFi driver, then start over. It never reboots the machine.
 CONTROL
   for script in "${MAINTAINER_SCRIPTS[@]}"; do
     install -m 0755 "$PACKAGING_DIRECTORY/$script" "$package_root/DEBIAN/$script"

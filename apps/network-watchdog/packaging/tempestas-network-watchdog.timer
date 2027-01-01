@@ -1,5 +1,5 @@
 [Unit]
-Description=Check every two minutes that this box's gateway answers
+Description=Check every two minutes that this machine's gateway answers
 
 [Timer]
 OnBootSec=2min

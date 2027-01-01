@@ -172,7 +172,7 @@ async function runRequest(request) {
     writeStatus(
       request,
       'refused',
-      `Release ${request.release} is not in this box's tempestas source.`,
+      `Release ${request.release} is not in this machine's tempestas source.`,
       [],
     );
     return;

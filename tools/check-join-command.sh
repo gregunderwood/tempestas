@@ -46,6 +46,7 @@ MASK='[masked]'
 source "$HERE/tools/lib/console.sh"
 source "$HERE/tools/lib/systemd-container.sh"
 source "$HERE/tools/lib/fake-releases.sh"
+source "$HERE/tools/lib/checkout-packages.sh"
 
 main() {
   trap 'remove_check_containers; rm -rf "${WORK:?}" "${KEYS:?}"' EXIT
@@ -112,18 +113,10 @@ gather_packages() {
   if [ -n "$PACKAGES_FOLDER" ]; then
     cp "$PACKAGES_FOLDER"/*.deb "$RELEASE_FOLDER/"
   else
-    build_packages
+    say "Building the packages from this checkout"
+    build_checkout_packages "$RELEASE_FOLDER"
   fi
   put_throwaway_key_in_keyring_package
-}
-
-build_packages() {
-  local package
-  say "Building the packages from this checkout"
-  for package in agent keyring mirror network-watchdog upgrade; do
-    "$HERE/tools/build-$package-deb.sh" "$RELEASE_FOLDER" >/dev/null
-  done
-  "$HERE/tools/build-server-deb.sh" amd64 "$RELEASE_FOLDER" >/dev/null 2>&1
 }
 
 # Every box then trusts the key this check signs with, through the same package a real one trusts the release key by.
@@ -149,7 +142,6 @@ publish_release() {
 start_leader() {
   say "Installing a leader on $DEBIAN_RELEASE from the packages: server, broker, login helper, mirror and its own agent"
   build_systemd_image "$DEBIAN_RELEASE"
-  require_dbus_in_systemd_image "$DEBIAN_RELEASE" || fail "the systemd image has no dbus, so booting it would take over this machine's terminal"
   docker network create "$NETWORK" >/dev/null
   start_box "$LEADER" leader.local "$LEADER_DEPENDENCIES"
   run_broker_outside_host_apparmor "$LEADER"
@@ -186,14 +178,6 @@ start_box() {
   on_box "$container" "apt-get update -qq && apt-get install -y -qq $tools >/dev/null 2>&1
     useradd --create-home --shell /bin/bash $PERSON
     echo '$PERSON ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/$PERSON"
-}
-
-# Real boards have a GPIO chip and a sensor; a container has neither.
-simulate_board_on() {
-  on_box "$1" "mkdir -p /etc/systemd/system/tempestas-agent.service.d
-    printf '[Service]\nExecStart=\nExecStart=/usr/bin/python3 -m tempestas_agent --simulated --config-if-present /etc/tempestas/agent.toml --saved-config /var/lib/tempestas/agent/node-config.json\n' \
-      >/etc/systemd/system/tempestas-agent.service.d/simulated-board.conf
-    systemctl daemon-reload"
 }
 
 # As a person would: the one line, in their own shell, with the sudo the command itself carries.
@@ -422,7 +406,7 @@ check_other_key_on_the_box() {
   local good_command="$1"
   say "A box that already trusts another key"
   on_box "$NEW_BOX" "install -D -m 0644 $CHECK_FOLDER/other-keyring.gpg $KEYRING_FILE"
-  expect_paste_stops "$NEW_BOX" "$good_command" "the key already on this box"
+  expect_paste_stops "$NEW_BOX" "$good_command" "the key already on this machine"
   on_box "$NEW_BOX" "cmp -s $CHECK_FOLDER/other-keyring.gpg $KEYRING_FILE" || fail "the command replaced the key the box had"
   on_box "$NEW_BOX" "! test -e /etc/apt/sources.list.d/tempestas.sources" || fail "the box reads releases it cannot check"
   [ "$(count_waiting_boxes)" = 1 ] || fail "a box with another key spent the code"
