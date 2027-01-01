@@ -3,8 +3,9 @@
 # Installs a controller on Debian trixie under systemd, with no route out. audit searches one installed from the newest
 # release for a stored name that says box; fresh-install answers the install's questions, joins and removes with this
 # checkout's packages, and fails on a message that says box; upgrade takes the newest release to this checkout and fails
-# on a changed setting. Names are printed, never values. The Gate workflow runs fresh-install alone. Run upgrade by hand for
-# a packaging change that should keep every setting: it also fails on a setting or broker permission changed on purpose.
+# on a changed setting, or on a broker-login helper that no longer answers. Names are printed, never values. The Gate
+# workflow runs fresh-install alone. Run upgrade by hand for a packaging change that should keep every setting: it also
+# fails on a setting or broker permission changed on purpose.
 # TEMPESTAS_CHECK_PACKAGES names a folder of packages built already, and TEMPESTAS_CHECK_EARLIER_RELEASE another release
 # than the newest.
 
@@ -31,7 +32,7 @@ NEW_SYSTEM_ANSWER=2
 JOIN_ANSWER=1
 RELAY_PIN=17
 WAIT_SECONDS=120
-# Written from the request's own format, which the server reads by this name too.
+# What the helper of v0.9.0 and earlier writes; the server finds its answer by the request's id and never reads this.
 KNOWN_STORED_NAME='"box" in /var/lib/tempestas-broker-logins/status.json'
 # apt's and dpkg's own progress, which says nothing of tempestas.
 PACKAGE_MANAGER_PROGRESS='^(Reading|Building|Solving|Selecting|Preparing|Unpacking|Get:|Created symlink|Removing|Removed .*/etc/systemd|Purging|Note, |N: |W: |Summary|  Upgrading|  Installing|  Space|[(]Reading)|^ *$'
@@ -280,6 +281,7 @@ check_upgrade() {
   on_controller "echo TEMPESTAS_ADDED_BY_HAND=kept >>$SERVER_SETTINGS && systemctl restart tempestas-server"
   wait_until "the server being healthy" is_server_healthy
   give_its_agent_a_relay
+  make_a_login_through_the_helper
   stored_names fingerprints >"$WORK/before"
   echo "  $(wc -l <"$WORK/before") settings, settings files and package answers fingerprinted"
 
@@ -295,6 +297,8 @@ check_upgrade() {
   stored_names fingerprints >"$WORK/after"
   expect_same_settings
   expect_agent_keeps_its_relay
+  make_a_login_through_the_helper
+  echo "  Its broker-login helper still answers, beside the status the earlier release left"
   expect_no_message_says_box
 }
 

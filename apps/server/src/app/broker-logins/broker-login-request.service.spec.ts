@@ -25,6 +25,15 @@ const SHORT_WAIT_MILLISECONDS = 600;
 const MADE_PASSWORD = 'Abcdefghijklmnopqrstuvwxyz012345';
 const REQUEST_LINE_PATTERN =
   /^login-[0-9a-f-]{36} (make|replace|remove) (node|follower) [a-z0-9-]+\n$/;
+const STATUS_LEFT_BY_AN_EARLIER_RELEASE = {
+  request: 'login-before-the-upgrade',
+  action: 'make',
+  kind: 'node',
+  box: 'elantris',
+  login: 'elantris',
+  state: 'made',
+  reason: '',
+};
 
 interface HelperAnswer {
   state: BrokerLoginState;
@@ -93,12 +102,7 @@ function runFakeHelper(answer: (line: string) => HelperAnswer): void {
   }, HELPER_POLL_MILLISECONDS);
 }
 
-function writeStatus(status: {
-  request: string;
-  login: string;
-  state: string;
-  reason: string;
-}): void {
+function writeStatus(status: Record<string, string>): void {
   writeFileSync(
     join(stateFolder, 'status.json'),
     JSON.stringify({ ...status, updatedAt: '2026-12-27T00:00:00Z' }),
@@ -303,6 +307,30 @@ describe('BrokerLoginRequestService', () => {
       login: 'patji',
       password: MADE_PASSWORD,
     });
+  });
+
+  it('makes a login after an upgrade, beside a status an earlier release left about another machine', async () => {
+    writeStatus(STATUS_LEFT_BY_AN_EARLIER_RELEASE);
+    runFakeHelper(() => ({ state: 'made' }));
+
+    await expect(makeService().makeLogin('node', 'patji')).resolves.toEqual({
+      login: 'patji',
+      password: MADE_PASSWORD,
+    });
+  });
+
+  it('never takes a status an earlier release left for an answer', async () => {
+    writeStatus(STATUS_LEFT_BY_AN_EARLIER_RELEASE);
+
+    const refusal = await catchRefusal(
+      makeService(SHORT_WAIT_MILLISECONDS).makeLogin('node', 'patji'),
+    );
+
+    expect(refusal.getResponse()).toMatchObject({
+      code: ApiErrorCode.BrokerLoginUnavailable,
+      message: expect.stringContaining('did not answer'),
+    });
+    expect(JSON.stringify(refusal.getResponse())).not.toContain('elantris');
   });
 
   it.each([

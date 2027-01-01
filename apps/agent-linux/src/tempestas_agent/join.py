@@ -1,4 +1,4 @@
-"""`join <leader url>`: exchange the one-time code on stdin for this box's broker login."""
+"""`join <leader url>`: exchange the one-time code on stdin for this machine's broker login."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ CANCEL_FIRST = f"Cancel this machine on the leader's Hardware page first. {MAKE_
 
 
 class JoinFailure(Exception):
-    """What happened, the state this box is in, and what to do next, in words for the owner."""
+    """What happened, the state this machine is in, and what to do next, in words for the owner."""
 
 
 @dataclass(frozen=True)
@@ -273,7 +273,7 @@ def clear_what_the_old_machine_left(
     broker: MqttConfig,
     make_client: Callable[[str], mqtt.Client] | None = None,
 ) -> bool:
-    """Cutting a box off sends no will, so its last word would still say online, with relays on."""
+    """Cutting a machine off sends no will, so its last word would still say online, relays on."""
     client = (make_client or make_mqtt_client)(node_id)
     client.username_pw_set(broker.username, broker.password)
     is_accepted = threading.Event()

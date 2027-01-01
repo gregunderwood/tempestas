@@ -38,6 +38,13 @@ describe('the broker-login helper’s request and status', () => {
     });
   });
 
+  it('reads a status an earlier release’s helper wrote, which named the machine by another key', () => {
+    const { machine, ...rest } = OUTCOME;
+    expect(
+      parseBrokerLoginOutcome(JSON.stringify({ ...rest, box: machine })),
+    ).toEqual(parseBrokerLoginOutcome(JSON.stringify(OUTCOME)));
+  });
+
   it('knows the helper’s own words for a login that is already there', () => {
     const helper = readFileSync(
       join(__dirname, '../../../packaging/run-broker-login'),

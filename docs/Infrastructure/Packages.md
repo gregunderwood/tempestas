@@ -383,7 +383,7 @@ Nothing checks that the name resolves: a Pi on Raspberry Pi OS answers to it thr
 which `tempestas-server` does not install.
 ⚠ The code and the broker password cross the LAN in clear when the machine exchanges one for the other.
 
-1. The server writes one line, `<request id> <make|replace|remove> <node|follower> <box>`, to
+1. The server writes one line, `<request id> <make|replace|remove> <node|follower> <machine>`, to
    `/var/lib/tempestas-broker-logins/requests/request`. That folder and `passwords/` beside it
    are the `tempestas` user's, `0700`, inside a folder that is root's. The server's sandbox lets
    it write those two folders and nothing else outside its state.
@@ -398,7 +398,7 @@ which `tempestas-server` does not install.
    `0600 tempestas`, before the status. The server reads it once and deletes it at once, and
    deletes any password left there by a request it stopped waiting for.
 
-A node's login is the machine's name, the request's `<box>`, with the role `tempestas-node-<name>`.
+A node's login is the machine's name, the request's `<machine>`, with the role `tempestas-node-<name>`.
 A follower server's is `<name>-server`, with the shared role `tempestas-follower-server`. The helper
 makes either role when it is missing, with the permissions the install would give it, from
 `/usr/lib/tempestas/broker-logins/broker-roles.sh`, which the install reads too. Removing a node's
