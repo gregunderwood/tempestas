@@ -1,5 +1,28 @@
 import nx from '@nx/eslint-plugin';
 
+const plainBrowserLogic = [
+  'type:domain',
+  'type:shared-library',
+  'type:util-library',
+];
+
+const whatAFeatureIsBuiltFrom = [
+  ...plainBrowserLogic,
+  'type:ui-library',
+  'type:data-library',
+];
+
+const everyBrowserLibrary = [
+  ...whatAFeatureIsBuiltFrom,
+  'type:feature-library',
+];
+
+const everyNodeLibrary = [
+  'type:domain',
+  'type:node-library',
+  'type:shared-library',
+];
+
 export default [
   ...nx.configs['flat/base'],
   ...nx.configs['flat/typescript'],
@@ -24,86 +47,44 @@ export default [
             {
               // A browser bundle takes only the shared contract, logic with no framework and Angular pieces, never a Node library.
               sourceTag: 'platform:browser',
-              onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:shared-library',
-                'type:util-library',
-                'type:ui-library',
-                'type:data-library',
-                'type:feature-library',
-              ],
+              onlyDependOnLibsWithTags: everyBrowserLibrary,
             },
             {
               sourceTag: 'platform:node',
-              onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:node-library',
-                'type:shared-library',
-              ],
+              onlyDependOnLibsWithTags: everyNodeLibrary,
             },
             {
               // The only kind of app that may load the web app's features and data.
               sourceTag: 'type:web-shell',
-              onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:shared-library',
-                'type:util-library',
-                'type:ui-library',
-                'type:data-library',
-                'type:feature-library',
-              ],
+              onlyDependOnLibsWithTags: everyBrowserLibrary,
             },
             {
               // Never another feature, so a host can leave one out without breaking the rest.
               sourceTag: 'type:feature-library',
-              onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:shared-library',
-                'type:util-library',
-                'type:ui-library',
-                'type:data-library',
-              ],
+              onlyDependOnLibsWithTags: whatAFeatureIsBuiltFrom,
             },
             {
               sourceTag: 'type:data-library',
-              onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:shared-library',
-                'type:util-library',
-              ],
+              onlyDependOnLibsWithTags: plainBrowserLogic,
             },
             {
               sourceTag: 'type:app',
               onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:node-library',
-                'type:shared-library',
+                ...everyNodeLibrary,
                 'type:ui-library',
               ],
             },
             {
               sourceTag: 'type:ui-library',
-              onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:shared-library',
-                'type:util-library',
-              ],
+              onlyDependOnLibsWithTags: plainBrowserLogic,
             },
             {
               sourceTag: 'type:util-library',
-              onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:shared-library',
-                'type:util-library',
-              ],
+              onlyDependOnLibsWithTags: plainBrowserLogic,
             },
             {
               sourceTag: 'type:node-library',
-              onlyDependOnLibsWithTags: [
-                'type:domain',
-                'type:node-library',
-                'type:shared-library',
-              ],
+              onlyDependOnLibsWithTags: everyNodeLibrary,
             },
             {
               // Plain logic both a browser and the server run, so no framework and nothing of Node's.

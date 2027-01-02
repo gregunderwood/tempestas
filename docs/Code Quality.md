@@ -102,13 +102,13 @@ The web app's own libraries live in `libs/web/<name>`, and each is imported as
 `@tempestas/web-<name>`. Each one carries the tag for its kind and `platform:browser` in its
 `project.json`, and `@nx/enforce-module-boundaries` holds the order:
 
-| Kind    | Tag                    | Holds                                        | May import              |
-| ------- | ---------------------- | -------------------------------------------- | ----------------------- |
-| Shell   | `type:web-shell`       | `apps/web`: routes, the menu, the page frame | Feature, data, ui, util |
-| Feature | `type:feature-library` | One section's pages                          | Data, ui, util          |
-| Data    | `type:data-library`    | The API clients and the live stores          | Util                    |
-| Ui      | `type:ui-library`      | Components more than one feature draws       | Util                    |
-| Util    | `type:util-library`    | Formatters and the words for a zone's role   | Util                    |
+| Kind    | Tag                    | Holds                                        | May import                       |
+| ------- | ---------------------- | -------------------------------------------- | -------------------------------- |
+| Shell   | `type:web-shell`       | `apps/web`: routes, the menu, the page frame | Feature (lazily), data, ui, util |
+| Feature | `type:feature-library` | One section's pages                          | Data, ui, util                   |
+| Data    | `type:data-library`    | The API clients and the live stores          | Util                             |
+| Ui      | `type:ui-library`      | Components more than one feature draws       | Util                             |
+| Util    | `type:util-library`    | Formatters and the words for a zone's role   | Util                             |
 
 - **Every kind may also import `@tempestas/domain` and a `type:shared-library`,** the plain logic a
   browser and the server both run, such as `@tempestas/system-upgrade`.
@@ -116,8 +116,21 @@ The web app's own libraries live in `libs/web/<name>`, and each is imported as
 - **`apps/hub-web` keeps `type:app`,** so it may import a ui library but no feature, data or util.
 - **A Node app carries `platform:node`,** which refuses it every browser library. `type:app` alone
   does not, since `apps/hub-web` has that tag and needs `upgrade-ui`.
-- **A library with no kind tag can be imported by nothing.** With no tag the rule knows, it cannot
-  import a library either. With `platform:browser` alone it can, so give it its kind first.
+- **The shell loads a feature only lazily, from its routes.** Anything it needs at start belongs in
+  data, ui or util. Lint refuses a static import of a feature the shell also loads lazily, in specs
+  too. It lets one through when nothing loads that feature lazily, and the feature then ships in the
+  shell's own bundle.
+- **A library carries exactly one kind tag.** With no tag the rule knows, it can import no library
+  and nothing can import it.
+
+Lint does not catch these, so look for them in review:
+
+- a library with two kind tags: one tagged both feature and util can be imported by any feature
+- a library with `platform:browser` and no kind, which may import any browser library, though
+  nothing can import it
+- a new Node app without `platform:node`, which may import a ui library
+- an import written as `require('@tempestas/web-zones')`, or as a type,
+  `import('@tempestas/web-zones').ZoneCard`
 
 #### ❌ Don't import one feature from another
 
