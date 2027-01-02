@@ -3,7 +3,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "apps/hub/src",
   "projectType": "application",
-  "tags": ["type:app", "scope:hub"],
+  "tags": ["type:app", "scope:hub", "platform:node"],
   "targets": {
     "build": {
       "executor": "nx:run-commands",

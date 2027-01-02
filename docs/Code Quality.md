@@ -93,6 +93,41 @@ export class AdmitNodeDto {
 The reference monorepo ships `paths: {}` and duplicates every DTO. That is the mistake this alias
 exists to prevent.
 
+### The web app's libraries
+
+The web app is becoming a shell over libraries, one for each section of the dashboard. A host
+that cannot do a thing leaves that section out, so no feature may import another.
+
+The web app's own libraries live in `libs/web/<name>`, and each is imported as
+`@tempestas/web-<name>`. Each one carries the tag for its kind and `platform:browser` in its
+`project.json`, and `@nx/enforce-module-boundaries` holds the order:
+
+| Kind    | Tag                    | Holds                                        | May import              |
+| ------- | ---------------------- | -------------------------------------------- | ----------------------- |
+| Shell   | `type:web-shell`       | `apps/web`: routes, the menu, the page frame | Feature, data, ui, util |
+| Feature | `type:feature-library` | One section's pages                          | Data, ui, util          |
+| Data    | `type:data-library`    | The API clients and the live stores          | Util                    |
+| Ui      | `type:ui-library`      | Components more than one feature draws       | Util                    |
+| Util    | `type:util-library`    | Formatters and the words for a zone's role   | Util                    |
+
+- **Every kind may also import `@tempestas/domain` and a `type:shared-library`,** the plain logic a
+  browser and the server both run, such as `@tempestas/system-upgrade`.
+- **`libs/upgrade-ui` is a ui library** and stays where it is, because `apps/hub-web` imports it too.
+- **`apps/hub-web` keeps `type:app`,** so it may import a ui library but no feature, data or util.
+- **A Node app carries `platform:node`,** which refuses it every browser library. `type:app` alone
+  does not, since `apps/hub-web` has that tag and needs `upgrade-ui`.
+- **A library with no kind tag can be imported by nothing.** With no tag the rule knows, it cannot
+  import a library either. With `platform:browser` alone it can, so give it its kind first.
+
+#### ❌ Don't import one feature from another
+
+```ts
+// libs/web/zones/src/lib/zone-page.ts
+import { DeviceCard } from '@tempestas/web-devices'; // ❌ eslint: only data, ui, util and the domain
+```
+
+Move what both need into ui, data or util.
+
 ### Wire types
 
 #### ✅ Timestamps cross the wire as ISO-8601 `string`, never `Date`

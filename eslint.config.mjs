@@ -27,7 +27,49 @@ export default [
               onlyDependOnLibsWithTags: [
                 'type:domain',
                 'type:shared-library',
+                'type:util-library',
                 'type:ui-library',
+                'type:data-library',
+                'type:feature-library',
+              ],
+            },
+            {
+              sourceTag: 'platform:node',
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:node-library',
+                'type:shared-library',
+              ],
+            },
+            {
+              // The only kind of app that may load the web app's features and data.
+              sourceTag: 'type:web-shell',
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:shared-library',
+                'type:util-library',
+                'type:ui-library',
+                'type:data-library',
+                'type:feature-library',
+              ],
+            },
+            {
+              // Never another feature, so a host can leave one out without breaking the rest.
+              sourceTag: 'type:feature-library',
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:shared-library',
+                'type:util-library',
+                'type:ui-library',
+                'type:data-library',
+              ],
+            },
+            {
+              sourceTag: 'type:data-library',
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:shared-library',
+                'type:util-library',
               ],
             },
             {
@@ -41,7 +83,19 @@ export default [
             },
             {
               sourceTag: 'type:ui-library',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:shared-library'],
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:shared-library',
+                'type:util-library',
+              ],
+            },
+            {
+              sourceTag: 'type:util-library',
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:shared-library',
+                'type:util-library',
+              ],
             },
             {
               sourceTag: 'type:node-library',
