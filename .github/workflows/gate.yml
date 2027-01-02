@@ -129,7 +129,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Build the mirror .deb, then serve boxes on bookworm and trixie that cannot reach GitHub
+      - name: Build the mirror .deb, then serve machines on bookworm and trixie that cannot reach GitHub
         run: tools/check-mirror-deb.sh "$(tools/build-mirror-deb.sh)" "$(tools/build-keyring-deb.sh)"
 
   upgrade-package:
@@ -166,7 +166,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Purge a container laid out like a hand-deployed box, and check what it refuses and keeps
+      - name: Purge a container laid out like a hand-deployed controller, and check what it refuses and keeps
         run: tools/check-hand-deployed-purge.sh
 
   server-package:
@@ -190,7 +190,7 @@ jobs:
       - name: Build the server .deb for amd64, then set it up and serve it on trixie
         run: tools/check-server-deb.sh "$(tools/build-server-deb.sh amd64)" "$(tools/build-keyring-deb.sh)" "$(tools/build-upgrade-deb.sh)"
 
-      - name: Install a new system with its mirror and a box that joins it, then check where apt reads releases from
+      - name: Install a new system with its mirror and a controller that joins it, then check where apt reads releases from
         run: tools/check-apt-source.sh dist/packages/tempestas-server_*_amd64.deb "$(tools/build-mirror-deb.sh)" "$(tools/build-keyring-deb.sh)" "$(tools/build-upgrade-deb.sh)"
 
       - name: Build the server .deb for arm64
@@ -251,7 +251,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Build the packages, install a leader from them, then paste the join command on clean trixie boxes
+      - name: Build the packages, install a leader from them, then paste the join command on clean trixie machines
         run: tools/check-join-command.sh ${{ matrix.part }}
         env:
           GH_TOKEN: ${{ github.token }}

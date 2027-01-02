@@ -34,7 +34,7 @@ const mirrorCard: Target = (page) =>
   page.locator('mat-card').filter({ has: syncNowButton(page) });
 
 walkthrough({
-  name: 'hub-upgrade-box',
+  name: 'hub-upgrade-machine',
   title: 'Upgrading a hub installed from its package on a machine at home',
   startAt: '/sign-in',
   prepare: async () => {

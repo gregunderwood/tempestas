@@ -52,7 +52,7 @@ npx nx test server --coverage         # also the gate: thresholds are checked ON
 npx nx test hub --coverage            # and the hub's sign-in and session thresholds
                                       # GitHub Actions runs both on every PR: .github/workflows/gate.yml
 tools/typecheck-ptah-scripts.sh       # local gate only: the walkthrough and demo scripts that import ptah
-tools/check-demo-box-rule.sh          # local gate only: the demo config refuses every refused host, lists on the dev machine
+tools/check-dev-machine-rule.sh       # local gate only: the demo config refuses every refused host, lists on the dev machine
 tools/check-demo-names.sh             # also the gate: no demo shares its name with a walkthrough
 tools/check-migration-order.sh        # also the gate: no new migration is older than a released one
 ptah doctor                           # local gate only: no local copy of a ptah skill or tool

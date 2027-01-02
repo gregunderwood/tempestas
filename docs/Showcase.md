@@ -100,7 +100,7 @@ page parts, the demos, and the scenario comparison.
 [../ptah.config.json](../ptah.config.json) tells ptah:
 
 - **The gate**: the `run-many` line, both coverage runs, the ptah scripts' typecheck, the demo
-  config's machine check, [../tools/check-demo-box-rule.sh](../tools/check-demo-box-rule.sh), the demo
+  config's machine check, [../tools/check-dev-machine-rule.sh](../tools/check-dev-machine-rule.sh), the demo
   names' check, [../tools/check-demo-names.sh](../tools/check-demo-names.sh), and `ptah doctor`,
   and the `gate` check `present` waits for. The names' check also runs in the Gate workflow.
 - **The safety doc and its triggers**: [Safety.md](Safety.md), read first by the planner and the
@@ -222,7 +222,7 @@ the opposite: a real machine set up the way its viewer will set up theirs, and l
 does that, against the dev machine's own web app:
 
 ```bash
-ptah walkthrough --local --box http://taldain:7000 admit-the-box
+ptah walkthrough --local --box http://taldain:7000 admit-the-controllers-agent
 ```
 
 - **The scripts are `apps/web-e2e/src/demos/*.demo.ts`**, written with the same verbs and recorded
@@ -238,7 +238,7 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
   to `dist/showcase/local/demos/<name>/`, which is where a demo file reads its clips from. ptah
   records a machine only under `--local`, so a demo never reaches a PR.
 - **A demo file names a timelapsed demo's mp4 itself**, as `demos/<name>/<name>.mp4`. A demo
-  that waits with `timelapse: true`, as admit-the-box does, also leaves `<name>.realtime.mp4`
+  that waits with `timelapse: true`, as admit-the-controllers-agent does, also leaves `<name>.realtime.mp4`
   beside it, and `ptah demo` refuses a bare `demos/<name>` folder that holds two videos.
 - **A demo never shares its name with a walkthrough**, of any app. A stack walkthrough clears data a
   real machine must keep, so ptah refuses its name with `--box`, even when a demo has that name too.
@@ -247,7 +247,7 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
 - **Most demos run once.** Admitting a node or claiming its pins cannot be undone from the app, so
   a demo that failed part-way is rerun on a machine purged and reinstalled.
 - **Purge the machine with one command.**
-  [../tools/demo-box/purge-box.sh](../tools/demo-box/purge-box.sh) takes a bare machine name, such as
+  [../tools/demo-machine/purge-machine.sh](../tools/demo-machine/purge-machine.sh) takes a bare machine name, such as
   `taldain`, and refuses any machine ptah's rule for dev machines refuses before it connects; on the
   machine it refuses again unless the machine's own hostname is that name. Without `--yes` it lists
   what it would take away and changes nothing; with `--yes` it stops the tempestas units, purges the
@@ -256,29 +256,29 @@ ptah walkthrough --local --box http://taldain:7000 admit-the-box
   download folders, then checks that none of it is left. It refuses to purge when apt would take a
   package its lists do not name. The OS, the network, SSH and sudo stay, and so does any other
   package. It is safe to run again on a blank or half-purged machine. What it clears is listed at
-  the top of [../tools/demo-box/purge-on-box.sh](../tools/demo-box/purge-on-box.sh). A stopped agent
+  the top of [../tools/demo-machine/purge-on-machine.sh](../tools/demo-machine/purge-on-machine.sh). A stopped agent
   leaves each relay at its last level until the board restarts, and its pin's power-on level can
   switch the relay on, so disconnect every load first.
 
 ```bash
-tools/demo-box/purge-box.sh taldain         # what it would take away
-tools/demo-box/purge-box.sh --yes taldain   # purge, then check it is blank
+tools/demo-machine/purge-machine.sh taldain         # what it would take away
+tools/demo-machine/purge-machine.sh --yes taldain   # purge, then check it is blank
 ```
 
 ### Purging a hand-deployed controller
 
 elantris was set up by hand and its card can't be reached, so it is cleared in place. It is not a
-dev machine, and the plain purge refuses it. `--hand-deployed` is for the controllers `purge-box.sh`
-names in `HAND_DEPLOYED_BOXES` and no other: today elantris and the rehearsal container.
+dev machine, and the plain purge refuses it. `--hand-deployed` is for the controllers `purge-machine.sh`
+names in `HAND_DEPLOYED_CONTROLLERS` and no other: today elantris and the rehearsal container.
 
 ```bash
-tools/demo-box/purge-box.sh --hand-deployed elantris    # what it would take away, and what it keeps
-tools/demo-box/purge-box.sh --hand-deployed --yes \
+tools/demo-machine/purge-machine.sh --hand-deployed elantris    # what it would take away, and what it keeps
+tools/demo-machine/purge-machine.sh --hand-deployed --yes \
   --dump <file> --dump-in-s3 s3://<bucket>/<key> elantris
 ```
 
 - **It takes the hand deploy too**, listed at the top of
-  [../tools/demo-box/purge-hand-deployed-on-box.sh](../tools/demo-box/purge-hand-deployed-on-box.sh):
+  [../tools/demo-machine/purge-hand-deployed-on-controller.sh](../tools/demo-machine/purge-hand-deployed-on-controller.sh):
   `~/tempestas`, the hand-installed units and their drop-ins, `/usr/local/lib/tempestas`, the
   deploy's sudo rule, the `node` and `npm` links, and the leftovers in the login's home, by name.
 - **It asks for the login's password**, on the terminal, since the controller has no passwordless sudo.
@@ -300,14 +300,14 @@ The owner's steps for elantris, in order, are in
 
 **Rehearse it on a container, never on a real controller.**
 [../tools/check-hand-deployed-purge.sh](../tools/check-hand-deployed-purge.sh) runs every rehearsal
-in [../tools/demo-box/rehearse-hand-deployed-purge.sh](../tools/demo-box/rehearse-hand-deployed-purge.sh)
+in [../tools/demo-machine/rehearse-hand-deployed-purge.sh](../tools/demo-machine/rehearse-hand-deployed-purge.sh)
 on throwaway containers laid out like elantris, and the Gate workflow runs it. To record the clip:
 
 ```bash
-tools/demo-box/rehearse-hand-deployed-purge.sh up
-ptah terminal <pr> purge-in-place -- tools/demo-box/rehearse-hand-deployed-purge.sh with-box \
-  ptah typed-session tools/demo-box/purge-hand-deployed-box.steps
-tools/demo-box/rehearse-hand-deployed-purge.sh down
+tools/demo-machine/rehearse-hand-deployed-purge.sh up
+ptah terminal <pr> purge-in-place -- tools/demo-machine/rehearse-hand-deployed-purge.sh with-machine \
+  ptah typed-session tools/demo-machine/purge-hand-deployed-controller.steps
+tools/demo-machine/rehearse-hand-deployed-purge.sh down
 ```
 
 Export the same made-up `REHEARSAL_PASSWORD` for each. ptah refuses to record elantris itself, so how
@@ -319,15 +319,15 @@ A hub on a machine of your own signs people in only at `http://localhost:7100`
 ([Hub](Infrastructure/Hub.md#on-a-machine-of-your-own)), so its demos record through an SSH tunnel:
 
 ```bash
-tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain
+tools/demo-machine/record-through-hub-tunnel.sh taldain hub-on-taldain
 ```
 
 When other sessions share the machine, run it under the lock they take for that machine:
-`flock <the machine's lock file> tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain`.
+`flock <the machine's lock file> tools/demo-machine/record-through-hub-tunnel.sh taldain hub-on-taldain`.
 
 - **localhost is a dev machine only at the near end of a checked tunnel.** It is in `demos.devBoxes`,
   but a tunnel could lead to any machine, so the demo config refuses `localhost` unless
-  `TEMPESTAS_DEMO_TUNNEL_BOX` names a dev machine, and the purge refuses this machine outright.
+  `TEMPESTAS_DEMO_TUNNEL_MACHINE` names a dev machine, and the purge refuses this machine outright.
 - **The script checks the far end before it opens the tunnel.** It refuses any machine the purge
   would, and refuses unless the far end answers by that hostname, port 7100 on its loopback is held by
   the `tempestas-hub` unit's own process, and the hub answers healthy. It refuses, too, when
@@ -354,11 +354,11 @@ The install chapter is a typed session on the dev machine, recorded only under `
 
 ```bash
 ptah terminal --local install-first-controller -- \
-  ptah typed-session tools/demo-box/install-first-controller.steps
+  ptah typed-session tools/demo-machine/install-first-controller.steps
 ```
 
 Its step script,
-[../tools/demo-box/install-first-controller.steps](../tools/demo-box/install-first-controller.steps),
+[../tools/demo-machine/install-first-controller.steps](../tools/demo-machine/install-first-controller.steps),
 installs for real, so run it on a machine purged for the purpose.
 
 The chapters are joined into one narrated video by the demo file
@@ -390,24 +390,24 @@ so the stack exercises every step the dev machine's clip records. Disconnect eve
 recording it: it switches each line on and off once. A chapter that repeats a step plays the repeats
 fast, each with one caption saying what differs from the first.
 
-Chapter 5, `add-a-box`, adds the next machine from the leader's Hardware page, so it takes that
-machine's name. Its stack walkthrough is `add-a-box-on-the-stack`, and both take their scenes from
+Chapter 5, `add-an-agent`, adds the next machine from the leader's Hardware page, so it takes that
+machine's name. Its stack walkthrough is `add-an-agent-on-the-stack`, and both take their scenes from
 [../apps/web-e2e/src/support/add-hardware.ts](../apps/web-e2e/src/support/add-hardware.ts). The clip ends
 with a live code on screen, so publish it only once that code has been used or has expired:
 
 ```bash
-TEMPESTAS_DEMO_JOINING_BOX=<name> ptah walkthrough --local --box http://taldain:7000 add-a-box
+TEMPESTAS_DEMO_JOINING_MACHINE=<name> ptah walkthrough --local --box http://taldain:7000 add-an-agent
 ```
 
-`replace-a-box-on-the-stack` shows the same dialog for a machine whose card was reflashed.
+`replace-an-agent-on-the-stack` shows the same dialog for a machine whose card was reflashed.
 
 Chapter 6 is a terminal clip,
-[../tools/demo-box/join-with-one-command.steps](../tools/demo-box/join-with-one-command.steps): a
+[../tools/demo-machine/join-with-one-command.steps](../tools/demo-machine/join-with-one-command.steps): a
 freshly flashed Pi runs the command chapter 5 made. Give it that command's code, which the recording
 masks:
 
 ```bash
-TEMPESTAS_DEMO_JOIN_SECRET=<code> ptah terminal --local join-with-one-command -- ptah typed-session tools/demo-box/join-with-one-command.steps
+TEMPESTAS_DEMO_JOIN_SECRET=<code> ptah terminal --local join-with-one-command -- ptah typed-session tools/demo-machine/join-with-one-command.steps
 ```
 
 It cannot be recorded yet: the adapter refuses every recording on patji, and ptah refuses a session

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-lan-mirror.sh <mirror name> <mirror address> <port> <keyring .deb> <older version> <newer version> [package]
-# Puts bookworm and trixie boxes on a network whose only way out is a forwarder to a real mirror's port, then
+# Puts bookworm and trixie machines on a network whose only way out is a forwarder to a real mirror's port, then
 # installs the older version of the package, tempestas-agent unless named, upgrades to the newer and goes back,
 # showing GitHub out of reach.
 
@@ -18,7 +18,7 @@ NEWER_VERSION="${6:?$USAGE}"
 CHECK_NAME="tempestas-lan-mirror-check-$$"
 NETWORK="$CHECK_NAME-lan"
 FORWARDER="$CHECK_NAME-forwarder"
-BOX_RELEASES=(bookworm trixie)
+MACHINE_RELEASES=(bookworm trixie)
 CHECKED_PACKAGE="${7:-tempestas-agent}"
 
 source "$HERE/tools/lib/console.sh"
@@ -42,15 +42,15 @@ start_forwarder() {
   docker exec -d "$FORWARDER" socat "TCP-LISTEN:$MIRROR_PORT,fork,reuseaddr" "TCP:$MIRROR_ADDRESS:$MIRROR_PORT"
 }
 
-on_box() {
+on_machine() {
   docker exec "$CHECK_NAME-$1" bash -euo pipefail -c "export DEBIAN_FRONTEND=noninteractive; $2"
 }
 
-# Debian's own packages the agent needs come first, from Debian, before the box is cut off.
-start_box() {
+# Debian's own packages the agent needs come first, from Debian, before the machine is cut off.
+start_machine() {
   local debian_release="$1" container="$CHECK_NAME-$1"
   docker run -d --name "$container" --volume "$WORK:/srv/check:ro" "debian:$debian_release" sleep infinity >/dev/null
-  on_box "$debian_release" "apt-get update -qq && apt-get install -y -qq python3 passwd gpgv >/dev/null
+  on_machine "$debian_release" "apt-get update -qq && apt-get install -y -qq python3 passwd gpgv >/dev/null
     dpkg -i /srv/check/$(basename "$KEYRING_PACKAGE_FILE") >/dev/null
     rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list
     install -m 0644 /srv/check/tempestas.sources /etc/apt/sources.list.d/tempestas.sources
@@ -61,15 +61,15 @@ start_box() {
 
 show_github_out_of_reach() {
   local debian_release="$1"
-  if on_box "$debian_release" "timeout 5 bash -c 'exec 3<>/dev/tcp/github.com/443'" 2>/dev/null; then
-    fail "the $debian_release box can reach GitHub"
+  if on_machine "$debian_release" "timeout 5 bash -c 'exec 3<>/dev/tcp/github.com/443'" 2>/dev/null; then
+    fail "the $debian_release machine can reach GitHub"
   fi
   echo "  $debian_release: github.com:443 is out of reach"
 }
 
 show_installed_version() {
   local debian_release="$1" step="$2"
-  echo "  $debian_release, $step: $(on_box "$debian_release" "dpkg-query -W -f '\${Package} \${Version}' $CHECKED_PACKAGE")"
+  echo "  $debian_release, $step: $(on_machine "$debian_release" "dpkg-query -W -f '\${Package} \${Version}' $CHECKED_PACKAGE")"
 }
 
 # Two dev agents built from the same agent code differ only by commit, which apt orders by hash, not by date.
@@ -85,19 +85,19 @@ chmod -R a+rX "$WORK"
 
 docker network create --internal "$NETWORK" >/dev/null
 start_forwarder
-for debian_release in "${BOX_RELEASES[@]}"; do
-  say "A $debian_release box whose only way out is $MIRROR_HOST:$MIRROR_PORT"
-  start_box "$debian_release"
+for debian_release in "${MACHINE_RELEASES[@]}"; do
+  say "A $debian_release machine whose only way out is $MIRROR_HOST:$MIRROR_PORT"
+  start_machine "$debian_release"
   show_github_out_of_reach "$debian_release"
-  on_box "$debian_release" "apt-get update 2>&1 | sed 's/^/    /'; apt-cache policy $CHECKED_PACKAGE | sed 's/^/    /'"
-  on_box "$debian_release" "apt-get install -y -qq $CHECKED_PACKAGE=$OLDER_VERSION >/dev/null"
+  on_machine "$debian_release" "apt-get update 2>&1 | sed 's/^/    /'; apt-cache policy $CHECKED_PACKAGE | sed 's/^/    /'"
+  on_machine "$debian_release" "apt-get install -y -qq $CHECKED_PACKAGE=$OLDER_VERSION >/dev/null"
   show_installed_version "$debian_release" "installed with apt"
   # As apt upgrade does: a release can add a package the newer version depends on.
-  on_box "$debian_release" "apt-get upgrade --with-new-pkgs -y -qq >/dev/null"
+  on_machine "$debian_release" "apt-get upgrade --with-new-pkgs -y -qq >/dev/null"
   show_installed_version "$debian_release" "after apt upgrade"
-  [ "$(on_box "$debian_release" "dpkg-query -W -f '\${Version}' $CHECKED_PACKAGE")" = "$NEWER_VERSION" ] ||
+  [ "$(on_machine "$debian_release" "dpkg-query -W -f '\${Version}' $CHECKED_PACKAGE")" = "$NEWER_VERSION" ] ||
     fail "$debian_release did not upgrade to $NEWER_VERSION"
-  on_box "$debian_release" "apt-get install -y -qq --allow-downgrades $CHECKED_PACKAGE=$OLDER_VERSION >/dev/null"
+  on_machine "$debian_release" "apt-get install -y -qq --allow-downgrades $CHECKED_PACKAGE=$OLDER_VERSION >/dev/null"
   show_installed_version "$debian_release" "gone back with apt"
 done
 echo "Bookworm and trixie installed, upgraded and went back from $MIRROR_HOST:$MIRROR_PORT with no route to GitHub"

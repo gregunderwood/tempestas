@@ -155,7 +155,7 @@ ANSWERS
     ! systemctl is-active --quiet mosquitto || fail "$1 left the broker running"
     ! systemctl is-enabled --quiet mosquitto || fail "$1 left the broker enabled"
   }
-  # Read with the server login, which subscribes to every node. The login is this box'"'"'s own agent'"'"'s unless one is given.
+  # Read with the server login, which subscribes to every node. The login is this controller'"'"'s own agent'"'"'s unless one is given.
   require_node_kept_to_its_own_topics() {
     local node_id="${1:-$(read_agent_setting MQTT_USERNAME)}" node_password="${2:-$(read_agent_setting MQTT_PASSWORD)}"
     local seen=/tmp/seen-by-the-server listener
@@ -229,7 +229,7 @@ ANSWERS
       });
     " -- "$@"
   }
-  add_box() { call_machines POST machines "{\"name\":\"$1\",\"kind\":\"agent\"}" machine.id code; }
+  add_machine() { call_machines POST machines "{\"name\":\"$1\",\"kind\":\"agent\"}" machine.id code; }
   exchange_join_code() { call_machines POST machines/join "{\"code\":\"$1\"}" nodeId mqttUrl nodeLogin.username nodeLogin.password; }
   require_join_code_refused() {
     local answer
@@ -354,10 +354,10 @@ ANSWERS
   announce "Joining unattended, which migrates after a backup, starts the server and keeps the broker off"
   answer_in_advance join mqtt://127.0.0.1:1 bench-server bench-password
   dpkg-reconfigure tempestas-server 2>&1 | tee /tmp/joining.log >>"$STEP_LOG" || fail "joining failed"
-  test ! -e "$TEMPESTAS_SOURCE_FILE" || fail "a box that joined a broker on itself was pointed at its own mirror"
-  ! grep -qF "did not answer" /tmp/joining.log || fail "a box that joined a broker on itself was told about its own mirror"
+  test ! -e "$TEMPESTAS_SOURCE_FILE" || fail "a controller that joined a broker on itself was pointed at its own mirror"
+  ! grep -qF "did not answer" /tmp/joining.log || fail "a controller that joined a broker on itself was told about its own mirror"
   test "$(stat -c "%a %U" "$ENVIRONMENT_FILE")" = "600 root" || fail "server.env is not 0600 root"
-  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a box that joined is not a follower"
+  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a controller that joined is not a follower"
   test "$(read_setting MQTT_PASSWORD)" = bench-password || fail "the broker password did not reach server.env"
   test -z "$(read_saved_broker_password)" || fail "debconf still holds the broker password"
   systemctl is-active --quiet tempestas-server || fail "the server is not running"
@@ -366,7 +366,7 @@ ANSWERS
   ls /var/backups/tempestas/tempestas-*.dump >/dev/null || fail "no backup was taken before migrating"
   require_broker_off "joining"
 
-  announce "Starting a new system at the prompts, which sets up the broker, its logins and the agent login on this box"
+  announce "Starting a new system at the prompts, which sets up the broker, its logins and the agent login on this controller"
   echo "TEMPESTAS_HAND_ADDED=kept" >>"$ENVIRONMENT_FILE"
   lines_logged_before_leading="$(wc -l <"$STEP_LOG")"
   reconfigure_at_prompts 2 || fail "starting a new system failed"
@@ -383,13 +383,13 @@ ANSWERS
   test "$(stat -c "%a %U" /etc/tempestas/broker-admin.options)" = "600 root" || fail "the admin login is not 0600 root"
   test "$(stat -c "%a %U" "$BROKER_LOGINS_FILE")" = "600 mosquitto" || fail "the logins file is not 0600 mosquitto"
   test "$(stat -c "%a %U" "$AGENT_ENVIRONMENT_FILE")" = "600 root" || fail "agent.env is not 0600 root"
-  test "$(read_agent_setting TEMPESTAS_NODE_ID)" = "$(hostname -s)" || fail "the agent is not named after the box"
+  test "$(read_agent_setting TEMPESTAS_NODE_ID)" = "$(hostname -s)" || fail "the agent is not named after the controller"
   ! grep -rq "$(read_setting MQTT_PASSWORD)" /var/lib/mosquitto || fail "the broker keeps a password in clear text"
   require_server_subscribed
   require_node_kept_to_its_own_topics
   require_node_receives_its_commands
 
-  announce "Making, replacing and removing box logins through the broker-login helper, as the tempestas user asks"
+  announce "Making, replacing and removing machine logins through the broker-login helper, as the tempestas user asks"
   systemctl is-enabled --quiet "$BROKER_LOGIN_WATCHER" || fail "the first install did not turn the broker-login watcher on"
   test "$(stat -c "%a %U" "$BROKER_LOGIN_FOLDER")" = "755 root" || fail "the broker-login folder is not 0755 root"
   test "$(stat -c "%a %U" "$BROKER_LOGIN_FOLDER/requests")" = "700 tempestas" || fail "the broker-login requests are not 0700 tempestas"
@@ -406,44 +406,44 @@ ANSWERS
 
   announce "Refusing to hand over or remove a login made by hand with other roles, which stays as it was"
   printf "%s\n%s\n" hand-made-password hand-made-password |
-    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createClient hand-made-box >>"$STEP_LOG" 2>&1
-  mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec addClientRole hand-made-box tempestas-leader-server >>"$STEP_LOG" 2>&1
+    mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec createClient hand-made-machine >>"$STEP_LOG" 2>&1
+  mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec addClientRole hand-made-machine tempestas-leader-server >>"$STEP_LOG" 2>&1
   broker_before="$(read_broker_clients_and_roles)"
-  test "$(ask_broker_login_helper "replace node hand-made-box")" = refused || fail "the helper replaced a login that holds the leader'"'"'s role"
-  test "$(ask_broker_login_helper "remove node hand-made-box")" = refused || fail "the helper removed a login that holds the leader'"'"'s role"
+  test "$(ask_broker_login_helper "replace node hand-made-machine")" = refused || fail "the helper replaced a login that holds the leader'"'"'s role"
+  test "$(ask_broker_login_helper "remove node hand-made-machine")" = refused || fail "the helper removed a login that holds the leader'"'"'s role"
   test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a refused request changed the broker'"'"'s clients or roles"
   test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "a refused request handed over a password"
-  mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient hand-made-box >>"$STEP_LOG" 2>&1
-  echo "    replace and remove of hand-made-box, which holds tempestas-leader-server: refused, broker unchanged"
+  mosquitto_ctrl -o /etc/tempestas/broker-admin.options dynsec deleteClient hand-made-machine >>"$STEP_LOG" 2>&1
+  echo "    replace and remove of hand-made-machine, which holds tempestas-leader-server: refused, broker unchanged"
 
   announce "Refusing to give a node role widened by hand to a new login, or to share or delete one another client holds"
-  broker_dynsec createRole tempestas-node-widened-box >>"$STEP_LOG" 2>&1
-  broker_dynsec addRoleACL tempestas-node-widened-box publishClientSend tempestas/v1/node/+/gpio/set allow >>"$STEP_LOG" 2>&1
+  broker_dynsec createRole tempestas-node-widened-machine >>"$STEP_LOG" 2>&1
+  broker_dynsec addRoleACL tempestas-node-widened-machine publishClientSend tempestas/v1/node/+/gpio/set allow >>"$STEP_LOG" 2>&1
   printf "%s\n%s\n" other-holder-password other-holder-password | broker_dynsec createClient other-holder >>"$STEP_LOG" 2>&1
-  define_node_role_as_the_helper_does shared-box >>"$STEP_LOG" 2>&1
-  broker_dynsec addClientRole other-holder tempestas-node-shared-box >>"$STEP_LOG" 2>&1
+  define_node_role_as_the_helper_does shared-machine >>"$STEP_LOG" 2>&1
+  broker_dynsec addClientRole other-holder tempestas-node-shared-machine >>"$STEP_LOG" 2>&1
   broker_before="$(read_broker_clients_and_roles)"
-  test "$(ask_broker_login_helper "make node widened-box")" = refused || fail "the helper gave a role widened by hand to a new login"
-  test "$(ask_broker_login_helper "make node shared-box")" = refused || fail "the helper gave a new login a role another client holds"
-  test "$(ask_broker_login_helper "remove node shared-box")" = refused || fail "the helper deleted a role another client holds"
+  test "$(ask_broker_login_helper "make node widened-machine")" = refused || fail "the helper gave a role widened by hand to a new login"
+  test "$(ask_broker_login_helper "make node shared-machine")" = refused || fail "the helper gave a new login a role another client holds"
+  test "$(ask_broker_login_helper "remove node shared-machine")" = refused || fail "the helper deleted a role another client holds"
   test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a refused request changed the broker'"'"'s clients or roles"
   test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "a refused request handed over a password"
   broker_dynsec deleteClient other-holder >>"$STEP_LOG" 2>&1
-  broker_dynsec deleteRole tempestas-node-shared-box >>"$STEP_LOG" 2>&1
-  broker_dynsec deleteRole tempestas-node-widened-box >>"$STEP_LOG" 2>&1
-  echo "    make for widened-box, and make and remove for shared-box, whose role other-holder holds: refused, broker unchanged"
+  broker_dynsec deleteRole tempestas-node-shared-machine >>"$STEP_LOG" 2>&1
+  broker_dynsec deleteRole tempestas-node-widened-machine >>"$STEP_LOG" 2>&1
+  echo "    make for widened-machine, and make and remove for shared-machine, whose role other-holder holds: refused, broker unchanged"
 
-  announce "Making a login for a box whose node role an older release made with fewer permissions, which fills them in"
-  broker_dynsec createRole tempestas-node-older-box >>"$STEP_LOG" 2>&1
-  test "$(ask_broker_login_helper "make node older-box")" = made || fail "the helper refused a node role holding fewer permissions than a node'"'"'s"
+  announce "Making a login for a machine whose node role an older release made with fewer permissions, which fills them in"
+  broker_dynsec createRole tempestas-node-older-machine >>"$STEP_LOG" 2>&1
+  test "$(ask_broker_login_helper "make node older-machine")" = made || fail "the helper refused a node role holding fewer permissions than a node'"'"'s"
   as_tempestas find "$BROKER_LOGIN_FOLDER/passwords" -mindepth 1 -delete
-  filled_in_role="$(broker_dynsec getRole tempestas-node-older-box | grep "(priority" | sort)"
-  test "$(ask_broker_login_helper "remove node older-box")" = removed || fail "the helper did not remove older-box'"'"'s login"
-  define_node_role_as_the_helper_does older-box >>"$STEP_LOG" 2>&1
-  test "$filled_in_role" = "$(broker_dynsec getRole tempestas-node-older-box | grep "(priority" | sort)" ||
+  filled_in_role="$(broker_dynsec getRole tempestas-node-older-machine | grep "(priority" | sort)"
+  test "$(ask_broker_login_helper "remove node older-machine")" = removed || fail "the helper did not remove older-machine'"'"'s login"
+  define_node_role_as_the_helper_does older-machine >>"$STEP_LOG" 2>&1
+  test "$filled_in_role" = "$(broker_dynsec getRole tempestas-node-older-machine | grep "(priority" | sort)" ||
     fail "the helper did not give an older node role every permission a node'"'"'s has"
-  broker_dynsec deleteRole tempestas-node-older-box >>"$STEP_LOG" 2>&1
-  echo "    make for older-box, whose role held no permissions: made, with every permission a node'"'"'s role has"
+  broker_dynsec deleteRole tempestas-node-older-machine >>"$STEP_LOG" 2>&1
+  echo "    make for older-machine, whose role held no permissions: made, with every permission a node'"'"'s role has"
 
   announce "Sandboxing the server, which may write outside its state only to the request folders of Sync now, the upgrade unit and the broker-login helper, and the helper'"'"'s passwords"
   expected_writable="-$SYNC_REQUEST_FOLDER -$UPGRADE_REQUEST_FOLDER -$BROKER_LOGIN_FOLDER/requests -$BROKER_LOGIN_FOLDER/passwords"
@@ -451,7 +451,7 @@ ANSWERS
     fail "the server unit may write somewhere other than its state and $expected_writable"
   test "$(systemctl show --property=ProtectSystem --value tempestas-server)" = strict || fail "the server unit no longer protects the system"
   write_release_source_for http://127.0.0.1:8642
-  require_sync_now_answer 503 "on a box with no mirror, though apt reads one on this box" "This machine runs no apt mirror"
+  require_sync_now_answer 503 "on a controller with no mirror, though apt reads one on this controller" "This machine runs no apt mirror"
   install -d -m 0755 -o root -g root "${SYNC_REQUEST_FOLDER%/requests}"
   install -d -m 0700 -o tempestas -g tempestas "$SYNC_REQUEST_FOLDER"
   enable_mirror_unit_link "$MIRROR_TIMER_LINK"
@@ -475,57 +475,57 @@ ANSWERS
   require_healthy
 
   announce "Exchanging an Add hardware code for a login through the sandboxed server, the real helper and this broker"
-  answer="$(add_box joined-box)"
+  answer="$(add_machine joined-machine)"
   [ "$answer" = "503 JOIN_COMMAND_NOT_SERVED" ] || fail "Add hardware answered ${answer%% *} with no join command to paste"
   serve_stand_in_join_command
   broker_before="$(read_broker_clients_and_roles)"
-  read -r status cancelled_box cancelled_code < <(add_box cancelled-box)
+  read -r status cancelled_machine cancelled_code < <(add_machine cancelled-machine)
   test "$status" = 201 || fail "Add hardware answered $status, not 201"
-  test "$(call_machines DELETE "machines/$cancelled_box" "")" = 204 || fail "cancelling a box was refused"
+  test "$(call_machines DELETE "machines/$cancelled_machine" "")" = 204 || fail "cancelling a machine was refused"
   require_join_code_refused "$cancelled_code" "a cancelled code"
   restart_with_join_codes_lasting 2
-  read -r status _ expired_code < <(add_box expired-box)
+  read -r status _ expired_code < <(add_machine expired-machine)
   test "$status" = 201 || fail "Add hardware answered $status, not 201"
   sleep 3
   require_join_code_refused "$expired_code" "an expired code"
   test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "a cancelled or expired code changed the broker'"'"'s clients or roles"
   echo "    a cancelled and an expired code: 403, broker unchanged"
   restart_with_join_codes_lasting ""
-  read -r status _ join_code < <(add_box joined-box)
+  read -r status _ join_code < <(add_machine joined-machine)
   read -r status joined_node joined_url joined_login joined_password < <(exchange_join_code "$join_code")
-  test "$status $joined_node $joined_login" = "200 joined-box joined-box" || fail "the exchange answered $status for $joined_node"
+  test "$status $joined_node $joined_login" = "200 joined-machine joined-machine" || fail "the exchange answered $status for $joined_node"
   test "$joined_url" = "mqtt://$(hostname -s).local:1883" || fail "the exchange named the broker $joined_url"
   require_join_code_refused "$join_code" "a second use"
   require_node_kept_to_its_own_topics "$joined_login" "$joined_password"
-  mosquitto_pub -h 127.0.0.1 -u "$joined_login" -P "$joined_password" -q 1 -t tempestas/v1/node/joined-box/hello \
-    -m "{\"schema\":\"hello/1\",\"node\":\"joined-box\",\"ts\":\"$(date -u +%FT%TZ)\",\"kind\":\"rpi\",\"agentName\":\"agent-linux\",\"agentVersion\":\"1.6.1\",\"bootId\":\"check\",\"capabilities\":{\"contractVersion\":1,\"contractMinor\":2}}"
+  mosquitto_pub -h 127.0.0.1 -u "$joined_login" -P "$joined_password" -q 1 -t tempestas/v1/node/joined-machine/hello \
+    -m "{\"schema\":\"hello/1\",\"node\":\"joined-machine\",\"ts\":\"$(date -u +%FT%TZ)\",\"kind\":\"rpi\",\"agentName\":\"agent-linux\",\"agentVersion\":\"1.6.1\",\"bootId\":\"check\",\"capabilities\":{\"contractVersion\":1,\"contractMinor\":2}}"
   for _ in $(seq 30); do
-    [ "$(read_node_status joined-box)" = unknown ] || break
+    [ "$(read_node_status joined-machine)" = unknown ] || break
     sleep 1
   done
-  test "$(read_node_status joined-box)" = admitted || fail "the joined box is $(read_node_status joined-box) after its first hello"
+  test "$(read_node_status joined-machine)" = admitted || fail "the joined machine is $(read_node_status joined-machine) after its first hello"
   ! journalctl --no-pager -u tempestas-server | grep -qF -e "$joined_password" -e "$join_code" || fail "the server logged a code or a password"
   test -z "$(ls -A "$BROKER_LOGIN_FOLDER/passwords")" || fail "the exchange left a password behind"
-  echo "    joined-box: its code worked once, its login reaches its own topics only, and its first hello admitted it"
-  read -r status silent_box silent_code < <(add_box silent-box)
+  echo "    joined-machine: its code worked once, its login reaches its own topics only, and its first hello admitted it"
+  read -r status silent_machine silent_code < <(add_machine silent-machine)
   broker_before="$(read_broker_clients_and_roles)"
-  test "$(exchange_join_code "$silent_code" | cut -d" " -f1)" = 200 || fail "the second box'"'"'s code was refused"
-  test "$(call_machines DELETE "machines/$silent_box" "")" = 204 || fail "cancelling a box that used its code was refused"
-  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "cancelling a box that never said hello left its login"
-  test "$(ask_broker_login_helper "remove node joined-box")" = removed || fail "the helper did not remove joined-box'"'"'s login"
-  echo "    silent-box, cancelled after its code was used and before any hello: its login removed"
-  test "$(ask_broker_login_helper "make node used-box")" = made || fail "the helper did not make used-box'"'"'s first login"
+  test "$(exchange_join_code "$silent_code" | cut -d" " -f1)" = 200 || fail "the second machine'"'"'s code was refused"
+  test "$(call_machines DELETE "machines/$silent_machine" "")" = 204 || fail "cancelling a machine that used its code was refused"
+  test "$(read_broker_clients_and_roles)" = "$broker_before" || fail "cancelling a machine that never said hello left its login"
+  test "$(ask_broker_login_helper "remove node joined-machine")" = removed || fail "the helper did not remove joined-machine'"'"'s login"
+  echo "    silent-machine, cancelled after its code was used and before any hello: its login removed"
+  test "$(ask_broker_login_helper "make node used-machine")" = made || fail "the helper did not make used-machine'"'"'s first login"
   left_password="$(cat "$BROKER_LOGIN_FOLDER"/passwords/*)"
-  hold_connection_as used-box "$left_password"
-  read -r status used_box used_code < <(add_box used-box)
-  is_connection_held || fail "Add hardware cut off used-box before its code was used"
+  hold_connection_as used-machine "$left_password"
+  read -r status used_machine used_code < <(add_machine used-machine)
+  is_connection_held || fail "Add hardware cut off used-machine before its code was used"
   read -r status _ _ used_login used_password < <(exchange_join_code "$used_code")
-  test "$status $used_login" = "200 used-box" || fail "a name with a login left on the broker answered $status"
-  require_held_connection_cut_off "taking over used-box"
+  test "$status $used_login" = "200 used-machine" || fail "a name with a login left on the broker answered $status"
+  require_held_connection_cut_off "taking over used-machine"
   require_node_kept_to_its_own_topics "$used_login" "$used_password"
-  ! mosquitto_pub -h 127.0.0.1 -u used-box -P "$left_password" -t tempestas/v1/node/used-box/status -m old 2>/dev/null || fail "the login left on the broker still works"
-  test "$(call_machines DELETE "machines/$used_box" "")" = 204 || fail "cancelling used-box was refused"
-  echo "    used-box, with a login left on the broker and no node: it was taken over, whoever was connected on the old password was cut off, and that password stopped working"
+  ! mosquitto_pub -h 127.0.0.1 -u used-machine -P "$left_password" -t tempestas/v1/node/used-machine/status -m old 2>/dev/null || fail "the login left on the broker still works"
+  test "$(call_machines DELETE "machines/$used_machine" "")" = 204 || fail "cancelling used-machine was refused"
+  echo "    used-machine, with a login left on the broker and no node: it was taken over, whoever was connected on the old password was cut off, and that password stopped working"
   stop_stand_in_join_command
 
   announce "Leaving one release request for the upgrade unit from inside the sandbox, with the unit'"'"'s watcher stopped"
@@ -607,12 +607,12 @@ ANSWERS
   announce "Joining at the prompts over a role line spaced by hand, where an unusable password is asked again"
   echo "  CONTROLLER_ROLE = leader" >>"$ENVIRONMENT_FILE"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "has space" follower-password || fail "joining at the prompts failed"
-  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "the box did not go back to following"
+  test "$(read_setting CONTROLLER_ROLE)" = follower || fail "the controller did not go back to following"
   ! grep -q "CONTROLLER_ROLE *= *leader" "$ENVIRONMENT_FILE" || fail "a hand-spaced leader line survived joining"
   test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the running server still leads"
   test "$(read_setting MQTT_PASSWORD)" = follower-password || fail "the password was not asked again"
   require_broker_off "joining a leader to another system"
-  test "$(ask_broker_login_helper "make node follower-made-box")" = refused || fail "a follower'"'"'s helper made a login"
+  test "$(ask_broker_login_helper "make node follower-made-machine")" = refused || fail "a follower'"'"'s helper made a login"
   echo "    a follower'"'"'s helper refuses to make a login"
 
   announce "Joining again with no new password, which keeps the old one"
@@ -738,7 +738,7 @@ ANSWERS
   apt-get install --reinstall -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "reinstalling over a left-off leader failed"
   ! systemctl is-active --quiet tempestas-server || fail "reinstalling brought a left-off leader back"
   reconfigure_at_prompts 1 mqtt://127.0.0.1:1 bench-server "" || fail "demoting the removed leader failed"
-  test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the demoted box is not following"
+  test "$(read_running_setting CONTROLLER_ROLE)" = follower || fail "the demoted controller is not following"
 
   announce "Removing and purging, which keeps the database"
   apt-get remove -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "removing failed"
@@ -814,19 +814,19 @@ ANSWERS
   test "$(read_setting CONTROLLER_ROLE)" = follower || fail "a refused new system changed the role"
   systemctl is-active --quiet mosquitto || fail "a refused new system stopped a broker configured by hand"
 
-  announce "Installing a first box as a new system, unattended, which brings up its broker and logins"
-  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging before the first box failed"
+  announce "Installing a first controller as a new system, unattended, which brings up its broker and logins"
+  apt-get purge -y -qq tempestas-server >>"$STEP_LOG" 2>&1 || fail "purging before the first controller failed"
   rm -f /etc/mosquitto/conf.d/home-automation.conf "$AGENT_ENVIRONMENT_FILE"
   systemctl restart mosquitto
   answer_in_advance new
-  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing the first box as a new system failed"
-  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "the first box does not lead"
-  test "$(read_setting MQTT_URL)" = "$LOCAL_BROKER_URL" || fail "the first box does not use its own broker"
-  systemctl is-enabled --quiet tempestas-server || fail "the first box left its server disabled"
-  systemctl is-active --quiet mosquitto || fail "the first box broker is not running"
-  systemctl is-enabled --quiet mosquitto || fail "the first box broker is not enabled"
-  test "$(stat -c "%a %U" "$AGENT_ENVIRONMENT_FILE")" = "600 root" || fail "the first box agent.env is not 0600 root"
-  test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "the first box left its first start pending"
+  apt-get install -y -qq "$newest_package" >>"$STEP_LOG" 2>&1 || fail "installing the first controller as a new system failed"
+  test "$(read_setting CONTROLLER_ROLE)" = leader || fail "the first controller does not lead"
+  test "$(read_setting MQTT_URL)" = "$LOCAL_BROKER_URL" || fail "the first controller does not use its own broker"
+  systemctl is-enabled --quiet tempestas-server || fail "the first controller left its server disabled"
+  systemctl is-active --quiet mosquitto || fail "the first controller broker is not running"
+  systemctl is-enabled --quiet mosquitto || fail "the first controller broker is not enabled"
+  test "$(stat -c "%a %U" "$AGENT_ENVIRONMENT_FILE")" = "600 root" || fail "the first controller agent.env is not 0600 root"
+  test ! -e "$STATE_DIRECTORY/server-first-start-pending" || fail "the first controller left its first start pending"
   require_healthy
   require_server_subscribed
   require_node_kept_to_its_own_topics

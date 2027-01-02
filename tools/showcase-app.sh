@@ -38,7 +38,7 @@ readonly CONFIGURED_NODE="sim-pi"
 readonly CALIBRATED_NODE="sim-pi"
 readonly CALIBRATED_SENSOR="scd4x-0"
 readonly CALIBRATED_TEMPERATURE_OFFSET="-0.3"
-readonly WAITING_BOX="bench-pi"
+readonly WAITING_MACHINE="bench-pi"
 readonly REPLACED_NODE="sim-esp32"
 readonly FROST_PROTECTED_ZONE="pumphouse"
 readonly FROST_PROTECTION_TEMPLATE="frost-protection"
@@ -110,7 +110,7 @@ serve_app() {
     wait_for_readings_and_rules_cycle
     claim_configured_lines
     switch_lights_on_when_asked
-    leave_boxes_waiting
+    leave_machines_waiting
   fi
   start_web "$SIDE"
   wait
@@ -134,10 +134,10 @@ serve_no_join_command_when_asked() {
   fi
 }
 
-# SHOWCASE_WITHOUT_MIRROR=1 is a box with no mirror, such as a follower: Sync now has no folder to leave a request in.
+# SHOWCASE_WITHOUT_MIRROR=1 is a controller with no mirror, such as a follower: Sync now has no folder to leave a request in.
 without_mirror_when_asked() {
   if is_without_mirror; then
-    EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_MIRROR_SYNC_REQUESTS=$WORK_DIR/no-mirror-on-this-box")
+    EXTRA_SERVER_ENVIRONMENT+=("TEMPESTAS_MIRROR_SYNC_REQUESTS=$WORK_DIR/no-mirror-on-this-controller")
   fi
 }
 
@@ -145,19 +145,19 @@ is_without_mirror() {
   [[ "${SHOWCASE_WITHOUT_MIRROR:-0}" == 1 ]]
 }
 
-# So the Hardware page lists boxes waiting to join; a side whose app predates Add hardware is left as it is. The answer holds the code, so it is not kept.
-leave_boxes_waiting() {
+# So the Hardware page lists machines waiting to join; a side whose app predates Add hardware is left as it is. The answer holds the code, so it is not kept.
+leave_machines_waiting() {
   ! is_without_mirror && find_waiting_machines_path >/dev/null || return 0
-  say "Leaving $WAITING_BOX waiting to join"
-  add_box "{\"name\":\"$WAITING_BOX\",\"kind\":\"agent\"}" || fail "could not add $WAITING_BOX"
+  say "Leaving $WAITING_MACHINE waiting to join"
+  add_machine "{\"name\":\"$WAITING_MACHINE\",\"kind\":\"agent\"}" || fail "could not add $WAITING_MACHINE"
   leave_a_replacement_waiting
 }
 
-# Only for the screenshots: the API examples add this box themselves. A side whose app cannot replace a node refuses the field, and is left with the one box.
+# Only for the screenshots: the API examples add this machine themselves. A side whose app cannot replace a node refuses the field, and is left with the one machine.
 leave_a_replacement_waiting() {
   is_history_wanted || return 0
-  say "Leaving a box waiting to replace $REPLACED_NODE"
-  add_box "{\"name\":\"$REPLACED_NODE\",\"kind\":\"agent\",\"replacesNode\":true}" ||
+  say "Leaving a machine waiting to replace $REPLACED_NODE"
+  add_machine "{\"name\":\"$REPLACED_NODE\",\"kind\":\"agent\",\"replacesNode\":true}" ||
     say "This side cannot replace a node, so none is left waiting"
 }
 
@@ -173,11 +173,11 @@ find_waiting_machines_path() {
   return 1
 }
 
-add_box() {
+add_machine() {
   curl -sf -o /dev/null -X POST "http://127.0.0.1:$SERVER_PORT/api/$(find_waiting_machines_path)" -H 'Content-Type: application/json' -d "$1"
 }
 
-# SHOWCASE_OLD_UNIT_REFUSED=1 leaves v0.4.0's unit's refusal of a release request in status.json, on a box whose dpkg status names no unit.
+# SHOWCASE_OLD_UNIT_REFUSED=1 leaves v0.4.0's unit's refusal of a release request in status.json, on a machine whose dpkg status names no unit.
 leave_old_unit_refusal_when_asked() {
   [[ "${SHOWCASE_OLD_UNIT_REFUSED:-0}" == 1 ]] || return 0
   say "Leaving v0.4.0's unit's refusal of a release request in status.json"

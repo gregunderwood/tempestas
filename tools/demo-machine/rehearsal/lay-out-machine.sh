@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# lay-out-box.sh <login's public key> <login's password>
-# Run as root in the rehearsal container, with this repository at /srv/tempestas: lays the box out as a hand deploy left
+# lay-out-machine.sh <login's public key> <login's password>
+# Run as root in the rehearsal container, with this repository at /srv/tempestas: lays the machine out as a hand deploy left
 # elantris, from the repository's own units and install scripts, with stand-ins for the server, the agent and the relays.
 
 set -euo pipefail
 
 readonly LOGIN_PUBLIC_KEY="$1" LOGIN_PASSWORD="$2"
 readonly REPOSITORY=/srv/tempestas
-readonly STAND_INS="$REPOSITORY/tools/demo-box/rehearsal"
+readonly STAND_INS="$REPOSITORY/tools/demo-machine/rehearsal"
 # The login the hand-deploy units name.
 readonly LOGIN=gunderwood
 readonly LOGIN_HOME="/home/$LOGIN"
@@ -71,7 +71,7 @@ lay_out_deploy_folder() {
   ln -s "$AGENT_RELEASE" "$agent_home/current"
   ln -s /usr/bin/python3 "$agent_home/venv/bin/python"
   cp "$STAND_INS/stand-in-agent.py" "$agent_home/$AGENT_RELEASE/src/tempestas_agent/__main__.py"
-  printf 'node_id = "rehearsal-box"\n[gpio]\nlines = [%s]\n' "$RELAY_PINS" >"$DEPLOY_ROOT/etc/agent.toml"
+  printf 'node_id = "rehearsal-machine"\n[gpio]\nlines = [%s]\n' "$RELAY_PINS" >"$DEPLOY_ROOT/etc/agent.toml"
   ln -s "$NODE_FOLDER/node" /usr/local/bin/node
   ln -s "$NODE_FOLDER/npm" /usr/local/bin/npm
 }

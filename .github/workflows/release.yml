@@ -82,7 +82,7 @@ jobs:
       - name: Build every package and list their checksums
         run: tools/build-release.sh "$RELEASE_FOLDER"
 
-      # A tag's index keeps listing the earlier releases a box may go back to; publish signs it.
+      # A tag's index keeps listing the earlier releases a machine may go back to; publish signs it.
       - name: Write the apt index
         env:
           GH_TOKEN: ${{ github.token }}
@@ -157,7 +157,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/publish-release.sh "$GITHUB_REF_NAME" "$RELEASE_FOLDER" "$PUBLIC_KEY_FILE"
 
-  # From the package just published, so tempestas.app runs byte for byte what a box installs; nothing goes live here.
+  # From the package just published, so tempestas.app runs byte for byte what a machine installs; nothing goes live here.
   hub-images:
     name: hub images from the release
     needs: publish

@@ -15,7 +15,7 @@ KEY_USER_ID="tempestas releases <packages@tempestas.invalid>"
 
 refuse_to_replace_a_key() {
   if [ -e "$PUBLIC_KEY_FILE" ]; then
-    echo "$PUBLIC_KEY_FILE already exists. Replacing the release key strands every box that trusts it; remove the file first only if that is meant." >&2
+    echo "$PUBLIC_KEY_FILE already exists. Replacing the release key strands every machine that trusts it; remove the file first only if that is meant." >&2
     exit 1
   fi
   if [ -e "$BACKUP_FILE" ]; then

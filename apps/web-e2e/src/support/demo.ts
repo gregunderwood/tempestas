@@ -21,9 +21,9 @@ export function readDemoMachineName(address: string | undefined): string {
   return readBoxName(address);
 }
 
-// tools/demo-box/record-through-hub-tunnel.sh names the machine at the tunnel's far end once it has checked it.
+// tools/demo-machine/record-through-hub-tunnel.sh names the machine at the tunnel's far end once it has checked it.
 export function readTunnelledMachineName(): string {
-  return process.env['TEMPESTAS_DEMO_TUNNEL_BOX'] ?? '';
+  return process.env['TEMPESTAS_DEMO_TUNNEL_MACHINE'] ?? '';
 }
 
 // The same script keeps only the hub's own session from the owner's real Google sign-in, in a private file it deletes afterwards.
@@ -36,7 +36,7 @@ export function requireOwnerHubSession(): void {
   test.beforeEach(() => {
     if (!readOwnerHubSessionFile()) {
       throw new Error(
-        "a hub demo starts signed in, so record it through tools/demo-box/record-through-hub-tunnel.sh, which keeps the owner's hub session for it",
+        "a hub demo starts signed in, so record it through tools/demo-machine/record-through-hub-tunnel.sh, which keeps the owner's hub session for it",
       );
     }
   });
@@ -46,6 +46,6 @@ export function requireOwnerHubSession(): void {
 export function skipUnlessTunnelled(machineName: string): void {
   test.skip(
     machineName === '',
-    'a hub demo records only through tools/demo-box/record-through-hub-tunnel.sh',
+    'a hub demo records only through tools/demo-machine/record-through-hub-tunnel.sh',
   );
 }

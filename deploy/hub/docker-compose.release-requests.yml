@@ -4,7 +4,7 @@ services:
     # RELEASE_REQUESTER_UID in nuwa.env, the owner of the request folder.
     user: '10001'
     environment:
-      # nuwa on the host installs what the hub asks for; a hub on a box of its own asks tempestas-upgrade.
+      # nuwa on the host installs what the hub asks for; a hub on a machine of its own asks tempestas-upgrade.
       HUB_UPGRADER: nuwa
     volumes:
       # Write one line naming a version to version.next, then rename it to version.
