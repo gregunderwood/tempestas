@@ -707,7 +707,7 @@ class TestDeadman:
         assert started.config.has_gpio is True
         assert started.config.deadman_s == 600
 
-    # No hand-deployed box may stop starting after an upgrade.
+    # No hand-deployed machine may stop starting after an upgrade.
     @pytest.mark.parametrize("deadman_s", [5.0, 45.5, 3600.0])
     def test_agent_toml_keeps_a_deadman_the_leader_could_not_send(self, tmp_path, deadman_s):
         hand_written = tmp_path / "agent.toml"

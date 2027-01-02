@@ -1,17 +1,20 @@
 import {
-  buildAddABoxScenes,
-  buildCancelTheBoxScene,
-  cancelWaitingBoxes,
-} from '../support/add-a-box';
+  buildAddHardwareScenes,
+  buildCancelTheMachineScene,
+  cancelWaitingMachines,
+} from '../support/add-hardware';
 import { walkthrough } from '../support/walkthrough';
 
-const BOX_NAME = 'bench-pi';
+const MACHINE_NAME = 'bench-pi';
 
 walkthrough({
   name: 'add-a-box-on-the-stack',
   title: 'Adding an agent, and cancelling it before it joins',
   startAt: '/nodes',
-  prepare: ({ stackApi }) => cancelWaitingBoxes(stackApi),
-  cleanUp: ({ stackApi }) => cancelWaitingBoxes(stackApi),
-  scenes: [...buildAddABoxScenes(BOX_NAME), buildCancelTheBoxScene(BOX_NAME)],
+  prepare: ({ stackApi }) => cancelWaitingMachines(stackApi),
+  cleanUp: ({ stackApi }) => cancelWaitingMachines(stackApi),
+  scenes: [
+    ...buildAddHardwareScenes(MACHINE_NAME),
+    buildCancelTheMachineScene(MACHINE_NAME),
+  ],
 });

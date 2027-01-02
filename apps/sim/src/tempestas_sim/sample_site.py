@@ -18,10 +18,10 @@ from pathlib import Path
 SAMPLE_PATH = Path(__file__).resolve().parents[4] / "tools" / "sandbox" / "sample-site.jsonl.gz"
 SAMPLE_NAMESPACE = uuid.UUID("6a3c6a52-2f0e-4c2a-9a59-1d1c6f1f2c01")
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 # The newest migration whose shape these rows have; loading migrates them forward from there.
 SCHEMA_MIGRATION = "AddStaleSensorPeriods1795905221325"
-SOURCE_BOX = "sample-site"
+SOURCE_CONTROLLER = "sample-site"
 HISTORY_DAYS = 14
 HISTORY_TO = datetime(2026, 11, 28, 20, 0, tzinfo=UTC)
 HISTORY_FROM = HISTORY_TO - timedelta(days=HISTORY_DAYS)
@@ -147,7 +147,7 @@ def build_header() -> dict:
     return {
         "kind": "header",
         "schemaVersion": SCHEMA_VERSION,
-        "sourceBox": SOURCE_BOX,
+        "sourceController": SOURCE_CONTROLLER,
         "serverVersion": None,
         "schemaMigration": SCHEMA_MIGRATION,
         "takenAt": format_time(HISTORY_TO),

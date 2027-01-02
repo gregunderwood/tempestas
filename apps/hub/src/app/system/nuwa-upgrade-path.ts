@@ -11,7 +11,7 @@ import {
   leaveRequestFile,
   refuseUpgradeAsUnavailable,
   takeBackRequestFile,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import {
   ApiErrorCode,
   type AvailableRelease,

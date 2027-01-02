@@ -44,7 +44,7 @@ walkthrough({
     });
     await startLeader('far-field');
     await offerHubRelease(RUNNING_HUB_RELEASE);
-    await startHubOn('box');
+    await startHubOn('machine');
   },
   // The hub walkthroughs share one stack, and the others expect the hub and every leader as the seed left them.
   cleanUp: async () => {

@@ -11,7 +11,7 @@ const OUTCOME = {
   request: 'login-1',
   action: 'make',
   kind: 'node',
-  box: 'patji',
+  machine: 'patji',
   login: 'patji',
   state: 'made',
   reason: '',
@@ -24,7 +24,7 @@ describe('the broker-login helper’s request and status', () => {
       composeBrokerLoginRequestLine('login-1', {
         action: 'remove',
         kind: 'follower',
-        box: 'elantris',
+        machine: 'elantris',
       }),
     ).toBe('login-1 remove follower elantris\n');
   });
@@ -36,6 +36,13 @@ describe('the broker-login helper’s request and status', () => {
       state: 'made',
       reason: '',
     });
+  });
+
+  it('reads a status an earlier release’s helper wrote, which named the machine by another key', () => {
+    const { machine, ...rest } = OUTCOME;
+    expect(
+      parseBrokerLoginOutcome(JSON.stringify({ ...rest, box: machine })),
+    ).toEqual(parseBrokerLoginOutcome(JSON.stringify(OUTCOME)));
   });
 
   it('knows the helper’s own words for a login that is already there', () => {

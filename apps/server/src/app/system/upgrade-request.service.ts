@@ -17,7 +17,7 @@ import {
   requireUpgradeRequestFolder,
   type InstalledVersionReader,
   type UpgradeOutcomeReader,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import {
   ApiErrorCode,
   type UnitFirstUpgrade,

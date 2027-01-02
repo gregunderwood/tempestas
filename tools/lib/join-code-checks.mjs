@@ -15,8 +15,8 @@ const WAIT_MILLISECONDS = 500;
 const MOST_GUESSES = 20;
 const MASK = '[masked]';
 const READS = [
-  'boxes',
-  'boxes/kinds',
+  'machines',
+  'machines/kinds',
   'nodes',
   'devices',
   'devices/transitions',
@@ -54,7 +54,7 @@ async function main() {
 
 async function checkJoining(broker) {
   announce('A code gives one box its login, once');
-  const { code } = await addBox('bench-box');
+  const { code } = await addMachine('bench-box');
 
   stopHelper();
   await expectJoin(code, 503, 'with the helper stopped');
@@ -82,18 +82,18 @@ async function checkUnknownNodeStaysPending(broker) {
 
 async function checkCancelledBeforeUse() {
   announce('A cancelled code is refused and leaves no login');
-  const { box, code } = await addBox('cancelled-box');
-  await cancelBox(box);
+  const { machine, code } = await addMachine('cancelled-box');
+  await cancelMachine(machine);
   await expectJoin(code, 403, 'a cancelled code');
   expectLogins(['bench-box']);
 }
 
 async function checkCancelledAfterUse() {
   announce('Cancelling a box that never said hello removes its login');
-  const { box, code } = await addBox('silent-box');
+  const { machine, code } = await addMachine('silent-box');
   await expectJoin(code, 200, 'its code');
   expectLogins(['bench-box', 'silent-box']);
-  await cancelBox(box);
+  await cancelMachine(machine);
   expectLogins(['bench-box']);
 }
 
@@ -103,7 +103,7 @@ async function checkNameUsedBefore(broker) {
   const removal = await send('DELETE', `nodes/${strangerId}`);
   expectEqual(removal.status, 204, 'removing the pending stranger-box');
   await leaveLogin('stranger-box');
-  const { code } = await addBox('stranger-box');
+  const { code } = await addMachine('stranger-box');
   await expectJoin(code, 200, 'its code');
   expectLogins(['bench-box', 'stranger-box']);
   await sayHello(broker, 'stranger-box');
@@ -113,17 +113,17 @@ async function checkNameUsedBefore(broker) {
 
 async function checkExpiry() {
   announce('An expired code is refused and leaves no login');
-  const { box, code } = await addBox('late-box');
+  const { machine, code } = await addMachine('late-box');
   const lifetimeSeconds = Math.round(
-    (Date.parse(box.expiresAt) - Date.parse(box.createdAt)) / 1000,
+    (Date.parse(machine.expiresAt) - Date.parse(machine.createdAt)) / 1000,
   );
   console.log(
     `  this check shortens the 15 minutes to ${lifetimeSeconds} s, and waits them out`,
   );
-  await sleep(Date.parse(box.expiresAt) - Date.now() + WAIT_MILLISECONDS);
+  await sleep(Date.parse(machine.expiresAt) - Date.now() + WAIT_MILLISECONDS);
   await expectJoin(code, 403, 'an expired code');
   await waitUntil(
-    async () => (await read('boxes')).length === 0,
+    async () => (await read('machines')).length === 0,
     'the expired box to leave the list',
   );
   expectLogins(['bench-box', 'stranger-box']);
@@ -169,8 +169,8 @@ async function checkNothingSecretKept() {
   }
 }
 
-async function addBox(name) {
-  const response = await send('POST', 'boxes', { name, kind: 'agent' });
+async function addMachine(name) {
+  const response = await send('POST', 'machines', { name, kind: 'agent' });
   expectEqual(response.status, 201, `adding ${name}`);
   const added = await response.json();
   secrets.push(added.code, added.code.replaceAll('-', ''));
@@ -178,9 +178,9 @@ async function addBox(name) {
   return added;
 }
 
-async function cancelBox(box) {
-  const response = await send('DELETE', `boxes/${box.id}`);
-  expectEqual(response.status, 204, `cancelling ${box.name}`);
+async function cancelMachine(machine) {
+  const response = await send('DELETE', `machines/${machine.id}`);
+  expectEqual(response.status, 204, `cancelling ${machine.name}`);
 }
 
 async function expectJoin(code, status, what) {
@@ -198,12 +198,16 @@ async function expectJoin(code, status, what) {
 }
 
 function postJoin(code) {
-  return send('POST', 'boxes/join', { code });
+  return send('POST', 'machines/join', { code });
 }
 
 async function expectWaiting(names) {
-  const waiting = (await read('boxes')).map((box) => box.name);
-  expectEqual(JSON.stringify(waiting), JSON.stringify(names), 'boxes waiting');
+  const waiting = (await read('machines')).map((machine) => machine.name);
+  expectEqual(
+    JSON.stringify(waiting),
+    JSON.stringify(names),
+    'machines waiting',
+  );
 }
 
 function readLogins() {

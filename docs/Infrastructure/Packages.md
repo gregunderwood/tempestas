@@ -25,7 +25,7 @@ elantris and patji still run the hand-deployed agent from
 - [../../tools/check-agent-deb.sh](../../tools/check-agent-deb.sh) — installs it in clean bookworm and trixie containers, then removes it
 - [../../tools/build-server-deb.sh](../../tools/build-server-deb.sh) — builds `tempestas-server_<version>_<arm64|amd64>.deb`
 - [../../tools/check-server-deb.sh](../../tools/check-server-deb.sh) — boots trixie with systemd in Docker and takes the amd64 build through install, reconfigure, update, refusals and removal
-- [../../tools/check-join-command.sh](../../tools/check-join-command.sh) — installs a leader from the packages and joins clean machines to it with nothing but the command Add hardware shows
+- [../../tools/check-join-command.sh](../../tools/check-join-command.sh) — installs a leader from the packages and joins clean machines to it with nothing but the command Add hardware shows; its `earlier-` parts do that across the release that renamed the join address
 - [../../tools/check-settings-survive-upgrade.sh](../../tools/check-settings-survive-upgrade.sh) — installs a controller from the newest release and upgrades it to this checkout, which must keep every setting, and fails on an install message that says box. The Gate workflow runs only its `fresh-install`; run its `upgrade` by hand for a packaging change that should keep every setting, as it also fails on one changed on purpose
 - [../../tools/check-apt-source.sh](../../tools/check-apt-source.sh) — installs a new system with its mirror, and a machine that joins it, and checks where apt reads releases from
 - [../../tools/build-hub-deb.sh](../../tools/build-hub-deb.sh) — builds `tempestas-hub_<version>_<arm64|amd64>.deb`, stamped with the hub–site contract range it serves
@@ -383,7 +383,7 @@ Nothing checks that the name resolves: a Pi on Raspberry Pi OS answers to it thr
 which `tempestas-server` does not install.
 ⚠ The code and the broker password cross the LAN in clear when the machine exchanges one for the other.
 
-1. The server writes one line, `<request id> <make|replace|remove> <node|follower> <box>`, to
+1. The server writes one line, `<request id> <make|replace|remove> <node|follower> <machine>`, to
    `/var/lib/tempestas-broker-logins/requests/request`. That folder and `passwords/` beside it
    are the `tempestas` user's, `0700`, inside a folder that is root's. The server's sandbox lets
    it write those two folders and nothing else outside its state.
@@ -398,7 +398,7 @@ which `tempestas-server` does not install.
    `0600 tempestas`, before the status. The server reads it once and deletes it at once, and
    deletes any password left there by a request it stopped waiting for.
 
-A node's login is the machine's name, the request's `<box>`, with the role `tempestas-node-<name>`.
+A node's login is the machine's name, the request's `<machine>`, with the role `tempestas-node-<name>`.
 A follower server's is `<name>-server`, with the shared role `tempestas-follower-server`. The helper
 makes either role when it is missing, with the permissions the install would give it, from
 `/usr/lib/tempestas/broker-logins/broker-roles.sh`, which the install reads too. Removing a node's

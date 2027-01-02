@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { readShortHostName } from '@tempestas/box-upgrade';
+import { readShortHostName } from '@tempestas/machine-upgrade';
 import type { NodeId } from '@tempestas/domain';
 import { FollowedLeader } from './followed-leader';
 

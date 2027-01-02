@@ -3,7 +3,7 @@ import { recordWalkthrough, type Walkthrough } from 'ptah/walkthrough';
 import { readBoxName } from 'ptah/showcase/dev-box-rule.mjs';
 import { TEMPESTAS_PAGE_PARTS } from './walkthrough';
 
-// A demo sets a dev box up as the viewer would, so it has no prepare or cleanUp, and no stack fixtures.
+// A demo sets a dev machine up as the viewer would, so it has no prepare or cleanUp, and no stack fixtures.
 export type Demo = Omit<Walkthrough, 'prepare' | 'cleanUp'>;
 
 export function demo(script: Demo): void {
@@ -14,14 +14,15 @@ export function demo(script: Demo): void {
   });
 }
 
-// The box is named by its address, so a demo never spells out a host name.
-export function readDemoBoxName(address: string | undefined): string {
-  if (!address) throw new Error('a demo needs the box address as its baseURL');
+// The machine is named by its address, so a demo never spells out a host name.
+export function readDemoMachineName(address: string | undefined): string {
+  if (!address)
+    throw new Error('a demo needs the machine address as its baseURL');
   return readBoxName(address);
 }
 
-// tools/demo-box/record-through-hub-tunnel.sh names the box at the tunnel's far end once it has checked it.
-export function readTunnelledBoxName(): string {
+// tools/demo-box/record-through-hub-tunnel.sh names the machine at the tunnel's far end once it has checked it.
+export function readTunnelledMachineName(): string {
   return process.env['TEMPESTAS_DEMO_TUNNEL_BOX'] ?? '';
 }
 
@@ -42,9 +43,9 @@ export function requireOwnerHubSession(): void {
 }
 
 // Listing every demo loads this file too, so it skips rather than throws without a tunnel.
-export function skipUnlessTunnelled(boxName: string): void {
+export function skipUnlessTunnelled(machineName: string): void {
   test.skip(
-    boxName === '',
+    machineName === '',
     'a hub demo records only through tools/demo-box/record-through-hub-tunnel.sh',
   );
 }

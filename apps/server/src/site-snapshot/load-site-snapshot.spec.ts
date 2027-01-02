@@ -9,6 +9,7 @@ import {
   listMigrationsUpTo,
   readHeader,
   refuseUnlessVirtualEnvironment,
+  type FormatOneHeader,
   type MigrationClass,
 } from './load-site-snapshot';
 import {
@@ -19,7 +20,7 @@ import {
 const HEADER: SiteSnapshotHeader = {
   kind: 'header',
   schemaVersion: SITE_SNAPSHOT_SCHEMA_VERSION,
-  sourceBox: 'sample-site',
+  sourceController: 'sample-site',
   serverVersion: null,
   schemaMigration: 'AddNodeUpdates1795546658688',
   takenAt: '2026-11-28T20:00:00+00:00',
@@ -27,6 +28,13 @@ const HEADER: SiteSnapshotHeader = {
   historyFrom: '2026-11-14T20:00:00+00:00',
   historyTo: '2026-11-28T20:00:00.000+00:00',
 };
+
+function writeInFormatOne({
+  sourceController,
+  ...header
+}: SiteSnapshotHeader): FormatOneHeader {
+  return { ...header, schemaVersion: 1, sourceBox: sourceController };
+}
 
 function migrationNamed(name: string): MigrationClass {
   return class implements MigrationInterface {
@@ -69,6 +77,13 @@ describe('readHeader', () => {
     expect(readHeader(HEADER)).toBe(HEADER);
   });
 
+  it('reads the first format, whose header called the controller a box', () => {
+    expect(readHeader(writeInFormatOne(HEADER))).toEqual({
+      ...HEADER,
+      schemaVersion: 1,
+    });
+  });
+
   it('refuses a file that does not start with its header', () => {
     expect(() =>
       readHeader({ kind: 'end', rowCounts: {}, durationMs: 0 }),
@@ -82,7 +97,7 @@ describe('readHeader', () => {
         ...HEADER,
         schemaVersion: SITE_SNAPSHOT_SCHEMA_VERSION + 1,
       }),
-    ).toThrow(/format 2/);
+    ).toThrow(/format 3/);
   });
 });
 

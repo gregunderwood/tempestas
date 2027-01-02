@@ -327,15 +327,15 @@ describe('the hub’s System page', () => {
     );
   });
 
-  it('shows the mirror only on a box, and waits for the sync it asked for', async () => {
+  it('shows the mirror only on a machine, and waits for the sync it asked for', async () => {
     await push();
     expect(findButton('Sync now')).toBeUndefined();
 
-    const onBox: Partial<HubSystemStatus> = {
+    const onMachine: Partial<HubSystemStatus> = {
       upgrader: 'tempestas-upgrade',
       caution: 'This machine also runs the controller.',
     };
-    await push({}, onBox);
+    await push({}, onMachine);
     expect(text()).toContain('This machine also runs the controller.');
     await press('Sync now');
     expect(system.requestSyncNow).toHaveBeenCalledTimes(1);
@@ -350,7 +350,7 @@ describe('the hub’s System page', () => {
           lastSyncedAt: '2026-12-26T16:00:02Z',
         },
       },
-      onBox,
+      onMachine,
     );
     expect(findButton('Sync now')?.disabled).toBe(false);
     expect(text()).toContain('Serving v0.6.0.');

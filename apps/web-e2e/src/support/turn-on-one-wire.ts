@@ -17,10 +17,10 @@ import {
   findConfigurationCard,
 } from './simulated-pi';
 
-export interface OneWireBox {
+export interface OneWireMachine {
   name: string;
   oneWirePin: number;
-  /** In the order the box lists its probes, which is by their ids. */
+  /** In the order the machine lists its probes, which is by their ids. */
   probeNames: readonly string[];
 }
 
@@ -29,18 +29,18 @@ const SEND_ANSWERED_WITHIN_MILLISECONDS = 60_000;
 const REBOOTED_WITHIN_MILLISECONDS = 5 * 60_000;
 const PROBES_FOUND_WITHIN_MILLISECONDS = 60_000;
 
-export function buildTurnOnOneWireScenes(box: OneWireBox): Scene[] {
+export function buildTurnOnOneWireScenes(machine: OneWireMachine): Scene[] {
   return [
-    buildSeeBoardScene(box),
-    buildChoosePinScene(box),
-    buildSendScene(box),
-    buildRebootScene(box),
-    buildNameProbesScene(box),
-    buildReadingsScene(box),
+    buildSeeBoardScene(machine),
+    buildChoosePinScene(machine),
+    buildSendScene(machine),
+    buildRebootScene(machine),
+    buildNameProbesScene(machine),
+    buildReadingsScene(machine),
   ];
 }
 
-function buildSeeBoardScene({ name }: OneWireBox): Scene {
+function buildSeeBoardScene({ name }: OneWireMachine): Scene {
   return scene(
     `See what ${name} has on`,
     'A new Pi has 1-wire off, so its probes stay silent.',
@@ -53,7 +53,7 @@ function buildSeeBoardScene({ name }: OneWireBox): Scene {
   );
 }
 
-function buildChoosePinScene({ oneWirePin }: OneWireBox): Scene {
+function buildChoosePinScene({ oneWirePin }: OneWireMachine): Scene {
   return scene(
     'Choose the 1-wire pin',
     'DS18B20 probes share one data wire, and the Pi has to be told which pin it is on.',
@@ -70,7 +70,7 @@ function buildChoosePinScene({ oneWirePin }: OneWireBox): Scene {
   );
 }
 
-function buildSendScene({ name }: OneWireBox): Scene {
+function buildSendScene({ name }: OneWireMachine): Scene {
   return scene(
     'See it, then send it',
     'The Pi writes its own boot settings, so nobody edits a file on it.',
@@ -88,7 +88,7 @@ function buildSendScene({ name }: OneWireBox): Scene {
   );
 }
 
-function buildRebootScene({ name }: OneWireBox): Scene {
+function buildRebootScene({ name }: OneWireMachine): Scene {
   return scene(
     `Reboot ${name} from its page`,
     'Nothing supervises the relays while a Pi boots, so the page says what each will do.',
@@ -109,7 +109,7 @@ function buildRebootScene({ name }: OneWireBox): Scene {
   );
 }
 
-function buildNameProbesScene(box: OneWireBox): Scene {
+function buildNameProbesScene(machine: OneWireMachine): Scene {
   return scene(
     'Name the probes it found',
     'Each probe has an id of its own, which the Pi reads off the wire.',
@@ -124,7 +124,7 @@ function buildNameProbesScene(box: OneWireBox): Scene {
       click(configurationButton('Edit sensor')),
       choose('Sensor', 'DS18B20 temperature probes'),
       caption('Warm one in your hand, and its number shows which it is.'),
-      ...box.probeNames.map((probeName, position) =>
+      ...machine.probeNames.map((probeName, position) =>
         type(probeNameField(position), probeName),
       ),
       click(dialogButton('Save')),
@@ -132,7 +132,7 @@ function buildNameProbesScene(box: OneWireBox): Scene {
   );
 }
 
-function buildReadingsScene({ name, probeNames }: OneWireBox): Scene {
+function buildReadingsScene({ name, probeNames }: OneWireMachine): Scene {
   return scene(
     'Send the names, and read them',
     'The names go to the agent like any other setting.',

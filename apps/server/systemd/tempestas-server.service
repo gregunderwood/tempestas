@@ -1,6 +1,6 @@
 # Install to /etc/systemd/system/tempestas-server.service
 #
-# Kept in the repository rather than hand-edited on the box: everything under
+# Kept in the repository rather than hand-edited on the machine: everything under
 # /etc that this system needs should be installable by a provision script, so
 # Postgres stays the only stateful thing on the node.
 

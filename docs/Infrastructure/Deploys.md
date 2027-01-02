@@ -159,8 +159,18 @@ stopped, the rollback **restarts whichever of the two is marked `healthy`**: the
 when a deploy's new release failed its check; the current one, for a `rollback.sh`. A stopped
 server lets every node's dead-man fire, and the pumphouse heater is not a thing to leave off.
 `migrator` stays on the new release, whose list still names what is applied. It prints the `pg_restore` command for the backup that release recorded before it migrated,
-not the newest in the journal: the revert takes a backup of its own, with the wrong schema. Restoring
-is never automatic, because it also throws away everything written since.
+not the newest in the journal: the revert takes a backup of its own, with the wrong schema. The
+command replaces the whole database, so a name that is a table in the backup and a view in the newer
+schema cannot stop it. Restoring is never automatic, because it also throws away everything written
+since.
+
+⚠ **The printed command stops the server first, and an error in it leaves the server stopped.**
+
+- **"The database is being accessed by other users"** means it changed nothing. Close that session,
+  such as an open `psql`, and run the command again, or go on without restoring:
+  `sudo systemctl start tempestas-server.service`.
+- **After any other error** the database may be missing or half restored. Run the command again
+  before starting the server.
 
 Whenever the rollback does not finish, the deploy says so and says what is running; it never
 reports a rollback that did not happen.

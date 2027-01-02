@@ -1,7 +1,12 @@
 import { parseSnapshotArguments } from './snapshot-arguments';
 import { DEFAULT_HISTORY_DAYS } from './site-snapshot';
 
-const REQUIRED_FLAGS = ['--source-box', 'elantris', '--output', 'out.jsonl.gz'];
+const REQUIRED_FLAGS = [
+  '--source-controller',
+  'elantris',
+  '--output',
+  'out.jsonl.gz',
+];
 
 describe('parseSnapshotArguments', () => {
   it('reads every flag', () => {
@@ -14,7 +19,7 @@ describe('parseSnapshotArguments', () => {
         '7',
       ]),
     ).toEqual({
-      sourceBox: 'elantris',
+      sourceController: 'elantris',
       output: 'out.jsonl.gz',
       serverVersion: '1.2.0',
       historyDays: 7,
@@ -23,7 +28,7 @@ describe('parseSnapshotArguments', () => {
 
   it('defaults the window and leaves the server version unknown', () => {
     expect(parseSnapshotArguments(REQUIRED_FLAGS)).toEqual({
-      sourceBox: 'elantris',
+      sourceController: 'elantris',
       output: 'out.jsonl.gz',
       serverVersion: null,
       historyDays: DEFAULT_HISTORY_DAYS,
@@ -31,8 +36,8 @@ describe('parseSnapshotArguments', () => {
   });
 
   it.each([
-    ['a missing source box', ['--output', 'out.jsonl.gz']],
-    ['a missing output', ['--source-box', 'elantris']],
+    ['a missing source controller', ['--output', 'out.jsonl.gz']],
+    ['a missing output', ['--source-controller', 'elantris']],
     ['zero days', [...REQUIRED_FLAGS, '--days', '0']],
     ['days that are not a number', [...REQUIRED_FLAGS, '--days', 'abc']],
     ['part of a day', [...REQUIRED_FLAGS, '--days', '1.5']],

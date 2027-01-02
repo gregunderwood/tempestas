@@ -56,7 +56,7 @@ export class StaleSensorPeriodLog {
       this.openPeriodsByZone = null;
       if (closed.affected) {
         this.logger.log(
-          `Closed ${closed.affected} stale-sensor period(s) left open before this box followed`,
+          `Closed ${closed.affected} stale-sensor period(s) left open before this controller followed`,
         );
       }
     } catch (error: unknown) {

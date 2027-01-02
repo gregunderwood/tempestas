@@ -15,7 +15,7 @@ export class VirtualClockRefusedError extends Error {}
 
 type ReadWorldClockAt = (worldUrl: string) => Promise<WorldClockReading>;
 
-// Command lifetimes and stale windows are safety code; a clock that can jump must never reach a real box.
+// Command lifetimes and stale windows are safety code; a clock that can jump must never reach a real controller.
 export async function createEnvironmentClock(
   environment: EnvironmentName,
   configuredClockUrl: string | undefined,

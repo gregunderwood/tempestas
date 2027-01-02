@@ -152,12 +152,24 @@ POST   /api/nodes/:id/configuration     # { sensor, lines, deadManS, boardSettin
 POST   /api/nodes/:id/reboot            # orders one reboot of its board
 GET    /api/nodes/:id/configurations    # every configuration sent, newest first
 DELETE /api/nodes/:id                   # pending only
-GET    /api/boxes                       # the machines added and not joined yet, never with a code
-GET    /api/boxes/kinds                 # what can be added now, with a reason for each that cannot
-POST   /api/boxes                       # { name, kind }: the machine, its one-time code and command; no-store
-DELETE /api/boxes/:id                   # cancels it, and removes a login it was given and never used
-POST   /api/boxes/join                  # { code }: the machine's name, kind, broker address and nodeLogin, once; no-store
+GET    /api/machines                    # the machines added and not joined yet, never with a code
+GET    /api/machines/kinds              # what can be added now, with a reason for each that cannot
+POST   /api/machines                    # { name, kind }: the machine, its one-time code and command; no-store
+DELETE /api/machines/:id                # cancels it, and removes a login it was given and never used
+POST   /api/machines/join               # { code }: the machine's name, kind, broker address and nodeLogin, once; no-store
 ```
+
+### The older join address
+
+`POST /api/boxes/join` answers as `POST /api/machines/join` does, for an agent whose release came
+before `/api/machines`, and a guess at either counts against the same limit. Nothing else answers
+under `/api/boxes`. An agent asks `/api/machines/join` first, and tries the older address only when
+the leader says it has no such address, so it can also join a leader from before it. No code is ever
+sent twice to a leader that may have read it.
+
+Both the older address and the agent's fallback to it are removed two releases after the release that
+first has `/api/machines`. The `waiting_boxes` view goes with them; see
+[Database](Database.md#waiting_machines).
 
 `availableUpdate` is the newer agent version the server could send the node, or `null`. The
 bundles it comes from are listed at `GET /api/agent-releases`; see

@@ -1,5 +1,5 @@
-/** Where the stack's hub can run: a container like tempestas.app's, or a box with the hub's package. */
-export type HubHost = 'container' | 'box';
+/** Where the stack's hub can run: a container like tempestas.app's, or a machine with the hub's package. */
+export type HubHost = 'container' | 'machine';
 
 function readAddress(variable: string): string {
   const address = process.env[variable];

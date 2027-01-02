@@ -388,7 +388,7 @@ fast, each with one caption saying what differs from the first.
 
 Chapter 5, `add-a-box`, adds the next machine from the leader's Hardware page, so it takes that
 machine's name. Its stack walkthrough is `add-a-box-on-the-stack`, and both take their scenes from
-[../apps/web-e2e/src/support/add-a-box.ts](../apps/web-e2e/src/support/add-a-box.ts). The clip ends
+[../apps/web-e2e/src/support/add-hardware.ts](../apps/web-e2e/src/support/add-hardware.ts). The clip ends
 with a live code on screen, so publish it only once that code has been used or has expired:
 
 ```bash

@@ -8,7 +8,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AgentReleasesModule } from './agent-releases/agent-releases.module';
-import { BoxesModule } from './boxes/boxes.module';
+import { MachinesModule } from './machines/machines.module';
 import { BrokerLoginsModule } from './broker-logins/broker-logins.module';
 import { CalibrationsModule } from './calibrations/calibrations.module';
 import { CommonModule } from './common/common.module';
@@ -63,7 +63,7 @@ const RUNAWAY_CLIENT_LIMIT = { ttl: 60_000, limit: 300 };
     HealthModule,
     SystemModule,
     AgentReleasesModule,
-    BoxesModule,
+    MachinesModule,
     BrokerLoginsModule,
   ],
   providers: [
@@ -73,7 +73,7 @@ const RUNAWAY_CLIENT_LIMIT = { ttl: 60_000, limit: 300 };
 })
 export class AppModule {}
 
-// Only a deployed box has the bundle; a static root that does not exist turns every 404 into a 500.
+// Only a deployed controller has the bundle; a static root that does not exist turns every 404 into a 500.
 function serveWebBundleWhenBuilt() {
   if (!existsSync(WEB_BUNDLE_DIRECTORY)) {
     return [];

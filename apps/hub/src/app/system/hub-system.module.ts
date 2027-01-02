@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import type { HubUpgrader } from '@tempestas/domain';
 import { AuthModule } from '../auth/auth.module';
 import { SitesModule } from '../sites/sites.module';
-import { BoxUpgradePath } from './box-upgrade-path';
+import { MachineUpgradePath } from './machine-upgrade-path';
 import { HubSystemController } from './hub-system.controller';
 import { HubSystemService } from './hub-system.service';
 import { HubSystemSettings } from './hub-system-settings';
@@ -12,7 +12,7 @@ import { UpgradePath } from './upgrade-path';
 const UPGRADE_PATHS: Readonly<
   Record<HubUpgrader, new (settings: HubSystemSettings) => UpgradePath>
 > = {
-  'tempestas-upgrade': BoxUpgradePath,
+  'tempestas-upgrade': MachineUpgradePath,
   nuwa: NuwaUpgradePath,
 };
 

@@ -98,7 +98,7 @@ function follow(events: UpgradeEvent[]): UpgradeProgress {
 }
 
 describe('following an upgrade', () => {
-  it('starts as requested, remembering what the box ran', () => {
+  it('starts as requested, remembering what the machine ran', () => {
     const progress = startUpgradeProgress(
       ACCEPTED,
       RUNNING_RELEASE,
@@ -245,7 +245,7 @@ describe('following an upgrade', () => {
     expect(progress.state).toBe('installed');
   });
 
-  it('says only what it installed when it never knew what the box ran', () => {
+  it('says only what it installed when it never knew what the machine ran', () => {
     const progress = advanceUpgradeProgress(
       startUpgradeProgress(ACCEPTED, null, REQUESTED_AT_MILLISECONDS),
       statusEvent(
@@ -556,7 +556,7 @@ describe('resuming an upgrade on a page opened part-way', () => {
     expect(progress?.fromVersion).toBe(RUNNING_RELEASE);
   });
 
-  it('trusts the box’s word on a stale installing, not the browser’s clock', () => {
+  it('trusts the machine’s word on a stale installing, not the browser’s clock', () => {
     expect(
       resumeUpgradeProgress(
         buildRelease({

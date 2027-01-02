@@ -1,4 +1,4 @@
-import type { RequestRefusal } from '@tempestas/box-upgrade';
+import type { RequestRefusal } from '@tempestas/machine-upgrade';
 import type {
   HubUpgrader,
   PendingUpgrade,

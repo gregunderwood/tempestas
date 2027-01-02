@@ -8,7 +8,7 @@ import {
 } from './environment-setting';
 
 describe('resolveEnvironmentName', () => {
-  it('is production when unset, so a real box configured before environments existed is unchanged', () => {
+  it('is production when unset, so a real controller configured before environments existed is unchanged', () => {
     expect(resolveEnvironmentName(undefined)).toBe('production');
     expect(resolveEnvironmentName('  ')).toBe('production');
   });

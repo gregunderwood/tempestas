@@ -9,7 +9,7 @@ describe('resolveControllerRole', () => {
   });
 
   it('refuses to guess when the server drives real hardware', () => {
-    // A second box deployed without the variable would otherwise become a second leader.
+    // A second controller deployed without the variable would otherwise become a second leader.
     expect(() => resolveControllerRole(undefined, true)).toThrow(
       ControllerRoleError,
     );

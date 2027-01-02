@@ -30,7 +30,7 @@ export class HubSystemController {
     return this.system.findStatus();
   }
 
-  // Accepted, not done: the box's upgrade unit or the hub's host installs, restarts this hub, and writes the outcome.
+  // Accepted, not done: the machine's upgrade unit or the hub's host installs, restarts this hub, and writes the outcome.
   @Post('upgrade')
   @HttpCode(HttpStatus.ACCEPTED)
   requestUpgrade(@Body() request: UpgradeHubDto): Promise<UpgradeAccepted> {

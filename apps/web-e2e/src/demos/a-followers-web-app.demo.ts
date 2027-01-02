@@ -1,6 +1,6 @@
 import { test } from '@playwright/test';
 import { buildAFollowersWebAppScenes } from '../support/a-followers-web-app';
-import { demo, readDemoBoxName } from '../support/demo';
+import { demo, readDemoMachineName } from '../support/demo';
 
 const LEADER_VARIABLE = 'TEMPESTAS_DEMO_LEADER';
 const leaderName = process.env[LEADER_VARIABLE] ?? '';
@@ -19,7 +19,7 @@ demo({
   title: 'A follower’s web app: what it shows, and where changes are made',
   startAt: '/dashboard',
   scenes: buildAFollowersWebAppScenes({
-    boxName: readDemoBoxName(process.env['PTAH_BOX_URL']),
+    machineName: readDemoMachineName(process.env['PTAH_BOX_URL']),
     leaderName,
   }),
 });

@@ -1489,7 +1489,7 @@ describe('recording stale-sensor periods', () => {
     expect(staleSensorPeriodTable.rows).toEqual([]);
   });
 
-  it('closes the periods a box left open when it boots as a follower', async () => {
+  it('closes the periods a controller left open when it boots as a follower', async () => {
     const staleSensorPeriodTable = fakeStaleSensorPeriodTable([
       {
         id: 'left-open',

@@ -21,7 +21,7 @@ import { describeError } from '../common/describe-error';
 import {
   buildBrokerLoginRequestId,
   composeBrokerLoginRequestLine,
-  findBoxNameProblem,
+  findMachineNameProblem,
   handsOverPassword,
   isRefusedAsExisting,
   parseBrokerLoginOutcome,
@@ -57,7 +57,7 @@ export interface HandedOverLogin {
   password: string;
 }
 
-/** Asks the leader's root broker-login helper for one box's login; the server never holds the broker's admin login. */
+/** Asks the leader's root broker-login helper for one machine's login; the server never holds the broker's admin login. */
 @Injectable()
 export class BrokerLoginRequestService {
   private readonly logger = new Logger(BrokerLoginRequestService.name);
@@ -65,31 +65,34 @@ export class BrokerLoginRequestService {
 
   constructor(private readonly settings: BrokerLoginSettings) {}
 
-  makeLogin(kind: BrokerLoginKind, box: string): Promise<HandedOverLogin> {
-    return this.askForPassword({ action: 'make', kind, box });
+  makeLogin(kind: BrokerLoginKind, machine: string): Promise<HandedOverLogin> {
+    return this.askForPassword({ action: 'make', kind, machine });
   }
 
   /** Disconnects whoever holds the old password. */
-  replaceLogin(kind: BrokerLoginKind, box: string): Promise<HandedOverLogin> {
-    return this.askForPassword({ action: 'replace', kind, box });
+  replaceLogin(
+    kind: BrokerLoginKind,
+    machine: string,
+  ): Promise<HandedOverLogin> {
+    return this.askForPassword({ action: 'replace', kind, machine });
   }
 
   /** Hands over a login whether or not one of that name was left on the broker. */
   async makeOrReplaceLogin(
     kind: BrokerLoginKind,
-    box: string,
+    machine: string,
   ): Promise<HandedOverLogin> {
     try {
-      return await this.makeLogin(kind, box);
+      return await this.makeLogin(kind, machine);
     } catch (error: unknown) {
       if (!(error instanceof BrokerLoginExistsException)) throw error;
-      return this.replaceLogin(kind, box);
+      return this.replaceLogin(kind, machine);
     }
   }
 
-  /** Disconnects the box at once. */
-  async removeLogin(kind: BrokerLoginKind, box: string): Promise<void> {
-    await this.ask({ action: 'remove', kind, box });
+  /** Disconnects the machine at once. */
+  async removeLogin(kind: BrokerLoginKind, machine: string): Promise<void> {
+    await this.ask({ action: 'remove', kind, machine });
   }
 
   private async askForPassword(
@@ -106,7 +109,7 @@ export class BrokerLoginRequestService {
 
   // One at a time, as the helper takes them: a second request would wait for the first's answer to be read.
   private async ask(request: BrokerLoginRequest): Promise<Answer> {
-    requireUsableBoxName(request.box);
+    requireUsableMachineName(request.machine);
     const answer = this.queue.then(() => this.askNow(request));
     this.queue = answer.catch(() => undefined);
     return answer;
@@ -122,7 +125,7 @@ export class BrokerLoginRequestService {
       ? this.takePassword(requestId)
       : null;
     this.logger.log(
-      `Broker login for ${request.box}, ${request.action} ${request.kind}: ${outcome.state}.`,
+      `Broker login for ${request.machine}, ${request.action} ${request.kind}: ${outcome.state}.`,
     );
     requireDone(outcome);
     return { outcome, password };
@@ -225,7 +228,7 @@ export class BrokerLoginRequestService {
     }
   }
 
-  // Read once and deleted at once, so the password is kept nowhere on the box but in the asker's hands.
+  // Read once and deleted at once, so the password is kept nowhere on the machine but in the asker's hands.
   private takePassword(requestId: string): string | null {
     const passwordFile = join(this.settings.passwordFolder, requestId);
     try {
@@ -243,8 +246,8 @@ interface Answer {
   password: string | null;
 }
 
-function requireUsableBoxName(box: string): void {
-  const problem = findBoxNameProblem(box);
+function requireUsableMachineName(machine: string): void {
+  const problem = findMachineNameProblem(machine);
   if (problem !== null) {
     throw new BadRequestException({
       code: ApiErrorCode.ValidationFailed,

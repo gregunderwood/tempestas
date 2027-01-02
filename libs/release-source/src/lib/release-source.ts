@@ -12,9 +12,9 @@ import {
 } from './source-fetch';
 
 export interface ReleaseSourceSettings {
-  /** The box's tempestas apt source, such as /etc/apt/sources.list.d/tempestas.sources. */
+  /** The machine's tempestas apt source, such as /etc/apt/sources.list.d/tempestas.sources. */
   sourceFile: string;
-  /** dpkg's name for the box's architecture; packages for `all` count too. */
+  /** dpkg's name for the machine's architecture; packages for `all` count too. */
   architecture: string;
   verifySignature: SignatureVerifier;
   fetch?: typeof fetch;

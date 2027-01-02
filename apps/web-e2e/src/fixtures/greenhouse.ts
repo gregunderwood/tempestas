@@ -1,11 +1,11 @@
 import {
-  BoxKind,
+  MachineKind,
   DeviceRole,
   NodeKind,
   NodeStatus,
-  WaitingBoxState,
-  type AddedBox,
-  type BoxKindOffer,
+  WaitingMachineState,
+  type AddedMachine,
+  type MachineKindOffer,
   type DayNightStats,
   type Device,
   type HubSiteContext,
@@ -201,14 +201,14 @@ function probeLastReadAt(now: Date): string {
   return new Date(now.getTime() - PROBE_QUIET_FOR_MILLISECONDS).toISOString();
 }
 
-export function buildAddedBox(now: Date): AddedBox {
+export function buildAddedMachine(now: Date): AddedMachine {
   const code = 'K7QM-2XVR-9D4T';
   return {
-    box: {
+    machine: {
       id: '0d2f7b0e-6a56-4a51-9f6e-3f3f0f0c8a11',
       name: 'bench-pi',
-      kind: BoxKind.Agent,
-      state: WaitingBoxState.AwaitingCommand,
+      kind: MachineKind.Agent,
+      state: WaitingMachineState.AwaitingCommand,
       replacesNode: false,
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + JOIN_CODE_LIFETIME_MS).toISOString(),
@@ -219,17 +219,17 @@ export function buildAddedBox(now: Date): AddedBox {
   };
 }
 
-export function buildBoxKindOffers(): BoxKindOffer[] {
+export function buildMachineKindOffers(): MachineKindOffer[] {
   return [
-    { kind: BoxKind.Agent, label: 'Linux agent', unavailableReason: null },
+    { kind: MachineKind.Agent, label: 'Linux agent', unavailableReason: null },
     {
-      kind: BoxKind.AgentAndWebApp,
+      kind: MachineKind.AgentAndWebApp,
       label: 'Agent and web app',
       unavailableReason:
         'Not ready yet: a follower’s own web app cannot be set up from here. Add the machine as an agent.',
     },
     {
-      kind: BoxKind.Pico,
+      kind: MachineKind.Pico,
       label: 'Pico',
       unavailableReason:
         'Not ready yet: a Pico cannot run the join command. Set it up over USB instead, as docs/Infrastructure/MicroPython Agent.md says.',
@@ -315,7 +315,7 @@ export function buildReleaseStatus(now: Date): ReleaseStatus {
 export const FAILED_UPGRADE_REASON =
   "E: Version '0.5.0' for 'tempestas-server' was not found";
 
-// apt stops before it changes anything, so the box still runs what it had; the fake driver's stack has no apt to fail.
+// apt stops before it changes anything, so the machine still runs what it had; the fake driver's stack has no apt to fail.
 export function buildFollowerSystemStatus(now: Date): SystemStatus {
   return { ...buildSystemStatus(now), isLeading: false };
 }

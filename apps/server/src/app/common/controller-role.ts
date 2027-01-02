@@ -28,7 +28,7 @@ function defaultRoleOrRefuse(isDrivingRealHardware: boolean): ControllerRole {
   if (isDrivingRealHardware) {
     throw new ControllerRoleError(
       'CONTROLLER_ROLE is required when HARDWARE_DRIVER=mqtt. ' +
-        'Set it to "leader" on the one box that commands, "follower" on every other. ' +
+        'Set it to "leader" on the one controller that commands, "follower" on every other. ' +
         'There is no safe default: two leaders both get obeyed.',
     );
   }

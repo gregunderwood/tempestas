@@ -18,11 +18,14 @@ import { Test } from '@nestjs/testing';
 import { ApiErrorCode } from '@tempestas/domain';
 import { AppModule } from './app.module';
 import { FollowedLeader } from './common/followed-leader';
-import { ChangesOnlyThisBox } from './common/leader-only.guard';
+import { ChangesOnlyThisController } from './common/leader-only.guard';
 import { HardwareService } from './hardware/hardware.service';
 
-// Adding one here lets a follower do it: only for a request that changes nothing but the box it is sent to.
-const CHANGE_ONLY_THIS_BOX = ['POST /system/sync-now', 'POST /system/upgrade'];
+// Adding one here lets a follower do it: only for a request that changes nothing but the controller it is sent to.
+const CHANGE_ONLY_THIS_CONTROLLER = [
+  'POST /system/sync-now',
+  'POST /system/upgrade',
+];
 
 const LOOKING_METHODS: ReadonlySet<RequestMethod> = new Set([
   RequestMethod.GET,
@@ -215,7 +218,7 @@ class ExampleController {
   }
 
   @Post('marked')
-  @ChangesOnlyThisBox()
+  @ChangesOnlyThisController()
   changeWithTheMarker(): void {
     return;
   }
@@ -228,10 +231,10 @@ describe('every changing endpoint of the server', () => {
     controllers = await listControllers(AppModule);
   });
 
-  it('is refused on a follower, but for the pinned few that change only this box', async () => {
+  it('is refused on a follower, but for the pinned few that change only this controller', async () => {
     const { refused, accepted } = await sortByRefusal(controllers);
 
-    expect(accepted).toEqual(CHANGE_ONLY_THIS_BOX);
+    expect(accepted).toEqual(CHANGE_ONLY_THIS_CONTROLLER);
     expect(refused).toEqual(
       expect.arrayContaining([
         'DELETE /devices/:id',

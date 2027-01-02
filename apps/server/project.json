@@ -84,6 +84,7 @@
       "cache": true,
       "inputs": [
         "default",
+        "{workspaceRoot}/tools/lib/release.sh",
         "^production",
         {
           "externalDependencies": ["vitest", "typeorm"]

@@ -133,7 +133,7 @@ async function takeSnapshot(
   await exportSiteSnapshot(
     source,
     {
-      sourceBox: NODE_SLUG,
+      sourceController: NODE_SLUG,
       serverVersion: '0.4.0',
       historyDays: 14,
       clock: new FixedClock(TAKEN_AT),
@@ -174,7 +174,7 @@ describe('exportSiteSnapshot on Postgres', () => {
     expect(header).toEqual<SiteSnapshotHeader>({
       kind: 'header',
       schemaVersion: SITE_SNAPSHOT_SCHEMA_VERSION,
-      sourceBox: NODE_SLUG,
+      sourceController: NODE_SLUG,
       serverVersion: '0.4.0',
       schemaMigration: newestMigration.name,
       takenAt: TAKEN_AT.toISOString(),

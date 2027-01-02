@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_HISTORY_DAYS } from './site-snapshot';
 
 export interface SnapshotArguments {
-  sourceBox: string;
+  sourceController: string;
   output: string;
   serverVersion: string | null;
   historyDays: number;
@@ -16,11 +16,15 @@ export function parseSnapshotArguments(
     return null;
   }
   const historyDays = Number(values.days);
-  if (!values['source-box'] || !values.output || !isWholeDays(historyDays)) {
+  if (
+    !values['source-controller'] ||
+    !values.output ||
+    !isWholeDays(historyDays)
+  ) {
     return null;
   }
   return {
-    sourceBox: values['source-box'],
+    sourceController: values['source-controller'],
     output: values.output,
     serverVersion: values['server-version'] ?? null,
     historyDays,
@@ -33,7 +37,7 @@ function readFlags(commandLine: string[]) {
     return parseArgs({
       args: commandLine,
       options: {
-        'source-box': { type: 'string' },
+        'source-controller': { type: 'string' },
         output: { type: 'string' },
         'server-version': { type: 'string' },
         days: { type: 'string', default: String(DEFAULT_HISTORY_DAYS) },

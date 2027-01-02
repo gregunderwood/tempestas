@@ -35,7 +35,7 @@ import { NODE_OFFLINE_AFTER_MS } from './node-registry';
 import type { NodeEntity } from './models';
 import type { NodeUpdatesService } from './node-updates.service';
 import type { NodeConfigurationsService } from './node-configurations.service';
-import type { JoinedBoxes } from '../boxes/joined-boxes';
+import type { JoinedMachines } from '../machines/joined-machines';
 import type { DevicesService } from '../devices/devices.service';
 import { EMPTY, Subject } from 'rxjs';
 import { AgentPackagesService } from '../agent-releases/agent-packages.service';
@@ -69,10 +69,10 @@ const departuresAlwaysAllowed = {
   assertAcknowledged: async () => undefined,
 } as unknown as ZoneDepartureGuard;
 
-const noBoxHasJoined = {
+const noMachineHasJoined = {
   isJoining: async () => false,
   finishJoining: vi.fn(),
-} as unknown as JoinedBoxes;
+} as unknown as JoinedMachines;
 
 const onlyElantrisIsAController = {
   has: (nodeId: string) => nodeId === 'elantris',
@@ -148,7 +148,7 @@ interface ServiceCollaborators {
   zoneDepartures?: ZoneDepartureGuard;
   nodeConfigurations?: NodeConfigurationsService;
   devices?: DevicesService;
-  joinedBoxes?: JoinedBoxes;
+  joinedMachines?: JoinedMachines;
   deviceRows?: DeviceEntity[];
 }
 
@@ -163,7 +163,7 @@ function makeService(
     zoneDepartures = departuresAlwaysAllowed,
     nodeConfigurations = nodeConfigurationsWithNoHistory,
     devices = devicesWithNoChanges,
-    joinedBoxes = noBoxHasJoined,
+    joinedMachines = noMachineHasJoined,
     deviceRows = [],
   }: ServiceCollaborators = {},
 ) {
@@ -252,7 +252,7 @@ function makeService(
     nodeRebootsWithNoHistory,
     devices,
     zoneDepartures,
-    joinedBoxes,
+    joinedMachines,
     onlyElantrisIsAController,
   );
   return {
@@ -295,42 +295,42 @@ describe('NodesService hello ingest', () => {
     });
   });
 
-  describe('a box whose login Add hardware made', () => {
+  describe('a machine whose login Add hardware made', () => {
     const LOGIN_MADE_AT = new Date(AT.getTime() - 1000);
 
-    function joinedBox(name: string) {
+    function joinedMachine(name: string) {
       const finishJoining = vi.fn(async () => undefined);
       return {
         finishJoining,
-        joinedBoxes: {
+        joinedMachines: {
           isJoining: async (nodeName: string, helloAt: Date) =>
             nodeName === name && helloAt > LOGIN_MADE_AT,
           finishJoining,
-        } as unknown as JoinedBoxes,
+        } as unknown as JoinedMachines,
       };
     }
 
     it('is admitted at its first hello with no zone, and creates no device', async () => {
-      const { joinedBoxes, finishJoining } = joinedBox('bench-box');
+      const { joinedMachines, finishJoining } = joinedMachine('bench-machine');
       const { service, rows, publishNodeState } = makeService([], [], {
-        joinedBoxes,
+        joinedMachines,
       });
 
-      await service.handleHello(hello({ nodeId: 'bench-box' }));
+      await service.handleHello(hello({ nodeId: 'bench-machine' }));
 
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({
-        slug: 'bench-box',
+        slug: 'bench-machine',
         status: NodeStatus.Admitted,
       });
       expect(rows[0].zoneId ?? null).toBeNull();
       expect(publishNodeState).toHaveBeenCalledTimes(1);
-      expect(finishJoining).toHaveBeenCalledWith('bench-box');
+      expect(finishJoining).toHaveBeenCalledWith('bench-machine');
     });
 
     it('does not let another unknown node in with it', async () => {
-      const { joinedBoxes, finishJoining } = joinedBox('bench-box');
-      const { service, rows } = makeService([], [], { joinedBoxes });
+      const { joinedMachines, finishJoining } = joinedMachine('bench-machine');
+      const { service, rows } = makeService([], [], { joinedMachines });
 
       await service.handleHello(hello({ nodeId: 'ghost' }));
 
@@ -339,13 +339,13 @@ describe('NodesService hello ingest', () => {
     });
 
     it('takes the place of a node, which keeps what a person set and is sent nothing', async () => {
-      const { joinedBoxes, finishJoining } = joinedBox('elantris');
+      const { joinedMachines, finishJoining } = joinedMachine('elantris');
       const replaced = node({
         zoneId: 'zone-greenhouse',
         displayName: 'Greenhouse controller',
         deadManS: 600,
       });
-      const { service, rows } = makeService([replaced], [], { joinedBoxes });
+      const { service, rows } = makeService([replaced], [], { joinedMachines });
 
       await service.handleHello(hello({ bootId: 'a-new-card' }));
 
@@ -361,12 +361,12 @@ describe('NodesService hello ingest', () => {
       expect(finishJoining).toHaveBeenCalledWith('elantris');
     });
 
-    it('is not finished by a hello the replaced box sent before', async () => {
-      const { joinedBoxes, finishJoining } = joinedBox('elantris');
+    it('is not finished by a hello the replaced machine sent before', async () => {
+      const { joinedMachines, finishJoining } = joinedMachine('elantris');
       const { service, rows } = makeService(
         [node({ status: NodeStatus.Pending })],
         [],
-        { joinedBoxes },
+        { joinedMachines },
       );
 
       await service.handleHello(hello({ receivedAt: LOGIN_MADE_AT }));
@@ -376,22 +376,22 @@ describe('NodesService hello ingest', () => {
     });
 
     it('admits a node that was still pending', async () => {
-      const { joinedBoxes } = joinedBox('elantris');
+      const { joinedMachines } = joinedMachine('elantris');
       const { service, rows } = makeService(
         [node({ status: NodeStatus.Pending })],
         [],
-        { joinedBoxes },
+        { joinedMachines },
       );
       await service.handleHello(hello());
       expect(rows[0].status).toBe(NodeStatus.Admitted);
     });
 
     it('never re-admits a node an operator disabled', async () => {
-      const { joinedBoxes } = joinedBox('elantris');
+      const { joinedMachines } = joinedMachine('elantris');
       const { service, rows } = makeService(
         [node({ status: NodeStatus.Disabled })],
         [],
-        { joinedBoxes },
+        { joinedMachines },
       );
 
       await service.handleHello(hello());

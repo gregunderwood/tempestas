@@ -1,6 +1,6 @@
 // Puts the stack's hub on a stand-in host, and swaps the host while it runs, so walkthroughs of both share one stack.
 // Usage: node tools/lib/stand-in-hub-host.mjs <control port> <release source address> -- <hub command>...
-// Starts as a container's host, under stand-in-nuwa.mjs. POST /hosts/container or /hosts/box starts the hub afresh on
+// Starts as a container's host, under stand-in-nuwa.mjs. POST /hosts/container or /hosts/machine starts the hub afresh on
 // that host, on the release it first ran with nothing asked and nothing installed, and answers once the hub does.
 // ?siteHealthIntervalSeconds=300 has that hub read its sites' health that seldom, until the next start.
 // Reads what the two stand-in installers read.
@@ -22,7 +22,7 @@ const HOSTS = {
     installer: 'stand-in-nuwa.mjs',
     environment: { HUB_UPGRADER: 'nuwa' },
   },
-  box: {
+  machine: {
     installer: 'stand-in-upgrade-unit.mjs',
     environment: {
       HUB_UPGRADER: 'tempestas-upgrade',
@@ -30,7 +30,7 @@ const HOSTS = {
     },
   },
 };
-const HOST_PATH = /^\/hosts\/(container|box)$/;
+const HOST_PATH = /^\/hosts\/(container|machine)$/;
 const WHOLE_SECONDS = /^[1-9]\d*$/;
 
 const [controlPort, releaseSource, separator, ...hubCommand] =

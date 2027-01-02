@@ -15,17 +15,17 @@ needs both, which is the whole reason for socket.io here.
 
 ## The events
 
-| Event                 | Payload               | Emitted when                                                                                                          |
-| --------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `reading:latest`      | `Reading`             | a sample is **persisted** — roughly every 10 s per node                                                               |
-| `device:state`        | `Device`              | a relay write succeeded, or a device was added or edited                                                              |
-| `node:state`          | `Node`                | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
-| `zone:state`          | `Zone`                | a zone is created                                                                                                     |
-| `system:status`       | `SystemStatus`        | once per rules evaluation cycle, at a follower's boot, and when the controller's release status changes               |
-| `rules:cycle`         | `RulesCycle`          | once per rules evaluation cycle, on the leader only                                                                   |
-| `site:environment`    | `EnvironmentNotice`   | to each browser as it connects                                                                                        |
-| `calibration:changed` | `CalibrationsChanged` | a sensor's calibration offset is set or cleared, on the leader                                                        |
-| `boxes:waiting`       | `WaitingBoxesChanged` | a machine is added, uses its join code, joins, expires or is cancelled                                                |
+| Event                 | Payload                  | Emitted when                                                                                                          |
+| --------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `reading:latest`      | `Reading`                | a sample is **persisted** — roughly every 10 s per node                                                               |
+| `device:state`        | `Device`                 | a relay write succeeded, or a device was added or edited                                                              |
+| `node:state`          | `Node`                   | a node is **saved**, its derived `online` flips, a device on it changes, or a configuration is sent to it or answered |
+| `zone:state`          | `Zone`                   | a zone is created                                                                                                     |
+| `system:status`       | `SystemStatus`           | once per rules evaluation cycle, at a follower's boot, and when the controller's release status changes               |
+| `rules:cycle`         | `RulesCycle`             | once per rules evaluation cycle, on the leader only                                                                   |
+| `site:environment`    | `EnvironmentNotice`      | to each browser as it connects                                                                                        |
+| `calibration:changed` | `CalibrationsChanged`    | a sensor's calibration offset is set or cleared, on the leader                                                        |
+| `machines:waiting`    | `WaitingMachinesChanged` | a machine is added, uses its join code, joins, expires or is cancelled                                                |
 
 `REALTIME_EVENTS` and `RealtimePayloads` in `@tempestas/domain` are the contract; a client that
 imports them cannot mis-type a handler.
@@ -107,8 +107,8 @@ The timing is the interesting part, and it is the same discipline as everywhere 
   offset again, writes and publishes nothing. Because the payload is the whole
   set, the client takes the newer of it and its last `GET /api/calibrations` as the truth, as
   `chooseNewerCalibrations` does.
-- **`boxes:waiting` carries every machine still waiting to join**, by name, kind, state and expiry, and
-  never its code or broker password, since every viewer receives it. `GET /api/boxes` returns the
+- **`machines:waiting` carries every machine still waiting to join**, by name, kind, state and expiry, and
+  never its code or broker password, since every viewer receives it. `GET /api/machines` returns the
   same list, and the client takes the newer of the two.
 
 ## Replay on connect
@@ -132,9 +132,9 @@ rules run on the leader instead of flagging an old evaluation. `leaderName`, sen
 is the host its `MQTT_URL` names, for the pages to say where to make changes; it is left out when
 that host is an address by number or the follower itself.
 
-`device:state`, `node:state`, `zone:state`, `calibration:changed` and `boxes:waiting` are
+`device:state`, `node:state`, `zone:state`, `calibration:changed` and `machines:waiting` are
 deliberately **not** replayed. Device, node and zone state are authoritative from `GET /api/devices`, `GET /api/nodes`
-and `GET /api/zones`, calibrations from `GET /api/calibrations` and waiting machines from `GET /api/boxes`, and a
+and `GET /api/zones`, calibrations from `GET /api/calibrations` and waiting machines from `GET /api/machines`, and a
 cached copy replayed on connect could contradict them. A client renders them from the API and
 patches them from the socket.
 

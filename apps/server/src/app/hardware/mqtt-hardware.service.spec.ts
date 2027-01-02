@@ -692,7 +692,7 @@ describe('MqttHardwareService in a virtual environment', () => {
     );
   });
 
-  // Only the exact name production is real, so a real box misnamed `prod` is refused by its own broker.
+  // Only the exact name production is real, so a real controller misnamed `prod` is refused by its own broker.
   it('checks the broker of a server misnamed prod, as of any virtual one', async () => {
     const service = createService('prod', async () => {
       throw new BrokerEnvironmentRefusedError('no retained marker arrived');

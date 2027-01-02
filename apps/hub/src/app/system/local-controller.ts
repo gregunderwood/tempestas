@@ -4,7 +4,7 @@ import type { GuardedDevice } from '@tempestas/system-upgrade';
 const DEVICES_PATH = '/api/devices';
 const READ_TIMEOUT_MILLISECONDS = 3_000;
 
-/** The devices of the controller on this same box; throws when it does not answer with them. */
+/** The devices of the controller on this same machine; throws when it does not answer with them. */
 export async function readLocalDevices(
   controllerUrl: string,
 ): Promise<GuardedDevice[]> {

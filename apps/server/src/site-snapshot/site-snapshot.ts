@@ -3,14 +3,14 @@ import type { Clock } from '../app/common/clock';
 import { SNAPSHOT_TABLES, type SnapshotTable } from './snapshot-tables';
 
 // A virtual environment refuses a version it does not know, so bump this on any change to what a line holds.
-export const SITE_SNAPSHOT_SCHEMA_VERSION = 1;
+export const SITE_SNAPSHOT_SCHEMA_VERSION = 2;
 export const DEFAULT_HISTORY_DAYS = 14;
 export const DEFAULT_ROWS_PER_PAGE = 5000;
 const STATEMENT_TIMEOUT = '30s';
 const MIGRATIONS_TABLE = 'migrations';
 
 export interface SiteSnapshotRequest {
-  sourceBox: string;
+  sourceController: string;
   serverVersion: string | null;
   historyDays: number;
   clock: Clock;
@@ -20,7 +20,7 @@ export interface SiteSnapshotRequest {
 export interface SiteSnapshotHeader {
   kind: 'header';
   schemaVersion: number;
-  sourceBox: string;
+  sourceController: string;
   serverVersion: string | null;
   schemaMigration: string | null;
   takenAt: string;
@@ -119,7 +119,7 @@ async function readHeader(
   return {
     kind: 'header',
     schemaVersion: SITE_SNAPSHOT_SCHEMA_VERSION,
-    sourceBox: request.sourceBox,
+    sourceController: request.sourceController,
     serverVersion: request.serverVersion,
     schemaMigration: await readNewestMigration(queryRunner),
     takenAt: startedAt.toISOString(),

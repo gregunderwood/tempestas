@@ -228,7 +228,7 @@ function renderSystemPage(setup: Setup = {}) {
 }
 
 describe('SystemPage', () => {
-  it('shows what the box runs, the newer release with its notes, and the mirror’s last sync', () => {
+  it('shows what the machine runs, the newer release with its notes, and the mirror’s last sync', () => {
     const { page, buttonLabels } = renderSystemPage();
 
     expect(page.textContent).toContain('This controller runs 0.4.0');
@@ -254,7 +254,7 @@ describe('SystemPage', () => {
     expect(buttonLabels().some((label) => /roll/i.test(label))).toBe(false);
   });
 
-  it('says the box is up to date and offers only Sync now when nothing is newer', () => {
+  it('says the machine is up to date and offers only Sync now when nothing is newer', () => {
     const { page, buttonLabels } = renderSystemPage({
       release: releaseOf({ isNewerAvailable: false, runningVersion: '0.5.0' }),
     });
@@ -516,7 +516,7 @@ describe('SystemPage', () => {
     );
   });
 
-  it('keeps waiting for the unit when the box’s clock is well behind the browser’s', () => {
+  it('keeps waiting for the unit when the machine’s clock is well behind the browser’s', () => {
     const rendered = renderSystemPage();
     rendered.press('Upgrade to 0.5.0');
     rendered.press('Upgrade to 0.5.0');
@@ -529,7 +529,7 @@ describe('SystemPage', () => {
     expect(rendered.page.textContent).not.toContain('never took the request');
   });
 
-  it('leaves an installing the box judges stale, whatever the browser’s clock says', () => {
+  it('leaves an installing the machine judges stale, whatever the browser’s clock says', () => {
     const { buttonLabels } = renderSystemPage({
       release: releaseOf({
         lastUpgrade: outcomeOf({ updatedAt: new Date().toISOString() }),
@@ -540,7 +540,7 @@ describe('SystemPage', () => {
     expect(buttonLabels()).toEqual(['Upgrade to 0.5.0', 'Sync now']);
   });
 
-  it('shows apt’s reason and what the box still runs after a failed upgrade', () => {
+  it('shows apt’s reason and what the machine still runs after a failed upgrade', () => {
     const { page } = renderSystemPage({
       release: releaseOf({
         lastUpgrade: outcomeOf({

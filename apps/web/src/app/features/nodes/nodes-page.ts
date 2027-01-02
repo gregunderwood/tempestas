@@ -23,7 +23,7 @@ import {
 } from '../../shared/leadership';
 import { labelHardware } from '../../shared/hardware-kind';
 import { refreshAfterSuccess } from '../../core/refresh-after-success';
-import { AddBoxPanel } from './add-box-panel';
+import { AddHardwarePanel } from './add-hardware-panel';
 import {
   NODE_ZONE_DIALOG_SIZE,
   NodeZoneDialog,
@@ -48,7 +48,7 @@ const CONTRACT_STANDING_NOTES: Record<
 @Component({
   selector: 'temp-nodes-page',
   imports: [
-    AddBoxPanel,
+    AddHardwarePanel,
     FollowerNotice,
     MatCardModule,
     MatButtonModule,
@@ -58,7 +58,7 @@ const CONTRACT_STANDING_NOTES: Record<
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <temp-follower-notice />
-    <temp-add-box-panel [nodes]="nodes()" />
+    <temp-add-hardware-panel [nodes]="nodes()" />
     <div class="temp-cards">
       @for (node of nodes(); track node.id) {
         <mat-card appearance="outlined">

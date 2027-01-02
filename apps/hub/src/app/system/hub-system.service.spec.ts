@@ -3,7 +3,7 @@ import {
   RequestRefusal,
   TICK_MILLISECONDS,
   refuseUpgradeAsUnavailable,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import {
   ApiErrorCode,
   HUB_LIVE_EVENTS,
@@ -269,7 +269,7 @@ describe('HubSystemService', () => {
       expect(path.readHostReadiness).toHaveBeenCalledTimes(2);
     });
 
-    it('reads nothing on the box either when the check came too soon', async () => {
+    it('reads nothing on the machine either when the check came too soon', async () => {
       isCheckTooSoon = true;
       const readHost = vi.spyOn(path, 'readHostReadiness');
       await service.checkSites();

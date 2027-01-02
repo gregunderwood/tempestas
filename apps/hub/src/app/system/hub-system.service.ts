@@ -11,7 +11,7 @@ import {
   refuseUpgradeAsUnavailable,
   TICK_MILLISECONDS,
   type KeptReleaseStatus,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import {
   ApiErrorCode,
   HUB_LIVE_EVENTS,

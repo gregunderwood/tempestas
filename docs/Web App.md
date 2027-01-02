@@ -22,7 +22,7 @@ sometimes with wet hands. Angular 20 standalone components, Angular Material M3,
 - [../apps/web/src/app/core/live-nodes.ts](../apps/web/src/app/core/live-nodes.ts) — the nodes, fetched and patched from `node:state`
 - [../apps/web/src/app/features/nodes/nodes-page.ts](../apps/web/src/app/features/nodes/nodes-page.ts) — the Hardware page: every controller and agent, with admit and disable
 - [../apps/web/src/app/shared/hardware-kind.ts](../apps/web/src/app/shared/hardware-kind.ts) — the word for a node on a page: Controller or Agent
-- [../apps/web/src/app/features/nodes/add-box-panel.ts](../apps/web/src/app/features/nodes/add-box-panel.ts) / [add-box-dialog.ts](../apps/web/src/app/features/nodes/add-box-dialog.ts) — Add hardware, the machines waiting to join, and the one-time command
+- [../apps/web/src/app/features/nodes/add-hardware-panel.ts](../apps/web/src/app/features/nodes/add-hardware-panel.ts) / [add-hardware-dialog.ts](../apps/web/src/app/features/nodes/add-hardware-dialog.ts) — Add hardware, the machines waiting to join, and the one-time command
 - [../apps/web/src/app/shared/pinboard/pinboard.ts](../apps/web/src/app/shared/pinboard/pinboard.ts) — the card board, with drag and drop and the move buttons
 - [../apps/web/src/app/shared/arrange/card-order.ts](../apps/web/src/app/shared/arrange/card-order.ts) — card order: a drop or a move, merging a saved order, browser storage
 - [../apps/web/src/app/features/nodes/node-detail.ts](../apps/web/src/app/features/nodes/node-detail.ts) — one node, with its 24-hour statistics
@@ -219,7 +219,7 @@ the system changes on the leader only; see [On a follower](#on-a-follower).
 
 ### Controller or agent
 
-No page says node or box, which are words for the code; the words a page uses are in the
+No page says node, which is a word for the code; the words a page uses are in the
 [Glossary](Glossary.md). A node's `isController` says which of the two its card names, and the server
 answers it from what it already knows (`common/controller-names.ts`): the node named after its own
 host is a controller, and on a follower so is the one named after its leader. Everything else is an
@@ -232,14 +232,14 @@ leader it reaches by IP address.
 **Add hardware** first asks whether this is a **Controller** or an **Agent**, then for its name and
 kind, and answers with one command to paste on it. Under Controller is Agent and web app; under Agent
 are the Linux agent and the Pico. The choice only sorts the kinds: the request carries the name and
-the kind, as `AddBoxPayload` says. The
+the kind, as `AddMachinePayload` says. The
 command carries a one-time code that works for 15 minutes. The dialog then follows the machine: the
 command goes as soon as its code is used, and a machine that says hello is admitted, in no zone and
 with no relay lines. The code is shown only there, so losing it means cancelling the machine and adding
 it again.
 
 - **Machines waiting to join** are listed above the nodes, with their name, kind and when their code
-  stops working, never the code. The list follows `boxes:waiting` over the socket. **Cancel** takes
+  stops working, never the code. The list follows `machines:waiting` over the socket. **Cancel** takes
   the code out of use at once, and removes the broker login of a machine that used its code but never
   said hello. A machine that shows its code as used when nobody ran the command means someone else used
   it: cancel it.

@@ -730,7 +730,7 @@ journal and `/var/log` after a run.
 ## Join codes
 
 [Add hardware](Web%20App.md#adding-a-machine) makes a one-time code on the leader, and a new machine exchanges
-it at `POST /api/boxes/join` for its own broker login. A stranger who got a login could publish as
+it at `POST /api/machines/join` for its own broker login. A stranger who got a login could publish as
 that machine, so:
 
 - **Only the leader makes or exchanges a code**, and the hub passes neither request. There is no
@@ -742,7 +742,8 @@ that machine, so:
 - **It is claimed by one conditional update**, so two exchanges at once give one login. An
   exchange that fails before a login is made lets the same code be tried again until it expires.
 - **Unknown, used, cancelled and expired codes get one answer**, `403 JOIN_CODE_REFUSED`, and an
-  address gets ten exchanges a minute before `429`, so guessing learns nothing.
+  address gets ten exchanges a minute before `429`, so guessing learns nothing. The
+  [older join address](Infrastructure/Nodes.md#the-older-join-address) shares that count.
 - **The login is made at the exchange, never when the code is made.** An unused, expired or
   cancelled code leaves the broker as it was. Cancelling a machine that used its code but never said
   hello removes its login.
@@ -757,12 +758,12 @@ that machine, so:
   or the server restarted meanwhile, the login under that name is replaced at the next try, and
   removed on cancel or at expiry, even if it was there before.
 - **The login of a name a node holds is replaced only when the owner confirmed it**, as for a machine
-  whose card was reflashed. Without that, the name is refused with `409 BOX_NAME_TAKEN`. With it,
+  whose card was reflashed. Without that, the name is refused with `409 MACHINE_NAME_TAKEN`. With it,
   nothing happens to the node until the code is used. Then one call to the helper replaces that one
   login, which disconnects the old machine before the new one has a password, so the two are never both
   let in; no other machine's login is touched. The new machine says the old one is offline and
   clears the relay levels it last reported, since a machine cut off this way leaves no last word.
-  **The leader's own node can never be replaced** (`409 LEADERS_OWN_BOX`), and the helper refuses
+  **The leader's own node can never be replaced** (`409 LEADERS_OWN_MACHINE`), and the helper refuses
   the system's own logins too.
 - **The code is shown once and the password is handed out once.** The database keeps the code's
   SHA-256 digest, until it is used; the password is kept nowhere on the leader. Neither is in a log
@@ -923,7 +924,7 @@ fail-safe levels as for any upgrade. The hub gains no way to switch anything:
   after the press, never one from before it. A request nobody takes within 90 seconds is taken back,
   so none installs later on an old check.
 
-Proven by [box-upgrade-path.spec.ts](../apps/hub/src/app/system/box-upgrade-path.spec.ts),
+Proven by [machine-upgrade-path.spec.ts](../apps/hub/src/app/system/machine-upgrade-path.spec.ts),
 [upgrade-guard.spec.ts](../apps/hub/src/app/system/upgrade-guard.spec.ts) and
 [hub.api.postgres.ts](../apps/hub/src/app/hub.api.postgres.ts), and on a machine under systemd by
 [check-hub-deb.sh](../tools/check-hub-deb.sh), beside a running server, and

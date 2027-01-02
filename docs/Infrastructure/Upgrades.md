@@ -26,7 +26,7 @@ upgrading a unit that predates them.
 - [../../tools/build-upgrade-deb.sh](../../tools/build-upgrade-deb.sh) — builds `tempestas-upgrade_<version>_all.deb`
 - [../../tools/check-upgrade-deb.sh](../../tools/check-upgrade-deb.sh) — proves it on bookworm and trixie under systemd: upgrades, release requests, refusals, tampering, what the `tempestas` user cannot do, removal and purge
 - [../../libs/release-source/](../../libs/release-source/) — reads which release a machine's apt source offers, from its signed index; shared by the server and the hub
-- [../../libs/box-upgrade/](../../libs/box-upgrade/) — what an app on a host needs to follow and ask for an upgrade: its settings, dpkg's and the unit's status, the request files and their refusals, and the names and addresses the host knows itself by, which Add hardware reads too; shared by the server and the hub
+- [../../libs/machine-upgrade/](../../libs/machine-upgrade/) — what an app on a host needs to follow and ask for an upgrade: its settings, dpkg's and the unit's status, the request files and their refusals, and the names and addresses the host knows itself by, which Add hardware reads too; shared by the server and the hub
 - [../../apps/server/src/app/system/](../../apps/server/src/app/system/) — the server's release status, read in the background, Sync now, and the upgrade request
 - [../../libs/system-upgrade/](../../libs/system-upgrade/) — the release request line, the lights guard and an upgrade's progress, shared by the server, the web app and the hub
 - [../../libs/upgrade-ui/](../../libs/upgrade-ui/) — the progress tracker, the notes and the words both System pages share

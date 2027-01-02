@@ -27,3 +27,4 @@ export { AddWaitingBoxes1798354287919 } from './1798354287919-AddWaitingBoxes';
 export { AddWaitingBoxReplacesNode1798521600000 } from './1798521600000-AddWaitingBoxReplacesNode';
 export { AddZoneRuleChanges1798600000000 } from './1798600000000-AddZoneRuleChanges';
 export { AddBoardSettings1798700000000 } from './1798700000000-AddBoardSettings';
+export { RenameWaitingBoxesToWaitingMachines1798800000000 } from './1798800000000-RenameWaitingBoxesToWaitingMachines';

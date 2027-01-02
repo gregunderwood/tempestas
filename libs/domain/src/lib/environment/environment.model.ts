@@ -1,7 +1,7 @@
 /** A named instance of a site. Only production may touch real equipment; see docs/Safety.md. */
 export type EnvironmentName = string;
 
-/** Reserved, and what an unset name means, so boxes configured before environments are unchanged. */
+/** Reserved, and what an unset name means, so machines configured before environments are unchanged. */
 export const PRODUCTION_ENVIRONMENT: EnvironmentName = 'production';
 
 /** Lowercase letters, digits and hyphens, starting with a letter, at most 32 characters. */

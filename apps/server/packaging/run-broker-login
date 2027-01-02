@@ -56,7 +56,7 @@ write_status_document() {
   "request": $(encode_json_string "$request_id"),
   "action": $(encode_json_string "$action"),
   "kind": $(encode_json_string "$kind"),
-  "box": $(encode_json_string "$machine"),
+  "machine": $(encode_json_string "$machine"),
   "login": $(encode_json_string "$login"),
   "state": $(encode_json_string "$state"),
   "reason": $(encode_json_string "$reason"),
@@ -170,7 +170,7 @@ read_request() {
   IFS= read -r line <"$REQUEST_COPY_FILE" || true
   read -r requested_id requested_action requested_kind requested_machine extra <<<"$line"
   [ -z "${extra:-}" ] && [ "$line" = "$requested_id $requested_action $requested_kind $requested_machine" ] ||
-    refuse "The request is not '<request id> <make|replace|remove> <node|follower> <box>'."
+    refuse "The request is not '<request id> <make|replace|remove> <node|follower> <machine>'."
   [[ "$requested_id" =~ $REQUEST_ID_PATTERN ]] || refuse "The request id is not letters, digits and dashes."
   request_id="$requested_id"
   is_one_of "$requested_action" "${ACTIONS[@]}" || refuse "The action is not make, replace or remove."

@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import {
   MIRROR_SYNC_TIMER_LINK,
   MIRROR_SYNC_WATCHER_LINK,
-} from '@tempestas/box-upgrade';
+} from '@tempestas/machine-upgrade';
 import { ApiErrorCode } from '@tempestas/domain';
 import { FixedClock } from '../common/clock';
 import { SyncNowService } from './sync-now.service';
@@ -128,7 +128,7 @@ describe('SyncNowService', () => {
   });
 
   // A follower has no mirror; a request there would wait for a reader that never comes.
-  it('refuses plainly on a box with no mirror, and leaves nothing', () => {
+  it('refuses plainly on a machine with no mirror, and leaves nothing', () => {
     const missingFolder = join(mirrorFolder, 'no-mirror-here');
     const { service, noteSyncRequested } = makeService(missingFolder);
 
@@ -143,8 +143,8 @@ describe('SyncNowService', () => {
     expect(noteSyncRequested).not.toHaveBeenCalled();
   });
 
-  // A joining box installs a mirror of its own, but its apt reads the leader's, which that mirror never syncs.
-  it('refuses on a box whose apt reads another box’s mirror, though it runs one too, and leaves nothing', () => {
+  // A joining machine installs a mirror of its own, but its apt reads the leader's, which that mirror never syncs.
+  it('refuses on a machine whose apt reads another machine’s mirror, though it runs one too, and leaves nothing', () => {
     writeSource(LEADERS_MIRROR_URI);
     const { service, noteSyncRequested } = makeService();
 
@@ -193,7 +193,7 @@ describe('SyncNowService', () => {
     },
   );
 
-  it('refuses on a box with no tempestas apt source, and leaves nothing', () => {
+  it('refuses on a machine with no tempestas apt source, and leaves nothing', () => {
     rmSync(sourceFile());
     const { service } = makeService();
 
@@ -209,8 +209,8 @@ describe('SyncNowService', () => {
   it.each([
     ['loopback by name', 'http://localhost:8642/release/'],
     ['loopback over IPv6', 'http://[::1]:8642/release/'],
-    ['the box’s own name', `http://${hostname()}:8642/release/`],
-  ])('accepts a source on this box’s mirror by %s', (_description, uri) => {
+    ['the machine’s own name', `http://${hostname()}:8642/release/`],
+  ])('accepts a source on this machine’s mirror by %s', (_description, uri) => {
     writeSource(uri);
     const { service } = makeService();
 

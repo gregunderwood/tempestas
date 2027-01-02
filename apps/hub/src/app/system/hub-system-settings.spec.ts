@@ -3,7 +3,7 @@ import { HubConfigError } from '../config/hub-config';
 import { HubSystemSettings } from './hub-system-settings';
 
 describe('HubSystemSettings', () => {
-  it('upgrades through the box’s own unit unless its host says otherwise', () => {
+  it('upgrades through the machine’s own unit unless its host says otherwise', () => {
     expect(new HubSystemSettings(new ConfigService({})).upgrader).toBe(
       'tempestas-upgrade',
     );

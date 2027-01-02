@@ -19,7 +19,7 @@ const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
 const EXIT_INTERRUPTED = 130;
 
-const USAGE = `Usage: site-snapshot-command --source-box <box> --output <file.jsonl.gz> [--server-version <version>] [--days <n>]
+const USAGE = `Usage: site-snapshot-command --source-controller <controller> --output <file.jsonl.gz> [--server-version <version>] [--days <n>]
 
 Reads the database named by DATABASE_HOST, DATABASE_PORT, DATABASE_USER, DATABASE_PASSWORD and
 DATABASE_NAME in one read-only transaction, and writes a gzipped JSON Lines site snapshot.
@@ -45,7 +45,7 @@ async function main(): Promise<number> {
 // Written aside and renamed, so a snapshot cut short never looks like a finished one.
 async function writeSnapshotFile(
   source: DataSource,
-  { sourceBox, output, serverVersion, historyDays }: SnapshotArguments,
+  { sourceController, output, serverVersion, historyDays }: SnapshotArguments,
 ): Promise<void> {
   const partialFile = `${output}.partial`;
   const gzip = createGzip();
@@ -58,7 +58,12 @@ async function writeSnapshotFile(
   try {
     const end = await exportSiteSnapshot(
       source,
-      { sourceBox, serverVersion, historyDays, clock: new SystemClock() },
+      {
+        sourceController,
+        serverVersion,
+        historyDays,
+        clock: new SystemClock(),
+      },
       (lines) => writeWithBackpressure(gzip, `${lines.join('\n')}\n`),
     );
     gzip.end();

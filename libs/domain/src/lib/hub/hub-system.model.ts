@@ -1,6 +1,6 @@
 import type { ReleaseStatus } from '../system/release-status.model';
 
-/** Who installs a hub's releases: the box's own upgrade unit, or nuwa on a container host. */
+/** Who installs a hub's releases: the machine's own upgrade unit, or nuwa on a container host. */
 export const HUB_UPGRADERS = ['tempestas-upgrade', 'nuwa'] as const;
 
 export type HubUpgrader = (typeof HUB_UPGRADERS)[number];
@@ -20,6 +20,6 @@ export interface HubSystemStatus {
   blockers: string[];
   /** Null when no blocker is about a site, so looking at the sites again would clear nothing. */
   siteCheck: HubSiteCheck | null;
-  /** What else on the box an upgrade restarts; null when only the hub. */
+  /** What else on the machine an upgrade restarts; null when only the hub. */
   caution: string | null;
 }

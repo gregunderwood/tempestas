@@ -22,10 +22,10 @@ export function readLeaderName(
 ): string | null {
   const host = readHost(brokerUrl);
   if (!host || isIP(host) !== 0) return null;
-  const boxName = readBoxName(host);
+  const nameOnLan = readNameOnLan(host);
   const isThisMachine =
-    boxName === LOOPBACK_NAME || boxName === readBoxName(ownHostName);
-  return isThisMachine ? null : boxName;
+    nameOnLan === LOOPBACK_NAME || nameOnLan === readNameOnLan(ownHostName);
+  return isThisMachine ? null : nameOnLan;
 }
 
 // The host alone: the rest of the address can carry the broker's login.
@@ -34,6 +34,6 @@ function readHost(brokerUrl: string | undefined): string | null {
   return new URL(brokerUrl).hostname.replace(IPV6_BRACKETS, '');
 }
 
-function readBoxName(host: string): string {
+function readNameOnLan(host: string): string {
   return host.split('.')[0].toLowerCase();
 }

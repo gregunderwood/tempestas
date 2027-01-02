@@ -123,7 +123,7 @@ export const ROLLED_BACK_REASON =
 export const TAKEN_BACK_REASON =
   'The hub’s host did not take the request, so the hub took it back and nothing changed. Check that nuwa’s release request watcher is running on it, then press Upgrade again.';
 
-// In the words of the hub's BoxUpgradePath.
+// In the words of the hub's MachineUpgradePath.
 export const CONTROLLER_ON_MACHINE_CAUTION =
   'This machine also runs the controller, which the upgrade restarts with the hub. Its rules stop meanwhile, and an agent that waits longer than its dead-man puts its relays at their fail-safe levels. Relays on the controller’s own agent go to theirs while the agent restarts.';
 

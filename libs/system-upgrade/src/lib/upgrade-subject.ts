@@ -8,14 +8,14 @@ export interface UpgradeSubject {
   neverTakenReason: string;
 }
 
-const BOX_NEVER_TAKEN_REASON =
+const MACHINE_NEVER_TAKEN_REASON =
   'The upgrade unit never took the request, so nothing was installed. Check that tempestas-upgrade.path is running on this machine.';
 
 export const LEADER_UPGRADE_SUBJECT: UpgradeSubject = {
   packageName: 'tempestas-server',
   app: 'the server',
   installer: 'the upgrade unit',
-  neverTakenReason: BOX_NEVER_TAKEN_REASON,
+  neverTakenReason: MACHINE_NEVER_TAKEN_REASON,
 };
 
 export const PACKAGED_HUB_UPGRADE_SUBJECT: UpgradeSubject = {

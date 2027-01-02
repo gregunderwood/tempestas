@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { FollowedLeader, readLeaderName } from './followed-leader';
 
-const OWN_HOST_NAME = 'south-box';
+const OWN_HOST_NAME = 'south-controller';
 
 describe('readLeaderName', () => {
   it.each([
@@ -26,7 +26,7 @@ describe('readLeaderName', () => {
     'mqtt://[2001:db8::1]:1883',
     'mqtt://127.0.0.1:1883',
     'mqtt://localhost:1883',
-    'mqtt://south-box.local:1883',
+    'mqtt://south-controller.local:1883',
   ])('gives no name for %s', (brokerUrl) => {
     expect(readLeaderName(brokerUrl, OWN_HOST_NAME)).toBeNull();
   });

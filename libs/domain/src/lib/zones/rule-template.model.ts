@@ -32,7 +32,7 @@ export interface ZoneRuleChange {
   /** As it was stored, which may be a config the rules engine refused. */
   rulesConfigBefore: unknown;
   rulesConfigAfter: ZoneRulesConfig;
-  /** The address the request came from: the box has no sign-in to name a person by. */
+  /** The address the request came from: the machine has no sign-in to name a person by. */
   changedFrom: string;
   changedAt: string;
 }

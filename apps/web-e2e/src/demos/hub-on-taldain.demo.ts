@@ -4,12 +4,12 @@ import { caption, click, emphasis, scene, waitFor } from 'ptah/walkthrough';
 import {
   demo,
   readOwnerHubSessionFile,
-  readTunnelledBoxName,
+  readTunnelledMachineName,
   requireOwnerHubSession,
   skipUnlessTunnelled,
 } from '../support/demo';
 
-const SITE_SLUG = readTunnelledBoxName();
+const SITE_SLUG = readTunnelledMachineName();
 // Named by its file, since a demo never spells out a host name.
 const DEMO_NAME = basename(__filename, '.demo.ts');
 const HUB_PORT = 7100;

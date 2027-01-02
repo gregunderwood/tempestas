@@ -17,7 +17,7 @@ import {
   type RulesCycle,
   type SystemStatus,
   type UnsentSystemStatus,
-  type WaitingBoxesChanged,
+  type WaitingMachinesChanged,
   type Zone,
 } from '@tempestas/domain';
 import { Clock } from '../common/clock';
@@ -84,9 +84,9 @@ export class RealtimeGateway
     this.emit(REALTIME_EVENTS.calibrationChanged, changed);
   }
 
-  // Not cached either: GET /api/boxes is authoritative.
-  publishWaitingBoxes(changed: WaitingBoxesChanged): void {
-    this.emit(REALTIME_EVENTS.waitingBoxesChanged, changed);
+  // Not cached either: GET /api/machines is authoritative.
+  publishWaitingMachines(changed: WaitingMachinesChanged): void {
+    this.emit(REALTIME_EVENTS.waitingMachinesChanged, changed);
   }
 
   publishSystemStatus(status: UnsentSystemStatus): void {

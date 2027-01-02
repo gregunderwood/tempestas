@@ -214,7 +214,9 @@ synchronize: true,   // ❌ never, in any config, for any reason
   generate the _difference from stale_, which is a migration that fails for the next person.
 - **Expand-contract, once anything is deployed.** Without it, "roll back the image" is a lie —
   the previous image still has to run against the migrated schema. Add the column, deploy, backfill,
-  then remove the old one in a later migration.
+  then remove the old one in a later migration. A renamed table leaves a view under its old name, as
+  [`waiting_boxes`](Database.md#waiting_machines) is; Postgres takes reads and writes through one that
+  only names the table's columns.
 - **`pg_dump` before migrations on the Pi.** `tempestas-backup.service` does it; never skip it.
 - **Enum changes are not free.** TypeORM rewrites the type, which on a large table is a table
   rewrite. `sensor_readings` will be the one that hurts.

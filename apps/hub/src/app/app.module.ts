@@ -23,7 +23,7 @@ import { SameOriginGuard } from './auth/same-origin.guard';
 import { ENVIRONMENT_FILES } from './common/process-settings';
 import { TLS_ALLOWED_PATH } from './proxy/tls-allowed.controller';
 
-// Beside hub/ in the package, so a box needs no web server in front of the hub.
+// Beside hub/ in the package, so a machine needs no web server in front of the hub.
 const HUB_WEB_DIRECTORY = join(__dirname, '..', 'hub-web');
 
 // The hub faces the internet, so it is tighter than the LAN server's runaway-client limit.
