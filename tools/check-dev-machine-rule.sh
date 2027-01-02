@@ -15,6 +15,7 @@ readonly HAND_DEPLOYED_OPTION="--hand-deployed"
 readonly HAND_DEPLOYED_CONTROLLER="elantris"
 readonly TUNNEL_SCRIPT="tools/demo-machine/record-through-hub-tunnel.sh"
 readonly TUNNELLED_MACHINE_VARIABLE="TEMPESTAS_DEMO_TUNNEL_MACHINE"
+readonly RETIRED_TUNNELLED_MACHINE_VARIABLE="TEMPESTAS_DEMO_TUNNEL_BOX"
 readonly ASK_PTAH_IF_LOOPBACK="import(require('node:url').pathToFileURL(require.resolve('ptah/config')).href).then((config) => process.exit(config.isLoopbackName(process.argv[1]) ? 0 : 1))"
 readonly FAKE_SSH_MARK="the purge reached ssh"
 FAKE_SSH_FOLDER=""
@@ -96,6 +97,8 @@ check_loopback_dev_machine() {
     failures=$((failures + 1))
   expect_refused "$host tunnelled to $production_machine" PTAH_BOX_URL="$address" \
     "$TUNNELLED_MACHINE_VARIABLE=$production_machine" || failures=$((failures + 1))
+  expect_refused "$host tunnelled to $remote_machine given only as $RETIRED_TUNNELLED_MACHINE_VARIABLE" PTAH_BOX_URL="$address" \
+    "$RETIRED_TUNNELLED_MACHINE_VARIABLE=$remote_machine" || failures=$((failures + 1))
   expect_listed "$host tunnelled to $remote_machine" PTAH_BOX_URL="$address" \
     "$TUNNELLED_MACHINE_VARIABLE=$remote_machine" || failures=$((failures + 1))
   expect_refused_before_ssh "$PURGE_SCRIPT" "$PURGE_REFUSAL_MARK" "$host" || failures=$((failures + 1))
@@ -112,7 +115,7 @@ machine_address() {
 }
 
 list_demos_with() {
-  env -u PTAH_BOX_URL -u DEMO_BOX_URL -u "$TUNNELLED_MACHINE_VARIABLE" "$@" \
+  env -u PTAH_BOX_URL -u DEMO_BOX_URL -u "$TUNNELLED_MACHINE_VARIABLE" -u "$RETIRED_TUNNELLED_MACHINE_VARIABLE" "$@" \
     tools/with-ptah.sh npx playwright test -c "$DEMO_CONFIG" --list 2>&1
 }
 
