@@ -27,7 +27,7 @@ const FAILURES = [
   {
     happens: 'An agent loses its controller',
     response:
-      'The controller is the computer that runs tempestas and its rules. An agent is a computer, such as a Pi or a Pico, that reads sensors and works relays. When an agent is cut off from its controller, its relays stay as they are for a set time, from 30 seconds to 15 minutes when you set it in the web app. Then each goes to the safe position you chose for it. For a frost heater, that can be on.',
+      'Its relays stay as they are for a set time. Then each goes to the safe position you chose for it. For a frost heater, that can be on. On a Raspberry Pi set up from the web app, you choose that time there, from 30 seconds to 15 minutes; until you do, it is 30 seconds. For a Pico, you set it on the Pico itself.',
   },
   {
     happens: 'An agent drops off the network',
@@ -95,6 +95,7 @@ const FAILURES = [
         <h2>See what it sees, and what it did</h2>
         <p>
           The dashboard runs in a browser on your own network. Each zone shows its readings and what its rules decided.
+          A controller is the computer that runs the rules. Agents are the computers that read the sensors and work the relays.
         </p>
         <Image
           class="screen"
@@ -150,15 +151,18 @@ const FAILURES = [
             <li>Relays wired to a machine’s pins</li>
           </ul>
         </div>
-        <Image
-          class="screen"
-          src={zones}
-          alt="The zones page: a greenhouse and a pumphouse side by side, each with its last 24 hours, its sensors and what each rule decided."
-          widths={[480, 900, 1600]}
-          sizes="(min-width: 60rem) 40rem, 92vw"
-          loading="eager"
-          decoding="sync"
-        />
+        <div>
+          <Image
+            class="screen"
+            src={zones}
+            alt="The zones page: a greenhouse and a pumphouse side by side, each with its last 24 hours, its sensors and what each rule decided."
+            widths={[480, 900, 1600]}
+            sizes="(min-width: 60rem) 40rem, 92vw"
+            loading="eager"
+            decoding="sync"
+          />
+          <p class="note">Shown on the built-in simulator, not a real greenhouse.</p>
+        </div>
       </section>
 
       <section class="section band status">
