@@ -16,10 +16,11 @@ run it:
 2. **Capture**, before review: `ptah:open-pr` runs the tool for each planned item, which posts it
    on the PR. A planned item that was not captured is named in the PR body with the reason.
 3. **Review**: `ptah:review-round` checks the evidence against the plan, in rated rounds.
-4. **Present**, after review: `ptah:present` builds a deck from the plan and the evidence and puts
-   its link in the PR's description.
+4. **Present**, after review: `ptah:present` builds one page, a short spoken lesson with the
+   reviewer's proof below it, and puts its link in the PR's description. A new plan says what its
+   lesson teaches, or why there is none.
 
-The evidence kinds, the plan format, the manifest, every `ptah` command and the deck are
+The evidence kinds, the plan format, the manifest, every `ptah` command and the presentation are
 described in the plugin's showcase reference, `plugins/ptah/reference/showcase.md` in ptah. This
 file covers only what is tempestas's own: the adapter, the app the tools start, the walkthroughs'
 page parts, the demos, and the scenario comparison.
@@ -31,10 +32,10 @@ page parts, the demos, and the scenario comparison.
   machine with `claude plugin install ptah@ptah --scope project`; the marketplace is the
   `gregunderwood/ptah` repo.
 - **The tools** are installed once per machine, never as a dependency of this repo:
-  `npm install -g github:gregunderwood/ptah#v0.10.0`, which puts `ptah` on your `PATH`. ptah
+  `npm install -g github:gregunderwood/ptah#v0.11.0`, which puts `ptah` on your `PATH`. ptah
   stays out of CI, so no workflow installs or runs it. Run it as `ptah`, not `npx ptah`: without
   the global install, `npx` fetches an unrelated package of that name.
-- **Both are pinned to the same ptah release**, `v0.10.0`: the tools by the tag you install, and the
+- **Both are pinned to the same ptah release**, `v0.11.0`: the tools by the tag you install, and the
   marketplace by its `ref`, so the skills a session loads and the tools they run always agree. When
   the pin moves, move both in a PR of their own. On that PR's branch, `ptah upgrade <tag>` lists
   what would move, and `--apply` moves it: the tools, your own plugin and its pin in
@@ -51,9 +52,11 @@ page parts, the demos, and the scenario comparison.
   local gate.
 - **Narration is spoken by a free voice.** `narration.provider` in `ptah.config.json` is `auto`,
   which uses a voice the machine can run itself and never a paid one. `ptah voice setup` installs
-  that voice, Chatterbox, once per machine, and `ptah voice check` says whether it can run. Where
+  that voice, Chatterbox, once per machine, and `ptah voice check` says whether it can run. With
+  `--host <ssh host>` it is installed on a machine with an NVIDIA card instead, which voices far
+  faster; that setting belongs to your machine, never to this repo. Where
   it cannot, walkthrough and terminal videos and `--local` renders are silent and say so, but
-  publishing a deck, reel or demo fails. `auto` also refuses more than 20 minutes of voicing, about
+  publishing a lesson, reel or demo fails. `auto` also refuses more than 20 minutes of voicing, about
   4 minutes of speech, which the full-install demo is likely to pass. Put
   `PTAH_NARRATION_PROVIDER=chatterbox` before the command to voice it with no limit.
 - **Change the process in ptah, never here.** A fix to a skill or a capture tool is a ptah issue and
@@ -364,10 +367,11 @@ names each chapter's card, narration and clips:
 
 ```bash
 ptah demo --local install   # join it into dist/showcase/demos/install/ and upload nothing
-ptah demo install           # join it and publish its player under the PR media root
+ptah demo install           # join it and publish its player in the demos' own folder
 ```
 
-The published copy expires with the PR media, after 180 days; publishing it again renews it.
+The published copy stays until `ptah demo --remove install` takes it down. Publishing needs the media
+stack deployed with ptah v0.11.0 or later; until then `ptah demo` stops and says so.
 
 The whole install, from the first controller to the last machine joined, is the demo file
 [../apps/web-e2e/src/demos/full-install.demo.json](../apps/web-e2e/src/demos/full-install.demo.json).
