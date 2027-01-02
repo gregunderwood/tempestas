@@ -2,7 +2,7 @@
 # tools/verify-release.sh <release folder> [public key or keyring]
 # Checks SHA256SUMS against the release key, then every file it lists, and refuses a package it does not list;
 # a release with an apt index has its InRelease, Packages and every package checked against each other too.
-# Runs on a box with only gpgv and coreutils, copied there alone, so it sources nothing from tools/lib.
+# Runs on a machine with only gpgv and coreutils, copied there alone, so it sources nothing from tools/lib.
 
 set -euo pipefail
 shopt -s inherit_errexit

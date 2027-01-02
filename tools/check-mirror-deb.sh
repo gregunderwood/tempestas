@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-mirror-deb.sh <tempestas-mirror .deb> <tempestas-archive-keyring .deb>
-# Installs the mirror on bookworm under systemd beside a stand-in for GitHub, then proves bookworm and trixie boxes with
+# Installs the mirror on bookworm under systemd beside a stand-in for GitHub, then proves bookworm and trixie machines with
 # no route out install, upgrade and go back with apt from it, refuse a mirror serving a tampered file, and that the
 # mirror refuses a release the key did not sign; then serves a bench build, and takes the package through being turned
 # off, removed and purged, and proves Sync now starts only the sync, from a request root checks. It also serves the join
@@ -17,7 +17,7 @@ CHECK_NAME="tempestas-mirror-check-$$"
 NETWORK="$CHECK_NAME-lan"
 MIRROR_CONTAINER="$CHECK_NAME-mirror"
 MIRROR_RELEASE=bookworm
-BOX_RELEASES=(bookworm trixie)
+MACHINE_RELEASES=(bookworm trixie)
 # Not the default, so the check shows the units read /etc/default/tempestas-mirror.
 MIRROR_PORT=8643
 FAKE_GITHUB_PORT=8700
@@ -128,7 +128,7 @@ read_last_refusal() {
   in_mirror "journalctl -u tempestas-mirror-sync --no-pager -o cat | grep REFUSED | tail -n 1"
 }
 
-# Over HTTP, as a box reads it beside the release.
+# Over HTTP, as a machine reads it beside the release.
 read_served_record() {
   local file_name="$1" field="$2"
   in_mirror "python3 -c \"import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:$MIRROR_PORT/$file_name'))['$field'])\""
@@ -156,7 +156,7 @@ read_last_sync_request_line() {
   in_mirror "sleep 1; journalctl -u $SYNC_REQUEST_UNIT --no-pager -o cat | grep -E '^(REFUSED|Sync now)' | tail -n 1"
 }
 
-# Online only long enough to install what it needs, then on the LAN alone, as a box with no route to GitHub.
+# Online only long enough to install what it needs, then on the LAN alone, as a machine with no route to GitHub.
 start_on_lan_only() {
   local container="$1" debian_release="$2" setup="$3"
   docker run -d --name "$container" --volume "$WORK:$CHECK_FOLDER:ro" "debian:$debian_release" sleep infinity >/dev/null
@@ -230,22 +230,22 @@ check_join_command() {
   in_mirror "rm -r /etc/tempestas"
 }
 
-start_box() {
+start_machine() {
   local debian_release="$1" container="$CHECK_NAME-$1"
   start_on_lan_only "$container" "$debian_release" "rm -f /etc/apt/sources.list.d/* /etc/apt/sources.list
     install -m 0644 $CHECK_FOLDER/keyring.gpg /usr/share/keyrings/tempestas-archive-keyring.gpg
     install -m 0644 $CHECK_FOLDER/tempestas.sources /etc/apt/sources.list.d/tempestas.sources"
   if docker exec "$container" timeout 5 bash -c 'exec 3<>/dev/tcp/github.com/443' 2>/dev/null; then
-    fail "the $debian_release box can reach GitHub"
+    fail "the $debian_release machine can reach GitHub"
   fi
 }
 
-on_box() {
+on_machine() {
   docker exec "$CHECK_NAME-$1" bash -euo pipefail -c "export DEBIAN_FRONTEND=noninteractive; $2"
 }
 
 read_installed_version() {
-  on_box "$1" "dpkg-query -W -f '\${Version}' $PROBE_PACKAGE"
+  on_machine "$1" "dpkg-query -W -f '\${Version}' $PROBE_PACKAGE"
 }
 
 expect_installed() {
@@ -256,7 +256,7 @@ expect_installed() {
 
 expect_apt_refuses() {
   local debian_release="$1" command="$2" tampering="$3" refusal
-  if refusal="$(on_box "$debian_release" "$command" 2>&1)"; then
+  if refusal="$(on_machine "$debian_release" "$command" 2>&1)"; then
     fail "$debian_release took a mirror serving $tampering"
   fi
   echo "    $debian_release refused it: $(grep -m 1 -E '^(E|W):' <<<"$refusal" | cut -c 1-140)"
@@ -265,20 +265,20 @@ expect_apt_refuses() {
 check_install_upgrade_and_going_back() {
   local debian_release
   say "Installing, upgrading and going back with apt, with no route to GitHub"
-  for debian_release in "${BOX_RELEASES[@]}"; do
-    start_box "$debian_release"
+  for debian_release in "${MACHINE_RELEASES[@]}"; do
+    start_machine "$debian_release"
   done
   sync_mirror
-  for debian_release in "${BOX_RELEASES[@]}"; do
-    on_box "$debian_release" "apt-get update -qq && apt-get install -y -qq $PROBE_PACKAGE >/dev/null"
+  for debian_release in "${MACHINE_RELEASES[@]}"; do
+    on_machine "$debian_release" "apt-get update -qq && apt-get install -y -qq $PROBE_PACKAGE >/dev/null"
     expect_installed "$debian_release" 9.0.0
   done
-  echo "  Both boxes install 9.0.0 from the mirror and cannot reach GitHub"
+  echo "  Both machines install 9.0.0 from the mirror and cannot reach GitHub"
 
   list_releases v9.0.1 v9.0.0
   sync_mirror
-  for debian_release in "${BOX_RELEASES[@]}"; do
-    on_box "$debian_release" "apt-get update -qq && apt-get upgrade -y -qq >/dev/null"
+  for debian_release in "${MACHINE_RELEASES[@]}"; do
+    on_machine "$debian_release" "apt-get update -qq && apt-get upgrade -y -qq >/dev/null"
     expect_installed "$debian_release" 9.0.1
   done
   echo "  Both upgrade to 9.0.1 with apt-get upgrade"
@@ -288,10 +288,10 @@ check_install_upgrade_and_going_back() {
   echo "  It serves sync-status.json, synced at $LAST_GOOD_SYNC, and v9.0.1's release-notes.json beside the release"
 
   in_mirror "pkill -f 'http.server --bind 127.0.0.1'"
-  for debian_release in "${BOX_RELEASES[@]}"; do
-    on_box "$debian_release" "apt-get install -y -qq --allow-downgrades $PROBE_PACKAGE=9.0.0 >/dev/null"
+  for debian_release in "${MACHINE_RELEASES[@]}"; do
+    on_machine "$debian_release" "apt-get install -y -qq --allow-downgrades $PROBE_PACKAGE=9.0.0 >/dev/null"
     expect_installed "$debian_release" 9.0.0
-    on_box "$debian_release" "apt-get upgrade -y -qq >/dev/null"
+    on_machine "$debian_release" "apt-get upgrade -y -qq >/dev/null"
   done
   echo "  With GitHub gone, both go back to 9.0.0 and up again, from what the mirror kept"
 }
@@ -309,14 +309,14 @@ check_tampered_mirror_is_refused() {
   say "Refusing a mirror that serves a tampered file"
   in_mirror "cp -a $(find_served_release)/. /tmp/served-original/
     sed -i '0,/^Version: 9.0.1/s//Version: 9.0.2/' $(find_served_release)/Packages"
-  for release in "${BOX_RELEASES[@]}"; do
+  for release in "${MACHINE_RELEASES[@]}"; do
     expect_apt_refuses "$release" "rm -rf /var/lib/apt/lists/* && apt-get update -qq" "a changed Packages"
   done
   restore_served_files
 
   in_mirror "cp -a $(find_served_release)/. /tmp/served-original/
     rm $(find_served_release)/InRelease && cp $CHECK_FOLDER/InRelease-other-key $(find_served_release)/InRelease"
-  for release in "${BOX_RELEASES[@]}"; do
+  for release in "${MACHINE_RELEASES[@]}"; do
     expect_apt_refuses "$release" "apt-get update -qq" "an InRelease signed by another key"
   done
   restore_served_files
@@ -326,8 +326,8 @@ check_tampered_mirror_is_refused() {
     cp \$package /tmp/changed.deb && rm \$package
     python3 -c 'import sys; path = sys.argv[1]; changed = bytearray(open(path, \"rb\").read()); changed[-1] ^= 1; open(path, \"wb\").write(changed)' /tmp/changed.deb
     install -m 0644 -o tempestas-mirror -g tempestas-mirror /tmp/changed.deb \$package"
-  for release in "${BOX_RELEASES[@]}"; do
-    on_box "$release" "apt-get update -qq && apt-get clean"
+  for release in "${MACHINE_RELEASES[@]}"; do
+    on_machine "$release" "apt-get update -qq && apt-get clean"
     expect_apt_refuses "$release" "apt-get install -y -qq --allow-downgrades $PROBE_PACKAGE=9.0.0" "a changed package"
     expect_installed "$release" 9.0.1
   done
@@ -405,15 +405,15 @@ check_sync_now() {
 }
 
 check_bench_builds() {
-  say "Serving a branch build to a bench box"
+  say "Serving a branch build to a bench machine"
   if in_mirror "tempestas-mirror add-bench-builds $CHECK_FOLDER/bench/${PROBE_PACKAGE}_9.0.2~dev_all.deb" 2>/dev/null; then
     fail "root added a bench build to the folder the HTTP server owns"
   fi
   in_mirror "runuser -u tempestas-mirror -- tempestas-mirror add-bench-builds $CHECK_FOLDER/bench/${PROBE_PACKAGE}_9.0.2~dev_all.deb >/dev/null"
-  on_box trixie "install -m 0644 $CHECK_FOLDER/tempestas-bench.sources /etc/apt/sources.list.d/
+  on_machine trixie "install -m 0644 $CHECK_FOLDER/tempestas-bench.sources /etc/apt/sources.list.d/
     apt-get update -qq && apt-get install -y -qq $PROBE_PACKAGE=9.0.2~dev >/dev/null"
   expect_installed trixie 9.0.2~dev
-  echo "  Refused as root; as the mirror's user, a bench box with the bench source installs 9.0.2~dev"
+  echo "  Refused as root; as the mirror's user, a bench machine with the bench source installs 9.0.2~dev"
 }
 
 require_sync_now_watcher() {
@@ -532,4 +532,4 @@ check_sync_now
 check_bench_builds
 check_turning_off_removing_and_purging
 check_sync_now_from_a_hub
-echo "$(basename "$MIRROR_PACKAGE_FILE") mirrors signed releases to boxes with no route to GitHub, and every tampering is refused"
+echo "$(basename "$MIRROR_PACKAGE_FILE") mirrors signed releases to machines with no route to GitHub, and every tampering is refused"

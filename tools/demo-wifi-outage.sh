@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# tools/demo-wifi-outage.sh <dev box>
-# Breaks a dev box's WiFi twice on purpose, first by forcing the connection down and then by unloading the WiFi
-# driver, waits for the box to come back by itself each time, and prints what its network watchdog did.
+# tools/demo-wifi-outage.sh <dev machine>
+# Breaks a dev machine's WiFi twice on purpose, first by forcing the connection down and then by unloading the WiFi
+# driver, waits for the machine to come back by itself each time, and prints what its network watchdog did.
 
 set -euo pipefail
 shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-USAGE="Usage: tools/demo-wifi-outage.sh <dev box>"
+USAGE="Usage: tools/demo-wifi-outage.sh <dev machine>"
 HOST="${1:?$USAGE}"
 ADAPTER_FILE="$HERE/ptah.config.json"
 SSH_OPTIONS=(-o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=2)
@@ -22,9 +22,9 @@ WATCHDOG_UNIT=tempestas-network-watchdog.service
 
 source "$HERE/tools/lib/console.sh"
 
-require_dev_box() {
+require_dev_machine() {
   if ! jq -e --arg host "$HOST" '.demos.devBoxes // [] | index($host)' "$ADAPTER_FILE" >/dev/null; then
-    echo "$HOST is not a demo dev box in ptah.config.json, and this demo takes its network down." >&2
+    echo "$HOST is not a demo dev machine in ptah.config.json, and this demo takes its network down." >&2
     exit 1
   fi
 }
@@ -37,7 +37,7 @@ is_host_reachable() {
   on_host true >/dev/null 2>&1
 }
 
-read_box_identity() {
+read_machine_identity() {
   on_host "cat /proc/sys/kernel/random/boot_id; systemctl show --property=ActiveEnterTimestamp --value $AGENT_UNIT"
 }
 
@@ -104,19 +104,19 @@ show_what_the_watchdog_did() {
 }
 
 expect_same_boot_and_agent() {
-  say "The box did not reboot, and the agent kept running"
-  if [ "$(read_box_identity)" != "$1" ]; then
+  say "The machine did not reboot, and the agent kept running"
+  if [ "$(read_machine_identity)" != "$1" ]; then
     echo "$HOST rebooted or its agent restarted during the outages." >&2
     exit 1
   fi
   echo "  Same boot, and $AGENT_UNIT has run since $(sed -n 2p <<<"$1")."
 }
 
-require_dev_box
+require_dev_machine
 START_TIME="$(on_host "date '+%Y-%m-%d %H:%M:%S'")"
-BOX_IDENTITY="$(read_box_identity)"
+MACHINE_IDENTITY="$(read_machine_identity)"
 show_before
 run_outage "the WiFi connection is forced down" "nmcli device disconnect wlan0"
 run_outage "the WiFi driver is unloaded" "modprobe -r brcmfmac_cyw brcmfmac"
 show_what_the_watchdog_did "$START_TIME"
-expect_same_boot_and_agent "$BOX_IDENTITY"
+expect_same_boot_and_agent "$MACHINE_IDENTITY"

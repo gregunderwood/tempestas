@@ -10,7 +10,7 @@ shopt -s inherit_errexit
 readonly USAGE="Usage: tools/board-settings-bench.sh"
 readonly REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly DEBIAN_RELEASE=trixie
-readonly BOX="tempestas-board-settings-bench-$$"
+readonly AGENT="tempestas-board-settings-bench-$$"
 readonly SHARED_FOLDER=/srv/bench
 readonly BOOT_FOLDER=/boot/firmware
 readonly BOOT_FILE="$BOOT_FOLDER/config.txt"
@@ -48,7 +48,7 @@ main() {
   trap tear_down EXIT
 
   build_packages
-  start_box
+  start_agent_machine
   mount_stand_in_boot_partition
   install_agent
   show_boot_file_unchanged "Installing the package and starting the agent"
@@ -74,34 +74,34 @@ build_packages() {
   chmod -R a+rX "$SHARE"
 }
 
-start_box() {
+start_agent_machine() {
   say "Starting a throwaway Debian $DEBIAN_RELEASE under systemd"
   build_systemd_image "$DEBIAN_RELEASE"
-  boot_systemd_container "$BOX" "$DEBIAN_RELEASE" "$SHARE" "$SHARED_FOLDER"
-  on_box "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mosquitto dosfstools >/dev/null 2>&1
+  boot_systemd_container "$AGENT" "$DEBIAN_RELEASE" "$SHARE" "$SHARED_FOLDER"
+  on_agent "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq mosquitto dosfstools >/dev/null 2>&1
     systemctl start mosquitto"
 }
 
 mount_stand_in_boot_partition() {
-  on_box "mkdir -p $BOOT_FOLDER"
-  if mount_vfat_on_box; then
+  on_agent "mkdir -p $BOOT_FOLDER"
+  if mount_vfat_on_agent; then
     echo "  $BOOT_FOLDER is a FAT file system, as on a Pi's card"
   else
-    on_box "mount -t tmpfs tmpfs $BOOT_FOLDER"
+    on_agent "mount -t tmpfs tmpfs $BOOT_FOLDER"
     echo "  $BOOT_FOLDER is a tmpfs: this machine gave the container no loop device for a FAT one"
   fi
-  on_box "cp $ORIGINAL_BOOT_FILE $BOOT_FILE"
+  on_agent "cp $ORIGINAL_BOOT_FILE $BOOT_FILE"
 }
 
-mount_vfat_on_box() {
-  on_box "truncate -s 16M /root/boot.img && mkfs.vfat /root/boot.img >/dev/null
+mount_vfat_on_agent() {
+  on_agent "truncate -s 16M /root/boot.img && mkfs.vfat /root/boot.img >/dev/null
     device=\$(losetup --find)
     [ -e \"\$device\" ] || mknod \"\$device\" b 7 \"\${device#/dev/loop}\"
     mount -t vfat -o loop /root/boot.img $BOOT_FOLDER" >/dev/null 2>&1
 }
 
 install_agent() {
-  on_box "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $SHARED_FOLDER/*.deb >/dev/null 2>&1
+  on_agent "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $SHARED_FOLDER/*.deb >/dev/null 2>&1
     printf '%s\n' TEMPESTAS_NODE_ID=$NODE_ID MQTT_URL=mqtt://127.0.0.1:1883 >/etc/tempestas/agent.env
     chmod 0600 /etc/tempestas/agent.env
     systemctl restart tempestas-agent"
@@ -110,7 +110,7 @@ install_agent() {
 
 start_agent_on_stand_in_lines() {
   say "Giving the agent simulated relay lines, and the helper a stand-in for the reboot"
-  on_box "mkdir -p /etc/systemd/system/tempestas-agent.service.d /etc/systemd/system/$HELPER_UNIT.d
+  on_agent "mkdir -p /etc/systemd/system/tempestas-agent.service.d /etc/systemd/system/$HELPER_UNIT.d
     cat >/etc/systemd/system/tempestas-agent.service.d/bench.conf <<'UNIT'
 [Service]
 ExecStart=
@@ -123,7 +123,7 @@ UNIT
     systemctl daemon-reload
     systemctl restart tempestas-agent"
   wait_until "the agent is running" "systemctl is-active --quiet tempestas-agent"
-  on_box "systemctl show --property User tempestas-agent" | sed 's/^/  tempestas-agent runs as /'
+  on_agent "systemctl show --property User tempestas-agent" | sed 's/^/  tempestas-agent runs as /'
   wait_for_the_agent_to_connect
 }
 
@@ -148,7 +148,7 @@ send_one_wire_and_two_relays() {
   show_difference
   require_only_an_addition
   echo "  Every byte that was there still is, and $FIRST_BACKUP is the file as it was"
-  on_box "ls -l $BOOT_FOLDER" | sed 's/^/  /'
+  on_agent "ls -l $BOOT_FOLDER" | sed 's/^/  /'
   wait_until "the agent restarted into the settings" \
     "journalctl -u tempestas-agent | grep -q 'starting from the leader.s settings saved in'"
   show_reported_board
@@ -163,7 +163,7 @@ send_another_dead_man_alone() {
   print_answer
   [[ "$(read_answer .accepted)" == true ]] || fail "the agent refused the dead-man"
   wait_until "the helper has answered" "grep -q bench-dead-man /var/lib/tempestas-board/write-status.json"
-  on_box "cat /var/lib/tempestas-board/write-status.json" | jq -r '"  helper: \(.state)"'
+  on_agent "cat /var/lib/tempestas-board/write-status.json" | jq -r '"  helper: \(.state)"'
   [[ "$(describe_boot_folder)" == "$folder_before" ]] || fail "a new dead-man alone wrote to $BOOT_FOLDER"
   echo "  A new dead-man alone changed no file, backup or time in $BOOT_FOLDER"
   wait_until "the agent runs the new dead-man" "grep -q '\"leader_deadman_s\": $LONGEST_DEAD_MAN_S' $SAVED_SETTINGS"
@@ -173,16 +173,16 @@ send_another_dead_man_alone() {
 
 # systemd allows five starts in 300 s, and this run needs more.
 forget_the_starts_so_far() {
-  on_box "systemctl reset-failed tempestas-agent"
+  on_agent "systemctl reset-failed tempestas-agent"
 }
 
 describe_boot_folder() {
-  on_box "cd $BOOT_FOLDER && stat -c '%n %s %i %Y' * && sha256sum *"
+  on_agent "cd $BOOT_FOLDER && stat -c '%n %s %i %Y' * && sha256sum *"
 }
 
 require_only_an_addition() {
-  on_box "cmp $FIRST_BACKUP $ORIGINAL_BOOT_FILE" || fail "the backup is not the file as it was"
-  on_box "head -c \$(stat -c %s $ORIGINAL_BOOT_FILE) $BOOT_FILE | cmp - $ORIGINAL_BOOT_FILE" ||
+  on_agent "cmp $FIRST_BACKUP $ORIGINAL_BOOT_FILE" || fail "the backup is not the file as it was"
+  on_agent "head -c \$(stat -c %s $ORIGINAL_BOOT_FILE) $BOOT_FILE | cmp - $ORIGINAL_BOOT_FILE" ||
     fail "the helper changed something that was already in the boot file"
 }
 
@@ -191,9 +191,9 @@ show_reported_board() {
   heartbeat
   echo "  What the node now reports to its leader:"
   # Asked for as a restarted leader does, so the answer is the hello of now.
-  on_box "mosquitto_sub -t '$NODE_ROOT/hello' -C 1 -W $ANSWER_WAIT_S >/tmp/hello.json & sleep 1
+  on_agent "mosquitto_sub -t '$NODE_ROOT/hello' -C 1 -W $ANSWER_WAIT_S >/tmp/hello.json & sleep 1
     mosquitto_pub -t tempestas/v1/server/hello-request -q 1 -m '$(build_hello_request)'; wait"
-  on_box "cat /tmp/hello.json" |
+  on_agent "cat /tmp/hello.json" |
     jq -c '{deadManS} + (.board | {isRebootNeeded, bootLevels, nextBootLevels, isWriting, takesReboot, problem})' | sed 's/^/    /'
 }
 
@@ -210,7 +210,7 @@ try_as_the_agents_user() {
 
 try_as_agent() {
   local attempt="$1" command="$2"
-  if on_box "runuser -u tempestas -- sh -c \"$command\"" >/dev/null 2>&1; then
+  if on_agent "runuser -u tempestas -- sh -c \"$command\"" >/dev/null 2>&1; then
     fail "the agent's user could $attempt"
   fi
   echo "  refused: $attempt"
@@ -220,7 +220,7 @@ try_as_agent() {
 forge_the_saved_settings() {
   say "The saved settings are rewritten behind the agent's back, with a line this board cannot have"
   keep_boot_file
-  on_box "python3 - <<'PYTHON'
+  on_agent "python3 - <<'PYTHON'
 import json
 from pathlib import Path
 saved = Path('$SAVED_SETTINGS')
@@ -231,7 +231,7 @@ saved.write_text(json.dumps(settings))
 PYTHON
     runuser -u tempestas -- sh -c 'echo bench-dead-man >$REQUESTS_FOLDER/write'"
   wait_until "the helper has refused" "grep -q refused /var/lib/tempestas-board/write-status.json"
-  on_box "cat /var/lib/tempestas-board/write-status.json" | jq -r '"\(.state): \(.reason)"' | sed 's/^/  helper: /'
+  on_agent "cat /var/lib/tempestas-board/write-status.json" | jq -r '"\(.state): \(.reason)"' | sed 's/^/  helper: /'
   require_boot_file_kept "A forged configuration"
 }
 
@@ -243,17 +243,17 @@ order_a_reboot_every_wrong_way() {
   send_reboot_order bench-expired "$LEADER" '-1 minute'
   send_reboot_order bench-stranger another-controller '+1 minute'
   sleep "$SETTLE_S"
-  on_box "journalctl -u tempestas-agent --no-pager -o cat | grep -i reboot || true" | sed 's/^/  agent: /'
+  on_agent "journalctl -u tempestas-agent --no-pager -o cat | grep -i reboot || true" | sed 's/^/  agent: /'
   require_reboots 0
 }
 
 # Only a subscriber that comes later is told a message was retained.
 leave_a_retained_order_for_the_agent_to_find() {
-  on_box "systemctl stop tempestas-agent"
+  on_agent "systemctl stop tempestas-agent"
   send_reboot_order bench-retained "$LEADER" '+1 minute' --retain
-  on_box "systemctl start tempestas-agent"
+  on_agent "systemctl start tempestas-agent"
   wait_for_the_agent_to_connect
-  on_box "mosquitto_pub -t '$NODE_ROOT/reboot' -r -n"
+  on_agent "mosquitto_pub -t '$NODE_ROOT/reboot' -r -n"
 }
 
 order_a_reboot_twice() {
@@ -262,19 +262,19 @@ order_a_reboot_twice() {
   send_reboot_order bench-reboot "$LEADER" '+1 minute'
   send_reboot_order bench-reboot "$LEADER" '+1 minute'
   wait_until "the helper has run the stand-in" "[ \$($(count_reboots_command)) -ge 1 ]"
-  on_box "systemctl restart tempestas-agent"
+  on_agent "systemctl restart tempestas-agent"
   wait_for_the_agent_to_connect
   heartbeat
   send_reboot_order bench-reboot "$LEADER" '+1 minute'
   sleep "$SETTLE_S"
-  on_box "journalctl -u $HELPER_UNIT --no-pager -o cat | grep -E 'reboot|REBOOT'" | sed 's/^/  helper: /'
+  on_agent "journalctl -u $HELPER_UNIT --no-pager -o cat | grep -E 'reboot|REBOOT'" | sed 's/^/  helper: /'
   require_reboots 1
 }
 
 remove_the_package() {
   say "Purging the package"
   keep_boot_file
-  on_box "DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq tempestas-agent >/dev/null 2>&1"
+  on_agent "DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq tempestas-agent >/dev/null 2>&1"
   require_boot_file_kept "A purge"
 }
 
@@ -289,27 +289,27 @@ count_reboots_command() {
 
 require_reboots() {
   local expected=$1 counted
-  counted="$(on_box "$(count_reboots_command)" || true)"
+  counted="$(on_agent "$(count_reboots_command)" || true)"
   [[ "$counted" == "$expected" ]] || fail "the stand-in for the reboot ran $counted times, not $expected"
   echo "  The stand-in for the reboot has run $counted times"
 }
 
 show_difference() {
-  on_box "diff -u --label before --label after $ORIGINAL_BOOT_FILE $BOOT_FILE" | sed 's/^/  /' || true
+  on_agent "diff -u --label before --label after $ORIGINAL_BOOT_FILE $BOOT_FILE" | sed 's/^/  /' || true
 }
 
 show_boot_file_unchanged() {
-  on_box "cmp $ORIGINAL_BOOT_FILE $BOOT_FILE" || fail "$1 changed the boot file"
-  [[ "$(on_box "ls $BOOT_FOLDER")" == config.txt ]] || fail "$1 left something in $BOOT_FOLDER"
+  on_agent "cmp $ORIGINAL_BOOT_FILE $BOOT_FILE" || fail "$1 changed the boot file"
+  [[ "$(on_agent "ls $BOOT_FOLDER")" == config.txt ]] || fail "$1 left something in $BOOT_FOLDER"
   echo "  $1 changed nothing in $BOOT_FOLDER"
 }
 
 keep_boot_file() {
-  on_box "cp $BOOT_FILE /root/boot-file-kept"
+  on_agent "cp $BOOT_FILE /root/boot-file-kept"
 }
 
 require_boot_file_kept() {
-  on_box "cmp /root/boot-file-kept $BOOT_FILE" || fail "$1 changed the boot file"
+  on_agent "cmp /root/boot-file-kept $BOOT_FILE" || fail "$1 changed the boot file"
   echo "  $1 changed nothing in the boot file"
 }
 
@@ -328,22 +328,22 @@ send_settings() {
 
 publish_and_keep_answer() {
   local topic="$1" answer_topic="$2" payload="$3"
-  on_box "mosquitto_sub -t '$answer_topic' -C 1 -W $ANSWER_WAIT_S >/tmp/answer.json & sleep 1
+  on_agent "mosquitto_sub -t '$answer_topic' -C 1 -W $ANSWER_WAIT_S >/tmp/answer.json & sleep 1
     mosquitto_pub -t '$topic' -q 1 -m '$payload'; wait"
 }
 
 print_answer() {
-  on_box "cat /tmp/answer.json" | jq -c '{accepted, reason, refusedPins} | del(..|nulls)' | sed 's/^/  agent: /'
+  on_agent "cat /tmp/answer.json" | jq -c '{accepted, reason, refusedPins} | del(..|nulls)' | sed 's/^/  agent: /'
 }
 
 read_answer() {
-  on_box "cat /tmp/answer.json" | jq -r "$1"
+  on_agent "cat /tmp/answer.json" | jq -r "$1"
 }
 
 send_reboot_order() {
   local order_id="$1" issued_by="$2" lifetime="$3"
   shift 3
-  on_box "mosquitto_pub -t '$NODE_ROOT/reboot' -q 1 $* -m '$(jq -cn --arg id "$order_id" --arg issued_by "$issued_by" \
+  on_agent "mosquitto_pub -t '$NODE_ROOT/reboot' -q 1 $* -m '$(jq -cn --arg id "$order_id" --arg issued_by "$issued_by" \
     --arg now "$(format_instant now)" --arg expires_at "$(format_instant "$lifetime")" --arg node "$NODE_ID" \
     '{schema: "reboot/1", node: $node, ts: $now, id: $id, issuedBy: $issued_by, expiresAt: $expires_at}')'"
 }
@@ -355,7 +355,7 @@ build_hello_request() {
 
 # The agent takes orders only from the controller it is bound to, and binds to the first that heartbeats at it.
 heartbeat() {
-  on_box "mosquitto_pub -t '$NODE_ROOT/control/heartbeat' -m '$(jq -cn --arg leader "$LEADER" --arg now "$(format_instant now)" \
+  on_agent "mosquitto_pub -t '$NODE_ROOT/control/heartbeat' -m '$(jq -cn --arg leader "$LEADER" --arg now "$(format_instant now)" \
     '{schema: "heartbeat/1", node: "server", ts: $now, controller: $leader, epoch: 1, agentVersion: null}')'"
   sleep 1
 }
@@ -366,25 +366,25 @@ format_instant() {
 
 wait_until() {
   local description="$1" command="$2" waited_s=0
-  until on_box "$command" >/dev/null 2>&1; do
+  until on_agent "$command" >/dev/null 2>&1; do
     ((waited_s += 1))
     ((waited_s < ANSWER_WAIT_S)) || fail_with_logs "gave up waiting until $description"
     sleep 1
   done
 }
 
-on_box() {
-  docker exec "$BOX" bash -c "$1"
+on_agent() {
+  docker exec "$AGENT" bash -c "$1"
 }
 
 fail_with_logs() {
-  on_box "journalctl --no-pager -u tempestas-agent -u $HELPER_UNIT -u tempestas-board-settings.path | tail -n 40" >&2 || true
+  on_agent "journalctl --no-pager -u tempestas-agent -u $HELPER_UNIT -u tempestas-board-settings.path | tail -n 40" >&2 || true
   fail "$1"
 }
 
 tear_down() {
   local exit_status=$?
-  docker rm --force "$BOX" >/dev/null 2>&1 || true
+  docker rm --force "$AGENT" >/dev/null 2>&1 || true
   rm -rf "${SHARE:?}"
   exit "$exit_status"
 }

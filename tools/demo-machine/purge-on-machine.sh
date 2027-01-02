@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tools/demo-box/purge-on-box.sh <plan|purge|check-blank> <expected hostname>
-# Run as root on a dev box by purge-box.sh: takes away tempestas, Mosquitto and PostgreSQL with their data, and keeps the OS, network and SSH.
-# For a hand-deployed box, purge-box.sh sends it as the library purge-hand-deployed-on-box.sh builds on.
+# tools/demo-machine/purge-on-machine.sh <plan|purge|check-blank> <expected hostname>
+# Run as root on a dev machine by purge-machine.sh: takes away tempestas, Mosquitto and PostgreSQL with their data, and keeps the OS, network and SSH.
+# For a hand-deployed controller, purge-machine.sh sends it as the library purge-hand-deployed-on-controller.sh builds on.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -33,7 +33,7 @@ readonly SERVICE_GROUPS=(tempestas mosquitto postgres)
 readonly DOWNLOAD_FOLDER_PATTERN='tempestas-v*'
 readonly PORTS=(1883 5432 7000 8642)
 readonly NOT_INSTALLED_STATE=n
-readonly USAGE="Usage: purge-on-box.sh <plan|purge|check-blank> <expected hostname>"
+readonly USAGE="Usage: purge-on-machine.sh <plan|purge|check-blank> <expected hostname>"
 
 main() {
   local mode="${1:-}" expected_hostname="${2:-}"
@@ -55,7 +55,7 @@ usage_error() {
 
 require_root() {
   [[ $EUID -eq 0 ]] || {
-    echo "purge-on-box.sh runs as root, through purge-box.sh." >&2
+    echo "purge-on-machine.sh runs as root, through purge-machine.sh." >&2
     exit 1
   }
 }
@@ -64,7 +64,7 @@ require_hostname() {
   local actual_hostname
   actual_hostname="$(hostname --short)"
   [[ ${actual_hostname,,} == "${1,,}" ]] || {
-    echo "refusing to purge: this box calls itself $actual_hostname, not $1." >&2
+    echo "refusing to purge: this machine calls itself $actual_hostname, not $1." >&2
     exit 1
   }
 }
@@ -234,7 +234,7 @@ list_download_folders() {
 
 read_login_home() {
   [[ -n ${SUDO_USER:-} ]] || {
-    echo "purge-on-box.sh needs SUDO_USER, to find the login's download folders." >&2
+    echo "purge-on-machine.sh needs SUDO_USER, to find the login's download folders." >&2
     exit 1
   }
   getent passwd "$SUDO_USER" | cut -d: -f6

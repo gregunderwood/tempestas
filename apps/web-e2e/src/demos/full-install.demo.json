@@ -10,9 +10,9 @@
       "card": "Admit the first agent, its sensor and the greenhouse zone",
       "narration": "Open the web app on the controller. Admit its agent, choose the sensor it reads, and send the configuration. The agent accepts it, and readings start. A zone is the space the rules look after. Create the greenhouse, then put the agent in it, so its readings count for the greenhouse's rules.",
       "clips": [
-        "demos/admit-the-box/admit-the-box.mp4",
+        "demos/admit-the-controllers-agent/admit-the-controllers-agent.mp4",
         "demos/create-the-greenhouse-zone/create-the-greenhouse-zone.mp4",
-        "demos/put-the-box-in-the-greenhouse/put-the-box-in-the-greenhouse.mp4"
+        "demos/put-the-agent-in-the-greenhouse/put-the-agent-in-the-greenhouse.mp4"
       ]
     },
     {
@@ -23,7 +23,7 @@
     {
       "card": "Add an agent",
       "narration": "The next machine is added from the leader's own page. Say that it is an agent and give it a name, and the page makes one command to paste on it. The command's code works once, for fifteen minutes, and only for that agent.",
-      "clips": ["demos/add-a-box/add-a-box.mp4"]
+      "clips": ["demos/add-an-agent/add-an-agent.mp4"]
     },
     {
       "card": "Join it with one command",

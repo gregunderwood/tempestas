@@ -198,7 +198,7 @@ If the leader still has a node of that name, Add hardware asks to confirm that t
 
 **A leader** holds the whole system's database and history, so give it up only on purpose. Reflashing
 its card is the surest way; on a dev machine,
-[../../tools/demo-box/purge-box.sh](../../tools/demo-box/purge-box.sh) lists what it would take away
+[../../tools/demo-machine/purge-machine.sh](../../tools/demo-machine/purge-machine.sh) lists what it would take away
 and purges it with `--yes`.
 
 ### The server

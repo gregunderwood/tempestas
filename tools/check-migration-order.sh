@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-migration-order.sh
-# Fails when a migration the latest release lacks is no newer than the newest one it has: an upgraded box applies it last, and its site snapshot no longer loads.
+# Fails when a migration the latest release lacks is no newer than the newest one it has: an upgraded machine applies it last, and its site snapshot no longer loads.
 
 set -euo pipefail
 shopt -s inherit_errexit

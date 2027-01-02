@@ -110,7 +110,7 @@ start_fake_leader() {
   wait_until_answering "http://127.0.0.1:$LEADER_PORT/" "$LEADER_PROCESS" "$label-leader.log"
 }
 
-# The hub then runs as a stand-in host's child: tempestas.app's at first, or a box with the hub's package.
+# The hub then runs as a stand-in host's child: tempestas.app's at first, or a machine with the hub's package.
 run_hub_on_stand_in_host() {
   require_free_port "$HOST_CONTROL_PORT"
   local release_source="http://127.0.0.1:$HUB_RELEASE_SOURCE_PORT"

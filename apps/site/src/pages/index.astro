@@ -25,17 +25,17 @@ const FAILURES = [
       'Each device holds, goes on or goes off, whichever its rule says. A warning stays on every page until readings return.',
   },
   {
-    happens: 'A box loses its controller',
+    happens: 'An agent loses its controller',
     response:
-      'Its relays stay as they are for a set time, from 30 seconds to 15 minutes when you set it in the web app. Then each goes to the safe position you chose for it. For a frost heater, that can be on.',
+      'The controller is the computer that runs tempestas and its rules. An agent is a computer, such as a Pi or a Pico, that reads sensors and works relays. When an agent is cut off from its controller, its relays stay as they are for a set time, from 30 seconds to 15 minutes when you set it in the web app. Then each goes to the safe position you chose for it. For a frost heater, that can be on.',
   },
   {
-    happens: 'A box drops off the network',
+    happens: 'An agent drops off the network',
     response:
       'You see that it is offline, and its history marks that time as unknown, not off. Its devices still show the last state it reported, which may no longer be true.',
   },
   {
-    happens: 'A box comes back',
+    happens: 'An agent comes back',
     response:
       'It is never handed an old command. Rules decide again from fresh readings. A device you run by hand stays in its safe position, if it went there, until you switch it.',
   },
@@ -45,7 +45,7 @@ const FAILURES = [
       'It is never treated as zero, so it cannot start the generator by day. If the whole sensor goes quiet, the first line here applies.',
   },
   {
-    happens: 'A strange box appears',
+    happens: 'A strange agent appears',
     response:
       'It is ignored until you approve it. It cannot send a reading that starts a heater.',
   },
@@ -99,7 +99,7 @@ const FAILURES = [
         <Image
           class="screen"
           src={dashboard}
-          alt="The dashboard: the CO₂ generator is on because CO₂ is below its threshold, the heaters are off, and two boxes show live temperature, humidity and CO₂."
+          alt="The dashboard: the CO₂ generator is on because CO₂ is below its threshold, the heaters are off, and two agents show live temperature, humidity and CO₂."
           widths={[640, 1200, 2000]}
           sizes="(min-width: 76rem) 72rem, 92vw"
           loading="eager"
@@ -125,7 +125,7 @@ const FAILURES = [
           }
         </dl>
         <p class="limit">
-          <strong>What software cannot do.</strong> While a box has no power, or
+          <strong>What software cannot do.</strong> While a machine has no power, or
           is still starting, its relays do what their wiring makes them do. Keep
           an independent thermostat on any heat your plants depend on, and have a
           licensed electrician do the mains wiring.
@@ -142,12 +142,12 @@ const FAILURES = [
           </p>
           <h3>What it runs on</h3>
           <ul>
-            <li>Raspberry Pi boxes, from the Zero W to the Pi 5, and the Pico W</li>
+            <li>Raspberry Pis, from the Zero W to the Pi 5, and the Pico W</li>
             <li>
               Sensirion SCD4x sensors for temperature, humidity and CO₂, and
               DS18B20 temperature probes
             </li>
-            <li>Relays wired to a box’s pins</li>
+            <li>Relays wired to a machine’s pins</li>
           </ul>
         </div>
         <Image

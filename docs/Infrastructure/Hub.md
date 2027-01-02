@@ -522,7 +522,7 @@ stack; `npx nx record-hub-walkthroughs web-e2e` runs them with no player. How th
 in [Showcase](../Showcase.md).
 
 A hub on a machine of your own records against the real machine instead, through an SSH tunnel and
-with the owner's real Google sign-in: `tools/demo-box/record-through-hub-tunnel.sh taldain hub-on-taldain`, as
+with the owner's real Google sign-in: `tools/demo-machine/record-through-hub-tunnel.sh taldain hub-on-taldain`, as
 [Showcase](../Showcase.md#a-hub-demo-through-a-tunnel) describes.
 
 ### Setting up Google

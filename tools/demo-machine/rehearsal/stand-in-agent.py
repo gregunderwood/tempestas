@@ -1,4 +1,4 @@
-"""Stands in for the agent on the rehearsal box: drives its relay lines off, then answers systemd until it is stopped."""
+"""Stands in for the agent on the rehearsal machine: drives its relay lines off, then answers systemd until it is stopped."""
 
 import os
 import signal
@@ -8,7 +8,7 @@ import time
 import tomllib
 from pathlib import Path
 
-# lay-out-box.sh makes it; like a board's pins, it starts afresh with the box.
+# lay-out-machine.sh makes it; like a board's pins, it starts afresh with the machine.
 PINS_FOLDER = Path("/dev/stand-in-pins")
 # Written by a rehearsal: the level the first line is left at when the agent stops, and how long stopping takes.
 LEVEL_AT_STOP_FILE = PINS_FOLDER / "level-at-stop"

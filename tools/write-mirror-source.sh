@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/write-mirror-source.sh <mirror address> [--bench]
-# Prints the apt source that points a box at the LAN mirror, for /etc/apt/sources.list.d/tempestas.sources.
-# --bench prints the unsigned bench builds' source instead, for tempestas-bench.sources on a bench box only.
+# Prints the apt source that points a machine at the LAN mirror, for /etc/apt/sources.list.d/tempestas.sources.
+# --bench prints the unsigned bench builds' source instead, for tempestas-bench.sources on a bench machine only.
 
 set -euo pipefail
 shopt -s inherit_errexit

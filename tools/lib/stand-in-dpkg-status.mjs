@@ -1,4 +1,4 @@
-// The stand-in box's dpkg status, which lists only tempestas-upgrade: the server reads its version, the stand-in unit its mode.
+// The stand-in machine's dpkg status, which lists only tempestas-upgrade: the server reads its version, the stand-in unit its mode.
 
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 

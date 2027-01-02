@@ -85,11 +85,12 @@ function writeWhole(file, text) {
 
 function answerWaitingRequest() {
   if (existsSync(stoppedFile) || !existsSync(requestFile)) return;
-  const [requestId, action, kind, box] = readFileSync(requestFile, 'utf8')
+  const [requestId, action, kind, machine] = readFileSync(requestFile, 'utf8')
     .trimEnd()
     .split(' ');
   rmSync(requestFile);
-  const login = kind === 'follower' ? `${box}${FOLLOWER_LOGIN_SUFFIX}` : box;
+  const login =
+    kind === 'follower' ? `${machine}${FOLLOWER_LOGIN_SUFFIX}` : machine;
   const outcome = ACTIONS[action](requestId, login);
   writeWhole(loginsFile, JSON.stringify([...logins]));
   writeWhole(

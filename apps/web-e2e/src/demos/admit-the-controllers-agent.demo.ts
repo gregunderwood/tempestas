@@ -56,7 +56,7 @@ function dialogButton(label: string): (page: Page) => Locator {
 }
 
 demo({
-  name: 'admit-the-box',
+  name: 'admit-the-controllers-agent',
   title: 'Admitting the controller’s own agent and choosing its sensor',
   startAt: '/nodes',
   scenes: [

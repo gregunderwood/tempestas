@@ -10,8 +10,8 @@ import {
 import walkthroughConfig from './playwright.walkthrough.config';
 
 const ADAPTER_FILE = resolve(__dirname, '../../ptah.config.json');
-// Set by tools/demo-box/record-through-hub-tunnel.sh once it has checked the tunnel reaches that machine's hub.
-const TUNNELLED_MACHINE_VARIABLE = 'TEMPESTAS_DEMO_TUNNEL_BOX';
+// Set by tools/demo-machine/record-through-hub-tunnel.sh once it has checked the tunnel reaches that machine's hub.
+const TUNNELLED_MACHINE_VARIABLE = 'TEMPESTAS_DEMO_TUNNEL_MACHINE';
 
 interface MachineLists {
   devBoxes: string[];
@@ -40,7 +40,7 @@ function requireCheckedTunnel(machineLists: MachineLists): void {
   const tunnelledMachine = process.env[TUNNELLED_MACHINE_VARIABLE] ?? '';
   if (!tunnelledMachine) {
     refuse(
-      `localhost is a dev machine only through tools/demo-box/record-through-hub-tunnel.sh, which checks where the tunnel leads and sets ${TUNNELLED_MACHINE_VARIABLE}.`,
+      `localhost is a dev machine only through tools/demo-machine/record-through-hub-tunnel.sh, which checks where the tunnel leads and sets ${TUNNELLED_MACHINE_VARIABLE}.`,
     );
   }
   const tunnelledAddress = `http://${tunnelledMachine}`;

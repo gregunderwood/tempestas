@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tools/check-demo-names.sh
-# Fails when a demo and any app's stack walkthrough share a name: ptah then refuses to record the demo on a box, since a stack walkthrough clears data.
+# Fails when a demo and any app's stack walkthrough share a name: ptah then refuses to record the demo on a machine, since a stack walkthrough clears data.
 
 set -euo pipefail
 
@@ -22,7 +22,7 @@ main() {
       has_clash=true
   done
   [[ "$has_clash" == false ]] || {
-    echo "check-demo-names: rename the walkthrough; a box records only a demo whose name no stack walkthrough has" >&2
+    echo "check-demo-names: rename the walkthrough; a machine records only a demo whose name no stack walkthrough has" >&2
     exit 1
   }
   echo "check-demo-names: no demo shares its name with a walkthrough."
