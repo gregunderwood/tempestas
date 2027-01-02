@@ -8,7 +8,7 @@ import { walkthrough } from '../support/walkthrough';
 const MACHINE_NAME = 'bench-pi';
 
 walkthrough({
-  name: 'add-a-box-on-the-stack',
+  name: 'add-an-agent-on-the-stack',
   title: 'Adding an agent, and cancelling it before it joins',
   startAt: '/nodes',
   prepare: ({ stackApi }) => cancelWaitingMachines(stackApi),

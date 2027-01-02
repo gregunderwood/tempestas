@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stand-in-pinctrl.sh get <BCM pin>
-# Prints a pin as elantris's pinctrl does. A pin nothing has driven since the box started rests pulled up, as BCM 0-8 do.
+# Prints a pin as elantris's pinctrl does. A pin nothing has driven since the machine started rests pulled up, as BCM 0-8 do.
 
 set -euo pipefail
 

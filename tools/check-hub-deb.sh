@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tools/check-hub-deb.sh <tempestas-hub amd64 .deb> <tempestas-server amd64 .deb> <tempestas-archive-keyring .deb> <tempestas-upgrade .deb>
 # On bookworm and trixie under systemd, takes the hub through install, start, an update across a migration, a revert,
-# removal and purge. On trixie a running tempestas-server shares the box, and must come through every hub step untouched.
-# On both, the hub's owner then signs in and presses Upgrade, and the real upgrade unit moves the box from one signed
+# removal and purge. On trixie a running tempestas-server shares the machine, and must come through every hub step untouched.
+# On both, the hub's owner then signs in and presses Upgrade, and the real upgrade unit moves the machine from one signed
 # throwaway release to the next.
 
 set -euo pipefail
@@ -43,8 +43,8 @@ source "$HERE/tools/lib/release-files.sh"
 source "$HERE/tools/lib/systemd-container.sh"
 
 fail() {
-  echo "FAILED on $BOX_RELEASE: $1" >&2
-  on_box "journalctl --no-pager -n 30 -u tempestas-hub -u 'tempestas-hub-*' || true" >&2
+  echo "FAILED on $MACHINE_RELEASE: $1" >&2
+  on_machine "journalctl --no-pager -n 30 -u tempestas-hub -u 'tempestas-hub-*' || true" >&2
   exit 1
 }
 
@@ -52,8 +52,8 @@ announce() {
   echo "  $1" >&2
 }
 
-on_box() {
-  docker exec "$BOX" bash -euo pipefail -c "export DEBIAN_FRONTEND=noninteractive; $1"
+on_machine() {
+  docker exec "$MACHINE" bash -euo pipefail -c "export DEBIAN_FRONTEND=noninteractive; $1"
 }
 
 remove_check_containers() {
@@ -73,7 +73,7 @@ prepare_check_folder() {
   chmod -R a+rX "$WORK"
 }
 
-# The fake sign-in and the owner's side of the page, each as one file the hub's own Node runs on the box.
+# The fake sign-in and the owner's side of the page, each as one file the hub's own Node runs on the machine.
 bundle_owner_tools() {
   local tool
   for tool in run-fake-oidc-issuer press-upgrade-as-owner; do
@@ -92,7 +92,7 @@ build_hub_package_of_release() {
   rm -rf "${unpacked:?}"
 }
 
-# Two releases that differ in the hub alone, signed with a throwaway key and laid out as a box's mirror serves them.
+# Two releases that differ in the hub alone, signed with a throwaway key and laid out as a machine's mirror serves them.
 make_signed_releases() {
   local served="$WORK/served" release release_folder newest_folder
   mkdir -m 0700 "$KEYS/release"
@@ -138,20 +138,20 @@ require_no_package_depends_on_the_hub() {
 }
 
 read_hub_setting() {
-  on_box "sed -n 's/^$1=//p' $HUB_ENVIRONMENT_FILE"
+  on_machine "sed -n 's/^$1=//p' $HUB_ENVIRONMENT_FILE"
 }
 
 read_hub_process() {
-  on_box "systemctl show --property=MainPID --value tempestas-hub"
+  on_machine "systemctl show --property=MainPID --value tempestas-hub"
 }
 
 count_hub_backups() {
-  on_box "ls $HUB_BACKUP_FOLDER | grep -c '^tempestas_hub-.*\.dump$' || true"
+  on_machine "ls $HUB_BACKUP_FOLDER | grep -c '^tempestas_hub-.*\.dump$' || true"
 }
 
 # What a hub step must never change: the server's process, its settings, the agent's, its schema and its record of migrations.
 fingerprint_server() {
-  on_box "systemctl show --property=MainPID --value tempestas-server
+  on_machine "systemctl show --property=MainPID --value tempestas-server
     sha256sum /etc/tempestas/server.env /var/lib/tempestas/applied-migrations.json
     if [ -f /etc/tempestas/agent.env ]; then sha256sum /etc/tempestas/agent.env; fi
     runuser -u postgres -- psql --no-psqlrc -At -d tempestas -c 'SELECT name FROM migrations ORDER BY id' | sha256sum"
@@ -162,11 +162,11 @@ require_server_untouched() {
     return
   fi
   [ "$(fingerprint_server)" = "$SERVER_FINGERPRINT" ] || fail "$1 changed tempestas-server's process, settings or schema"
-  on_box "systemctl is-active --quiet tempestas-server" || fail "$1 stopped tempestas-server"
+  on_machine "systemctl is-active --quiet tempestas-server" || fail "$1 stopped tempestas-server"
 }
 
 require_healthy_hub() {
-  on_box "$NODE -e '
+  on_machine "$NODE -e '
     const deadline = Date.now() + $HEALTH_WAIT_SECONDS * 1000;
     (async () => {
       while (Date.now() < deadline) {
@@ -183,55 +183,55 @@ require_healthy_hub() {
 
 # Any path hub-web routes, such as /sites, must come back as its page, and /api must stay the hub's own.
 require_hub_serves_its_own_pages() {
-  on_box "curl -fsS $HUB_URL/ | grep -q '<hub-root'" || fail "the hub did not serve hub-web's page at /"
-  on_box "curl -fsS $HUB_URL/sites | grep -q '<hub-root'" || fail "the hub did not serve hub-web's page for /sites"
-  on_box "curl -fsS -o /dev/null $HUB_URL/favicon.ico" || fail "the hub did not serve hub-web's files"
-  [ "$(on_box "curl -s -o /dev/null -w '%{http_code}' $HUB_URL/api/no-such-route")" = 404 ] ||
+  on_machine "curl -fsS $HUB_URL/ | grep -q '<hub-root'" || fail "the hub did not serve hub-web's page at /"
+  on_machine "curl -fsS $HUB_URL/sites | grep -q '<hub-root'" || fail "the hub did not serve hub-web's page for /sites"
+  on_machine "curl -fsS -o /dev/null $HUB_URL/favicon.ico" || fail "the hub did not serve hub-web's files"
+  [ "$(on_machine "curl -s -o /dev/null -w '%{http_code}' $HUB_URL/api/no-such-route")" = 404 ] ||
     fail "an unknown /api path was answered with a page, not a 404"
 }
 
 install_server_beside() {
   announce "Installing tempestas-server as a follower, which keeps running through every hub step"
-  on_box "debconf-set-selections <<ANSWERS
+  on_machine "debconf-set-selections <<ANSWERS
 tempestas-server tempestas-server/system select join
 tempestas-server tempestas-server/broker-url string $STAND_IN_BROKER_URL
 tempestas-server tempestas-server/broker-username string check-server
 tempestas-server tempestas-server/broker-password password check-password
 ANSWERS
     apt-get install -y -qq $CHECK_FOLDER/tempestas-server.deb >/dev/null 2>&1" || fail "installing tempestas-server failed"
-  on_box "systemctl is-active --quiet tempestas-server" || fail "tempestas-server is not running before the hub arrives"
+  on_machine "systemctl is-active --quiet tempestas-server" || fail "tempestas-server is not running before the hub arrives"
   SERVER_FINGERPRINT="$(fingerprint_server)"
 }
 
 check_install_waits_for_its_owner() {
   announce "Installing the hub, which makes its database and settings, migrates, and waits for its owner's settings"
-  on_box "apt-get install -y -qq $CHECK_FOLDER/tempestas-hub.deb >/tmp/hub-install.log 2>&1" ||
-    fail "installing the hub failed: $(on_box "tail -n 5 /tmp/hub-install.log")"
-  on_box "grep -q 'installed but not started' /tmp/hub-install.log" || fail "the install did not say what the hub still needs"
-  ! on_box "systemctl is-enabled --quiet tempestas-hub" || fail "the hub was enabled without its owner's settings"
-  ! on_box "systemctl is-active --quiet tempestas-hub" || fail "the hub was started without its owner's settings"
-  [ "$(on_box "stat -c '%a %U' $HUB_ENVIRONMENT_FILE")" = "600 root" ] || fail "hub.env is not 0600 root"
+  on_machine "apt-get install -y -qq $CHECK_FOLDER/tempestas-hub.deb >/tmp/hub-install.log 2>&1" ||
+    fail "installing the hub failed: $(on_machine "tail -n 5 /tmp/hub-install.log")"
+  on_machine "grep -q 'installed but not started' /tmp/hub-install.log" || fail "the install did not say what the hub still needs"
+  ! on_machine "systemctl is-enabled --quiet tempestas-hub" || fail "the hub was enabled without its owner's settings"
+  ! on_machine "systemctl is-active --quiet tempestas-hub" || fail "the hub was started without its owner's settings"
+  [ "$(on_machine "stat -c '%a %U' $HUB_ENVIRONMENT_FILE")" = "600 root" ] || fail "hub.env is not 0600 root"
   [ "$(read_hub_setting DATABASE_USER)" = tempestas_hub ] || fail "the hub does not use its own database role"
   [ "$(read_hub_setting HUB_PUBLIC_ORIGIN)" = http://localhost:7100 ] || fail "the hub's origin is not localhost on its own port"
   [ "$(read_hub_setting HUB_SESSION_KEY | wc -c)" -gt 32 ] || fail "the install did not generate a session key"
-  on_box "grep -q HubIdentity $HUB_RECORD" || fail "the first install did not record the migrations it applied"
+  on_machine "grep -q HubIdentity $HUB_RECORD" || fail "the first install did not record the migrations it applied"
   [ "$(count_hub_backups)" -ge 1 ] || fail "no backup was taken before migrating"
-  on_box "runuser -u postgres -- psql --no-psqlrc -At -c \"SELECT datdba::regrole FROM pg_database WHERE datname = 'tempestas_hub'\" | grep -qx tempestas_hub" ||
+  on_machine "runuser -u postgres -- psql --no-psqlrc -At -c \"SELECT datdba::regrole FROM pg_database WHERE datname = 'tempestas_hub'\" | grep -qx tempestas_hub" ||
     fail "the hub's database is not owned by its own role"
   require_server_untouched "installing the hub"
 }
 
 give_owner_settings() {
-  on_box "printf '%s\\n' HUB_OWNER_EMAIL=$OWNER_EMAIL OIDC_CLIENT_ID=$OIDC_CLIENT_ID OIDC_CLIENT_SECRET=$OIDC_CLIENT_SECRET >>$HUB_ENVIRONMENT_FILE"
+  on_machine "printf '%s\\n' HUB_OWNER_EMAIL=$OWNER_EMAIL OIDC_CLIENT_ID=$OIDC_CLIENT_ID OIDC_CLIENT_SECRET=$OIDC_CLIENT_SECRET >>$HUB_ENVIRONMENT_FILE"
 }
 
 check_owner_starts_the_hub() {
   announce "Starting the hub once its owner's settings are in, which serves health and hub-web's pages itself"
   give_owner_settings
-  on_box "systemctl enable --now --quiet tempestas-hub" || fail "the hub did not start"
+  on_machine "systemctl enable --now --quiet tempestas-hub" || fail "the hub did not start"
   require_healthy_hub
   require_hub_serves_its_own_pages
-  on_box "tempestas-hub invite visitor@example.com | grep -q 'Invited visitor@example.com'" ||
+  on_machine "tempestas-hub invite visitor@example.com | grep -q 'Invited visitor@example.com'" ||
     fail "the tempestas-hub command did not reach the hub's database"
   require_server_untouched "starting the hub"
 }
@@ -240,41 +240,41 @@ check_owner_starts_the_hub() {
 check_update_across_a_migration() {
   announce "Updating across a migration, which backs up, migrates, records it and restarts the hub"
   local previous_version previous_process backups_before settings_before
-  previous_version="$(on_box "dpkg-query --show --showformat='\${Version}' tempestas-hub")"
-  on_box "systemctl start tempestas-hub-migrate@revert.service" || fail "reverting the last migration by hand failed"
+  previous_version="$(on_machine "dpkg-query --show --showformat='\${Version}' tempestas-hub")"
+  on_machine "systemctl start tempestas-hub-migrate@revert.service" || fail "reverting the last migration by hand failed"
   previous_process="$(read_hub_process)"
   backups_before="$(count_hub_backups)"
-  settings_before="$(on_box "sha256sum $HUB_ENVIRONMENT_FILE")"
-  on_box "apt-get install -y -qq $CHECK_FOLDER/tempestas-hub-newer.deb >/dev/null 2>&1" || fail "updating the hub failed"
-  on_box "test -f $HUB_STATE_FOLDER/applied-migrations-$previous_version.json" || fail "the update did not set the old record aside"
-  on_box "grep -q $NEWEST_MIGRATION $HUB_RECORD" || fail "the update did not record $NEWEST_MIGRATION, the migration it applied"
+  settings_before="$(on_machine "sha256sum $HUB_ENVIRONMENT_FILE")"
+  on_machine "apt-get install -y -qq $CHECK_FOLDER/tempestas-hub-newer.deb >/dev/null 2>&1" || fail "updating the hub failed"
+  on_machine "test -f $HUB_STATE_FOLDER/applied-migrations-$previous_version.json" || fail "the update did not set the old record aside"
+  on_machine "grep -q $NEWEST_MIGRATION $HUB_RECORD" || fail "the update did not record $NEWEST_MIGRATION, the migration it applied"
   [ "$(count_hub_backups)" -gt "$backups_before" ] || fail "the update migrated without a fresh backup"
   [ "$(read_hub_process)" != "$previous_process" ] || fail "the update did not restart the hub"
-  [ "$(on_box "sha256sum $HUB_ENVIRONMENT_FILE")" = "$settings_before" ] || fail "the update rewrote hub.env"
+  [ "$(on_machine "sha256sum $HUB_ENVIRONMENT_FILE")" = "$settings_before" ] || fail "the update rewrote hub.env"
   require_healthy_hub
   require_server_untouched "updating the hub"
 }
 
 check_revert_applied() {
   announce "Reverting what this version applied, as going back a version starts"
-  on_box "systemctl stop tempestas-hub && systemctl start tempestas-hub-migrate@revert-applied.service" ||
+  on_machine "systemctl stop tempestas-hub && systemctl start tempestas-hub-migrate@revert-applied.service" ||
     fail "revert-applied failed"
-  on_box "grep -qx '\[\]' $HUB_RECORD" || fail "revert-applied did not clear the record"
-  on_box "systemctl reset-failed tempestas-hub-migrate@show.service; ! systemctl start tempestas-hub-migrate@show.service 2>/dev/null"
-  [ "$(on_box "systemctl show --property=ExecMainStatus --value tempestas-hub-migrate@show.service")" = 3 ] ||
+  on_machine "grep -qx '\[\]' $HUB_RECORD" || fail "revert-applied did not clear the record"
+  on_machine "systemctl reset-failed tempestas-hub-migrate@show.service; ! systemctl start tempestas-hub-migrate@show.service 2>/dev/null"
+  [ "$(on_machine "systemctl show --property=ExecMainStatus --value tempestas-hub-migrate@show.service")" = 3 ] ||
     fail "after revert-applied, show did not find the reverted migration pending"
-  on_box "systemctl start tempestas-hub-migrate@run.service tempestas-hub" || fail "migrating forward again failed"
+  on_machine "systemctl start tempestas-hub-migrate@run.service tempestas-hub" || fail "migrating forward again failed"
   require_healthy_hub
   require_server_untouched "reverting the hub's migrations"
 }
 
 check_left_off_stays_off() {
   announce "Reinstalling a hub turned off by hand, which leaves it off"
-  on_box "systemctl disable --now --quiet tempestas-hub"
-  on_box "apt-get install -y -qq --reinstall $CHECK_FOLDER/tempestas-hub-newer.deb >/dev/null 2>&1" || fail "reinstalling failed"
-  ! on_box "systemctl is-active --quiet tempestas-hub" || fail "reinstalling started a hub turned off by hand"
-  ! on_box "systemctl is-enabled --quiet tempestas-hub" || fail "reinstalling enabled a hub turned off by hand"
-  on_box "systemctl enable --now --quiet tempestas-hub"
+  on_machine "systemctl disable --now --quiet tempestas-hub"
+  on_machine "apt-get install -y -qq --reinstall $CHECK_FOLDER/tempestas-hub-newer.deb >/dev/null 2>&1" || fail "reinstalling failed"
+  ! on_machine "systemctl is-active --quiet tempestas-hub" || fail "reinstalling started a hub turned off by hand"
+  ! on_machine "systemctl is-enabled --quiet tempestas-hub" || fail "reinstalling enabled a hub turned off by hand"
+  on_machine "systemctl enable --now --quiet tempestas-hub"
   require_healthy_hub
 }
 
@@ -293,19 +293,19 @@ build_unit_from_before_the_hub() {
 }
 
 install_unit_from_before_the_hub() {
-  on_box "apt-get install -y -qq $CHECK_FOLDER/tempestas-archive-keyring.deb $CHECK_FOLDER/tempestas-upgrade-before-the-hub.deb >/dev/null 2>&1" ||
+  on_machine "apt-get install -y -qq $CHECK_FOLDER/tempestas-archive-keyring.deb $CHECK_FOLDER/tempestas-upgrade-before-the-hub.deb >/dev/null 2>&1" ||
     fail "installing the keyring and v$UNIT_BEFORE_THE_HUB's upgrade unit failed"
 }
 
 can_hub_leave_a_request() {
-  on_box "runuser -u tempestas-hub -- sh -c 'touch $REQUESTS_FOLDER/.probe && rm $REQUESTS_FOLDER/.probe' 2>/dev/null"
+  on_machine "runuser -u tempestas-hub -- sh -c 'touch $REQUESTS_FOLDER/.probe && rm $REQUESTS_FOLDER/.probe' 2>/dev/null"
 }
 
 check_older_unit_keeps_the_hub_out() {
   announce "Leaving v$UNIT_BEFORE_THE_HUB's upgrade unit shut to the hub, as it would take a single package, until a newer unit opens it"
-  [ "$(on_box "dpkg-query -W -f '\${Version}' tempestas-upgrade")" = "$UNIT_BEFORE_THE_HUB" ] ||
-    fail "the box no longer has v$UNIT_BEFORE_THE_HUB's upgrade unit"
-  [ "$(on_box "stat -c '%a %U %G' $REQUESTS_FOLDER")" = "700 tempestas tempestas" ] ||
+  [ "$(on_machine "dpkg-query -W -f '\${Version}' tempestas-upgrade")" = "$UNIT_BEFORE_THE_HUB" ] ||
+    fail "the machine no longer has v$UNIT_BEFORE_THE_HUB's upgrade unit"
+  [ "$(on_machine "stat -c '%a %U %G' $REQUESTS_FOLDER")" = "700 tempestas tempestas" ] ||
     fail "installing the hub opened the request folder of a unit that takes a single package from it"
   ! can_hub_leave_a_request || fail "the hub's user can leave v$UNIT_BEFORE_THE_HUB's upgrade unit a request"
   install_upgrade_unit
@@ -313,7 +313,7 @@ check_older_unit_keeps_the_hub_out() {
 }
 
 install_upgrade_unit() {
-  on_box "apt-get install -y -qq $CHECK_FOLDER/tempestas-archive-keyring.deb $CHECK_FOLDER/tempestas-upgrade.deb >/dev/null 2>&1" ||
+  on_machine "apt-get install -y -qq $CHECK_FOLDER/tempestas-archive-keyring.deb $CHECK_FOLDER/tempestas-upgrade.deb >/dev/null 2>&1" ||
     fail "installing the keyring and the upgrade unit failed"
 }
 
@@ -327,40 +327,40 @@ check_upgrade_unit_installed_after_the_hub() {
 }
 
 require_request_folder_shared_with_the_hub() {
-  [ "$(on_box "stat -c '%a %U %G' $REQUESTS_FOLDER")" = "1770 tempestas tempestas-hub" ] ||
+  [ "$(on_machine "stat -c '%a %U %G' $REQUESTS_FOLDER")" = "1770 tempestas tempestas-hub" ] ||
     fail "the upgrade unit's request folder is not the server's and the hub's alone"
-  ! on_box "id -nG tempestas-hub | tr ' ' '\\n' | grep -qx tempestas" || fail "the hub's user joined the server's group"
+  ! on_machine "id -nG tempestas-hub | tr ' ' '\\n' | grep -qx tempestas" || fail "the hub's user joined the server's group"
 }
 
 serve_signed_releases() {
-  on_box "install -m 0644 $CHECK_FOLDER/tempestas.sources /etc/apt/sources.list.d/tempestas.sources
+  on_machine "install -m 0644 $CHECK_FOLDER/tempestas.sources /etc/apt/sources.list.d/tempestas.sources
     printf '%s\n' TEMPESTAS_ARCHIVE_KEYRING=$CHECK_FOLDER/keyring.gpg OIDC_ISSUER_URL=http://127.0.0.1:$ISSUER_PORT >>$HUB_ENVIRONMENT_FILE"
-  docker exec -d "$BOX" python3 -m http.server --bind 127.0.0.1 --directory "$CHECK_FOLDER/served" "$REPOSITORY_PORT"
+  docker exec -d "$MACHINE" python3 -m http.server --bind 127.0.0.1 --directory "$CHECK_FOLDER/served" "$REPOSITORY_PORT"
   docker exec -d --env "FAKE_OIDC_PORT=$ISSUER_PORT" --env "OIDC_CLIENT_ID=$OIDC_CLIENT_ID" \
-    --env "OIDC_CLIENT_SECRET=$OIDC_CLIENT_SECRET" "$BOX" "$NODE" "$CHECK_FOLDER/run-fake-oidc-issuer.cjs"
-  on_box "for attempt in \$(seq 50); do
+    --env "OIDC_CLIENT_SECRET=$OIDC_CLIENT_SECRET" "$MACHINE" "$NODE" "$CHECK_FOLDER/run-fake-oidc-issuer.cjs"
+  on_machine "for attempt in \$(seq 50); do
       curl -fsS -o /dev/null http://127.0.0.1:$REPOSITORY_PORT/InRelease &&
         curl -fsS -o /dev/null http://127.0.0.1:$ISSUER_PORT/jwks && exit 0
       sleep 0.2
     done 2>/dev/null
     exit 1" || fail "the throwaway releases or the fake sign-in did not start"
-  on_box "apt-get update -qq && apt-get install -y -qq --allow-downgrades tempestas-hub=$RUNNING_RELEASE >/dev/null 2>&1" ||
-    fail "putting the box on $RUNNING_RELEASE failed"
-  on_box "systemctl restart tempestas-hub"
+  on_machine "apt-get update -qq && apt-get install -y -qq --allow-downgrades tempestas-hub=$RUNNING_RELEASE >/dev/null 2>&1" ||
+    fail "putting the machine on $RUNNING_RELEASE failed"
+  on_machine "systemctl restart tempestas-hub"
   require_healthy_hub
 }
 
 press_upgrade_as_owner() {
-  on_box "$NODE $CHECK_FOLDER/press-upgrade-as-owner.cjs http://localhost:7100 $OWNER_EMAIL $OFFERED_RELEASE $*" | sed 's/^/    /' >&2
+  on_machine "$NODE $CHECK_FOLDER/press-upgrade-as-owner.cjs http://localhost:7100 $OWNER_EMAIL $OFFERED_RELEASE $*" | sed 's/^/    /' >&2
 }
 
 # The upgrade would restart the controller too, so a hub that cannot ask it about its lights must not start one.
 check_upgrade_refused_beside_a_silent_controller() {
-  on_box "systemctl stop tempestas-server"
+  on_machine "systemctl stop tempestas-server"
   press_upgrade_as_owner refused || fail "the hub did not refuse an upgrade beside a controller that does not answer"
-  [ "$(on_box "dpkg-query -W -f '\${Version}' tempestas-hub")" = "$RUNNING_RELEASE" ] || fail "the refused upgrade changed the hub"
-  on_box "systemctl start tempestas-server"
-  on_box "for attempt in \$(seq $HEALTH_WAIT_SECONDS); do curl -fsS -o /dev/null http://127.0.0.1:7000/api/devices 2>/dev/null && exit 0; sleep 1; done; exit 1" ||
+  [ "$(on_machine "dpkg-query -W -f '\${Version}' tempestas-hub")" = "$RUNNING_RELEASE" ] || fail "the refused upgrade changed the hub"
+  on_machine "systemctl start tempestas-server"
+  on_machine "for attempt in \$(seq $HEALTH_WAIT_SECONDS); do curl -fsS -o /dev/null http://127.0.0.1:7000/api/devices 2>/dev/null && exit 0; sleep 1; done; exit 1" ||
     fail "tempestas-server did not come back"
   SERVER_FINGERPRINT="$(fingerprint_server)"
 }
@@ -368,16 +368,16 @@ check_upgrade_refused_beside_a_silent_controller() {
 # The path unit starts for a file already there, so a request left behind would install as soon as it came back.
 check_untaken_request_is_taken_back() {
   announce "Taking back a request the upgrade unit never took, so nothing installs when its watcher comes back"
-  on_box "systemctl stop tempestas-upgrade.path"
+  on_machine "systemctl stop tempestas-upgrade.path"
   press_upgrade_as_owner untaken || fail "the hub did not take back a request nobody took"
-  on_box "[ ! -e $REQUESTS_FOLDER/request ]" || fail "the request nobody took is still there"
-  on_box "systemctl start tempestas-upgrade.path && sleep 3"
-  [ "$(on_box "dpkg-query -W -f '\${Version}' tempestas-hub")" = "$RUNNING_RELEASE" ] ||
+  on_machine "[ ! -e $REQUESTS_FOLDER/request ]" || fail "the request nobody took is still there"
+  on_machine "systemctl start tempestas-upgrade.path && sleep 3"
+  [ "$(on_machine "dpkg-query -W -f '\${Version}' tempestas-hub")" = "$RUNNING_RELEASE" ] ||
     fail "the hub moved on a request it had taken back"
 }
 
 check_hub_upgrades_itself() {
-  announce "Moving the box from release $RUNNING_RELEASE to $OFFERED_RELEASE, as the hub's owner presses Upgrade"
+  announce "Moving the machine from release $RUNNING_RELEASE to $OFFERED_RELEASE, as the hub's owner presses Upgrade"
   require_request_folder_shared_with_the_hub
   serve_signed_releases
   if [ "$HAS_SERVER" = yes ]; then
@@ -386,7 +386,7 @@ check_hub_upgrades_itself() {
     check_untaken_request_is_taken_back
   fi
   press_upgrade_as_owner || fail "the hub's owner could not upgrade it"
-  [ "$(on_box "dpkg-query -W -f '\${Version}' tempestas-hub")" = "$OFFERED_RELEASE" ] ||
+  [ "$(on_machine "dpkg-query -W -f '\${Version}' tempestas-hub")" = "$OFFERED_RELEASE" ] ||
     fail "the hub says it upgraded, but dpkg does not list $OFFERED_RELEASE"
   require_healthy_hub
   require_server_untouched "the hub's own upgrade"
@@ -394,26 +394,26 @@ check_hub_upgrades_itself() {
 
 check_remove_and_purge() {
   announce "Removing, which stops the hub and keeps its settings, then purging, which keeps only its database and backups"
-  on_box "apt-get remove -y -qq tempestas-hub >/dev/null 2>&1" || fail "removing the hub failed"
-  ! on_box "systemctl is-active --quiet tempestas-hub" || fail "removing left the hub running"
-  on_box "test -f $HUB_ENVIRONMENT_FILE" || fail "removing deleted hub.env"
-  on_box "apt-get purge -y -qq tempestas-hub >/dev/null 2>&1" || fail "purging the hub failed"
-  ! on_box "test -e $HUB_ENVIRONMENT_FILE" || fail "purging left hub.env"
-  ! on_box "test -e /usr/lib/tempestas-hub" || fail "purging left the hub's files"
-  on_box "runuser -u postgres -- psql --no-psqlrc -At -c \"SELECT 1 FROM pg_database WHERE datname = 'tempestas_hub'\" | grep -qx 1" ||
+  on_machine "apt-get remove -y -qq tempestas-hub >/dev/null 2>&1" || fail "removing the hub failed"
+  ! on_machine "systemctl is-active --quiet tempestas-hub" || fail "removing left the hub running"
+  on_machine "test -f $HUB_ENVIRONMENT_FILE" || fail "removing deleted hub.env"
+  on_machine "apt-get purge -y -qq tempestas-hub >/dev/null 2>&1" || fail "purging the hub failed"
+  ! on_machine "test -e $HUB_ENVIRONMENT_FILE" || fail "purging left hub.env"
+  ! on_machine "test -e /usr/lib/tempestas-hub" || fail "purging left the hub's files"
+  on_machine "runuser -u postgres -- psql --no-psqlrc -At -c \"SELECT 1 FROM pg_database WHERE datname = 'tempestas_hub'\" | grep -qx 1" ||
     fail "purging dropped the hub's database"
   [ "$(count_hub_backups)" -ge 1 ] || fail "purging deleted the hub's backups"
   require_server_untouched "removing and purging the hub"
 }
 
 check_on() {
-  BOX_RELEASE="$1"
+  MACHINE_RELEASE="$1"
   HAS_SERVER="$2"
-  BOX="$CHECK_NAME-$BOX_RELEASE"
-  echo "Checking $(basename "$HUB_PACKAGE_FILE") on Debian $BOX_RELEASE under systemd, server beside it: $HAS_SERVER" >&2
-  build_systemd_image "$BOX_RELEASE"
-  boot_systemd_container "$BOX" "$BOX_RELEASE" "$WORK" "$CHECK_FOLDER" || fail "systemd did not finish booting"
-  on_box "apt-get update -qq && apt-get install -y -qq curl python3 postgresql >/dev/null 2>&1" || fail "installing PostgreSQL failed"
+  MACHINE="$CHECK_NAME-$MACHINE_RELEASE"
+  echo "Checking $(basename "$HUB_PACKAGE_FILE") on Debian $MACHINE_RELEASE under systemd, server beside it: $HAS_SERVER" >&2
+  build_systemd_image "$MACHINE_RELEASE"
+  boot_systemd_container "$MACHINE" "$MACHINE_RELEASE" "$WORK" "$CHECK_FOLDER" || fail "systemd did not finish booting"
+  on_machine "apt-get update -qq && apt-get install -y -qq curl python3 postgresql >/dev/null 2>&1" || fail "installing PostgreSQL failed"
   if [ "$HAS_SERVER" = yes ]; then
     install_unit_from_before_the_hub
     install_server_beside
@@ -430,7 +430,7 @@ check_on() {
   check_left_off_stays_off
   check_hub_upgrades_itself
   check_remove_and_purge
-  docker rm -f "$BOX" >/dev/null
+  docker rm -f "$MACHINE" >/dev/null
 }
 
 # Apart from the shared folder, which the containers read and gpg would call unsafe.

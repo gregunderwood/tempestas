@@ -33,7 +33,7 @@ build_packages() {
   done
 }
 
-# GitHub serves an uploaded ~ as ., so the sums must list the names a box downloads.
+# GitHub serves an uploaded ~ as ., so the sums must list the names a machine downloads.
 name_packages_as_github_serves_them() {
   local package served_name
   for package in "$OUTPUT_FOLDER"/*.deb; do

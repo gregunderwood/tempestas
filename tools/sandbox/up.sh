@@ -250,7 +250,7 @@ if is_with_servers; then
       TEMPESTAS_TZ=America/Vancouver
       AGENT_RELEASES_URL="http://127.0.0.1:$HTTP"
     )
-    # Each box knows the same site, as each real box would from its own database.
+    # Each machine knows the same site, as each real machine would from its own database.
     echo "==> site snapshot into $NODE's database"
     load_snapshot "${SERVER_ENV[@]}" >"$RUN/load-$NODE.log" 2>&1 || {
       echo "loading the snapshot failed for $NODE; see $RUN/load-$NODE.log"; exit 1; }

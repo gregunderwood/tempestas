@@ -1,4 +1,4 @@
-# A hub on the first controller's own box: install the package beside the running server, give it its settings, enter the box as a site.
+# A hub on the first controller: install the package beside the running server, give it its settings, enter the controller as a site.
 host taldain
 wait gunderwood@taldain:
 say The controller is running. Note when its server started.

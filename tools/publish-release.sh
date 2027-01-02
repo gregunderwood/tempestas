@@ -26,7 +26,7 @@ find_previous_final_tag() {
     grep -E "$FINAL_RELEASE_TAG_PATTERN" | grep -vxF -- "$TAG" | head -n 1 || true
 }
 
-# A release's candidates carry its notes too, so a box moved to one is told the same.
+# A release's candidates carry its notes too, so a machine moved to one is told the same.
 find_leading_notes() {
   local notes_file="$RELEASE_NOTES_FOLDER/${TAG%%-*}.md"
   if [ -f "$notes_file" ]; then
@@ -56,7 +56,7 @@ create_draft() {
     --repo "$GITHUB_REPOSITORY_NAME" --draft --verify-tag --generate-notes "${release_options[@]}"
 }
 
-# Checks what GitHub serves, not what was uploaded, so a release a box would refuse stays a draft.
+# Checks what GitHub serves, not what was uploaded, so a release a machine would refuse stays a draft.
 verify_draft_as_downloaded() {
   gh release download "$TAG" --repo "$GITHUB_REPOSITORY_NAME" --dir "$DOWNLOAD_FOLDER"
   "$HERE/tools/verify-release.sh" "$DOWNLOAD_FOLDER" "$PUBLIC_KEY"

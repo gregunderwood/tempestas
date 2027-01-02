@@ -1,4 +1,4 @@
-// A stand-in for a box's tempestas apt source and its mirror, for a stack with the fake driver.
+// A stand-in for a machine's tempestas apt source and its mirror, for a stack with the fake driver.
 // Usage: node tools/lib/stand-in-release-source.mjs <folder> <port> <release version>...
 // Signs each index with a throwaway key, serves the first release, moves to the next on POST /stand-in/next-release,
 // and serves a listed one on POST /stand-in/serve/<version>. POST /stand-in/old-upgrade-unit puts v0.4.0's unit back.

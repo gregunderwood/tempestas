@@ -31,7 +31,7 @@ function dialogButton(label: string): (page: Page) => Locator {
 }
 
 demo({
-  name: 'put-the-box-in-the-greenhouse',
+  name: 'put-the-agent-in-the-greenhouse',
   title: 'Putting the agent in the greenhouse zone',
   startAt: `/nodes/${MACHINE_NAME}`,
   scenes: [

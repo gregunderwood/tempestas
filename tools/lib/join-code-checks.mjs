@@ -53,8 +53,8 @@ async function main() {
 }
 
 async function checkJoining(broker) {
-  announce('A code gives one box its login, once');
-  const { code } = await addMachine('bench-box');
+  announce('A code gives one machine its login, once');
+  const { code } = await addMachine('bench-machine');
 
   stopHelper();
   await expectJoin(code, 503, 'with the helper stopped');
@@ -62,58 +62,58 @@ async function checkJoining(broker) {
   startHelper();
 
   await expectJoin(code, 200, 'the same code, with the helper back');
-  expectLogins(['bench-box']);
+  expectLogins(['bench-machine']);
   await expectJoin(code, 403, 'a second use');
 
-  await sayHello(broker, 'bench-box');
-  const node = await waitForNode('bench-box');
-  expectEqual(node.status, 'admitted', 'bench-box after its first hello');
+  await sayHello(broker, 'bench-machine');
+  const node = await waitForNode('bench-machine');
+  expectEqual(node.status, 'admitted', 'bench-machine after its first hello');
   expectEqual(node.zoneId ?? null, null, 'its zone');
   expectEqual(node.deviceCount, 0, 'its devices');
   await expectWaiting([]);
 }
 
 async function checkUnknownNodeStaysPending(broker) {
-  announce('A box nobody added still waits for a person');
-  await sayHello(broker, 'stranger-box');
-  const node = await waitForNode('stranger-box');
-  expectEqual(node.status, 'pending', 'stranger-box after its first hello');
+  announce('A machine nobody added still waits for a person');
+  await sayHello(broker, 'stranger-machine');
+  const node = await waitForNode('stranger-machine');
+  expectEqual(node.status, 'pending', 'stranger-machine after its first hello');
 }
 
 async function checkCancelledBeforeUse() {
   announce('A cancelled code is refused and leaves no login');
-  const { machine, code } = await addMachine('cancelled-box');
+  const { machine, code } = await addMachine('cancelled-machine');
   await cancelMachine(machine);
   await expectJoin(code, 403, 'a cancelled code');
-  expectLogins(['bench-box']);
+  expectLogins(['bench-machine']);
 }
 
 async function checkCancelledAfterUse() {
-  announce('Cancelling a box that never said hello removes its login');
-  const { machine, code } = await addMachine('silent-box');
+  announce('Cancelling a machine that never said hello removes its login');
+  const { machine, code } = await addMachine('silent-machine');
   await expectJoin(code, 200, 'its code');
-  expectLogins(['bench-box', 'silent-box']);
+  expectLogins(['bench-machine', 'silent-machine']);
   await cancelMachine(machine);
-  expectLogins(['bench-box']);
+  expectLogins(['bench-machine']);
 }
 
 async function checkNameUsedBefore(broker) {
   announce('A login left under a name no node has is taken over');
-  const strangerId = (await waitForNode('stranger-box')).id;
+  const strangerId = (await waitForNode('stranger-machine')).id;
   const removal = await send('DELETE', `nodes/${strangerId}`);
-  expectEqual(removal.status, 204, 'removing the pending stranger-box');
-  await leaveLogin('stranger-box');
-  const { code } = await addMachine('stranger-box');
+  expectEqual(removal.status, 204, 'removing the pending stranger-machine');
+  await leaveLogin('stranger-machine');
+  const { code } = await addMachine('stranger-machine');
   await expectJoin(code, 200, 'its code');
-  expectLogins(['bench-box', 'stranger-box']);
-  await sayHello(broker, 'stranger-box');
-  const node = await waitForNode('stranger-box');
-  expectEqual(node.status, 'admitted', 'stranger-box after its next hello');
+  expectLogins(['bench-machine', 'stranger-machine']);
+  await sayHello(broker, 'stranger-machine');
+  const node = await waitForNode('stranger-machine');
+  expectEqual(node.status, 'admitted', 'stranger-machine after its next hello');
 }
 
 async function checkExpiry() {
   announce('An expired code is refused and leaves no login');
-  const { machine, code } = await addMachine('late-box');
+  const { machine, code } = await addMachine('late-machine');
   const lifetimeSeconds = Math.round(
     (Date.parse(machine.expiresAt) - Date.parse(machine.createdAt)) / 1000,
   );
@@ -124,9 +124,9 @@ async function checkExpiry() {
   await expectJoin(code, 403, 'an expired code');
   await waitUntil(
     async () => (await read('machines')).length === 0,
-    'the expired box to leave the list',
+    'the expired machine to leave the list',
   );
-  expectLogins(['bench-box', 'stranger-box']);
+  expectLogins(['bench-machine', 'stranger-machine']);
 }
 
 async function checkGuessing() {
@@ -149,7 +149,7 @@ async function checkGuessing() {
 async function checkNothingSecretKept() {
   announce('No code or password is kept or shown');
   const reads = await Promise.all(READS.map(read));
-  // Each place is first shown to hold the box's name, so an empty search is not an empty place.
+  // Each place is first shown to hold the machine's name, so an empty search is not an empty place.
   const places = {
     'the server log': readFileSync(process.env['CHECK_SERVER_LOG'], 'utf8'),
     'the database': dumpDatabase(),
@@ -157,9 +157,9 @@ async function checkNothingSecretKept() {
     [`${socketEvents.length} socket events`]: JSON.stringify(socketEvents),
   };
   for (const [place, contents] of Object.entries(places)) {
-    if (!contents.includes('bench-box')) {
+    if (!contents.includes('bench-machine')) {
       throw new Error(
-        `${place} never names bench-box, so nothing was searched`,
+        `${place} never names bench-machine, so nothing was searched`,
       );
     }
     if (secrets.some((secret) => contents.includes(secret))) {
@@ -240,7 +240,7 @@ async function leaveLogin(name) {
   );
   const passwordFile = join(HELPER_FOLDER, 'passwords', requestId);
   secrets.push(readFileSync(passwordFile, 'utf8').trimEnd());
-  expectLogins(['bench-box', name]);
+  expectLogins(['bench-machine', name]);
 }
 
 function stopHelper() {

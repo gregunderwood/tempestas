@@ -6,7 +6,7 @@ import { SIMULATED_PI } from '../support/simulated-pi';
 import { walkthrough } from '../support/walkthrough';
 
 walkthrough({
-  name: 'replace-a-box-on-the-stack',
+  name: 'replace-an-agent-on-the-stack',
   title: 'Giving a reflashed Pi its old place back, and changing your mind',
   startAt: '/nodes',
   prepare: ({ stackApi }) => cancelWaitingMachines(stackApi),

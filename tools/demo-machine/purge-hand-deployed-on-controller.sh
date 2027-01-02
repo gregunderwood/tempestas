@@ -1,6 +1,6 @@
-# purge-hand-deployed-on-box.sh <plan|purge> <expected hostname> [<sha256 of the dump kept off the box>]
-# Sent by purge-box.sh after purge-on-box.sh, whose lists and steps it builds on, and run as root over a terminal: takes away
-# what a hand deploy put on the box too, and refuses while a relay is on or the database dump is not proved to be the box's own.
+# purge-hand-deployed-on-controller.sh <plan|purge> <expected hostname> [<sha256 of the dump kept off the controller>]
+# Sent by purge-machine.sh after purge-on-machine.sh, whose lists and steps it builds on, and run as root over a terminal: takes away
+# what a hand deploy put on the controller too, and refuses while a relay is on or the database dump is not proved to be the controller's own.
 
 readonly DEPLOY_FILES=(
   /usr/local/lib/tempestas
@@ -17,7 +17,7 @@ readonly AGENT_SETTINGS_IN_HOME=tempestas/etc/agent.toml
 readonly SERVER_UNIT=tempestas-server.service
 readonly AGENT_UNIT=tempestas-agent.service
 readonly CONTROL_UNITS=("$SERVER_UNIT" "$AGENT_UNIT")
-# Every hand-deployed box purge-box.sh names has an active-low relay board, so a high pin is a relay that is off.
+# Every hand-deployed controller purge-machine.sh names has an active-low relay board, so a high pin is a relay that is off.
 readonly RELAY_OFF_LEVEL=hi
 readonly DATABASE_FOLDER=/var/lib/postgresql
 readonly BACKUP_FOLDER=/var/backups/tempestas
@@ -41,15 +41,15 @@ main_hand_deployed() {
 show_hand_deployed_plan() {
   show_what_purging_takes
   show_list "Unit files, drop-ins and enable links to delete" list_hand_deployed_units
-  show_list "What the hand deploy put on the box, to delete" list_deployed_paths
+  show_list "What the hand deploy put on the controller, to delete" list_deployed_paths
   show_list "In $(read_login_home)/$DEPLOY_FOLDER_IN_HOME, which goes whole" list_deploy_folder_contents
   show_list "Leftovers in $(read_login_home) to delete, with what is in them" list_leftovers_in_home
   show_list "Databases that are not tempestas's (any refuses the purge)" list_other_databases
   show_list "Relay lines the agent holds (any that is on refuses the purge)" list_relay_lines
   show_list "Kept in $(read_login_home)" list_kept_in_home
   echo "Kept: the OS, the network and its WiFi profiles, Tailscale, SSH and its keys, login users and their sudo, /boot/firmware/config.txt and the journal."
-  show_list "Copy these off the box first; the purge deletes them" list_settings_files
-  echo "Remove the box from the hub first, too."
+  show_list "Copy these off the controller first; the purge deletes them" list_settings_files
+  echo "Remove the controller from the hub first, too."
   echo "Once the agent is gone nothing drives the relays: each holds its last level until the board restarts, then rests at its pin's power-on level."
 }
 
@@ -250,14 +250,14 @@ refuse_unless_dump_is_the_newest_backup() {
   [[ -n $dump_checksum ]] || refuse "no checksum of the dump was given."
   newest_backup="$(find_newest_backup)"
   if [[ -z $newest_backup ]]; then
-    ! has_database || refuse "the box has no backup in $BACKUP_FOLDER to compare the dump with. Take one first."
-    echo "The database and its backups are already gone from this box, so the dump can no longer be compared with them; it was checked whole, here and in S3."
+    ! has_database || refuse "the controller has no backup in $BACKUP_FOLDER to compare the dump with. Take one first."
+    echo "The database and its backups are already gone from this controller, so the dump can no longer be compared with them; it was checked whole, here and in S3."
     return
   fi
   [[ $(sha256sum <"$newest_backup") == "$dump_checksum "* ]] ||
-    refuse "the dump is not this box's newest backup, $newest_backup."
+    refuse "the dump is not this controller's newest backup, $newest_backup."
   ! has_database || refuse_old_backup "$newest_backup"
-  echo "The dump is this box's newest backup, $newest_backup."
+  echo "The dump is this controller's newest backup, $newest_backup."
 }
 
 find_newest_backup() {
@@ -267,7 +267,7 @@ find_newest_backup() {
 
 refuse_old_backup() {
   [[ -n $(find "$1" -mmin "-$NEWEST_BACKUP_AGE_LIMIT_MINUTES") ]] ||
-    refuse "the newest backup, $1, is over a day old. Take a fresh one and copy it off the box."
+    refuse "the newest backup, $1, is over a day old. Take a fresh one and copy it off the controller."
 }
 
 confirm_by_name() {
@@ -308,7 +308,7 @@ has_unit_file() {
 refuse_if_a_relay_came_on() {
   local relays_on
   relays_on="$(list_relays_that_are_on)"
-  [[ -z $relays_on ]] || refuse "a relay came on while the box was being stopped ($(paste --serial --delimiters=' ' <<<"$relays_on"))."
+  [[ -z $relays_on ]] || refuse "a relay came on while the controller was being stopped ($(paste --serial --delimiters=' ' <<<"$relays_on"))."
 }
 
 give_control_back() {
