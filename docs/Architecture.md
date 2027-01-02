@@ -196,6 +196,9 @@ every DTO between its API and its app. That is the specific mistake this layout 
   imports — `@nx/enforce-module-boundaries` bans `@angular/*`, `@nestjs/*`, `typeorm`,
   `class-validator`, `mqtt`, `socket.io` and `rxjs` inside it. NestJS DTO classes live in the
   server and `implements` the shared interface, so class-validator never reaches the browser.
+- **The web app's libraries have an order**: shell, feature, data or ui, util, and no feature imports
+  another. Node apps are refused them all. See
+  [the web app's libraries](Code%20Quality.md#the-web-apps-libraries).
 - **Entities are listed explicitly** in `app.module.ts`, not discovered by glob: a webpack bundle
   has no directory to scan. Add a new entity in both `app.module.ts` and its feature module's
   `TypeOrmModule.forFeature`.
