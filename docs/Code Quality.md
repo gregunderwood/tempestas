@@ -131,6 +131,8 @@ Lint does not catch these, so look for them in review:
 - a new Node app without `platform:node`, which may import a ui library
 - an import written as `require('@tempestas/web-zones')`, or as a type,
   `import('@tempestas/web-zones').ZoneCard`
+- a feature the shell re-exports, as `export * from '@tempestas/web-zones'`, even when the shell also
+  loads it lazily
 
 #### ❌ Don't import one feature from another
 
