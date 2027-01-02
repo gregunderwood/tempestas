@@ -35,7 +35,7 @@ every list below, and why "it compiles and the tests pass" is not the bar here.
 - The hub at tempestas.app, signing in, sessions, the fake OpenID issuer, its host, deploys and rollbacks → Read [./docs/Infrastructure/Hub.md](./docs/Infrastructure/Hub.md)
 - The product site at tempestas.ca, its home page and how-tos → Read [./docs/Infrastructure/Site.md](./docs/Infrastructure/Site.md)
 - Tests (`*.spec.ts`) → Read [./docs/Testing.md](./docs/Testing.md)
-- Starting an issue, or what its PR should show: screenshots, a walkthrough, API examples, a deck → Read [./docs/Showcase.md](./docs/Showcase.md)
+- Starting an issue, or what its PR should show: screenshots, a walkthrough, API examples, a presentation → Read [./docs/Showcase.md](./docs/Showcase.md)
 - Two controllers, failover, running on both greenhouse controllers → Read [./docs/Multi-Controller.md](./docs/Multi-Controller.md)
 - "What's next" / "where were we" → Read [./docs/Roadmap.md](./docs/Roadmap.md)
 - First time in the repo, or nothing runs → Read [./docs/Getting Started/Development setup.md](./docs/Getting%20Started/Development%20setup.md)
@@ -94,7 +94,7 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
   [.claude/settings.json](.claude/settings.json), gives every session the rules and the five
   skills below, and its tools run as `ptah`, configured by [ptah.config.json](ptah.config.json).
   Both are pinned to the same ptah release, moved together. Install both once per machine:
-  `npm install -g github:gregunderwood/ptah#v0.10.0` and
+  `npm install -g github:gregunderwood/ptah#v0.11.0` and
   `claude plugin install ptah@ptah --scope project`. ptah never runs in CI; its
   `ptah doctor` runs in the local gate.
   **Change the process in ptah, never with a local copy here.** See [docs/Showcase.md](docs/Showcase.md).
@@ -105,7 +105,7 @@ Work is tracked on GitHub (`gregunderwood/tempestas`, public) with `gh`.
   evidence the showcase plan lists.
 - **Reviewing one follows the `ptah:review-round` skill**: rated rounds, the evidence checked
   against the plan, until only nits remain, then a `Nits addressed` clean-up with no further review.
-- **Then the `ptah:present` skill** builds the PR's deck from its plan and evidence.
+- **Then the `ptah:present` skill** builds the PR's presentation from its plan and evidence.
 - **Last, the `ptah:handoff` skill** writes where the work stands, so a fresh session can pick it up.
 - **Merging is the user's call.** Do not merge your own PR; do not push to `main`.
 - Deploying to elantris from a branch is fine for a bench test; say so in the PR, because the
